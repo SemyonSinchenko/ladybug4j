@@ -1,0 +1,116 @@
+{
+  "schema": "ladybug4j.load-result/1",
+  "engine": "native",
+  "engineVersion": "0.22.1",
+  "startedAt": "2026-11-03T10:36:26.169500Z",
+  "settings": {
+    "queries": "/var/home/sem/github/ladybug4j/benchmark/src/test/resources/io/github/semyonsinchenko/ladybug4j/benchmark/native-sample.queries.json",
+    "modes": [
+      "native"
+    ],
+    "clients": 2,
+    "seed": 1,
+    "warmupNanos": 200000000,
+    "measureNanos": 1000000000,
+    "forkTimeoutNanos": 600000000000,
+    "cpus": null
+  },
+  "engineOptions": {
+    "threads": 1,
+    "bufferPoolBytes": null
+  },
+  "jvm": null,
+  "os": {
+    "name": "Linux",
+    "version": "7.2.11-200.fc44.x86_64",
+    "arch": "x86_64"
+  },
+  "machine": {
+    "cpuModel": "13th Gen Intel(R) Core(TM) i5-1335U",
+    "logicalCpus": 12,
+    "cpus": null,
+    "frequenciesKHz": {
+      "0": 1378542,
+      "1": 400000,
+      "2": 400000,
+      "3": 4579072,
+      "4": 3083054,
+      "5": 2592693,
+      "6": 3325035,
+      "7": 3174131,
+      "8": 3341666,
+      "9": 3308482,
+      "10": 1973824,
+      "11": 400000
+    },
+    "governors": {
+      "0": "performance",
+      "1": "performance",
+      "2": "performance",
+      "3": "performance",
+      "4": "performance",
+      "5": "performance",
+      "6": "performance",
+      "7": "performance",
+      "8": "performance",
+      "9": "performance",
+      "10": "performance",
+      "11": "performance"
+    }
+  },
+  "database": {
+    "path": "/var/home/sem/github/ladybug4j/fixtures/native-v49/optimizer/benchmark-small-db",
+    "storageVersion": 49,
+    "sizeBytes": 7987200,
+    "sha256": "57ef444a8a07f7c54b74519bb358b2b92e09d132d26b801c3363e369732aaa17"
+  },
+  "runs": [
+    {
+      "mode": "native",
+      "status": "ok",
+      "diagnosticId": null,
+      "message": null,
+      "measuredExecutions": 376,
+      "executionsPerSecond": 376.0,
+      "processCpuNanos": 1516452238,
+      "verificationNanos": [
+        977879402,
+        986859303
+      ],
+      "queries": [
+        {
+          "name": "person-count",
+          "status": "ok",
+          "diagnosticId": null,
+          "message": null,
+          "rows": 1,
+          "unorderedChecksum": "d480970422b0517c",
+          "measuredExecutions": 188,
+          "executionsPerSecond": 188.0,
+          "latency": {
+            "medianNanos": 27082.0,
+            "p95Nanos": 99959,
+            "p99Nanos": 173669,
+            "maxNanos": 249244
+          }
+        },
+        {
+          "name": "person-rows",
+          "status": "ok",
+          "diagnosticId": null,
+          "message": null,
+          "rows": 250,
+          "unorderedChecksum": "7b3cf38a0f67a484",
+          "measuredExecutions": 188,
+          "executionsPerSecond": 188.0,
+          "latency": {
+            "medianNanos": 87064.0,
+            "p95Nanos": 178615,
+            "p99Nanos": 282822,
+            "maxNanos": 291687
+          }
+        }
+      ]
+    }
+  ]
+}

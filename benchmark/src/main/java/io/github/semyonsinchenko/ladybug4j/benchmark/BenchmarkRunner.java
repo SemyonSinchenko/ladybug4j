@@ -32,12 +32,15 @@ import java.util.function.Function;
  * The standalone engine-boundary benchmark runner of change 102 and the {@code Main-Class} of the
  * benchmark jar. As the controller it validates the arguments and the query file, inspects and
  * hashes the database, starts one fresh worker JVM per query, mode, and fork, one at a time, and
- * writes one {@code ladybug4j.benchmark-result/1} document atomically. Started as {@code worker
- * --spec <file> --out <file>} it is one such worker (design D3).
+ * writes one {@code ladybug4j.benchmark-result/1} document atomically. In load mode ({@code
+ * --clients}, change 104.7) it starts one worker JVM per mode instead and writes one {@code
+ * ladybug4j.load-result/1} document. Started as {@code worker --spec <file> --out <file>} it is one
+ * such worker (design D3).
  */
 public final class BenchmarkRunner {
 
   static final String RESULT_SCHEMA = "ladybug4j.benchmark-result/1";
+  static final String LOAD_SCHEMA = "ladybug4j.load-result/1";
 
   private BenchmarkRunner() {}
 
@@ -66,7 +69,10 @@ public final class BenchmarkRunner {
     Path out = Path.of(args[3]);
     try {
       Map<?, ?> json = (Map<?, ?>) MiniJson.parse(Files.readString(Path.of(args[1])));
-      Map<String, Object> outcome = BenchmarkWorker.run(WorkerSpec.fromJson(json), out);
+      Map<String, Object> outcome =
+          LoadSpec.isLoad(json)
+              ? LoadWorker.run(LoadSpec.fromJson(json))
+              : BenchmarkWorker.run(WorkerSpec.fromJson(json), out);
       JsonWriter.writeAtomically(out, outcome);
       return 0;
     } catch (IOException failure) {
@@ -98,6 +104,14 @@ public final class BenchmarkRunner {
         return 0;
       }
       queries = QueryFile.read(options.queries());
+      if (options.load()) {
+        for (QueryFile.Entry query : queries.entries()) {
+          if (!query.parameters().isEmpty()) {
+            throw new IllegalArgumentException(
+                "load mode cannot run query " + query.name() + ", which has parameter values");
+          }
+        }
+      }
       if (options.cpus() != null) {
         ProcessWorkerLauncher.probePinning(options.cpus());
       }
@@ -168,6 +182,9 @@ public final class BenchmarkRunner {
 
     int run(Instant startedAt, Map<String, Object> database) throws IOException {
       Files.createDirectories(workDirectory);
+      if (options.load()) {
+        return runLoad(startedAt, database);
+      }
       List<Map<String, Object>> entries = new ArrayList<>();
       boolean failed = false;
       List<CodegenOptions.Mode> modes = options.modes();
@@ -235,7 +252,7 @@ public final class BenchmarkRunner {
       Files.deleteIfExists(outcomeFile);
       JsonWriter.writeAtomically(specFile, spec.toJson());
       WorkerLauncher.Ended ended =
-          launcher.launch(spec, specFile, outcomeFile, logFile, options.forkTimeout());
+          launcher.launch(specFile, outcomeFile, logFile, options.forkTimeout());
       Map<String, Object> outcome = readOutcome(outcomeFile);
       if (ended.timedOut()) {
         Map<String, Object> timeout = new LinkedHashMap<>();
@@ -260,6 +277,115 @@ public final class BenchmarkRunner {
         forkProcessors = processors.intValue();
       }
       return outcome;
+    }
+
+    /** Load mode: one worker JVM per mode, one after another, and the load document. */
+    private int runLoad(Instant startedAt, Map<String, Object> database) throws IOException {
+      List<String> names = new ArrayList<>();
+      List<String> cyphers = new ArrayList<>();
+      for (QueryFile.Entry query : queries.entries()) {
+        names.add(query.name());
+        cyphers.add(query.cypher());
+      }
+      List<Map<String, Object>> runs = new ArrayList<>();
+      boolean failed = false;
+      for (CodegenOptions.Mode mode : options.modes()) {
+        LoadSpec spec =
+            new LoadSpec(
+                names,
+                cyphers,
+                mode,
+                options.database(),
+                options.threads(),
+                options.memoryBudgetBytes(),
+                options.oneWorkerPerPipeline(),
+                options.clients(),
+                options.seed(),
+                options.loadWarmup(),
+                options.loadMeasure());
+        String base = "load-" + WorkerSpec.modeName(mode);
+        Path specFile = workDirectory.resolve(base + "-spec.json");
+        Path outcomeFile = workDirectory.resolve(base + "-outcome.json");
+        Path logFile = workDirectory.resolve(base + ".log");
+        Files.deleteIfExists(outcomeFile);
+        JsonWriter.writeAtomically(specFile, spec.toJson());
+        WorkerLauncher.Ended ended =
+            launcher.launch(specFile, outcomeFile, logFile, options.forkTimeout());
+        Map<String, Object> run = readOutcome(outcomeFile);
+        if (ended.timedOut() || run == null) {
+          run = new LinkedHashMap<>();
+          run.put("mode", WorkerSpec.modeName(mode));
+          run.put("status", ended.timedOut() ? "timeout" : "failed");
+          run.put(
+              "message",
+              ended.timedOut()
+                  ? "stopped after the fork timeout of " + options.forkTimeout()
+                  : "the worker exited with code "
+                      + ended.exitCode()
+                      + " without a result: "
+                      + tail(logFile));
+          for (String field :
+              List.of(
+                  "diagnosticId",
+                  "measuredExecutions",
+                  "executionsPerSecond",
+                  "processCpuNanos",
+                  "verificationNanos",
+                  "queries")) {
+            run.put(field, null);
+          }
+        }
+        String status = (String) run.get("status");
+        failed |= !status.equals("ok");
+        if (run.get("queries") instanceof List<?> entries) {
+          for (Object entry : entries) {
+            String queryStatus = (String) ((Map<?, ?>) entry).get("status");
+            failed |= !queryStatus.equals("ok") && !queryStatus.equals("unsupported");
+          }
+        }
+        out.println(loadSummaryLine(run));
+        runs.add(run);
+      }
+      Map<String, Object> document = document(startedAt, database, List.of());
+      document.put("schema", LOAD_SCHEMA);
+      document.remove("queries");
+      document.put("settings", loadSettings());
+      document.put("runs", runs);
+      JsonWriter.writeAtomically(options.out(), document);
+      out.println("Results written to " + options.out());
+      return failed ? 1 : 0;
+    }
+
+    private static String loadSummaryLine(Map<String, Object> run) {
+      String line = "load [" + run.get("mode") + "]: " + run.get("status");
+      if (run.get("executionsPerSecond") instanceof Number rate) {
+        line +=
+            String.format(
+                Locale.ROOT,
+                ", %.1f executions/s over %s executions",
+                rate.doubleValue(),
+                run.get("measuredExecutions"));
+      } else if (run.get("message") != null) {
+        line += ": " + run.get("message");
+      }
+      return line;
+    }
+
+    private Map<String, Object> loadSettings() {
+      Map<String, Object> settings = new LinkedHashMap<>();
+      settings.put("queries", options.queries().toString());
+      List<Object> modes = new ArrayList<>();
+      for (CodegenOptions.Mode mode : options.modes()) {
+        modes.add(WorkerSpec.modeName(mode));
+      }
+      settings.put("modes", modes);
+      settings.put("clients", options.clients());
+      settings.put("seed", options.seed());
+      settings.put("warmupNanos", options.loadWarmup().toNanos());
+      settings.put("measureNanos", options.loadMeasure().toNanos());
+      settings.put("forkTimeoutNanos", options.forkTimeout().toNanos());
+      settings.put("cpus", options.cpus());
+      return settings;
     }
 
     @SuppressWarnings("unchecked")

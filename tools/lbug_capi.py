@@ -116,6 +116,7 @@ def load(library_path: str):
     lib.lbug_value_is_null.restype = ctypes.c_bool
     lib.lbug_value_to_string.restype = ctypes.c_void_p
     lib.lbug_query_result_get_num_tuples.restype = ctypes.c_uint64
+    lib.lbug_connection_set_max_num_thread_for_exec.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
     return lib
 
 

@@ -19,10 +19,9 @@ interface WorkerLauncher {
   record Ended(boolean timedOut, int exitCode) {}
 
   /**
-   * Runs the worker of {@code spec}, whose JSON is in {@code specFile}; the worker writes its
-   * outcome to {@code outcomeFile} and its output to {@code logFile}. Returns after the worker
-   * ended or, once {@code timeout} passed, after it was stopped.
+   * Runs the worker whose {@link WorkerSpec} or {@link LoadSpec} JSON is in {@code specFile}; the
+   * worker writes its outcome to {@code outcomeFile} and its output to {@code logFile}. Returns
+   * after the worker ended or, once {@code timeout} passed, after it was stopped.
    */
-  Ended launch(WorkerSpec spec, Path specFile, Path outcomeFile, Path logFile, Duration timeout)
-      throws IOException;
+  Ended launch(Path specFile, Path outcomeFile, Path logFile, Duration timeout) throws IOException;
 }

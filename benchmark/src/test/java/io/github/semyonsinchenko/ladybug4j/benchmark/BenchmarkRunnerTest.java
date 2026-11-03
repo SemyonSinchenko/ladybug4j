@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -57,15 +58,21 @@ class BenchmarkRunnerTest {
     }
 
     @Override
-    public Ended launch(
-        WorkerSpec spec, Path specFile, Path outcomeFile, Path logFile, Duration timeout)
+    public Ended launch(Path specFile, Path outcomeFile, Path logFile, Duration timeout)
         throws IOException {
       mostLive = Math.max(mostLive, live.incrementAndGet());
       try {
+        Map<?, ?> json = (Map<?, ?>) MiniJson.parse(Files.readString(specFile));
+        if (LoadSpec.isLoad(json)) {
+          LoadSpec load = LoadSpec.fromJson(json);
+          assertEquals(load, LoadSpec.fromJson(load.toJson()), "the load spec round-trips");
+          order.add("load/" + WorkerSpec.modeName(load.mode()));
+          JsonWriter.writeAtomically(outcomeFile, LoadWorker.run(load));
+          return new Ended(false, 0);
+        }
+        WorkerSpec spec = WorkerSpec.fromJson(json);
+        assertEquals(spec, WorkerSpec.fromJson(spec.toJson()), "the spec file round-trips");
         order.add(spec.name() + "/" + WorkerSpec.modeName(spec.mode()));
-        WorkerSpec written =
-            WorkerSpec.fromJson((Map<?, ?>) MiniJson.parse(Files.readString(specFile)));
-        assertEquals(spec, written, "the spec file round-trips");
         Map<String, Object> outcome = outcomes.apply(spec);
         if (outcome == null) {
           outcome = BenchmarkWorker.run(spec, outcomeFile);
@@ -208,10 +215,12 @@ class BenchmarkRunnerTest {
                 Sleeper.class.getName()));
     RecordingLauncher inProcess = new RecordingLauncher(spec -> null);
     WorkerLauncher mixed =
-        (spec, specFile, outcomeFile, logFile, timeout) ->
-            spec.name().equals("slow")
-                ? sleeper.launch(spec, specFile, outcomeFile, logFile, timeout)
-                : inProcess.launch(spec, specFile, outcomeFile, logFile, timeout);
+        (specFile, outcomeFile, logFile, timeout) ->
+            WorkerSpec.fromJson((Map<?, ?>) MiniJson.parse(Files.readString(specFile)))
+                    .name()
+                    .equals("slow")
+                ? sleeper.launch(specFile, outcomeFile, logFile, timeout)
+                : inProcess.launch(specFile, outcomeFile, logFile, timeout);
     long start = System.nanoTime();
     Result result =
         run(
@@ -383,6 +392,152 @@ class BenchmarkRunnerTest {
     assertTrue(result.out().contains("Results written to"), result.out());
   }
 
+  @Test
+  void aLoadRunWritesTheLoadDocumentWithOneWorkerPerMode() throws IOException {
+    RecordingLauncher launcher = new RecordingLauncher(spec -> null);
+    Result result =
+        run(
+            launcher,
+            queries(
+                entry("filter", BenchmarkWorkerTest.FILTER),
+                entry("eligible", BenchmarkWorkerTest.ELIGIBLE),
+                entry("triangle", BenchmarkWorkerTest.TRIANGLE)),
+            "--clients",
+            "2",
+            "--load-warmup",
+            "200ms",
+            "--load-measure",
+            "1s",
+            "--modes",
+            "interpreted,eager");
+    assertEquals(0, result.exitCode(), result.out());
+    assertEquals(List.of("load/interpreted", "load/eager"), launcher.order);
+    assertEquals(1, launcher.mostLive);
+    Map<String, Object> document = result.document();
+    assertEquals(helpFields("Load result file fields:"), document.keySet());
+    assertEquals("ladybug4j.load-result/1", document.get("schema"));
+    assertEquals(2L, map(document.get("settings")).get("clients"));
+    List<?> runs = (List<?>) document.get("runs");
+    assertEquals(2, runs.size());
+    for (Object item : runs) {
+      Map<String, Object> run = map(item);
+      assertEquals(helpFields("Each entry of runs, one per mode:"), run.keySet());
+      assertEquals("ok", run.get("status"), String.valueOf(run.get("message")));
+      long sum = 0;
+      for (Object query : (List<?>) run.get("queries")) {
+        Map<String, Object> entry = map(query);
+        assertEquals(helpFields("Each entry of a run's queries:"), entry.keySet());
+        if (entry.get("name").equals("triangle")) {
+          assertEquals("unsupported", entry.get("status"));
+          assertEquals("LBJ-processor-intersect", entry.get("diagnosticId"));
+          assertNull(entry.get("latency"));
+          continue;
+        }
+        assertEquals("ok", entry.get("status"));
+        long measured = ((Number) entry.get("measuredExecutions")).longValue();
+        assertTrue(measured > 0, entry.get("name") + " was measured");
+        Map<String, Object> latency = map(entry.get("latency"));
+        assertTrue(
+            ((Number) latency.get("medianNanos")).doubleValue()
+                <= ((Number) latency.get("p99Nanos")).doubleValue());
+        assertTrue(
+            ((Number) latency.get("p99Nanos")).longValue()
+                <= ((Number) latency.get("maxNanos")).longValue());
+        sum += measured;
+      }
+      assertEquals(((Number) run.get("measuredExecutions")).longValue(), sum);
+      assertNull(run.get("verificationNanos"));
+      assertTrue(((Number) run.get("processCpuNanos")).longValue() > 0);
+    }
+  }
+
+  /**
+   * The native runner's committed load sample (change 104.7): generated by {@code
+   * benchmark/harness/datasets/native_runner.py --clients 2} over the benchmark-small fixture and
+   * {@code native-sample.queries.json}, never edited.
+   */
+  @Test
+  void theNativeLoadDocumentHasTheJavaLoadFields() throws IOException {
+    Map<String, Object> sample;
+    try (var in = BenchmarkRunnerTest.class.getResourceAsStream("native-load-sample.json")) {
+      sample = map(MiniJson.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8)));
+    }
+    Map<String, Object> java =
+        run(
+                new RecordingLauncher(spec -> null),
+                queries(entry("filter", BenchmarkWorkerTest.FILTER)),
+                "--clients",
+                "1",
+                "--load-warmup",
+                "0ms",
+                "--load-measure",
+                "200ms")
+            .document();
+    assertEquals(helpFields("Load result file fields:"), sample.keySet());
+    assertEquals(java.get("schema"), sample.get("schema"));
+    assertEquals("native", sample.get("engine"));
+    assertNull(sample.get("jvm"));
+    for (String section : List.of("settings", "os", "machine", "database")) {
+      assertEquals(map(java.get(section)).keySet(), map(sample.get(section)).keySet(), section);
+    }
+    List<?> runs = (List<?>) sample.get("runs");
+    assertEquals(1, runs.size());
+    Map<String, Object> run = map(runs.getFirst());
+    assertEquals(helpFields("Each entry of runs, one per mode:"), run.keySet());
+    assertEquals("native", run.get("mode"));
+    assertEquals("ok", run.get("status"));
+    assertEquals(2, ((List<?>) run.get("verificationNanos")).size());
+    Map<String, Object> javaRun = map(((List<?>) java.get("runs")).getFirst());
+    Map<String, Object> javaQuery = map(((List<?>) javaRun.get("queries")).getFirst());
+    long sum = 0;
+    for (Object item : (List<?>) run.get("queries")) {
+      Map<String, Object> query = map(item);
+      assertEquals(helpFields("Each entry of a run's queries:"), query.keySet());
+      assertEquals(map(javaQuery.get("latency")).keySet(), map(query.get("latency")).keySet());
+      sum += ((Number) query.get("measuredExecutions")).longValue();
+    }
+    assertEquals(((Number) run.get("measuredExecutions")).longValue(), sum);
+  }
+
+  @Test
+  void loadModeRejectsParameterizedQueriesBeforeAnyWorker() throws IOException {
+    RecordingLauncher launcher = new RecordingLauncher(spec -> null);
+    Result result =
+        run(
+            launcher,
+            queries(
+                "{\"name\": \"p\", \"cypher\": \"MATCH (p:Person) WHERE p.ID = $id RETURN p.ID\","
+                    + " \"parameters\": {\"id\": 1}}"),
+            "--clients",
+            "2");
+    assertEquals(2, result.exitCode());
+    assertTrue(result.err().contains("load mode cannot run query p"), result.err());
+    assertEquals(List.of(), launcher.order);
+  }
+
+  @Test
+  void aMismatchUnderLoadReportsNoStatistics() {
+    LoadSpec spec =
+        new LoadSpec(
+            List.of("filter"),
+            List.of(BenchmarkWorkerTest.FILTER),
+            CodegenOptions.Mode.INTERPRETED,
+            BenchmarkWorkerTest.database(),
+            2,
+            0,
+            false,
+            2,
+            1,
+            Duration.ofMillis(100),
+            Duration.ofMillis(500));
+    Map<String, Object> run = LoadWorker.run(spec, (execution, rows) -> execution == 3 ? -1 : rows);
+    assertEquals("mismatch", run.get("status"));
+    assertTrue(
+        ((String) run.get("message")).contains("its reference has"), (String) run.get("message"));
+    assertNull(run.get("measuredExecutions"));
+    assertNull(map(((List<?>) run.get("queries")).getFirst()).get("latency"));
+  }
+
   /**
    * The native runner's committed sample document (change 103): generated by {@code
    * benchmark/harness/datasets/native_runner.py} over the benchmark-small fixture, never edited.
@@ -463,11 +618,11 @@ class BenchmarkRunnerTest {
     AtomicInteger forks = new AtomicInteger();
     RecordingLauncher inProcess = new RecordingLauncher(spec -> null);
     WorkerLauncher stopping =
-        (spec, specFile, outcomeFile, logFile, timeout) -> {
+        (specFile, outcomeFile, logFile, timeout) -> {
           if (forks.incrementAndGet() == 2) {
             throw new UncheckedIOException(new IOException("stopped between two forks"));
           }
-          return inProcess.launch(spec, specFile, outcomeFile, logFile, timeout);
+          return inProcess.launch(specFile, outcomeFile, logFile, timeout);
         };
     assertThrows(
         UncheckedIOException.class,

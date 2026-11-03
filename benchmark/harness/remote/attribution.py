@@ -72,6 +72,11 @@ SETTINGS = [
     ("4-workers", 4, [], "four"),
     ("4-workers-1-cpu", 4, [], "single"),
 ]
+def wide_setting(placement: dict) -> tuple:
+    """Change 104.7: the widest setting, one worker per CPU of the placement's "wide" list (one
+    logical CPU of each of cores 1 up to 8)."""
+    workers = len(placement["wide"])
+    return (f"{workers}-workers", workers, [], "wide")
 PARTS = ["callerCpu", "resultWait", "joinWait", "rest"]
 JOIN_PARTS = ["joinQueue", "joinSetup", "joinWork", "joinGap"]
 ROOT_PARTS = ["rootQueue", "rootSetup", "rootWork", "rootParked", "productionEnd"]
@@ -88,15 +93,16 @@ def bench_jar() -> Path:
     return jars[0]
 
 
-def bench_command(java: str, directory: Path, query: str, threads: int, extra: list[str],
-                  cpus: list[int], runs: int, warmup_min: str, warmup_max: str,
-                  recorded: bool) -> list[str]:
-    """One fork of one query in one setting into `directory`, recording when `recorded`."""
+def bench_command(java: str, directory: Path, query: str, path: Path, threads: int,
+                  extra: list[str], cpus: list[int], runs: int, warmup_min: str, warmup_max: str,
+                  recorded: bool, database: Path = DATABASE) -> list[str]:
+    """One fork of query `query` (its text at `path`) in one setting into `directory`, recording
+    when `recorded`."""
     queries = directory / "queries.json"
     queries.write_text(json.dumps({"schema": "ladybug4j.benchmark-queries/1", "queries": [
-        {"name": query, "path": str(QUERY_DIR / f"{query}.cypher")}]}) + "\n")
+        {"name": query, "path": str(path)}]}) + "\n")
     return [java, "--add-modules", "jdk.incubator.vector", "-jar", str(bench_jar()),
-            "--db", str(DATABASE), "--queries", str(queries), "--threads", str(threads), *extra,
+            "--db", str(database), "--queries", str(queries), "--threads", str(threads), *extra,
             "--cpus", ",".join(map(str, cpus)), "--forks", "1", "--runs", str(runs),
             "--warmup-min", warmup_min, "--warmup-max", warmup_max, "--measure-max", "120s",
             "--fork-timeout", "600s",
@@ -107,26 +113,36 @@ def bench_command(java: str, directory: Path, query: str, threads: int, extra: l
             "--out", str(directory / "result.json")]
 
 
+def ldbc_queries(names: list[str] = QUERIES) -> list[tuple[str, Path]]:
+    return [(name, QUERY_DIR / f"{name}.cypher") for name in names]
+
+
 def run_phase(step, java: str, out: Path, placement: dict, runs: int = RUNS,
-              warmup_min: str = WARMUP_MIN, warmup_max: str = WARMUP_MAX) -> None:
+              warmup_min: str = WARMUP_MIN, warmup_max: str = WARMUP_MAX,
+              database: Path = DATABASE, queries: list[tuple[str, Path]] | None = None,
+              settings: list[tuple] | None = None, prefix: str = "attribution") -> None:
     """Runs every setting and query through `step(name, command, timeout, controller=True)`: the
-    bench runner pins its fork to the setting's CPUs itself."""
-    for setting, threads, extra, key in SETTINGS:
-        for query in QUERIES:
+    bench runner pins its fork to the setting's CPUs itself. Defaults: change 104.6's queries and
+    settings over LDBC SF0.1."""
+    for setting, threads, extra, key in settings or SETTINGS:
+        if placement.get(key) is None:
+            raise RuntimeError(f"the placement has no {key!r} CPUs for setting {setting}")
+        for query, path in queries or ldbc_queries():
             directory = out / setting / query
             (directory / "unrecorded").mkdir(parents=True, exist_ok=True)
-            step(f"attribution-{setting}-{query}",
-                 bench_command(java, directory, query, threads, extra, placement[key], runs,
-                               warmup_min, warmup_max, True),
+            step(f"{prefix}-{setting}-{query}",
+                 bench_command(java, directory, query, path, threads, extra, placement[key],
+                               runs, warmup_min, warmup_max, True, database),
                  900, controller=True)
-            step(f"attribution-{setting}-{query}-unrecorded",
-                 bench_command(java, directory / "unrecorded", query, threads, extra,
-                               placement[key], runs, warmup_min, warmup_max, False),
+            step(f"{prefix}-{setting}-{query}-unrecorded",
+                 bench_command(java, directory / "unrecorded", query, path, threads, extra,
+                               placement[key], runs, warmup_min, warmup_max, False, database),
                  900, controller=True)
 
 
-def run_alone(out: Path, java: str, single: list[int], four: list[int], runs: int,
-              warmup_min: str, warmup_max: str) -> None:
+def run_alone(out: Path, java: str, placement: dict, runs: int, warmup_min: str,
+              warmup_max: str, database: Path, queries: list[tuple[str, Path]],
+              settings: list[tuple]) -> None:
     def step(name, command, timeout, controller=False):
         log = out / "logs" / f"{name}.log"
         log.parent.mkdir(parents=True, exist_ok=True)
@@ -140,7 +156,8 @@ def run_alone(out: Path, java: str, single: list[int], four: list[int], runs: in
             except subprocess.TimeoutExpired:
                 code = "timeout"
         print(f"{name}: {code}", flush=True)
-    run_phase(step, java, out, {"single": single, "four": four}, runs, warmup_min, warmup_max)
+    run_phase(step, java, out, placement, runs, warmup_min, warmup_max, database, queries,
+              settings)
 
 
 # ---- analysis ----
@@ -292,12 +309,11 @@ def analyze(directory: Path, jfr: str) -> dict:
 
 
 def table(out: Path, jfr: str) -> dict:
+    """One row per setting and query directory under `out` that holds a result."""
     rows = {}
-    for setting, *_ in SETTINGS:
-        for query in QUERIES:
-            directory = out / setting / query
-            if (directory / "result.json").is_file():
-                rows[f"{setting}/{query}"] = analyze(directory, jfr)
+    for directory in sorted(out.glob("*/*/result.json")):
+        directory = directory.parent
+        rows[f"{directory.parent.name}/{directory.name}"] = analyze(directory, jfr)
     (out / "attribution.json").write_text(json.dumps(rows, indent=2) + "\n")
     (out / "attribution.md").write_text(markdown(rows))
     return rows
@@ -325,6 +341,13 @@ def markdown(rows: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def query_file(path: Path) -> list[tuple[str, Path]]:
+    """The (name, path) entries of a benchmark query file whose entries name paths."""
+    document = json.loads(path.read_text())
+    return [(entry["name"], (path.parent / entry["path"]).resolve())
+            for entry in document["queries"]]
+
+
 def cpu_list(text: str) -> list[int]:
     return [int(part) for part in text.split(",")]
 
@@ -336,6 +359,11 @@ def main() -> int:
     run.add_argument("--out", required=True, type=Path)
     run.add_argument("--single", required=True, type=cpu_list, help="the 1-CPU list, such as 1")
     run.add_argument("--four", required=True, type=cpu_list, help="the 4-CPU list, such as 1,2,3,4")
+    run.add_argument("--wide", type=cpu_list,
+                     help="the widest CPU list (up to 8); adds a setting with one worker per CPU")
+    run.add_argument("--db", type=Path, default=DATABASE, help="the database (default LDBC SF0.1)")
+    run.add_argument("--queries", type=Path,
+                     help="a benchmark query file with paths (default q01, q03, q08, q09)")
     run.add_argument("--runs", type=int, default=RUNS)
     run.add_argument("--warmup-min", default=WARMUP_MIN)
     run.add_argument("--warmup-max", default=WARMUP_MAX)
@@ -347,8 +375,11 @@ def main() -> int:
     jfr = str(args.jdk / "bin/jfr")
     out = args.out.resolve()
     if args.command == "run":
-        run_alone(out, str(args.jdk / "bin/java"), args.single, args.four, args.runs,
-                  args.warmup_min, args.warmup_max)
+        placement = {"single": args.single, "four": args.four, "wide": args.wide}
+        settings = SETTINGS + ([wide_setting(placement)] if args.wide else [])
+        run_alone(out, str(args.jdk / "bin/java"), placement, args.runs,
+                  args.warmup_min, args.warmup_max, args.db.resolve(),
+                  query_file(args.queries) if args.queries else ldbc_queries(), settings)
     print(markdown(table(out, jfr)), end="")
     return 0
 

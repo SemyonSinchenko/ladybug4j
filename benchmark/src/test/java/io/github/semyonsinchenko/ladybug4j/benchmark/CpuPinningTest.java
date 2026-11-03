@@ -75,7 +75,6 @@ class CpuPinningTest {
     Path outcome = directory.resolve("outcome.json");
     WorkerLauncher.Ended ended =
         launcher.launch(
-            null,
             directory.resolve("spec.json"),
             outcome,
             directory.resolve("probe.log"),

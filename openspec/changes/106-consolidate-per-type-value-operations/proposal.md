@@ -4,7 +4,7 @@ Depends on: 105-add-single-source-kernel-emitter.
 
 ## Why
 
-The type tranches (changes 108–115, 125–126, 137 and 151) add about twenty types. Today, the per-type logic for
+The type tranches (changes 119–126, 108–109, 112 and 152) add about twenty types. Today, the per-type logic for
 key encoding, comparison, hashing, equality and payload copying is repeated across the
 following classes:
 - `HashTable`
@@ -31,16 +31,16 @@ right and stays. The duplication is the problem.
   copy a payload out to a vector.
 - The operators above call it through one exhaustive switch per batch or column, not
   per row. Per-row loops stay primitive and monomorphic.
-- The design leaves a place for nested forms (change 125) without implementing them.
+- The design leaves a place for nested forms (change 108) without implementing them.
 - Each operation is a per-value static method of the change 105 kernel contract,
-  so change 135 can fuse key encoding, hashing and equality into generated hash and
+  so change 142 can fuse key encoding, hashing and equality into generated hash and
   aggregate stages without a second implementation.
 - No behavior changes. Existing tests and allocation budgets pass unchanged. `design.md`
   lists the switch sites before and after.
 
 ## Non-goals
 
-New types; nested forms; generated hash or aggregate stages (change 135).
+New types; nested forms; generated hash or aggregate stages (change 142).
 
 ## Capabilities
 

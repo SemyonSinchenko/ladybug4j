@@ -44,8 +44,8 @@ class RunnerArgumentsTest {
             new PrintStream(out, true, StandardCharsets.UTF_8),
             new PrintStream(err, true, StandardCharsets.UTF_8),
             options ->
-                (spec, specFile, outcomeFile, logFile, timeout) -> {
-                  throw new AssertionError("a worker started for " + spec.name());
+                (specFile, outcomeFile, logFile, timeout) -> {
+                  throw new AssertionError("a worker started for " + specFile);
                 });
     return new Run(
         code, out.toString(StandardCharsets.UTF_8), err.toString(StandardCharsets.UTF_8));
@@ -93,6 +93,11 @@ class RunnerArgumentsTest {
     assertEquals(0, options.threads());
     assertEquals(0, options.memoryBudgetBytes());
     assertFalse(options.oneWorkerPerPipeline());
+    assertFalse(options.load());
+    assertEquals(0, options.clients());
+    assertEquals(1, options.seed());
+    assertEquals(Duration.ofSeconds(30), options.loadWarmup());
+    assertEquals(Duration.ofSeconds(60), options.loadMeasure());
     assertNull(options.cpus());
     assertEquals(directory.resolve("build/perf/20261101-120000-bench/result.json"), options.out());
     assertEquals(List.of(), options.jvmArgs());
@@ -150,6 +155,10 @@ class RunnerArgumentsTest {
             new String[] {"--cpus", "3-1"},
             new String[] {"--cpus", "a"},
             new String[] {"--modes", "eager,eager"},
+            new String[] {"--clients", "0"},
+            new String[] {"--clients", "-2"},
+            new String[] {"--seed", "-1"},
+            new String[] {"--load-measure", "0s"},
             new String[] {"--unknown", "1"});
     for (String[] option : cases) {
       Run run = run(directory, "--db", db(), "--queries", queries, option[0], option[1]);
@@ -235,6 +244,18 @@ class RunnerArgumentsTest {
   // Help (task 3.3)
 
   @Test
+  void anInvalidClientCountNamesTheOption() throws IOException {
+    rejected(
+        "--clients must be at least 1, got 0",
+        "--db",
+        db(),
+        "--queries",
+        validQueries().toString(),
+        "--clients",
+        "0");
+  }
+
+  @Test
   void helpPrintsAndExitsZero() {
     Run run = run(directory, "--help");
     assertEquals(0, run.exitCode());
@@ -267,7 +288,13 @@ class RunnerArgumentsTest {
       case "--db" -> db();
       case "--queries" -> directory.resolve("queries.json").toString();
       case "--modes" -> "interpreted,eager,tiered";
-      case "--warmup-min", "--warmup-max", "--measure-max", "--fork-timeout" -> "20s";
+      case "--warmup-min",
+          "--warmup-max",
+          "--measure-max",
+          "--fork-timeout",
+          "--load-warmup",
+          "--load-measure" ->
+          "20s";
       case "--spread" -> "0.1";
       case "--memory-budget" -> "1g";
       case "--cpus" -> "0";

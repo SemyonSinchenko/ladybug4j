@@ -70,7 +70,7 @@ amended by that decision.
 ## Non-goals
 
 New functions or types; tiered or asynchronous compilation (change 107); per-type row
-operations for operators (change 106); hash and aggregate stages (change 135).
+operations for operators (change 106); hash and aggregate stages (change 142).
 
 ## Capabilities
 

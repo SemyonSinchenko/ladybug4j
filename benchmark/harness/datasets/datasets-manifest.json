@@ -6700,8 +6700,41 @@
       "shellTimeoutSeconds": 7200,
       "archive": {
         "url": "https://datasets.ldbcouncil.org/snb-interactive-v1/social_network-sf1-CsvBasic-StringDateFormatter.tar.zst",
-        "sizeBytes": null,
-        "sha256": null
+        "sizeBytes": 241007155,
+        "sha256": "5d74f5b0b0570eb593b3317e14ffab3d5dd181efb7e2c947e0ed0409c377b23d"
+      },
+      "tableCounts": {
+        "Comment": 2052169,
+        "Tagclass": 71,
+        "Tag": 16080,
+        "Place": 1460,
+        "Person": 9892,
+        "Forum": 90492,
+        "Organisation": 7955,
+        "Post": 1003605,
+        "isPartOf": 1454,
+        "commentHasCreator": 2052169,
+        "knows": 180623,
+        "postIsLocatedIn": 1003605,
+        "studyAt": 7949,
+        "personIsLocatedIn": 9892,
+        "hasModerator": 90492,
+        "likePost": 751677,
+        "replyOfPost": 1011420,
+        "hasInterest": 229166,
+        "containerOf": 1003605,
+        "workAt": 21654,
+        "hasMember": 1611869,
+        "hasType": 16080,
+        "replyOfComment": 1040749,
+        "commentHasTag": 2698393,
+        "forumHasTag": 309766,
+        "postHasTag": 713258,
+        "isSubclassOf": 70,
+        "likeComment": 1438418,
+        "postHasCreator": 1003605,
+        "commentIsLocatedIn": 2052169,
+        "organisationIsLocatedIn": 7955
       }
     }
   ],
@@ -6720,7 +6753,46 @@
         }
       ],
       "schemaSource": "the prebuilt database's own catalog. The revision's other sources are icebug-disk CSR files whose icebug-disk/schema.cypher declares tables WITH (format = 'icebug-disk'), not Parquet COPY sources for native tables, so the Parquet rebuild does not apply",
-      "pinnedFrom": "Hub tree API at the revision: path, size, and LFS SHA-256"
+      "pinnedFrom": "Hub tree API at the revision: path, size, and LFS SHA-256",
+      "conversion": {
+        "sourceStorageVersion": 47,
+        "query": "MATCH (n:Person) RETURN count(*);",
+        "shellTimeoutSeconds": 1800,
+        "note": "v0.22.1 runs a forced checkpoint when a read-write database closes (forceCheckpointOnClose, src/main/database.cpp:204), which rewrites the header at storage version 49; two conversions differ in 50 bytes (pages 128507-128508), so the result is verified by version and table counts",
+        "tableCounts": {
+          "City": 1343,
+          "Tag": 16080,
+          "Company": 1575,
+          "Continent": 6,
+          "TagClass": 71,
+          "Person": 11000,
+          "Country": 111,
+          "Message": 3809607,
+          "Forum": 109617,
+          "University": 6380,
+          "Person_isLocatedIn_City": 11000,
+          "Forum_hasModerator_Person": 109617,
+          "Forum_hasMember_Person": 3268415,
+          "University_isLocatedIn_City": 6380,
+          "Message_hasTag_Tag": 3963522,
+          "Person_studyAt_University": 8880,
+          "Person_knows_Person": 452586,
+          "City_isPartOf_Country": 1343,
+          "Person_likes_Message": 2521160,
+          "TagClass_isSubclassOf_TagClass": 70,
+          "Tag_hasType_TagClass": 16080,
+          "Message_hasCreator_Person": 3809607,
+          "Message_isLocatedIn_Country": 3809607,
+          "Message_replyOf_Message": 2580332,
+          "Comment_replyOf_Post": 1274592,
+          "Company_isLocatedIn_Country": 1575,
+          "Country_isPartOf_Continent": 111,
+          "Forum_containerOf_Message": 1229275,
+          "Person_hasInterest_Tag": 255596,
+          "Person_workAt_Company": 23600,
+          "Forum_hasTag_Tag": 354213
+        }
+      }
     }
   ],
   "temporal": {
@@ -8074,6 +8146,151 @@
             4
           ],
           "orderFixed": true
+        }
+      }
+    }
+  },
+  "lsqb": {
+    "dataset": "hf-lsqb-sf1",
+    "files": {
+      "q1.cypher": "23ac18017dd8d46e7a8cbf76156a5710a989a63839f779dae6f03ae1999551f7",
+      "q2.cypher": "e483ad9b564530c491d117b32647c7ddfecd94aa09645238c1ebba47e2c68dfe",
+      "q3.cypher": "213f14478e96a85d446d932875e80e18b3401d95bb6e5f575bcb7553b558e211",
+      "q4.cypher": "5401621d15f160515ad11dd9cfeea00775715cc4f073f17a5e514e19089bdacb",
+      "q5.cypher": "02ff2f762e43b492ee3e5eb9860819a4c8011fe1a7fc5821dd4caea5effb6fe6",
+      "q6.cypher": "1e13282b94fde5d4d01f3369e51947ad6fc8d2ca0bb6f458d5b0b05267e2c449",
+      "q7.cypher": "089b38dbcf88d4d922abf87be1bb55a3041796f463d9a7594549301b6dfca6cb",
+      "q8.cypher": "10157bac19e537fef69240a176b3c49cd3a0c16074f85697dc3a493c1d88f20f",
+      "q9.cypher": "48aac0607708f73013485ce120b6f8db1ac6ab7a0e6f07773cfaf8a7b64b4e01",
+      "lsqb.queries.json": "20c0fc0214015375e94c8fa00b64abc06eb88186d8f4109f406ce2db7296fcf8",
+      "provenance.yaml": "9d7b22681f89ac9aac85826b496109dc49e8b7732d62e5843e7ba0b57be66ce5",
+      "LICENSE.txt": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5",
+      "NOTICE.txt": "751cbf43eb710d1a57e32ae3e88335922823d44da2a4e3d1d75c868e575d4728"
+    },
+    "results": {
+      "oracle": {
+        "asset": "liblbug-linux-x86_64.tar.gz",
+        "assetSha256": "b8e793e85562e1078b4f61a50fec5e920869683368ebd47adfac389bbb1061f8",
+        "reportedVersion": "0.22.1",
+        "entryPoint": "native_runner.py worker: lbug_connection_prepare and lbug_connection_execute on the read-only database, the change 102 checksum over typed C API values"
+      },
+      "entries": {
+        "q1": {
+          "querySha256": "23ac18017dd8d46e7a8cbf76156a5710a989a63839f779dae6f03ae1999551f7",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 221636419,
+            "unorderedChecksum": "26856dfcd7e8af1c"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 221636419,
+            "unorderedChecksum": "26856dfcd7e8af1c"
+          }
+        },
+        "q2": {
+          "querySha256": "e483ad9b564530c491d117b32647c7ddfecd94aa09645238c1ebba47e2c68dfe",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 1085627,
+            "unorderedChecksum": "7a97eb32df149ba6"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 1085627,
+            "unorderedChecksum": "7a97eb32df149ba6"
+          }
+        },
+        "q3": {
+          "querySha256": "213f14478e96a85d446d932875e80e18b3401d95bb6e5f575bcb7553b558e211",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 753570,
+            "unorderedChecksum": "06e12f68cb2bf093"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 753570,
+            "unorderedChecksum": "06e12f68cb2bf093"
+          }
+        },
+        "q4": {
+          "querySha256": "5401621d15f160515ad11dd9cfeea00775715cc4f073f17a5e514e19089bdacb",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 14836038,
+            "unorderedChecksum": "33f4f5ee830b3adf"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 14836038,
+            "unorderedChecksum": "33f4f5ee830b3adf"
+          }
+        },
+        "q5": {
+          "querySha256": "02ff2f762e43b492ee3e5eb9860819a4c8011fe1a7fc5821dd4caea5effb6fe6",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 13824510,
+            "unorderedChecksum": "b96a6024c46ce93a"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 13824510,
+            "unorderedChecksum": "b96a6024c46ce93a"
+          }
+        },
+        "q6": {
+          "querySha256": "1e13282b94fde5d4d01f3369e51947ad6fc8d2ca0bb6f458d5b0b05267e2c449",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 1668134320,
+            "unorderedChecksum": "ea07984b8086039d"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 1668134320,
+            "unorderedChecksum": "ea07984b8086039d"
+          }
+        },
+        "q7": {
+          "querySha256": "089b38dbcf88d4d922abf87be1bb55a3041796f463d9a7594549301b6dfca6cb",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 26190133,
+            "unorderedChecksum": "b13ad0a8a7c70f71"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 26190133,
+            "unorderedChecksum": "b13ad0a8a7c70f71"
+          }
+        },
+        "q8": {
+          "querySha256": "10157bac19e537fef69240a176b3c49cd3a0c16074f85697dc3a493c1d88f20f",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 6907213,
+            "unorderedChecksum": "f7800d7c9e349267"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 6907213,
+            "unorderedChecksum": "f7800d7c9e349267"
+          }
+        },
+        "q9": {
+          "querySha256": "48aac0607708f73013485ce120b6f8db1ac6ab7a0e6f07773cfaf8a7b64b4e01",
+          "threads1": {
+            "rows": 1,
+            "firstValue": 1596153418,
+            "unorderedChecksum": "fa46c49ecba0dba4"
+          },
+          "threads4": {
+            "rows": 1,
+            "firstValue": 1596153418,
+            "unorderedChecksum": "fa46c49ecba0dba4"
+          }
         }
       }
     }

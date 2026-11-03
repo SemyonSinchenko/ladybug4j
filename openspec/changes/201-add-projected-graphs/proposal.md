@@ -1,6 +1,6 @@
 # Proposal
 
-Depends on: 140-add-shortest-paths.
+Depends on: 144-add-shortest-paths.
 
 Status: deferred. Not in the order table since the 2026-10-31 replan; the graph-algorithm
 layer, the graph layout view and the Valhalla spike wait for a maintainer decision. The
@@ -19,7 +19,7 @@ Upstream's algorithm extension runs on projected graphs (`CALL project_graph(...
   CSR into off-heap buffers in the `DERIVED` pool. It is evictable by rebuild and
   reported in `memoryStatus()`.
 - Needs the table-function call path for `CALL`, which this change implements
-  minimally for projection functions. General table functions come in change 150.
+  minimally for projection functions. General table functions come in change 151.
 - **Tests:** projection lifecycle, filters, memory accounting, and eviction and
   rebuild.
 

@@ -329,7 +329,8 @@ final class BenchmarkWorker {
     }
   }
 
-  private static UnsupportedFeatureException unsupported(Throwable failure) {
+  /** The unsupported-feature cause of {@code failure}, or null. */
+  static UnsupportedFeatureException unsupported(Throwable failure) {
     for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
       if (cause instanceof UnsupportedFeatureException unsupported) {
         return unsupported;

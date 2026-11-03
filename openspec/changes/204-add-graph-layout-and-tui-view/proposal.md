@@ -1,6 +1,6 @@
 # Proposal
 
-Depends on: 149-add-remaining-string-functions.
+Depends on: 150-add-remaining-string-functions.
 
 Status: deferred. Not in the order table since the 2026-10-31 replan; the graph-algorithm
 layer, the graph layout view and the Valhalla spike wait for a maintainer decision. The

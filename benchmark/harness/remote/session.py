@@ -40,7 +40,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import attribution  # noqa: E402  (the kit's sibling module)
+import attribution  # noqa: E402  (the kit's sibling modules)
+import scale_map  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[3]
 DATASETS = REPO / ".build-cache/datasets"
@@ -77,6 +78,15 @@ PHASES = [
     # with --phases 12: 4 queries x 4 settings, 1 000 measured runs each, with JFR events, and the
     # same runs without them.
     (12, "attribution", 60, 0),
+    # Added on 2026-11-03 for change 104.7 (scale_map.py), on request: the scale map on one
+    # instance (--phases 0,2,13,15), the server view on another (--phases 0,2,14,15).
+    (13, "scale-map", 480, 0),
+    (14, "server-view", 180, 0),
+    (15, "calibration-closing", 15, 0),
+    # Added on 2026-11-03 after phase 14 showed that a database's thread count is shared by its
+    # connections: one worker per query on the full pool (--phases 16,17 after 0,2,14,15).
+    (16, "server-view-per-query", 60, 0),
+    (17, "calibration-final", 15, 0),
 ]
 # The JMH presets of build-logic JmhPreset (full for calibrations, smoke for dry runs) and the
 # session's grid options: two forks, ten measured iterations pooled per cell.
@@ -439,6 +449,27 @@ class Session:
         rows = attribution.table(out, str(self.jdk / "bin/jfr"))
         self.log(f"attribution: {len(rows)} rows in attribution/attribution.md")
 
+    def phase_13(self) -> None:
+        scale_map.run_scale_map(self)
+        self.log("scale map: report in scale-map/scale-map.md")
+
+    def phase_14(self) -> None:
+        if len(self.placement["server"]) < 4:
+            raise SessionStop("the server view needs at least 4 measured cores")
+        scale_map.run_server_view(self)
+        self.log("server view: report in server-view/server-view.md")
+
+    def phase_16(self) -> None:
+        scale_map.run_capped_view(self)
+        self.log("server view per query: report in server-view-per-query/server-view.md")
+
+    def phase_17(self) -> None:
+        self.calibration(3)
+
+    def phase_15(self) -> None:
+        # The closing calibration of a change 104.7 session, which runs no phase 5.
+        self.calibration(2)
+
     def native(self, name: str, db: Path, queries: Path, threads: int, extra: list[str] | None = None,
                timeout: float = 3 * 3600) -> bool:
         cpus = self.placement["single"] if threads == 1 else self.placement["four"]
@@ -676,6 +707,11 @@ def placement() -> dict:
         raise SessionStop(f"the placement needs at least 5 physical cores, found {len(ordered)}")
     return {"cores": ordered, "osCpus": ordered[0], "single": [ordered[1][0]],
             "four": [ordered[i][0] for i in range(1, 5)],
+            # Change 104.7: one logical CPU of each of cores 1 up to 8 for the widest worker
+            # setting (7 on an 8-core instance), and one of every core but core 0 for the
+            # load-mode server view.
+            "wide": [ordered[i][0] for i in range(1, min(9, len(ordered)))],
+            "server": [core[0] for core in ordered[1:]],
             # Cold-path runs: the JIT threads get their own core (design D2).
             "coldPath": [ordered[1][0], ordered[2][0]],
             "idleSiblings": [cpu for core in ordered[1:5] for cpu in core[1:]],

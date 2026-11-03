@@ -28,6 +28,10 @@ import java.util.Locale;
  * @param memoryBudgetBytes the engine's memory budget; 0 for the engine default
  * @param oneWorkerPerPipeline whether every pipeline runs one worker on a database of {@code
  *     threads} scheduler threads ({@code ExecutionOptions.singleWorkerPipelines}, change 104.6)
+ * @param clients the load-mode client count; 0 runs the measurement mode
+ * @param seed the load-mode client order seed ({@link ClientOrder})
+ * @param loadWarmup the load-mode warm-up time
+ * @param loadMeasure the load-mode measurement time
  * @param cpus the Linux CPU list every fork is restricted to, or null
  * @param out the result document path
  * @param jvmArgs extra options of every fork JVM, in order
@@ -48,6 +52,10 @@ record RunnerOptions(
     int threads,
     long memoryBudgetBytes,
     boolean oneWorkerPerPipeline,
+    int clients,
+    long seed,
+    Duration loadWarmup,
+    Duration loadMeasure,
     String cpus,
     Path out,
     List<String> jvmArgs,
@@ -70,6 +78,10 @@ record RunnerOptions(
           "--threads",
           "--memory-budget",
           "--one-worker-per-pipeline",
+          "--clients",
+          "--seed",
+          "--load-warmup",
+          "--load-measure",
           "--cpus",
           "--out",
           "--jvm-arg",
@@ -106,6 +118,12 @@ record RunnerOptions(
                                  Run each part of a query on one worker while
                                  the --threads worker threads still exist. For
                                  measurements only.
+        --clients <n>            Load mode: run all queries at once from n
+                                 connections, see below. Default: off.
+        --seed <n>               Load mode: the seed of each connection's query
+                                 order. Default: 1.
+        --load-warmup <time>     Load mode: time before measuring. Default: 30s.
+        --load-measure <time>    Load mode: time measured. Default: 60s.
         --cpus <list>            Run only on these CPUs, such as 0-3,8 (Linux).
                                  Default: no restriction.
         --out <file>             Result file. Default:
@@ -142,6 +160,29 @@ record RunnerOptions(
       minNanos over the measured runs of all processes. Facts that are not known
       are null.
 
+      Load mode (--clients):
+        One process per mode opens the database once. Each connection runs the
+        queries over and over in its own shuffled order until the warm-up and
+        measurement times are over; every result is read to the end and checked.
+        --forks, --runs, --warmup-min, --warmup-max, --window, --spread and
+        --measure-max do not apply.
+
+      Load result file fields:
+        schema, engine, engineVersion, startedAt, settings, engineOptions, jvm, os,
+        machine, database, runs
+
+      Each entry of runs, one per mode:
+        mode, status, diagnosticId, message, measuredExecutions,
+        executionsPerSecond, processCpuNanos, verificationNanos, queries
+
+      Each entry of a run's queries:
+        name, status, diagnosticId, message, rows, unorderedChecksum,
+        measuredExecutions, executionsPerSecond, latency
+
+      latency holds medianNanos, p95Nanos, p99Nanos and maxNanos over the
+      measured executions of all connections. verificationNanos is null here;
+      the native runner lists its checking time per connection.
+
       Exit codes: 0 when every query is ok or unsupported; 1 when any query
       failed, timed out, returned different results between runs or between
       modes; 2 for invalid arguments.
@@ -173,6 +214,10 @@ record RunnerOptions(
     int threads = 0;
     long memoryBudget = 0;
     boolean oneWorkerPerPipeline = false;
+    int clients = 0;
+    long seed = 1;
+    Duration loadWarmup = Duration.ofSeconds(30);
+    Duration loadMeasure = Duration.ofSeconds(60);
     String cpus = null;
     Path out = null;
     List<String> jvmArgs = new ArrayList<>();
@@ -206,6 +251,10 @@ record RunnerOptions(
         case "--fork-timeout" -> forkTimeout = duration(name, value, false);
         case "--threads" -> threads = nonNegative(name, value);
         case "--memory-budget" -> memoryBudget = size(name, value);
+        case "--clients" -> clients = positive(name, value);
+        case "--seed" -> seed = nonNegativeLong(name, value);
+        case "--load-warmup" -> loadWarmup = duration(name, value, true);
+        case "--load-measure" -> loadMeasure = duration(name, value, false);
         case "--cpus" -> cpus = CpuList.validate(value);
         case "--out" -> out = Path.of(value);
         case "--jvm-arg" -> jvmArgs.add(value);
@@ -245,6 +294,10 @@ record RunnerOptions(
         threads,
         memoryBudget,
         oneWorkerPerPipeline,
+        clients,
+        seed,
+        loadWarmup,
+        loadMeasure,
         cpus,
         out.normalize(),
         jvmArgs,
@@ -267,6 +320,10 @@ record RunnerOptions(
         0,
         0,
         false,
+        0,
+        0,
+        Duration.ZERO,
+        Duration.ZERO,
         null,
         null,
         List.of(),
@@ -309,6 +366,24 @@ record RunnerOptions(
       throw new IllegalArgumentException(name + " must not be negative, got " + value);
     }
     return number;
+  }
+
+  private static long nonNegativeLong(String name, String value) {
+    long number;
+    try {
+      number = Long.parseLong(value.strip());
+    } catch (NumberFormatException malformed) {
+      throw new IllegalArgumentException(name + " must be a whole number, got '" + value + "'");
+    }
+    if (number < 0) {
+      throw new IllegalArgumentException(name + " must not be negative, got " + value);
+    }
+    return number;
+  }
+
+  /** Whether the options ask for load mode. */
+  boolean load() {
+    return clients > 0;
   }
 
   private static int integer(String name, String value) {

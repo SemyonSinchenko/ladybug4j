@@ -30,6 +30,17 @@ With a client count `n`, the native runner SHALL start one fresh worker process 
 - **WHEN** the native load worker does not finish within the fork timeout
 - **THEN** it is killed, the run is reported as `timeout`, and the runner exits with code 1
 
+### Requirement: Native load threads per query
+In native load mode, a threads-per-query limit SHALL cap every client connection's native threads per execution, while the database keeps the given native thread count. Outside load mode the limit SHALL be refused with code 2.
+
+#### Scenario: Threads per query
+- **WHEN** a native load run is started with 7 threads and at most 1 thread per query
+- **THEN** the database opens with 7 native threads, every client connection is limited to 1 thread per execution, and the document records both
+
+#### Scenario: Threads per query outside load mode
+- **WHEN** the native runner is started with a threads-per-query limit and no client count
+- **THEN** it exits with code 2 naming the option, and no worker starts
+
 ### Requirement: Native load timing
 In native load mode, each timed execution SHALL span the native execution call until the native result is complete, as in measurement mode. Reading the result for verification SHALL stay outside the timed window, and the client's next execution SHALL start only after it.
 

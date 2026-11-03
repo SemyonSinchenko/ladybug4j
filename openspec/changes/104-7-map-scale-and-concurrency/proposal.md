@@ -44,7 +44,7 @@ startup data.
   afterwards.
 - LDBC SF10 or larger. The maintainer may add it to a later session.
 - Arrow Flight or another server front end. The server view runs in-process connections.
-- Query parameters (change 109): load mixes use literal query texts.
+- Query parameters (change 120): load mixes use literal query texts.
 
 ## Capabilities
 

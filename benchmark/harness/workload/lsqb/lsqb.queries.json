@@ -1,0 +1,41 @@
+{
+  "schema": "ladybug4j.benchmark-queries/1",
+  "queries": [
+    {
+      "name": "lsqb-q1",
+      "path": "q1.cypher"
+    },
+    {
+      "name": "lsqb-q2",
+      "path": "q2.cypher"
+    },
+    {
+      "name": "lsqb-q3",
+      "path": "q3.cypher"
+    },
+    {
+      "name": "lsqb-q4",
+      "path": "q4.cypher"
+    },
+    {
+      "name": "lsqb-q5",
+      "path": "q5.cypher"
+    },
+    {
+      "name": "lsqb-q6",
+      "path": "q6.cypher"
+    },
+    {
+      "name": "lsqb-q7",
+      "path": "q7.cypher"
+    },
+    {
+      "name": "lsqb-q8",
+      "path": "q8.cypher"
+    },
+    {
+      "name": "lsqb-q9",
+      "path": "q9.cypher"
+    }
+  ]
+}

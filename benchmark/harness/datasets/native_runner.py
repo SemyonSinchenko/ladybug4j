@@ -16,8 +16,14 @@ The controller writes one `ladybug4j.benchmark-result/1` document atomically, wi
 `native`, mode `native`, and null JVM, code generation and C2 facts.
 
     native_runner.py --db <file> --queries <file> [options]   measure (see --help)
-    native_runner.py --self-test                              checksum test vectors, no library
+    native_runner.py --self-test                              checksum and client order vectors
     native_runner.py --worker <spec> <outcome>                one worker (internal)
+    native_runner.py --load-worker <spec> <outcome>           one load-mode worker (internal)
+
+With `--clients`, the load mode of change 104.7 runs instead: one worker process opens the
+database once and runs that many client threads, each with its own native connection, in the
+Java runner's `ClientOrder`; ctypes releases the interpreter lock during every library call, so
+executions overlap, while reading results back for verification holds it.
 
 Only the worker imports ctypes; `datasets.py --check-offline` imports this module for the
 self-test.
@@ -45,9 +51,14 @@ sys.path.insert(0, str(REPO / "tools"))
 from lbug_oracle import CACHE, NATIVE_TARGET, ORACLE_ASSET  # noqa: E402
 
 RESULT_SCHEMA = "ladybug4j.benchmark-result/1"
+LOAD_SCHEMA = "ladybug4j.load-result/1"
+JOIN_TIMEOUT_SECONDS = 30
 QUERIES_SCHEMA = "ladybug4j.benchmark-queries/1"
 VECTORS = REPO / ("benchmark/src/test/resources/io/github/semyonsinchenko/ladybug4j/benchmark/"
                   "checksum-vectors.json")
+ORDER_VECTORS = VECTORS.with_name("client-order-vectors.json")
+MASK64 = (1 << 64) - 1
+GOLDEN = 0x9E3779B97F4A7C15
 MAGIC = b"LBUG"
 MAX_CPU = 65_535
 PROBE_TIMEOUT_SECONDS = 60
@@ -81,6 +92,14 @@ Options:
                            available CPU. Default: 0.
   --buffer-pool <size>     Memory for the database, such as 512m or 8g.
                            Default: the library's default.
+  --clients <n>            Load mode: run all queries at once from n
+                           connections, as ladybug4j-bench does. Default: off.
+  --seed <n>               Load mode: the seed of each connection's query
+                           order. Default: 1.
+  --load-warmup <time>     Load mode: time before measuring. Default: 30s.
+  --load-measure <time>    Load mode: time measured. Default: 60s.
+  --threads-per-query <n>  Load mode: the most threads one query may use, out
+                           of --threads. Default: --threads.
   --cpus <list>            Run only on these CPUs, such as 0-3,8 (Linux).
                            Default: no restriction.
   --out <file>             Result file. Default:
@@ -93,13 +112,18 @@ Queries with parameters are reported as unsupported. The result file has the
 fields of ladybug4j-bench; mode is always native, and the Java and code
 generation facts are null.
 
+In load mode the result file has the fields of a ladybug4j-bench load result;
+verificationNanos lists, per connection, the time spent reading and checking
+the results of its measured executions.
+
 Exit codes: 0 when every query is ok or unsupported; 1 when any query
 failed, timed out or returned different results between runs; 2 for invalid
 arguments or a library that differs from the pinned release.
 """
 OPTIONS = ("--db", "--queries", "--forks", "--warmup-min", "--warmup-max", "--window", "--spread",
-           "--runs", "--measure-max", "--fork-timeout", "--threads", "--buffer-pool", "--cpus",
-           "--out", "--help")
+           "--runs", "--measure-max", "--fork-timeout", "--threads", "--buffer-pool", "--clients",
+           "--seed", "--load-warmup", "--load-measure", "--threads-per-query", "--cpus", "--out",
+           "--help")
 
 
 class Invalid(Exception):
@@ -248,6 +272,48 @@ def self_test_problems() -> list[str]:
     return problems
 
 
+class ClientOrder:
+    """The Java runner's `ClientOrder`: per-round Fisher-Yates permutations of the query indices,
+    driven by SplitMix64 seeded with `seed ^ ((client + 1) * GOLDEN)`, all modulo 2^64."""
+
+    def __init__(self, seed: int, client: int, queries: int):
+        if queries < 1 or client < 0:
+            raise ValueError(f"queries {queries}, client {client}")
+        self.state = (seed ^ ((client + 1) * GOLDEN)) & MASK64
+        self.round = list(range(queries))
+        self.position = queries
+
+    def next(self) -> int:
+        if self.position == len(self.round):
+            self.round = list(range(len(self.round)))
+            for i in range(len(self.round) - 1, 0, -1):
+                j = self.split_mix() % (i + 1)
+                self.round[i], self.round[j] = self.round[j], self.round[i]
+            self.position = 0
+        index = self.round[self.position]
+        self.position += 1
+        return index
+
+    def split_mix(self) -> int:
+        self.state = (self.state + GOLDEN) & MASK64
+        z = self.state
+        z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & MASK64
+        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & MASK64
+        return z ^ (z >> 31)
+
+
+def order_problems() -> list[str]:
+    """Every committed client-order vector, recomputed."""
+    problems = []
+    for vector in json.loads(ORDER_VECTORS.read_text())["vectors"]:
+        order = ClientOrder(vector["seed"], vector["client"], vector["queries"])
+        actual = [order.next() for _ in vector["order"]]
+        if actual != vector["order"]:
+            problems.append(f"client order vector {vector['name']}: computed {actual}, committed "
+                            f"{vector['order']}")
+    return problems
+
+
 # ---------------------------------------------------------------------------------------------
 # Controller: arguments, query file, library, database, machine
 
@@ -319,7 +385,8 @@ def parse(args: list[str], working: Path, stamp: str) -> dict | None:
     options = {"db": None, "queries": None, "forks": 1, "warmupMin": 1_000_000_000,
                "warmupMax": 20_000_000_000, "window": 5, "spread": 0.05, "runs": 10,
                "measureMax": 60_000_000_000, "forkTimeout": 600_000_000_000, "threads": 0,
-               "bufferPool": 0, "cpus": None, "out": None}
+               "bufferPool": 0, "clients": 0, "seed": 1, "loadWarmup": 30_000_000_000,
+               "loadMeasure": 60_000_000_000, "threadsPerQuery": 0, "cpus": None, "out": None}
     i = 0
     while i < len(args):
         name = args[i]
@@ -355,6 +422,16 @@ def parse(args: list[str], working: Path, stamp: str) -> dict | None:
             options["threads"] = integer(name, value, 0)
         elif name == "--buffer-pool":
             options["bufferPool"] = size(name, value)
+        elif name == "--clients":
+            options["clients"] = integer(name, value, 1)
+        elif name == "--seed":
+            options["seed"] = integer(name, value, 0)
+        elif name == "--load-warmup":
+            options["loadWarmup"] = duration_nanos(name, value, True)
+        elif name == "--load-measure":
+            options["loadMeasure"] = duration_nanos(name, value, False)
+        elif name == "--threads-per-query":
+            options["threadsPerQuery"] = integer(name, value, 1)
         elif name == "--cpus":
             cpu_list(value)
             options["cpus"] = value
@@ -368,6 +445,10 @@ def parse(args: list[str], working: Path, stamp: str) -> dict | None:
         raise Invalid("missing --queries: the query file")
     if options["warmupMax"] < options["warmupMin"]:
         raise Invalid("--warmup-max is shorter than --warmup-min")
+    if options["seed"] > (1 << 63) - 1:
+        raise Invalid(f"--seed is out of range: {options['seed']}")
+    if options["threadsPerQuery"] and not options["clients"]:
+        raise Invalid("--threads-per-query applies only with --clients")
     out = options["out"]
     if out is None:
         out = working / "build/perf" / f"{stamp}-native" / "result.json"
@@ -701,8 +782,16 @@ def controller(args: list[str]) -> int:
     except Invalid as invalid:
         print(f"native_runner: {invalid}", file=sys.stderr)
         return 2
+    if options["clients"]:
+        parameterized = [query["name"] for query in queries if query["parameters"]]
+        if parameterized:
+            print(f"native_runner: load mode cannot run query {parameterized[0]}, which has "
+                  f"parameter values", file=sys.stderr)
+            return 2
     workers = options["out"].parent / "workers"
     workers.mkdir(parents=True, exist_ok=True)
+    if options["clients"]:
+        return load_controller(options, queries, library, version, workers, database, started)
     entries = []
     failed = False
     for index, query in enumerate(queries):
@@ -743,6 +832,91 @@ def controller(args: list[str]) -> int:
     return 1 if failed else 0
 
 
+def load_controller(options: dict, queries: list[dict], library: Path, version: str,
+                    workers: Path, database: dict, started) -> int:
+    """Load mode: one worker process for every query and client, then the load document."""
+    spec_file = workers / "load-native-spec.json"
+    outcome_file = workers / "load-native-outcome.json"
+    log_file = workers / "load-native.log"
+    outcome_file.unlink(missing_ok=True)
+    write_atomically(spec_file, {
+        "names": [query["name"] for query in queries],
+        "cyphers": [query["cypher"] for query in queries],
+        "database": str(options["db"]), "library": str(library), "threads": options["threads"],
+        "bufferPoolBytes": options["bufferPool"], "clients": options["clients"],
+        "seed": options["seed"], "warmupNanos": options["loadWarmup"],
+        "measureNanos": options["loadMeasure"], "threadsPerQuery": options["threadsPerQuery"]})
+    command = [sys.executable, "-I", str(Path(__file__).resolve()), "--load-worker",
+               str(spec_file), str(outcome_file)]
+    if options["cpus"]:
+        command = ["taskset", "-c", options["cpus"], *command]
+    timeout = options["forkTimeout"] / 1e9
+    run = None
+    with log_file.open("w") as log:
+        try:
+            code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT,
+                                  stdin=subprocess.DEVNULL, timeout=timeout).returncode
+            if outcome_file.is_file():
+                try:
+                    run = json.loads(outcome_file.read_text())
+                except json.JSONDecodeError:
+                    run = None
+            failure = f"the worker exited with code {code} without a result"
+        except subprocess.TimeoutExpired:
+            failure = f"stopped after the fork timeout of {timeout:g} s"
+            code = None
+    if run is None:
+        tail = "\n".join(log_file.read_text(errors="replace").splitlines()[-20:]) or "no output"
+        run = {"mode": "native", "status": "timeout" if code is None else "failed",
+               "diagnosticId": None,
+               "message": failure if code is None else f"{failure}: {tail}",
+               "measuredExecutions": None, "executionsPerSecond": None,
+               "processCpuNanos": None, "verificationNanos": None, "queries": None}
+    failed = run["status"] != "ok" or any(
+        entry["status"] not in ("ok", "unsupported") for entry in run["queries"] or [])
+    line = f"load [native]: {run['status']}"
+    if run.get("executionsPerSecond") is not None:
+        line += (f", {run['executionsPerSecond']:.1f} executions/s over "
+                 f"{run['measuredExecutions']} executions")
+    elif run.get("message"):
+        line += f": {run['message']}"
+    print(line, flush=True)
+    document = {
+        "schema": LOAD_SCHEMA,
+        "engine": "native",
+        "engineVersion": version,
+        "startedAt": started.strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+        "settings": {
+            "queries": str(options["queries"]), "modes": ["native"],
+            "clients": options["clients"], "seed": options["seed"],
+            "warmupNanos": options["loadWarmup"], "measureNanos": options["loadMeasure"],
+            "forkTimeoutNanos": options["forkTimeout"], "cpus": options["cpus"],
+        },
+        "engineOptions": {"threads": options["threads"],
+                          "bufferPoolBytes": options["bufferPool"] or None,
+                          "threadsPerQuery": options["threadsPerQuery"] or None},
+        "jvm": None,
+        "os": {"name": platform.system(), "version": platform.release(),
+               "arch": platform.machine()},
+        "machine": machine_facts(options["cpus"]),
+        "database": database,
+        "runs": [run],
+    }
+    write_atomically(options["out"], document)
+    print(f"Results written to {options['out']}")
+    return 1 if failed else 0
+
+
+def latency(ordered: list[int]) -> dict:
+    """LoadWorker.latency of the Java runner: median, nearest-rank p95 and p99, maximum."""
+    n = len(ordered)
+    if n == 0:
+        return {"medianNanos": None, "p95Nanos": None, "p99Nanos": None, "maxNanos": None}
+    median = float(ordered[n // 2]) if n % 2 else ordered[n // 2 - 1] / 2 + ordered[n // 2] / 2
+    return {"medianNanos": median, "p95Nanos": ordered[math.ceil(0.95 * n) - 1],
+            "p99Nanos": ordered[math.ceil(0.99 * n) - 1], "maxNanos": ordered[-1]}
+
+
 # ---------------------------------------------------------------------------------------------
 # Worker: one query in one fresh process
 
@@ -774,26 +948,48 @@ class Native:
         if self.lib.lbug_database_init(path.encode(), config, ref(database)) != 0:
             raise RuntimeError(f"lbug_database_init failed for {path}")
         self.database = database
+        self.connection = self.connect()
+
+    def connect(self):
+        """A new connection to the open database; the caller destroys it with `disconnect`."""
         connection = self.capi.Handle()
-        if self.lib.lbug_connection_init(ref(self.database), ref(connection)) != 0:
+        if self.lib.lbug_connection_init(self.ctypes.byref(self.database),
+                                         self.ctypes.byref(connection)) != 0:
             raise RuntimeError("lbug_connection_init failed")
-        self.connection = connection
+        return connection
+
+    def disconnect(self, connection, statements) -> None:
+        ref = self.ctypes.byref
+        for statement in statements:
+            if statement is not None:
+                self.lib.lbug_prepared_statement_destroy(ref(statement))
+        self.lib.lbug_connection_destroy(ref(connection))
 
     def prepare(self, cypher: str) -> None:
+        self.statement = self.prepare_on(self.connection, cypher)
+
+    def prepare_on(self, connection, cypher: str):
+        """A prepared statement on `connection`; raises with the native error on failure."""
         ref = self.ctypes.byref
         statement = self.capi.PreparedStatement()
-        self.lib.lbug_connection_prepare(ref(self.connection), cypher.encode(), ref(statement))
-        self.statement = statement
+        self.lib.lbug_connection_prepare(ref(connection), cypher.encode(), ref(statement))
         if not self.lib.lbug_prepared_statement_is_success(ref(statement)):
-            raise RuntimeError(self.capi.string_result(
-                self.lib, self.lib.lbug_prepared_statement_get_error_message(ref(statement))))
+            message = self.capi.string_result(
+                self.lib, self.lib.lbug_prepared_statement_get_error_message(ref(statement)))
+            self.lib.lbug_prepared_statement_destroy(ref(statement))
+            raise RuntimeError(message)
+        return statement
 
     def execute(self):
         """One timed execution; returns (nanos, result)."""
+        return self.execute_on(self.connection, self.statement)
+
+    def execute_on(self, connection, statement):
+        """One timed execution of `statement` on `connection`; returns (nanos, result)."""
         result = self.capi.QueryResult()
         ref = self.ctypes.byref
         start = time.perf_counter_ns()
-        self.lib.lbug_connection_execute(ref(self.connection), ref(self.statement), ref(result))
+        self.lib.lbug_connection_execute(ref(connection), ref(statement), ref(result))
         nanos = time.perf_counter_ns() - start
         if not self.lib.lbug_query_result_is_success(ref(result)):
             message = self.capi.string_result(
@@ -996,6 +1192,156 @@ def worker(spec_file: str, outcome_file: str) -> int:
     return 0
 
 
+def load_worker(spec_file: str, outcome_file: str) -> int:
+    """Load mode: the Java runner's LoadWorker over native connections.
+
+    Executes every query once on this thread as the reference, then runs the clients. Each
+    client times only the native execution call; reading and checking the result happens after
+    it, holding the interpreter lock, and its time is summed per client over the measured
+    executions as `verificationNanos`."""
+    import threading
+
+    spec = json.loads(Path(spec_file).read_text())
+    names, cyphers = spec["names"], spec["cyphers"]
+    count = len(names)
+    run = {"mode": "native", "status": "ok", "diagnosticId": None, "message": None,
+           "measuredExecutions": None, "executionsPerSecond": None, "processCpuNanos": None,
+           "verificationNanos": None, "queries": None}
+    entries = [{"name": name, "status": "ok", "diagnosticId": None, "message": None,
+                "rows": None, "unorderedChecksum": None, "measuredExecutions": None,
+                "executionsPerSecond": None, "latency": None} for name in names]
+    native = Native(spec["library"])
+    native.open(spec["database"], spec["threads"], spec["bufferPoolBytes"])
+    references = [None] * count
+    for q in range(count):
+        try:
+            native.prepare(cyphers[q])
+            _, result = native.execute()
+            references[q] = native.drain(result, native.columns(result))
+            entries[q].update(rows=references[q].rows,
+                              unorderedChecksum=hex64(references[q].unordered))
+        except RuntimeError as failure:
+            entries[q].update(status="failed", message=str(failure))
+        if native.statement is not None:
+            native.lib.lbug_prepared_statement_destroy(native.ctypes.byref(native.statement))
+            native.statement = None
+    runnable = [reference is not None for reference in references]
+    clients = spec["clients"]
+    state = {"stop": False, "mismatch": None, "failure": None}
+    window = {}
+    prepared = threading.Barrier(clients + 1, timeout=JOIN_TIMEOUT_SECONDS)
+    go = threading.Event()
+    latencies = [[[] for _ in range(count)] for _ in range(clients)]
+    verification = [0] * clients
+
+    def client(index: int) -> None:
+        connection = native.connect()
+        statements = [None] * count
+        try:
+            if spec.get("threadsPerQuery") and native.lib.lbug_connection_set_max_num_thread_for_exec(
+                    native.ctypes.byref(connection), spec["threadsPerQuery"]) != 0:
+                raise RuntimeError("lbug_connection_set_max_num_thread_for_exec failed")
+            for q in range(count):
+                if runnable[q]:
+                    statements[q] = native.prepare_on(connection, cyphers[q])
+            prepared.wait()
+            if not go.wait(JOIN_TIMEOUT_SECONDS):
+                return
+            order = ClientOrder(spec["seed"], index, count)
+            start, end = window["start"], window["end"]
+            while not state["stop"]:
+                q = order.next()
+                if not runnable[q]:
+                    continue
+                began = time.perf_counter_ns()
+                nanos, result = native.execute_on(connection, statements[q])
+                ended = began + nanos
+                checked = time.perf_counter_ns()
+                checksum = native.drain(result, native.columns(result))
+                checking = time.perf_counter_ns() - checked
+                reference = references[q]
+                if (checksum.rows, checksum.unordered) != (reference.rows, reference.unordered):
+                    state["mismatch"] = state["mismatch"] or (
+                        f"client {index} got {checksum.rows} rows with order-insensitive "
+                        f"checksum {hex64(checksum.unordered)} for {names[q]}; its reference "
+                        f"has {reference.rows} rows with {hex64(reference.unordered)}")
+                    state["stop"] = True
+                    return
+                if began >= start and ended <= end:
+                    latencies[index][q].append(nanos)
+                    verification[index] += checking
+                if ended >= end:
+                    return
+        except threading.BrokenBarrierError:
+            state["failure"] = state["failure"] or "clients did not prepare in 30 s"
+            state["stop"] = True
+        except RuntimeError as failure:
+            state["failure"] = state["failure"] or str(failure)
+            state["stop"] = True
+        finally:
+            native.disconnect(connection, statements)
+
+    outcome = Path(outcome_file)
+    if not any(runnable):
+        run.update(status="failed", message="no query of the file runs natively", queries=entries)
+        write_atomically(outcome, run)
+        return 0
+    threads = [threading.Thread(target=client, args=(index,), name=f"load-client-{index}",
+                                daemon=True) for index in range(clients)]
+    for thread in threads:
+        thread.start()
+    try:
+        prepared.wait()
+    except threading.BrokenBarrierError:
+        state["failure"] = state["failure"] or "clients did not prepare in 30 s"
+        state["stop"] = True
+    begin = time.perf_counter_ns()
+    window["start"] = begin + spec["warmupNanos"]
+    window["end"] = window["start"] + spec["measureNanos"]
+    go.set()
+
+    def sleep_until(deadline: int) -> None:
+        while (left := deadline - time.perf_counter_ns()) > 0:
+            time.sleep(min(left / 1e9, 0.1))
+
+    sleep_until(window["start"])
+    cpu_start = time.process_time_ns()
+    sleep_until(window["end"])
+    cpu_end = time.process_time_ns()
+    deadline = time.monotonic() + JOIN_TIMEOUT_SECONDS
+    for thread in threads:
+        thread.join(max(0.0, deadline - time.monotonic()))
+    run["queries"] = entries
+    if any(thread.is_alive() for thread in threads):
+        state["stop"] = True
+        run.update(status="timeout",
+                   message="the clients did not stop within 30 s after the measurement time")
+    elif state["failure"]:
+        run.update(status="failed", message=state["failure"])
+    elif state["mismatch"]:
+        run.update(status="mismatch", message=state["mismatch"])
+    else:
+        seconds = spec["measureNanos"] / 1e9
+        total = 0
+        for q in range(count):
+            if not runnable[q]:
+                continue
+            times = sorted(time for per_client in latencies for time in per_client[q])
+            total += len(times)
+            entries[q].update(measuredExecutions=len(times),
+                              executionsPerSecond=len(times) / seconds, latency=latency(times))
+        run.update(measuredExecutions=total, executionsPerSecond=total / seconds,
+                   processCpuNanos=cpu_end - cpu_start, verificationNanos=verification)
+    write_atomically(outcome, run)
+    if run["status"] == "timeout":
+        # Clients still inside a native call cannot be stopped; leave without closing the
+        # database under them.
+        sys.stdout.flush()
+        os._exit(0)
+    native.close()
+    return 0
+
+
 def probe(library: str) -> int:
     import lbug_capi
 
@@ -1007,14 +1353,16 @@ def main() -> int:
     args = sys.argv[1:]
     if args[:1] == ["--worker"] and len(args) == 3:
         return worker(args[1], args[2])
+    if args[:1] == ["--load-worker"] and len(args) == 3:
+        return load_worker(args[1], args[2])
     if args[:1] == ["--probe"] and len(args) == 2:
         return probe(args[1])
     if args == ["--self-test"]:
-        problems = self_test_problems()
+        problems = self_test_problems() + order_problems()
         for problem in problems:
             print(f"FAIL {problem}")
         if not problems:
-            print("checksum self-test OK")
+            print("checksum and client order self-test OK")
         return 1 if problems else 0
     return controller(args)
 

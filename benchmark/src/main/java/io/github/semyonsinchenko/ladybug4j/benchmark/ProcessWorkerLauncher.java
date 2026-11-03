@@ -91,8 +91,7 @@ final class ProcessWorkerLauncher implements WorkerLauncher {
   }
 
   @Override
-  public Ended launch(
-      WorkerSpec spec, Path specFile, Path outcomeFile, Path logFile, Duration timeout)
+  public Ended launch(Path specFile, Path outcomeFile, Path logFile, Duration timeout)
       throws IOException {
     List<String> full = new ArrayList<>(command);
     full.addAll(List.of("--spec", specFile.toString(), "--out", outcomeFile.toString()));

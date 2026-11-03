@@ -1,0 +1,52 @@
+meta:
+  workload: "LSQB, the LDBC Labelled Subgraph Query Benchmark: nine subgraph-counting queries"
+  role: "Analytic join-heavy workload of change 104.7 over the converted ladybugdb/lsqb-sf1 database"
+  state: "verbatim vendor of the upstream ladybug/ dialect; query text unchanged"
+upstream:
+  repository: "https://github.com/ldbc/lsqb"
+  pinned_sha: "3e455f6255cbbf017f0bcb0144b50d3f1b582f58"
+  commit_date: "2026-10-14T06:24:23Z"
+  engine_directory: "ladybug/ (relationship tables named <From>_<rel>_<To> as in the converted database; directed KNOWS; id() comparisons)"
+  raw_base: "https://raw.githubusercontent.com/ldbc/lsqb/3e455f6255cbbf017f0bcb0144b50d3f1b582f58"
+  license: "Apache License 2.0 (LICENSE.txt); NOTICE.txt: Copyright [2020-]2026 Linked Data Benchmark Council"
+  adaptation: "none: the files are byte-identical to upstream ladybug/qN.cypher; their git blob SHA-1 is recorded per file"
+queries:
+  q1.cypher:
+    source: "ladybug/q1.cypher"
+    git_blob_sha1: "1590eab2a950affde28052fe43f6eb768e67bc04"
+    checksum_sha256: "23ac18017dd8d46e7a8cbf76156a5710a989a63839f779dae6f03ae1999551f7"
+  q2.cypher:
+    source: "ladybug/q2.cypher"
+    git_blob_sha1: "18e4d5db1b0611d329acc9d5099e4fda997333f1"
+    checksum_sha256: "e483ad9b564530c491d117b32647c7ddfecd94aa09645238c1ebba47e2c68dfe"
+  q3.cypher:
+    source: "ladybug/q3.cypher"
+    git_blob_sha1: "29eab794cc3be3e573a1c20e8badcf2dc27e0325"
+    checksum_sha256: "213f14478e96a85d446d932875e80e18b3401d95bb6e5f575bcb7553b558e211"
+  q4.cypher:
+    source: "ladybug/q4.cypher"
+    git_blob_sha1: "d056958173d1489b3c06db209c356693ac053a99"
+    checksum_sha256: "5401621d15f160515ad11dd9cfeea00775715cc4f073f17a5e514e19089bdacb"
+  q5.cypher:
+    source: "ladybug/q5.cypher"
+    git_blob_sha1: "2d23b1bdfef5d14a70a82756ed832dbbb41ff129"
+    checksum_sha256: "02ff2f762e43b492ee3e5eb9860819a4c8011fe1a7fc5821dd4caea5effb6fe6"
+  q6.cypher:
+    source: "ladybug/q6.cypher"
+    git_blob_sha1: "32b154e210b066bdd3bf7132e3ccd78eef089c80"
+    checksum_sha256: "1e13282b94fde5d4d01f3369e51947ad6fc8d2ca0bb6f458d5b0b05267e2c449"
+  q7.cypher:
+    source: "ladybug/q7.cypher"
+    git_blob_sha1: "1d0153e102c055488fa50dd92ac13d3180838294"
+    checksum_sha256: "089b38dbcf88d4d922abf87be1bb55a3041796f463d9a7594549301b6dfca6cb"
+  q8.cypher:
+    source: "ladybug/q8.cypher"
+    git_blob_sha1: "3ddbcd982d3a8cd5098f96eb83cf0d713d79dcf2"
+    checksum_sha256: "10157bac19e537fef69240a176b3c49cd3a0c16074f85697dc3a493c1d88f20f"
+  q9.cypher:
+    source: "ladybug/q9.cypher"
+    git_blob_sha1: "c2cab340313d2e387dd03625adf78c008dc1011b"
+    checksum_sha256: "48aac0607708f73013485ce120b6f8db1ac6ab7a0e6f07773cfaf8a7b64b4e01"
+files:
+  LICENSE.txt: "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5"
+  NOTICE.txt: "751cbf43eb710d1a57e32ae3e88335922823d44da2a4e3d1d75c868e575d4728"
