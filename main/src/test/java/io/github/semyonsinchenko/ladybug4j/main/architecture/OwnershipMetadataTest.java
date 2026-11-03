@@ -89,6 +89,7 @@ class OwnershipMetadataTest {
           owns("LBJ-expression-lambda-param", WORKER_LOCAL),
           owns("LBJ-expression-list-lambda", WORKER_LOCAL),
           owns("LBJ-function-descriptor", IMMUTABLE_PLAN),
+          owns("LBJ-function-rewrite-function-set", IMMUTABLE_PLAN),
           owns("LBJ-function-overload", IMMUTABLE_PLAN),
           owns("LBJ-function-registry", IMMUTABLE_PLAN),
           owns("LBJ-function-kernel-descriptor", IMMUTABLE_PLAN),

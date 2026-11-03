@@ -21,7 +21,7 @@ public final class FunctionContracts {
           "FunctionKind",
           "LBJ-function-kind",
           Set.of(),
-          "explicit stable codes 10-30; native numeric encodings are fixture-established "
+          "explicit stable codes 10-40; native numeric encodings are fixture-established "
               + "in later stages");
 
   /** Retained bounded byte-string views. */
@@ -132,6 +132,16 @@ public final class FunctionContracts {
           "upper-cased native name, kind, and native-ordered overloads with v0.22.1 cost "
               + "matching, aggregate exact/DISTINCT matching, and mismatch messages");
 
+  /** One native rewrite function set: ordered parameter-type lists without a return type. */
+  public static final SupportEntry REWRITE_FUNCTION_SET =
+      implemented(
+          "function",
+          "RewriteFunctionSet",
+          "LBJ-function-rewrite-function-set",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "upper-cased native name and native-ordered parameter-type lists with v0.22.1 cost "
+              + "matching, best-match tie-break, and mismatch messages without a return type");
+
   /** One overload with its semantic, effect, and code-generation metadata. */
   public static final SupportEntry FUNCTION_OVERLOAD =
       implemented(
@@ -153,7 +163,8 @@ public final class FunctionContracts {
               + " IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM and"
               + " AVG over INT64, and MIN and MAX over BOOL, INT64, DATE, and STRING, each"
               + " aggregate with its DISTINCT form and native result type; other native overloads"
-              + " registered unimplemented; native function name list");
+              + " registered unimplemented; the ID rewrite over node and relationship patterns;"
+              + " native function name list");
 
   /** Native implicit-cast cost and type-combination rules. */
   public static final SupportEntry CAST_RULES =
@@ -434,6 +445,7 @@ public final class FunctionContracts {
         STRING_MORSEL_KERNELS,
         UNSUPPORTED_STRING_OPERATIONS,
         FUNCTION_DESCRIPTOR,
+        REWRITE_FUNCTION_SET,
         FUNCTION_OVERLOAD,
         FUNCTION_REGISTRY,
         CAST_RULES,

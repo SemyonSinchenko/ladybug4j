@@ -38,6 +38,11 @@ MATCH (p:Person) RETURN dummy(p.ID)
 <!-- expect: binder-error Catalog exception: function DUMMY does not exist. -->
 
 ```cypher
+MATCH (p:Person) RETURN id(p)
+```
+<!-- expect: bound p._ID:INTERNAL_ID -->
+
+```cypher
 RETURN DATE("1990-13-01")
 ```
 <!-- expect: binder-error Conversion exception: Error occurred during parsing date. Given: "1990-13-01". Expected format: (YYYY-MM-DD) -->

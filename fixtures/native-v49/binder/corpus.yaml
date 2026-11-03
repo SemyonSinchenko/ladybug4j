@@ -1051,6 +1051,33 @@
   intent: unsupported
   query: "MATCH (p:Person) RETURN label(p)"
   feature: LBJ-function-unsupported-builtin
+# The ID rewrite function (change 118): pattern arguments rewrite to internal IDs, any other to
+# STRUCT_EXTRACT, and overload mismatches print the rewrite signature with no return type.
+- id: id-node-return
+  intent: bound
+  query: "MATCH (a:Person) RETURN id(a)"
+- id: id-node-alias
+  intent: bound
+  query: "MATCH (a:Person) RETURN id(a) AS x, a.ID"
+- id: id-rel-return
+  intent: bound
+  query: "MATCH (a:Person)-[r:knows]->(b:Person) RETURN id(r)"
+- id: id-node-compare
+  intent: bound
+  query: "MATCH (a:Person)-[:knows]->(b:Person) WHERE id(a) <> id(b) RETURN count(*)"
+- id: id-mismatch-int
+  intent: binder-error
+  query: "MATCH (a:Person) RETURN id(1)"
+  span: "id(1)"
+- id: id-mismatch-arity
+  intent: binder-error
+  query: "MATCH (a:Person) RETURN id(a, a)"
+  span: "id(a, a)"
+- id: id-order-after-aggregate
+  intent: binder-error
+  query: "MATCH (a:Person) RETURN count(*) AS c ORDER BY id(a)"
+  span: "a"
+  span-occurrence: 1
 
 # Native rewriters run inside Binder::bind: label pruning, consecutive MATCH merging, ANY -> STRING.
 - id: prune-unlabelled-endpoints

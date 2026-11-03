@@ -39,6 +39,9 @@ class FunctionContractsTest {
     assertEquals(20, FunctionKind.AGGREGATE.stableCode());
     assertEquals(30, FunctionKind.TABLE.stableCode());
     assertEquals(2, FunctionKind.TABLE.ordinal());
+    assertEquals(40, FunctionKind.REWRITE.stableCode());
+    assertEquals(3, FunctionKind.REWRITE.ordinal());
     assertEquals(FunctionKind.AGGREGATE, StableCodes.byCode(FunctionKind.class, 20));
+    assertEquals(FunctionKind.REWRITE, StableCodes.byCode(FunctionKind.class, 40));
   }
 }

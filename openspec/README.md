@@ -224,6 +224,7 @@ Changes run strictly one at a time, in the order of this table. Numbers are stab
 | 115 | 141 | 66 | `115-add-with-clause` | M5 analytic query coverage |
 | 116 | 143 | 68 | `116-add-optional-match` | M5 analytic query coverage |
 | 117 | 145 | 70 | `117-add-exists-and-count-subqueries` | M5 analytic query coverage |
+| 118.1 | new | new | `118-1-restore-filter-selection` | M5 analytic query coverage |
 | 118 | new | new | `118-add-id-function` | M5 analytic query coverage |
 | 119 | 108 | 60 | `119-add-boolean-and-arithmetic-expressions` | M6 expressions and temporal types |
 | 120 | 109 | 92 | `120-add-query-parameters` | M6 expressions and temporal types |

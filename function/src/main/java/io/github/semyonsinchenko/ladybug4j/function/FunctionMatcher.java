@@ -82,6 +82,54 @@ final class FunctionMatcher {
     return true;
   }
 
+  /**
+   * Native {@code matchFunction} for a rewrite function set: the same cost matching and {@code
+   * getBestMatch} tie-break as scalar functions, over bare parameter lists because a native {@code
+   * RewriteFunction} has no return type. The mismatch lines are {@code signatureToString()} without
+   * the scalar {@code -> RETURN} suffix.
+   */
+  static List<LogicalTypeId> matchRewrite(
+      String name, List<List<LogicalTypeId>> overloads, List<LogicalTypeId> inputs) {
+    List<List<LogicalTypeId>> candidates = new ArrayList<>();
+    long minCost = Long.MAX_VALUE;
+    for (List<LogicalTypeId> parameters : overloads) {
+      long cost = parameterCost(inputs, parameters);
+      if (cost < 0) {
+        continue;
+      }
+      if (cost < minCost) {
+        candidates.clear();
+        candidates.add(parameters);
+        minCost = cost;
+      } else if (cost == minCost) {
+        candidates.add(parameters);
+      }
+    }
+    if (candidates.isEmpty()) {
+      StringBuilder supported = new StringBuilder();
+      for (List<LogicalTypeId> parameters : overloads) {
+        if (!parameters.isEmpty()) {
+          supported.append(FunctionOverload.typeList(parameters)).append('\n');
+        }
+      }
+      throw new FunctionMismatchException(
+          mismatchMessage(name, inputs, supported.toString(), false));
+    }
+    if (candidates.size() == 1) {
+      return candidates.get(0);
+    }
+    List<LogicalTypeId> result = candidates.get(0);
+    int bestCost = bestMatchCost(result);
+    for (int i = 1; i < candidates.size(); i++) {
+      int cost = bestMatchCost(candidates.get(i));
+      if (cost < bestCost) {
+        bestCost = cost;
+        result = candidates.get(i);
+      }
+    }
+    return result;
+  }
+
   /** Summed cast cost, or -1 when the arity differs or one argument has no implicit cast. */
   private static long parameterCost(List<LogicalTypeId> inputs, List<LogicalTypeId> parameters) {
     if (inputs.size() != parameters.size()) {
@@ -103,22 +151,28 @@ final class FunctionMatcher {
     FunctionOverload result = null;
     int bestCost = Integer.MAX_VALUE;
     for (FunctionOverload candidate : candidates) {
-      int cost = 0;
-      Set<LogicalTypeId> distinctTypes = new HashSet<>();
-      for (LogicalTypeId parameter : candidate.parameterTypes()) {
-        if (parameter != LogicalTypeId.STRING) {
-          cost++;
-        }
-        if (distinctTypes.add(parameter)) {
-          cost++;
-        }
-      }
+      int cost = bestMatchCost(candidate.parameterTypes());
       if (cost < bestCost) {
         bestCost = cost;
         result = candidate;
       }
     }
     return result;
+  }
+
+  /** The {@code getBestMatch} cost of one candidate's parameter list. */
+  private static int bestMatchCost(List<LogicalTypeId> parameters) {
+    int cost = 0;
+    Set<LogicalTypeId> distinctTypes = new HashSet<>();
+    for (LogicalTypeId parameter : parameters) {
+      if (parameter != LogicalTypeId.STRING) {
+        cost++;
+      }
+      if (distinctTypes.add(parameter)) {
+        cost++;
+      }
+    }
+    return cost;
   }
 
   /**

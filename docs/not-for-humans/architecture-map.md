@@ -246,6 +246,7 @@ native counterpart to claim.
 | `LBJ-function-conversion-exception` | `function.scalar.FunctionConversionException` | `src/include/common/exception/conversion.h` | native conversion failure text |
 | `LBJ-function-date-parser` | `function.scalar.DateParser` | `src/common/types/date_t.cpp` (`Date::fromCString`, `toString`) | native date parsing and rendering |
 | `LBJ-function-descriptor` | `function.FunctionDescriptor` | `src/include/catalog/catalog_entry/function_catalog_entry.h` with its `function_set` | upper-cased name, kind, native-ordered overloads, matching |
+| `LBJ-function-rewrite-function-set` | `function.RewriteFunctionSet` | `src/include/function/rewrite_function.h` (`RewriteFunction::getFunctionSet`) | upper-cased name and native-ordered parameter-type lists with matching and mismatch messages; rewrite functions have no return type and no kernel |
 | `LBJ-function-determinism` | `function.Determinism` | JVM function metadata | deterministic or not |
 | `LBJ-function-error-behavior` | `function.ErrorBehavior` | JVM function metadata | errors a well-typed evaluation can raise |
 | `LBJ-function-mismatch-exception` | `function.FunctionMismatchException` | `src/function/built_in_function_utils.cpp` (`getFunctionMatchFailureMsg`) | exact native argument-mismatch text |

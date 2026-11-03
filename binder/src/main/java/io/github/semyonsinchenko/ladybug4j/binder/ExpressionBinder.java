@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.function.FunctionDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionMismatchException;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.NullRule;
+import io.github.semyonsinchenko.ladybug4j.function.RewriteFunctionSet;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.UnsupportedBuiltin;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
@@ -221,6 +222,10 @@ final class ExpressionBinder {
       case "SCALAR_FUNCTION_ENTRY" -> bindScalarFunction(parsed, name);
       case "AGGREGATE_FUNCTION_ENTRY" -> bindAggregateFunction(parsed, name);
       case "REWRITE_FUNCTION_ENTRY" -> {
+        Optional<RewriteFunctionSet> set = state.registry.rewrite(name);
+        if (set.isPresent()) {
+          yield bindRewriteFunction(parsed, set.get());
+        }
         bindChildren(parsed);
         throw UnsupportedBuiltin.reject(name);
       }
@@ -233,6 +238,47 @@ final class ExpressionBinder {
                   + ". Scalar function, aggregate function or macro was expected. ",
               parsed.span());
     };
+  }
+
+  /**
+   * Native {@code bindRewriteFunctionExpression}: bind the children, match the overload set, then
+   * run the rewrite. A rewrite function has no return type and no kernel, so the rewrite produces
+   * an existing bound expression rather than a function expression.
+   */
+  private BoundExpression bindRewriteFunction(
+      ParsedFunctionExpression parsed, RewriteFunctionSet set) {
+    List<BoundExpression> children = bindChildren(parsed);
+    try {
+      // The match only validates the arguments; native passes the original children to the rewrite.
+      set.match(types(children));
+    } catch (FunctionMismatchException e) {
+      throw new BinderException(BINDER + e.getMessage(), parsed.span());
+    }
+    return switch (set.name()) {
+      case "ID" -> bindIdRewrite(children.get(0), parsed);
+      // A registered set without a binder is a programming error, so fail deterministically.
+      default -> throw new IllegalStateException("no rewrite binder for " + set.name());
+    };
+  }
+
+  /**
+   * Native {@code src/function/pattern/id_function.cpp}: a node or relationship pattern becomes its
+   * internal ID; anything else binds as {@code STRUCT_EXTRACT(value, "_ID")}.
+   */
+  private BoundExpression bindIdRewrite(BoundExpression child, ParsedFunctionExpression parsed) {
+    if (isPattern(child) && !state.bindOrderByAfterAggregate) {
+      return internalId(child);
+    }
+    return bindStructExtract(child, PropertyExpression.INTERNAL_ID, parsed.rawName());
+  }
+
+  /**
+   * Native {@code struct_extract}: a field read from a value that is not a bound pattern. While
+   * {@code STRUCT_EXTRACT} is unsupported, every call fails with the stable diagnostic.
+   */
+  private BoundExpression bindStructExtract(BoundExpression child, String field, String rawName) {
+    // Native binds STRUCT_EXTRACT here; nested values and unbound fields are unsupported.
+    throw UnsupportedBuiltin.reject("STRUCT_EXTRACT over " + child.type() + ": " + rawName);
   }
 
   private List<BoundExpression> bindChildren(ParsedFunctionExpression parsed) {
@@ -353,8 +399,7 @@ final class ExpressionBinder {
           parsed.span());
     }
     if (state.bindOrderByAfterAggregate || !isPattern(child)) {
-      // Native binds STRUCT_EXTRACT here; projections of patterns and ANY values are unsupported.
-      UnsupportedBuiltin.reject("STRUCT_EXTRACT over " + child.type() + ": " + parsed.rawName());
+      return bindStructExtract(child, parsed.propertyName(), parsed.rawName());
     }
     if (upper(parsed.propertyName()).equals(PropertyExpression.INTERNAL_ID)) {
       throw new BinderException(

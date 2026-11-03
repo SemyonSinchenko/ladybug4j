@@ -1501,7 +1501,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-kind",
         "ownership": [],
-        "supportedScope": "explicit stable codes 10-30; native numeric encodings are fixture-established in later stages"
+        "supportedScope": "explicit stable codes 10-40; native numeric encodings are fixture-established in later stages"
       },
       {
         "area": "function",
@@ -1537,7 +1537,17 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "v0.22.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, and DATE, three-valued AND, IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, DATE, and STRING, each aggregate with its DISTINCT form and native result type; other native overloads registered unimplemented; native function name list"
+        "supportedScope": "v0.22.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, and DATE, three-valued AND, IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, DATE, and STRING, each aggregate with its DISTINCT form and native result type; other native overloads registered unimplemented; the ID rewrite over node and relationship patterns; native function name list"
+      },
+      {
+        "area": "function",
+        "contract": "RewriteFunctionSet",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-rewrite-function-set",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "upper-cased native name and native-ordered parameter-type lists with v0.22.1 cost matching, best-match tie-break, and mismatch messages without a return type"
       },
       {
         "area": "function",

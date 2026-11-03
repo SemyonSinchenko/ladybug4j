@@ -53,14 +53,18 @@ class FunctionRegistryTest {
 
   /**
    * The registry content {@link FunctionRegistry#VERSION} stands for. A change to any descriptor,
-   * overload, metadata value, or the native name list changes the fingerprint; update both pinned
-   * values together, so stale bound statements are detected by version.
+   * overload, metadata value, rewrite function set, or the native name list changes the
+   * fingerprint; update both pinned values together, so stale bound statements are detected by
+   * version.
    */
   @Test
   void versionIsBumpedWithEveryRegistryChange() throws IOException, NoSuchAlgorithmException {
     MessageDigest digest = MessageDigest.getInstance("SHA-256");
     for (FunctionDescriptor descriptor : registry.descriptors()) {
       digest.update(descriptor.toString().getBytes(StandardCharsets.UTF_8));
+    }
+    for (RewriteFunctionSet rewrite : registry.rewriteSets()) {
+      digest.update(rewrite.toString().getBytes(StandardCharsets.UTF_8));
     }
     try (InputStream names =
         FunctionRegistry.class.getResourceAsStream("native-function-names-v0.22.1.txt")) {
@@ -69,8 +73,8 @@ class FunctionRegistryTest {
     String fingerprint = HexFormat.of().formatHex(digest.digest());
     assertEquals(
         List.of(
-            "ladybug4j-functions-v0.22.1-change88-1",
-            "84085aaab97f227418711642ef086a2a3ee0f8f562c9002b3253beba8c972e2e"),
+            "ladybug4j-functions-v0.22.1-change118-1",
+            "cce2d1861f22a3430434c1b0605e7e7c3625dc00aefe4bc4b037a484ad49486e"),
         List.of(FunctionRegistry.VERSION, fingerprint),
         "the registry changed: bump FunctionRegistry.VERSION and pin the new fingerprint");
   }

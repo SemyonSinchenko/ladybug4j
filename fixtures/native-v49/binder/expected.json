@@ -5484,6 +5484,130 @@
       }
     },
     {
+      "id": "id-node-return",
+      "intent": "bound",
+      "query": "MATCH (a:Person) RETURN id(a)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a._ID",
+            "typeId": 42
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "id-node-alias",
+      "intent": "bound",
+      "query": "MATCH (a:Person) RETURN id(a) AS x, a.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "x",
+            "typeId": 42
+          },
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "id-rel-return",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[r:knows]->(b:Person) RETURN id(r)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "r._ID",
+            "typeId": 42
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "id-node-compare",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[:knows]->(b:Person) WHERE id(a) <> id(b) RETURN count(*)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "id-mismatch-int",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person) RETURN id(1)",
+      "span": {
+        "text": "id(1)",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function ID did not receive correct arguments:\nActual:   (INT64)\nExpected: (NODE)\n          (REL)\n          (STRUCT)\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "id-mismatch-arity",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person) RETURN id(a, a)",
+      "span": {
+        "text": "id(a, a)",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function ID did not receive correct arguments:\nActual:   (NODE,NODE)\nExpected: (NODE)\n          (REL)\n          (STRUCT)\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "id-order-after-aggregate",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person) RETURN count(*) AS c ORDER BY id(a)",
+      "span": {
+        "text": "a",
+        "startOffset": 50
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Variable a is not in scope.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
       "id": "prune-unlabelled-endpoints",
       "intent": "bound",
       "query": "MATCH (a)-[:knows]->(b) RETURN COUNT(*)",

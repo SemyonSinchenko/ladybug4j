@@ -30,16 +30,21 @@ import java.util.Optional;
  * {@code IS_NOT_NULL} are expression operators natively, not catalog functions, so they never
  * resolve by function-call name.
  *
+ * <p>Registered rewrite function sets: {@code ID} with native's {@code (NODE)}, {@code (REL)}, and
+ * {@code (STRUCT)} overloads, in that order. Native rewrite functions have no return type and no
+ * kernel, so a {@link RewriteFunctionSet} carries only its parameter-type lists.
+ *
  * <p>Lifetime: immutable configuration built once ({@code IMMUTABLE_PLAN}); safe to share.
  */
 public final class FunctionRegistry {
 
   /**
-   * Bumped by any change to registered descriptors, overloads, metadata, or the native name list;
-   * {@code FunctionRegistryTest} pins it next to a fingerprint of that content.
+   * Bumped by any change to registered descriptors, overloads, rewrite function sets, metadata, or
+   * the native name list; {@code FunctionRegistryTest} pins it next to a fingerprint of that
+   * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change88-1";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change118-1";
 
   private static final String NATIVE_NAMES =
       "native-function-names-" + NativeFormat.NATIVE_TAG + ".txt";
@@ -98,17 +103,22 @@ public final class FunctionRegistry {
           LogicalTypeId.SERIAL);
 
   private final Map<String, FunctionDescriptor> descriptors;
+  private final Map<String, RewriteFunctionSet> rewriteSets;
   private final Map<String, String> nativeEntryKinds;
 
   private FunctionRegistry(
-      Map<String, FunctionDescriptor> descriptors, Map<String, String> nativeEntryKinds) {
+      Map<String, FunctionDescriptor> descriptors,
+      Map<String, RewriteFunctionSet> rewriteSets,
+      Map<String, String> nativeEntryKinds) {
     this.descriptors = descriptors;
+    this.rewriteSets = rewriteSets;
     this.nativeEntryKinds = nativeEntryKinds;
   }
 
   /** The built-in registry; every call builds an equal, independent instance. */
   public static FunctionRegistry builtIn() {
     Map<String, FunctionDescriptor> descriptors = new LinkedHashMap<>();
+    Map<String, RewriteFunctionSet> rewriteSets = new LinkedHashMap<>();
     comparison(descriptors, "EQUALS", ScalarImplementation.EQUALS);
     comparison(descriptors, "NOT_EQUALS", ScalarImplementation.NOT_EQUALS);
     comparison(descriptors, "GREATER_THAN", ScalarImplementation.GREATER_THAN);
@@ -203,7 +213,17 @@ public final class FunctionRegistry {
     sumOrAvg(descriptors, "AVG", ScalarImplementation.AVG);
     minOrMax(descriptors, "MIN", ScalarImplementation.MIN);
     minOrMax(descriptors, "MAX", ScalarImplementation.MAX);
-    return new FunctionRegistry(Map.copyOf(descriptors), readNativeEntryKinds());
+    // Native src/function/pattern/id_function.cpp: (NODE), (REL), (STRUCT) in that order.
+    rewriteSets.put(
+        "ID",
+        new RewriteFunctionSet(
+            "ID",
+            List.of(
+                List.of(LogicalTypeId.NODE),
+                List.of(LogicalTypeId.REL),
+                List.of(LogicalTypeId.STRUCT))));
+    return new FunctionRegistry(
+        Map.copyOf(descriptors), Map.copyOf(rewriteSets), readNativeEntryKinds());
   }
 
   /** The registry version recorded by bound statements. */
@@ -221,6 +241,16 @@ public final class FunctionRegistry {
     return descriptors.values().stream()
         .sorted(Comparator.comparing(FunctionDescriptor::name))
         .toList();
+  }
+
+  /** The registered rewrite function set for a case-insensitive name. */
+  public Optional<RewriteFunctionSet> rewrite(String name) {
+    return Optional.ofNullable(rewriteSets.get(upper(name)));
+  }
+
+  /** Every registered rewrite function set, in native registration order. */
+  public List<RewriteFunctionSet> rewriteSets() {
+    return List.copyOf(rewriteSets.values());
   }
 
   /**

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -696,6 +697,108 @@ class BinderScenarioTest {
     assertEquals("COUNT_STAR()", star.name());
     assertEquals(LogicalType.INT64, star.type());
     assertFalse(star.nullable());
+  }
+
+  /** Change 118, native capture: the ID rewrite binds a pattern to its internal-ID property. */
+  @Test
+  void idBindsAPatternToItsInternalIdProperty() {
+    BoundRegularQuery query = bind("MATCH (a:Person) RETURN id(a)");
+    PropertyExpression id = (PropertyExpression) projection(query).projectionExpressions().get(0);
+    assertTrue(id.isInternalId());
+    assertEquals(LogicalType.of(LogicalTypeId.INTERNAL_ID), id.type());
+    assertFalse(id.nullable());
+    assertEquals("a._ID", id.render());
+    BoundStatementResult.Column column = query.statementResult().columns().get(0);
+    assertEquals("a._ID", column.name());
+    assertEquals(LogicalType.of(LogicalTypeId.INTERNAL_ID), column.type());
+
+    PropertyExpression aliased =
+        (PropertyExpression)
+            projection(bind("MATCH (a:Person) RETURN id(a) AS x")).projectionExpressions().get(0);
+    assertEquals("x", aliased.render());
+    NodeExpression node =
+        match(bind("MATCH (a:Person) RETURN id(a) AS x"))
+            .collection()
+            .graphs()
+            .get(0)
+            .nodes()
+            .get(0);
+    assertNull(node.internalId().alias(), "the alias must not leak into the pattern");
+  }
+
+  @Test
+  void idBindsARelationshipToItsInternalIdProperty() {
+    BoundRegularQuery query = bind("MATCH (a:Person)-[r:knows]->(b:Person) RETURN id(r)");
+    RelExpression rel = match(query).collection().graphs().get(0).rels().get(0);
+    PropertyExpression id = (PropertyExpression) projection(query).projectionExpressions().get(0);
+    assertTrue(id.isInternalId());
+    assertEquals(rel.internalId(), id);
+    assertEquals("r._ID", query.statementResult().columns().get(0).name());
+    assertEquals(LogicalType.of(LogicalTypeId.INTERNAL_ID), id.type());
+  }
+
+  @Test
+  void idTakesPartInNativeComparisonMatching() {
+    BoundRegularQuery query =
+        bind("MATCH (a:Person)-[:knows]->(b:Person) WHERE id(a) <> id(b) RETURN count(*)");
+    ScalarFunctionExpression comparison =
+        (ScalarFunctionExpression) match(query).predicate().orElseThrow();
+    assertEquals(ExpressionType.NOT_EQUALS, comparison.expressionType());
+    assertEquals("NOT_EQUALS(_0_a._ID,_2_b._ID)", comparison.uniqueName());
+    for (BoundExpression child : comparison.children()) {
+      PropertyExpression id = (PropertyExpression) child;
+      assertTrue(id.isInternalId());
+      assertEquals(LogicalType.of(LogicalTypeId.INTERNAL_ID), id.type());
+    }
+  }
+
+  @Test
+  void idUsesTheNativeRewriteMismatchMessageAndCallSpan() {
+    String[] queries = {"MATCH (a:Person) RETURN id(1)", "MATCH (a:Person) RETURN id(a, a)"};
+    String[] actual = {"(INT64)", "(NODE,NODE)"};
+    for (int i = 0; i < queries.length; i++) {
+      String query = queries[i];
+      String actualTypes = actual[i];
+      BinderException failure = assertThrows(BinderException.class, () -> bind(query), query);
+      assertEquals(
+          "Binder exception: Function ID did not receive correct arguments:\n"
+              + "Actual:   "
+              + actualTypes
+              + "\n"
+              + "Expected: (NODE)\n"
+              + "          (REL)\n"
+              + "          (STRUCT)\n"
+              + "\n",
+          failure.getMessage(),
+          query);
+      int offset = query.indexOf(query.contains("id(1)") ? "id(1)" : "id(a, a)");
+      assertEquals(offset, failure.span().startOffset(), query);
+    }
+  }
+
+  @Test
+  void idBindsItsChildrenBeforeTheOverloadMatch() {
+    BinderException failure =
+        assertThrows(BinderException.class, () -> bind("MATCH (a:Person) RETURN id(x)"));
+    assertEquals("Binder exception: Variable x is not in scope.", failure.getMessage());
+    // Native capture: the ORDER BY after an aggregation resets the scope, so the child fails.
+    BinderException orderBy =
+        assertThrows(
+            BinderException.class,
+            () -> bind("MATCH (a:Person) RETURN count(*) AS c ORDER BY id(a)"));
+    assertEquals("Binder exception: Variable a is not in scope.", orderBy.getMessage());
+  }
+
+  @Test
+  void otherRewriteFunctionsStayUnsupported() {
+    for (String name : List.of("label(a)", "start_node(a)")) {
+      UnsupportedFeatureException failure =
+          assertThrows(
+              UnsupportedFeatureException.class,
+              () -> bind("MATCH (a:Person) RETURN " + name),
+              name);
+      assertEquals("LBJ-function-unsupported-builtin", failure.diagnosticId(), name);
+    }
   }
 
   @Test
