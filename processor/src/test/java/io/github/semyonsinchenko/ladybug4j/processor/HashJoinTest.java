@@ -876,14 +876,14 @@ class HashJoinTest {
             1,
             "keys only",
             budget);
-    // Per chunk: the entry region and the key's validity, table-ID, and offset buffers.
-    assertEquals(4 * newChunks, keys, "native allocations only at chunk boundaries");
+    // Per chunk: one allocation, the entry region with the key's fixed-size buffers.
+    assertEquals(newChunks, keys, "native allocations only at chunk boundaries");
     long payloads =
         perBatch(
             buildBudgetPlan(true, 4), buildBudgetPlan(true, 204), options, 1, "payloads", budget);
-    // Per chunk, five more: the INT64 payload's validity and values, the string payload's
-    // validity, offsets, and bytes. Labels fit the string bytes a chunk starts with.
-    assertEquals(9 * newChunks, payloads, "native allocations only at chunk boundaries");
+    // Per chunk, one more: the string payload's bytes. The payloads' fixed-size buffers share the
+    // chunk's allocation, and labels fit the string bytes a chunk starts with.
+    assertEquals(2 * newChunks, payloads, "native allocations only at chunk boundaries");
   }
 
   /**
@@ -912,10 +912,10 @@ class HashJoinTest {
       long manyEntries = 64L * many;
       long fewListRows = 3L * (flat ? fewEntries : few);
       long manyListRows = 3L * (flat ? manyEntries : many);
-      // Per entry chunk: its region and the key's three buffers. Per list-store growth: the
-      // list column's validity, table-ID, and offset buffers.
+      // Per entry chunk: one allocation, its region with the key's buffers. Per list-store
+      // growth: the list column's validity, table-ID, and offset buffers.
       long expected =
-          4 * (chunks(manyEntries, 19) - chunks(fewEntries, 19))
+          (chunks(manyEntries, 19) - chunks(fewEntries, 19))
               + 3 * (growths(manyListRows) - growths(fewListRows));
       assertEquals(expected, owners, label + ": native allocations only at growth points");
     }

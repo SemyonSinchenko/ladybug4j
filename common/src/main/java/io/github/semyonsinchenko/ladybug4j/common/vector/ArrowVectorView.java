@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.common.vector;
 
 import io.github.semyonsinchenko.ladybug4j.common.CommonContracts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
@@ -66,6 +67,8 @@ public final class ArrowVectorView implements AutoCloseable {
   private final ArrowBuf wrapperValidity;
   private final long dataWindowOffsetBytes;
   private final long validityWindowOffsetBytes;
+  private final long retainedDataBytes;
+  private final long retainedValidityBytes;
   private final long valueCount;
   private final long nullCount;
   private boolean closed;
@@ -78,6 +81,8 @@ public final class ArrowVectorView implements AutoCloseable {
       ArrowBuf wrapperValidity,
       long dataWindowOffsetBytes,
       long validityWindowOffsetBytes,
+      long retainedDataBytes,
+      long retainedValidityBytes,
       long valueCount,
       long nullCount) {
     this.wrapper = wrapper;
@@ -87,6 +92,8 @@ public final class ArrowVectorView implements AutoCloseable {
     this.wrapperValidity = wrapperValidity;
     this.dataWindowOffsetBytes = dataWindowOffsetBytes;
     this.validityWindowOffsetBytes = validityWindowOffsetBytes;
+    this.retainedDataBytes = retainedDataBytes;
+    this.retainedValidityBytes = retainedValidityBytes;
     this.valueCount = valueCount;
     this.nullCount = nullCount;
   }
@@ -116,13 +123,15 @@ public final class ArrowVectorView implements AutoCloseable {
     // physical release forever.
     PublicationRetain data = null;
     PublicationRetain validity = null;
+    MemoryOwner.Member dataBuffer = vector.valueBufferForPublication();
+    MemoryOwner.Member validityBuffer =
+        vector.layout().nullable() ? vector.validityBufferForPublication() : null;
     try {
-      data = vector.valueOwnerForPublication().retainForPublication();
-      validity =
-          vector.layout().nullable()
-              ? vector.validityOwnerForPublication().retainForPublication()
-              : null;
-      ArrowVectorView view = createWrapper(vector, data, validity, count, nullCount, metrics);
+      data = dataBuffer.owner().retainForPublication();
+      validity = validityBuffer != null ? validityBuffer.owner().retainForPublication() : null;
+      ArrowVectorView view =
+          createWrapper(
+              vector, data, dataBuffer, validity, validityBuffer, count, nullCount, metrics);
       metrics.recordArrowWrapper();
       return view;
     } catch (RuntimeException | Error failure) {
@@ -154,19 +163,16 @@ public final class ArrowVectorView implements AutoCloseable {
     return nullCount;
   }
 
-  /** The capacity of the retained data buffer. */
+  /** The capacity of the retained data buffer: its range of the owner's allocation. */
   public long retainedDataBytes() {
     ensureOpen();
-    return retainedData.buffer().capacity();
+    return retainedDataBytes;
   }
 
   /** The capacity of the validity buffer backing the wrapper; zero for non-nullable layouts. */
   public long retainedValidityBytes() {
     ensureOpen();
-    if (retainedValidity == null) {
-      return 0;
-    }
-    return retainedValidity.buffer().capacity();
+    return retainedValidityBytes;
   }
 
   /**
@@ -251,7 +257,9 @@ public final class ArrowVectorView implements AutoCloseable {
   private static ArrowVectorView createWrapper(
       ValueVector vector,
       PublicationRetain data,
+      MemoryOwner.Member dataBuffer,
       PublicationRetain validity,
+      MemoryOwner.Member validityBuffer,
       long count,
       long nullCount,
       MemoryMetrics metrics) {
@@ -265,7 +273,16 @@ public final class ArrowVectorView implements AutoCloseable {
     // back by the caller's transaction.
     try {
       return createLoadedWrapper(
-          vector, wrapper, data, validity, layout, allocator, count, nullCount);
+          vector,
+          wrapper,
+          data,
+          dataBuffer,
+          validity,
+          validityBuffer,
+          layout,
+          allocator,
+          count,
+          nullCount);
     } catch (RuntimeException | Error failure) {
       wrapper.close();
       throw failure;
@@ -276,22 +293,25 @@ public final class ArrowVectorView implements AutoCloseable {
       ValueVector vector,
       org.apache.arrow.vector.FieldVector wrapper,
       PublicationRetain data,
+      MemoryOwner.Member dataBuffer,
       PublicationRetain validity,
+      MemoryOwner.Member validityBuffer,
       VectorLayout layout,
       BufferAllocator allocator,
       long count,
       long nullCount) {
     int base = vector.base();
     int capacity = vector.capacity();
-    long dataWindowOffset = windowOffsetBytes(layout, base);
-    long dataWindowBytes = dataWindowBytes(layout, base, capacity, count, data.buffer().capacity());
+    // A grouped buffer is a range of its owner's allocation; windows are relative to that range.
+    long dataWindowOffset = dataBuffer.offset() + windowOffsetBytes(layout, base);
+    long dataWindowBytes = dataWindowBytes(layout, base, capacity, count, dataBuffer.bytes());
     ArrowBuf wrapperData = data.buffer().slice(dataWindowOffset, dataWindowBytes);
     ArrowBuf wrapperValidity = null;
     long validityWindowOffset = 0;
     List<ArrowBuf> buffers;
     if (layout.nullable()) {
       long validityBytes = (count + 7L) >>> 3;
-      validityWindowOffset = base >>> 3;
+      validityWindowOffset = validityBuffer.offset() + (base >>> 3);
       wrapperValidity = validity.buffer().slice(validityWindowOffset, validityBytes);
       buffers = List.of(wrapperValidity, wrapperData);
     } else {
@@ -309,6 +329,8 @@ public final class ArrowVectorView implements AutoCloseable {
         wrapperValidity,
         dataWindowOffset,
         validityWindowOffset,
+        dataBuffer.bytes(),
+        validityBuffer == null ? 0 : validityBuffer.bytes(),
         count,
         nullCount);
   }

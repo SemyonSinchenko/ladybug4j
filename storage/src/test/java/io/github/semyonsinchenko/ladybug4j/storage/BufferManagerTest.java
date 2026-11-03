@@ -16,7 +16,6 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import java.io.RandomAccessFile;
-import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.file.Files;
@@ -81,22 +80,16 @@ class BufferManagerTest {
     return memory.status().pool(MemoryPool.PAGE_CACHE).currentBytes();
   }
 
-  private static BufferManager.Staging staging(Arena arena) {
-    MemorySegment segment = arena.allocate(NativeFormat.PAGE_SIZE);
-    return new BufferManager.Staging(segment.asByteBuffer(), segment);
-  }
-
-  private static int pinAndCheck(
-      BufferManager cache, int page, BufferManager.Staging staging, ScanMetrics metrics) {
-    int frame = cache.pin(page, staging, metrics);
+  private static int pinAndCheck(BufferManager cache, int page, ScanMetrics metrics) {
+    int frame = cache.pin(page, metrics);
     MemorySegment view = cache.view(frame);
     assertEquals(page, view.get(ValueLayout.JAVA_INT_UNALIGNED, 0));
     assertEquals(page, view.get(ValueLayout.JAVA_INT_UNALIGNED, NativeFormat.PAGE_SIZE - 4));
     return frame;
   }
 
-  private static void touch(BufferManager cache, int page, BufferManager.Staging staging) {
-    pinAndCheck(cache, page, staging, new ScanMetrics());
+  private static void touch(BufferManager cache, int page) {
+    pinAndCheck(cache, page, new ScanMetrics());
     cache.unpin(page);
   }
 
@@ -134,14 +127,12 @@ class BufferManagerTest {
 
   @Test
   void aMissThenAHitReadsThePageOnce(@TempDir Path dir) throws Exception {
-    try (Arena arena = Arena.ofConfined();
-        PageFile file = PageFile.open(numberedPages(dir, 8));
+    try (PageFile file = PageFile.open(numberedPages(dir, 8));
         BufferManager cache = TestPageCaches.open(file)) {
-      BufferManager.Staging staging = staging(arena);
       ScanMetrics metrics = new ScanMetrics();
-      int first = pinAndCheck(cache, 3, staging, metrics);
+      int first = pinAndCheck(cache, 3, metrics);
       cache.unpin(3);
-      int second = pinAndCheck(cache, 3, staging, metrics);
+      int second = pinAndCheck(cache, 3, metrics);
       cache.unpin(3);
       assertEquals(first, second);
       assertEquals(1, metrics.pagesRead());
@@ -154,10 +145,9 @@ class BufferManagerTest {
 
   @Test
   void viewsAreReadOnlyAndBoundedToOnePage(@TempDir Path dir) throws Exception {
-    try (Arena arena = Arena.ofConfined();
-        PageFile file = PageFile.open(numberedPages(dir, 8));
+    try (PageFile file = PageFile.open(numberedPages(dir, 8));
         BufferManager cache = TestPageCaches.open(file)) {
-      int frame = pinAndCheck(cache, 1, staging(arena), new ScanMetrics());
+      int frame = pinAndCheck(cache, 1, new ScanMetrics());
       MemorySegment view = cache.view(frame);
       assertTrue(view.isReadOnly());
       assertEquals(NativeFormat.PAGE_SIZE, view.byteSize());
@@ -177,18 +167,16 @@ class BufferManagerTest {
     long stateBytes = (long) pages * Long.BYTES;
     // Room for the state array and one block: the second block is denied by the share.
     MemoryManager memory = managerWithShare(stateBytes + 2 * BufferManager.BLOCK_BYTES - 1);
-    try (Arena arena = Arena.ofConfined();
-        PageFile file = PageFile.open(numberedPages(dir, pages));
+    try (PageFile file = PageFile.open(numberedPages(dir, pages));
         BufferManager cache = TestPageCaches.open(file, memory)) {
-      BufferManager.Staging staging = staging(arena);
       for (int page = 0; page < BufferManager.BLOCK_FRAMES + 1; page++) {
-        touch(cache, page, staging);
+        touch(cache, page);
         assertTrue(pageCacheBytes(memory) <= memory.shareBytes(MemoryPool.PAGE_CACHE));
       }
       assertEquals(1, cache.status().blocks());
       assertEquals(1, memory.status().pool(MemoryPool.PAGE_CACHE).denialCount());
       for (int page = BufferManager.BLOCK_FRAMES + 1; page < 100; page++) {
-        touch(cache, page, staging);
+        touch(cache, page);
       }
       assertEquals(
           1,
@@ -205,17 +193,15 @@ class BufferManagerTest {
     int pages = 300;
     long stateBytes = (long) pages * Long.BYTES;
     MemoryManager memory = managerWithShare(stateBytes + 2 * BufferManager.BLOCK_BYTES - 1);
-    try (Arena arena = Arena.ofConfined();
-        PageFile file = PageFile.open(numberedPages(dir, pages));
+    try (PageFile file = PageFile.open(numberedPages(dir, pages));
         BufferManager cache = TestPageCaches.open(file, memory)) {
-      BufferManager.Staging staging = staging(arena);
       for (int page = 0; page <= BufferManager.BLOCK_FRAMES; page++) {
-        touch(cache, page, staging);
+        touch(cache, page);
       }
       assertEquals(1, memory.status().pool(MemoryPool.PAGE_CACHE).denialCount());
       assertEquals(BufferManager.BLOCK_BYTES, cache.evict(MemoryPool.PAGE_CACHE, 1));
       assertEquals(0, cache.status().blocks());
-      touch(cache, 200, staging);
+      touch(cache, 200);
       assertEquals(1, cache.status().blocks(), "growth resumed after the release");
       assertEquals(0, cache.status().residentFrames() - 1);
     }
@@ -227,16 +213,14 @@ class BufferManagerTest {
     int pages = 300;
     long stateBytes = (long) pages * Long.BYTES;
     MemoryManager memory = managerWithShare(stateBytes + 4 * BufferManager.BLOCK_BYTES);
-    try (Arena arena = Arena.ofConfined();
-        PageFile file = PageFile.open(numberedPages(dir, pages));
+    try (PageFile file = PageFile.open(numberedPages(dir, pages));
         BufferManager cache = TestPageCaches.open(file, memory)) {
       MemoryManager.Holder execution = memory.createHolder("query", MemoryPool.EXECUTION);
       long executionBytes = memory.budgetBytes() - stateBytes - BufferManager.BLOCK_BYTES;
       memory.reserve(execution, executionBytes);
-      BufferManager.Staging staging = staging(arena);
       long start = System.nanoTime();
       for (int page = 0; page < 3 * BufferManager.BLOCK_FRAMES; page++) {
-        touch(cache, page, staging);
+        touch(cache, page);
       }
       assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS) / 2);
       assertEquals(1, cache.status().blocks());
@@ -250,26 +234,24 @@ class BufferManagerTest {
   void theClockEvictsAPageNotRecentlyPinnedFirst(@TempDir Path dir) throws Exception {
     int pages = 200;
     MemoryManager memory = managerWithShare((long) pages * Long.BYTES + BufferManager.BLOCK_BYTES);
-    try (Arena arena = Arena.ofConfined();
-        PageFile file = PageFile.open(numberedPages(dir, pages));
+    try (PageFile file = PageFile.open(numberedPages(dir, pages));
         BufferManager cache = TestPageCaches.open(file, memory)) {
-      BufferManager.Staging staging = staging(arena);
       for (int page = 0; page < BufferManager.BLOCK_FRAMES; page++) {
-        touch(cache, page, staging);
+        touch(cache, page);
       }
       // The first turn clears every bit, the second evicts frame 0's page.
-      touch(cache, 100, staging);
+      touch(cache, 100);
       assertEquals(1, cache.status().missEvictions());
       ScanMetrics metrics = new ScanMetrics();
-      pinAndCheck(cache, 1, staging, metrics);
+      pinAndCheck(cache, 1, metrics);
       cache.unpin(1);
       assertEquals(1, metrics.pageHits(), "page 1 was not evicted");
-      touch(cache, 101, staging);
+      touch(cache, 101);
       metrics = new ScanMetrics();
-      pinAndCheck(cache, 1, staging, metrics);
+      pinAndCheck(cache, 1, metrics);
       cache.unpin(1);
       assertEquals(1, metrics.pageHits(), "the referenced page 1 got its second chance");
-      pinAndCheck(cache, 2, staging, metrics);
+      pinAndCheck(cache, 2, metrics);
       cache.unpin(2);
       assertEquals(1, metrics.pagesRead(), "the unreferenced page 2 was evicted instead");
     }
@@ -280,13 +262,11 @@ class BufferManagerTest {
     int pages = 300;
     MemoryManager memory = managerWithShare((long) pages * Long.BYTES + BufferManager.BLOCK_BYTES);
     ExecutorService loader = Executors.newSingleThreadExecutor();
-    try (Arena arena = Arena.ofShared();
-        PageFile file = PageFile.open(numberedPages(dir, pages));
+    try (PageFile file = PageFile.open(numberedPages(dir, pages));
         BufferManager cache = TestPageCaches.open(file, memory)) {
-      BufferManager.Staging staging = staging(arena);
       List<Integer> pinnedFrames = new ArrayList<>();
       for (int page = 0; page < BufferManager.BLOCK_FRAMES - 3; page++) {
-        pinnedFrames.add(pinAndCheck(cache, page, staging, new ScanMetrics()));
+        pinnedFrames.add(pinAndCheck(cache, page, new ScanMetrics()));
       }
       CountDownLatch loading = new CountDownLatch(1);
       CountDownLatch release = new CountDownLatch(1);
@@ -297,13 +277,12 @@ class BufferManagerTest {
               await(release);
             }
           };
-      Future<Integer> slowLoad =
-          loader.submit(() -> pinAndCheck(cache, 250, staging(arena), new ScanMetrics()));
+      Future<Integer> slowLoad = loader.submit(() -> pinAndCheck(cache, 250, new ScanMetrics()));
       assertTrue(loading.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
       List<Integer> cycledFrames = new ArrayList<>();
       // Two free frames remain beside the loading one; the clock cycles them for many pages.
       for (int page = 100; page < 200; page++) {
-        int frame = pinAndCheck(cache, page, staging, new ScanMetrics());
+        int frame = pinAndCheck(cache, page, new ScanMetrics());
         assertFalse(pinnedFrames.contains(frame), "page " + page + " took a pinned frame");
         cache.unpin(page);
         cycledFrames.add(frame);
@@ -329,16 +308,13 @@ class BufferManagerTest {
   void everyFramePinnedWithGrowthDeniedNamesTheCache(@TempDir Path dir) throws Exception {
     int pages = 100;
     MemoryManager memory = managerWithShare((long) pages * Long.BYTES + BufferManager.BLOCK_BYTES);
-    try (Arena arena = Arena.ofConfined();
-        PageFile file = PageFile.open(numberedPages(dir, pages));
+    try (PageFile file = PageFile.open(numberedPages(dir, pages));
         BufferManager cache = TestPageCaches.open(file, memory)) {
-      BufferManager.Staging staging = staging(arena);
       for (int page = 0; page < BufferManager.BLOCK_FRAMES; page++) {
-        pinAndCheck(cache, page, staging, new ScanMetrics());
+        pinAndCheck(cache, page, new ScanMetrics());
       }
       MemoryLimitExceededException exhausted =
-          assertThrows(
-              MemoryLimitExceededException.class, () -> cache.pin(80, staging, new ScanMetrics()));
+          assertThrows(MemoryLimitExceededException.class, () -> cache.pin(80, new ScanMetrics()));
       String message = exhausted.getMessage();
       assertTrue(message.contains("page cache of 64 frames"), message);
       assertTrue(message.contains("64 pinned frame(s)"), message);
@@ -347,7 +323,7 @@ class BufferManagerTest {
       for (int page = 0; page < BufferManager.BLOCK_FRAMES; page++) {
         cache.unpin(page);
       }
-      touch(cache, 80, staging);
+      touch(cache, 80);
     }
   }
 
@@ -356,25 +332,35 @@ class BufferManagerTest {
     int pages = 100;
     Path path = numberedPages(dir, pages);
     MemoryManager memory = managerWithShare((long) pages * Long.BYTES + BufferManager.BLOCK_BYTES);
-    try (Arena arena = Arena.ofConfined();
-        PageFile file = PageFile.open(path);
+    try (PageFile file = PageFile.open(path);
         BufferManager cache = TestPageCaches.open(file, memory)) {
       try (RandomAccessFile truncate = new RandomAccessFile(path.toFile(), "rw")) {
         truncate.setLength((long) (pages - 1) * NativeFormat.PAGE_SIZE);
       }
-      BufferManager.Staging staging = staging(arena);
       FormatException shortRead =
-          assertThrows(
-              FormatException.class, () -> cache.pin(pages - 1, staging, new ScanMetrics()));
+          assertThrows(FormatException.class, () -> cache.pin(pages - 1, new ScanMetrics()));
       assertTrue(shortRead.getMessage().contains("short page read"));
       assertEquals(0, cache.status().residentFrames());
       assertEquals(0, cache.status().outstandingPins());
       assertEquals(0, cache.status().loads());
       // Every frame of the one block is free again: 64 pages fit without an eviction.
       for (int page = 0; page < BufferManager.BLOCK_FRAMES; page++) {
-        touch(cache, page, staging);
+        touch(cache, page);
       }
       assertEquals(0, cache.status().missEvictions());
+      // The failed read wrote part of a page into the frame it claimed: those bytes were never
+      // published, every frame above read its own page in full, and once the file is whole again
+      // the failed page reads correctly.
+      byte[] last = new byte[NativeFormat.PAGE_SIZE];
+      MemorySegment image = MemorySegment.ofArray(last);
+      for (int slot = 0; slot < NativeFormat.PAGE_SIZE / 4; slot++) {
+        image.set(ValueLayout.JAVA_INT_UNALIGNED, slot * 4L, pages - 1);
+      }
+      try (RandomAccessFile restore = new RandomAccessFile(path.toFile(), "rw")) {
+        restore.seek((long) (pages - 1) * NativeFormat.PAGE_SIZE);
+        restore.write(last);
+      }
+      touch(cache, pages - 1);
     }
   }
 
@@ -383,8 +369,7 @@ class BufferManagerTest {
     int pages = 20;
     Path path = numberedPages(dir, pages);
     ExecutorService threads = Executors.newFixedThreadPool(2);
-    try (Arena arena = Arena.ofShared();
-        PageFile file = PageFile.open(path);
+    try (PageFile file = PageFile.open(path);
         BufferManager cache = TestPageCaches.open(file)) {
       try (RandomAccessFile truncate = new RandomAccessFile(path.toFile(), "rw")) {
         truncate.setLength((long) (pages - 1) * NativeFormat.PAGE_SIZE);
@@ -399,11 +384,9 @@ class BufferManagerTest {
               await(release);
             }
           };
-      Future<?> loader =
-          threads.submit(() -> cache.pin(pages - 1, staging(arena), new ScanMetrics()));
+      Future<?> loader = threads.submit(() -> cache.pin(pages - 1, new ScanMetrics()));
       assertTrue(loading.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-      Future<?> waiter =
-          threads.submit(() -> cache.pin(pages - 1, staging(arena), new ScanMetrics()));
+      Future<?> waiter = threads.submit(() -> cache.pin(pages - 1, new ScanMetrics()));
       Thread.sleep(50);
       release.countDown();
       assertFailsWith(FormatException.class, loader, "short page read");
@@ -421,8 +404,7 @@ class BufferManagerTest {
     int pages = 20;
     Path path = numberedPages(dir, pages);
     ExecutorService threads = Executors.newFixedThreadPool(1);
-    try (Arena arena = Arena.ofShared();
-        PageFile file = PageFile.open(path);
+    try (PageFile file = PageFile.open(path);
         BufferManager cache = TestPageCaches.open(file)) {
       CountDownLatch loading = new CountDownLatch(1);
       CountDownLatch release = new CountDownLatch(1);
@@ -431,8 +413,7 @@ class BufferManagerTest {
             loading.countDown();
             await(release);
           };
-      Future<Integer> loader =
-          threads.submit(() -> cache.pin(3, staging(arena), new ScanMetrics()));
+      Future<Integer> loader = threads.submit(() -> cache.pin(3, new ScanMetrics()));
       assertTrue(loading.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
       AtomicReference<Throwable> waitFailure = new AtomicReference<>();
       AtomicBoolean flagKept = new AtomicBoolean();
@@ -440,7 +421,7 @@ class BufferManagerTest {
           new Thread(
               () -> {
                 try {
-                  cache.pin(3, staging(arena), new ScanMetrics());
+                  cache.pin(3, new ScanMetrics());
                 } catch (Throwable t) {
                   waitFailure.set(t);
                 }
@@ -459,7 +440,7 @@ class BufferManagerTest {
       cache.loadHook = null;
       cache.unpin(3);
       long loads = cache.status().loads();
-      assertEquals(frame, cache.pin(3, staging(arena), new ScanMetrics()), "the page is published");
+      assertEquals(frame, cache.pin(3, new ScanMetrics()), "the page is published");
       assertEquals(loads, cache.status().loads(), "a later reader hits the published page");
       cache.unpin(3);
       assertEquals(0, cache.status().outstandingPins());
@@ -472,8 +453,7 @@ class BufferManagerTest {
   void anInterruptedFrameLockWaitIsACancellation(@TempDir Path dir) throws Exception {
     Path path = numberedPages(dir, 20);
     ExecutorService threads = Executors.newFixedThreadPool(1);
-    try (Arena arena = Arena.ofShared();
-        PageFile file = PageFile.open(path);
+    try (PageFile file = PageFile.open(path);
         BufferManager cache = TestPageCaches.open(file)) {
       CountDownLatch held = new CountDownLatch(1);
       CountDownLatch release = new CountDownLatch(1);
@@ -492,8 +472,7 @@ class BufferManagerTest {
       Thread.currentThread().interrupt();
       try {
         CancellationException cancelled =
-            assertThrows(
-                CancellationException.class, () -> cache.pin(5, staging(arena), new ScanMetrics()));
+            assertThrows(CancellationException.class, () -> cache.pin(5, new ScanMetrics()));
         assertTrue(cancelled.getMessage().contains("frame lock"), cancelled.getMessage());
         assertTrue(Thread.currentThread().isInterrupted(), "the interrupt status is restored");
       } finally {
@@ -501,7 +480,7 @@ class BufferManagerTest {
         release.countDown();
       }
       holder.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-      cache.pin(5, staging(arena), new ScanMetrics());
+      cache.pin(5, new ScanMetrics());
       cache.unpin(5);
       assertEquals(0, cache.status().outstandingPins());
     } finally {
@@ -515,8 +494,7 @@ class BufferManagerTest {
     Path path = numberedPages(dir, pages);
     MemoryManager memory = managerWithShare(4 * BufferManager.BLOCK_BYTES, Duration.ofMillis(200));
     ExecutorService threads = Executors.newFixedThreadPool(1);
-    try (Arena arena = Arena.ofConfined();
-        PageFile file = PageFile.open(path)) {
+    try (PageFile file = PageFile.open(path)) {
       BufferManager cache = TestPageCaches.open(file, memory);
       try (RandomAccessFile truncate = new RandomAccessFile(path.toFile(), "rw")) {
         truncate.setLength((long) (pages - 1) * NativeFormat.PAGE_SIZE);
@@ -541,8 +519,7 @@ class BufferManagerTest {
             await(held);
           };
       FormatException failure =
-          assertThrows(
-              FormatException.class, () -> cache.pin(pages - 1, staging(arena), new ScanMetrics()));
+          assertThrows(FormatException.class, () -> cache.pin(pages - 1, new ScanMetrics()));
       assertTrue(failure.getMessage().contains("short page read"), failure.getMessage());
       assertEquals(1, failure.getSuppressed().length, "the lock timeout is suppressed");
       release.countDown();
@@ -568,8 +545,7 @@ class BufferManagerTest {
     int pages = 20;
     MemoryManager memory = managerWithShare(4 * BufferManager.BLOCK_BYTES, Duration.ofMillis(200));
     ExecutorService threads = Executors.newFixedThreadPool(1);
-    try (Arena arena = Arena.ofShared();
-        PageFile file = PageFile.open(numberedPages(dir, pages));
+    try (PageFile file = PageFile.open(numberedPages(dir, pages));
         BufferManager cache = TestPageCaches.open(file, memory)) {
       CountDownLatch loading = new CountDownLatch(1);
       CountDownLatch release = new CountDownLatch(1);
@@ -578,12 +554,10 @@ class BufferManagerTest {
             loading.countDown();
             await(release);
           };
-      Future<Integer> loader =
-          threads.submit(() -> cache.pin(7, staging(arena), new ScanMetrics()));
+      Future<Integer> loader = threads.submit(() -> cache.pin(7, new ScanMetrics()));
       assertTrue(loading.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
       FormatException timeout =
-          assertThrows(
-              FormatException.class, () -> cache.pin(7, staging(arena), new ScanMetrics()));
+          assertThrows(FormatException.class, () -> cache.pin(7, new ScanMetrics()));
       assertTrue(timeout.getMessage().contains("page 7 was not loaded"), timeout.getMessage());
       release.countDown();
       loader.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
@@ -603,8 +577,7 @@ class BufferManagerTest {
     MemoryManager memory = managerWithShare(stateBytes + 2 * BufferManager.BLOCK_BYTES);
     ExecutorService threads = Executors.newFixedThreadPool(workers + 2);
     AtomicBoolean running = new AtomicBoolean(true);
-    try (Arena arena = Arena.ofShared();
-        PageFile file = PageFile.open(numberedPages(dir, pages));
+    try (PageFile file = PageFile.open(numberedPages(dir, pages));
         BufferManager cache = TestPageCaches.open(file, memory)) {
       List<Future<?>> work = new ArrayList<>();
       for (int worker = 0; worker < workers; worker++) {
@@ -612,7 +585,6 @@ class BufferManagerTest {
         work.add(
             threads.submit(
                 () -> {
-                  BufferManager.Staging staging = staging(arena);
                   SplittableRandom random = new SplittableRandom(seed);
                   int[] held = new int[3];
                   int[] heldFrames = new int[3];
@@ -620,7 +592,7 @@ class BufferManagerTest {
                     int count = 1 + random.nextInt(3);
                     for (int i = 0; i < count; i++) {
                       held[i] = random.nextInt(pages);
-                      heldFrames[i] = cache.pin(held[i], staging, new ScanMetrics());
+                      heldFrames[i] = cache.pin(held[i], new ScanMetrics());
                     }
                     for (int i = 0; i < count; i++) {
                       MemorySegment view = cache.view(heldFrames[i]);
@@ -680,16 +652,14 @@ class BufferManagerTest {
     int pages = 300;
     long stateBytes = (long) pages * Long.BYTES;
     MemoryManager memory = managerWithShare(stateBytes + 3 * BufferManager.BLOCK_BYTES);
-    try (Arena arena = Arena.ofConfined();
-        PageFile file = PageFile.open(numberedPages(dir, pages));
+    try (PageFile file = PageFile.open(numberedPages(dir, pages));
         BufferManager cache = TestPageCaches.open(file, memory)) {
-      BufferManager.Staging staging = staging(arena);
       for (int page = 0; page < 2 * BufferManager.BLOCK_FRAMES; page++) {
-        touch(cache, page, staging);
+        touch(cache, page);
       }
       assertEquals(2, cache.status().blocks());
       // Page 0 lives in block 0; keep it pinned.
-      int pinned = pinAndCheck(cache, 0, staging, new ScanMetrics());
+      int pinned = pinAndCheck(cache, 0, new ScanMetrics());
       long before = pageCacheBytes(memory);
       long released = cache.evict(MemoryPool.PAGE_CACHE, Long.MAX_VALUE);
       assertEquals(before - pageCacheBytes(memory), released);
@@ -707,10 +677,9 @@ class BufferManagerTest {
   @Test
   void evictReturnsZeroAtOnceWhileTheFrameLockIsBusy(@TempDir Path dir) throws Exception {
     ExecutorService holder = Executors.newSingleThreadExecutor();
-    try (Arena arena = Arena.ofConfined();
-        PageFile file = PageFile.open(numberedPages(dir, 8));
+    try (PageFile file = PageFile.open(numberedPages(dir, 8));
         BufferManager cache = TestPageCaches.open(file)) {
-      touch(cache, 1, staging(arena));
+      touch(cache, 1);
       CountDownLatch locked = new CountDownLatch(1);
       CountDownLatch release = new CountDownLatch(1);
       Future<?> busy =
@@ -739,17 +708,15 @@ class BufferManagerTest {
   @Test
   void statusSumsThePinsOfTwoThreads(@TempDir Path dir) throws Exception {
     ExecutorService threads = Executors.newFixedThreadPool(2);
-    try (Arena arena = Arena.ofShared();
-        PageFile file = PageFile.open(numberedPages(dir, 8));
+    try (PageFile file = PageFile.open(numberedPages(dir, 8));
         BufferManager cache = TestPageCaches.open(file)) {
       CountDownLatch pinned = new CountDownLatch(2);
       CountDownLatch release = new CountDownLatch(1);
       Future<?> a =
           threads.submit(
               () -> {
-                BufferManager.Staging staging = staging(arena);
-                cache.pin(0, staging, new ScanMetrics());
-                cache.pin(1, staging, new ScanMetrics());
+                cache.pin(0, new ScanMetrics());
+                cache.pin(1, new ScanMetrics());
                 pinned.countDown();
                 await(release);
                 cache.unpin(0);
@@ -759,10 +726,9 @@ class BufferManagerTest {
       Future<?> b =
           threads.submit(
               () -> {
-                BufferManager.Staging staging = staging(arena);
-                cache.pin(1, staging, new ScanMetrics());
-                cache.pin(2, staging, new ScanMetrics());
-                cache.pin(2, staging, new ScanMetrics());
+                cache.pin(1, new ScanMetrics());
+                cache.pin(2, new ScanMetrics());
+                cache.pin(2, new ScanMetrics());
                 pinned.countDown();
                 await(release);
                 cache.unpin(1);
@@ -786,10 +752,9 @@ class BufferManagerTest {
   @Test
   void aCleanCloseReleasesEverything(@TempDir Path dir) throws Exception {
     MemoryManager memory = managerWithShare(4 * BufferManager.BLOCK_BYTES);
-    try (Arena arena = Arena.ofConfined();
-        PageFile file = PageFile.open(numberedPages(dir, 8))) {
+    try (PageFile file = PageFile.open(numberedPages(dir, 8))) {
       BufferManager cache = TestPageCaches.open(file, memory);
-      touch(cache, 3, staging(arena));
+      touch(cache, 3);
       assertTrue(pageCacheBytes(memory) > 0);
       cache.close();
       cache.close();
@@ -797,8 +762,7 @@ class BufferManagerTest {
       assertEquals(0, pageCacheBytes(memory));
       assertEquals(0, file.outstandingLeases());
       assertTrue(file.drainLeakReports().isEmpty());
-      assertThrows(
-          IllegalStateException.class, () -> cache.pin(3, staging(arena), new ScanMetrics()));
+      assertThrows(IllegalStateException.class, () -> cache.pin(3, new ScanMetrics()));
       assertTrue(memory.close().isEmpty());
     }
   }
@@ -808,12 +772,10 @@ class BufferManagerTest {
     int pages = 8;
     long stateBytes = (long) pages * Long.BYTES;
     MemoryManager memory = managerWithShare(4 * BufferManager.BLOCK_BYTES);
-    try (Arena arena = Arena.ofConfined();
-        PageFile file = PageFile.open(numberedPages(dir, pages))) {
+    try (PageFile file = PageFile.open(numberedPages(dir, pages))) {
       BufferManager cache = TestPageCaches.open(file, memory);
-      BufferManager.Staging staging = staging(arena);
-      touch(cache, 2, staging);
-      int frame = pinAndCheck(cache, 5, staging, new ScanMetrics());
+      touch(cache, 2);
+      int frame = pinAndCheck(cache, 5, new ScanMetrics());
       cache.close();
       List<String> leaks = file.drainLeakReports();
       assertEquals(1, leaks.size());
@@ -823,7 +785,7 @@ class BufferManagerTest {
       List<MemoryStatus.HolderStatus> leaked = memory.status().holders();
       assertEquals(BufferManager.HOLDER_NAME, leaked.getFirst().name());
       assertEquals(5, cache.view(frame).get(ValueLayout.JAVA_INT, 0), "pinned bytes stay intact");
-      assertThrows(IllegalStateException.class, () -> cache.pin(2, staging, new ScanMetrics()));
+      assertThrows(IllegalStateException.class, () -> cache.pin(2, new ScanMetrics()));
       cache.unpin(5);
       assertTrue(cache.isReleased());
       assertEquals(0, pageCacheBytes(memory));
@@ -836,8 +798,7 @@ class BufferManagerTest {
   void concurrentMissesOfOnePageReadItOnce(@TempDir Path dir) throws Exception {
     int readers = 4;
     ExecutorService threads = Executors.newFixedThreadPool(readers);
-    try (Arena arena = Arena.ofShared();
-        PageFile file = PageFile.open(numberedPages(dir, 8));
+    try (PageFile file = PageFile.open(numberedPages(dir, 8));
         BufferManager cache = TestPageCaches.open(file)) {
       CountDownLatch loading = new CountDownLatch(1);
       CountDownLatch release = new CountDownLatch(1);
@@ -847,10 +808,10 @@ class BufferManagerTest {
             await(release);
           };
       List<Future<Integer>> frames = new ArrayList<>();
-      frames.add(threads.submit(() -> pinAndCheck(cache, 4, staging(arena), new ScanMetrics())));
+      frames.add(threads.submit(() -> pinAndCheck(cache, 4, new ScanMetrics())));
       assertTrue(loading.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
       for (int reader = 1; reader < readers; reader++) {
-        frames.add(threads.submit(() -> pinAndCheck(cache, 4, staging(arena), new ScanMetrics())));
+        frames.add(threads.submit(() -> pinAndCheck(cache, 4, new ScanMetrics())));
       }
       Thread.sleep(50);
       release.countDown();
@@ -893,11 +854,10 @@ class BufferManagerTest {
 
   @Test
   void framesNeverExceedTheFilePages(@TempDir Path dir) throws Exception {
-    try (Arena arena = Arena.ofConfined();
-        PageFile file = PageFile.open(numberedPages(dir, 3));
+    try (PageFile file = PageFile.open(numberedPages(dir, 3));
         BufferManager cache = TestPageCaches.open(file)) {
       for (int page = 0; page < 3; page++) {
-        touch(cache, page, staging(arena));
+        touch(cache, page);
       }
       assertEquals(1, cache.status().blocks());
       assertNotEquals(0, cache.status().highWaterFrames());

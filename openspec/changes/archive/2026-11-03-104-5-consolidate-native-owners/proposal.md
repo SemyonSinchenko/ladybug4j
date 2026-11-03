@@ -32,10 +32,12 @@ owners.
   hash-table chunk start at the chunk's fixed row capacity and never grow, so their buffers are
   carved from the chunk's entry region. String bytes and list stores keep their own growable
   owners.
-- **Vectors: one owner per vector or per chunk.** A vector's value, offset, ID, and validity
-  buffers come from one allocation. Where an operator creates all vectors of a chunk together,
-  they share one owner. A buffer that outgrows its slice, such as UTF-8 data, moves to an owner of
-  its own.
+- **Vectors: grouped where rounding costs nothing.** The allocator rounds every allocation to a
+  power of two, so buffers share an owner only when the rounded group is at most a small allowance
+  larger than the members rounded one by one: the table-ID and offset arrays of an internal-ID
+  vector, the buffers of small vectors, and the validity bitmaps of the vectors a local state
+  creates together. Value buffers are never grouped across vectors, and a buffer that outgrows its
+  slice, such as UTF-8 data, moves to an owner of its own.
 - **Small per-state buffers.** Single-position selection buffers (4 B) and other tiny per-state
   native buffers are carved from a group of the state that holds them. Page-pin staging is shared
   per worker if the measurement confirms that no two scans of one worker hold it at once.

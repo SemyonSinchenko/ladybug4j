@@ -51,7 +51,7 @@ class ColumnGatherTest {
     ScanMetrics metrics = new ScanMetrics();
     try (opened;
         MemoryScope scope = MemoryScope.create("column-gather", ScopeRole.WORKER);
-        PagePins pins = new PagePins(opened.cache(), 4, governor, scope, metrics);
+        PagePins pins = new PagePins(opened.cache(), 4, metrics);
         Arena arena = Arena.ofConfined()) {
       StorageMetadata.ColumnChunk chunk =
           opened.storage().nodeGroups().get(0).checkpointed().body().chunks().get(0);

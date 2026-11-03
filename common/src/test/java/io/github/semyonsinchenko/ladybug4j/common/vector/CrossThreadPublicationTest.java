@@ -58,7 +58,7 @@ class CrossThreadPublicationTest {
 
       // Retain into the consumer scope BEFORE closing the producer lease, then publish through
       // the queue: the registration and the queue handoff are the happens-before edges.
-      MemoryOwner owner = vector.valueOwnerForPublication();
+      MemoryOwner owner = vector.valueBufferForPublication().owner();
       BufferLease consumerLease = owner.lease(consumerScope);
       SynchronousQueue<BufferLease> queue = new SynchronousQueue<>();
       CountDownLatch received = new CountDownLatch(1);
@@ -128,7 +128,7 @@ class CrossThreadPublicationTest {
       vector.setLong(0, 41);
       long baseline = allocator.getAllocatedMemory();
 
-      BufferLease consumerLease = vector.valueOwnerForPublication().lease(consumerScope);
+      BufferLease consumerLease = vector.valueBufferForPublication().owner().lease(consumerScope);
       SynchronousQueue<BufferLease> queue = new SynchronousQueue<>();
       ExecutorService executor = Executors.newFixedThreadPool(1);
       Future<?> consumer;

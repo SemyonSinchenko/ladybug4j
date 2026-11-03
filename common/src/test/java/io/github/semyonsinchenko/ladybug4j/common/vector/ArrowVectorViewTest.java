@@ -51,14 +51,17 @@ class ArrowVectorViewTest {
       try (BufferLease dataLease = vectorPublicationLease(vector, 0);
           BufferLease validityLease = vectorPublicationLease(vector, 1);
           ArrowVectorView view = ArrowVectorView.retain(vector, metrics)) {
+        // A small vector's buffers may share one owner: compare with each buffer's own range.
+        MemorySegment data = publicationSegment(vector, 0, dataLease);
+        MemorySegment validity = publicationSegment(vector, 1, validityLease);
         assertEquals(1, metrics.snapshot().arrowWrappers());
         assertEquals(8, view.valueCount());
         assertEquals(2, view.nullCount());
-        assertEquals(dataLease.size(), view.retainedDataBytes());
-        assertEquals(validityLease.size(), view.retainedValidityBytes());
-        // Boundary identity: the wrapper reads exactly the lease bytes, at the lease addresses.
-        assertEquals(dataLease.segment().address(), view.dataAddressForDiagnostics());
-        assertEquals(validityLease.segment().address(), view.validityAddressForDiagnostics());
+        assertEquals(data.byteSize(), view.retainedDataBytes());
+        assertEquals(validity.byteSize(), view.retainedValidityBytes());
+        // Boundary identity: the wrapper reads exactly the buffer bytes, at the buffer addresses.
+        assertEquals(data.address(), view.dataAddressForDiagnostics());
+        assertEquals(validity.address(), view.validityAddressForDiagnostics());
         IntVector ints = (IntVector) view.arrowVector();
         assertEquals(8, ints.getValueCount());
         for (int i = 0; i < 8; i++) {
@@ -67,7 +70,7 @@ class ArrowVectorViewTest {
             assertEquals(vector.getFloat(i), Float.intBitsToFloat(ints.get(i)));
           }
         }
-        assertWrapperBytesMatch(view, dataLease.segment());
+        assertWrapperBytesMatch(view, data);
       }
       vector.close();
       assertEquals(1, metrics.snapshot().arrowWrappers());
@@ -405,7 +408,7 @@ class ArrowVectorViewTest {
         ValueVector slice = vector.slice(8, 3);
         // The vector's lease plus the slice's own lease: the reject must add no publication
         // authority on top of this baseline.
-        int leasesBeforeReject = vector.valueOwnerForPublication().activeLeases();
+        int leasesBeforeReject = vector.valueBufferForPublication().owner().activeLeases();
         try {
           // All-valid parent rows continue past the exposed count, so the shared tail byte holds
           // absolute rows 11..15 and publication rejects the window before any retain.
@@ -418,7 +421,7 @@ class ArrowVectorViewTest {
           assertEquals(0, metrics.snapshot().interopCopyBytes(), "no interop copy may occur");
           assertEquals(
               leasesBeforeReject,
-              vector.valueOwnerForPublication().activeLeases(),
+              vector.valueBufferForPublication().owner().activeLeases(),
               "the reject retains nothing beyond the existing leases");
           // The window-aware repair clears exactly the shared-byte tail bits: the exposed rows
           // stay valid, parent rows 11..15 become null, and no other row changes.
@@ -464,11 +467,11 @@ class ArrowVectorViewTest {
         // the transaction must release the data retain through PublicationRetain.close(), which
         // is what decrements the owner's authority. Closing the raw ArrowBuf instead would leave
         // activeLeases stranded and defer physical release forever.
-        vector.validityOwnerForPublication().close();
+        vector.validityBufferForPublication().owner().close();
         assertThrows(IllegalStateException.class, () -> ArrowVectorView.retain(vector, metrics));
         assertEquals(
             1,
-            vector.valueOwnerForPublication().activeLeases(),
+            vector.valueBufferForPublication().owner().activeLeases(),
             "only the vector's own lease may remain after the failed publication");
       } finally {
         vector.close();
@@ -611,12 +614,23 @@ class ArrowVectorViewTest {
 
   private static List<MemoryOwner> ownersOf(ValueVector vector) {
     // Publication-boundary access is package-private; tests in this package may use it.
-    return List.of(vector.valueOwnerForPublication(), vector.validityOwnerForPublication());
+    return List.of(
+        vector.valueBufferForPublication().owner(), vector.validityBufferForPublication().owner());
+  }
+
+  /** The range of buffer {@code which} (0 data, 1 validity) through {@code lease}. */
+  private static MemorySegment publicationSegment(
+      ValueVector vector, int which, BufferLease lease) {
+    MemoryOwner.Member member =
+        which == 0 ? vector.valueBufferForPublication() : vector.validityBufferForPublication();
+    return member.segment(lease);
   }
 
   private static BufferLease vectorPublicationLease(ValueVector vector, int which) {
     MemoryOwner owner =
-        which == 0 ? vector.valueOwnerForPublication() : vector.validityOwnerForPublication();
+        which == 0
+            ? vector.valueBufferForPublication().owner()
+            : vector.validityBufferForPublication().owner();
     return owner.lease();
   }
 }

@@ -35,6 +35,71 @@ public final class MemoryOwner implements AutoCloseable {
 
   private static final AtomicLong NEXT_ALLOCATION_ID = new AtomicLong(1);
 
+  /**
+   * One member of a buffer group: the range {@code [offset, offset + bytes)} of {@code owner}'s
+   * allocation, laid out by {@link MemorySizes#groupOffsets}. A group is an ordinary owner whose
+   * members are allocated, scoped, and released together; the owner's lease count and Arrow's
+   * reference count stay the only authorities. A member's user holds a lease on the group owner and
+   * reads and writes only through {@link #segment}, so after the group's physical release a saved
+   * member segment fails like any other segment of the owner.
+   */
+  public record Member(MemoryOwner owner, long offset, long bytes) {
+
+    public Member {
+      if (owner == null) {
+        throw new IllegalArgumentException("owner");
+      }
+      if (offset < 0 || bytes < 0 || offset > owner.size() - bytes) {
+        throw new IndexOutOfBoundsException(
+            "group member ["
+                + offset
+                + ", +"
+                + bytes
+                + ") out of bounds for allocation "
+                + owner.allocationId()
+                + " of "
+                + owner.size()
+                + " bytes");
+      }
+    }
+
+    /**
+     * The member's bounded segment through {@code lease}, a lease on this member's owner.
+     *
+     * @throws IllegalArgumentException if {@code lease} belongs to another allocation
+     * @throws IllegalStateException if the lease has closed
+     */
+    public MemorySegment segment(BufferLease lease) {
+      if (lease.allocationId() != owner.allocationId()) {
+        throw new IllegalArgumentException(
+            "lease of allocation "
+                + lease.allocationId()
+                + " is not a lease on group allocation "
+                + owner.allocationId());
+      }
+      return lease.slice(offset, bytes);
+    }
+
+    /**
+     * A read-only Arrow view of exactly this member's range through {@code retain}, a publication
+     * retain of this member's owner; see {@link PublicationRetain#exportView}. The group stays
+     * alive and accounted until the retain closes.
+     *
+     * @throws IllegalArgumentException if {@code retain} belongs to another allocation
+     */
+    public ArrowBuf exportView(
+        PublicationRetain retain, BufferAllocator allocator, Runnable onRelease) {
+      if (retain.allocationId() != owner.allocationId()) {
+        throw new IllegalArgumentException(
+            "publication retain of allocation "
+                + retain.allocationId()
+                + " is not a retain on group allocation "
+                + owner.allocationId());
+      }
+      return retain.exportView(allocator, offset, bytes, onRelease);
+    }
+  }
+
   private final long allocationId = NEXT_ALLOCATION_ID.getAndIncrement();
   private final MemoryPurpose purpose;
   private final long size;

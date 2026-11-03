@@ -331,17 +331,27 @@ class AggregateAllocationTest {
           DecimalVector sumVector = new DecimalVector("sum", allocator, 38, 0);
           ViewVarCharVector minVector = new ViewVarCharVector("min", allocator)) {
         RowBuffer keyBuffer = table.chunkKeys(0, 0);
-        PublicationRetain keyValidity = keyBuffer.retainForPublication(0, RowBuffer.Part.VALIDITY);
-        PublicationRetain keyValues = keyBuffer.retainForPublication(0, RowBuffer.Part.VALUES);
-        retains.add(keyValidity);
-        retains.add(keyValues);
+        RowBuffer.Published keyValidity =
+            keyBuffer.retainForPublication(0, RowBuffer.Part.VALIDITY);
+        RowBuffer.Published keyValues = keyBuffer.retainForPublication(0, RowBuffer.Part.VALUES);
+        retains.add(keyValidity.retain());
+        retains.add(keyValues.retain());
         load(
             keys,
             count,
             0,
             List.of(
-                keyValidity.exportView(allocator, 0, (count + 7) / 8, releases::incrementAndGet),
-                keyValues.exportView(allocator, 0, count * 8L, releases::incrementAndGet)));
+                keyValidity
+                    .retain()
+                    .exportView(
+                        allocator,
+                        keyValidity.offset(),
+                        (count + 7) / 8,
+                        releases::incrementAndGet),
+                keyValues
+                    .retain()
+                    .exportView(
+                        allocator, keyValues.offset(), count * 8L, releases::incrementAndGet)));
         PublicationRetain region = table.retainEntryRegion(0, 0);
         retains.add(region);
         ArrowBuf hashView = region.exportView(allocator, 0, count * 8L, releases::incrementAndGet);

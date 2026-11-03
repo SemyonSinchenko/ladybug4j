@@ -26,22 +26,23 @@ final class VectorLayouts {
 
   /**
    * Allocates one vector per layout into slots {@code [0, layouts.size())} of {@code chunk}, which
-   * then owns them. A vector the chunk rejects is closed before the failure propagates, so it never
-   * outlives its operator unowned.
+   * then owns them, through {@link ValueVector#allocateAll}, so their validity bitmaps can share
+   * one owner. A vector the chunk rejects is closed before the failure propagates, together with
+   * every vector not yet installed, so none outlives its operator unowned.
    */
   static ValueVector[] install(
       DataChunk chunk, List<VectorLayout> layouts, MemoryGovernor governor, MemoryScope scope) {
-    ValueVector[] vectors = new ValueVector[layouts.size()];
+    ValueVector[] vectors =
+        ValueVector.allocateAll(layouts, chunk.capacity(), chunk.state(), governor, scope);
     for (int slot = 0; slot < vectors.length; slot++) {
-      ValueVector vector =
-          ValueVector.allocate(layouts.get(slot), chunk.capacity(), chunk.state(), governor, scope);
       try {
-        chunk.setVector(slot, vector);
+        chunk.setVector(slot, vectors[slot]);
       } catch (RuntimeException | Error failure) {
-        vector.close();
+        for (int rest = slot; rest < vectors.length; rest++) {
+          vectors[rest].close();
+        }
         throw failure;
       }
-      vectors[slot] = vector;
     }
     return vectors;
   }

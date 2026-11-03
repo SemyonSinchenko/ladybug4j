@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -56,11 +57,14 @@ public final class ValueVector implements AutoCloseable {
   private final MemoryScope scope;
   private final boolean slice;
 
-  private MemoryOwner valueOwner;
-  private final MemoryOwner validityOwner;
-  private final MemoryOwner offsetOwner;
-  private final MemoryOwner tableIdOwner;
-  private final MemoryOwner idOffsetOwner;
+  // Each buffer is a member of an owner's allocation: the whole allocation of an owner of its own,
+  // or a range of a buffer group that allocate() formed where rounding costs nothing. The vector
+  // holds one lease per distinct owner.
+  private MemoryOwner.Member valueBuffer;
+  private final MemoryOwner.Member validityBuffer;
+  private final MemoryOwner.Member offsetBuffer;
+  private final MemoryOwner.Member tableIdBuffer;
+  private final MemoryOwner.Member idOffsetBuffer;
 
   private BufferLease valueLease;
   private BufferLease validityLease;
@@ -94,11 +98,11 @@ public final class ValueVector implements AutoCloseable {
       MemoryGovernor governor,
       MemoryScope scope,
       boolean slice,
-      MemoryOwner valueOwner,
-      MemoryOwner validityOwner,
-      MemoryOwner offsetOwner,
-      MemoryOwner tableIdOwner,
-      MemoryOwner idOffsetOwner,
+      MemoryOwner.Member valueBuffer,
+      MemoryOwner.Member validityBuffer,
+      MemoryOwner.Member offsetBuffer,
+      MemoryOwner.Member tableIdBuffer,
+      MemoryOwner.Member idOffsetBuffer,
       NullTracking nulls) {
     this.layout = layout;
     this.capacity = capacity;
@@ -107,11 +111,11 @@ public final class ValueVector implements AutoCloseable {
     this.metrics = governor.metrics();
     this.scope = scope;
     this.slice = slice;
-    this.valueOwner = valueOwner;
-    this.validityOwner = validityOwner;
-    this.offsetOwner = offsetOwner;
-    this.tableIdOwner = tableIdOwner;
-    this.idOffsetOwner = idOffsetOwner;
+    this.valueBuffer = valueBuffer;
+    this.validityBuffer = validityBuffer;
+    this.offsetBuffer = offsetBuffer;
+    this.tableIdBuffer = tableIdBuffer;
+    this.idOffsetBuffer = idOffsetBuffer;
     this.nulls = nulls;
   }
 
@@ -133,52 +137,179 @@ public final class ValueVector implements AutoCloseable {
     VectorLayout.checkCapacity(capacity);
     validateState(state, capacity);
     requireRuntime(governor, scope);
-    MemoryOwner valueOwner = null;
-    MemoryOwner validityOwner = null;
-    MemoryOwner offsetOwner = null;
-    MemoryOwner tableIdOwner = null;
-    MemoryOwner idOffsetOwner = null;
-    List<MemoryOwner> created = new ArrayList<>(3);
+    return allocate(layout, capacity, state, governor, scope, null);
+  }
+
+  /**
+   * Allocates one vector per layout like {@link #allocate}, for vectors that are created, scoped,
+   * and released together, such as the output vectors an operator installs into one chunk. The
+   * validity bitmaps that per-vector grouping leaves on owners of their own share one buffer group
+   * where {@link MemorySizes#groupFits} admits it; value buffers are never shared across vectors.
+   * On failure every vector and owner created so far is released before the failure propagates. The
+   * vectors are not meant for pools: a shared owner counts every vector's lease as authority.
+   */
+  public static ValueVector[] allocateAll(
+      List<VectorLayout> layouts,
+      int capacity,
+      DataChunkState state,
+      MemoryGovernor governor,
+      MemoryScope scope) {
+    VectorLayout.checkCapacity(capacity);
+    validateState(state, capacity);
+    requireRuntime(governor, scope);
+    int count = layouts.size();
+    long[] validitySizes = new long[count];
+    int shared = 0;
+    for (int i = 0; i < count; i++) {
+      VectorLayout layout = layouts.get(i);
+      rejectUnsupported(layout);
+      validitySizes[i] = -1;
+      if (layout.nullable()
+          && !MemorySizes.groupFits(
+              append(mainBytes(layout, capacity), validityBytes(layout, capacity)))) {
+        validitySizes[i] = validityBytes(layout, capacity);
+        shared++;
+      }
+    }
+    List<MemoryOwner> created = new ArrayList<>(1);
+    MemoryOwner.Member[] validity = new MemoryOwner.Member[count];
+    ValueVector[] vectors = new ValueVector[count];
     try {
+      if (shared > 1) {
+        long[] sizes = new long[shared];
+        for (int i = 0, n = 0; i < count; i++) {
+          if (validitySizes[i] >= 0) {
+            sizes[n++] = validitySizes[i];
+          }
+        }
+        if (MemorySizes.groupFits(sizes)) {
+          MemoryOwner.Member[] members =
+              group(sizes, MemoryPurpose.VALIDITY, governor, scope, created);
+          for (int i = 0, n = 0; i < count; i++) {
+            if (validitySizes[i] >= 0) {
+              validity[i] = members[n++];
+            }
+          }
+        }
+      }
+      for (int i = 0; i < count; i++) {
+        vectors[i] = allocate(layouts.get(i), capacity, state, governor, scope, validity[i]);
+      }
+    } catch (RuntimeException | Error failure) {
+      for (ValueVector vector : vectors) {
+        if (vector != null) {
+          vector.close();
+          vector.closeOwners();
+        }
+      }
+      for (int i = created.size() - 1; i >= 0; i--) {
+        created.get(i).close();
+      }
+      throw failure;
+    }
+    return vectors;
+  }
+
+  /**
+   * Closes every owner of a vector that never left its allocating call; owner close is idempotent.
+   */
+  private void closeOwners() {
+    for (MemoryOwner.Member member :
+        new MemoryOwner.Member[] {
+          valueBuffer, validityBuffer, offsetBuffer, tableIdBuffer, idOffsetBuffer
+        }) {
+      if (member != null) {
+        member.owner().close();
+      }
+    }
+  }
+
+  /**
+   * The rounded sizes of {@code layout}'s buffers other than validity and UTF-8 data, in the order
+   * values, offsets, table IDs, ID offsets as the form has them.
+   */
+  private static long[] mainBytes(VectorLayout layout, int capacity) {
+    return switch (layout.form()) {
+      case FIXED_WIDTH, BOOLEAN ->
+          new long[] {VectorAllocators.allocationBytes(layout.dataBytes(capacity))};
+      case UTF8 -> new long[] {VectorAllocators.allocationBytes(layout.offsetBytes(capacity))};
+      case INTERNAL_ID ->
+          new long[] {
+            VectorAllocators.allocationBytes(layout.tableIdBytes(capacity)),
+            VectorAllocators.allocationBytes(layout.idOffsetBytes(capacity))
+          };
+      case UNSUPPORTED -> throw new AssertionError("unsupported layouts are rejected earlier");
+    };
+  }
+
+  private static long validityBytes(VectorLayout layout, int capacity) {
+    return VectorAllocators.allocationBytes(layout.validityBytes(capacity));
+  }
+
+  private static long[] append(long[] sizes, long last) {
+    long[] all = Arrays.copyOf(sizes, sizes.length + 1);
+    all[sizes.length] = last;
+    return all;
+  }
+
+  /**
+   * Allocates one vector; a non-null {@code sharedValidity} is the vector's validity bitmap, a
+   * member of a group the caller already registered in {@code scope}.
+   */
+  private static ValueVector allocate(
+      VectorLayout layout,
+      int capacity,
+      DataChunkState state,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      MemoryOwner.Member sharedValidity) {
+    MemoryOwner.Member valueBuffer = null;
+    MemoryOwner.Member validityBuffer = null;
+    MemoryOwner.Member offsetBuffer = null;
+    MemoryOwner.Member tableIdBuffer = null;
+    MemoryOwner.Member idOffsetBuffer = null;
+    List<MemoryOwner> created = new ArrayList<>(3);
+    // The main buffers in layout order, then validity when nullable; UTF-8 data is separate.
+    long validityBytes = layout.nullable() ? validityBytes(layout, capacity) : -1;
+    long[] main = mainBytes(layout, capacity);
+    MemoryPurpose mainPurpose =
+        switch (layout.form()) {
+          case FIXED_WIDTH, BOOLEAN -> MemoryPurpose.DATA;
+          case UTF8 -> MemoryPurpose.OFFSET;
+          case INTERNAL_ID -> MemoryPurpose.TABLE_ID;
+          case UNSUPPORTED -> throw new AssertionError("unsupported layouts are rejected earlier");
+        };
+    try {
+      MemoryOwner.Member[] members;
+      long[] all = validityBytes >= 0 ? append(main, validityBytes) : main;
+      if (all.length > 1 && MemorySizes.groupFits(all)) {
+        members = group(all, mainPurpose, governor, scope, created);
+      } else {
+        MemoryOwner.Member[] mainMembers =
+            main.length > 1 && MemorySizes.groupFits(main)
+                ? group(main, mainPurpose, governor, scope, created)
+                : separate(main, mainPurpose, governor, scope, created);
+        members = Arrays.copyOf(mainMembers, all.length);
+        if (sharedValidity != null) {
+          members[main.length] = sharedValidity;
+        } else if (validityBytes >= 0) {
+          members[main.length] =
+              separate(
+                  new long[] {validityBytes}, MemoryPurpose.VALIDITY, governor, scope, created)[0];
+        }
+      }
+      validityBuffer = validityBytes >= 0 ? members[main.length] : null;
       switch (layout.form()) {
-        case FIXED_WIDTH -> {
-          valueOwner = newOwner(MemoryPurpose.DATA, layout.dataBytes(capacity), governor, scope);
-          created.add(valueOwner);
-          validityOwner = newNullableOwner(layout, capacity, governor, scope);
-          if (validityOwner != null) {
-            created.add(validityOwner);
-          }
-        }
-        case BOOLEAN -> {
-          valueOwner = newOwner(MemoryPurpose.DATA, layout.dataBytes(capacity), governor, scope);
-          created.add(valueOwner);
-          validityOwner = newNullableOwner(layout, capacity, governor, scope);
-          if (validityOwner != null) {
-            created.add(validityOwner);
-          }
-        }
+        case FIXED_WIDTH, BOOLEAN -> valueBuffer = members[0];
         case UTF8 -> {
-          offsetOwner =
-              newOwner(MemoryPurpose.OFFSET, layout.offsetBytes(capacity), governor, scope);
-          created.add(offsetOwner);
-          validityOwner = newNullableOwner(layout, capacity, governor, scope);
-          if (validityOwner != null) {
-            created.add(validityOwner);
-          }
-          valueOwner = newOwner(MemoryPurpose.AUXILIARY, 0, governor, scope);
-          created.add(valueOwner);
+          offsetBuffer = members[0];
+          MemoryOwner data = newOwner(MemoryPurpose.AUXILIARY, 0, governor, scope);
+          created.add(data);
+          valueBuffer = whole(data);
         }
         case INTERNAL_ID -> {
-          tableIdOwner =
-              newOwner(MemoryPurpose.TABLE_ID, layout.tableIdBytes(capacity), governor, scope);
-          created.add(tableIdOwner);
-          idOffsetOwner =
-              newOwner(MemoryPurpose.OFFSET, layout.idOffsetBytes(capacity), governor, scope);
-          created.add(idOffsetOwner);
-          validityOwner = newNullableOwner(layout, capacity, governor, scope);
-          if (validityOwner != null) {
-            created.add(validityOwner);
-          }
+          tableIdBuffer = members[0];
+          idOffsetBuffer = members[1];
         }
         case UNSUPPORTED -> throw new AssertionError("unsupported layouts are rejected earlier");
       }
@@ -196,11 +327,11 @@ public final class ValueVector implements AutoCloseable {
             governor,
             scope,
             false,
-            valueOwner,
-            validityOwner,
-            offsetOwner,
-            tableIdOwner,
-            idOffsetOwner,
+            valueBuffer,
+            validityBuffer,
+            offsetBuffer,
+            tableIdBuffer,
+            idOffsetBuffer,
             new NullTracking(false));
     try {
       vector.leaseAndCache();
@@ -275,25 +406,25 @@ public final class ValueVector implements AutoCloseable {
                 + capacity);
       }
     }
-    MemoryOwner valueOwner = null;
-    MemoryOwner validityOwner = null;
-    MemoryOwner offsetOwner = null;
-    MemoryOwner tableIdOwner = null;
-    MemoryOwner idOffsetOwner = null;
+    MemoryOwner.Member valueBuffer = null;
+    MemoryOwner.Member validityBuffer = null;
+    MemoryOwner.Member offsetBuffer = null;
+    MemoryOwner.Member tableIdBuffer = null;
+    MemoryOwner.Member idOffsetBuffer = null;
     switch (layout.form()) {
       case FIXED_WIDTH, BOOLEAN -> {
-        valueOwner = buffers.get(0);
-        validityOwner = expected.length > 1 ? buffers.get(1) : null;
+        valueBuffer = whole(buffers.get(0));
+        validityBuffer = expected.length > 1 ? whole(buffers.get(1)) : null;
       }
       case UTF8 -> {
-        offsetOwner = buffers.get(0);
-        valueOwner = buffers.get(1);
-        validityOwner = expected.length > 2 ? buffers.get(2) : null;
+        offsetBuffer = whole(buffers.get(0));
+        valueBuffer = whole(buffers.get(1));
+        validityBuffer = expected.length > 2 ? whole(buffers.get(2)) : null;
       }
       case INTERNAL_ID -> {
-        tableIdOwner = buffers.get(0);
-        idOffsetOwner = buffers.get(1);
-        validityOwner = expected.length > 2 ? buffers.get(2) : null;
+        tableIdBuffer = whole(buffers.get(0));
+        idOffsetBuffer = whole(buffers.get(1));
+        validityBuffer = expected.length > 2 ? whole(buffers.get(2)) : null;
       }
       case UNSUPPORTED -> throw new AssertionError("unsupported layouts are rejected earlier");
     }
@@ -305,11 +436,11 @@ public final class ValueVector implements AutoCloseable {
             governor,
             scope,
             false,
-            valueOwner,
-            validityOwner,
-            offsetOwner,
-            tableIdOwner,
-            idOffsetOwner,
+            valueBuffer,
+            validityBuffer,
+            offsetBuffer,
+            tableIdBuffer,
+            idOffsetBuffer,
             // Adopted validity is unknown until proven otherwise.
             new NullTracking(layout.nullable()));
     try {
@@ -714,20 +845,21 @@ public final class ValueVector implements AutoCloseable {
 
   /**
    * Publication-boundary access for {@link ArrowVectorView}, which retains the underlying owners'
-   * Arrow buffers without copying. Not part of the public vector API.
+   * Arrow buffers without copying and publishes the member's range. Not part of the public vector
+   * API.
    */
-  MemoryOwner valueOwnerForPublication() {
+  MemoryOwner.Member valueBufferForPublication() {
     ensureOpen();
-    return valueOwner;
+    return valueBuffer;
   }
 
   /**
    * Publication-boundary access for {@link ArrowVectorView}; null for non-nullable layouts. Not
    * part of the public vector API.
    */
-  MemoryOwner validityOwnerForPublication() {
+  MemoryOwner.Member validityBufferForPublication() {
     ensureOpen();
-    return validityOwner;
+    return validityBuffer;
   }
 
   private long dataOffset(int index) {
@@ -1237,10 +1369,11 @@ public final class ValueVector implements AutoCloseable {
       throw failure;
     }
     metrics.recordResize();
+    // UTF-8 data is never a group member, so its lease and owner are this buffer's alone.
     BufferLease previousLease = this.valueLease;
-    MemoryOwner previousOwner = this.valueOwner;
+    MemoryOwner previousOwner = this.valueBuffer.owner();
     this.valueLease = newLease;
-    this.valueOwner = newOwner;
+    this.valueBuffer = whole(newOwner);
     this.value = newSegment;
     previousLease.close();
     previousOwner.close();
@@ -1275,11 +1408,11 @@ public final class ValueVector implements AutoCloseable {
             governor,
             scope,
             true,
-            valueOwner,
-            validityOwner,
-            offsetOwner,
-            tableIdOwner,
-            idOffsetOwner,
+            valueBuffer,
+            validityBuffer,
+            offsetBuffer,
+            tableIdBuffer,
+            idOffsetBuffer,
             nulls);
     try {
       sliced.leaseAndCache();
@@ -1389,18 +1522,91 @@ public final class ValueVector implements AutoCloseable {
     }
   }
 
-  /** Leases every owner once and caches the bounded segments, so row access allocates nothing. */
+  /**
+   * Leases every distinct owner once and caches the bounded member segments, so row access
+   * allocates nothing. Buffers of one group share the group's lease.
+   */
   private void leaseAndCache() {
-    valueLease = valueOwner == null ? null : valueOwner.lease();
-    validityLease = validityOwner == null ? null : validityOwner.lease();
-    offsetLease = offsetOwner == null ? null : offsetOwner.lease();
-    tableIdLease = tableIdOwner == null ? null : tableIdOwner.lease();
-    idOffsetLease = idOffsetOwner == null ? null : idOffsetOwner.lease();
-    value = valueLease == null ? null : valueLease.segment();
-    validity = validityLease == null ? null : validityLease.segment();
-    offsets = offsetLease == null ? null : offsetLease.segment();
-    tableIds = tableIdLease == null ? null : tableIdLease.segment();
-    idOffsets = idOffsetLease == null ? null : idOffsetLease.segment();
+    valueLease = leaseFor(valueBuffer);
+    validityLease = leaseFor(validityBuffer);
+    offsetLease = leaseFor(offsetBuffer);
+    tableIdLease = leaseFor(tableIdBuffer);
+    idOffsetLease = leaseFor(idOffsetBuffer);
+    value = segmentOf(valueBuffer, valueLease);
+    validity = segmentOf(validityBuffer, validityLease);
+    offsets = segmentOf(offsetBuffer, offsetLease);
+    tableIds = segmentOf(tableIdBuffer, tableIdLease);
+    idOffsets = segmentOf(idOffsetBuffer, idOffsetLease);
+  }
+
+  /** The lease already taken on {@code member}'s owner by this vector, or a new one. */
+  private BufferLease leaseFor(MemoryOwner.Member member) {
+    if (member == null) {
+      return null;
+    }
+    MemoryOwner owner = member.owner();
+    if (valueLease != null && valueBuffer.owner() == owner) {
+      return valueLease;
+    }
+    if (validityLease != null && validityBuffer.owner() == owner) {
+      return validityLease;
+    }
+    if (offsetLease != null && offsetBuffer.owner() == owner) {
+      return offsetLease;
+    }
+    if (tableIdLease != null && tableIdBuffer.owner() == owner) {
+      return tableIdLease;
+    }
+    if (idOffsetLease != null && idOffsetBuffer.owner() == owner) {
+      return idOffsetLease;
+    }
+    return owner.lease();
+  }
+
+  private static MemorySegment segmentOf(MemoryOwner.Member member, BufferLease lease) {
+    if (member == null) {
+      return null;
+    }
+    return member.offset() == 0 && member.bytes() == member.owner().size()
+        ? lease.segment()
+        : member.segment(lease);
+  }
+
+  private static MemoryOwner.Member whole(MemoryOwner owner) {
+    return new MemoryOwner.Member(owner, 0, owner.size());
+  }
+
+  /** One owner per buffer of {@code sizes}, each a whole-allocation member. */
+  private static MemoryOwner.Member[] separate(
+      long[] sizes,
+      MemoryPurpose purpose,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      List<MemoryOwner> created) {
+    MemoryOwner.Member[] members = new MemoryOwner.Member[sizes.length];
+    for (int i = 0; i < sizes.length; i++) {
+      MemoryOwner owner = newOwner(purpose, sizes[i], governor, scope);
+      created.add(owner);
+      members[i] = whole(owner);
+    }
+    return members;
+  }
+
+  /** One owner for all buffers of {@code sizes}, laid out by {@link MemorySizes#groupOffsets}. */
+  private static MemoryOwner.Member[] group(
+      long[] sizes,
+      MemoryPurpose purpose,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      List<MemoryOwner> created) {
+    long[] offsets = MemorySizes.groupOffsets(sizes);
+    MemoryOwner owner = newOwner(purpose, offsets[sizes.length], governor, scope);
+    created.add(owner);
+    MemoryOwner.Member[] members = new MemoryOwner.Member[sizes.length];
+    for (int i = 0; i < sizes.length; i++) {
+      members[i] = new MemoryOwner.Member(owner, offsets[i], sizes[i]);
+    }
+    return members;
   }
 
   private void ensureOpen() {
@@ -1443,11 +1649,11 @@ public final class ValueVector implements AutoCloseable {
     this.metrics = source.metrics;
     this.scope = source.scope;
     this.slice = source.slice;
-    this.valueOwner = source.valueOwner;
-    this.validityOwner = source.validityOwner;
-    this.offsetOwner = source.offsetOwner;
-    this.tableIdOwner = source.tableIdOwner;
-    this.idOffsetOwner = source.idOffsetOwner;
+    this.valueBuffer = source.valueBuffer;
+    this.validityBuffer = source.validityBuffer;
+    this.offsetBuffer = source.offsetBuffer;
+    this.tableIdBuffer = source.tableIdBuffer;
+    this.idOffsetBuffer = source.idOffsetBuffer;
     this.valueLease = source.valueLease;
     this.validityLease = source.validityLease;
     this.offsetLease = source.offsetLease;
@@ -1470,15 +1676,16 @@ public final class ValueVector implements AutoCloseable {
    * aliases.
    */
   boolean hasExtraAuthority() {
-    return extraAuthority(valueOwner)
-        || extraAuthority(validityOwner)
-        || extraAuthority(offsetOwner)
-        || extraAuthority(tableIdOwner)
-        || extraAuthority(idOffsetOwner);
+    return extraAuthority(valueBuffer)
+        || extraAuthority(validityBuffer)
+        || extraAuthority(offsetBuffer)
+        || extraAuthority(tableIdBuffer)
+        || extraAuthority(idOffsetBuffer);
   }
 
-  private static boolean extraAuthority(MemoryOwner owner) {
-    return owner != null && owner.activeLeases() > 1;
+  // The shell holds one lease per distinct owner, shared by the buffers of a group.
+  private static boolean extraAuthority(MemoryOwner.Member member) {
+    return member != null && member.owner().activeLeases() > 1;
   }
 
   /** The governor this vector allocates growth under; package-private for the memory layer. */
@@ -1517,13 +1724,6 @@ public final class ValueVector implements AutoCloseable {
     if (scope == null) {
       throw new IllegalArgumentException("scope");
     }
-  }
-
-  private static MemoryOwner newNullableOwner(
-      VectorLayout layout, int capacity, MemoryGovernor governor, MemoryScope scope) {
-    return layout.nullable()
-        ? newOwner(MemoryPurpose.VALIDITY, layout.validityBytes(capacity), governor, scope)
-        : null;
   }
 
   private static MemoryOwner newOwner(

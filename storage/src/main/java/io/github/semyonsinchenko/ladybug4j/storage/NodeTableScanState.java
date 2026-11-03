@@ -65,7 +65,7 @@ public final class NodeTableScanState implements NodeTableScan {
         pinCapacity > 0
             ? pinCapacity
             : Math.max(PagePins.DEFAULT_CAPACITY, 4 * groupState.streamCount());
-    PagePins frames = new PagePins(cache, capacity, governor, scope, groupState.metrics);
+    PagePins frames = new PagePins(cache, capacity, groupState.metrics);
     try {
       groupState.scratch = new DecodeScratch(governor, scope);
     } catch (RuntimeException | Error failure) {

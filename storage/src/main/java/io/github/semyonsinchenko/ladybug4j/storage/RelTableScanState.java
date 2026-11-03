@@ -171,7 +171,7 @@ public final class RelTableScanState implements RelTableScan {
     }
     this.neighborSlot = slot;
     int capacity = Math.max(PagePins.DEFAULT_CAPACITY, 4 * streams);
-    this.frames = new PagePins(cache, capacity, governor, scope, metrics);
+    this.frames = new PagePins(cache, capacity, metrics);
     try {
       this.scratch = new DecodeScratch(governor, scope);
     } catch (RuntimeException | Error failure) {

@@ -258,7 +258,9 @@ public final class ResultBatch implements AutoCloseable {
     if (segment == null) {
       return null;
     }
-    return new PublishedBuffer(rows.retainForPublication(column, part), segment.asReadOnly());
+    // A result batch owns every buffer, so each starts at offset 0 of its retained allocation.
+    return new PublishedBuffer(
+        rows.retainForPublication(column, part).retain(), segment.asReadOnly());
   }
 
   private static void closeAfter(PublicationRetain retain, Throwable failure) {

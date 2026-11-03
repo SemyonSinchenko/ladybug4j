@@ -122,6 +122,7 @@ final class StreamingExecution implements QueryProcessor.ProductionEnd {
             ? profile.get(QueryProfile.Metric.OUTPUT_ROWS, statement.plan().root().id())
             : 0;
     event.memoryHighWaterBytes = memory.highWaterBytes();
+    event.arenasCreated = memory.arenasCreated();
     event.copiedDecodeBytes = memory.decodedCopyBytes();
     event.copiedCompactBytes = memory.compactedBytes();
     event.copiedInteropBytes = memory.interopCopyBytes();

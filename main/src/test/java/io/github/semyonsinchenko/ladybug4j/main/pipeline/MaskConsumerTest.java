@@ -467,8 +467,8 @@ class MaskConsumerTest {
   }
 
   /**
-   * Native allocations grow only where the larger build opens more hash-table chunks, four owners
-   * each (the entry region and the node-ID key's validity, table-ID, and offset buffers); heap
+   * Native allocations grow only where the larger build opens more hash-table chunks, one owner
+   * each (the entry region with the node-ID key's validity, table-ID, and offset buffers); heap
    * bytes per extra batch stay within the shell budget.
    */
   private static void assertBudget(
@@ -481,7 +481,7 @@ class MaskConsumerTest {
     assertTrue(batches >= 50, "batches " + batches);
     long newChunks = chunks(buildRows(many, large)) - chunks(buildRows(few, small));
     assertEquals(
-        small.ownersAllocated() + 4 * newChunks,
+        small.ownersAllocated() + newChunks,
         large.ownersAllocated(),
         "native allocations only at hash-table chunk boundaries");
     long perBatch = Math.max(0, (large.workerBytes() - small.workerBytes()) / batches);

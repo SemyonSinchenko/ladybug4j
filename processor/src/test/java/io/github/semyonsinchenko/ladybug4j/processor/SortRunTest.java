@@ -307,17 +307,22 @@ class SortRunTest {
       List<PublicationRetain> retains,
       BufferAllocator allocator,
       AtomicInteger releases) {
-    PublicationRetain validity = buffer.retainForPublication(column, RowBuffer.Part.VALIDITY);
-    retains.add(validity);
-    PublicationRetain values = buffer.retainForPublication(column, RowBuffer.Part.VALUES);
-    retains.add(values);
+    RowBuffer.Published validity = buffer.retainForPublication(column, RowBuffer.Part.VALIDITY);
+    retains.add(validity.retain());
+    RowBuffer.Published values = buffer.retainForPublication(column, RowBuffer.Part.VALUES);
+    retains.add(values.retain());
     int nulls = 0;
     for (int row = 0; row < count; row++) {
       nulls += buffer.isNull(row, column) ? 1 : 0;
     }
     ArrowBuf validityView =
-        validity.exportView(allocator, 0, (count + 7) / 8, releases::incrementAndGet);
-    ArrowBuf valueView = values.exportView(allocator, 0, count * 8L, releases::incrementAndGet);
+        validity
+            .retain()
+            .exportView(allocator, validity.offset(), (count + 7) / 8, releases::incrementAndGet);
+    ArrowBuf valueView =
+        values
+            .retain()
+            .exportView(allocator, values.offset(), count * 8L, releases::incrementAndGet);
     vector.loadFieldBuffers(new ArrowFieldNode(count, nulls), List.of(validityView, valueView));
     validityView.close();
     valueView.close();
@@ -331,22 +336,29 @@ class SortRunTest {
       List<PublicationRetain> retains,
       BufferAllocator allocator,
       AtomicInteger releases) {
-    PublicationRetain validity = buffer.retainForPublication(column, RowBuffer.Part.VALIDITY);
-    retains.add(validity);
-    PublicationRetain offsets = buffer.retainForPublication(column, RowBuffer.Part.OFFSETS);
-    retains.add(offsets);
-    PublicationRetain bytes = buffer.retainForPublication(column, RowBuffer.Part.BYTES);
-    retains.add(bytes);
+    RowBuffer.Published validity = buffer.retainForPublication(column, RowBuffer.Part.VALIDITY);
+    retains.add(validity.retain());
+    RowBuffer.Published offsets = buffer.retainForPublication(column, RowBuffer.Part.OFFSETS);
+    retains.add(offsets.retain());
+    RowBuffer.Published bytes = buffer.retainForPublication(column, RowBuffer.Part.BYTES);
+    retains.add(bytes.retain());
     int nulls = 0;
     for (int row = 0; row < count; row++) {
       nulls += buffer.isNull(row, column) ? 1 : 0;
     }
     ArrowBuf validityView =
-        validity.exportView(allocator, 0, (count + 7) / 8, releases::incrementAndGet);
+        validity
+            .retain()
+            .exportView(allocator, validity.offset(), (count + 7) / 8, releases::incrementAndGet);
     ArrowBuf offsetView =
-        offsets.exportView(allocator, 0, (count + 1) * 8L, releases::incrementAndGet);
+        offsets
+            .retain()
+            .exportView(allocator, offsets.offset(), (count + 1) * 8L, releases::incrementAndGet);
     ArrowBuf byteView =
-        bytes.exportView(allocator, 0, buffer.stringBytes(column), releases::incrementAndGet);
+        bytes
+            .retain()
+            .exportView(
+                allocator, bytes.offset(), buffer.stringBytes(column), releases::incrementAndGet);
     vector.loadFieldBuffers(
         new ArrowFieldNode(count, nulls), List.of(validityView, offsetView, byteView));
     validityView.close();

@@ -1091,9 +1091,10 @@ public final class HashTable implements OperatorSharedState {
 
   /**
    * One chunk: its entry region of little-endian arrays (hash, next, list starts, list counts,
-   * state), its key columns, and its flat payload columns. The list stores and the string store
-   * belong to the worker partition. {@code run} numbers the worker's directory resets before the
-   * chunk was opened.
+   * state), its key columns, and its flat payload columns. The region and the fixed-size buffers of
+   * the key and payload columns are one allocation under {@code owner}; only string bytes have
+   * owners of their own. The list stores and the string store belong to the worker partition.
+   * {@code run} numbers the worker's directory resets before the chunk was opened.
    */
   private static final class Chunk {
     final int capacity;
@@ -1965,11 +1966,43 @@ public final class HashTable implements OperatorSharedState {
                   ? chunks.getLast().capacity
                   : Math.min(chunks.getLast().capacity * 2, table.maxChunkRows);
       int groups = table.listLayouts.size();
+      // One buffer group per chunk: the entry region first, so its arrays keep their offsets from
+      // byte 0, then the fixed-size buffers of the key and payload columns.
+      long[] keyBytes = RowBuffer.chunkBufferBytes(table.keyLayouts, capacity);
+      long[] payloadBytes = RowBuffer.chunkBufferBytes(table.payloadLayouts, capacity);
+      long[] members = new long[1 + keyBytes.length + payloadBytes.length];
+      members[0] = chunkRegionBytes(capacity, groups, table.stateBytes);
+      System.arraycopy(keyBytes, 0, members, 1, keyBytes.length);
+      System.arraycopy(payloadBytes, 0, members, 1 + keyBytes.length, payloadBytes.length);
+      long[] offsets = MemorySizes.groupOffsets(members);
       ScratchBuffers.Allocation allocation =
-          ScratchBuffers.allocate(
-              chunkRegionBytes(capacity, groups, table.stateBytes), governor, scope);
+          ScratchBuffers.allocate(offsets[members.length], governor, scope);
       MemoryOwner owner = allocation.owner();
       BufferLease lease = allocation.lease();
+      RowBuffer keys = null;
+      RowBuffer payloads;
+      try {
+        keys =
+            RowBuffer.forHashTableChunk(
+                table.keyLayouts, governor, scope, capacity, lease, offsets, 1);
+        payloads =
+            RowBuffer.forHashTableChunk(
+                table.payloadLayouts,
+                governor,
+                scope,
+                capacity,
+                lease,
+                offsets,
+                1 + keyBytes.length);
+      } catch (RuntimeException | Error failure) {
+        RuntimeException cleanup = Cleanup.close(keys, null);
+        cleanup = Cleanup.close(lease, cleanup);
+        cleanup = Cleanup.close(owner, cleanup);
+        if (cleanup != null) {
+          failure.addSuppressed(cleanup);
+        }
+        throw failure;
+      }
       Chunk chunk =
           new Chunk(
               capacity,
@@ -1977,8 +2010,8 @@ public final class HashTable implements OperatorSharedState {
               groups,
               owner,
               lease,
-              RowBuffer.forHashTable(table.keyLayouts, governor, scope, capacity),
-              RowBuffer.forHashTable(table.payloadLayouts, governor, scope, capacity),
+              keys,
+              payloads,
               partition.lists,
               partition.strings);
       chunks.add(chunk);

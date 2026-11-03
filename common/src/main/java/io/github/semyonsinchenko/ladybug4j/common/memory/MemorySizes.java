@@ -9,7 +9,65 @@ package io.github.semyonsinchenko.ladybug4j.common.memory;
  */
 public final class MemorySizes {
 
+  /**
+   * The offset alignment of every member of a buffer group, Arrow's recommended buffer alignment.
+   * Allocations themselves come from the C allocator and are at least 16-byte aligned.
+   */
+  public static final long GROUP_MEMBER_ALIGNMENT = 64;
+
+  /**
+   * How many bytes a buffer group may round to beyond its members rounded one by one: the most
+   * {@link #groupFits} accepts. One kibibyte costs far less than the shared arena a separate owner
+   * opens and closes, so tiny buffers may share an owner, while groups that would round to the next
+   * power of two of a large buffer are refused.
+   */
+  public static final long GROUP_ROUNDING_ALLOWANCE = 1024;
+
   private MemorySizes() {}
+
+  /**
+   * Whether buffers of {@code memberBytes} may share one owner: the rounded size of their {@link
+   * #groupOffsets} layout exceeds the sum of their individually rounded sizes by at most {@link
+   * #GROUP_ROUNDING_ALLOWANCE}. The allocator rounds every allocation to a power of two, so, for
+   * example, 16 384 value bytes and 256 validity bytes do not fit (32 KiB against 16 640 bytes),
+   * while two 16 KiB arrays do (32 KiB exactly).
+   *
+   * @throws IllegalArgumentException if a member size is negative
+   * @throws ArithmeticException if the layout overflows
+   */
+  public static boolean groupFits(long... memberBytes) {
+    long[] offsets = groupOffsets(memberBytes);
+    long separate = 0;
+    for (long bytes : memberBytes) {
+      separate = checkedAdd(separate, roundedAllocationBytes(bytes));
+    }
+    return roundedAllocationBytes(offsets[memberBytes.length])
+        <= checkedAdd(separate, GROUP_ROUNDING_ALLOWANCE);
+  }
+
+  /**
+   * Lays out a buffer group: one allocation whose members are the ranges {@code [offsets[i],
+   * offsets[i] + memberBytes[i])}, each starting at a multiple of {@link #GROUP_MEMBER_ALIGNMENT}
+   * and in the given order. Returns {@code memberBytes.length + 1} offsets; the last is the group's
+   * logical size, the end of the last member. A zero-byte member gets an offset and an empty range.
+   *
+   * @throws IllegalArgumentException if a member size is negative
+   * @throws ArithmeticException if the layout overflows
+   */
+  public static long[] groupOffsets(long... memberBytes) {
+    long[] offsets = new long[memberBytes.length + 1];
+    long end = 0;
+    for (int i = 0; i < memberBytes.length; i++) {
+      if (memberBytes[i] < 0) {
+        throw new IllegalArgumentException(
+            "negative size of group member " + i + ": " + memberBytes[i]);
+      }
+      offsets[i] = alignedSize(end, GROUP_MEMBER_ALIGNMENT);
+      end = checkedAdd(offsets[i], memberBytes[i]);
+    }
+    offsets[memberBytes.length] = end;
+    return offsets;
+  }
 
   /** Returns {@code a + b}, rejecting overflow with a descriptive error. */
   public static long checkedAdd(long a, long b) {

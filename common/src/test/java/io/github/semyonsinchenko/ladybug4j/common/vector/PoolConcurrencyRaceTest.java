@@ -85,7 +85,7 @@ class PoolConcurrencyRaceTest {
                       }
                       // Publication: retain into the consumer scope, then hand the lease over the
                       // queue; the handoff is the happens-before edge for the consumer's reads.
-                      MemoryOwner valueOwner = chunk.vector(0).valueOwnerForPublication();
+                      MemoryOwner valueOwner = chunk.vector(0).valueBufferForPublication().owner();
                       BufferLease lease = valueOwner.lease(consumerScope);
                       consumerLease.set(lease);
                       batch.markPublished();
@@ -248,7 +248,7 @@ class PoolConcurrencyRaceTest {
         DataChunk discardedShell = published.chunk();
         published.chunk().vector(0).setLong(1, 8L);
         MemoryScope consumerScope = scope.createChild("consumer", ScopeRole.WORKER);
-        MemoryOwner valueOwner = published.chunk().vector(0).valueOwnerForPublication();
+        MemoryOwner valueOwner = published.chunk().vector(0).valueBufferForPublication().owner();
         BufferLease retained = valueOwner.lease(consumerScope);
         published.markPublished();
         published.close();
@@ -307,7 +307,7 @@ class PoolConcurrencyRaceTest {
           for (int i = 0; i < CAPACITY; i++) {
             chunk.vector(0).setLong(i, 2000L + i);
           }
-          MemoryOwner valueOwner = chunk.vector(0).valueOwnerForPublication();
+          MemoryOwner valueOwner = chunk.vector(0).valueBufferForPublication().owner();
           // The slot's vectors hold internal leases of their own regions; the race only accounts
           // for the leases the retainers create on top of that baseline.
           long leasesBefore = governor.metrics().snapshot().leasesRetained();

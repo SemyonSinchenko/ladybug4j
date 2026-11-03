@@ -162,23 +162,26 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
         window =
             DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, worker.governor(), worker.scope());
         windowVectors = VectorLayouts.install(window, layouts, worker.governor(), worker.scope());
+        // One allocation call, so the output vectors' validity bitmaps can share one owner.
+        ValueVector[] allocated =
+            ValueVector.allocateAll(
+                layouts.subList(1, 1 + outputs.size()),
+                keyChunk.capacity(),
+                keyChunk.state(),
+                worker.governor(),
+                worker.scope());
         outputVectors = new ValueVector[outputs.size()];
         for (int c = 0; c < outputVectors.length; c++) {
-          ValueVector vector =
-              ValueVector.allocate(
-                  layouts.get(c + 1),
-                  keyChunk.capacity(),
-                  keyChunk.state(),
-                  worker.governor(),
-                  worker.scope());
           try {
-            keyChunk.setVector(outputs.get(c).vectorPosition(), vector);
+            keyChunk.setVector(outputs.get(c).vectorPosition(), allocated[c]);
           } catch (RuntimeException | Error failure) {
-            vector.close();
+            for (int rest = c; rest < allocated.length; rest++) {
+              allocated[rest].close();
+            }
             throw failure;
           }
           // The key chunk, and so the worker's result set, closes the accepted vector.
-          outputVectors[c] = vector;
+          outputVectors[c] = allocated[c];
         }
       } catch (RuntimeException | Error failure) {
         close();

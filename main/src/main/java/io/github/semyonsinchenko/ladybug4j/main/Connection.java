@@ -57,6 +57,15 @@ public final class Connection implements AutoCloseable {
    */
   static final long EXECUTION_BUDGET_BYTES_PER_OPERATOR = 16 * 1024;
 
+  /**
+   * The documented allowance of native memory owners, counted by the segment scopes the query
+   * governor's owners and leases open in the default lifetime mode, that one warm {@link
+   * #execute(PreparedStatement)} creates per physical operator of the plan. Each owner opens and
+   * closes one shared arena, a JVM thread handshake, so owners are grouped where rounding costs
+   * nothing. Allocation-budget tests assert against it; it is not a runtime limit.
+   */
+  static final long EXECUTION_OWNERS_PER_OPERATOR = 4;
+
   private final Database database;
   private final AtomicBoolean executing = new AtomicBoolean();
   private final AtomicReference<ExecutionContext> running = new AtomicReference<>();

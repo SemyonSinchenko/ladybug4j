@@ -1,13 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
-import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
-import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
-import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import java.lang.foreign.MemorySegment;
 import java.util.Arrays;
 
@@ -20,12 +14,11 @@ import java.util.Arrays;
  *
  * <p>At most {@link #capacity()} pages are held at once. When the table is full, a page with no
  * local pin gives up its shared pin first; when every entry is locally pinned, the pin fails
- * deterministically. Misses read through one {@value NativeFormat#PAGE_SIZE}-byte staging page
- * allocated from the caller's governor. No method allocates or takes a lock on a hit, so the class
- * is not thread-safe: one scan state on one worker owns it.
+ * deterministically. Misses read directly into the cache frame they claim, so the pins hold no
+ * native memory of their own. No method allocates or takes a lock on a hit, so the class is not
+ * thread-safe: one scan state on one worker owns it.
  *
- * <p>Lifetime: one scan state ({@code WORKER_LOCAL}); {@link #close()} returns every shared pin and
- * releases the staging page.
+ * <p>Lifetime: one scan state ({@code WORKER_LOCAL}); {@link #close()} returns every shared pin.
  */
 final class PagePins implements AutoCloseable {
 
@@ -37,9 +30,6 @@ final class PagePins implements AutoCloseable {
   private final BufferManager cache;
   private final PageFile file;
   private final long filePageCount;
-  private final MemoryOwner stagingOwner;
-  private final BufferLease stagingLease;
-  private final BufferManager.Staging staging;
   private final ScanMetrics metrics;
 
   // One entry per held page: the page, its shared frame and view, and the local pin count.
@@ -58,18 +48,10 @@ final class PagePins implements AutoCloseable {
   private boolean closed;
 
   /**
-   * Creates pins for at most {@code capacity} pages over {@code cache}, with a staging page
-   * allocated through {@code governor} and registered in {@code scope}. Counters are recorded into
+   * Creates pins for at most {@code capacity} pages over {@code cache}. Counters are recorded into
    * {@code metrics}.
-   *
-   * @throws MemoryLimitExceededException if the governor denies the staging page
    */
-  PagePins(
-      BufferManager cache,
-      int capacity,
-      MemoryGovernor governor,
-      MemoryScope scope,
-      ScanMetrics metrics) {
+  PagePins(BufferManager cache, int capacity, ScanMetrics metrics) {
     if (capacity <= 0) {
       throw new IllegalArgumentException("pin capacity must be positive: " + capacity);
     }
@@ -77,14 +59,6 @@ final class PagePins implements AutoCloseable {
     this.file = cache.file();
     this.filePageCount = file.filePageCount();
     this.metrics = metrics;
-    ScratchBuffers.Allocation allocation =
-        ScratchBuffers.allocate(NativeFormat.PAGE_SIZE, governor, scope);
-    MemoryOwner owner = allocation.owner();
-    BufferLease lease = allocation.lease();
-    this.stagingOwner = owner;
-    this.stagingLease = lease;
-    MemorySegment segment = lease.segment();
-    this.staging = new BufferManager.Staging(segment.asByteBuffer(), segment);
     this.entryPage = new int[capacity];
     this.entryFrame = new int[capacity];
     this.entryView = new MemorySegment[capacity];
@@ -129,7 +103,7 @@ final class PagePins implements AutoCloseable {
       return entry;
     }
     entry = entries < entryPage.length ? entries : giveUpUnpinned(pageIdx);
-    int frame = cache.pin(pageIdx, staging, metrics);
+    int frame = cache.pin(pageIdx, metrics);
     if (entry == entries) {
       entries++;
     }
@@ -200,8 +174,8 @@ final class PagePins implements AutoCloseable {
   }
 
   /**
-   * Idempotently returns every shared pin, rejects new pins, and releases the staging page. Local
-   * pins still outstanding are recorded as a leak on the {@link PageFile}.
+   * Idempotently returns every shared pin and rejects new pins. Local pins still outstanding are
+   * recorded as a leak on the {@link PageFile}.
    */
   @Override
   public void close() {
@@ -210,15 +184,7 @@ final class PagePins implements AutoCloseable {
     }
     closed = true;
     int leaked = outstandingPins();
-    try {
-      endWindow();
-    } finally {
-      try {
-        stagingLease.close();
-      } finally {
-        stagingOwner.close();
-      }
-    }
+    endWindow();
     if (leaked > 0) {
       file.recordLeak("page pins closed with " + leaked + " outstanding local pin(s)");
     }

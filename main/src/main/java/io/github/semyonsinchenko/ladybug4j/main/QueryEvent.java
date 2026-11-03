@@ -41,6 +41,10 @@ final class QueryEvent extends jdk.jfr.Event {
   @DataAmount
   long memoryHighWaterBytes;
 
+  @Label("Arenas Created")
+  @Description("Segment scopes the execution's memory owners and leases opened")
+  long arenasCreated;
+
   @Label("Copied DECODE")
   @DataAmount
   long copiedDecodeBytes;

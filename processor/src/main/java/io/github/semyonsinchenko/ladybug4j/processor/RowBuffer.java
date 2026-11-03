@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -33,6 +34,11 @@ import java.util.List;
  * row capacity. Its chunks start at their fixed row capacity, so their fixed-width, ID, and
  * string-offset columns never grow; string bytes and list stores grow geometrically like any row
  * buffer. The result collector keeps one byte per Boolean.
+ *
+ * <p>A hash-table chunk's buffer ({@link #forHashTableChunk}) borrows its fixed-size buffers
+ * (validity, values, internal-ID arrays, and string offsets) as slices of the chunk's entry region,
+ * one buffer group with the chunk's owner; only its string bytes have owners of their own. Its rows
+ * never exceed the chunk's capacity.
  *
  * <p>Lifetime: written by one worker, then handed to the sink's shared state at combine and read by
  * any thread after the task joined, or, for a result batch, after the stream's hand-off published
@@ -55,11 +61,17 @@ final class RowBuffer implements AutoCloseable {
     INTERNAL_ID
   }
 
-  /** One growable governed buffer and its lease. */
+  /**
+   * One growable governed buffer and its lease, or a borrowed slice at {@code offset} of another
+   * owner's allocation: then {@code owner} is {@code null}, {@code lease} is the lender's lease,
+   * and this buffer never closes either.
+   */
   private static final class Buffer {
     MemoryOwner owner;
     BufferLease lease;
     MemorySegment segment;
+    long offset;
+    boolean borrowed;
   }
 
   /** One column's buffers. */
@@ -85,13 +97,22 @@ final class RowBuffer implements AutoCloseable {
   private final long initialRows;
   private final long initialStringBytes;
   private final boolean packedBooleans;
+  private final boolean borrowedRegion;
   private long rows;
   private long capacity;
   private long copiedBytes;
   private boolean closed;
 
   RowBuffer(List<VectorLayout> layouts, MemoryGovernor governor, MemoryScope scope) {
-    this(layouts, governor, scope, governor.metrics(), INITIAL_ROWS, INITIAL_STRING_BYTES, false);
+    this(
+        layouts,
+        governor,
+        scope,
+        governor.metrics(),
+        INITIAL_ROWS,
+        INITIAL_STRING_BYTES,
+        false,
+        false);
   }
 
   /**
@@ -107,7 +128,8 @@ final class RowBuffer implements AutoCloseable {
       MemoryMetrics copies,
       long initialRows,
       long initialStringBytes) {
-    return new RowBuffer(layouts, governor, scope, copies, initialRows, initialStringBytes, false);
+    return new RowBuffer(
+        layouts, governor, scope, copies, initialRows, initialStringBytes, false, false);
   }
 
   /**
@@ -123,7 +145,84 @@ final class RowBuffer implements AutoCloseable {
         governor.metrics(),
         initialRows,
         MemorySizes.checkedMultiply(initialRows, HASH_TABLE_STRING_BYTES_PER_ROW),
-        true);
+        true,
+        false);
+  }
+
+  /**
+   * The fixed-size buffer sizes of a hash-table chunk buffer of {@code rows} rows over {@code
+   * layouts}, in the member order {@link #forHashTableChunk} consumes: per column its validity,
+   * then its values unless it is a string column, then its offsets for an internal-ID or string
+   * column.
+   */
+  static long[] chunkBufferBytes(List<VectorLayout> layouts, long rows) {
+    long validityBytes =
+        MemorySizes.checkedMultiply(MemorySizes.checkedAdd(rows, 63) / 64, Long.BYTES);
+    long eightByteValues = MemorySizes.checkedMultiply(rows, Long.BYTES);
+    long[] sizes = new long[3 * layouts.size()];
+    int n = 0;
+    for (VectorLayout layout : layouts) {
+      sizes[n++] = validityBytes;
+      switch (kindOf(layout)) {
+        case FIXED -> sizes[n++] = MemorySizes.checkedMultiply(rows, layout.byteWidth());
+        case BOOLEAN -> sizes[n++] = validityBytes;
+        case INTERNAL_ID -> {
+          sizes[n++] = eightByteValues;
+          sizes[n++] = eightByteValues;
+        }
+        case STRING ->
+            sizes[n++] = MemorySizes.checkedMultiply(MemorySizes.checkedAdd(rows, 1), Long.BYTES);
+      }
+    }
+    return Arrays.copyOf(sizes, n);
+  }
+
+  /**
+   * A hash-table chunk buffer of exactly {@code rows} rows whose fixed-size buffers are slices of
+   * {@code region}, a zeroed lease the caller keeps open until this buffer closes: member {@code
+   * firstMember + i} of {@code offsets}, laid out by {@link MemorySizes#groupOffsets} over {@link
+   * #chunkBufferBytes}, backs this buffer's {@code i}-th fixed-size buffer. String bytes are owned
+   * and grow under {@code governor} in {@code scope}.
+   */
+  static RowBuffer forHashTableChunk(
+      List<VectorLayout> layouts,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      long rows,
+      BufferLease region,
+      long[] offsets,
+      int firstMember) {
+    RowBuffer buffer =
+        new RowBuffer(
+            layouts,
+            governor,
+            scope,
+            governor.metrics(),
+            rows,
+            MemorySizes.checkedMultiply(rows, HASH_TABLE_STRING_BYTES_PER_ROW),
+            true,
+            true);
+    long[] sizes = chunkBufferBytes(layouts, rows);
+    int member = firstMember;
+    int n = 0;
+    for (Column column : buffer.columns) {
+      borrow(column.validity, region, offsets[member++], sizes[n++]);
+      if (column.kind != Kind.STRING) {
+        borrow(column.values, region, offsets[member++], sizes[n++]);
+      }
+      if (column.kind == Kind.INTERNAL_ID || column.kind == Kind.STRING) {
+        borrow(column.offsets, region, offsets[member++], sizes[n++]);
+      }
+    }
+    buffer.capacity = rows;
+    return buffer;
+  }
+
+  private static void borrow(Buffer buffer, BufferLease region, long offset, long bytes) {
+    buffer.lease = region;
+    buffer.segment = region.slice(offset, bytes);
+    buffer.offset = offset;
+    buffer.borrowed = true;
   }
 
   private RowBuffer(
@@ -133,13 +232,15 @@ final class RowBuffer implements AutoCloseable {
       MemoryMetrics copies,
       long initialRows,
       long initialStringBytes,
-      boolean packedBooleans) {
+      boolean packedBooleans,
+      boolean borrowedRegion) {
     if (initialRows < 1) {
       throw new IllegalArgumentException("initialRows must be positive: " + initialRows);
     }
     this.initialRows = initialRows;
     this.initialStringBytes = initialStringBytes;
     this.packedBooleans = packedBooleans;
+    this.borrowedRegion = borrowedRegion;
     this.governor = governor;
     this.scope = scope;
     this.metrics = copies;
@@ -662,12 +763,22 @@ final class RowBuffer implements AutoCloseable {
 
   /**
    * One publication retain of {@code column}'s buffer of {@code part}, taken from the buffer's
-   * lease, or {@code null} when the column has no such buffer.
+   * lease, or {@code null} when the column has no such buffer. The buffer starts at the returned
+   * offset of the retained allocation: zero for an owned buffer, the slice offset for a borrowed
+   * one.
    */
-  PublicationRetain retainForPublication(int column, Part part) {
+  Published retainForPublication(int column, Part part) {
     Buffer buffer = buffer(columns[column], part);
-    return buffer.lease == null ? null : buffer.lease.retainForPublication();
+    return buffer.lease == null
+        ? null
+        : new Published(buffer.lease.retainForPublication(), buffer.offset);
   }
+
+  /**
+   * A publication retain of one column buffer and the buffer's offset in the retained allocation.
+   * The receiver exports ranges starting at {@code offset} and closes the retain exactly once.
+   */
+  record Published(PublicationRetain retain, long offset) {}
 
   /** The current segment of {@code column}'s buffer of {@code part}, or {@code null}. */
   MemorySegment segment(int column, Part part) {
@@ -691,7 +802,9 @@ final class RowBuffer implements AutoCloseable {
     BYTES
   }
 
-  /** The native bytes this buffer holds, over every column buffer. */
+  /**
+   * The native bytes this buffer owns, over every column buffer; borrowed slices count elsewhere.
+   */
   long allocatedBytes() {
     long total = 0;
     for (Column column : columns) {
@@ -702,7 +815,7 @@ final class RowBuffer implements AutoCloseable {
   }
 
   private static long size(Buffer buffer) {
-    return buffer.segment == null ? 0 : buffer.segment.byteSize();
+    return buffer.segment == null || buffer.borrowed ? 0 : buffer.segment.byteSize();
   }
 
   /** The Boolean value of a Boolean column's row, one byte or one bit per row. */
@@ -771,6 +884,10 @@ final class RowBuffer implements AutoCloseable {
     if (needed <= capacity) {
       return;
     }
+    if (borrowedRegion) {
+      throw new IllegalStateException(
+          needed + " rows exceed the fixed capacity " + capacity + " of a hash-table chunk");
+    }
     long next = Math.max(initialRows, capacity);
     while (next < needed) {
       next = MemorySizes.checkedMultiply(next, 2);
@@ -809,6 +926,15 @@ final class RowBuffer implements AutoCloseable {
   }
 
   private void ensureBytes(Column column, long needed) {
+    if (column.bytes.segment == null) {
+      // A chunk buffer's string bytes start on the first append that needs them.
+      long first = Math.max(initialStringBytes, 64);
+      while (first < needed) {
+        first = MemorySizes.checkedMultiply(first, 2);
+      }
+      grow(column.bytes, first, 0);
+      return;
+    }
     long size = column.bytes.segment.byteSize();
     if (needed <= size) {
       return;
@@ -843,6 +969,11 @@ final class RowBuffer implements AutoCloseable {
   }
 
   private static void release(Buffer buffer) {
+    if (buffer.borrowed) {
+      buffer.lease = null;
+      buffer.segment = null;
+      return;
+    }
     if (buffer.lease != null) {
       buffer.lease.close();
     }

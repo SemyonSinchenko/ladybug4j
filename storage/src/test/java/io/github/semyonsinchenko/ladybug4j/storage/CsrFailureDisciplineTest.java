@@ -9,7 +9,6 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLeakException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
@@ -208,8 +207,10 @@ class CsrFailureDisciplineTest {
           } finally {
             bound.close();
           }
-          // The open scan state still holds its page frames, so closing its scope reports them.
-          assertThrows(MemoryLeakException.class, scanScope::close);
+          // Page misses read straight into the shared cache's frames, so the open scan state holds
+          // nothing in its scope that a close would report.
+          scanScope.close();
+          assertEquals(0, scanScope.registeredLeases());
           IllegalStateException failure =
               assertThrows(IllegalStateException.class, () -> scan.next(out));
           assertTrue(failure.getMessage().contains("scope is closed"));

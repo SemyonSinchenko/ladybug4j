@@ -210,7 +210,7 @@ class DataChunkPoolTest {
 
       // The borrower retains a view into a consumer scope before returning the batch.
       MemoryScope consumer = scope.createChild("consumer", ScopeRole.WORKER);
-      BufferLease published = vector.valueOwnerForPublication().lease(consumer);
+      BufferLease published = vector.valueBufferForPublication().owner().lease(consumer);
       batch.markPublished();
       assertEquals(4242L, batch.chunk().vector(0).getLong(0));
       batch.close();
@@ -457,7 +457,7 @@ class DataChunkPoolTest {
       // the foreign authority and discard the slot instead of handing out aliased storage.
       MemoryScope consumerScope = scope.createChild("consumer", ScopeRole.WORKER);
       BufferLease consumerLease =
-          batch.chunk().vector(0).valueOwnerForPublication().lease(consumerScope);
+          batch.chunk().vector(0).valueBufferForPublication().owner().lease(consumerScope);
       batch.close();
 
       PooledBatch next = pool.acquire();

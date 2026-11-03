@@ -32,9 +32,11 @@ import java.util.function.IntConsumer;
  * <p>Each file page has a {@link PageState} word changed by compare-and-set. A hit is one CAS that
  * adds a pin; it takes no lock, makes no budget call, and allocates nothing. A miss claims the word
  * ({@code EVICTED -> LOADING}), takes a frame under {@code frameLock}, reads the page outside the
- * lock through the caller's staging page, and publishes {@code RESIDENT} with a volatile store.
- * Readers that find a page {@code LOADING} poll its word until the load ends or {@link
- * MemoryManager#waitTimeoutNanos()} passes. A pinned frame is never evicted, reused, or released.
+ * lock directly into that frame, and publishes {@code RESIDENT} with a volatile store. While the
+ * word is {@code LOADING} no other reader sees the frame and the clock skips it, so a failed read
+ * leaves no visible bytes. Readers that find a page {@code LOADING} poll its word until the load
+ * ends or {@link MemoryManager#waitTimeoutNanos()} passes. A pinned frame is never evicted, reused,
+ * or released.
  *
  * <p>Frames come in blocks of {@value #BLOCK_FRAMES} ({@value #BLOCK_BYTES} bytes), each one
  * governed native allocation under the {@code page cache} holder in {@link MemoryPool#PAGE_CACHE}.
@@ -156,24 +158,21 @@ public final class BufferManager implements MemoryEvictor, AutoCloseable {
     return governor;
   }
 
-  /**
-   * Opens pins whose staging page is reserved under the cache's own holder, for open-time
-   * validation reads that run outside any query.
-   */
+  /** Opens pins for open-time validation reads that run outside any query. */
   PagePins openPins(int capacity, ScanMetrics metrics) {
-    return new PagePins(this, capacity, governor, scope, metrics);
+    return new PagePins(this, capacity, metrics);
   }
 
   /**
-   * Pins page {@code pageIdx}, reading it on a miss through {@code staging}, and returns its frame.
-   * The caller validated the page against its range and the file. Records a hit or a read in {@code
-   * metrics}; waiting for another reader's load counts as a hit.
+   * Pins page {@code pageIdx}, reading it on a miss into the frame it claims, and returns its
+   * frame. The caller validated the page against its range and the file. Records a hit or a read in
+   * {@code metrics}; waiting for another reader's load counts as a hit.
    *
    * @throws FormatException if the read is short or a load by another reader does not end in time
    * @throws MemoryLimitExceededException if every frame is pinned and the pool admits no block
    * @throws IllegalStateException if the cache is closed
    */
-  int pin(int pageIdx, Staging staging, ScanMetrics metrics) {
+  int pin(int pageIdx, ScanMetrics metrics) {
     int spins = 0;
     long deadline = 0;
     while (true) {
@@ -190,7 +189,7 @@ public final class BufferManager implements MemoryEvictor, AutoCloseable {
         }
         case PageState.EVICTED -> {
           if (STATES.compareAndSet(pageStates, pageIdx, word, PageState.loadingClaim())) {
-            return load(pageIdx, staging, metrics);
+            return load(pageIdx, metrics);
           }
         }
         case PageState.LOADING -> {
@@ -376,7 +375,7 @@ public final class BufferManager implements MemoryEvictor, AutoCloseable {
     }
   }
 
-  private int load(int pageIdx, Staging staging, ScanMetrics metrics) {
+  private int load(int pageIdx, ScanMetrics metrics) {
     int frame;
     try {
       frame = acquireFrame(pageIdx);
@@ -389,16 +388,10 @@ public final class BufferManager implements MemoryEvictor, AutoCloseable {
       if (hook != null) {
         hook.accept(pageIdx);
       }
-      ByteBuffer buffer = staging.buffer();
-      buffer.clear();
-      lease.readPage(pageIdx, buffer);
-      Block block = blocks[frame / BLOCK_FRAMES];
-      MemorySegment.copy(
-          staging.segment(),
-          0,
-          block.writable,
-          (long) (frame % BLOCK_FRAMES) * NativeFormat.PAGE_SIZE,
-          NativeFormat.PAGE_SIZE);
+      // The frame is this loader's alone until RESIDENT is published, so the read goes straight in.
+      ByteBuffer target = blocks[frame / BLOCK_FRAMES].targets[frame % BLOCK_FRAMES];
+      target.clear();
+      lease.readPage(pageIdx, target);
     } catch (RuntimeException | Error failure) {
       try {
         returnFrame(frame);
@@ -688,18 +681,16 @@ public final class BufferManager implements MemoryEvictor, AutoCloseable {
     }
   }
 
-  /**
-   * One reader's staging page: a {@value NativeFormat#PAGE_SIZE}-byte native buffer and its segment
-   * over the same bytes, owned by the reader. Misses read into it outside the frame lock.
-   */
-  record Staging(ByteBuffer buffer, MemorySegment segment) {}
-
   /** One block of frames: its governed memory, the per-frame views, and the free mask. */
   private static final class Block {
     private final MemoryOwner owner;
     private final BufferLease lease;
     private final MemorySegment writable;
     private final MemorySegment[] views = new MemorySegment[BLOCK_FRAMES];
+
+    /** One writable one-page buffer per frame; only the frame's loader uses it, while LOADING. */
+    private final ByteBuffer[] targets = new ByteBuffer[BLOCK_FRAMES];
+
     private final int[] pageOfFrame = new int[BLOCK_FRAMES];
 
     /** Set bits are free frames; guarded by frameLock. */
@@ -710,10 +701,10 @@ public final class BufferManager implements MemoryEvictor, AutoCloseable {
       this.lease = scratch.lease();
       this.writable = lease.segment();
       for (int slot = 0; slot < BLOCK_FRAMES; slot++) {
-        views[slot] =
-            writable
-                .asSlice((long) slot * NativeFormat.PAGE_SIZE, NativeFormat.PAGE_SIZE)
-                .asReadOnly();
+        MemorySegment frame =
+            writable.asSlice((long) slot * NativeFormat.PAGE_SIZE, NativeFormat.PAGE_SIZE);
+        views[slot] = frame.asReadOnly();
+        targets[slot] = frame.asByteBuffer();
         pageOfFrame[slot] = -1;
       }
     }

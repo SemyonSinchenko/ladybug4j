@@ -46,7 +46,7 @@ class PagePinsTest {
     try (MemoryScope scope = MemoryScope.create("pins", ScopeRole.WORKER);
         PageFile file = PageFile.open(numberedPages(dir, PAGES));
         BufferManager cache = TestPageCaches.open(file);
-        PagePins pins = new PagePins(cache, 4, governor, scope, metrics)) {
+        PagePins pins = new PagePins(cache, 4, metrics)) {
       int first = pins.pin(0, ALL);
       assertEquals(1, pins.page(first).get(ValueLayout.JAVA_BYTE, 100));
       int again = pins.pin(0, ALL);
@@ -70,7 +70,7 @@ class PagePinsTest {
     try (MemoryScope scope = MemoryScope.create("pins-window", ScopeRole.WORKER);
         PageFile file = PageFile.open(numberedPages(dir, PAGES));
         BufferManager cache = TestPageCaches.open(file);
-        PagePins pins = new PagePins(cache, PAGES, governor, scope, metrics)) {
+        PagePins pins = new PagePins(cache, PAGES, metrics)) {
       for (int round = 0; round < 3; round++) {
         for (int page = 0; page < PAGES; page++) {
           int entry = pins.pin(page, ALL);
@@ -93,7 +93,7 @@ class PagePinsTest {
     try (MemoryScope scope = MemoryScope.create("pins-full", ScopeRole.WORKER);
         PageFile file = PageFile.open(numberedPages(dir, PAGES));
         BufferManager cache = TestPageCaches.open(file);
-        PagePins pins = new PagePins(cache, 2, governor, scope, new ScanMetrics())) {
+        PagePins pins = new PagePins(cache, 2, new ScanMetrics())) {
       int held = pins.pin(0, ALL);
       for (int page = 1; page < PAGES; page++) {
         int entry = pins.pin(page, ALL);
@@ -117,7 +117,7 @@ class PagePinsTest {
     try (MemoryScope scope = MemoryScope.create("pins-pinned", ScopeRole.WORKER);
         PageFile file = PageFile.open(numberedPages(dir, PAGES));
         BufferManager cache = TestPageCaches.open(file);
-        PagePins pins = new PagePins(cache, 2, governor, scope, metrics)) {
+        PagePins pins = new PagePins(cache, 2, metrics)) {
       int a = pins.pin(0, ALL);
       int b = pins.pin(1, ALL);
       long pinsBefore = metrics.pagePins();
@@ -141,7 +141,7 @@ class PagePinsTest {
     try (MemoryScope scope = MemoryScope.create("pins-bounds", ScopeRole.WORKER);
         PageFile file = PageFile.open(path);
         BufferManager cache = TestPageCaches.open(file);
-        PagePins pins = new PagePins(cache, 4, governor, scope, new ScanMetrics())) {
+        PagePins pins = new PagePins(cache, 4, new ScanMetrics())) {
       FormatException outside =
           assertThrows(FormatException.class, () -> pins.pin(3, new PageRange(0, 3)));
       assertTrue(outside.getMessage().contains("page 3 leaves the declared range"));
@@ -162,13 +162,13 @@ class PagePinsTest {
   }
 
   @Test
-  void closeReturnsSharedPinsAndReleasesTheStagingPage(@TempDir Path dir) throws Exception {
+  void closeReturnsSharedPins(@TempDir Path dir) throws Exception {
     MemoryGovernor governor = new MemoryGovernor(1L << 20, new MemoryMetrics());
     try (MemoryScope scope = MemoryScope.create("pins-close", ScopeRole.WORKER);
         PageFile file = PageFile.open(numberedPages(dir, PAGES));
         BufferManager cache = TestPageCaches.open(file)) {
-      PagePins pins = new PagePins(cache, 4, governor, scope, new ScanMetrics());
-      assertEquals(NativeFormat.PAGE_SIZE, governor.outstandingBytes());
+      PagePins pins = new PagePins(cache, 4, new ScanMetrics());
+      assertEquals(0, governor.outstandingBytes(), "pins hold no staging page");
       pins.unpin(pins.pin(5, ALL));
       pins.pin(6, ALL);
       pins.close();
@@ -184,15 +184,20 @@ class PagePinsTest {
   }
 
   @Test
-  void deniedStagingPageLeavesNoReservation(@TempDir Path dir) throws Exception {
-    MemoryGovernor governor = new MemoryGovernor(NativeFormat.PAGE_SIZE - 1, new MemoryMetrics());
-    try (MemoryScope scope = MemoryScope.create("pins-denied", ScopeRole.WORKER);
-        PageFile file = PageFile.open(numberedPages(dir, PAGES));
+  void openingPinsAllocatesNoNativeOwner(@TempDir Path dir) throws Exception {
+    try (PageFile file = PageFile.open(numberedPages(dir, PAGES));
         BufferManager cache = TestPageCaches.open(file)) {
-      assertThrows(
-          MemoryLimitExceededException.class,
-          () -> new PagePins(cache, 4, governor, scope, new ScanMetrics()));
-      assertEquals(0, governor.outstandingBytes());
+      long owners = cache.governor().metrics().snapshot().ownersAllocated();
+      try (PagePins pins = new PagePins(cache, 4, new ScanMetrics())) {
+        pins.unpin(pins.pin(3, ALL));
+      }
+      // The miss grew the cache by one block; the pins themselves allocated nothing.
+      assertEquals(owners + 1, cache.governor().metrics().snapshot().ownersAllocated());
+      try (PagePins pins = new PagePins(cache, 4, new ScanMetrics())) {
+        pins.unpin(pins.pin(3, ALL));
+        pins.unpin(pins.pin(4, ALL));
+      }
+      assertEquals(owners + 1, cache.governor().metrics().snapshot().ownersAllocated());
     }
   }
 }
