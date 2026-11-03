@@ -20,11 +20,11 @@ design.md under a new "Session report".
 ## 3. AWS session and gate (design D3)
 
 - [x] 3.1 AWS session: ask the maintainer for an instance, then run calibration 1 and the attribution phase over this change's tree. Record the calibration, the attribution table per query and setting, the recorded against unrecorded medians (the change 104.5 JMH scores as the reference), and the instance's frequency facts in design.md "Session report". Verify that the table explains at least 90 % of the median wall time of q03 and q08 in settings 1 and 3; if not, record the unexplained part and what would measure it, and stop and report to the maintainer.
-- [ ] 3.2 Decision gate: report the table to the maintainer with a recommendation for the follow-up change, ranked by the share of wall time each part holds. Verify that the maintainer's decision, with its date, is recorded in design.md.
+- [x] 3.2 Decision gate: report the table to the maintainer with a recommendation for the follow-up change, ranked by the share of wall time each part holds. Verify that the maintainer's decision, with its date, is recorded in design.md.
 
 ## 4. Final gates
 
-- [ ] 4.1 Final gates: `timeout 600s ./gradlew checkFormat --no-daemon`, `timeout 600s ./gradlew check --no-daemon`, and `git diff --check`. Regenerate `support-matrix.json` and `build-manifest.json` and confirm that no support entry changed status. Verify that all are green and that `git status --porcelain` shows nothing belonging to the change left untracked.
+- [x] 4.1 Final gates: `timeout 600s ./gradlew checkFormat --no-daemon`, `timeout 600s ./gradlew check --no-daemon`, and `git diff --check`. Regenerate `support-matrix.json` and `build-manifest.json` and confirm that no support entry changed status. Verify that all are green and that `git status --porcelain` shows nothing belonging to the change left untracked.
 
 ## Workflow follow-up
 

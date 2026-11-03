@@ -209,6 +209,7 @@ Changes run strictly one at a time, in the order of this table. Numbers are stab
 | 104.3 | new | `104-3-pool-per-execution-native-buffers` | M3 measure and decide |
 | 104.5 | new | `104-5-consolidate-native-owners` | M3 measure and decide |
 | 104.6 | new | `104-6-attribute-short-query-wall-time` | M3 measure and decide |
+| 104.7 | new | `104-7-map-scale-and-concurrency` | M3 measure and decide |
 | 105 | new | `105-add-single-source-kernel-emitter` | M4 code-generation foundation |
 | 106 | 91 | `106-consolidate-per-type-value-operations` | M4 code-generation foundation |
 | 107 | new | `107-add-adaptive-tiered-compilation` | M4 code-generation foundation |

@@ -144,10 +144,28 @@ committing thread push them past the duration (q03 down to -194 µs). Both are n
 - [The laptop evidence is noisy] → It only motivates the hypotheses; every reported number comes
   from the AWS instance.
 
+### D5. Decision gate outcome (maintainer, 2026-11-03)
+
+The maintainer closed this change as complete on 2026-11-03: the attribution answered what it was
+opened for. No follow-up on per-execution startup or teardown costs is opened now. The SF0.1
+evidence is dominated by fixed per-query costs, while the project's intended use is a server over
+a Ladybug database with several users and heavy analytical queries. The next change, 104.7,
+measures across data scales and concurrency first:
+- LDBC SF1, LSQB SF1 (converted to storage version 49), and the temporal medium and large scales,
+  next to SF0.1;
+- an attribution of fixed and growing parts per scale;
+- a server view: throughput and tail latency under concurrent connections.
+
+Choosing the worker count from the input size is the preferred candidate follow-up, deferred until
+104.7's data shows at what input size workers pay off. The end of production (the largest part on
+SF0.1) and the cost of spreading one query's threads over CPUs stay open, to be revisited only if
+104.7 shows them still matter at larger scales. Adaptive execution (worker count, interpreted or
+compiled, result shape) is to be informed by 104.7's map before changes 105-107 fix its design.
+
 ## Open questions
 
-- Whether the calling thread's work (H1) should be split into admission, drain, and cleanup
-  events now, or only after the first table shows its size (D1 defers it).
+- Resolved by the session: H1 is small (caller CPU 1-12 % of the wall time), so the calling
+  thread's work is not split into admission, drain, and cleanup events.
 
 ## Session report
 
