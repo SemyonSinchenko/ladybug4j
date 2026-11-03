@@ -451,6 +451,17 @@ public final class ProcessorContracts {
           "shared atomic counter with an exact total across workers and in-place boundary"
               + " trimming");
 
+  /** SavedSelection. */
+  public static final SupportEntry SAVED_SELECTION =
+      implemented(
+          "processor",
+          "SavedSelection",
+          "LBJ-processor-saved-selection",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "worker-local reusable copy of one chunk's selection form, domain, and positions,"
+              + " restored before the next pull; ALL saves in O(1), INDEXED and BITMASK copy the"
+              + " selected positions and words");
+
   /** Limit. */
   public static final SupportEntry LIMIT =
       implemented(
@@ -679,6 +690,7 @@ public final class ProcessorContracts {
         PROJECTION,
         FLATTEN,
         SKIP,
+        SAVED_SELECTION,
         LIMIT,
         MULTIPLICITY_REDUCER,
         RESULT_COLLECTOR,

@@ -61,7 +61,7 @@ public final class Skip implements PhysicalOperator {
     AtomicLong counter = ((Counter) worker.execution().sharedState(id)).rows;
     DataChunk[] chunks = worker.chunks().toArray(DataChunk[]::new);
     DataChunk chunk = selectChunk < 0 ? null : chunks[selectChunk];
-    SelectionEdits.Saved saved = chunk == null ? null : new SelectionEdits.Saved(chunk.capacity());
+    SavedSelection saved = chunk == null ? null : new SavedSelection(chunk.capacity());
     ResultSet resultSet = worker.resultSet();
     return new StreamingState(id, worker) {
       private boolean edited;

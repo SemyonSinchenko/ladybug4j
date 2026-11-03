@@ -11,9 +11,12 @@ import java.util.List;
  * worker's scalar evaluator, created once over the worker's chunks, refines the selection of the
  * chunk owning the predicate's row domain in place, keeping a bitmask a bitmask; a flat predicate
  * passes or drops the whole batch. Batches left with no selected position are skipped. No vector
- * data is copied and other factorization groups are untouched.
+ * data is copied and other factorization groups are untouched. An unflat predicate's chunk is a
+ * group a flatten may re-emit under several flat tuples, so the filter saves the input selection
+ * after each pull and restores it before the next, as native {@code SelVectorOverWriter} does.
  *
- * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); the evaluator is worker-local.
+ * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); the evaluator and saved selection are
+ * worker-local.
  */
 public final class Filter implements PhysicalOperator {
 
@@ -73,12 +76,24 @@ public final class Filter implements PhysicalOperator {
       }
     }
     DataChunk selectChunk = selected == null ? chunks[0] : selected;
+    // A flat predicate refines nothing, so only an unflat result needs a saved selection.
+    SavedSelection saved = selected == null ? null : new SavedSelection(selectChunk.capacity());
     return new StreamingState(id, worker) {
+      private boolean edited;
+
       @Override
       boolean next() {
         while (true) {
+          if (edited) {
+            saved.restore(selectChunk);
+            edited = false;
+          }
           if (!input.getNextTuple()) {
             return false;
+          }
+          if (saved != null) {
+            saved.save(selectChunk);
+            edited = true;
           }
           long before = selectChunk.state().selection().selectedCount();
           profile.add(QueryProfile.Metric.SCALAR_ROWS, operatorId, before);

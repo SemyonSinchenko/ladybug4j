@@ -109,8 +109,10 @@ drift apart.
     before `a <> b` runs. Live out-neighbours are m0 {1,2,4,5,6,7}, m1 {3,4}, m3 {4}, m4 {5},
     m6 {7,8}, which gives 20 + 1 + 0 + 0 + 2.
 
-  The first two run under `ExecutionOptions` for interpreted, eager and tiered modes; see
-  `CodegenModesTest` for how modes are selected. Every expected value comes from a hand count
+  The first two run under `CodegenOptions.Mode` `INTERPRETED`, `EAGER` and `TIERED`; see
+  `CodegenModesTest` for how modes are selected. Tiered mode runs scalar for `tieredThreshold`
+  executions, so the tiered case executes the statement past the threshold and asserts the count
+  on both the scalar and the compiled executions. Every expected value comes from a hand count
   written in the test's comment. Where an expected value differs from this list after recounting,
   the recount wins.
 - **Unit** (`processor`): `SavedSelectionTest` round-trips `ALL` (including `start > 0`),

@@ -255,7 +255,7 @@ final class HashJoinProbe implements PhysicalOperator {
 
     private final DataChunk keyChunk;
     private final ValueVector keyVector;
-    private final SelectionEdits.Saved saved;
+    private final SavedSelection saved;
     private final int capacity;
     // Heap scratch grows once per batch in probe(): matchRow to the key domain, the rest to the
     // selected count, at most the key chunk capacity.
@@ -283,7 +283,7 @@ final class HashJoinProbe implements PhysicalOperator {
       this.keyVector = keyChunk.vector(key.vectorPosition());
       int capacity = keyChunk.capacity();
       this.capacity = capacity;
-      this.saved = new SelectionEdits.Saved(capacity);
+      this.saved = new SavedSelection(capacity);
       DataChunk scratchChunk = null;
       MemoryOwner owner = null;
       BufferLease lease = null;

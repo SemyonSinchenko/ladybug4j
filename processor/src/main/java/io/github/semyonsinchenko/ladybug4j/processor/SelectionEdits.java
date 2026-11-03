@@ -3,8 +3,6 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
-import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
-import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionWriter;
 import java.lang.foreign.MemorySegment;
@@ -122,107 +120,6 @@ final class SelectionEdits {
         }
         writer.publishBitmask();
       }
-    }
-  }
-
-  /**
-   * A reusable copy of one chunk's selection: its form, domain, and positions (and bitmask words),
-   * so an operator that rewrites the selection (flatten, skip) can restore the child's selection
-   * exactly before pulling the child again, as native {@code saveSelVector}/{@code
-   * restoreSelVector} do. Buffers grow once per save to the selection saved, at most the chunk
-   * capacity.
-   */
-  static final class Saved {
-
-    private final int capacity;
-    private int[] positions = HeapScratch.emptyInts();
-    private long[] words = HeapScratch.emptyLongs();
-    private SelectionForm form;
-    private int domain;
-    private int selected;
-    private int start;
-
-    Saved(int capacity) {
-      this.capacity = capacity;
-    }
-
-    /** Copies the chunk's current selection. */
-    void save(DataChunk chunk) {
-      SelectionVector selection = chunk.state().selection();
-      form = selection.form();
-      domain = selection.domainCount();
-      selected = (int) selection.selectedCount();
-      positions = HeapScratch.ensure(positions, selected, capacity);
-      switch (form) {
-        case ALL -> {
-          start = selection.start();
-          for (int i = 0; i < selected; i++) {
-            positions[i] = start + i;
-          }
-        }
-        case INDEXED -> {
-          MemorySegment in = selection.positionsSegment();
-          for (int i = 0; i < selected; i++) {
-            positions[i] = in.get(NativeLayouts.LE_INT, (long) i << 2);
-          }
-        }
-        case BITMASK -> {
-          MemorySegment in = selection.bitmaskWords();
-          int count = 0;
-          int wordCount = (domain + 63) >>> 6;
-          words = HeapScratch.ensure(words, wordCount, (capacity + 63) >>> 6);
-          for (int w = 0; w < wordCount; w++) {
-            long word = in.get(NativeLayouts.LE_LONG, (long) w << 3);
-            words[w] = word;
-            while (word != 0) {
-              positions[count++] = (w << 6) + Long.numberOfTrailingZeros(word);
-              word &= word - 1;
-            }
-          }
-        }
-      }
-    }
-
-    /** The number of saved selected positions. */
-    int selected() {
-      return selected;
-    }
-
-    /** The {@code index}-th saved selected position. */
-    int position(int index) {
-      return positions[index];
-    }
-
-    /** Reinstalls the saved selection on {@code chunk} in its original form. */
-    void restore(DataChunk chunk) {
-      switch (form) {
-        case ALL -> {
-          if (start == 0) {
-            chunk.selectAll(selected);
-            return;
-          }
-          writeIndexed(chunk);
-        }
-        case INDEXED -> writeIndexed(chunk);
-        case BITMASK -> {
-          SelectionWriter writer = chunk.selectionWriter();
-          MemorySegment out = writer.beginBitmask(domain);
-          int wordCount = (domain + 63) >>> 6;
-          for (int w = 0; w < wordCount; w++) {
-            out.set(NativeLayouts.LE_LONG, (long) w << 3, words[w]);
-          }
-          writer.publishBitmask();
-        }
-      }
-    }
-
-    private void writeIndexed(DataChunk chunk) {
-      SelectionWriter writer = chunk.selectionWriter();
-      MemorySegment out = writer.beginIndexed(domain, selected);
-      for (int i = 0; i < selected; i++) {
-        out.set(NativeLayouts.LE_INT, (long) i << 2, positions[i]);
-      }
-      writer.publishIndexed(selected);
     }
   }
 }

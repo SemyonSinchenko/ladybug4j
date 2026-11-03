@@ -1,10 +1,15 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
+import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import java.lang.management.ManagementFactory;
 import java.time.Duration;
@@ -72,6 +77,40 @@ class ExecutionAllocationBudgetTest {
               + operators
               + " operators; budget "
               + budget);
+    }
+  }
+
+  /**
+   * The filter across a flattened sibling group saves and restores one selection per re-emitted
+   * batch. Over the {@code csr-deletes-db} fixture the query's flatten emits one batch per
+   * surviving pair, so the heap allocated per execution divided by the flattened rows is the
+   * per-batch cost; it stays within the per-operator batch shell budget, and no native buffer is
+   * allocated per batch.
+   */
+  @Test
+  @Timeout(300)
+  void aFilterAcrossAFlattenAllocatesNoHeapPerBatch() {
+    String query = "MATCH (a:del)<-[:dr]-(m:del)-[:dr]->(b:del) WHERE a <> b RETURN count(*)";
+    try (PipelineFixture fixture =
+        PipelineFixture.open(PipelineFixture.fixture("csr-scan/csr-deletes-db/csr-deletes-db"))) {
+      PhysicalPlan plan = fixture.map(query);
+      PipelineFixture.Measured measured = fixture.measure(plan, 5);
+      long flattened = 0;
+      for (int operator = 0; operator < plan.operatorCount(); operator++) {
+        if (plan.operator(operator).type() == PhysicalOperatorType.FLATTEN) {
+          flattened += measured.run().profile().get(QueryProfile.Metric.FLATTENED_ROWS, operator);
+        }
+      }
+      assertTrue(flattened >= 17, "flattened rows " + flattened);
+      long perBatch = Math.max(0, measured.workerBytes()) / flattened;
+      long budget = operatorCount(plan) * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
+      assertTrue(
+          perBatch <= budget,
+          perBatch + " heap bytes per flattened batch, budget " + budget + "\n" + plan.explain());
+      assertEquals(
+          measured.ownersAllocated(),
+          fixture.measure(plan, 1).ownersAllocated(),
+          "no native allocation per batch");
     }
   }
 

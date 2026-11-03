@@ -2715,6 +2715,14 @@
     },
     {
       "area": "processor",
+      "contract": "SavedSelection",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-saved-selection",
+      "ownership": ["WORKER_LOCAL"],
+      "supportedScope": "worker-local reusable copy of one chunk's selection form, domain, and positions, restored before the next pull; ALL saves in O(1), INDEXED and BITMASK copy the selected positions and words"
+    },
+    {
+      "area": "processor",
       "contract": "ScanNodeTable",
       "status": "PARTIAL",
       "diagnosticId": "LBJ-processor-scan-node-table",

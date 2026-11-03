@@ -48,7 +48,7 @@ public final class Flatten implements PhysicalOperator {
   public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
     DataChunk chunk = worker.chunk(chunkPosition);
     DataChunk[] chunks = worker.chunks().toArray(DataChunk[]::new);
-    SelectionEdits.Saved saved = new SelectionEdits.Saved(chunk.capacity());
+    SavedSelection saved = new SavedSelection(chunk.capacity());
     // Operators above are created after this point and bind their references as flat.
     chunk.setFlatSingleValue(0);
     chunk.setCount(1);

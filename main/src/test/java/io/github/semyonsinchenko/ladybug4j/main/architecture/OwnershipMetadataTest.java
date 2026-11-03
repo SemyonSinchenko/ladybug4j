@@ -136,6 +136,7 @@ class OwnershipMetadataTest {
           owns("LBJ-processor-result-batch", EXECUTION_GLOBAL),
           owns("LBJ-processor-result-holder", EXECUTION_GLOBAL),
           owns("LBJ-processor-result-stream", EXECUTION_GLOBAL),
+          owns("LBJ-processor-saved-selection", WORKER_LOCAL),
           owns("LBJ-processor-dummy-scan", IMMUTABLE_PLAN),
           owns("LBJ-processor-empty-result", IMMUTABLE_PLAN),
           owns("LBJ-processor-execution-context", EXECUTION_GLOBAL),

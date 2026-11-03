@@ -13,9 +13,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
+import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.RegionHarness;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
@@ -26,6 +30,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -262,5 +267,160 @@ class GeneratedRegionStateTest {
             spec, TestStages.bind(TestStages.compile(region, SpeciesPolicy.current())), 1);
     assertEquals(0, run.profile().get(QueryProfile.Metric.VECTOR_ROWS, 1));
     assertEquals(selected, run.profile().get(QueryProfile.Metric.SCALAR_SELECTED_ROWS, 1));
+  }
+
+  /**
+   * A batch a flatten re-emits under every flat tuple: the generated region must publish the same
+   * selection the scalar filter does for that tuple, and the input's own selection must be intact
+   * before every pull.
+   */
+  @ParameterizedTest
+  @EnumSource(SelectionForm.class)
+  @Timeout(120)
+  void aReEmittedBatchIsRestoredUnderEveryFlatTuple(SelectionForm form) {
+    ExpressionStageRegion region =
+        region(
+            Set.of(1),
+            filter(
+                1,
+                call("LESS_THAN", ref(LogicalTypeId.INT64, 0, 0), ref(LogicalTypeId.INT64, 1, 1)),
+                0));
+    RegionCompilation compiled = TestStages.compile(region, SpeciesPolicy.current());
+    int[] flatPositions = {0, 1, 2, 3, 4, 5, 6, 7};
+    RegionHarness.Batch batch = replayedBatch(form, flatPositions.length);
+    RegionHarness.Spec spec = new RegionHarness.Spec(region, CHUNKS, List.of(batch), List.of());
+    try (RegionHarness.Bench bench = RegionHarness.bench(spec, 0)) {
+      DataChunk unflat = bench.worker().chunk(0);
+      DataChunk flat = bench.worker().chunk(1);
+      String original = selectionSnapshot(unflat);
+      List<String> expected = new ArrayList<>();
+      for (int position : flatPositions) {
+        bench.reselect();
+        flat.setFlatSingleValue(position);
+        try (OperatorLocalState scalar = bench.scalarState(onePull())) {
+          assertTrue(scalar.getNextTuple(), "the scalar filter keeps a row at flat " + position);
+          expected.add(selectionSnapshot(unflat));
+        }
+      }
+      bench.reselect();
+      ReplayingInput input = new ReplayingInput(unflat, flat, flatPositions, original);
+      try (GeneratedRegionState state =
+          new GeneratedRegionState(compiled.stage, bench.worker(), input, true)) {
+        List<String> actual = new ArrayList<>();
+        while (state.getNextTuple()) {
+          actual.add(selectionSnapshot(unflat));
+        }
+        assertEquals(expected, actual);
+        assertEquals(flatPositions.length, input.pulls, "every flat tuple was pulled once");
+      }
+    }
+  }
+
+  /**
+   * The scripted batch of the replay test: chunk 0 has INT64 values 0 to 15 at the given selection
+   * form, and chunk 1 is flat with increasing INT64 thresholds, so every flat tuple keeps a
+   * different set of chunk-0 rows.
+   */
+  private static RegionHarness.Batch replayedBatch(SelectionForm form, int flatValues) {
+    int rows = 16;
+    Object[][] values = new Object[8][];
+    values[0] = new Object[rows];
+    values[1] = new Object[rows];
+    values[2] = new Object[rows];
+    values[3] = new Object[rows];
+    values[4] = new Object[rows];
+    values[5] = new Object[rows];
+    for (int row = 0; row < rows; row++) {
+      values[0][row] = (long) row;
+      values[1][row] = "s";
+      values[2][row] = row;
+      values[3][row] = Boolean.FALSE;
+      values[4][row] = new long[] {0, row};
+      values[5][row] = new long[] {1, row};
+    }
+    values[6] = new Object[0];
+    values[7] = new Object[0];
+    int[] positions = new int[rows / 2];
+    for (int i = 0; i < positions.length; i++) {
+      positions[i] = i * 2;
+    }
+    Object[][] flat = new Object[2][];
+    flat[0] = new Object[flatValues];
+    flat[1] = new Object[flatValues];
+    for (int position = 0; position < flatValues; position++) {
+      flat[0][position] = "flat";
+      flat[1][position] = (long) (2 * position + 1);
+    }
+    return new RegionHarness.Batch(
+        List.of(
+            new RegionHarness.ChunkBatch(
+                rows, 0, form, form == SelectionForm.ALL ? new int[0] : positions, 0, values),
+            new RegionHarness.ChunkBatch(flatValues, 0, SelectionForm.ALL, new int[0], 0, flat)));
+  }
+
+  private static OperatorLocalState onePull() {
+    return new OperatorLocalState() {
+      private boolean pulled;
+
+      @Override
+      public boolean getNextTuple() {
+        if (pulled) {
+          return false;
+        }
+        pulled = true;
+        return true;
+      }
+
+      @Override
+      public void close() {}
+    };
+  }
+
+  /** A textual snapshot of a selection's form, domain, and ordered positions. */
+  private static String selectionSnapshot(DataChunk chunk) {
+    SelectionVector selection = chunk.state().selection();
+    StringBuilder out = new StringBuilder(selection.form().name());
+    out.append('/').append(selection.domainCount()).append('/');
+    SelectionCursor cursor = new SelectionCursor();
+    cursor.reset(selection);
+    boolean first = true;
+    for (int position = cursor.next(); position >= 0; position = cursor.next()) {
+      out.append(first ? "" : ",").append(position);
+      first = false;
+    }
+    return out.toString();
+  }
+
+  /** Replays the one batch under the flat tuples and checks the restore before every pull. */
+  private static final class ReplayingInput implements OperatorLocalState {
+    private final DataChunk unflat;
+    private final DataChunk flat;
+    private final int[] flatPositions;
+    private final String original;
+    private int pulls;
+
+    ReplayingInput(DataChunk unflat, DataChunk flat, int[] flatPositions, String original) {
+      this.unflat = unflat;
+      this.flat = flat;
+      this.flatPositions = flatPositions;
+      this.original = original;
+    }
+
+    @Override
+    public boolean getNextTuple() {
+      if (pulls > 0) {
+        assertEquals(
+            original, selectionSnapshot(unflat), "input selection restored before pull " + pulls);
+      }
+      if (pulls == flatPositions.length) {
+        return false;
+      }
+      flat.setFlatSingleValue(flatPositions[pulls]);
+      pulls++;
+      return true;
+    }
+
+    @Override
+    public void close() {}
   }
 }

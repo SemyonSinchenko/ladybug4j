@@ -23,6 +23,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.OperatorProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultSet;
+import io.github.semyonsinchenko.ladybug4j.processor.SavedSelection;
 import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
 import java.lang.foreign.MemorySegment;
 import java.util.List;
@@ -37,6 +38,9 @@ import java.util.List;
  *       through its {@link SelectionWriter} in the scalar form (a bitmask stays a bitmask, any
  *       other input becomes {@code INDEXED}), and each projected vector's window. A failed batch
  *       publishes nothing: selections are unchanged and projected windows are empty.
+ *   <li>Every refined domain's input selection is saved after the pull and restored before the next
+ *       pull, as the scalar filter's native {@code SelVectorOverWriter} does: an operator above a
+ *       flatten re-emits one batch under several flat tuples.
  *   <li>Projected vectors are allocated once and installed like the projection installs its
  *       evaluators' results: unflat ones in their chunk slot, flat ones in an owned one-row chunk
  *       appended at the mapped position.
@@ -74,6 +78,7 @@ final class GeneratedRegionState implements OperatorLocalState {
   private final int[] inputDomain;
   private final DataChunk[] domainChunks;
   private final boolean[] refined;
+  private final SavedSelection[] savedSelections;
   private final boolean[] vectorDomain;
   private final SelectionForm[] inputForm;
   private final long[] inputSelected;
@@ -90,6 +95,7 @@ final class GeneratedRegionState implements OperatorLocalState {
   private DataChunk[] chunks;
   private long[] counts;
   private long savedMultiplicity = 1;
+  private boolean published;
   private boolean closed;
 
   /** One step's accounting facts, unboxed once. */
@@ -151,6 +157,15 @@ final class GeneratedRegionState implements OperatorLocalState {
     for (StageIR.Action action : ir.actions()) {
       if (action instanceof StageIR.RefineSelection refine && refine.domain() != StageIR.FLAT) {
         refined[ir.domainIndex(refine.domain())] = true;
+      }
+    }
+    // One saved selection per domain publish() refines, from the same data publish() iterates
+    // over: an operator above a flatten re-emits this batch, so the input selection is restored
+    // before the next pull as the scalar filter does.
+    savedSelections = new SavedSelection[domains];
+    for (int d = 0; d < domains; d++) {
+      if (refined[d]) {
+        savedSelections[d] = new SavedSelection(domainChunks[d].capacity());
       }
     }
     vectorDomain = new boolean[domains];
@@ -351,12 +366,17 @@ final class GeneratedRegionState implements OperatorLocalState {
       if (projects) {
         resultSet.setMultiplicity(savedMultiplicity);
       }
+      if (published) {
+        restoreRefinedSelections();
+        published = false;
+      }
       if (!input.getNextTuple()) {
         return false;
       }
       if (projects) {
         savedMultiplicity = resultSet.multiplicity();
       }
+      saveRefinedSelections();
       boolean passed;
       try {
         passed = evaluateBatch();
@@ -367,6 +387,24 @@ final class GeneratedRegionState implements OperatorLocalState {
       if (passed) {
         publish();
         return true;
+      }
+    }
+  }
+
+  /** Saves every refined domain's input selection before the batch could be published. */
+  private void saveRefinedSelections() {
+    for (int d = 0; d < savedSelections.length; d++) {
+      if (savedSelections[d] != null) {
+        savedSelections[d].save(domainChunks[d]);
+      }
+    }
+  }
+
+  /** Restores the refined domains to the selections their input published. */
+  private void restoreRefinedSelections() {
+    for (int d = 0; d < savedSelections.length; d++) {
+      if (savedSelections[d] != null) {
+        savedSelections[d].restore(domainChunks[d]);
       }
     }
   }
@@ -519,6 +557,7 @@ final class GeneratedRegionState implements OperatorLocalState {
 
   /** Publishes the refined selections and the projected windows of a successful batch. */
   private void publish() {
+    published = true;
     for (int d = 0; d < domainChunks.length; d++) {
       if (!refined[d]) {
         continue;

@@ -18,9 +18,11 @@ import java.util.List;
  * The node-label filter: native {@code NodeLabelFiler} ({@code src/processor/operator/filter.cpp}),
  * which keeps the rows whose internal ID's table is one of the filter's tables. It refines the ID
  * chunk's selection in place (a bitmask stays a bitmask) and drops a flat row that does not
- * qualify; batches left empty are skipped.
+ * qualify; batches left empty are skipped. An unflat ID chunk is a group a flatten may re-emit
+ * under several flat tuples, so the filter saves the input selection after each pull and restores
+ * it before the next, as native {@code SelVectorOverWriter} does.
  *
- * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}).
+ * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); the saved selection is worker-local.
  */
 public final class NodeLabelFilter implements PhysicalOperator {
 
@@ -63,12 +65,23 @@ public final class NodeLabelFilter implements PhysicalOperator {
     ValueVector ids = chunk.vector(nodeId.vectorPosition());
     DataChunk[] chunks = worker.chunks().toArray(DataChunk[]::new);
     SelectionCursor cursor = new SelectionCursor();
+    SavedSelection saved = new SavedSelection(chunk.capacity());
     return new StreamingState(id, worker) {
+      private boolean edited;
+
       @Override
       boolean next() {
         while (true) {
+          if (edited) {
+            saved.restore(chunk);
+            edited = false;
+          }
           if (!input.getNextTuple()) {
             return false;
+          }
+          if (chunk.state().domainState() != DataChunkState.DomainState.FLAT) {
+            saved.save(chunk);
+            edited = true;
           }
           if (refine()) {
             profile.add(
