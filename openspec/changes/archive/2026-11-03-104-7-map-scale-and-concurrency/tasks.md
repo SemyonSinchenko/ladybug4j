@@ -30,7 +30,7 @@ exact scope go into design.md under a new "Session report".
 
 ## 5. Final gates
 
-- [ ] 5.1 Run `timeout 600s ./gradlew checkFormat --no-daemon`, `timeout 600s ./gradlew check --no-daemon`, and `git diff --check`. Regenerate `support-matrix.json` and `build-manifest.json` and confirm that no entry changed status. Verify that all are green, that `git status --porcelain` shows nothing belonging to the change left untracked, and that the committed tree passes on its own.
+- [x] 5.1 Run `timeout 600s ./gradlew checkFormat --no-daemon`, `timeout 600s ./gradlew check --no-daemon`, and `git diff --check`. Regenerate `support-matrix.json` and `build-manifest.json` and confirm that no entry changed status. Verify that all are green, that `git status --porcelain` shows nothing belonging to the change left untracked, and that the committed tree passes on its own.
 
 ## Workflow follow-up
 
