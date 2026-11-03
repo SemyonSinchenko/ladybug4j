@@ -61,6 +61,10 @@ class JfrEventsTest {
   private static final String STREAMING_LIMIT =
       "MATCH (a:Person)-[:knows]->(b:Person) RETURN a.ID LIMIT 1";
 
+  /** An aggregate below the root: a dependency pipeline and a streamed root pipeline. */
+  private static final String TWO_PIPELINES =
+      "MATCH (a:Person)-[:knows]->(b:Person) RETURN a.gender, count(*)";
+
   /** A scan over every node table: one morsel per table, so workers cross morsel boundaries. */
   private static final String ALL_NODES = "MATCH (n) RETURN n.ID";
 
@@ -269,6 +273,59 @@ class JfrEventsTest {
     long workerMorsels =
         named(events, "ladybug4j.TaskWorker").stream().mapToLong(e -> e.getLong("morsels")).sum();
     assertEquals(morsels.size(), workerMorsels);
+  }
+
+  @Test
+  void workerAndQueryTimingsBracketTheExecution() throws Exception {
+    PhysicalPlan[] plan = new PhysicalPlan[1];
+    List<RecordedEvent> events;
+    try (Database database = open(4);
+        Connection connection = database.connect()) {
+      PreparedStatement statement = connection.prepare(TWO_PIPELINES);
+      plan[0] = statement.plan();
+      events =
+          record(
+              () -> {
+                try (QueryResults.Rows result =
+                    QueryResults.materialize(connection.execute(statement))) {
+                  assertTrue(result.rowCount() > 0);
+                }
+              });
+    }
+    assertEquals(2, plan[0].pipelines().size(), "the query runs two pipelines");
+    Map<Integer, java.time.Instant> taskStarts = new HashMap<>();
+    for (RecordedEvent task : named(events, "ladybug4j.PipelineTask")) {
+      taskStarts.put(task.getInt("pipelineId"), task.getStartTime());
+    }
+    assertEquals(2, taskStarts.size());
+    List<RecordedEvent> workers = named(events, "ladybug4j.TaskWorker");
+    assertTrue(workers.size() > 2, "several workers run: " + workers.size());
+    for (RecordedEvent worker : workers) {
+      String label =
+          "pipeline " + worker.getInt("pipelineId") + " worker " + worker.getInt("workerIndex");
+      long queued = worker.getLong("queuedNanos");
+      assertTrue(queued >= 0, label + " queue wait " + queued);
+      assertTrue(worker.getLong("setupNanos") >= 0, label + " setup");
+      assertFalse(
+          worker
+              .getStartTime()
+              .minusNanos(queued)
+              .isBefore(taskStarts.get(worker.getInt("pipelineId"))),
+          label + " was submitted before its task started");
+    }
+    RecordedEvent query = named(events, "ladybug4j.Query").getFirst();
+    long resultWait = query.getLong("resultWaitNanos");
+    long callerCpu = query.getLong("callerCpuNanos");
+    assertTrue(resultWait >= 0, "result wait " + resultWait);
+    assertTrue(
+        resultWait <= query.getDuration().toNanos(),
+        "result wait " + resultWait + " within the query's " + query.getDuration());
+    assertTrue(callerCpu > 0, "the calling thread spends CPU on admission and the drain");
+  }
+
+  @Test
+  void noCallerTimingWhileTheQueryEventIsDisabled() {
+    assertEquals(null, StreamingExecution.CallerTiming.startIfEnabled(new QueryEvent()));
   }
 
   @Test

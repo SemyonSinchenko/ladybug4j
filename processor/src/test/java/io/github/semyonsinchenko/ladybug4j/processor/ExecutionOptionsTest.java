@@ -58,13 +58,18 @@ class ExecutionOptionsTest {
             .withHashPartitionBits(2)
             .withDirectJoin(false)
             .withVectorIdHash(true)
-            .withAggregateDirectorySlots(32);
+            .withAggregateDirectorySlots(32)
+            .withSingleWorkerPipelines(true);
     assertEquals(3, options.maxThreads());
     assertEquals(9, options.joinChunkShift());
     assertEquals(2, options.hashPartitionBits());
     assertEquals(false, options.directJoinEnabled());
     assertEquals(true, options.vectorIdHash());
     assertEquals(32, options.aggregateDirectorySlots());
+    assertEquals(true, options.singleWorkerPipelines());
     assertEquals(2, options.withAggregateDirectorySlots(64).hashPartitionBits());
+    assertEquals(true, options.withAggregateDirectorySlots(64).singleWorkerPipelines());
+    assertEquals(32, options.withSingleWorkerPipelines(false).aggregateDirectorySlots());
+    assertEquals(false, ExecutionOptions.withThreads(3).singleWorkerPipelines());
   }
 }

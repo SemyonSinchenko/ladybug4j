@@ -76,12 +76,14 @@ public final class Task {
       context.installSharedState(operator.id(), state);
     }
     int workers = pipeline.workerCount(context.options());
+    boolean timed = new TaskWorkerEvent().isEnabled();
     long wallStart = System.nanoTime();
     List<Future<WorkerOutcome>> futures = new ArrayList<>(workers);
     for (int worker = 0; worker < workers; worker++) {
       int index = worker;
+      long submitted = TaskWorkerEvent.submissionTime(timed);
       try {
-        futures.add(scheduler.submit(() -> runWorker(index)));
+        futures.add(scheduler.submit(() -> runWorker(index, submitted)));
       } catch (RejectedExecutionException rejected) {
         // The scheduler is closing, which cancels the execution; the jobs already submitted are
         // cancelled and awaited below.
@@ -228,11 +230,15 @@ public final class Task {
         "operator " + operatorId + " is bound to a region stage but starts no region");
   }
 
-  private WorkerOutcome runWorker(int index) {
+  /** Runs worker {@code index}, whose job was submitted at {@code submitted}. */
+  private WorkerOutcome runWorker(int index, long submitted) {
     long cpuStart = THREADS.getCurrentThreadCpuTime();
     TaskWorkerEvent event = new TaskWorkerEvent();
-    long allocatedStart = event.isEnabled() ? THREADS.getCurrentThreadAllocatedBytes() : 0;
+    boolean timed = event.isEnabled();
+    long allocatedStart = timed ? THREADS.getCurrentThreadAllocatedBytes() : 0;
+    long started = timed ? System.nanoTime() : 0;
     event.begin();
+    WorkerContext worker = null;
     OperatorProfile profile = new OperatorProfile(plan.operatorCount());
     MemoryScope scope = null;
     ResultSet resultSet = null;
@@ -258,8 +264,7 @@ public final class Task {
           chunk.setCount(1);
         }
       }
-      WorkerContext worker =
-          new WorkerContext(context, pipeline, index, scope, resultSet, chunks, profile);
+      worker = new WorkerContext(context, pipeline, index, scope, resultSet, chunks, profile);
       OperatorLocalState instance = null;
       StageBindings bindings = context.stageBindings();
       int boundUntil = -1;
@@ -306,6 +311,12 @@ public final class Task {
       event.executionId = context.executionId();
       event.pipelineId = pipeline.id();
       event.workerIndex = index;
+      if (timed) {
+        long ended = System.nanoTime();
+        long firstClaim = worker == null ? ended : worker.morsels().firstClaimNanos(ended);
+        event.queuedNanos = TaskWorkerEvent.queuedSince(submitted, started);
+        event.setupNanos = firstClaim - started;
+      }
       event.morsels =
           profile.get(QueryProfile.Metric.MORSELS, pipeline.operators().getFirst().id());
       event.allocatedBytes = THREADS.getCurrentThreadAllocatedBytes() - allocatedStart;

@@ -92,6 +92,7 @@ class RunnerArgumentsTest {
     assertEquals(Duration.ofSeconds(600), options.forkTimeout());
     assertEquals(0, options.threads());
     assertEquals(0, options.memoryBudgetBytes());
+    assertFalse(options.oneWorkerPerPipeline());
     assertNull(options.cpus());
     assertEquals(directory.resolve("build/perf/20261101-120000-bench/result.json"), options.out());
     assertEquals(List.of(), options.jvmArgs());
@@ -252,11 +253,12 @@ class RunnerArgumentsTest {
     for (String name : named) {
       List<String> args = new ArrayList<>(List.of("--db", db(), "--queries", queries));
       args.add(name);
-      if (!name.equals("--help")) {
+      if (!name.equals("--help") && !name.equals("--one-worker-per-pipeline")) {
         args.add(sampleValue(name));
       }
       RunnerOptions parsed = RunnerOptions.parse(args.toArray(String[]::new), directory, "stamp");
       assertEquals(name.equals("--help"), parsed.help(), name);
+      assertEquals(name.equals("--one-worker-per-pipeline"), parsed.oneWorkerPerPipeline(), name);
     }
   }
 

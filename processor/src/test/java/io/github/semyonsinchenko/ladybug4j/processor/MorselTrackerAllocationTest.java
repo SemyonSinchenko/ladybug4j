@@ -18,7 +18,7 @@ class MorselTrackerAllocationTest {
   @Timeout(120)
   void disabledTrackerAllocatesNothingPerClaimOrExhaust() {
     OperatorProfile profile = new OperatorProfile(2);
-    MorselTracker tracker = new MorselTracker(false, 7, 0, 0, List.of(), profile);
+    MorselTracker tracker = new MorselTracker(false, false, 7, 0, 0, List.of(), profile);
     ScanMetrics metrics = new ScanMetrics();
     long[] range = {0};
     long claim =

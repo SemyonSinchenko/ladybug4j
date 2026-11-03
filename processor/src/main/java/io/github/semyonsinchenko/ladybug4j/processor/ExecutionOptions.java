@@ -32,6 +32,9 @@ import java.time.Duration;
  * @param aggregateDirectorySlots the maximum slot count, a power of two, of each worker's aggregate
  *     pre-aggregation directory; the directory starts smaller and doubles when half full, and at
  *     this maximum the worker resets it after inserting half as many entries
+ * @param singleWorkerPipelines whether every pipeline runs one worker whatever {@code maxThreads}
+ *     and its source's parallelism; a measurement seam (change 104.6), not a user setting: the
+ *     scheduler, the morsel planning, and the memory floor still follow {@code maxThreads}
  */
 public record ExecutionOptions(
     int maxThreads,
@@ -42,7 +45,8 @@ public record ExecutionOptions(
     int directJoinDensity,
     boolean directJoinEnabled,
     boolean vectorIdHash,
-    int aggregateDirectorySlots) {
+    int aggregateDirectorySlots,
+    boolean singleWorkerPipelines) {
 
   /** Ten minutes: the default execution deadline. */
   public static final Duration DEFAULT_QUERY_TIMEOUT =
@@ -133,7 +137,8 @@ public record ExecutionOptions(
         DEFAULT_DIRECT_JOIN_DENSITY,
         true,
         VectorHashFunctions.VECTOR_ID_HASH_DEFAULT,
-        DEFAULT_AGGREGATE_DIRECTORY_SLOTS);
+        DEFAULT_AGGREGATE_DIRECTORY_SLOTS,
+        false);
   }
 
   /** The defaults: available processors, ten minutes, and thirty seconds. */
@@ -157,7 +162,8 @@ public record ExecutionOptions(
         directJoinDensity,
         enabled,
         vectorIdHash,
-        aggregateDirectorySlots);
+        aggregateDirectorySlots,
+        singleWorkerPipelines);
   }
 
   /** These options with hash-table entry references of {@code chunkIndex << shift | localRow}. */
@@ -171,7 +177,8 @@ public record ExecutionOptions(
         directJoinDensity,
         directJoinEnabled,
         vectorIdHash,
-        aggregateDirectorySlots);
+        aggregateDirectorySlots,
+        singleWorkerPipelines);
   }
 
   /** These options with {@code 2^bits} hash-table partitions. */
@@ -185,7 +192,8 @@ public record ExecutionOptions(
         directJoinDensity,
         directJoinEnabled,
         vectorIdHash,
-        aggregateDirectorySlots);
+        aggregateDirectorySlots,
+        singleWorkerPipelines);
   }
 
   /** These options with the vector internal-ID hash path on or off. */
@@ -199,7 +207,8 @@ public record ExecutionOptions(
         directJoinDensity,
         directJoinEnabled,
         enabled,
-        aggregateDirectorySlots);
+        aggregateDirectorySlots,
+        singleWorkerPipelines);
   }
 
   /** These options with worker aggregate directories of {@code slots} slots. */
@@ -213,6 +222,22 @@ public record ExecutionOptions(
         directJoinDensity,
         directJoinEnabled,
         vectorIdHash,
-        slots);
+        slots,
+        singleWorkerPipelines);
+  }
+
+  /** These options with every pipeline capped at one worker, or uncapped. */
+  public ExecutionOptions withSingleWorkerPipelines(boolean enabled) {
+    return new ExecutionOptions(
+        maxThreads,
+        queryTimeout,
+        joinTimeout,
+        joinChunkShift,
+        hashPartitionBits,
+        directJoinDensity,
+        directJoinEnabled,
+        vectorIdHash,
+        aggregateDirectorySlots,
+        enabled);
   }
 }

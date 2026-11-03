@@ -180,6 +180,8 @@ public final class Connection implements AutoCloseable {
     try {
       QueryEvent event = new QueryEvent();
       event.begin();
+      StreamingExecution.CallerTiming callerTiming =
+          StreamingExecution.CallerTiming.startIfEnabled(event);
       StageBindings bindings = statement.stages().bindingsForExecution();
       executionId = database.nextExecutionId();
       database.governorOpened();
@@ -198,7 +200,7 @@ public final class Connection implements AutoCloseable {
         throw openFailure;
       }
       try {
-        execution = open(statement, event, bindings, executionId, governor);
+        execution = open(statement, event, callerTiming, bindings, executionId, governor);
       } catch (RuntimeException | Error openFailure) {
         governor.close();
         database.governorClosed();
@@ -272,6 +274,7 @@ public final class Connection implements AutoCloseable {
   private StreamingExecution open(
       PreparedStatement statement,
       QueryEvent event,
+      StreamingExecution.CallerTiming callerTiming,
       StageBindings bindings,
       long executionId,
       MemoryGovernor governor) {
@@ -286,8 +289,19 @@ public final class Connection implements AutoCloseable {
               database.options().execution(),
               bindings,
               executionId);
+      if (callerTiming != null) {
+        context.timeResultWaits();
+      }
       return new StreamingExecution(
-          database, this, statement, event, transaction, queryScope, governor, context);
+          database,
+          this,
+          statement,
+          event,
+          callerTiming,
+          transaction,
+          queryScope,
+          governor,
+          context);
     } catch (RuntimeException | Error failure) {
       try {
         transaction.close();

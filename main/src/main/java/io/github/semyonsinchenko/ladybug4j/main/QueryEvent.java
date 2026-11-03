@@ -7,11 +7,13 @@ import jdk.jfr.Enabled;
 import jdk.jfr.Label;
 import jdk.jfr.Name;
 import jdk.jfr.StackTrace;
+import jdk.jfr.Timespan;
 
 /**
- * One execution of a prepared statement, failed ones included. Copied bytes come from the
- * execution's {@code MemoryMetrics} snapshot, read once at the end. Disabled unless a recording
- * enables it.
+ * One execution of a prepared statement, failed ones included, from {@link Connection#execute} to
+ * the end of production. Copied bytes come from the execution's {@code MemoryMetrics} snapshot,
+ * read once at the end. Disabled unless a recording enables it; the calling thread's CPU clock and
+ * the result-wait clock are read only while it is enabled.
  */
 @Name("ladybug4j.Query")
 @Label("Query")
@@ -68,6 +70,16 @@ final class QueryEvent extends jdk.jfr.Event {
   @Label("Copied RESULT")
   @DataAmount
   long copiedResultBytes;
+
+  @Label("Caller CPU")
+  @Description("CPU time of the thread that called execute, up to the end of production")
+  @Timespan
+  long callerCpuNanos;
+
+  @Label("Result Wait")
+  @Description("Time the consuming thread waited for result batches, up to the end of production")
+  @Timespan
+  long resultWaitNanos;
 
   @Label("Failed")
   boolean failed;

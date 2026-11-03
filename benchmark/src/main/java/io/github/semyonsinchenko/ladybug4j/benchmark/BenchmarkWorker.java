@@ -172,8 +172,11 @@ final class BenchmarkWorker {
   private void cold(Map<String, Object> outcome) {
     DatabaseOptions options =
         DatabaseOptions.defaults().withCodegen(CodegenOptions.defaults().withMode(spec.mode()));
-    if (spec.threads() > 0) {
-      options = options.withExecution(ExecutionOptions.withThreads(spec.threads()));
+    if (spec.threads() > 0 || spec.oneWorkerPerPipeline()) {
+      ExecutionOptions execution =
+          spec.threads() > 0 ? ExecutionOptions.withThreads(spec.threads()) : options.execution();
+      options =
+          options.withExecution(execution.withSingleWorkerPipelines(spec.oneWorkerPerPipeline()));
     }
     if (spec.memoryBudgetBytes() > 0) {
       options = options.withMemoryBudgetBytes(spec.memoryBudgetBytes());

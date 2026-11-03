@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProcessor;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
+import java.lang.management.ManagementFactory;
 
 /**
  * The execution-side resources of one streamed query: its read-only transaction, query scope, query
@@ -20,10 +21,35 @@ import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
  */
 final class StreamingExecution implements QueryProcessor.ProductionEnd {
 
+  private static final com.sun.management.ThreadMXBean THREADS =
+      (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+
+  /**
+   * The calling thread of {@link Connection#execute} and its CPU time when the execution began;
+   * taken only while the query event is enabled.
+   */
+  record CallerTiming(long threadId, long cpuStartNanos) {
+
+    /** The calling thread's timing, or {@code null} while {@code event} is disabled. */
+    static CallerTiming startIfEnabled(QueryEvent event) {
+      if (!event.isEnabled()) {
+        return null;
+      }
+      return new CallerTiming(Thread.currentThread().threadId(), THREADS.getCurrentThreadCpuTime());
+    }
+
+    /** The calling thread's CPU time since the start; 0 once that thread ended. */
+    long cpuNanos() {
+      long now = THREADS.getThreadCpuTime(threadId);
+      return now < 0 ? 0 : now - cpuStartNanos;
+    }
+  }
+
   private final Database database;
   private final Connection connection;
   private final PreparedStatement statement;
   private final QueryEvent event;
+  private final CallerTiming callerTiming;
   private final ReadOnlyTransaction transaction;
   private final MemoryScope queryScope;
   private final MemoryGovernor governor;
@@ -34,6 +60,7 @@ final class StreamingExecution implements QueryProcessor.ProductionEnd {
       Connection connection,
       PreparedStatement statement,
       QueryEvent event,
+      CallerTiming callerTiming,
       ReadOnlyTransaction transaction,
       MemoryScope queryScope,
       MemoryGovernor governor,
@@ -42,6 +69,7 @@ final class StreamingExecution implements QueryProcessor.ProductionEnd {
     this.connection = connection;
     this.statement = statement;
     this.event = event;
+    this.callerTiming = callerTiming;
     this.transaction = transaction;
     this.queryScope = queryScope;
     this.governor = governor;
@@ -102,6 +130,9 @@ final class StreamingExecution implements QueryProcessor.ProductionEnd {
   }
 
   private void commitQueryEvent(boolean succeeded) {
+    // Read before the event ends, so neither timing runs past its duration.
+    long callerCpu = callerTiming == null ? 0 : callerTiming.cpuNanos();
+    long resultWait = callerTiming == null ? 0 : context.resultWaitNanos();
     event.end();
     if (!event.shouldCommit()) {
       return;
@@ -129,6 +160,8 @@ final class StreamingExecution implements QueryProcessor.ProductionEnd {
     event.copiedSpillBytes = memory.spillCopyBytes();
     event.copiedGrowBytes = memory.growCopyBytes();
     event.copiedResultBytes = memory.resultCopyBytes();
+    event.callerCpuNanos = callerCpu;
+    event.resultWaitNanos = resultWait;
     event.failed = !succeeded;
     event.commit();
   }

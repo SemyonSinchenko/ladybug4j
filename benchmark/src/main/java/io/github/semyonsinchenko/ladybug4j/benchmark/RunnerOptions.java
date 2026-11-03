@@ -26,6 +26,8 @@ import java.util.Locale;
  * @param forkTimeout the time after which a fork is stopped
  * @param threads the engine's workers per query; 0 for the engine default
  * @param memoryBudgetBytes the engine's memory budget; 0 for the engine default
+ * @param oneWorkerPerPipeline whether every pipeline runs one worker on a database of {@code
+ *     threads} scheduler threads ({@code ExecutionOptions.singleWorkerPipelines}, change 104.6)
  * @param cpus the Linux CPU list every fork is restricted to, or null
  * @param out the result document path
  * @param jvmArgs extra options of every fork JVM, in order
@@ -45,6 +47,7 @@ record RunnerOptions(
     Duration forkTimeout,
     int threads,
     long memoryBudgetBytes,
+    boolean oneWorkerPerPipeline,
     String cpus,
     Path out,
     List<String> jvmArgs,
@@ -66,6 +69,7 @@ record RunnerOptions(
           "--fork-timeout",
           "--threads",
           "--memory-budget",
+          "--one-worker-per-pipeline",
           "--cpus",
           "--out",
           "--jvm-arg",
@@ -98,6 +102,10 @@ record RunnerOptions(
                                  available CPU. Default: 0.
         --memory-budget <size>   Memory for the database, such as 512m or 8g.
                                  Default: 80% of available memory.
+        --one-worker-per-pipeline
+                                 Run each part of a query on one worker while
+                                 the --threads worker threads still exist. For
+                                 measurements only.
         --cpus <list>            Run only on these CPUs, such as 0-3,8 (Linux).
                                  Default: no restriction.
         --out <file>             Result file. Default:
@@ -164,6 +172,7 @@ record RunnerOptions(
     Duration forkTimeout = Duration.ofSeconds(600);
     int threads = 0;
     long memoryBudget = 0;
+    boolean oneWorkerPerPipeline = false;
     String cpus = null;
     Path out = null;
     List<String> jvmArgs = new ArrayList<>();
@@ -174,6 +183,10 @@ record RunnerOptions(
       }
       if (name.equals("--help")) {
         return helpOnly();
+      }
+      if (name.equals("--one-worker-per-pipeline")) {
+        oneWorkerPerPipeline = true;
+        continue;
       }
       if (i + 1 >= args.length) {
         throw new IllegalArgumentException(name + " needs a value");
@@ -231,6 +244,7 @@ record RunnerOptions(
         forkTimeout,
         threads,
         memoryBudget,
+        oneWorkerPerPipeline,
         cpus,
         out.normalize(),
         jvmArgs,
@@ -252,6 +266,7 @@ record RunnerOptions(
         Duration.ZERO,
         0,
         0,
+        false,
         null,
         null,
         List.of(),

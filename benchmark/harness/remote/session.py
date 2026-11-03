@@ -20,6 +20,9 @@ rule, the session stops before any measured phase and records why.
 
     --dry-run   phases 0-2 only, against temporal `tiny`, with every bound and run shortened
     --phases    a subset such as 0-2 or 3,4 (the order stays 0-8)
+
+Phases 9-12 run only when --phases names them; phase 12 is the wall-time attribution of change
+104.6 (attribution.py).
 """
 
 from __future__ import annotations
@@ -35,6 +38,9 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import attribution  # noqa: E402  (the kit's sibling module)
 
 REPO = Path(__file__).resolve().parents[3]
 DATASETS = REPO / ".build-cache/datasets"
@@ -67,6 +73,10 @@ PHASES = [
     # Added on 2026-11-02: the per-execution baseline of changes 104.1-104.3, on request with
     # --phases 11 (LdbcExecutionBenchmark, the `full` preset, on the single-thread CPU).
     (11, "ldbc-execution-jmh", 45, 0),
+    # Added on 2026-11-03: the wall-time attribution of change 104.6 (attribution.py), on request
+    # with --phases 12: 4 queries x 4 settings, 1 000 measured runs each, with JFR events, and the
+    # same runs without them.
+    (12, "attribution", 60, 0),
 ]
 # The JMH presets of build-logic JmhPreset (full for calibrations, smoke for dry runs) and the
 # session's grid options: two forks, ten measured iterations pooled per cell.
@@ -162,7 +172,7 @@ class Session:
             log.flush()
             try:
                 process = subprocess.run(
-                    full, cwd=REPO, stdout=out, stderr=log, timeout=bound,
+                    full, cwd=REPO, stdin=subprocess.DEVNULL, stdout=out, stderr=log, timeout=bound,
                     env={**os.environ, "JAVA_HOME": str(self.jdk), **(env or {})},
                     preexec_fn=(lambda: os.sched_setaffinity(0, affinity)) if affinity else None)
                 code = process.returncode
@@ -422,6 +432,12 @@ class Session:
                   2400, cpus=self.placement["single"])
         for run in sorted(set(perf.glob("*-jmh")) - before):
             shutil.copytree(run, self.results / "ldbc-execution-jmh" / run.name, dirs_exist_ok=True)
+
+    def phase_12(self) -> None:
+        out = self.results / "attribution"
+        attribution.run_phase(self.step, self.java, out, self.placement)
+        rows = attribution.table(out, str(self.jdk / "bin/jfr"))
+        self.log(f"attribution: {len(rows)} rows in attribution/attribution.md")
 
     def native(self, name: str, db: Path, queries: Path, threads: int, extra: list[str] | None = None,
                timeout: float = 3 * 3600) -> bool:

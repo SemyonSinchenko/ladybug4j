@@ -30,6 +30,42 @@ class ResultHandOffTest {
   }
 
   @Test
+  @Timeout(30)
+  void timedWaitsSumTheConsumersWaitsIncludingOneInProgress() throws Exception {
+    ResultHolder holder = ResultBatches.holder(1L << 30);
+    ResultHandOff<String> untimed = new ResultHandOff<>(1);
+    untimed.workersStarting(1);
+    assertEquals(ResultHandOff.Ready.DEADLINE, untimed.awaitReady(System.nanoTime() + 5_000_000));
+    assertEquals(0, untimed.waitedNanos(), "no clock is read without timeWaits");
+
+    ResultHandOff<String> handOff = new ResultHandOff<>(1);
+    handOff.timeWaits();
+    handOff.workersStarting(1);
+    List<ResultBatch> published = batches(holder, 1);
+    CompletableFuture<ResultHandOff.Taken<String>> consumer =
+        CompletableFuture.supplyAsync(() -> handOff.take(far()));
+    long inProgress = 0;
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    while (inProgress < TimeUnit.MILLISECONDS.toNanos(20) && System.nanoTime() < deadline) {
+      Thread.sleep(5);
+      inProgress = handOff.waitedNanos();
+    }
+    assertTrue(
+        inProgress >= TimeUnit.MILLISECONDS.toNanos(20),
+        "a wait in progress counts: " + inProgress);
+    assertTrue(handOff.offer(published.getFirst()));
+    ResultHandOff.Taken<String> taken = consumer.get(10, TimeUnit.SECONDS);
+    assertSame(published.getFirst(), taken.batch());
+    long waited = handOff.waitedNanos();
+    assertTrue(waited >= inProgress, "the finished wait " + waited + " covers " + inProgress);
+    assertEquals(waited, handOff.waitedNanos(), "no wait runs once the take returned");
+    taken.batch().close();
+    assertTrue(handOff.workerFinished());
+    handOff.productionEnded(null);
+    holder.release();
+  }
+
+  @Test
   void capacityIsTwicePerWorkerAndAtLeastTwo() {
     assertEquals(2, new ResultHandOff<String>(1).capacity());
     assertEquals(6, new ResultHandOff<String>(3).capacity());

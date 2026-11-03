@@ -13,9 +13,11 @@ import java.util.List;
  * operator, built from the deltas of the worker's {@link OperatorProfile} and the morsel's {@link
  * ScanMetrics} against this tracker's scratch.
  *
- * <p>The gate is decided once, when the worker starts: with no recording enabling the morsel
- * events, both calls return after one branch, with no field write, allocation, or shared access. A
- * recording that starts while a worker runs does not see that worker's morsels.
+ * <p>The gates are decided once, when the worker starts: with no recording enabling the morsel or
+ * task-worker events, both calls return after two branches, with no field write, allocation, clock
+ * read, or shared access. A recording that starts while a worker runs does not see that worker's
+ * morsels. While the task-worker event is enabled, the tracker also keeps the time of the worker's
+ * first claim, which ends the worker's setup.
  *
  * <p>Lifetime: one worker of one task ({@code WORKER_LOCAL}); single-threaded.
  */
@@ -28,6 +30,9 @@ final class MorselTracker {
   private static final CopyReason[] COPY_REASONS = CopyReason.values();
 
   private final boolean enabled;
+  private final boolean timed;
+  private boolean awaitingFirstClaim;
+  private long firstClaimNanos;
   private final long executionId;
   private final int pipelineId;
   private final int workerIndex;
@@ -43,12 +48,15 @@ final class MorselTracker {
 
   MorselTracker(
       boolean enabled,
+      boolean timed,
       long executionId,
       int pipelineId,
       int workerIndex,
       List<PhysicalOperator> operators,
       OperatorProfile profile) {
     this.enabled = enabled;
+    this.timed = timed;
+    this.awaitingFirstClaim = timed;
     this.executionId = executionId;
     this.pipelineId = pipelineId;
     this.workerIndex = workerIndex;
@@ -66,12 +74,16 @@ final class MorselTracker {
     this.scan = new long[enabled ? COPIED + COPY_REASONS.length : 0];
   }
 
-  /** A tracker whose gate is whether a recording enables the morsel events right now. */
+  /**
+   * A tracker whose gates are whether a recording enables the morsel events, and the task-worker
+   * event, right now.
+   */
   static MorselTracker forWorker(
       ExecutionContext execution, Pipeline pipeline, int workerIndex, OperatorProfile profile) {
     boolean enabled = new MorselEvent().isEnabled() || new OperatorMorselEvent().isEnabled();
     return new MorselTracker(
         enabled,
+        new TaskWorkerEvent().isEnabled(),
         execution.executionId(),
         pipeline.id(),
         workerIndex,
@@ -85,6 +97,10 @@ final class MorselTracker {
    * that reads it, or null for a source without one; call this before the scan opens the range.
    */
   void morselClaimed(int sourceOperatorId, long start, long end, ScanMetrics scanMetrics) {
+    if (awaitingFirstClaim) {
+      awaitingFirstClaim = false;
+      firstClaimNanos = System.nanoTime();
+    }
     if (!enabled) {
       return;
     }
@@ -104,6 +120,14 @@ final class MorselTracker {
       }
     }
     event.begin();
+  }
+
+  /**
+   * The {@link System#nanoTime()} of the worker's first claim, or {@code otherwise} if it claimed
+   * none or the task-worker event was disabled when the worker started.
+   */
+  long firstClaimNanos(long otherwise) {
+    return timed && !awaitingFirstClaim ? firstClaimNanos : otherwise;
   }
 
   /** Closes the last morsel of the source, if any. */

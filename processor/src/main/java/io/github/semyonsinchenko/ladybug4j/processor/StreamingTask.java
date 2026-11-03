@@ -33,8 +33,8 @@ import java.util.concurrent.RejectedExecutionException;
  * </ul>
  *
  * <p>Each run segment of a worker, from submission to park or finish, emits one JFR task-worker
- * event and adds its CPU time to the worker; the pipeline's profile is complete once production
- * ended.
+ * event and adds its CPU time to the worker; only the segment that builds the worker's state has a
+ * setup time. The pipeline's profile is complete once production ended.
  *
  * <p>Lifetime: the root pipeline of one execution; worker jobs are {@code WORKER_LOCAL}.
  */
@@ -57,6 +57,7 @@ final class StreamingTask {
   private volatile boolean succeeded;
   private final PipelineTaskEvent event = new PipelineTaskEvent();
   private long wallStart;
+  private boolean timed;
 
   StreamingTask(
       PhysicalPlan plan,
@@ -116,6 +117,7 @@ final class StreamingTask {
     wallStart = System.nanoTime();
     context.governor().metrics().startHighWaterWindow();
     int count = pipeline.workerCount(context.options());
+    timed = new TaskWorkerEvent().isEnabled();
     handOff.workersStarting(count);
     context.installCancelHook(this::cancelled);
     List<PhysicalOperator> byId = new ArrayList<>(pipeline.operators());
@@ -145,7 +147,7 @@ final class StreamingTask {
     for (int index = 0; index < count; index++) {
       Worker worker = workers.get(index);
       try {
-        scheduler.execute(new Segment(worker));
+        scheduler.execute(new Segment(worker, TaskWorkerEvent.submissionTime(timed)));
       } catch (RejectedExecutionException rejected) {
         // The scheduler is closing, which cancels the execution: this worker and every later one
         // never start.
@@ -179,7 +181,7 @@ final class StreamingTask {
   /** Resubmits {@code worker}, taken from the parked ones by a consumer. */
   void resume(Worker worker) {
     try {
-      scheduler.execute(new Segment(worker));
+      scheduler.execute(new Segment(worker, TaskWorkerEvent.submissionTime(timed)));
     } catch (RejectedExecutionException rejected) {
       context.recordFailure(
           QueryExecutionException.cancelled(QueryExecutionException.NO_OPERATOR, pipeline.id()));
@@ -329,8 +331,8 @@ final class StreamingTask {
 
     private final Worker worker;
 
-    Segment(Worker worker) {
-      super(worker::runSegment, null);
+    Segment(Worker worker, long submitted) {
+      super(() -> worker.runSegment(submitted), null);
       this.worker = worker;
     }
 
@@ -369,18 +371,23 @@ final class StreamingTask {
       this.index = index;
     }
 
-    /** Runs until the worker parks or stops; never throws. */
-    void runSegment() {
+    /**
+     * Runs until the worker parks or stops, for the segment submitted at {@code submitted}; never
+     * throws.
+     */
+    void runSegment(long submitted) {
       while (true) {
         long cpuStart = THREADS.getCurrentThreadCpuTime();
         TaskWorkerEvent segmentEvent = new TaskWorkerEvent();
-        long allocatedStart =
-            segmentEvent.isEnabled() ? THREADS.getCurrentThreadAllocatedBytes() : 0;
+        boolean timed = segmentEvent.isEnabled();
+        long allocatedStart = timed ? THREADS.getCurrentThreadAllocatedBytes() : 0;
+        long started = timed ? System.nanoTime() : 0;
         segmentEvent.begin();
         boolean parkRequested = false;
+        boolean builds = sink == null;
         int creating = QueryExecutionException.NO_OPERATOR;
         try {
-          if (sink == null) {
+          if (builds) {
             creating = create();
           }
           creating = pipeline.sink().id();
@@ -393,7 +400,9 @@ final class StreamingTask {
         } catch (RuntimeException | Error failure) {
           context.recordFailure(QueryExecutionException.failed(failure, creating, pipeline.id()));
         }
-        endSegment(segmentEvent, cpuStart, allocatedStart);
+        endSegment(segmentEvent, cpuStart, allocatedStart, timed, submitted, started, builds);
+        // A retry runs at once, without a queue wait.
+        submitted = TaskWorkerEvent.UNTIMED;
         if (parkRequested) {
           switch (handOff.park(this)) {
             case PARKED -> {
@@ -474,7 +483,14 @@ final class StreamingTask {
       return creating;
     }
 
-    private void endSegment(TaskWorkerEvent segmentEvent, long cpuStart, long allocatedStart) {
+    private void endSegment(
+        TaskWorkerEvent segmentEvent,
+        long cpuStart,
+        long allocatedStart,
+        boolean timed,
+        long submitted,
+        long started,
+        boolean builds) {
       cpuNanos += THREADS.getCurrentThreadCpuTime() - cpuStart;
       segmentEvent.end();
       if (segmentEvent.shouldCommit()) {
@@ -486,6 +502,15 @@ final class StreamingTask {
                 ? 0
                 : profile.get(QueryProfile.Metric.MORSELS, pipeline.operators().getFirst().id());
         segmentEvent.allocatedBytes = THREADS.getCurrentThreadAllocatedBytes() - allocatedStart;
+        if (timed) {
+          long ended = System.nanoTime();
+          segmentEvent.queuedNanos = TaskWorkerEvent.queuedSince(submitted, started);
+          if (builds) {
+            long firstClaim =
+                workerContext == null ? ended : workerContext.morsels().firstClaimNanos(ended);
+            segmentEvent.setupNanos = firstClaim - started;
+          }
+        }
         segmentEvent.commit();
       }
     }

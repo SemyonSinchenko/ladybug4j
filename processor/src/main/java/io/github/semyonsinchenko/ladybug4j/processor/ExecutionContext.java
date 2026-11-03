@@ -39,6 +39,7 @@ public final class ExecutionContext {
   private volatile Runnable cancelHook;
   private volatile ResultHolder results;
   private ResultHandOff<?> handOff;
+  private boolean timedResultWaits;
   private OperatorSharedState[] sharedStates;
   private PipelineCompletion[] completions;
   private PhysicalPlan plan;
@@ -201,6 +202,27 @@ public final class ExecutionContext {
 
   void streamInto(ResultHandOff<?> handOff) {
     this.handOff = handOff;
+    if (timedResultWaits) {
+      handOff.timeWaits();
+    }
+  }
+
+  /**
+   * Sums the consumer's waits for result batches, for the query event; call before {@link
+   * QueryProcessor#start}. Without it, no wait reads a clock.
+   */
+  public void timeResultWaits() {
+    timedResultWaits = true;
+  }
+
+  /**
+   * The consumer's summed waits for result batches so far, a wait in progress counted up to now; 0
+   * unless {@link #timeResultWaits} was called or before the result stream exists. Callable from
+   * any thread once {@link QueryProcessor#start} returned or production ended.
+   */
+  public long resultWaitNanos() {
+    ResultHandOff<?> stream = handOff;
+    return stream == null ? 0 : stream.waitedNanos();
   }
 
   /** The holder that reserves this execution's result batches; set when the execution starts. */

@@ -221,6 +221,7 @@ public final class BenchmarkRunner {
               options.database(),
               options.threads(),
               options.memoryBudgetBytes(),
+              options.oneWorkerPerPipeline(),
               options.warmupMin(),
               options.warmupMax(),
               options.window(),
@@ -435,6 +436,7 @@ public final class BenchmarkRunner {
           options.memoryBudgetBytes() > 0
               ? options.memoryBudgetBytes()
               : DatabaseOptions.defaultMemoryBudgetBytes());
+      engineOptions.put("oneWorkerPerPipeline", options.oneWorkerPerPipeline());
       document.put("engineOptions", engineOptions);
       Map<String, Object> jvm = new LinkedHashMap<>();
       jvm.put("version", System.getProperty("java.runtime.version"));

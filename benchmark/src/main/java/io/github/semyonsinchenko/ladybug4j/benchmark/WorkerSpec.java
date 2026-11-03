@@ -19,6 +19,7 @@ import java.util.Map;
  * @param database the database file
  * @param threads the engine's workers per query; 0 for the engine default
  * @param memoryBudgetBytes the engine's memory budget; 0 for the engine default
+ * @param oneWorkerPerPipeline whether every pipeline runs one worker
  * @param warmupMin the minimum warm-up time
  * @param warmupMax the maximum warm-up time
  * @param window the warm-up runs whose spread decides stability
@@ -35,6 +36,7 @@ record WorkerSpec(
     Path database,
     int threads,
     long memoryBudgetBytes,
+    boolean oneWorkerPerPipeline,
     Duration warmupMin,
     Duration warmupMax,
     int window,
@@ -57,6 +59,7 @@ record WorkerSpec(
     json.put("database", database.toString());
     json.put("threads", threads);
     json.put("memoryBudgetBytes", memoryBudgetBytes);
+    json.put("oneWorkerPerPipeline", oneWorkerPerPipeline);
     json.put("warmupMinNanos", warmupMin.toNanos());
     json.put("warmupMaxNanos", warmupMax.toNanos());
     json.put("window", window);
@@ -76,6 +79,7 @@ record WorkerSpec(
         Path.of((String) json.get("database")),
         ((Number) json.get("threads")).intValue(),
         ((Number) json.get("memoryBudgetBytes")).longValue(),
+        (Boolean) json.get("oneWorkerPerPipeline"),
         Duration.ofNanos(((Number) json.get("warmupMinNanos")).longValue()),
         Duration.ofNanos(((Number) json.get("warmupMaxNanos")).longValue()),
         ((Number) json.get("window")).intValue(),

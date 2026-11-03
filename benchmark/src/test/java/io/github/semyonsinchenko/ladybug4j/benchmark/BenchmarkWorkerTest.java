@@ -52,6 +52,7 @@ class BenchmarkWorkerTest {
         database(),
         2,
         0,
+        false,
         warmupMin,
         warmupMax,
         3,

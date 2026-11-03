@@ -75,10 +75,56 @@ final class ResultHandOff<W> {
   private boolean productionDone;
   private boolean decided;
   private boolean consumerClosed;
+  private boolean timedWaits;
+  private boolean waiting;
+  private long waitingSince;
+  private long waitedNanos;
 
   /** A hand-off for {@code workers} root workers: capacity {@code 2 × workers}, at least 2. */
   ResultHandOff(int workers) {
     this.queue = new ResultBatch[Math.max(2, 2 * workers)];
+  }
+
+  /**
+   * Starts summing the consumer's waits in {@link #take} and {@link #awaitReady}; call before the
+   * first of them. Without it, a wait reads no clock.
+   */
+  void timeWaits() {
+    lock.lock();
+    try {
+      timedWaits = true;
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /**
+   * The consumer's summed waits in {@link #take} and {@link #awaitReady} so far, a wait in progress
+   * counted up to now; 0 unless {@link #timeWaits} was called. Callable from any thread.
+   */
+  long waitedNanos() {
+    lock.lock();
+    try {
+      return waiting ? waitedNanos + (System.nanoTime() - waitingSince) : waitedNanos;
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /** Holding the lock, before the consumer waits on the condition. */
+  private void waitStarting() {
+    if (timedWaits && !waiting) {
+      waiting = true;
+      waitingSince = System.nanoTime();
+    }
+  }
+
+  /** Holding the lock, when the consumer's call returns. */
+  private void waitEnded() {
+    if (waiting) {
+      waiting = false;
+      waitedNanos += System.nanoTime() - waitingSince;
+    }
   }
 
   /** The maximum number of published, untaken batches. */
@@ -301,11 +347,13 @@ final class ResultHandOff<W> {
         if (remaining <= 0) {
           return new Taken<>(null, false, null, null);
         }
+        waitStarting();
         changed.awaitNanos(Math.min(remaining, POLL_NANOS));
       }
     } catch (InterruptedException interrupted) {
       return new Taken<>(null, false, null, null, true);
     } finally {
+      waitEnded();
       lock.unlock();
     }
   }
@@ -322,12 +370,14 @@ final class ResultHandOff<W> {
         if (remaining <= 0) {
           return Ready.DEADLINE;
         }
+        waitStarting();
         changed.awaitNanos(Math.min(remaining, POLL_NANOS));
       }
       return Ready.READY;
     } catch (InterruptedException interrupted) {
       return Ready.INTERRUPTED;
     } finally {
+      waitEnded();
       lock.unlock();
     }
   }
