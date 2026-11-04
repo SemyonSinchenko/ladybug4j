@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
-import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionConversionException;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
 import io.github.semyonsinchenko.ladybug4j.function.testing.ExpressionCases;
 import java.lang.foreign.MemorySegment;
@@ -178,7 +178,7 @@ class DefinitionsTest {
     assertEquals(DateParser.INVALID, value);
     assertTrue(errors.takeFailure());
     assertFalse(errors.takeFailure(), "takeFailure clears the recorded failure");
-    FunctionConversionException failure = DateDefinitions.toDateFailure(segment, 0, bytes.length);
+    FunctionValueException failure = DateDefinitions.toDateFailure(segment, 0, bytes.length);
     assertEquals(
         "Error occurred during parsing date. Given: \"1990-13-01\"."
             + " Expected format: (YYYY-MM-DD)",

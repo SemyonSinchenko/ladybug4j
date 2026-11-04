@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
-import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionConversionException;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -31,9 +31,8 @@ class DateParserTest {
         assertEquals(
             entry.rows().get(0).get(0), DateParser.format(DateParser.parse(input)), entry.id());
       } else {
-        FunctionConversionException failure =
-            assertThrows(
-                FunctionConversionException.class, () -> DateParser.parse(input), entry.id());
+        FunctionValueException failure =
+            assertThrows(FunctionValueException.class, () -> DateParser.parse(input), entry.id());
         assertEquals(entry.message(), failure.nativeMessage(), entry.id());
       }
       checked++;
@@ -56,7 +55,7 @@ class DateParserTest {
     assertTrue(!DateParser.isValid(DateParser.MAX_YEAR + 1, 1, 1));
     assertTrue(!DateParser.isValid(1990, 2, 29));
     assertTrue(DateParser.isValid(2000, 2, 29));
-    assertThrows(FunctionConversionException.class, () -> parse("2147483647-01-01"));
+    assertThrows(FunctionValueException.class, () -> parse("2147483647-01-01"));
   }
 
   private static int parse(String text) {

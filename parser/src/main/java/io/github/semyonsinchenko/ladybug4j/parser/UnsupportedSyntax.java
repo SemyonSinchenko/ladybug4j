@@ -54,8 +54,6 @@ public enum UnsupportedSyntax implements StableCode {
   UNARY_OPERATOR(81, Category.EXPRESSION),
   BITWISE_OPERATOR(82, Category.EXPRESSION),
   REGEX_MATCH(83, Category.EXPRESSION),
-  LIST_OPERATOR(84, Category.EXPRESSION),
-  LIST_LITERAL(85, Category.EXPRESSION),
   STRUCT_LITERAL(86, Category.EXPRESSION),
   CASE_EXPRESSION(87, Category.EXPRESSION),
   CAST(88, Category.EXPRESSION),
@@ -63,7 +61,6 @@ public enum UnsupportedSyntax implements StableCode {
   SUBQUERY(90, Category.EXPRESSION),
   PATTERN_EXPRESSION(91, Category.EXPRESSION),
   QUANTIFIER(92, Category.EXPRESSION),
-  LAMBDA(93, Category.EXPRESSION),
   NAMED_ARGUMENT(94, Category.EXPRESSION),
   STAR_PROPERTY_LOOKUP(95, Category.EXPRESSION),
   /**

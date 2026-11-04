@@ -16,6 +16,7 @@ final class BindingState {
 
   final Catalog catalog;
   final FunctionRegistry registry;
+  final ConstantEvaluator constantEvaluator;
   final Utf8ConstantPool constants = new Utf8ConstantPool();
   final BinderScope scope = new BinderScope();
   final Map<String, NodeState> nodes = new LinkedHashMap<>();
@@ -26,9 +27,10 @@ final class BindingState {
 
   private int lastExpressionId;
 
-  BindingState(Catalog catalog, FunctionRegistry registry) {
+  BindingState(Catalog catalog, FunctionRegistry registry, ConstantEvaluator constantEvaluator) {
     this.catalog = catalog;
     this.registry = registry;
+    this.constantEvaluator = constantEvaluator;
   }
 
   /** Native {@code Binder::getUniqueExpressionName}: {@code "_" + id++ + "_" + name}. */

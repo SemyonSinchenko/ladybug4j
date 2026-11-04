@@ -18,10 +18,19 @@ import java.util.List;
  */
 final class Batch implements AutoCloseable {
 
-  final MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+  final MemoryGovernor governor;
   final MemoryScope scope = MemoryScope.create("expression-test", ScopeRole.WORKER);
   final List<DataChunk> chunks = new ArrayList<>();
   private final List<AutoCloseable> owned = new ArrayList<>();
+
+  Batch() {
+    this(Long.MAX_VALUE);
+  }
+
+  /** Chunks under a governor that denies growth beyond {@code limitBytes}. */
+  Batch(long limitBytes) {
+    governor = new MemoryGovernor(limitBytes, new MemoryMetrics());
+  }
 
   /** Adds an unflat chunk of {@code capacity} rows and returns its position. */
   int addChunk(int capacity) {

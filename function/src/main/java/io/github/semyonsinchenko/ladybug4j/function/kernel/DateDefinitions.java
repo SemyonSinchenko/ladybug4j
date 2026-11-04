@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.function.kernel;
 
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
-import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionConversionException;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import java.lang.foreign.MemorySegment;
 
 /** The per-value string-to-date definition and its failure method. */
@@ -17,8 +17,7 @@ public final class DateDefinitions {
     return days;
   }
 
-  public static FunctionConversionException toDateFailure(
-      MemorySegment data, long offset, int length) {
+  public static FunctionValueException toDateFailure(MemorySegment data, long offset, int length) {
     return DateParser.conversionFailure(data, offset, length);
   }
 }

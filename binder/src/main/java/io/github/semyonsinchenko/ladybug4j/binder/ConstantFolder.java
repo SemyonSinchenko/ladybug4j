@@ -62,6 +62,21 @@ final class ConstantFolder {
       }
       case COUNT, SUM, AVG, MIN, MAX ->
           throw new IllegalStateException("aggregates are never constant");
+      case LIST_CREATION,
+          ARRAY_VALUE,
+          LIST_SIZE,
+          LIST_EXTRACT,
+          LIST_SLICE,
+          LIST_CONTAINS,
+          LIST_POSITION,
+          LIST_CONCAT,
+          LIST_APPEND,
+          LIST_PREPEND,
+          LIST_REVERSE,
+          RANGE,
+          LIST_TRANSFORM,
+          LIST_FILTER ->
+          throw new IllegalStateException("list functions are evaluated, never folded");
     };
   }
 

@@ -14,7 +14,13 @@ public enum ErrorBehavior implements StableCode {
   CONVERSION(20),
 
   /** Evaluation can fail with a native overflow error, as an aggregate {@code SUM} does. */
-  OVERFLOW(30);
+  OVERFLOW(30),
+
+  /**
+   * Evaluation can fail with a native runtime error for a value, as list extraction at an index
+   * outside the list and a range with step zero do.
+   */
+  RUNTIME(40);
 
   private final int stableCode;
 

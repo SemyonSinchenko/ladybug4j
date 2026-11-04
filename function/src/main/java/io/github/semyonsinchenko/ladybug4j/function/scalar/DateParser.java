@@ -44,7 +44,7 @@ public final class DateParser {
   /**
    * Native {@code Date::fromCString}: the day count of a date string.
    *
-   * @throws FunctionConversionException with the native message when the string is not a date
+   * @throws FunctionValueException with the native message when the string is not a date
    */
   public static int parse(byte[] utf8) {
     return parse(MemorySegment.ofArray(utf8), 0, utf8.length);
@@ -55,7 +55,7 @@ public final class DateParser {
    * offset}. Allocates nothing on success; the message is built only on failure. The range must lie
    * inside the segment.
    *
-   * @throws FunctionConversionException with the native message when the bytes are not a date
+   * @throws FunctionValueException with the native message when the bytes are not a date
    * @throws IndexOutOfBoundsException if the range leaves the segment
    */
   public static int parse(MemorySegment bytes, long offset, int length) {
@@ -67,10 +67,10 @@ public final class DateParser {
   }
 
   /** The native conversion error of the {@code length} bytes of {@code bytes} at {@code offset}. */
-  public static FunctionConversionException conversionFailure(
+  public static FunctionValueException conversionFailure(
       MemorySegment bytes, long offset, int length) {
     byte[] input = bytes.asSlice(offset, length).toArray(ValueLayout.JAVA_BYTE);
-    return new FunctionConversionException(
+    return new FunctionValueException(
         "Error occurred during parsing date. Given: \""
             + new String(input, StandardCharsets.UTF_8)
             + "\". Expected format: (YYYY-MM-DD)");

@@ -22,6 +22,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunction
 import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundProjectionBody;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
@@ -43,6 +44,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.QueryPart;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
 import io.github.semyonsinchenko.ladybug4j.parser.query.SingleQuery;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
 import java.io.IOException;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
@@ -60,7 +62,11 @@ class BinderScenarioTest {
 
   private static BoundRegularQuery bind(String query) {
     return (BoundRegularQuery)
-        Binder.bind(BinderFixtures.parse(query), BinderFixtures.benchmarkSnapshot(), REGISTRY);
+        Binder.bind(
+            BinderFixtures.parse(query),
+            BinderFixtures.benchmarkSnapshot(),
+            REGISTRY,
+            TestConstants.evaluator());
   }
 
   private static BoundRegularQuery benchmark(int number) throws IOException {
@@ -91,7 +97,12 @@ class BinderScenarioTest {
     UnsupportedSyntaxException unionFailure =
         assertThrows(
             UnsupportedSyntaxException.class,
-            () -> Binder.bind(union, BinderFixtures.benchmarkSnapshot(), REGISTRY));
+            () ->
+                Binder.bind(
+                    union,
+                    BinderFixtures.benchmarkSnapshot(),
+                    REGISTRY,
+                    TestConstants.evaluator()));
     assertEquals(UnsupportedSyntax.UNION, unionFailure.feature());
     assertEquals(40, unionFailure.feature().stableCode());
 
@@ -111,7 +122,12 @@ class BinderScenarioTest {
     UnsupportedSyntaxException withFailure =
         assertThrows(
             UnsupportedSyntaxException.class,
-            () -> Binder.bind(withPart, BinderFixtures.benchmarkSnapshot(), REGISTRY));
+            () ->
+                Binder.bind(
+                    withPart,
+                    BinderFixtures.benchmarkSnapshot(),
+                    REGISTRY,
+                    TestConstants.evaluator()));
     assertEquals(UnsupportedSyntax.WITH, withFailure.feature());
     assertEquals(41, withFailure.feature().stableCode());
     for (String query :
@@ -187,14 +203,39 @@ class BinderScenarioTest {
   @Test
   void parameterizedPropertiesBindButEveryUseIsRejected() {
     var snapshot = BinderFixtures.typedDeclSnapshot();
-    Binder.bind(BinderFixtures.parse("MATCH (t:T) RETURN t.id"), snapshot, REGISTRY);
+    Binder.bind(
+        BinderFixtures.parse("MATCH (t:T) RETURN t.id"),
+        snapshot,
+        REGISTRY,
+        TestConstants.evaluator());
+    // Change 109: a list or array of query leaves binds with its complete type.
+    for (String property : new String[] {"l", "a"}) {
+      BoundStatement bound =
+          Binder.bind(
+              BinderFixtures.parse("MATCH (t:T) RETURN t." + property),
+              snapshot,
+              REGISTRY,
+              TestConstants.evaluator());
+      LogicalType type = bound.statementResult().columns().getFirst().type();
+      assertEquals(
+          property.equals("l")
+              ? LogicalType.list(LogicalType.INT64)
+              : LogicalType.array(LogicalType.STRING, 3),
+          type,
+          property);
+    }
     UnsupportedFeatureException projected =
         assertThrows(
             UnsupportedFeatureException.class,
-            () -> Binder.bind(BinderFixtures.parse("MATCH (t:T) RETURN t.l"), snapshot, REGISTRY));
+            () ->
+                Binder.bind(
+                    BinderFixtures.parse("MATCH (t:T) RETURN t.n"),
+                    snapshot,
+                    REGISTRY,
+                    TestConstants.evaluator()));
     assertEquals("LBJ-binder-unsupported-types", projected.diagnosticId());
     assertTrue(
-        projected.getMessage().contains("property t.l of nested type"), projected.getMessage());
+        projected.getMessage().contains("property t.n of nested type"), projected.getMessage());
     UnsupportedFeatureException filtered =
         assertThrows(
             UnsupportedFeatureException.class,
@@ -202,17 +243,21 @@ class BinderScenarioTest {
                 Binder.bind(
                     BinderFixtures.parse("MATCH (t:T) WHERE t.d > 1 RETURN t.id"),
                     snapshot,
-                    REGISTRY));
+                    REGISTRY,
+                    TestConstants.evaluator()));
     assertEquals("LBJ-binder-unsupported-types", filtered.diagnosticId());
     assertTrue(
         filtered.getMessage().contains("property t.d of nested type"), filtered.getMessage());
-    for (String property : new String[] {"d38", "a", "s", "m", "u", "n"}) {
+    for (String property : new String[] {"d38", "s", "m", "u", "n"}) {
       UnsupportedFeatureException failure =
           assertThrows(
               UnsupportedFeatureException.class,
               () ->
                   Binder.bind(
-                      BinderFixtures.parse("MATCH (t:T) RETURN t." + property), snapshot, REGISTRY),
+                      BinderFixtures.parse("MATCH (t:T) RETURN t." + property),
+                      snapshot,
+                      REGISTRY,
+                      TestConstants.evaluator()),
               property);
       assertEquals("LBJ-binder-unsupported-types", failure.diagnosticId(), property);
     }
@@ -235,7 +280,7 @@ class BinderScenarioTest {
     for (String text : texts) {
       Statement statement = BinderFixtures.parse(text);
       try {
-        Binder.bind(statement, snapshot, REGISTRY);
+        Binder.bind(statement, snapshot, REGISTRY, TestConstants.evaluator());
       } catch (BinderException | UnsupportedFeatureException e) {
         assertTrue(texts.indexOf(text) >= 30, "benchmark query failed: " + e.getMessage());
       }

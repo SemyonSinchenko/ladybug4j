@@ -22,6 +22,7 @@ import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionContracts;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -75,7 +76,10 @@ class BinderOracleCorpusTest {
     try {
       bound =
           Binder.bind(
-              BinderFixtures.parse(entry.query()), BinderFixtures.benchmarkSnapshot(), REGISTRY);
+              BinderFixtures.parse(entry.query()),
+              BinderFixtures.benchmarkSnapshot(),
+              REGISTRY,
+              TestConstants.evaluator());
     } catch (BinderException e) {
       if (entry.intent().equals("bound") || entry.intent().equals("unsupported")) {
         return "unexpected binder error: " + e.getMessage();
@@ -206,7 +210,8 @@ class BinderOracleCorpusTest {
                 Binder.bind(
                     BinderFixtures.parse(entry.query()),
                     BinderFixtures.benchmarkSnapshot(),
-                    REGISTRY);
+                    REGISTRY,
+                    TestConstants.evaluator());
         for (NormalizedSingleQuery single : query.singleQueries()) {
           for (NormalizedQueryPart part : single.queryParts()) {
             for (BoundReadingClause reading : part.readingClauses()) {
@@ -229,7 +234,9 @@ class BinderOracleCorpusTest {
     }
     for (var descriptor : REGISTRY.descriptors()) {
       if (descriptor.overloads().stream().anyMatch(o -> o.isImplemented())) {
-        String name = descriptor.name().equals("DATE") ? "TO_DATE" : descriptor.name();
+        // An alias entry binds to its function's overloads, e.g. DATE to TO_DATE and
+        // ARRAY_APPEND to LIST_APPEND, so the bound name is the overloads' name.
+        String name = descriptor.overloads().getFirst().name();
         assertTrue(usedFunctions.contains(name), "no bound corpus entry exercises " + name);
       }
     }

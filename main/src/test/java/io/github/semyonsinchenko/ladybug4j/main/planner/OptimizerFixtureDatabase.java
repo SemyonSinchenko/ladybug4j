@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.PlannerStatisticsCollector;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
 import io.github.semyonsinchenko.ladybug4j.storage.BufferManager;
 import io.github.semyonsinchenko.ladybug4j.storage.CatalogReader;
 import io.github.semyonsinchenko.ladybug4j.storage.DatabaseHeader;
@@ -162,7 +163,11 @@ public final class OptimizerFixtureDatabase implements AutoCloseable {
 
   /** {@code query} bound against this database's catalog. */
   public BoundStatement bind(String query) {
-    return Binder.bind(BinderFixtures.parse(query), snapshot, FunctionRegistry.builtIn());
+    return Binder.bind(
+        BinderFixtures.parse(query),
+        snapshot,
+        FunctionRegistry.builtIn(),
+        TestConstants.evaluator());
   }
 
   @Override

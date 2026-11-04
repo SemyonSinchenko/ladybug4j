@@ -570,6 +570,10 @@ Test-only in-memory sources SHALL construct nested columns using complete parame
 - **WHEN** a nested test column is built, its caller-owned input collections are mutated, and it is scanned repeatedly
 - **THEN** the original frozen values are returned with independent parent selection and the steady-state scan allocation budget holds
 
+#### Scenario: List query support uses the same vectors
+- **WHEN** a query-admitted LIST or ARRAY property from an in-memory or native catalog is projected
+- **THEN** it evaluates through the same production nested vectors and returns the declared values
+
 #### Scenario: Query support remains deferred
-- **WHEN** a nested property from an in-memory or native catalog is used in a query expression or projection
-- **THEN** the existing binder unsupported-type diagnostic still occurs and no native nested scan or nested SQL function becomes supported
+- **WHEN** a STRUCT, MAP, UNION or graph-valued property is projected
+- **THEN** the existing binder unsupported-type diagnostic still occurs before execution

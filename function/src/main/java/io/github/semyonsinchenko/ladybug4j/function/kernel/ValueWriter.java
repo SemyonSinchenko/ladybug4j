@@ -1,0 +1,236 @@
+package io.github.semyonsinchenko.ladybug4j.function.kernel;
+
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
+import java.lang.foreign.MemorySegment;
+
+/**
+ * The borrowed output cursor of a structural kernel that produces one value of any query-admitted
+ * layout per row, such as list extraction: it copies a source row, null included, to an output
+ * position. Positions arrive in ascending order. Fixed-width, Boolean, and internal-ID values are
+ * written in place; a nested value appends its descendants after placeholders for the skipped rows;
+ * strings are gathered as byte ranges of one source view and appended once per batch by {@link
+ * #finish}, so the int32 offsets are written once per row.
+ *
+ * <p>Lifetime: worker-local ({@code WORKER_LOCAL}): one writer per evaluator, closed with it. The
+ * per-row string ranges are primitive arrays sized once to the result capacity and accounted under
+ * the governor. It holds the bound vector and source segment only until {@link #finish}. Not
+ * thread-safe.
+ */
+public final class ValueWriter implements AutoCloseable {
+
+  private final VectorLayout layout;
+  private final NestedValues copies;
+  private final MemoryGovernor governor;
+  private final long[] starts;
+  private final int[] lengths;
+  private final long accountedBytes;
+  private ValueVector target;
+  private VectorView out;
+  private MemorySegment strings;
+  private int next;
+  private long pendingBytes;
+  private long copiedBytes;
+  private long copiedBits;
+  private boolean closed;
+
+  /**
+   * A writer of {@code layout} values into result vectors of at most {@code capacity} rows.
+   *
+   * @throws io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException if the
+   *     string ranges cannot be reserved
+   */
+  public ValueWriter(VectorLayout layout, int capacity, MemoryGovernor governor) {
+    this.layout = layout;
+    this.governor = governor;
+    this.copies = layout.isNested() ? new NestedValues(layout, governor) : null;
+    if (layout.form() == VectorLayout.Form.UTF8) {
+      long bytes = (long) capacity * (Long.BYTES + Integer.BYTES);
+      governor.reserve(bytes);
+      governor.commitReservation(bytes);
+      this.accountedBytes = bytes;
+      this.starts = new long[capacity];
+      this.lengths = new int[capacity];
+    } else {
+      this.accountedBytes = 0;
+      this.starts = null;
+      this.lengths = null;
+    }
+  }
+
+  /** The output layout. */
+  public VectorLayout layout() {
+    return layout;
+  }
+
+  /** Binds the batch's result vector, reset and windowed to {@code [0, count)} at base zero. */
+  public void bind(ValueVector result) {
+    if (!result.layout().equals(layout) || result.base() != 0) {
+      throw new IllegalArgumentException("value writer of " + layout + " bound to " + result);
+    }
+    target = result;
+    out = result.openWriteView(0, result.count());
+    strings = null;
+    next = 0;
+    pendingBytes = 0;
+    copiedBytes = 0;
+    copiedBits = 0;
+  }
+
+  /** Copies row {@code row} of {@code source}, a view of this layout, to {@code position}. */
+  public void copy(VectorView source, int row, int position) {
+    if (!source.isValid(row)) {
+      setNull(position);
+      return;
+    }
+    switch (layout.form()) {
+      case FIXED_WIDTH -> {
+        switch (layout.byteWidth()) {
+          case 1 -> out.setByte(position, source.getByte(row));
+          case 2 -> out.setShort(position, source.getShort(row));
+          case 4 -> out.setInt(position, source.getInt(row));
+          case 8 -> out.setLong(position, source.getLong(row));
+          case 16 -> out.setInt128(position, source.int128Low(row), source.int128High(row));
+          default -> throw new IllegalStateException("fixed width " + layout.byteWidth());
+        }
+        copiedBytes += layout.byteWidth();
+        out.setValid(position);
+      }
+      case BOOLEAN -> {
+        out.setBoolean(position, source.getBoolean(row));
+        copiedBits++;
+        out.setValid(position);
+      }
+      case INTERNAL_ID -> {
+        out.setId(position, source.tableIdAt(row), source.offsetAt(row));
+        copiedBytes += 2L * Long.BYTES;
+        out.setValid(position);
+      }
+      case UTF8 -> {
+        if (strings == null) {
+          strings = source.data();
+        } else if (strings != source.data()) {
+          throw new IllegalStateException("one batch copies strings from one source view");
+        }
+        long start = source.utf8Start(row);
+        long length = source.utf8End(row) - start;
+        clearRangesTo(position);
+        next = position + 1;
+        starts[position] = start;
+        lengths[position] = (int) length;
+        pendingBytes += length;
+        out.setValid(position);
+      }
+      case LIST, FIXED_LIST, STRUCT, DENSE_UNION -> {
+        fillTo(position);
+        copiedBytes += copies.appendRange(source, row, 1, target, position);
+        next = position + 1;
+      }
+      case UNSUPPORTED -> throw new AssertionError("unsupported layouts are never constructed");
+    }
+  }
+
+  /** Writes a null at {@code position}. */
+  public void setNull(int position) {
+    switch (layout.form()) {
+      case UTF8 -> {
+        clearRangesTo(position);
+        next = position + 1;
+        starts[position] = 0;
+        lengths[position] = 0;
+      }
+      case LIST, FIXED_LIST, STRUCT, DENSE_UNION -> {
+        fillTo(position + 1);
+      }
+      case FIXED_WIDTH, BOOLEAN, INTERNAL_ID -> {}
+      case UNSUPPORTED -> throw new AssertionError("unsupported layouts are never constructed");
+    }
+    out.setNull(position);
+  }
+
+  /**
+   * Completes the batch: placeholders after the last nested row, and the batch's strings with empty
+   * values at every position no copy reached.
+   */
+  public void finish() {
+    switch (layout.form()) {
+      case UTF8 -> finishStrings();
+      case LIST, FIXED_LIST, STRUCT, DENSE_UNION -> fillTo(target.count());
+      case FIXED_WIDTH, BOOLEAN, INTERNAL_ID -> {}
+      case UNSUPPORTED -> throw new AssertionError("unsupported layouts are never constructed");
+    }
+    target = null;
+    out = null;
+    strings = null;
+  }
+
+  /**
+   * The bytes this writer copied since its last {@link #bind} or take: each valid value's
+   * fixed-width, ID, or UTF8 bytes, Boolean values as packed bytes, and nested values as {@code
+   * NestedValues} counts them. Null positions copy nothing. Resets the count.
+   */
+  public long takeCopiedBytes() {
+    long copied = copiedBytes + ((copiedBits + 7) >>> 3);
+    copiedBytes = 0;
+    copiedBits = 0;
+    return copied;
+  }
+
+  @Override
+  public void close() {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    target = null;
+    out = null;
+    strings = null;
+    if (copies != null) {
+      copies.close();
+    }
+    if (accountedBytes > 0) {
+      governor.releaseAllocation(accountedBytes);
+    }
+  }
+
+  /** Empty ranges for the positions {@code [next, end)} no copy reached. */
+  private void clearRangesTo(int end) {
+    for (int position = next; position < end; position++) {
+      starts[position] = 0;
+      lengths[position] = 0;
+    }
+  }
+
+  private void fillTo(int end) {
+    if (end > next) {
+      copies.appendPlaceholders(target, next, end - next);
+      next = end;
+    }
+  }
+
+  /**
+   * One reservation and one offset pass over the window: written positions copy their recorded
+   * range, every other position is empty.
+   */
+  private void finishStrings() {
+    int rows = target.count();
+    long cursor = target.reserveUtf8(0, pendingBytes);
+    MemorySegment bytes = target.dataSnapshot();
+    MemorySegment ends = target.offsetData();
+    ends.set(NativeLayouts.LE_INT, 0, (int) cursor);
+    for (int position = 0; position < rows; position++) {
+      long length = position < next ? lengths[position] : 0;
+      if (length > 0) {
+        MemorySegment.copy(strings, starts[position], bytes, cursor, length);
+        cursor += length;
+      }
+      ends.set(NativeLayouts.LE_INT, ((long) position + 1) << 2, (int) cursor);
+    }
+    target.commitUtf8(0, rows);
+    copiedBytes += pendingBytes;
+  }
+}

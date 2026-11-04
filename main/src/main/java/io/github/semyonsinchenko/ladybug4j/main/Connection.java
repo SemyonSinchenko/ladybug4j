@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.Parser;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
+import io.github.semyonsinchenko.ladybug4j.processor.ConstantExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
@@ -97,8 +98,22 @@ public final class Connection implements AutoCloseable {
             "prepare takes exactly one statement, got " + statements.size());
       }
       phases.begin(PreparePhaseEvent.Phase.BIND);
-      BoundStatement bound =
-          Binder.bind(statements.getFirst(), database.catalog(), FunctionRegistry.builtIn());
+      BoundStatement bound;
+      // List constants fold through the execution engine under a child of the database budget.
+      try (ConstantExpressionEvaluator constants =
+          new ConstantExpressionEvaluator(
+              () ->
+                  MemoryGovernor.child(
+                      database.memory(),
+                      MemoryPool.EXECUTION,
+                      "constant folding " + statementId,
+                      database.memory().queryLimitBytes(),
+                      0,
+                      new MemoryMetrics()))) {
+        bound =
+            Binder.bind(
+                statements.getFirst(), database.catalog(), FunctionRegistry.builtIn(), constants);
+      }
       phases.begin(PreparePhaseEvent.Phase.STATISTICS);
       PlannerStatistics statistics = database.statistics().collect(bound);
       phases.begin(PreparePhaseEvent.Phase.PLAN);
@@ -109,7 +124,7 @@ public final class Connection implements AutoCloseable {
               .plan();
       phases.begin(PreparePhaseEvent.Phase.MAP);
       PhysicalPlan physical = PhysicalMapper.map(plan, database.storage());
-      ArrowExport.requireExportable(physical.columnNames(), physical.columnTypes());
+      ArrowExport.requireExportable(physical.columnNames(), physical.columnLogicalTypes());
       phases.begin(PreparePhaseEvent.Phase.CODEGEN);
       StatementStages stages = database.codegen().prepare(physical);
       phases.end(false);
@@ -133,7 +148,7 @@ public final class Connection implements AutoCloseable {
   /** A statement over an already mapped plan, with this database's code generation state. */
   PreparedStatement prepare(String query, PhysicalPlan physical) {
     requireOpen();
-    ArrowExport.requireExportable(physical.columnNames(), physical.columnTypes());
+    ArrowExport.requireExportable(physical.columnNames(), physical.columnLogicalTypes());
     return new PreparedStatement(
         database.nextStatementId(), query, physical, database.codegen().prepare(physical));
   }

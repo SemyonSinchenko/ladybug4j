@@ -83,7 +83,13 @@ class BinderModelTest {
 
   @Test
   void restoringASavedScopeDropsLaterVariables() {
-    BindingState state = new BindingState(null, FunctionRegistry.builtIn());
+    BindingState state =
+        new BindingState(
+            null,
+            FunctionRegistry.builtIn(),
+            (constant, pool) -> {
+              throw new AssertionError("no list constants here");
+            });
     QueryBinder binder = new QueryBinder(state);
     ExpressionBinder expressions = new ExpressionBinder(state);
     PropertyExpression p = property(null, A);
@@ -102,7 +108,13 @@ class BinderModelTest {
 
   @Test
   void aSavedScopeIsIndependentOfTheLiveScope() {
-    BindingState state = new BindingState(null, FunctionRegistry.builtIn());
+    BindingState state =
+        new BindingState(
+            null,
+            FunctionRegistry.builtIn(),
+            (constant, pool) -> {
+              throw new AssertionError("no list constants here");
+            });
     QueryBinder binder = new QueryBinder(state);
     LiteralExpression a = literal("_0_a", 1);
     LiteralExpression b = literal("_1_b", 2);

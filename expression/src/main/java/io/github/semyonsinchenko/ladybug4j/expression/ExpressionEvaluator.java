@@ -18,7 +18,11 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
  * selection. Scalar evaluation is the semantic oracle and complete fallback of generated stages.
  */
 public sealed interface ExpressionEvaluator extends AutoCloseable
-    permits LiteralExpressionEvaluator, ReferenceExpressionEvaluator, FunctionExpressionEvaluator {
+    permits LiteralExpressionEvaluator,
+        ReferenceExpressionEvaluator,
+        FunctionExpressionEvaluator,
+        LambdaParamEvaluator,
+        ListLambdaEvaluator {
 
   /**
    * The result vector of the latest evaluation. Valid at the selected positions of the result row

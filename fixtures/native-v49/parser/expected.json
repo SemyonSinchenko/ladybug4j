@@ -1997,11 +1997,9 @@
       }
     },
     {
-      "id": "unsupported-list-operator",
-      "intent": "unsupported",
+      "id": "list-operator-in",
+      "intent": "parsed",
       "query": "MATCH (a:Person) WHERE a.x IN [1] RETURN a.ID",
-      "feature": "LIST_OPERATOR",
-      "span": "a.x IN [1]",
       "oracle": {
         "outcome": "parsed",
         "message": "Binder exception: Cannot find property x for a.",
@@ -2011,14 +2009,62 @@
       }
     },
     {
-      "id": "unsupported-list-literal",
-      "intent": "unsupported",
+      "id": "list-literal",
+      "intent": "parsed",
       "query": "RETURN [1, 2]",
-      "feature": "LIST_LITERAL",
-      "span": "[1, 2]",
       "oracle": {
         "outcome": "parsed",
         "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "LIST_CREATION(1,2)"
+        ]
+      }
+    },
+    {
+      "id": "list-literal-holes",
+      "intent": "parsed",
+      "query": "RETURN [1,,3], [], [[1],[2]]",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "LIST_CREATION(1,,3)",
+          "LIST_CREATION()",
+          "LIST_CREATION(LIST_CREATION(1),LIST_CREATION(2))"
+        ]
+      }
+    },
+    {
+      "id": "list-extract-and-slices",
+      "intent": "parsed",
+      "query": "RETURN [1,2][-1], [1,2][:], [1,2,3][2..3], [1,2,3][:2], [1,2,3][2:]",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "LIST_EXTRACT(LIST_CREATION(1,2),-1)",
+          "LIST_SLICE(LIST_CREATION(1,2),CAST(1, INT64),CAST(-1, INT64))",
+          "LIST_SLICE(LIST_CREATION(1,2,3),2,3)",
+          "LIST_SLICE(LIST_CREATION(1,2,3),CAST(1, INT64),2)",
+          "LIST_SLICE(LIST_CREATION(1,2,3),2,CAST(-1, INT64))"
+        ]
+      }
+    },
+    {
+      "id": "unsupported-list-comprehension-is-bitwise-or",
+      "intent": "unsupported",
+      "query": "RETURN [x IN [1,2] | x]",
+      "feature": "BITWISE_OPERATOR",
+      "span": "x IN [1,2] | x",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Variable x is not in scope.",
         "line": 0,
         "offset": 0,
         "columns": null
@@ -2123,17 +2169,29 @@
       }
     },
     {
-      "id": "unsupported-lambda",
-      "intent": "unsupported",
+      "id": "list-lambda",
+      "intent": "parsed",
       "query": "MATCH (a:Person) RETURN list_transform(a.xs, x -> x)",
-      "feature": "LAMBDA",
-      "span": "x -> x",
       "oracle": {
         "outcome": "parsed",
         "message": "Binder exception: Cannot find property xs for a.",
         "line": 0,
         "offset": 0,
         "columns": null
+      }
+    },
+    {
+      "id": "list-lambda-multiple-variables",
+      "intent": "parsed",
+      "query": "RETURN list_filter([1,2], (x, y) -> x > 1)",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "LIST_FILTER(LIST_CREATION(1,2),(x, y) -> x > 1)"
+        ]
       }
     },
     {

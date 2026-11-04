@@ -5,6 +5,9 @@ import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
 import io.github.semyonsinchenko.ladybug4j.function.KernelMethod;
 import io.github.semyonsinchenko.ladybug4j.function.NullRule;
+import io.github.semyonsinchenko.ladybug4j.function.VectorCapability;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelBodies;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelBody;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelEmitter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelEmitter.FailureHandler;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelEmitter.Form;
@@ -111,6 +114,14 @@ public final class InterpreterKernelGenerator {
     out.append("import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;\n");
     out.append("import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;\n");
     out.append("import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;\n");
+    boolean structural = descriptor.capability() == VectorCapability.STRUCTURAL;
+    if (structural) {
+      for (String type : STRUCTURAL_TYPES) {
+        out.append("import io.github.semyonsinchenko.ladybug4j.function.kernel.")
+            .append(type)
+            .append(";\n");
+      }
+    }
     out.append("import java.lang.foreign.MemorySegment;\n");
     for (String owner : owners(descriptor)) {
       out.append("import io.github.semyonsinchenko.ladybug4j.function.kernel.")
@@ -127,13 +138,14 @@ public final class InterpreterKernelGenerator {
     out.append("      Operand[] operands,\n");
     out.append("      SelectionVector selection,\n");
     out.append("      VectorView out,\n");
+    out.append("      StructuralContext context,\n");
     out.append("      SourceRef source,\n");
     out.append("      ErrorSink errors$) {\n");
     out.append("    switch (selection.form()) {\n");
     out.append("      case ALL -> {\n");
     out.append("        final int end = selection.start() + selection.count();\n");
     out.append("        for (int position = selection.start(); position < end; position++) {\n");
-    out.append("          eval(operands, position, out, source, errors$);\n");
+    out.append("          eval(operands, position, out, context, source, errors$);\n");
     out.append("        }\n");
     out.append("      }\n");
     out.append("      case INDEXED -> {\n");
@@ -141,8 +153,8 @@ public final class InterpreterKernelGenerator {
     out.append("        final int count = (int) selection.selectedCount();\n");
     out.append("        for (int i = 0; i < count; i++) {\n");
     out.append(
-        "          eval(operands, positions.get(NativeLayouts.LE_INT, (long) i << 2), out, source,"
-            + " errors$);\n");
+        "          eval(operands, positions.get(NativeLayouts.LE_INT, (long) i << 2), out,"
+            + " context, source, errors$);\n");
     out.append("        }\n");
     out.append("      }\n");
     out.append("      case BITMASK -> {\n");
@@ -153,7 +165,7 @@ public final class InterpreterKernelGenerator {
     out.append("          while (word != 0) {\n");
     out.append("            final int position = (w << 6) + Long.numberOfTrailingZeros(word);\n");
     out.append("            word &= word - 1;\n");
-    out.append("            eval(operands, position, out, source, errors$);\n");
+    out.append("            eval(operands, position, out, context, source, errors$);\n");
     out.append("          }\n");
     out.append("        }\n");
     out.append("      }\n");
@@ -163,26 +175,52 @@ public final class InterpreterKernelGenerator {
     out.append("      Operand[] operands,\n");
     out.append("      int position,\n");
     out.append("      VectorView out,\n");
+    out.append("      StructuralContext context,\n");
     out.append("      SourceRef source,\n");
     out.append("      ErrorSink errors$) {\n");
     List<String> arguments = new ArrayList<>();
     List<String> validities = new ArrayList<>();
+    boolean varLength = descriptor.implementation().isVarLength();
     int operands = descriptor.inputTypes().size();
-    for (int i = 0; i < operands; i++) {
+    for (int i = 0; i < operands && !varLength; i++) {
       out.append("    final int row")
           .append(i)
           .append(" = operands[")
           .append(i)
           .append("].row(position);\n");
-      valueArguments(out, descriptor.inputTypes().get(i), i, arguments);
+      PhysicalTypeId type = descriptor.inputTypes().get(i);
+      if (structural && structuralOperand(type)) {
+        arguments.add("operands[" + i + "].access");
+        arguments.add("row" + i);
+      } else {
+        valueArguments(out, type, i, arguments);
+      }
       validities.add("!operands[" + i + "].isNull(row" + i + ")");
+    }
+    if (varLength) {
+      // A variable-arity kernel reads every argument, nulls included, through its arguments.
+      validities.add("true");
     }
     if (descriptor.nullRule() == NullRule.NEVER_NULL_INPUT_SENSITIVE) {
       // The null-sensitive rule passes the inputs' validity to the definition.
       arguments.clear();
       arguments.addAll(validities);
     }
-    String resultType = resultType(descriptor.outputType());
+    String writer = null;
+    if (structural) {
+      KernelBody body =
+          KernelBodies.body(descriptor.definition().owner(), descriptor.definition().method());
+      int parameters = body.parameterTypes().size() - (body.fallible() ? 1 : 0);
+      for (int p = arguments.size(); p < parameters; p++) {
+        String type = body.parameterTypes().get(p);
+        String context = contextArgument(type, descriptor);
+        arguments.add(context);
+        if (type.equals("ListWriter") || type.equals("ValueWriter")) {
+          writer = context;
+        }
+      }
+    }
+    String resultType = writer != null ? "boolean" : resultType(descriptor.outputType());
     out.append("    ")
         .append(resultType)
         .append(" result = ")
@@ -201,14 +239,49 @@ public final class InterpreterKernelGenerator {
             "    ",
             failureHandler());
     out.append(rendered);
-    out.append("    if (valid) {\n");
-    out.append("      ").append(write(descriptor.outputType())).append('\n');
-    out.append("    } else {\n");
-    out.append("      out.setNull(position);\n");
-    out.append("    }\n");
+    if (writer != null) {
+      // The definition wrote a valid value itself; only a null remains to be written.
+      out.append("    if (!(valid && result)) {\n");
+      out.append("      ").append(writer).append(".setNull(position);\n");
+      out.append("    }\n");
+    } else {
+      out.append("    if (valid) {\n");
+      out.append("      ").append(write(descriptor.outputType())).append('\n');
+      out.append("    } else {\n");
+      out.append("      out.setNull(position);\n");
+      out.append("    }\n");
+    }
     out.append("  }\n");
     out.append("}\n");
     return out.toString();
+  }
+
+  /** The borrowed structural types a list definition takes, imported by structural kernels. */
+  private static final List<String> STRUCTURAL_TYPES =
+      List.of("ArgumentAccess", "ListWriter", "NestedComparator", "ValueAccess", "ValueWriter");
+
+  /**
+   * Whether a structural kernel receives the operand of {@code type} as its borrowed access and
+   * row: a list or array, or an element a list receives whole.
+   */
+  private static boolean structuralOperand(PhysicalTypeId type) {
+    return type == PhysicalTypeId.LIST
+        || type == PhysicalTypeId.ARRAY
+        || type == PhysicalTypeId.ANY;
+  }
+
+  /** The kernel argument of a definition parameter after the operands. */
+  private static String contextArgument(String type, KernelDescriptor descriptor) {
+    return switch (type) {
+      case "ArgumentAccess" -> "context.arguments";
+      case "ListWriter" -> "context.lists";
+      case "ValueWriter" -> "context.values";
+      case "NestedComparator" -> "context.comparator";
+      case "int" -> "position";
+      default ->
+          throw new IllegalStateException(
+              descriptor.definition().reference() + " has an unexpected parameter " + type);
+    };
   }
 
   private static FailureHandler failureHandler() {
@@ -267,6 +340,18 @@ public final class InterpreterKernelGenerator {
 
   private static String className(KernelDescriptor descriptor) {
     StringBuilder name = new StringBuilder();
+    if (descriptor.capability() == VectorCapability.STRUCTURAL) {
+      // Several list kernels share an implementation and input types, such as the two RANGE
+      // arities; the definition and every input type keep their class names apart.
+      String method = descriptor.definition().method();
+      name.append("List")
+          .append(Character.toUpperCase(method.charAt(0)))
+          .append(method.substring(1));
+      for (PhysicalTypeId type : descriptor.inputTypes()) {
+        name.append(typeName(type));
+      }
+      return name.append("Kernel").toString();
+    }
     for (String part : descriptor.implementation().name().split("_")) {
       name.append(Character.toUpperCase(part.charAt(0)))
           .append(part.substring(1).toLowerCase(java.util.Locale.ROOT));
@@ -289,6 +374,8 @@ public final class InterpreterKernelGenerator {
       case STRING -> "String";
       case INTERNAL_ID -> "InternalId";
       case ANY -> "Any";
+      case LIST -> "List";
+      case ARRAY -> "Array";
       case INT16,
           INT8,
           UINT64,
@@ -303,8 +390,6 @@ public final class InterpreterKernelGenerator {
           ALP_EXCEPTION_DOUBLE,
           UINT128,
           JSON,
-          LIST,
-          ARRAY,
           STRUCT,
           POINTER ->
           throw new IllegalArgumentException("no interpreter kernel type name for " + type);

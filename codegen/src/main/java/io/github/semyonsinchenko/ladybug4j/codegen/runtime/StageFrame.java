@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.codegen.runtime;
 
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
-import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionConversionException;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import java.lang.foreign.MemorySegment;
 import java.util.Arrays;
 
@@ -73,7 +73,7 @@ public final class StageFrame {
   public final int[] errorRow;
 
   /** The native failure per fallible node, or {@code null}. */
-  public final FunctionConversionException[] errorFailure;
+  public final FunctionValueException[] errorFailure;
 
   /** The lowest-numbered failing fallible node, or -1. */
   public int failedNode;
@@ -119,7 +119,7 @@ public final class StageFrame {
     stepSelected = new long[steps];
     utf8 = segments(slots);
     errorRow = new int[fallible];
-    errorFailure = new FunctionConversionException[fallible];
+    errorFailure = new FunctionValueException[fallible];
     failedNode = -1;
     droppedStep = -1;
     resetErrors();

@@ -7,7 +7,8 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.StableCode;
  * reason; {@link MemoryMetrics} exposes no unattributed copy recording. {@code GROW} attributes the
  * bytes a geometric buffer growth carries to its replacement allocation. {@code RESULT} attributes
  * the rows a sink materializes (a result collector or accumulate appending flattened tuples) and
- * the rows an accumulated-table scan reads back into vectors.
+ * the rows an accumulated-table scan reads back into vectors, and the element values a list
+ * function or list lambda copies into its produced value or its lambda's child domain.
  *
  * <p>Codes are explicit values, never ordinals.
  */

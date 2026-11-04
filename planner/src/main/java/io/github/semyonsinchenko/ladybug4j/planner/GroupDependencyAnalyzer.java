@@ -71,6 +71,13 @@ final class GroupDependencyAnalyzer {
       }
       case PropertyExpression property -> {}
       case LiteralExpression literal -> {}
+      // A lambda body reads its variables, which belong to no group, and its captured values.
+      case BoundExpression.LambdaExpression lambda -> {
+        for (BoundExpression child : lambda.children()) {
+          visit(schema, child, out);
+        }
+      }
+      case BoundExpression.VariableExpression variable -> {}
     }
   }
 

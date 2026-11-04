@@ -35,7 +35,21 @@ public enum AggregateKind {
           AND,
           IS_NOT_NULL,
           CONTAINS,
-          TO_DATE ->
+          TO_DATE,
+          LIST_CREATION,
+          ARRAY_VALUE,
+          LIST_SIZE,
+          LIST_EXTRACT,
+          LIST_SLICE,
+          LIST_CONTAINS,
+          LIST_POSITION,
+          LIST_CONCAT,
+          LIST_APPEND,
+          LIST_PREPEND,
+          LIST_REVERSE,
+          RANGE,
+          LIST_TRANSFORM,
+          LIST_FILTER ->
           throw new IllegalArgumentException("not an implemented aggregate: " + overload);
     };
   }

@@ -27,8 +27,12 @@ final class Capabilities {
   static Classification classify(StageIR ir, StageIR.Node node) {
     switch (node.op()) {
       case UNSUPPORTED -> {
+        // A list kernel keeps its descriptor and reports the boundary it names.
         return new Classification(
-            NodeClass.UNSUPPORTED, "placeholder expression family or literal type");
+            NodeClass.UNSUPPORTED,
+            node.kernel() != null && !node.kernel().unfusableReason().isEmpty()
+                ? node.kernel().unfusableReason()
+                : "placeholder expression family or literal type");
       }
       case LITERAL -> {
         return new Classification(NodeClass.SCALAR_BATCH, "constant slot");

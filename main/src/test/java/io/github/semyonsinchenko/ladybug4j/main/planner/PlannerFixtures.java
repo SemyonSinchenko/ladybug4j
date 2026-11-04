@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -29,7 +30,8 @@ final class PlannerFixtures {
     return Binder.bind(
         BinderFixtures.parse(query),
         BinderFixtures.benchmarkSnapshot(),
-        FunctionRegistry.builtIn());
+        FunctionRegistry.builtIn(),
+        TestConstants.evaluator());
   }
 
   static LogicalPlan plan(String query) {

@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
@@ -28,6 +29,28 @@ class KernelDescriptorsTest {
           continue;
         }
         overloads++;
+        if (overload.scalarImplementation().isList()) {
+          // List kernels are chosen by complete operand types: one per element or operand form.
+          List<KernelDescriptor> list =
+              KernelDescriptors.all().stream()
+                  .filter(d -> d.implementation() == overload.scalarImplementation())
+                  .filter(
+                      d ->
+                          overload.scalarImplementation().isVarLength()
+                              || (d.inputTypes().size() == overload.parameterTypes().size()
+                                  && d.inputTypes().get(0)
+                                      == overload.parameterTypes().get(0).physicalType()))
+                  .toList();
+          assertFalse(list.isEmpty(), "no descriptor for " + overload);
+          for (KernelDescriptor descriptor : list) {
+            assertEquals(overload.nullRule(), descriptor.nullRule(), overload.toString());
+            assertEquals(overload.errorBehavior(), descriptor.errorBehavior(), overload.toString());
+            assertEquals(overload.vectorCapability(), descriptor.capability(), overload.toString());
+            assertFalse(descriptor.unfusableReason().isEmpty(), descriptor.toString());
+          }
+          used.addAll(list);
+          continue;
+        }
         KernelDescriptor descriptor =
             KernelDescriptors.forOverload(overload)
                 .orElseThrow(() -> new AssertionError("no descriptor for " + overload));
@@ -125,11 +148,50 @@ class KernelDescriptorsTest {
         .append("IS_NOT_NULL[ANY] -> v1\n")
         .append("CONTAINS[STRING, STRING] -> v1\n")
         .append("TO_DATE[STRING] -> v1\n")
+        .append("LIST_CREATION[ANY] -> v1\n")
+        .append("ARRAY_VALUE[ANY] -> v1\n");
+    for (String operand : List.of("LIST", "ARRAY")) {
+      expected
+          .append("LIST_SIZE[" + operand + "] -> v1\n")
+          .append("LIST_EXTRACT[" + operand + ", INT64] -> v1\n")
+          .append("LIST_SLICE[" + operand + ", INT64, INT64] -> v1\n");
+    }
+    for (String element :
+        List.of("BOOL", "INT64", "INT32", "STRING", "INTERNAL_ID", "LIST", "ARRAY")) {
+      expected
+          .append("LIST_CONTAINS[LIST, " + element + "] -> v1\n")
+          .append("LIST_POSITION[LIST, " + element + "] -> v1\n");
+    }
+    expected
+        .append("LIST_POSITION[LIST, ANY] -> v1\n")
+        .append("LIST_CONCAT[LIST, LIST] -> v1\n")
+        .append("LIST_APPEND[LIST, ANY] -> v1\n")
+        .append("LIST_PREPEND[LIST, ANY] -> v1\n")
+        .append("LIST_REVERSE[LIST] -> v1\n")
+        .append("RANGE[INT64, INT64] -> v1\n")
+        .append("RANGE[INT64, INT64, INT64] -> v1\n")
+        .append("LIST_TRANSFORM[LIST, ANY] -> v1\n")
+        .append("LIST_FILTER[LIST, ANY] -> v1\n");
+    for (String comparison :
+        List.of(
+            "EQUALS",
+            "NOT_EQUALS",
+            "LESS_THAN",
+            "LESS_THAN_EQUALS",
+            "GREATER_THAN",
+            "GREATER_THAN_EQUALS")) {
+      for (String operand : List.of("LIST", "ARRAY")) {
+        expected.append(comparison).append("[" + operand + ", " + operand + "] -> v1\n");
+      }
+    }
+    expected
         .append("COUNT[BOOL] -> v1\n")
         .append("COUNT[INT64] -> v1\n")
         .append("COUNT[INT32] -> v1\n")
         .append("COUNT[STRING] -> v1\n")
         .append("COUNT[INTERNAL_ID] -> v1\n")
+        .append("COUNT[LIST] -> v1\n")
+        .append("COUNT[ARRAY] -> v1\n")
         .append("COUNT[] -> v1\n")
         .append("SUM[INT64] -> v1\n")
         .append("AVG[INT64] -> v1\n");
@@ -138,7 +200,7 @@ class KernelDescriptorsTest {
         expected.append(minOrMax).append("[" + type + "] -> v1\n");
       }
     }
-    expected.append("bodies=0adc3e6bbf2f0467c1a9bc6b4c3f683677c7f14662cef5d21174cca3bd90e124\n");
+    expected.append("bodies=638b6b3ad62078749a852e480b45eb08843234fd49a2c0f93fcf5136715eaee7\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }
@@ -154,6 +216,28 @@ class KernelDescriptorsTest {
           Class.forName(
               "io.github.semyonsinchenko.ladybug4j.function.kernel."
                   + descriptor.definition().owner());
+      if (descriptor.capability() == VectorCapability.STRUCTURAL) {
+        // A structural definition takes borrowed accesses and output cursors: it exists once by
+        // name, with the parameter types its extracted body records.
+        List<Method> named =
+            java.util.Arrays.stream(owner.getMethods())
+                .filter(m -> m.getName().equals(descriptor.definition().method()))
+                .filter(m -> Modifier.isStatic(m.getModifiers()))
+                .toList();
+        assertEquals(1, named.size(), descriptor.toString());
+        Method method = named.getFirst();
+        assertTrue(Modifier.isStatic(method.getModifiers()), descriptor.toString());
+        List<String> types = new ArrayList<>();
+        for (Class<?> type : method.getParameterTypes()) {
+          types.add(type.getSimpleName());
+        }
+        assertEquals(
+            KernelBodies.body(descriptor.definition().owner(), descriptor.definition().method())
+                .parameterTypes(),
+            types,
+            descriptor.toString());
+        continue;
+      }
       List<Class<?>> parameters = new ArrayList<>();
       if (descriptor.nullRule() == NullRule.NEVER_NULL_INPUT_SENSITIVE) {
         parameters.add(boolean.class);

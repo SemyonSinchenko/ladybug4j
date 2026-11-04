@@ -7,7 +7,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-binder-binder",
       "ownership": [],
-      "supportedScope": "v0.22.1 binding of single-part MATCH ... [WHERE] RETURN queries over INTERNAL_ID, BOOL, INT64, STRING, and DATE with native unique names, scoping, label pruning, folding, and error text; other valid constructs fail with stable diagnostics"
+      "supportedScope": "v0.22.1 binding of single-part MATCH ... [WHERE] RETURN queries over INTERNAL_ID, BOOL, INT64, STRING, and DATE, and LIST and ARRAY values whose every descendant is one of them, with the list functions, lambdas, native unique names, scoping, label pruning, constant folding (list constants through the caller's constant evaluator), and error text; other valid constructs fail with stable diagnostics"
     },
     {
       "area": "binder",
@@ -23,7 +23,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-binder-bound-expression",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "node, relationship, property, literal, scalar-function, and aggregate expressions with native unique names, types, nullability, spans, and renderings"
+      "supportedScope": "node, relationship, property, literal, scalar-function, aggregate, lambda, and lambda variable expressions with native unique names, complete types, nullability, spans, and renderings"
     },
     {
       "area": "binder",
@@ -80,6 +80,14 @@
       "diagnosticId": "LBJ-binder-bound-value",
       "ownership": ["IMMUTABLE_PLAN"],
       "supportedScope": "NULL, BOOL, INT64, INT128 (two 64-bit words), DATE day counts, and pooled UTF-8 STRING constants"
+    },
+    {
+      "area": "binder",
+      "contract": "ConstantEvaluator",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-binder-constant-evaluator",
+      "ownership": [],
+      "supportedScope": "native foldExpression of constants involving list values: scalar results become literals, list results are evaluated only, and the first error fails binding"
     },
     {
       "area": "binder",
@@ -495,7 +503,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-logical-type",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "v0.22.1 logical types with native extra type info: decimal precision and scale, list and map children, array child and size, and struct, union, node, and rel fields, with maps and unions in native layout; structural identity with cached hashes, native type names, and physical types from the contract, decimals by precision; expression types INTERNAL_ID, INT64, STRING, DATE, and BOOL; parameterized types are declarations only"
+      "supportedScope": "v0.22.1 logical types with native extra type info: decimal precision and scale, list and map children, array child and size, and struct, union, node, and rel fields, with maps and unions in native layout; structural identity with cached hashes, native type names, and physical types from the contract, decimals by precision; expression types INTERNAL_ID, INT64, STRING, DATE, and BOOL, and LIST and ARRAY types whose every descendant is one of them; other parameterized types are declarations only"
     },
     {
       "area": "common",
@@ -663,7 +671,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-common-nested-vectors",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "structural execution layouts of complete LIST, ARRAY, STRUCT, MAP (as a list of KEY/VALUE structs), and UNION (as a dense union of its members) types, leaving native type declarations unchanged; NODE, REL, RECURSIVE_REL, extension and unsupported leaf layouts fail with the stable diagnostic; native nested decode, nested SQL binding, and MAP functions are not provided"
+      "supportedScope": "structural execution layouts of complete LIST, ARRAY, STRUCT, MAP (as a list of KEY/VALUE structs), and UNION (as a dense union of its members) types, leaving native type declarations unchanged; NODE, REL, RECURSIVE_REL, extension and unsupported leaf layouts fail with the stable diagnostic; queries, native node scans, and the list functions use the LIST and ARRAY layouts of query-admitted shapes, while STRUCT, MAP, and UNION stay internal: no native decode, binding, or functions"
     },
     {
       "area": "common",
@@ -827,6 +835,14 @@
     },
     {
       "area": "common",
+      "contract": "TypeAdmission",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-common-type-admission",
+      "ownership": [],
+      "supportedScope": "per-schema admission: LIST and ARRAY are queryable when every descendant is a LIST, an ARRAY, or a QUERY scalar, and storage-readable when every descendant is a LIST, an ARRAY, or a QUERY or SCAN scalar; STRUCT, MAP, UNION, graph, extension, decimal, and RESULT-only descendants are never admitted"
+    },
+    {
+      "area": "common",
       "contract": "TypeDescriptor",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-type-descriptor",
@@ -935,7 +951,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-expression-description",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "literal, reference, function, and placeholder-family descriptions with structural equality and cached hash codes"
+      "supportedScope": "literal, reference, function, lambda variable, list lambda, and placeholder-family descriptions with complete logical types, structural equality, and cached hash codes"
     },
     {
       "area": "expression",
@@ -951,7 +967,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-expression-evaluator",
       "ownership": ["WORKER_LOCAL"],
-      "supportedScope": "literal, reference, and function evaluators for the stage-12 implemented overloads (the six comparisons over BOOL, INT64, DATE, STRING, and INTERNAL_ID, three-valued AND, IS NOT NULL, CONTAINS, and string-to-date conversion) over all, indexed, and bitmask selections with v0.22.1 results, nulls, filter selections, and first errors"
+      "supportedScope": "literal, reference, function, lambda parameter, and list lambda evaluators for the implemented overloads (the six comparisons over BOOL, INT64, DATE, STRING, INTERNAL_ID, and query-admitted LIST and ARRAY values, three-valued AND, IS NOT NULL, CONTAINS, string-to-date conversion, and the list functions of change 109) over all, indexed, and bitmask selections with v0.22.1 results, nulls, filter selections, and first errors"
     },
     {
       "area": "expression",
@@ -972,18 +988,18 @@
     {
       "area": "expression",
       "contract": "LambdaParamEvaluator",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-expression-lambda-param",
       "ownership": ["WORKER_LOCAL"],
-      "supportedScope": ""
+      "supportedScope": "a list lambda's variable: the element vector its enclosing list lambda fills per child batch"
     },
     {
       "area": "expression",
       "contract": "ListLambdaEvaluator",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-expression-list-lambda",
       "ownership": ["WORKER_LOCAL"],
-      "supportedScope": ""
+      "supportedScope": "LIST_TRANSFORM and LIST_FILTER over bounded child batches of selected parents' elements in native order, with per-element captured parent values, nested lambdas, cancellation between child batches, and the first body error by parent row; LIST_REDUCE and the quantifiers are not provided"
     },
     {
       "area": "expression",
@@ -1083,7 +1099,7 @@
     },
     {
       "area": "function",
-      "contract": "FunctionConversionException",
+      "contract": "FunctionValueException",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-conversion-exception",
       "ownership": [],
@@ -1159,7 +1175,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-kernel-descriptors",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "one descriptor per implemented overload's physical types: the six comparisons over BOOL, INT64, DATE, STRING, and INTERNAL_ID, AND, IS_NOT_NULL, CONTAINS, TO_DATE, COUNT, COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, INT32, and STRING"
+      "supportedScope": "one descriptor per implemented overload's physical types: the six comparisons over BOOL, INT64, DATE, STRING, INTERNAL_ID, LIST, and ARRAY, AND, IS_NOT_NULL, CONTAINS, TO_DATE, the list kernels per list form and element physical type, each naming its fusion boundary, COUNT, COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, INT32, and STRING"
     },
     {
       "area": "function",
@@ -1223,7 +1239,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-registry",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "v0.22.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, and DATE, three-valued AND, IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, DATE, and STRING, each aggregate with its DISTINCT form and native result type; other native overloads registered unimplemented; the ID rewrite over node and relationship patterns; native function name list"
+      "supportedScope": "v0.22.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, DATE, and query-admitted LIST and ARRAY values; the list functions LIST_CREATION, ARRAY_VALUE, SIZE/CARDINALITY, LIST_EXTRACT/LIST_ELEMENT, LIST_SLICE/ARRAY_SLICE, LIST_CONTAINS/LIST_HAS/ARRAY_CONTAINS/ARRAY_HAS, LIST_POSITION/LIST_INDEXOF/ARRAY_POSITION/ARRAY_INDEXOF, LIST_CONCAT/LIST_CAT/ARRAY_CONCAT/ARRAY_CAT, LIST_APPEND/ARRAY_APPEND/ARRAY_PUSH_BACK, LIST_PREPEND/ARRAY_PREPEND/ARRAY_PUSH_FRONT, LIST_REVERSE, RANGE over INT64, LIST_TRANSFORM, and LIST_FILTER with native overload order (string and map overloads, and RANGE over other integers, unimplemented); three-valued AND, IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, DATE, and STRING, each aggregate with its DISTINCT form and native result type; other native overloads registered unimplemented; the ID rewrite over node and relationship patterns; native function name list"
     },
     {
       "area": "function",
@@ -1391,7 +1407,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-main-arrow-export",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "A0 ArrowArrayStream export into a consumer-allocated struct, streamed from the running query with one array per result batch: INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT, DATE (date32), INTERNAL_ID (struct<offset, table>), and INT128 (decimal128(38, 0)) as whole-batch views of the batch's own buffers, STRING as zero-copy large_utf8 with per-batch offsets and bytes, BOOL bit-packed as one counted interop copy per batch; get_next has one consumer and reports query failures through get_last_error; bytes stay in CLIENT_RESULTS until each array's release, from any thread and after the database closed; a process-wide count of live exports. Outside the A0 type set, a structural foundation exports internally constructed nested results as list, fixed-size list, struct, and dense-union fields with complete child schemas and zero-copy descendant buffers; SQL queries cannot produce them"
+      "supportedScope": "A0 ArrowArrayStream export into a consumer-allocated struct, streamed from the running query with one array per result batch: INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT, DATE (date32), INTERNAL_ID (struct<offset, table>), and INT128 (decimal128(38, 0)) as whole-batch views of the batch's own buffers, STRING as zero-copy large_utf8 with per-batch offsets and bytes, BOOL bit-packed as one counted interop copy per batch; get_next has one consumer and reports query failures through get_last_error; bytes stay in CLIENT_RESULTS until each array's release, from any thread and after the database closed; a process-wide count of live exports. Query-admitted LIST and ARRAY columns export as list (+l) and fixed-size list (+w:<size>) with recursive complete child schemas, nested STRING children as utf8, and zero-copy descendant buffers of the one materialized result. Outside the A0 type set, a structural foundation exports internally constructed struct and dense-union fields; SQL queries cannot produce them"
     },
     {
       "area": "main",
@@ -1791,7 +1807,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-literal-value",
       "ownership": [],
-      "supportedScope": "Ladybug v0.22.1 literal typing: NULL, BOOL, INT64, INT128, UINT128, DOUBLE, STRING"
+      "supportedScope": "Ladybug v0.22.1 literal typing: NULL, BOOL, INT64, INT128, UINT128, DOUBLE, STRING, and the INT32 default slice endpoints"
     },
     {
       "area": "parser",
@@ -1835,6 +1851,14 @@
     },
     {
       "area": "parser",
+      "contract": "ParsedLambdaExpression",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-parser-parsed-lambda-expression",
+      "ownership": [],
+      "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+    },
+    {
+      "area": "parser",
       "contract": "ParsedLiteralExpression",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-parsed-literal-expression",
@@ -1871,7 +1895,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-parser-parser",
       "ownership": [],
-      "supportedScope": "Ladybug v0.22.1 grammar and diagnostics; transforms the read-only MATCH/WHERE/RETURN subset of the 30 benchmark queries, other accepted syntax fails as UnsupportedSyntax"
+      "supportedScope": "Ladybug v0.22.1 grammar and diagnostics; transforms the read-only MATCH/WHERE/RETURN subset of the 30 benchmark queries plus list literals, IN, list indexing and slices, and lambda arguments; other accepted syntax fails as UnsupportedSyntax"
     },
     {
       "area": "parser",
@@ -2379,6 +2403,14 @@
     },
     {
       "area": "processor",
+      "contract": "ConstantExpressionEvaluator",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-constant-expression-evaluator",
+      "ownership": [],
+      "supportedScope": "one-shot evaluation of a mapped constant through the generated kernels under a lazily opened child governor; BOOL, INT64, DATE and STRING results become bound values"
+    },
+    {
+      "area": "processor",
       "contract": "CountRelTable",
       "status": "PLACEHOLDER",
       "diagnosticId": "LBJ-processor-count-rel-table",
@@ -2695,7 +2727,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-processor-result-collector",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "worker-local flat tables of fixed-width, Boolean, string, and internal-ID columns expanding factorized tuples times multiplicity, combined by worker index and finalized once; internally typed nested columns are gathered once into canonical result storage with descendant copy bytes counted; other column types are not collected"
+      "supportedScope": "worker-local flat tables of fixed-width, Boolean, string, and internal-ID columns expanding factorized tuples times multiplicity, combined by worker index and finalized once; query-admitted LIST and ARRAY columns, and internally typed nested columns, are gathered once into canonical result storage with descendant copy bytes counted; other column types are not collected"
     },
     {
       "area": "processor",
@@ -3119,7 +3151,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-node-table",
       "ownership": ["EXECUTION_GLOBAL", "WORKER_LOCAL"],
-      "supportedScope": "projected, visibility-aware node-column scans of clean v0.22.1 files: INT64/DATE/BOOL/STRING plus other fixed-width bodies under uncompressed, constant, integer bit-packing, and boolean bit-packing codecs, STRING as dictionary chunks of one or more segments, each segment with its own dictionary; LIST, ARRAY, and STRUCT columns (MAP and UNION included) open with every nested child chunk validated against the declared type but refuse scans; no writes, local storage, transaction-local rows, CSR rows, or index page content; IndexStore provides lazy read-only index lookups over the same tables"
+      "supportedScope": "projected, visibility-aware node-column scans of clean v0.22.1 files: INT64/DATE/BOOL/STRING plus other fixed-width bodies under uncompressed, constant, integer bit-packing, and boolean bit-packing codecs, STRING as dictionary chunks of one or more segments, each segment with its own dictionary; LIST and ARRAY columns whose every descendant is a list, an array, or a decodable scalar decode recursively from each segment's size, end-offset, null, and child chunks, with every referenced range validated before the morsel is copied, consecutive ranges decoded together, other ranges gathered, and canonical int32 offsets; STRUCT, MAP, and UNION columns, and lists of them, open with every nested child chunk validated against the declared type but refuse scans; no writes, local storage, transaction-local rows, CSR rows, or index page content; IndexStore provides lazy read-only index lookups over the same tables"
     },
     {
       "area": "storage",
@@ -3819,11 +3851,11 @@
       "width": "variable",
       "alignment": 1,
       "arrowFormat": "LIST",
-      "arrowExport": null,
-      "support": "NONE",
-      "status": "PLACEHOLDER",
-      "since": "02",
-      "scope": "vocabulary and diagnostics only"
+      "arrowExport": { "level": "A0", "format": "+l", "copy": "ZERO_COPY", "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed" },
+      "support": "QUERY",
+      "status": "IMPLEMENTED",
+      "since": "109",
+      "scope": "bound, evaluated, and returned within the Q1 subset"
     },
     {
       "name": "ARRAY",
@@ -3832,11 +3864,11 @@
       "width": "variable",
       "alignment": 1,
       "arrowFormat": "FIXED_SIZE_LIST",
-      "arrowExport": null,
-      "support": "NONE",
-      "status": "PLACEHOLDER",
-      "since": "02",
-      "scope": "vocabulary and diagnostics only"
+      "arrowExport": { "level": "A0", "format": "+w:<size>", "copy": "ZERO_COPY", "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed" },
+      "support": "QUERY",
+      "status": "IMPLEMENTED",
+      "since": "109",
+      "scope": "bound, evaluated, and returned within the Q1 subset"
     },
     {
       "name": "STRUCT",

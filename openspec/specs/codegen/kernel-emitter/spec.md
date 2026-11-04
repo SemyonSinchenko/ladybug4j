@@ -6,7 +6,7 @@ Defines every scalar operation once, as a per-value method, and derives from tha
 ## Requirements
 
 ### Requirement: One per-value definition per scalar overload
-Each implemented scalar overload SHALL have exactly one definition: a public static per-value method over the overload's physical input types. Fixed-width values SHALL be primitives, internal IDs a (table ID, offset) pair of longs, and strings a (segment, offset, length) triple. A fallible definition SHALL take an error sink as its last argument and SHALL NOT throw for a value error.
+Each implemented scalar overload SHALL have exactly one definition: a public static per-value method over the overload's physical input types. Fixed-width values SHALL be primitives, internal IDs a (table ID, offset) pair of longs, and strings a (segment, offset, length) triple. LIST/ARRAY operands and outputs SHALL use bounded borrowed structural access plus primitive positions, resolved from complete types before the loop. A fallible definition SHALL take an error sink as its last argument and SHALL NOT throw for a value error.
 
 #### Scenario: Every overload has its definition
 - **WHEN** the kernel descriptors of all implemented scalar overloads are listed
@@ -19,6 +19,10 @@ Each implemented scalar overload SHALL have exactly one definition: a public sta
 #### Scenario: Fallible definitions use the error sink
 - **WHEN** the `TO_DATE` definition is evaluated on `"1990-13-01"`
 - **THEN** it returns without throwing and the error sink reports one failure
+
+#### Scenario: Structural definition has no ownership
+- **WHEN** a list operation's definition parameters are inspected
+- **THEN** they contain only primitive values and positions, bounded borrowed structural access, existing byte-range arguments and an optional error sink, with no owning vector or per-row Java value object
 
 ### Requirement: Failure messages from a companion method
 Every fallible definition SHALL have one companion failure method that takes the same value arguments and returns the native error for them. Generated code SHALL call it only on the failure path, and the error it returns SHALL carry the native `v0.22.1` message unchanged.
@@ -152,3 +156,25 @@ The key hash of every scalar leaf key type, the combine step, the IEEE equality 
 #### Scenario: Composite hashing reuses leaf definitions
 - **WHEN** a nested key is hashed through scalar-position access, selected-vector hashing and a hash-table probe
 - **THEN** all paths call the same structural traversal, leaf hashes and combine definition, without reimplementing scalar semantics or adding a nested expression backend
+
+### Requirement: Structural operations remain single source
+Implemented list operations SHALL have checked per-value definitions and build-time generated selected-row loops. Structural traversal and byte movement SHALL compose existing shared nested operations and scalar leaf definitions. Lambda child expressions SHALL use the same generated kernels as ordinary expressions. A handwritten list expression interpreter or duplicate leaf semantics SHALL not be introduced.
+
+#### Scenario: Extract definition coverage
+- **WHEN** list extraction runs in a generated batch loop and in the independent row reference evaluator
+- **THEN** both call the one extraction definition, including its index validation, while their row/null loop handling remains independent
+
+#### Scenario: Shared comparison
+- **WHEN** lists are compared in an expression and used as grouping keys
+- **THEN** their structural helpers compose the existing shared nested comparison/equality/hash operations and scalar definitions, without a second implementation of leaf semantics
+
+### Requirement: Structural fusion limits are explicit
+A list region requiring child traversal, output growth or lambda row-domain changes beyond the fused ABI SHALL run through its complete generated interpreter with a specific non-empty unfusable reason in EXPLAIN and profiling. Other eligible scalar regions SHALL remain compilable. Structural contexts SHALL never be stored in generated classes or global caches.
+
+#### Scenario: Eager list fallback
+- **WHEN** eager execution prepares a LIST_FILTER region requiring a separate child domain
+- **THEN** it returns the same result as interpreted mode, reports the child-domain fusion boundary and still compiles independent eligible scalar regions
+
+#### Scenario: No unsafe captured state
+- **WHEN** generated source and cache metadata for a query containing nested operands are inspected
+- **THEN** classes contain no retained views, segments, raw addresses or structural contexts and type-dependent keys distinguish child types and array sizes

@@ -182,7 +182,7 @@ public final class PhysicalMapper {
       payloads.addAll(list);
     }
     for (BoundExpression payload : payloads) {
-      if (!VectorLayouts.of(payload.type().id()).isSupported()) {
+      if (!VectorLayouts.of(payload.type()).isSupported()) {
         throw HashJoin.reject(
             "HASH_JOIN payload " + payload.render() + " of type " + payload.type().id());
       }
@@ -244,7 +244,7 @@ public final class PhysicalMapper {
       }
     }
     for (BoundExpression payload : input.expressionsInScope()) {
-      if (!VectorLayouts.of(payload.type().id()).isSupported()) {
+      if (!VectorLayouts.of(payload.type()).isSupported()) {
         throw new PlannerInvariantException(
             "ORDER_BY payload " + payload.render() + " of type " + payload.type().id());
       }
@@ -518,7 +518,7 @@ public final class PhysicalMapper {
         throw FactorizedAccumulate.reject(
             "ACCUMULATE payload " + payload.render() + " is in an unflat group");
       }
-      if (!VectorLayouts.of(payload.type().id()).isSupported()) {
+      if (!VectorLayouts.of(payload.type()).isSupported()) {
         throw FactorizedAccumulate.reject(
             "ACCUMULATE payload " + payload.render() + " of type " + payload.type().id());
       }
@@ -526,7 +526,7 @@ public final class PhysicalMapper {
   }
 
   private void requireCollectible(BoundExpression output) {
-    VectorLayout layout = VectorLayouts.of(output.type().id());
+    VectorLayout layout = VectorLayouts.of(output.type());
     if (!layout.isSupported()) {
       throw Placeholder.fail(
           ProcessorContracts.RESULT_COLLECTOR,
@@ -779,7 +779,7 @@ public final class PhysicalMapper {
     for (BoundExpression payload : shape.flatPayloads()) {
       payloadNames.add(payload.render());
       buildPayloads.add(buildLayout.position(payload));
-      payloadLayouts.add(VectorLayouts.of(payload.type().id()));
+      payloadLayouts.add(VectorLayouts.of(payload.type()));
       DataPos target = layout.position(payload);
       payloadOutputs.add(target);
       if (shape.otherFlatPayloads().contains(payload)) {
@@ -798,7 +798,7 @@ public final class PhysicalMapper {
       List<DataPos> targets = new ArrayList<>();
       for (BoundExpression payload : list) {
         positions.add(buildLayout.position(payload));
-        layouts.add(VectorLayouts.of(payload.type().id()));
+        layouts.add(VectorLayouts.of(payload.type()));
         DataPos target = layout.position(payload);
         if (!targets.isEmpty() && targets.getFirst().chunkPosition() != target.chunkPosition()) {
           throw new PlannerInvariantException("HASH_JOIN list payloads span two output groups");
@@ -1002,11 +1002,11 @@ public final class PhysicalMapper {
       BoundExpression argument =
           function.children().isEmpty() ? null : function.children().getFirst();
       DataPos argumentPosition = argument == null ? null : childLayout.position(argument);
-      LogicalTypeId argumentType = argument == null ? null : argument.type().id();
+      LogicalType argumentType = argument == null ? null : argument.type();
       AggregateFunction state =
           new AggregateFunction(
               AggregateKind.of(function.overload()),
-              argumentType == null ? null : argumentType.physicalType(),
+              argumentType == null ? null : argumentType.id().physicalType(),
               offset);
       offset += state.stateBytes();
       List<Integer> multiplicity = new ArrayList<>();
@@ -1097,7 +1097,7 @@ public final class PhysicalMapper {
                 + chunk);
       }
       slots[i] = position.vectorPosition();
-      bySlot[slots[i]] = VectorLayouts.of(outputs.get(i).type().id());
+      bySlot[slots[i]] = VectorLayouts.of(outputs.get(i).type());
     }
     // A key repeated in the group shares one slot; the slots in use must still be 0..n-1.
     int used = 0;
@@ -1187,7 +1187,7 @@ public final class PhysicalMapper {
     List<VectorLayout> payloadLayouts = new ArrayList<>();
     for (BoundExpression payload : flatPart) {
       payloadPositions.add(childLayout.position(payload));
-      payloadLayouts.add(VectorLayouts.of(payload.type().id()));
+      payloadLayouts.add(VectorLayouts.of(payload.type()));
     }
     List<List<DataPos>> listPositions = new ArrayList<>();
     List<List<VectorLayout>> listLayouts = new ArrayList<>();
@@ -1199,7 +1199,7 @@ public final class PhysicalMapper {
       List<VectorLayout> layouts = new ArrayList<>();
       for (BoundExpression payload : group) {
         positions.add(childLayout.position(payload));
-        layouts.add(VectorLayouts.of(payload.type().id()));
+        layouts.add(VectorLayouts.of(payload.type()));
       }
       listPositions.add(positions);
       listLayouts.add(layouts);
@@ -1313,18 +1313,18 @@ public final class PhysicalMapper {
       List<BoundExpression> payloads,
       Schema input,
       PipelineLayout layout) {
-    List<LogicalTypeId> types = new ArrayList<>();
+    List<LogicalType> types = new ArrayList<>();
     List<DataPos> positions = new ArrayList<>();
     TreeSet<Integer> expanded = new TreeSet<>(input.groupsInScope());
     for (BoundExpression payload : payloads) {
-      types.add(payload.type().id());
+      types.add(payload.type());
       DataPos position = layout.position(payload);
       positions.add(position);
       expanded.add(position.chunkPosition());
     }
     ResultCollector collector =
         register(
-            new ResultCollector(
+            ResultCollector.withTypes(
                 nextId(),
                 child,
                 root,
@@ -1566,7 +1566,16 @@ public final class PhysicalMapper {
           }
           yield -1;
         }
-        case ExpressionDescription.Literal _, ExpressionDescription.Unsupported _ -> -1;
+        // A lambda body runs in the list's element domain; its row domain is the list's, or a
+        // captured parent input's for a flat list.
+        case ExpressionDescription.ListLambda lambda -> {
+          int domain = rowDomain(lambda.list());
+          yield domain >= 0 ? domain : rowDomain(lambda.body());
+        }
+        case ExpressionDescription.Literal _,
+            ExpressionDescription.Unsupported _,
+            ExpressionDescription.LambdaVariable _ ->
+            -1;
       };
     }
 
@@ -1596,7 +1605,13 @@ public final class PhysicalMapper {
           collectReferences(child, inputs, outputs);
         }
       }
-      case ExpressionDescription.Literal _, ExpressionDescription.Unsupported _ -> {}
+      case ExpressionDescription.ListLambda lambda -> {
+        collectReferences(lambda.list(), inputs, outputs);
+        collectReferences(lambda.body(), inputs, outputs);
+      }
+      case ExpressionDescription.Literal _,
+          ExpressionDescription.Unsupported _,
+          ExpressionDescription.LambdaVariable _ -> {}
     }
   }
 

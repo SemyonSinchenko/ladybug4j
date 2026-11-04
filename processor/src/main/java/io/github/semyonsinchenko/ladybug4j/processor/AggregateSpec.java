@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
@@ -17,7 +18,7 @@ import java.util.Arrays;
  * @param name the rendered aggregate expression, for explain
  * @param function the kind, argument type, and state columns of the aggregate
  * @param distinct whether the aggregate consumes each distinct argument value once
- * @param argumentType the argument's logical type, or {@code null} for {@code COUNT_STAR}
+ * @param argumentType the argument's complete logical type, or {@code null} for {@code COUNT_STAR}
  * @param argument the argument's data position in the sink's input, or {@code null}
  * @param multiplicityChunks the chunk positions whose selected sizes weigh each input tuple
  * @param resultType the result's logical type
@@ -26,7 +27,7 @@ record AggregateSpec(
     String name,
     AggregateFunction function,
     boolean distinct,
-    LogicalTypeId argumentType,
+    LogicalType argumentType,
     DataPos argument,
     int[] multiplicityChunks,
     LogicalTypeId resultType) {

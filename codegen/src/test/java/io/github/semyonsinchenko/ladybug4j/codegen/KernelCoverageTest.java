@@ -80,7 +80,8 @@ class KernelCoverageTest {
   void everyFusableDescriptorCompilesFlatAndUnflatAndEqualsScalar() {
     int checked = 0;
     for (KernelDescriptor descriptor : KernelDescriptors.all()) {
-      if (descriptor.definition().isNone()) {
+      // List kernels name a fusion boundary; they run through their generated interpreter kernel.
+      if (descriptor.definition().isNone() || !descriptor.unfusableReason().isEmpty()) {
         continue;
       }
       for (boolean flat : new boolean[] {false, true}) {
@@ -169,7 +170,26 @@ class KernelCoverageTest {
           IS_NOT_NULL,
           CONTAINS ->
           implementation.name();
-      case UNIMPLEMENTED, COUNT, SUM, AVG, MIN, MAX ->
+      case UNIMPLEMENTED,
+          COUNT,
+          SUM,
+          AVG,
+          MIN,
+          MAX,
+          LIST_CREATION,
+          ARRAY_VALUE,
+          LIST_SIZE,
+          LIST_EXTRACT,
+          LIST_SLICE,
+          LIST_CONTAINS,
+          LIST_POSITION,
+          LIST_CONCAT,
+          LIST_APPEND,
+          LIST_PREPEND,
+          LIST_REVERSE,
+          RANGE,
+          LIST_TRANSFORM,
+          LIST_FILTER ->
           throw new IllegalArgumentException(implementation + " is not fusable");
     };
   }

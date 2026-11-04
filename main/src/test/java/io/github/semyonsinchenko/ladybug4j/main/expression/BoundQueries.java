@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -43,7 +44,8 @@ final class BoundQueries {
         Binder.bind(
             BinderFixtures.parse(query),
             BinderFixtures.benchmarkSnapshot(),
-            FunctionRegistry.builtIn());
+            FunctionRegistry.builtIn(),
+            TestConstants.evaluator());
   }
 
   /**

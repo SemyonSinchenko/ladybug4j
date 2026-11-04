@@ -110,12 +110,24 @@ public final class NodeGroupScanState {
         continue;
       }
       streams +=
-          Column.layoutOf(columnTypes[columnId], tableName, columnId, columnNames[columnId]).form()
-                  == io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form.UTF8
-              ? 5
-              : 2;
+          streams(
+              Column.layoutOf(columnTypes[columnId], tableName, columnId, columnNames[columnId]));
     }
     return streams;
+  }
+
+  /**
+   * The page streams one column of {@code layout} reads per segment: values and nulls, a string's
+   * index and two dictionary bodies, and a list's or array's nulls, sizes, and end offsets above
+   * its element column.
+   */
+  private static int streams(
+      io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout layout) {
+    return switch (layout.form()) {
+      case UTF8 -> 5;
+      case LIST, FIXED_LIST -> 3 + streams(layout.child(0));
+      case BOOLEAN, FIXED_WIDTH, INTERNAL_ID, STRUCT, DENSE_UNION, UNSUPPORTED -> 2;
+    };
   }
 
   /**

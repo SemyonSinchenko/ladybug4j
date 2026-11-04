@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.Binder;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -34,7 +35,8 @@ class BenchmarkBindingGoldenTest {
         Binder.bind(
             BinderFixtures.parse(query),
             BinderFixtures.benchmarkSnapshot(),
-            FunctionRegistry.builtIn()));
+            FunctionRegistry.builtIn(),
+            TestConstants.evaluator()));
   }
 
   @TestFactory

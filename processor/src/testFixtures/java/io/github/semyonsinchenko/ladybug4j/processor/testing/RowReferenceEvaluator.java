@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor.testing;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LambdaExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
@@ -11,13 +12,14 @@ import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions
 import io.github.semyonsinchenko.ladybug4j.function.kernel.DateDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.StringDefinitions;
-import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionConversionException;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
 import java.lang.foreign.MemorySegment;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -29,9 +31,11 @@ import java.util.Set;
  * against - not an execution path.
  *
  * <p>Values are {@code Long} ({@code INT64}), {@link Date}, {@code Boolean}, {@link Str} (UTF-8
- * bytes), {@link InternalId}, or {@code null}. A row maps unique names to values; an expression
- * whose unique name is in the row is read, not evaluated, as native reads an expression already
- * computed into the schema.
+ * bytes), {@link InternalId}, a {@code List} of such values ({@code LIST} and {@code ARRAY}), or
+ * {@code null}. List functions and list comparisons call the same per-value list definitions as the
+ * generated kernels over one-row vectors ({@link ListReference}). A row maps unique names to
+ * values; an expression whose unique name is in the row is read, not evaluated, as native reads an
+ * expression already computed into the schema.
  */
 public final class RowReferenceEvaluator {
 
@@ -61,7 +65,10 @@ public final class RowReferenceEvaluator {
    * value, or the first error and the index of the row it occurred at.
    */
   public record BatchOutcome(
-      List<Object> values, int failedRow, FunctionConversionException failure) {
+      List<Object> values,
+      int failedRow,
+      BoundExpression failedNode,
+      FunctionValueException failure) {
 
     public boolean failed() {
       return failure != null;
@@ -90,7 +97,7 @@ public final class RowReferenceEvaluator {
   /**
    * Evaluates {@code expression} over a row keyed by unique name.
    *
-   * @throws FunctionConversionException for an unparsable date string
+   * @throws FunctionValueException for an unparsable date string
    */
   public static Object evaluate(BoundExpression expression, Map<String, Object> row) {
     if (row.containsKey(expression.uniqueName())) {
@@ -110,6 +117,12 @@ public final class RowReferenceEvaluator {
    * expression node, children before parents and left to right, over every row in order. The first
    * node that fails on any row reports its lowest failing row; otherwise every row's value is
    * returned. All rows must hold the same unique names.
+   *
+   * <p>A list lambda is one node whose body follows the same protocol per bounded child batch: the
+   * selected parents' elements, in parent and element order, are cut into batches of {@link
+   * #CHILD_BATCH} elements; within the first batch holding a failure, the first failing body node
+   * reports its lowest failing element, and the lambda fails at that element's parent row. This
+   * assumes at most {@link #CHILD_BATCH} parents per batch, as every production chunk holds.
    */
   public static BatchOutcome evaluateBatch(
       BoundExpression expression, List<Map<String, Object>> rows) {
@@ -117,11 +130,18 @@ public final class RowReferenceEvaluator {
       List<BoundExpression> order = new ArrayList<>();
       postOrder(expression, rows.get(0).keySet(), order);
       for (BoundExpression node : order) {
+        if (isListLambda(node)) {
+          BatchOutcome failed = lambdaBatch((ScalarFunctionExpression) node, rows);
+          if (failed != null) {
+            return failed;
+          }
+          continue;
+        }
         for (int i = 0; i < rows.size(); i++) {
           try {
             evaluate(node, rows.get(i));
-          } catch (FunctionConversionException failure) {
-            return new BatchOutcome(null, i, failure);
+          } catch (FunctionValueException failure) {
+            return new BatchOutcome(null, i, node, failure);
           }
         }
       }
@@ -130,7 +150,44 @@ public final class RowReferenceEvaluator {
     for (Map<String, Object> row : rows) {
       values.add(evaluate(expression, row));
     }
-    return new BatchOutcome(values, -1, null);
+    return new BatchOutcome(values, -1, null, null);
+  }
+
+  /** The bounded child batch of a list lambda's body, in elements. */
+  public static final int CHILD_BATCH = 2048;
+
+  /** The first failure of a list lambda's body over {@code rows}, or {@code null}. */
+  private static BatchOutcome lambdaBatch(
+      ScalarFunctionExpression function, List<Map<String, Object>> rows) {
+    LambdaExpression lambda = (LambdaExpression) function.children().get(1);
+    List<Map<String, Object>> elements = new ArrayList<>();
+    List<Integer> parents = new ArrayList<>();
+    for (int i = 0; i < rows.size(); i++) {
+      Object list = evaluate(function.children().getFirst(), rows.get(i));
+      if (list == null) {
+        continue;
+      }
+      for (Object element : (List<?>) list) {
+        Map<String, Object> scope = new HashMap<>(rows.get(i));
+        for (BoundExpression.VariableExpression variable : lambda.variables()) {
+          scope.put(variable.uniqueName(), element);
+        }
+        elements.add(scope);
+        parents.add(i);
+      }
+    }
+    for (int start = 0; start < elements.size(); start += CHILD_BATCH) {
+      int end = Math.min(elements.size(), start + CHILD_BATCH);
+      BatchOutcome outcome = evaluateBatch(lambda.body(), elements.subList(start, end));
+      if (outcome.failed()) {
+        return new BatchOutcome(
+            null,
+            parents.get(start + outcome.failedRow()),
+            outcome.failedNode(),
+            outcome.failure());
+      }
+    }
+    return null;
   }
 
   /** Whether a predicate value keeps a row: only a valid {@code true}. */
@@ -143,14 +200,60 @@ public final class RowReferenceEvaluator {
     if (inputs.contains(expression.uniqueName())) {
       return;
     }
-    for (BoundExpression child : expression.children()) {
+    // A list lambda is one node: its body runs per element inside it, over the element's bindings.
+    List<BoundExpression> children =
+        isListLambda(expression) ? expression.children().subList(0, 1) : expression.children();
+    for (BoundExpression child : children) {
       postOrder(child, inputs, out);
     }
     out.add(expression);
   }
 
+  private static boolean isListLambda(BoundExpression expression) {
+    return expression instanceof ScalarFunctionExpression function
+        && function.overload().scalarImplementation().isListLambda();
+  }
+
+  /**
+   * Native {@code list_transform} and {@code list_filter}: null for a null list; otherwise the body
+   * evaluated per element, in element order, with every lambda variable bound to the element and
+   * the parent row's values in scope. A filter keeps the elements whose body is a valid true.
+   */
+  private static Object listLambda(ScalarFunctionExpression function, Map<String, Object> row) {
+    Object list = evaluate(function.children().getFirst(), row);
+    if (list == null) {
+      return null;
+    }
+    LambdaExpression lambda = (LambdaExpression) function.children().get(1);
+    boolean filter = function.overload().scalarImplementation() == ScalarImplementation.LIST_FILTER;
+    List<Object> out = new ArrayList<>();
+    for (Object element : (List<?>) list) {
+      Map<String, Object> scope = new HashMap<>(row);
+      for (BoundExpression.VariableExpression variable : lambda.variables()) {
+        scope.put(variable.uniqueName(), element);
+      }
+      Object value = evaluate(lambda.body(), scope);
+      if (!filter) {
+        out.add(value);
+      } else if (keeps(value)) {
+        out.add(element);
+      }
+    }
+    return out;
+  }
+
   private static Object function(ScalarFunctionExpression function, Map<String, Object> row) {
     ScalarImplementation implementation = function.overload().scalarImplementation();
+    if (implementation.isListLambda()) {
+      return listLambda(function, row);
+    }
+    if (ListReference.handles(function)) {
+      List<Object> arguments = new ArrayList<>();
+      for (BoundExpression child : function.children()) {
+        arguments.add(evaluate(child, row));
+      }
+      return ListReference.evaluate(function, arguments);
+    }
     switch (implementation) {
       case AND -> {
         // Every child is evaluated, as native does: no short-circuit.

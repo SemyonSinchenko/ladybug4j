@@ -1,0 +1,299 @@
+package io.github.semyonsinchenko.ladybug4j.processor.testing;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.function.CastRules;
+import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ArgumentAccess;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ListDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ListWriter;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.NestedComparator;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ValueAccess;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ValueWriter;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
+import java.lang.foreign.MemorySegment;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The row reference evaluator's list functions: each call wraps its argument values in one-row
+ * vectors and calls the same per-value {@link ListDefinitions} method the generated batch kernels
+ * call, at row 0, with its own null and row handling, then reads the one-row result back. It is
+ * test infrastructure; it allocates freely and is never an execution path.
+ */
+final class ListReference {
+
+  private ListReference() {}
+
+  /** Whether {@code function} is evaluated here: a list function or a list comparison. */
+  static boolean handles(ScalarFunctionExpression function) {
+    ScalarImplementation implementation = function.overload().scalarImplementation();
+    if (implementation.isList()) {
+      return true;
+    }
+    return !function.children().isEmpty() && isNested(function.children().getFirst().type());
+  }
+
+  private static boolean isNested(LogicalType type) {
+    return type.id() == LogicalTypeId.LIST || type.id() == LogicalTypeId.ARRAY;
+  }
+
+  /** The value of {@code function} over its children's {@code arguments}, in reference form. */
+  static Object evaluate(ScalarFunctionExpression function, List<Object> arguments) {
+    ScalarImplementation implementation = function.overload().scalarImplementation();
+    if (implementation != ScalarImplementation.LIST_CREATION
+        && implementation != ScalarImplementation.ARRAY_VALUE
+        && arguments.contains(null)) {
+      return null;
+    }
+    MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    MemoryScope scope = MemoryScope.create("list reference", ScopeRole.QUERY);
+    DataChunk chunk = DataChunk.create(1, governor, scope);
+    List<AutoCloseable> owned = new ArrayList<>();
+    try {
+      chunk.selectAll(1);
+      List<ValueAccess> accesses = new ArrayList<>();
+      for (int i = 0; i < arguments.size(); i++) {
+        LogicalType type = function.children().get(i).type();
+        ValueVector vector =
+            NestedTestValues.vector(
+                type,
+                java.util.Collections.singletonList(toVector(arguments.get(i))),
+                chunk.state(),
+                governor,
+                scope);
+        vector.setBaseAndCount(0, 1);
+        owned.add(vector);
+        ValueAccess access = new ValueAccess(NestedVectors.layoutOf(type));
+        access.bind(vector.view());
+        accesses.add(access);
+      }
+      LogicalType result = function.type();
+      VectorLayout layout = NestedVectors.layoutOf(result);
+      ValueVector out = ValueVector.allocate(layout, 1, chunk.state(), governor, scope, 0);
+      owned.add(out);
+      out.resetForReuse();
+      out.setBaseAndCount(0, 1);
+      ErrorSink errors = new ErrorSink();
+      Object scalar =
+          call(function, implementation, accesses, arguments, out, governor, errors, owned);
+      if (scalar instanceof RuntimeException failure) {
+        throw failure;
+      }
+      if (scalar != OUTPUT) {
+        return scalar;
+      }
+      return fromVector(NestedTestValues.read(out.view(), 0), result);
+    } finally {
+      for (int i = owned.size() - 1; i >= 0; i--) {
+        try {
+          owned.get(i).close();
+        } catch (Exception e) {
+          throw new IllegalStateException(e);
+        }
+      }
+      chunk.close();
+      scope.close();
+      governor.close();
+    }
+  }
+
+  /** Marks a call that wrote its value into the output vector. */
+  private static final Object OUTPUT = new Object();
+
+  private static Object call(
+      ScalarFunctionExpression function,
+      ScalarImplementation implementation,
+      List<ValueAccess> a,
+      List<Object> arguments,
+      ValueVector out,
+      MemoryGovernor governor,
+      ErrorSink errors,
+      List<AutoCloseable> owned) {
+    switch (implementation) {
+      case LIST_CREATION, ARRAY_VALUE -> {
+        ArgumentAccess access = new ArgumentAccess(a.toArray(new ValueAccess[0]));
+        for (int i = 0; i < a.size(); i++) {
+          access.mapRows(i, -1, 0);
+        }
+        ListWriter writer = writer(out, governor, owned);
+        ListDefinitions.create(access, writer, 0);
+        writer.finish();
+        return OUTPUT;
+      }
+      case LIST_SIZE -> {
+        return ListDefinitions.size(a.get(0), 0);
+      }
+      case LIST_EXTRACT -> {
+        ValueWriter writer = new ValueWriter(out.layout(), 1, governor);
+        owned.add(writer);
+        writer.bind(out);
+        long index = (Long) arguments.get(1);
+        boolean valid = ListDefinitions.extract(a.get(0), 0, index, writer, 0, errors);
+        if (errors.takeFailure()) {
+          return ListDefinitions.extractFailure(a.get(0), 0, index, writer, 0);
+        }
+        if (!valid) {
+          writer.setNull(0);
+        }
+        writer.finish();
+        return OUTPUT;
+      }
+      case LIST_SLICE -> {
+        ListWriter writer = writer(out, governor, owned);
+        ListDefinitions.slice(
+            a.get(0), 0, (Long) arguments.get(1), (Long) arguments.get(2), writer, 0);
+        writer.finish();
+        return OUTPUT;
+      }
+      case LIST_CONCAT -> {
+        ListWriter writer = writer(out, governor, owned);
+        ListDefinitions.concat(a.get(0), 0, a.get(1), 0, writer, 0);
+        writer.finish();
+        return OUTPUT;
+      }
+      case LIST_APPEND, LIST_PREPEND -> {
+        ListWriter writer = writer(out, governor, owned);
+        if (implementation == ScalarImplementation.LIST_APPEND) {
+          ListDefinitions.append(a.get(0), 0, a.get(1), 0, writer, 0);
+        } else {
+          ListDefinitions.prepend(a.get(0), 0, a.get(1), 0, writer, 0);
+        }
+        writer.finish();
+        return OUTPUT;
+      }
+      case LIST_REVERSE -> {
+        ListWriter writer = writer(out, governor, owned);
+        ListDefinitions.reverse(a.get(0), 0, writer, 0);
+        writer.finish();
+        return OUTPUT;
+      }
+      case RANGE -> {
+        ListWriter writer = writer(out, governor, owned);
+        long start = (Long) arguments.get(0);
+        long end = (Long) arguments.get(1);
+        boolean twoArguments = arguments.size() == 2;
+        if (twoArguments) {
+          ListDefinitions.range(start, end, writer, 0, errors);
+        } else {
+          ListDefinitions.rangeWithStep(start, end, (Long) arguments.get(2), writer, 0, errors);
+        }
+        if (errors.takeFailure()) {
+          return twoArguments
+              ? ListDefinitions.rangeFailure(start, end, writer, 0)
+              : ListDefinitions.rangeWithStepFailure(
+                  start, end, (Long) arguments.get(2), writer, 0);
+        }
+        writer.finish();
+        return OUTPUT;
+      }
+      case LIST_CONTAINS, LIST_POSITION -> {
+        boolean contains = implementation == ScalarImplementation.LIST_CONTAINS;
+        LogicalType listType = function.children().get(0).type();
+        LogicalType elementType = function.children().get(1).type();
+        Object value = arguments.get(1);
+        long position;
+        if (!CastRules.elementType(listType).equals(elementType)) {
+          position = ListDefinitions.positionOfOtherType(a.get(0), 0, a.get(1), 0);
+        } else {
+          position =
+              switch (value) {
+                case Boolean b -> ListDefinitions.positionBool(a.get(0), 0, b);
+                case Long l -> ListDefinitions.positionInt64(a.get(0), 0, l);
+                case RowReferenceEvaluator.Date d ->
+                    ListDefinitions.positionInt32(a.get(0), 0, d.days());
+                case RowReferenceEvaluator.Str s -> {
+                  byte[] bytes = s.bytes();
+                  yield ListDefinitions.positionString(
+                      a.get(0), 0, MemorySegment.ofArray(bytes), 0, bytes.length);
+                }
+                case InternalId id ->
+                    ListDefinitions.positionInternalId(a.get(0), 0, id.tableId(), id.offset());
+                case List<?> ignored -> {
+                  NestedComparator comparator =
+                      new NestedComparator(KeyShape.of(elementType), governor);
+                  owned.add(comparator);
+                  yield ListDefinitions.positionNested(a.get(0), 0, a.get(1), 0, comparator);
+                }
+                default -> throw new AssertionError("element " + value);
+              };
+        }
+        return contains ? (Object) (position != 0) : (Object) position;
+      }
+      case EQUALS, NOT_EQUALS, LESS_THAN, LESS_THAN_EQUALS, GREATER_THAN, GREATER_THAN_EQUALS -> {
+        NestedComparator comparator =
+            new NestedComparator(KeyShape.of(function.children().get(0).type()), governor);
+        owned.add(comparator);
+        ValueAccess left = a.get(0);
+        ValueAccess right = a.get(1);
+        return switch (implementation) {
+          case EQUALS -> ListDefinitions.equals(left, 0, right, 0, comparator);
+          case NOT_EQUALS -> ListDefinitions.notEquals(left, 0, right, 0, comparator);
+          case LESS_THAN -> ListDefinitions.lessThan(left, 0, right, 0, comparator);
+          case LESS_THAN_EQUALS -> ListDefinitions.lessThanEquals(left, 0, right, 0, comparator);
+          case GREATER_THAN -> ListDefinitions.greaterThan(left, 0, right, 0, comparator);
+          default -> ListDefinitions.greaterThanEquals(left, 0, right, 0, comparator);
+        };
+      }
+      default -> throw new AssertionError("no list reference for " + implementation);
+    }
+  }
+
+  private static ListWriter writer(
+      ValueVector out, MemoryGovernor governor, List<AutoCloseable> owned) {
+    ListWriter writer = new ListWriter(out.layout(), governor);
+    owned.add(writer);
+    writer.bind(out);
+    return writer;
+  }
+
+  /** A reference value in the vector-builder form: strings as text, dates as day counts. */
+  private static Object toVector(Object value) {
+    return switch (value) {
+      case null -> null;
+      case RowReferenceEvaluator.Str s -> new String(s.bytes(), StandardCharsets.UTF_8);
+      case RowReferenceEvaluator.Date d -> d.days();
+      case List<?> list -> {
+        List<Object> out = new ArrayList<>(list.size());
+        for (Object element : list) {
+          out.add(toVector(element));
+        }
+        yield out;
+      }
+      default -> value;
+    };
+  }
+
+  /** A read-back vector value in reference form, guided by its complete type. */
+  private static Object fromVector(Object value, LogicalType type) {
+    if (value == null) {
+      return null;
+    }
+    return switch (type.id()) {
+      case STRING -> RowReferenceEvaluator.of(value);
+      case DATE -> new RowReferenceEvaluator.Date((Integer) value);
+      case LIST, ARRAY -> {
+        LogicalType child = CastRules.elementType(type);
+        List<Object> out = new ArrayList<>();
+        for (Object element : (List<?>) value) {
+          out.add(fromVector(element, child));
+        }
+        yield out;
+      }
+      default -> value;
+    };
+  }
+}

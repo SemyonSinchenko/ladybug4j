@@ -28,7 +28,20 @@ class FunctionRegistryTest {
     assertEquals(
         List.of(
             "AND",
+            "ARRAY_APPEND",
+            "ARRAY_CAT",
+            "ARRAY_CONCAT",
+            "ARRAY_CONTAINS",
+            "ARRAY_HAS",
+            "ARRAY_INDEXOF",
+            "ARRAY_POSITION",
+            "ARRAY_PREPEND",
+            "ARRAY_PUSH_BACK",
+            "ARRAY_PUSH_FRONT",
+            "ARRAY_SLICE",
+            "ARRAY_VALUE",
             "AVG",
+            "CARDINALITY",
             "CONTAINS",
             "COUNT",
             "COUNT_STAR",
@@ -39,9 +52,26 @@ class FunctionRegistryTest {
             "IS_NOT_NULL",
             "LESS_THAN",
             "LESS_THAN_EQUALS",
+            "LIST_APPEND",
+            "LIST_CAT",
+            "LIST_CONCAT",
+            "LIST_CONTAINS",
+            "LIST_CREATION",
+            "LIST_ELEMENT",
+            "LIST_EXTRACT",
+            "LIST_FILTER",
+            "LIST_HAS",
+            "LIST_INDEXOF",
+            "LIST_POSITION",
+            "LIST_PREPEND",
+            "LIST_REVERSE",
+            "LIST_SLICE",
+            "LIST_TRANSFORM",
             "MAX",
             "MIN",
             "NOT_EQUALS",
+            "RANGE",
+            "SIZE",
             "SUM",
             "TO_DATE"),
         registry.descriptors().stream().map(FunctionDescriptor::name).toList());
@@ -73,8 +103,8 @@ class FunctionRegistryTest {
     String fingerprint = HexFormat.of().formatHex(digest.digest());
     assertEquals(
         List.of(
-            "ladybug4j-functions-v0.22.1-change105",
-            "bed89545a1d0193b0130b50428ace87891cacc551b53d0d5e5c9f1aa780b637d"),
+            "ladybug4j-functions-v0.22.1-change109",
+            "b27eabb75ab9c828603f9f266b9f87f7ee0593e1d53e9d2ca4e2caf0fa51989b"),
         List.of(FunctionRegistry.VERSION, fingerprint),
         "the registry changed: bump FunctionRegistry.VERSION and pin the new fingerprint");
   }
@@ -189,7 +219,9 @@ class FunctionRegistryTest {
                   LogicalTypeId.BOOL,
                   LogicalTypeId.INT64,
                   LogicalTypeId.STRING,
-                  LogicalTypeId.DATE)
+                  LogicalTypeId.DATE,
+                  LogicalTypeId.LIST,
+                  LogicalTypeId.ARRAY)
               .contains(type);
       assertEquals(benchmark, overload.isImplemented(), type.name());
       assertEquals(List.of(type, type), overload.parameterTypes());

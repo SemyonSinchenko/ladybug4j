@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.types.TypeAdmission;
 import io.github.semyonsinchenko.ladybug4j.common.vector.NestedPublication;
 import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
@@ -142,14 +143,19 @@ public final class ArrowExport {
   }
 
   /**
-   * Checks that every column of {@code names} and {@code types} has an export mapping.
+   * Checks that every column of {@code names} and the complete {@code types} has an export mapping:
+   * a scalar mapping, or a query-admitted {@code LIST} ({@code +l}) or {@code ARRAY} ({@code
+   * +w:<size>}) whose descendants all have mappings.
    *
    * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException {@code
    *     LBJ-main-arrow-export-type} naming the first column without one
    */
-  public static void requireExportable(List<String> names, List<LogicalTypeId> types) {
+  public static void requireExportable(List<String> names, List<LogicalType> types) {
     for (int c = 0; c < names.size(); c++) {
-      if (mapping(types.get(c)) == null) {
+      LogicalType type = types.get(c);
+      boolean list = type.id() == LogicalTypeId.LIST || type.id() == LogicalTypeId.ARRAY;
+      boolean exportable = list ? TypeAdmission.isQueryAdmitted(type) : mapping(type.id()) != null;
+      if (!exportable) {
         throw Placeholder.fail(
             MainContracts.ARROW_EXPORT_TYPE,
             "column '"

@@ -1,0 +1,262 @@
+package io.github.semyonsinchenko.ladybug4j.function.kernel;
+
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
+import java.lang.foreign.MemorySegment;
+
+/**
+ * The borrowed output cursor of a structural kernel producing {@code LIST} or {@code FIXED_LIST}
+ * values: it writes the result vector's rows in ascending position order, appending each list's
+ * elements to the end of the independent child domain, so the output always has canonical base-zero
+ * monotonic int32 offsets. Rows the selection skips, before the next written row or after the last
+ * one, become placeholder rows (null, with no elements or with masked fixed slots), so every offset
+ * and child range of the published window stays valid.
+ *
+ * <p>Element movement composes the shared {@link NestedValues} copies over the output layout, so
+ * nested children, strings, Booleans, and internal IDs move exactly as every other nested copy
+ * does. The child domain grows geometrically under the governor; capacity reached in an earlier
+ * batch is reused, so a steady-state batch inside it allocates nothing.
+ *
+ * <p>Protocol per batch: {@link #bind}, then for each written position in ascending order either
+ * {@link #begin}, appends, and {@link #end}, or {@link #setNull}; then {@link #finish}. A failure
+ * between those calls leaves the vector to the caller, which resets it, so nothing is published.
+ *
+ * <p>Lifetime: worker-local ({@code WORKER_LOCAL}): one writer per evaluator, closed with it. It
+ * holds the bound vector only between {@link #bind} and {@link #finish}. Not thread-safe.
+ */
+public final class ListWriter implements AutoCloseable {
+
+  private final VectorLayout layout;
+  private final int fixedSize;
+  private final NestedValues copies;
+  private final MemoryGovernor governor;
+  private int[] positions = new int[16];
+  private long accountedBytes;
+  private ValueVector target;
+  private VectorView out;
+  private int next;
+  private int written;
+  private long copiedBytes;
+
+  /** A writer of {@code layout} values, a {@code LIST} or {@code FIXED_LIST} layout. */
+  public ListWriter(VectorLayout layout, MemoryGovernor governor) {
+    if (layout.form() != VectorLayout.Form.LIST && layout.form() != VectorLayout.Form.FIXED_LIST) {
+      throw new IllegalArgumentException("a list writer needs a list layout: " + layout);
+    }
+    this.layout = layout;
+    this.fixedSize = layout.form() == VectorLayout.Form.FIXED_LIST ? layout.listSize() : -1;
+    this.copies = new NestedValues(layout, governor);
+    this.governor = governor;
+  }
+
+  /** The output layout. */
+  public VectorLayout layout() {
+    return layout;
+  }
+
+  /** The element layout. */
+  public VectorLayout elementLayout() {
+    return layout.child(0);
+  }
+
+  /**
+   * Binds the batch's result vector, reset and windowed to {@code [0, count)} at base zero.
+   *
+   * @throws IllegalArgumentException for a vector of another layout or a nonzero base
+   */
+  public void bind(ValueVector result) {
+    if (!result.layout().equals(layout) || result.base() != 0) {
+      throw new IllegalArgumentException("list writer of " + layout + " bound to " + result);
+    }
+    target = result;
+    out = result.openWriteView(0, result.count());
+    next = 0;
+    written = 0;
+    copiedBytes = 0;
+  }
+
+  /** Starts the list at {@code position}, after placeholders for every skipped row before it. */
+  public void begin(int position) {
+    fillTo(position);
+    written = 0;
+  }
+
+  /** Appends element rows {@code [from, from + count)} of {@code list}'s element view. */
+  public void appendRange(ValueAccess list, int from, int count) {
+    appendElements(list.elements(), from, count);
+  }
+
+  /** Appends element rows {@code [from, from + count)} of {@code elements}. */
+  public void appendElements(VectorView elements, int from, int count) {
+    if (count == 0) {
+      return;
+    }
+    if (fixedSize < 0) {
+      reserve(count);
+      copiedBytes += copies.appendElementRange(elements, from, count, target);
+    } else {
+      requireSlots(count);
+      copiedBytes +=
+          copies.writeElementRange(elements, from, count, target, next * fixedSize + written);
+    }
+    written += count;
+  }
+
+  /**
+   * Appends the element rows {@code positions[0..count)} of {@code elements}; positions may come in
+   * any order, as a reversal or a filter produces them.
+   */
+  public void appendPositions(VectorView elements, int[] positions, int count) {
+    if (count == 0) {
+      return;
+    }
+    if (fixedSize >= 0) {
+      throw new IllegalStateException("positional appends produce lists, not fixed lists");
+    }
+    reserve(count);
+    copiedBytes += copies.appendElements(elements, positions, 0, count, target);
+    written += count;
+  }
+
+  /** Appends element rows {@code [from, from + count)} of {@code list} in reverse order. */
+  public void appendReversed(ValueAccess list, int from, int count) {
+    int[] rows = positionScratch(count);
+    for (int i = 0; i < count; i++) {
+      rows[i] = from + count - 1 - i;
+    }
+    appendPositions(list.elements(), rows, count);
+  }
+
+  /**
+   * Reusable position scratch of at least {@code count} entries, valid until the next call; it
+   * grows geometrically, accounted under the governor.
+   */
+  public int[] positionScratch(int count) {
+    if (positions.length < count) {
+      int size = Math.max(count, (int) Math.min(Integer.MAX_VALUE - 8L, 2L * positions.length));
+      long delta = ((long) size - positions.length) * Integer.BYTES;
+      governor.reserve(delta);
+      governor.commitReservation(delta);
+      accountedBytes += delta;
+      positions = new int[size];
+    }
+    return positions;
+  }
+
+  /** Appends row {@code row} of {@code value}'s view as one element, null included. */
+  public void appendValue(ValueAccess value, int row) {
+    appendElements(value.view(), row, 1);
+  }
+
+  /**
+   * Appends the {@code count} {@code INT64} elements {@code first, first + step, ...}, all valid.
+   * The caller has checked that the sequence neither overflows nor exceeds the element limit.
+   */
+  public void appendInt64Sequence(long first, long step, int count) {
+    if (count == 0) {
+      return;
+    }
+    if (layout.child(0).form() != VectorLayout.Form.FIXED_WIDTH
+        || layout.child(0).byteWidth() != Long.BYTES
+        || fixedSize >= 0) {
+      throw new IllegalStateException("an INT64 sequence needs an INT64 list: " + layout);
+    }
+    reserve(count);
+    ValueVector values = target.child(0);
+    int start = values.count();
+    int end = start + count;
+    target.ensureChildCapacity(0, end);
+    values.setBaseAndCount(0, end);
+    MemorySegment data = values.dataSnapshot();
+    long value = first;
+    for (int i = 0; i < count; i++) {
+      data.set(NativeLayouts.LE_LONG, (long) (start + i) << 3, value);
+      value += step;
+    }
+    // Synthesized values, not copied data: no copied bytes.
+    Validity.fillRange(values.validityForCopy(), start, end, true);
+    written += count;
+  }
+
+  /** Ends the list at {@code position} as a valid value. */
+  public void end(int position) {
+    if (fixedSize >= 0 && written != fixedSize) {
+      throw new IllegalStateException(
+          "fixed list of size " + fixedSize + " ended with " + written + " elements");
+    }
+    if (fixedSize < 0) {
+      out.setListOffset(position + 1, target.child(0).count());
+    }
+    out.setValid(position);
+    next = position + 1;
+  }
+
+  /** Writes a null at {@code position}, after placeholders for every skipped row before it. */
+  public void setNull(int position) {
+    fillTo(position + 1);
+    out.setNull(position);
+  }
+
+  /** Writes placeholders for the rows after the last written one; the batch is then complete. */
+  public void finish() {
+    fillTo(target.count());
+    target = null;
+    out = null;
+  }
+
+  /**
+   * The descendant bytes this writer copied since its last {@link #bind} or take, as {@code
+   * NestedValues} counts them (validity, offsets, type IDs, and values); synthesized range values
+   * are not copies. Resets the count.
+   */
+  public long takeCopiedBytes() {
+    long copied = copiedBytes;
+    copiedBytes = 0;
+    return copied;
+  }
+
+  @Override
+  public void close() {
+    target = null;
+    out = null;
+    copies.close();
+    if (accountedBytes > 0) {
+      governor.releaseAllocation(accountedBytes);
+      accountedBytes = 0;
+    }
+  }
+
+  /** Placeholder rows {@code [next, end)}: null with no elements or masked fixed slots. */
+  private void fillTo(int end) {
+    if (end > next) {
+      copies.appendPlaceholders(target, next, end - next);
+      next = end;
+    }
+  }
+
+  private void reserve(int count) {
+    long total = (long) target.child(0).count() + count;
+    if (total > Limits.MAX_VECTOR_CAPACITY) {
+      throw FunctionValueException.runtime(
+          "a list result of "
+              + total
+              + " elements in one batch exceeds the element limit "
+              + Limits.MAX_VECTOR_CAPACITY
+              + ".");
+    }
+  }
+
+  private void requireSlots(int count) {
+    if (written + count > fixedSize) {
+      throw new IllegalStateException(
+          "fixed list of size " + fixedSize + " given " + (written + count) + " elements");
+    }
+  }
+}

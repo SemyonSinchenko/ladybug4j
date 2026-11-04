@@ -4,6 +4,8 @@ import io.github.semyonsinchenko.ladybug4j.binder.Binder;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
@@ -11,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.Parser;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.SipInfo;
+import io.github.semyonsinchenko.ladybug4j.processor.ConstantExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
@@ -70,7 +73,11 @@ public class HashJoinBenchmark {
     String query = query();
     BoundStatement bound =
         Binder.bind(
-            Parser.parseQuery(query).getFirst(), database.catalog(), FunctionRegistry.builtIn());
+            Parser.parseQuery(query).getFirst(),
+            database.catalog(),
+            FunctionRegistry.builtIn(),
+            new ConstantExpressionEvaluator(
+                () -> new MemoryGovernor(1L << 30, new MemoryMetrics())));
     PlannerStatistics statistics = database.statistics().collect(bound);
     LogicalPlan plan =
         Optimizer.optimize(bound, Optional.of(statistics), statistics.snapshotId()).plan();

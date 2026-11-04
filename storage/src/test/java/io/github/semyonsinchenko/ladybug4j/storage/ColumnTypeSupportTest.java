@@ -66,8 +66,56 @@ class ColumnTypeSupportTest {
             LogicalTypeId.UINT16,
             LogicalTypeId.UINT8,
             LogicalTypeId.DOUBLE,
-            LogicalTypeId.FLOAT),
+            LogicalTypeId.FLOAT,
+            LogicalTypeId.LIST,
+            LogicalTypeId.ARRAY),
         decoded);
+  }
+
+  /**
+   * A list or array decodes when every descendant does: a scan-only leaf stays decodable inside a
+   * list, and a struct, map, union, catalog-only, or result-only descendant refuses the column.
+   */
+  @Test
+  void listsDecodeExactlyOverDecodableDescendants() {
+    LogicalType struct =
+        LogicalType.struct(List.of(new LogicalType.StructField("a", LogicalType.INT64)));
+    for (LogicalType readable :
+        List.of(
+            LogicalType.list(LogicalType.of(LogicalTypeId.INT32)),
+            LogicalType.list(LogicalType.list(LogicalType.STRING)),
+            LogicalType.array(LogicalType.list(LogicalType.DATE), 2),
+            LogicalType.list(LogicalType.array(LogicalType.BOOL, 3)))) {
+      VectorLayout layout = Column.layoutOf(nested(readable), "T", 0, "c");
+      assertEquals(
+          readable.id() == LogicalTypeId.LIST
+              ? VectorLayout.Form.LIST
+              : VectorLayout.Form.FIXED_LIST,
+          layout.form(),
+          readable.toString());
+    }
+    for (LogicalType refused :
+        List.of(
+            LogicalType.list(struct),
+            LogicalType.list(LogicalType.TIMESTAMP),
+            LogicalType.list(LogicalType.of(LogicalTypeId.INT128)),
+            LogicalType.array(LogicalType.map(LogicalType.STRING, LogicalType.INT64), 2))) {
+      UnsupportedFeatureException e =
+          assertThrows(
+              UnsupportedFeatureException.class,
+              () -> Column.layoutOf(nested(refused), "T", 0, "c"),
+              refused.toString());
+      assertEquals(StorageContracts.NODE_TABLE.diagnosticId(), e.diagnosticId());
+    }
+  }
+
+  private static LogicalTypeFrame nested(LogicalType type) {
+    SerializedLogicalType identity =
+        new SerializedLogicalType(
+            type.id().nativeCode(),
+            type.id().physicalType().nativeCode(),
+            SerializedLogicalType.CATEGORY_INTERNAL);
+    return new LogicalTypeFrame(identity, type);
   }
 
   @Test

@@ -97,7 +97,23 @@ public final class SupportMatrix {
     json.append("      \"arrowFormat\": ").append(quote(type.arrowFormat().name())).append(",\n");
     ArrowExport.Mapping export = ArrowExport.mapping(type);
     json.append("      \"arrowExport\": ");
-    if (export == null) {
+    if (type == LogicalTypeId.LIST || type == LogicalTypeId.ARRAY) {
+      // Query-admitted shapes export recursively; the format names the container, the children
+      // map as their own types, with STRING children as utf8.
+      json.append("{ \"level\": ")
+          .append(quote(CapabilityLevel.A0.publishedName()))
+          .append(", \"format\": ")
+          .append(quote(type == LogicalTypeId.LIST ? "+l" : "+w:<size>"))
+          .append(", \"copy\": ")
+          .append(quote(ArrowExport.Copy.ZERO_COPY.name()))
+          .append(", \"children\": ")
+          .append(
+              quote(
+                  "query-admitted shapes only: recursive complete child mappings with zero-copy"
+                      + " offsets, validity, and child buffers; STRING children as utf8 (u), BOOL"
+                      + " children bit-packed"))
+          .append(" },\n");
+    } else if (export == null) {
       json.append("null,\n");
     } else {
       json.append("{ \"level\": ")

@@ -126,6 +126,7 @@ native counterpart to claim.
 | `LBJ-binder-bound-statement-result` | `binder.BoundStatementResult` | `src/include/binder/bound_statement_result.h` | native column names, types, nullability |
 | `LBJ-binder-bound-value` | `binder.BoundValue` | `src/include/common/types/value/value.h` (`Value` of a literal) | typed constants without executable strings |
 | `LBJ-binder-exception` | `binder.BinderException` | `src/include/common/exception/binder.h` | exact native message plus span |
+| `LBJ-binder-constant-evaluator` | `binder.ConstantEvaluator` | `src/binder/expression_binder.cpp` | caller-supplied folding of list constants (`foldExpression`) |
 | `LBJ-binder-normalized-query-part` | `binder.NormalizedQueryPart` | `src/include/binder/query/normalized_query_part.h` | reading clauses, projection, and projection-body predicate |
 | `LBJ-binder-normalized-single-query` | `binder.NormalizedSingleQuery` | `src/include/binder/query/normalized_single_query.h` | query parts plus result |
 | `LBJ-binder-query-graph` | `binder.QueryGraph` | `src/include/binder/query/query_graph.h` | connected pattern graph |
@@ -227,6 +228,7 @@ native counterpart to claim.
 | `LBJ-common-writable-region` | `common.WritableRegion` | JVM-specific (no native counterpart) | checked single-writer token over one vector window; disjoint write ranges must be declared explicitly |
 | `LBJ-common-vector-layout` | `common.VectorLayout` | physical value-vector layouts of `src/include/common/types.h` and `src/include/common/vector` | validated physical-form metadata, including nested forms with complete child metadata, and explicit unsupported extension forms |
 | `LBJ-common-nested-vectors` | `common.NestedVectors` | nested physical value vectors of `src/include/common/vector` | structural execution layouts of complete LIST, ARRAY, STRUCT, MAP and UNION types and the stable rejection of graph, extension and unsupported layouts before allocation |
+| `LBJ-common-type-admission` | `common.types.TypeAdmission` | JVM-specific (native admits by type ID) | per-schema query and storage admission of LIST/ARRAY descendants |
 | `LBJ-common-nested-publication` | `common.NestedPublication` | `ArrowConverter` in `src/include/common/arrow/arrow_converter.h` (nested children) | transactional zero-copy publication retains of a canonical vector tree in Arrow preorder and C Data buffer order |
 | `LBJ-common-nested-arrow-vectors` | `common.NestedArrowVectors` | JVM-specific (Arrow Java boundary) | zero-copy Arrow Java vectors over nested publications for Arrow IPC |
 | `LBJ-expression-evaluator` | `expression.ExpressionEvaluator` | `src/include/expression_evaluator/expression_evaluator.h`, `literal_evaluator.h`, `reference_evaluator.h`, `function_evaluator.h` | renamed layer: scalar vector evaluator oracle; literal, reference, and function families with package-private per-family kernels |
@@ -239,8 +241,8 @@ native counterpart to claim.
 | `LBJ-expression-case-else` | `expression.CaseExpressionEvaluator` | `src/include/expression_evaluator/case_evaluator.h` | deferred: CASE evaluator placeholder |
 | `LBJ-expression-path` | `expression.PathExpressionEvaluator` | `src/include/expression_evaluator/path_evaluator.h` | deferred: path evaluator placeholder |
 | `LBJ-expression-node-rel` | `expression.PatternExpressionEvaluator` | `src/include/expression_evaluator/pattern_evaluator.h` | deferred: node and rel pattern evaluator placeholder |
-| `LBJ-expression-lambda-param` | `expression.LambdaParamEvaluator` | `src/include/expression_evaluator/lambda_evaluator.h` | deferred: lambda parameter evaluator placeholder |
-| `LBJ-expression-list-lambda` | `expression.ListLambdaEvaluator` | `src/include/expression_evaluator/lambda_evaluator.h` | deferred: list lambda evaluator placeholder |
+| `LBJ-expression-lambda-param` | `expression.LambdaParamEvaluator` | `src/include/expression_evaluator/lambda_evaluator.h` | lambda variable over its list lambda's element vector |
+| `LBJ-expression-list-lambda` | `expression.ListLambdaEvaluator` | `src/include/expression_evaluator/lambda_evaluator.h` | LIST_TRANSFORM and LIST_FILTER over bounded child batches |
 | `LBJ-function-arbitrary-user-functions` | `function.ArbitraryUserFunctions` | JVM-specific deferral (no native counterpart) | deferred: arbitrary UDF registration placeholder |
 | `LBJ-function-cast-rules` | `function.CastRules` | `src/function/built_in_function_utils.cpp` (`getCastCost`), `src/common/types/types.cpp` (`tryGetMaxLogicalType`), `src/function/vector_cast_functions.cpp` (`hasImplicitCast`) | native implicit-cast costs and type combination |
 | `LBJ-function-conversion-exception` | `function.scalar.FunctionConversionException` | `src/include/common/exception/conversion.h` | native conversion failure text |
@@ -341,12 +343,13 @@ native counterpart to claim.
 | `LBJ-parser-completions` | `parser.Completions` | JVM-specific (no native counterpart; the native shell completes from a keyword list) | grammar-expected keywords and identifier position at a cursor |
 | `LBJ-parser-conversion-exception` | `parser.ConversionException` | `common::ConversionException` raised by `Transformer::transformIntegerLiteral` | integer literal beyond UINT128 |
 | `LBJ-parser-expression-type` | `parser.expression.ExpressionType` | `src/include/common/enums/expression_type.h` | native uint8 codes |
-| `LBJ-parser-literal-value` | `parser.expression.LiteralValue` | `common::Value` built in `src/parser/transform/transform_expression.cpp` | typed literal: NULL, BOOL, INT64, INT128, UINT128, DOUBLE, STRING |
+| `LBJ-parser-literal-value` | `parser.expression.LiteralValue` | `common::Value` built in `src/parser/transform/transform_expression.cpp` | typed literal: NULL, BOOL, INT64, INT128, UINT128, DOUBLE, STRING, and the INT32 default slice endpoints |
 | `LBJ-parser-match-clause` | `parser.query.MatchClause` | `src/include/parser/query/reading_clause/match_clause.h` | MATCH patterns and WHERE |
 | `LBJ-parser-match-clause-type` | `parser.query.MatchClauseType` | `MatchClauseType` in `src/include/common/enums/clause_type.h` | native codes |
 | `LBJ-parser-node-pattern` | `parser.query.NodePattern` | `src/include/parser/query/graph_pattern/node_pattern.h` | variable, labels, inline properties |
 | `LBJ-parser-parsed-expression` | `parser.expression.ParsedExpression` | `src/include/parser/expression/parsed_expression.h` | sealed unbound expression root with native raw names |
 | `LBJ-parser-parsed-function-expression` | `parser.expression.ParsedFunctionExpression` | `src/include/parser/expression/parsed_function_expression.h` | function call, DISTINCT flag |
+| `LBJ-parser-parsed-lambda-expression` | `parser.expression.ParsedLambdaExpression` | `src/include/parser/expression/parsed_lambda_expression.h` | lambda argument: variable names and body |
 | `LBJ-parser-parsed-literal-expression` | `parser.expression.ParsedLiteralExpression` | `src/include/parser/expression/parsed_literal_expression.h` | typed literal |
 | `LBJ-parser-parsed-operator-expression` | `parser.expression.ParsedOperatorExpression` | base `ParsedExpression` of `src/include/parser/expression/parsed_expression.h` | boolean, comparison, and null-test operators |
 | `LBJ-parser-parsed-property-expression` | `parser.expression.ParsedPropertyExpression` | `src/include/parser/expression/parsed_property_expression.h` | property lookup |
@@ -425,6 +428,7 @@ native counterpart to claim.
 | `LBJ-processor-execution-options` | `processor.ExecutionOptions` | `threads`/`timeout` settings of `src/include/main/settings.h` | worker count and finite timeouts |
 | `LBJ-processor-execution-timeout` | `processor.ExecutionTimeoutException` | timeout branch of `src/common/task_system/task_scheduler.cpp` | deadline or join timeout naming the pipeline |
 | `LBJ-processor-expression-mapper` | `processor.ExpressionMapper` | `src/processor/map/expression_mapper.cpp` | bound expressions to evaluator descriptions |
+| `LBJ-processor-constant-expression-evaluator` | `processor.ConstantExpressionEvaluator` | `src/expression_evaluator/expression_evaluator_utils.cpp` | one-shot constant evaluation for binder folding |
 | `LBJ-processor-expression-stage-region` | `processor.ExpressionStageRegion` | JVM-specific (no native counterpart) | generated-block region of adjacent filters and projections with its ordered steps |
 | `LBJ-processor-factorized-table-scan` | `processor.FactorizedTableScan` | `src/processor/operator/table_scan/ftable_scan_function.cpp` | accumulated-table scan source |
 | `LBJ-processor-filter` | `processor.Filter` | `src/processor/operator/filter.cpp` | in-place predicate filter |

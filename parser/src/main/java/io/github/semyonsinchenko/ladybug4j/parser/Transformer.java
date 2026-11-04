@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLambdaExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedOperatorExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedPropertyExpression;
@@ -495,7 +496,12 @@ final class Transformer {
           SourceSpan.cover(left.span(), span(nullOperator)));
     }
     if (!ctx.oC_ListOperatorExpression().isEmpty()) {
-      throw unsupported(UnsupportedSyntax.LIST_OPERATOR, ctx);
+      ParsedExpression result = left;
+      for (CypherParser.OC_ListOperatorExpressionContext listOperator :
+          ctx.oC_ListOperatorExpression()) {
+        result = transformListOperatorExpression(listOperator, result);
+      }
+      return result;
     }
     CypherParser.OC_StringOperatorExpressionContext stringOperator =
         ctx.oC_StringOperatorExpression();
@@ -521,6 +527,60 @@ final class Transformer {
         List.of(left, right),
         left.rawName() + " " + stringOperator.getText(),
         SourceSpan.cover(left.span(), right.span()));
+  }
+
+  /**
+   * Native {@code transformListOperatorExpression}: {@code IN} becomes {@code LIST_CONTAINS(list,
+   * element)}, a colon or dot-dot slice {@code LIST_SLICE(list, begin, end)} with the missing
+   * endpoints as the INT32 literals 1 and -1, and an index {@code LIST_EXTRACT(list, index)}. The
+   * raw name appends the operator's text, leading whitespace included, to the operand's.
+   */
+  private ParsedExpression transformListOperatorExpression(
+      CypherParser.OC_ListOperatorExpressionContext ctx, ParsedExpression child) {
+    String rawName = child.rawName() + ctx.getText();
+    if (ctx.IN() != null) {
+      ParsedExpression list =
+          transformPropertyOrLabelsExpression(ctx.oC_PropertyOrLabelsExpression());
+      return new ParsedFunctionExpression(
+          "LIST_CONTAINS",
+          false,
+          List.of(list, child),
+          rawName,
+          SourceSpan.cover(child.span(), list.span()));
+    }
+    SourceSpan span = SourceSpan.cover(child.span(), span(ctx));
+    if (ctx.COLON() != null || ctx.DOTDOT() != null) {
+      ParsedExpression begin;
+      ParsedExpression end;
+      List<CypherParser.OC_ExpressionContext> bounds = ctx.oC_Expression();
+      if (bounds.size() == 2) {
+        begin = transformExpression(bounds.get(0));
+        end = transformExpression(bounds.get(1));
+      } else if (bounds.isEmpty()) {
+        begin = sliceDefault(1, span);
+        end = sliceDefault(-1, span);
+      } else if (ctx.getChild(1).getText().equals(":") || ctx.getChild(1).getText().equals("..")) {
+        begin = sliceDefault(1, span);
+        end = transformExpression(bounds.get(0));
+      } else {
+        begin = transformExpression(bounds.get(0));
+        end = sliceDefault(-1, span);
+      }
+      return new ParsedFunctionExpression(
+          "LIST_SLICE", false, List.of(child, begin, end), rawName, span);
+    }
+    return new ParsedFunctionExpression(
+        "LIST_EXTRACT",
+        false,
+        List.of(child, transformExpression(ctx.oC_Expression(0))),
+        rawName,
+        span);
+  }
+
+  /** Native's {@code ParsedLiteralExpression(Value(endpoint), "<endpoint>")}, an INT32 constant. */
+  private static ParsedExpression sliceDefault(int endpoint, SourceSpan span) {
+    return new ParsedLiteralExpression(
+        new LiteralValue.Int32Value(endpoint), Integer.toString(endpoint), span);
   }
 
   private ParsedExpression transformUnaryAddSubtractOrFactorialExpression(
@@ -602,7 +662,8 @@ final class Transformer {
     List<ParsedExpression> children = new ArrayList<>();
     for (CypherParser.IC_FunctionParameterContext parameter : ctx.iC_FunctionParameter()) {
       if (parameter.iC_LambdaParameter() != null) {
-        throw unsupported(UnsupportedSyntax.LAMBDA, parameter);
+        children.add(transformLambdaParameter(parameter.iC_LambdaParameter()));
+        continue;
       }
       if (parameter.oC_SymbolicName() != null) {
         throw unsupported(UnsupportedSyntax.NAMED_ARGUMENT, parameter);
@@ -611,6 +672,19 @@ final class Transformer {
     }
     return new ParsedFunctionExpression(
         functionName, ctx.DISTINCT() != null, children, ctx.getText(), span(ctx));
+  }
+
+  /**
+   * Native {@code transformLambdaParameter}: the variable names and the transformed body, named by
+   * the parameter's text, which keeps the trailing whitespace the grammar includes.
+   */
+  private ParsedExpression transformLambdaParameter(CypherParser.IC_LambdaParameterContext ctx) {
+    List<String> variables = new ArrayList<>();
+    for (CypherParser.OC_SymbolicNameContext name : ctx.iC_LambdaVars().oC_SymbolicName()) {
+      variables.add(transformSymbolicName(name));
+    }
+    return new ParsedLambdaExpression(
+        variables, transformExpression(ctx.oC_Expression()), ctx.getText(), span(ctx));
   }
 
   // Literals and names
@@ -631,9 +705,29 @@ final class Transformer {
     } else if (ctx.iC_StructLiteral() != null) {
       throw unsupported(UnsupportedSyntax.STRUCT_LITERAL, ctx);
     } else {
-      throw unsupported(UnsupportedSyntax.LIST_LITERAL, ctx);
+      return transformListLiteral(ctx.oC_ListLiteral());
     }
     return new ParsedLiteralExpression(value, ctx.getText(), span(ctx));
+  }
+
+  /**
+   * Native {@code transformListLiteral}: {@code LIST_CREATION} over the entries in order; a missing
+   * entry, as in {@code [1,,3]}, is an untyped NULL literal whose raw name is empty, the native
+   * rendering of a null value, and whose span is the entry's comma.
+   */
+  private ParsedExpression transformListLiteral(CypherParser.OC_ListLiteralContext ctx) {
+    List<ParsedExpression> children = new ArrayList<>();
+    if (ctx.oC_Expression() != null) {
+      children.add(transformExpression(ctx.oC_Expression()));
+      for (CypherParser.IC_ListEntryContext entry : ctx.iC_ListEntry()) {
+        if (entry.oC_Expression() == null) {
+          children.add(new ParsedLiteralExpression(new LiteralValue.NullValue(), "", span(entry)));
+        } else {
+          children.add(transformExpression(entry.oC_Expression()));
+        }
+      }
+    }
+    return new ParsedFunctionExpression("LIST_CREATION", false, children, ctx.getText(), span(ctx));
   }
 
   /**

@@ -435,7 +435,7 @@ public final class StageIR {
     }
     boolean nullable =
         switch (kernel.nullRule()) {
-          case NEVER_NULL_INPUT_SENSITIVE -> false;
+          case NEVER_NULL_INPUT_SENSITIVE, NEVER_NULL -> false;
           case PROPAGATE, THREE_VALUED_AND, IGNORE_NULLS -> anyNullable(node, nodes);
         };
     if (kernel.nullRule() != NullRule.IGNORE_NULLS && nullable != node.nullable()) {

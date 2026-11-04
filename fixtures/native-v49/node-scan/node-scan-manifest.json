@@ -4670,6 +4670,2222 @@
      }
     }
    ]
+  },
+  "scan-list-db": {
+   "description": "L node table (3000 rows, one node group, two 2,048-row morsels) with LIST/ARRAY columns over INT64/INT32/BOOL/DATE/STRING leaves, nested LIST/ARRAY, null/empty parents, null elements and long lists; checkpointed native SET updates leave nonconsecutive and non-monotonic child ranges",
+   "generatedAt": "2026-11-04",
+   "recipe": {
+    "statements": "CREATE NODE TABLE L(id INT64, li INT64[], ls STRING[], lb BOOL[], ld DATE[], lll INT64[][], a2 INT64[2], as2 STRING[2], la INT64[2][], al INT64[][2], li32 INT32[], PRIMARY KEY(id));\n-- session 1: 67 multi-row CREATE statements (50 rows each; long-list rows [7, 300, 1200, 2100, 2200, 2800] alone), ids 0..2999 in order, then CHECKPOINT; :quit\n-- session 2: the 25 SET statements in recipe.updates, then CHECKPOINT; :quit",
+    "seed": 10901,
+    "updateSeed": 10902,
+    "rows": 3000,
+    "valueGenerator": "Python random.Random(10901), one draw sequence over rows in id order and columns in declaration order. Top-level value: NULL with p=0.05, else a non-null value. LIST: empty with overall p=0.05, else 1..6 elements (nested levels 1..4); ARRAY: exactly the declared size. Each element NULL with p=0.05; an ARRAY of LIST whose elements all drew NULL gets [] as its first element, because native v0.22.1 rejects an all-NULL INT64[][2] literal ('Unsupported casting function from INT64 to LIST', also under CAST). Leaves: INT64 randint(-1000, 1000); INT32 randint(-50, 50) or, with p=0.03, -2^31 or 2^31-1; BOOL random() < 0.5; DATE days randint(-20000, 20000); STRING with p=0.15 one of ['', 'h\u00e9llo w\u00f6rld \u2603', '\u5b57\u5b57\u5b57', 'Z'] else 0..12 chars from 'abcxyz\u00e9\u2603\u00fc\u5b57Z9-_'. Long lists: li rows {7: 5000, 300: 20000, 1200: 40000, 2200: 60000, 2800: 30000} (elements randrange(2^20), NULL with p=0.01) and ls rows {2100: 3000} (strings as above, NULL with p=0.01). Updates draw from random.Random(10902). The exact generator is list_base_rows/list_updates in tools/generate-node-scan-fixtures.py; the resulting values are in valuesFile.",
+    "updates": [
+     "MATCH (n:L) WHERE n.id = 5 SET n.li = [962,-863,-41,970,-820,-2,676,-606,-65];",
+     "MATCH (n:L) WHERE n.id = 6 SET n.li = [278];",
+     "MATCH (n:L) WHERE n.id = 9 SET n.li = [];",
+     "MATCH (n:L) WHERE n.id = 10 SET n.li = NULL;",
+     "MATCH (n:L) WHERE n.id = 48 SET n.li = [1,2,3];",
+     "MATCH (n:L) WHERE n.id = 2050 SET n.li = [314,394,-770,6,436,-119,941,NULL];",
+     "MATCH (n:L) WHERE n.id = 2101 SET n.li = [NULL,4];",
+     "MATCH (n:L) WHERE n.id = 11 SET n.ls = ['-b\u5b57\u00fca\u2603a-','_-9\u00fcx_9x9','ab_ax','zyb\u00e9\u2603xabc','\u2603c_z','','x9z\u00e99yy\u2603','','h\u00e9llo w\u00f6rld \u2603'];",
+     "MATCH (n:L) WHERE n.id = 12 SET n.ls = [];",
+     "MATCH (n:L) WHERE n.id = 13 SET n.ls = NULL;",
+     "MATCH (n:L) WHERE n.id = 34 SET n.ls = ['\u00e9','\u2603',''];",
+     "MATCH (n:L) WHERE n.id = 2060 SET n.ls = ['azzbyycc\u00e9\u00fc','_b\u00e9\u00fcaczZz\u5b57','\u00e9\u00e9\u00fc','\u5b57\u5b57\u5b57','\u00fczyxc\u5b57cy-\u00fc','\u00fczx\u00fcbz9\u5b57\u2603_az'];",
+     "MATCH (n:L) WHERE n.id = 14 SET n.lll = [[1,2,3],[],NULL,[NULL,5],[-993,-325,468,-792]];",
+     "MATCH (n:L) WHERE n.id = 15 SET n.lll = [];",
+     "MATCH (n:L) WHERE n.id = 16 SET n.lll = NULL;",
+     "MATCH (n:L) WHERE n.id = 50 SET n.lll = [[7]];",
+     "MATCH (n:L) WHERE n.id = 2070 SET n.lll = [[1],[],NULL];",
+     "MATCH (n:L) WHERE n.id = 5 SET n.lb = [true,false,true,true,false,true,NULL];",
+     "MATCH (n:L) WHERE n.id = 6 SET n.lb = NULL;",
+     "MATCH (n:L) WHERE n.id = 28 SET n.lb = [true];",
+     "MATCH (n:L) WHERE n.id = 2050 SET n.lb = [];",
+     "MATCH (n:L) WHERE n.id = 17 SET n.a2 = [11,NULL];",
+     "MATCH (n:L) WHERE n.id = 64 SET n.a2 = [21,22];",
+     "MATCH (n:L) WHERE n.id = 18 SET n.la = [[1,2],NULL,[NULL,3]];",
+     "MATCH (n:L) WHERE n.id = 19 SET n.al = [[1,2,3,4],NULL];"
+    ],
+    "valueCoverage": {
+     "li": {
+      "nullParents": 152,
+      "emptyLists": 147,
+      "parentsWithNullElements": 446,
+      "totalElements": 164430,
+      "maxElements": 60000
+     },
+     "ls": {
+      "nullParents": 145,
+      "emptyLists": 171,
+      "parentsWithNullElements": 446,
+      "totalElements": 12403,
+      "maxElements": 3000
+     },
+     "lb": {
+      "nullParents": 142,
+      "emptyLists": 141,
+      "parentsWithNullElements": 447,
+      "totalElements": 9462,
+      "maxElements": 7
+     },
+     "ld": {
+      "nullParents": 153,
+      "emptyLists": 159,
+      "parentsWithNullElements": 411,
+      "totalElements": 9512,
+      "maxElements": 6
+     },
+     "lll": {
+      "nullParents": 174,
+      "emptyLists": 160,
+      "parentsWithNullElements": 437,
+      "totalElements": 9292,
+      "maxElements": 6
+     },
+     "a2": {
+      "nullParents": 164,
+      "emptyLists": 0,
+      "parentsWithNullElements": 259,
+      "totalElements": 5672,
+      "maxElements": 2
+     },
+     "as2": {
+      "nullParents": 148,
+      "emptyLists": 0,
+      "parentsWithNullElements": 267,
+      "totalElements": 5704,
+      "maxElements": 2
+     },
+     "la": {
+      "nullParents": 158,
+      "emptyLists": 150,
+      "parentsWithNullElements": 450,
+      "totalElements": 9457,
+      "maxElements": 6
+     },
+     "al": {
+      "nullParents": 147,
+      "emptyLists": 0,
+      "parentsWithNullElements": 251,
+      "totalElements": 5706,
+      "maxElements": 2
+     },
+     "li32": {
+      "nullParents": 158,
+      "emptyLists": 166,
+      "parentsWithNullElements": 430,
+      "totalElements": 9258,
+      "maxElements": 6
+     }
+    }
+   },
+   "rowOrderFacts": {
+    "scan-list-db.L": "offset == n.id (multi-row CREATE in id order; the decoded id column is 0..2999 in offset order)"
+   },
+   "header": {
+    "storageVersion": 49,
+    "catalogStart": 791,
+    "catalogNumPages": 1,
+    "metadataStart": 993,
+    "metadataNumPages": 3,
+    "databaseId": "e938683641511899864c9e1a90846f70",
+    "headerFormatVersion": 2,
+    "dataFileNumPages": 996,
+    "fileSize": 4079616,
+    "filePages": 996,
+    "dataFileNumPagesField": "u32 at offset 45; page-zero bytes 49+ are stale uninitialized bytes and must not be decoded"
+   },
+   "dbFile": {
+    "path": "scan-list-db/scan-list-db",
+    "size": 4079616,
+    "sha256": "b1c43169c9d58be46368d426e09246a20ff22542359d1cf7be8dcfc1cc710f69"
+   },
+   "walOrShadowFiles": [],
+   "reproducibility": {
+    "excludedByteRanges": [
+     {
+      "range": [
+       28,
+       44
+      ],
+      "reason": "header databaseID UUID"
+     },
+     {
+      "range": [
+       3241066,
+       3244032
+      ],
+      "reason": "unserialized tail of the catalog page range"
+     },
+     {
+      "range": [
+       4073005,
+       4079616
+      ],
+      "reason": "unserialized tail of the metadata page range"
+     },
+     {
+      "range": [
+       12288,
+       16384
+      ],
+      "reason": "free page range [3, 4) on the page manager's free list"
+     },
+     {
+      "range": [
+       16384,
+       20480
+      ],
+      "reason": "free page range [4, 5) on the page manager's free list"
+     },
+     {
+      "range": [
+       20480,
+       24576
+      ],
+      "reason": "free page range [5, 6) on the page manager's free list"
+     },
+     {
+      "range": [
+       24576,
+       208896
+      ],
+      "reason": "free page range [6, 51) on the page manager's free list"
+     },
+     {
+      "range": [
+       208896,
+       221184
+      ],
+      "reason": "free page range [51, 54) on the page manager's free list"
+     },
+     {
+      "range": [
+       221184,
+       225280
+      ],
+      "reason": "free page range [54, 55) on the page manager's free list"
+     },
+     {
+      "range": [
+       225280,
+       229376
+      ],
+      "reason": "free page range [55, 56) on the page manager's free list"
+     },
+     {
+      "range": [
+       229376,
+       233472
+      ],
+      "reason": "free page range [56, 57) on the page manager's free list"
+     },
+     {
+      "range": [
+       233472,
+       405504
+      ],
+      "reason": "free page range [57, 99) on the page manager's free list"
+     },
+     {
+      "range": [
+       405504,
+       413696
+      ],
+      "reason": "free page range [99, 101) on the page manager's free list"
+     },
+     {
+      "range": [
+       512000,
+       516096
+      ],
+      "reason": "free page range [125, 126) on the page manager's free list"
+     },
+     {
+      "range": [
+       516096,
+       524288
+      ],
+      "reason": "free page range [126, 128) on the page manager's free list"
+     },
+     {
+      "range": [
+       524288,
+       532480
+      ],
+      "reason": "free page range [128, 130) on the page manager's free list"
+     },
+     {
+      "range": [
+       532480,
+       536576
+      ],
+      "reason": "free page range [130, 131) on the page manager's free list"
+     },
+     {
+      "range": [
+       536576,
+       557056
+      ],
+      "reason": "free page range [131, 136) on the page manager's free list"
+     },
+     {
+      "range": [
+       557056,
+       577536
+      ],
+      "reason": "free page range [136, 141) on the page manager's free list"
+     },
+     {
+      "range": [
+       577536,
+       663552
+      ],
+      "reason": "free page range [141, 162) on the page manager's free list"
+     },
+     {
+      "range": [
+       667648,
+       675840
+      ],
+      "reason": "free page range [163, 165) on the page manager's free list"
+     },
+     {
+      "range": [
+       729088,
+       733184
+      ],
+      "reason": "free page range [178, 179) on the page manager's free list"
+     },
+     {
+      "range": [
+       733184,
+       741376
+      ],
+      "reason": "free page range [179, 181) on the page manager's free list"
+     },
+     {
+      "range": [
+       741376,
+       745472
+      ],
+      "reason": "free page range [181, 182) on the page manager's free list"
+     },
+     {
+      "range": [
+       745472,
+       749568
+      ],
+      "reason": "free page range [182, 183) on the page manager's free list"
+     },
+     {
+      "range": [
+       749568,
+       770048
+      ],
+      "reason": "free page range [183, 188) on the page manager's free list"
+     },
+     {
+      "range": [
+       770048,
+       774144
+      ],
+      "reason": "free page range [188, 189) on the page manager's free list"
+     },
+     {
+      "range": [
+       774144,
+       806912
+      ],
+      "reason": "free page range [189, 197) on the page manager's free list"
+     },
+     {
+      "range": [
+       806912,
+       811008
+      ],
+      "reason": "free page range [197, 198) on the page manager's free list"
+     },
+     {
+      "range": [
+       811008,
+       815104
+      ],
+      "reason": "free page range [198, 199) on the page manager's free list"
+     },
+     {
+      "range": [
+       815104,
+       823296
+      ],
+      "reason": "free page range [199, 201) on the page manager's free list"
+     },
+     {
+      "range": [
+       823296,
+       827392
+      ],
+      "reason": "free page range [201, 202) on the page manager's free list"
+     },
+     {
+      "range": [
+       827392,
+       835584
+      ],
+      "reason": "free page range [202, 204) on the page manager's free list"
+     },
+     {
+      "range": [
+       835584,
+       839680
+      ],
+      "reason": "free page range [204, 205) on the page manager's free list"
+     },
+     {
+      "range": [
+       921600,
+       925696
+      ],
+      "reason": "free page range [225, 226) on the page manager's free list"
+     },
+     {
+      "range": [
+       925696,
+       933888
+      ],
+      "reason": "free page range [226, 228) on the page manager's free list"
+     },
+     {
+      "range": [
+       933888,
+       937984
+      ],
+      "reason": "free page range [228, 229) on the page manager's free list"
+     },
+     {
+      "range": [
+       937984,
+       942080
+      ],
+      "reason": "free page range [229, 230) on the page manager's free list"
+     },
+     {
+      "range": [
+       942080,
+       962560
+      ],
+      "reason": "free page range [230, 235) on the page manager's free list"
+     },
+     {
+      "range": [
+       962560,
+       966656
+      ],
+      "reason": "free page range [235, 236) on the page manager's free list"
+     },
+     {
+      "range": [
+       966656,
+       995328
+      ],
+      "reason": "free page range [236, 243) on the page manager's free list"
+     },
+     {
+      "range": [
+       995328,
+       999424
+      ],
+      "reason": "free page range [243, 244) on the page manager's free list"
+     },
+     {
+      "range": [
+       999424,
+       1003520
+      ],
+      "reason": "free page range [244, 245) on the page manager's free list"
+     },
+     {
+      "range": [
+       1003520,
+       1011712
+      ],
+      "reason": "free page range [245, 247) on the page manager's free list"
+     },
+     {
+      "range": [
+       1011712,
+       1015808
+      ],
+      "reason": "free page range [247, 248) on the page manager's free list"
+     },
+     {
+      "range": [
+       1015808,
+       1019904
+      ],
+      "reason": "free page range [248, 249) on the page manager's free list"
+     },
+     {
+      "range": [
+       1019904,
+       1032192
+      ],
+      "reason": "free page range [249, 252) on the page manager's free list"
+     },
+     {
+      "range": [
+       1032192,
+       1036288
+      ],
+      "reason": "free page range [252, 253) on the page manager's free list"
+     },
+     {
+      "range": [
+       1036288,
+       1056768
+      ],
+      "reason": "free page range [253, 258) on the page manager's free list"
+     },
+     {
+      "range": [
+       1056768,
+       1060864
+      ],
+      "reason": "free page range [258, 259) on the page manager's free list"
+     },
+     {
+      "range": [
+       3244032,
+       3256320
+      ],
+      "reason": "free page range [792, 795) on the page manager's free list"
+     }
+    ],
+    "verifiedAtGeneration": "a second build from the same recipe matched every byte outside the excluded ranges"
+   },
+   "tables": {
+    "L": {
+     "tableID": 0,
+     "properties": [
+      {
+       "columnID": 0,
+       "propertyID": 0,
+       "name": "id",
+       "logicalType": "INT64",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 1,
+       "propertyID": 1,
+       "name": "li",
+       "logicalType": "LIST",
+       "physicalType": "LIST"
+      },
+      {
+       "columnID": 2,
+       "propertyID": 2,
+       "name": "ls",
+       "logicalType": "LIST",
+       "physicalType": "LIST"
+      },
+      {
+       "columnID": 3,
+       "propertyID": 3,
+       "name": "lb",
+       "logicalType": "LIST",
+       "physicalType": "LIST"
+      },
+      {
+       "columnID": 4,
+       "propertyID": 4,
+       "name": "ld",
+       "logicalType": "LIST",
+       "physicalType": "LIST"
+      },
+      {
+       "columnID": 5,
+       "propertyID": 5,
+       "name": "lll",
+       "logicalType": "LIST",
+       "physicalType": "LIST"
+      },
+      {
+       "columnID": 6,
+       "propertyID": 6,
+       "name": "a2",
+       "logicalType": "ARRAY",
+       "physicalType": "ARRAY"
+      },
+      {
+       "columnID": 7,
+       "propertyID": 7,
+       "name": "as2",
+       "logicalType": "ARRAY",
+       "physicalType": "ARRAY"
+      },
+      {
+       "columnID": 8,
+       "propertyID": 8,
+       "name": "la",
+       "logicalType": "LIST",
+       "physicalType": "LIST"
+      },
+      {
+       "columnID": 9,
+       "propertyID": 9,
+       "name": "al",
+       "logicalType": "ARRAY",
+       "physicalType": "ARRAY"
+      },
+      {
+       "columnID": 10,
+       "propertyID": 10,
+       "name": "li32",
+       "logicalType": "LIST",
+       "physicalType": "LIST"
+      }
+     ],
+     "numNodeGroups": 1,
+     "cardinality": 3000,
+     "columnStats": [
+      {
+       "columnID": 0,
+       "name": "id",
+       "logicalType": "INT64",
+       "hasHll": true,
+       "range": {
+        "minBits": "0000000000000000",
+        "maxBits": "40a76e0000000000",
+        "min": 0.0,
+        "max": 2999.0
+       },
+       "rangeMatchesDecodedValues": true
+      },
+      {
+       "columnID": 1,
+       "name": "li",
+       "logicalType": "LIST",
+       "hasHll": false,
+       "range": null
+      },
+      {
+       "columnID": 2,
+       "name": "ls",
+       "logicalType": "LIST",
+       "hasHll": false,
+       "range": null
+      },
+      {
+       "columnID": 3,
+       "name": "lb",
+       "logicalType": "LIST",
+       "hasHll": false,
+       "range": null
+      },
+      {
+       "columnID": 4,
+       "name": "ld",
+       "logicalType": "LIST",
+       "hasHll": false,
+       "range": null
+      },
+      {
+       "columnID": 5,
+       "name": "lll",
+       "logicalType": "LIST",
+       "hasHll": false,
+       "range": null
+      },
+      {
+       "columnID": 6,
+       "name": "a2",
+       "logicalType": "ARRAY",
+       "hasHll": false,
+       "range": null
+      },
+      {
+       "columnID": 7,
+       "name": "as2",
+       "logicalType": "ARRAY",
+       "hasHll": false,
+       "range": null
+      },
+      {
+       "columnID": 8,
+       "name": "la",
+       "logicalType": "LIST",
+       "hasHll": false,
+       "range": null
+      },
+      {
+       "columnID": 9,
+       "name": "al",
+       "logicalType": "ARRAY",
+       "hasHll": false,
+       "range": null
+      },
+      {
+       "columnID": 10,
+       "name": "li32",
+       "logicalType": "LIST",
+       "hasHll": false,
+       "range": null
+      }
+     ],
+     "indexInfos": [
+      {
+       "name": "_PK",
+       "type": "HASH",
+       "tableID": 0,
+       "columnIDs": [
+        0
+       ],
+       "keyDataTypes": [
+        2
+       ],
+       "isPrimary": true,
+       "isBuilt": true,
+       "storageInfoSize": 8
+      }
+     ],
+     "nodeGroups": [
+      {
+       "nodeGroupIdx": 0,
+       "startRowIdxInTable": 0,
+       "numRows": 3000,
+       "numColumns": 11,
+       "startRowIdxInGroup": 0,
+       "versionInfo": {
+        "numVectors": 0,
+        "entries": []
+       },
+       "columns": [
+        {
+         "columnID": 0,
+         "name": "id",
+         "logicalType": "INT64",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 1,
+           "numPages": 2,
+           "numValues": 3000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "b70b0000000000000000000000000000",
+           "min": 0,
+           "max": 2999,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 3000,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 0,
+         "decodedMin": 0,
+         "decodedMax": 2999
+        },
+        {
+         "columnID": 1,
+         "name": "li",
+         "logicalType": "LIST",
+         "physicalType": "LIST",
+         "numSegments": 3,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 1472,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ffffffffffffffff0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 795,
+            "numPages": 1,
+            "numValues": 1472,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           },
+           "listSubChunks": {
+            "size": {
+             "numValues": 1472,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 796,
+             "numPages": 1
+            },
+            "offset": {
+             "numValues": 1472,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 845,
+             "numPages": 1
+            },
+            "data": {
+             "numValues": 69636,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 797,
+             "numPages": 45
+            }
+           }
+          },
+          {
+           "segmentIndex": 1,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 1280,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ffffffffffffffff0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 846,
+            "numPages": 1,
+            "numValues": 1280,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           },
+           "listSubChunks": {
+            "size": {
+             "numValues": 1280,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 847,
+             "numPages": 1
+            },
+            "offset": {
+             "numValues": 1280,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 892,
+             "numPages": 1
+            },
+            "data": {
+             "numValues": 64023,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 848,
+             "numPages": 42
+            }
+           }
+          },
+          {
+           "segmentIndex": 2,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 248,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ffffffffffffffff0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 101,
+            "numPages": 1,
+            "numValues": 248,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           },
+           "listSubChunks": {
+            "size": {
+             "numValues": 248,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 103,
+             "numPages": 1
+            },
+            "offset": {
+             "numValues": 248,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 102,
+             "numPages": 1
+            },
+            "data": {
+             "numValues": 30771,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 104,
+             "numPages": 20
+            }
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 152
+        },
+        {
+         "columnID": 2,
+         "name": "ls",
+         "logicalType": "LIST",
+         "physicalType": "LIST",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 3000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ffffffffffffffff0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 893,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           },
+           "listSubChunks": {
+            "size": {
+             "numValues": 3000,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 894,
+             "numPages": 2
+            },
+            "offset": {
+             "numValues": 3000,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 928,
+             "numPages": 2
+            },
+            "data": {
+             "numValues": 12403,
+             "codec": "UNCOMPRESSED",
+             "startPageIdx": 4294967295,
+             "numPages": 0
+            }
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 145
+        },
+        {
+         "columnID": 3,
+         "name": "lb",
+         "logicalType": "LIST",
+         "physicalType": "LIST",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 3000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ffffffffffffffff0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 162,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           },
+           "listSubChunks": {
+            "size": {
+             "numValues": 3000,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 165,
+             "numPages": 1
+            },
+            "offset": {
+             "numValues": 3000,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 930,
+             "numPages": 2
+            },
+            "data": {
+             "numValues": 18923,
+             "codec": "BOOLEAN_BITPACKING",
+             "startPageIdx": 166,
+             "numPages": 1
+            }
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 142
+        },
+        {
+         "columnID": 4,
+         "name": "ld",
+         "logicalType": "LIST",
+         "physicalType": "LIST",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 3000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ffffffffffffffff0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 168,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           },
+           "listSubChunks": {
+            "size": {
+             "numValues": 3000,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 171,
+             "numPages": 1
+            },
+            "offset": {
+             "numValues": 3000,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 169,
+             "numPages": 2
+            },
+            "data": {
+             "numValues": 9512,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 172,
+             "numPages": 5
+            }
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 153
+        },
+        {
+         "columnID": 5,
+         "name": "lll",
+         "logicalType": "LIST",
+         "physicalType": "LIST",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 3000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ffffffffffffffff0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 932,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           },
+           "listSubChunks": {
+            "size": {
+             "numValues": 3000,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 933,
+             "numPages": 1
+            },
+            "offset": {
+             "numValues": 3000,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 950,
+             "numPages": 2
+            },
+            "data": {
+             "numValues": 9292,
+             "codec": "UNCOMPRESSED",
+             "startPageIdx": 4294967295,
+             "numPages": 0
+            }
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 174
+        },
+        {
+         "columnID": 6,
+         "name": "a2",
+         "logicalType": "ARRAY",
+         "physicalType": "ARRAY",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 3000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ffffffffffffffff0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 952,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           },
+           "listSubChunks": {
+            "size": {
+             "numValues": 3000,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 953,
+             "numPages": 1
+            },
+            "offset": {
+             "numValues": 3000,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 957,
+             "numPages": 2
+            },
+            "data": {
+             "numValues": 5672,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 954,
+             "numPages": 2
+            }
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 164
+        },
+        {
+         "columnID": 7,
+         "name": "as2",
+         "logicalType": "ARRAY",
+         "physicalType": "ARRAY",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 3000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ffffffffffffffff0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 205,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           },
+           "listSubChunks": {
+            "size": {
+             "numValues": 3000,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 208,
+             "numPages": 1
+            },
+            "offset": {
+             "numValues": 3000,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 206,
+             "numPages": 2
+            },
+            "data": {
+             "numValues": 5704,
+             "codec": "UNCOMPRESSED",
+             "startPageIdx": 4294967295,
+             "numPages": 0
+            }
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 148
+        },
+        {
+         "columnID": 8,
+         "name": "la",
+         "logicalType": "LIST",
+         "physicalType": "LIST",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 3000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ffffffffffffffff0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 959,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           },
+           "listSubChunks": {
+            "size": {
+             "numValues": 3000,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 960,
+             "numPages": 1
+            },
+            "offset": {
+             "numValues": 3000,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 976,
+             "numPages": 2
+            },
+            "data": {
+             "numValues": 9457,
+             "codec": "UNCOMPRESSED",
+             "startPageIdx": 4294967295,
+             "numPages": 0
+            }
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 158
+        },
+        {
+         "columnID": 9,
+         "name": "al",
+         "logicalType": "ARRAY",
+         "physicalType": "ARRAY",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 3000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ffffffffffffffff0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 978,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           },
+           "listSubChunks": {
+            "size": {
+             "numValues": 3000,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 979,
+             "numPages": 1
+            },
+            "offset": {
+             "numValues": 3000,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 991,
+             "numPages": 2
+            },
+            "data": {
+             "numValues": 5706,
+             "codec": "UNCOMPRESSED",
+             "startPageIdx": 4294967295,
+             "numPages": 0
+            }
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 147
+        },
+        {
+         "columnID": 10,
+         "name": "li32",
+         "logicalType": "LIST",
+         "physicalType": "LIST",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 3000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ffffffffffffffff0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 259,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           },
+           "listSubChunks": {
+            "size": {
+             "numValues": 3000,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 262,
+             "numPages": 1
+            },
+            "offset": {
+             "numValues": 3000,
+             "codec": "INTEGER_BITPACKING",
+             "startPageIdx": 260,
+             "numPages": 2
+            },
+            "data": {
+             "numValues": 9258,
+             "codec": "UNCOMPRESSED",
+             "startPageIdx": 263,
+             "numPages": 10
+            }
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 158
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "listColumns": {
+    "li": {
+     "columnID": 1,
+     "logicalType": "INT64[]",
+     "chunks": [
+      {
+       "logicalType": "INT64[]",
+       "main": {
+        "numValues": 1472,
+        "codec": "UNCOMPRESSED",
+        "startPageIdx": 4294967295,
+        "numPages": 0
+       },
+       "null": {
+        "numValues": 1472,
+        "codec": "BOOLEAN_BITPACKING",
+        "startPageIdx": 795,
+        "numPages": 1
+       },
+       "size": {
+        "numValues": 1472,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 796,
+        "numPages": 1
+       },
+       "sizeHasNullChunk": false,
+       "offset": {
+        "numValues": 1472,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 845,
+        "numPages": 1
+       },
+       "offsetHasNullChunk": false,
+       "data": {
+        "logicalType": "INT64",
+        "main": {
+         "numValues": 69636,
+         "codec": "INTEGER_BITPACKING",
+         "startPageIdx": 797,
+         "numPages": 45
+        },
+        "null": {
+         "numValues": 69636,
+         "codec": "BOOLEAN_BITPACKING",
+         "startPageIdx": 842,
+         "numPages": 3
+        }
+       },
+       "segmentIndex": 0
+      },
+      {
+       "logicalType": "INT64[]",
+       "main": {
+        "numValues": 1280,
+        "codec": "UNCOMPRESSED",
+        "startPageIdx": 4294967295,
+        "numPages": 0
+       },
+       "null": {
+        "numValues": 1280,
+        "codec": "BOOLEAN_BITPACKING",
+        "startPageIdx": 846,
+        "numPages": 1
+       },
+       "size": {
+        "numValues": 1280,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 847,
+        "numPages": 1
+       },
+       "sizeHasNullChunk": false,
+       "offset": {
+        "numValues": 1280,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 892,
+        "numPages": 1
+       },
+       "offsetHasNullChunk": false,
+       "data": {
+        "logicalType": "INT64",
+        "main": {
+         "numValues": 64023,
+         "codec": "INTEGER_BITPACKING",
+         "startPageIdx": 848,
+         "numPages": 42
+        },
+        "null": {
+         "numValues": 64023,
+         "codec": "BOOLEAN_BITPACKING",
+         "startPageIdx": 890,
+         "numPages": 2
+        }
+       },
+       "segmentIndex": 1
+      },
+      {
+       "logicalType": "INT64[]",
+       "main": {
+        "numValues": 248,
+        "codec": "UNCOMPRESSED",
+        "startPageIdx": 4294967295,
+        "numPages": 0
+       },
+       "null": {
+        "numValues": 248,
+        "codec": "BOOLEAN_BITPACKING",
+        "startPageIdx": 101,
+        "numPages": 1
+       },
+       "size": {
+        "numValues": 248,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 103,
+        "numPages": 1
+       },
+       "sizeHasNullChunk": false,
+       "offset": {
+        "numValues": 248,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 102,
+        "numPages": 1
+       },
+       "offsetHasNullChunk": false,
+       "data": {
+        "logicalType": "INT64",
+        "main": {
+         "numValues": 30771,
+         "codec": "INTEGER_BITPACKING",
+         "startPageIdx": 104,
+         "numPages": 20
+        },
+        "null": {
+         "numValues": 30771,
+         "codec": "BOOLEAN_BITPACKING",
+         "startPageIdx": 124,
+         "numPages": 1
+        }
+       },
+       "segmentIndex": 2
+      }
+     ],
+     "childSegments": 3,
+     "nonconsecutiveRows": [],
+     "nonmonotonicEndRows": [],
+     "maxEndOffset": 69636
+    },
+    "ls": {
+     "columnID": 2,
+     "logicalType": "STRING[]",
+     "chunks": [
+      {
+       "logicalType": "STRING[]",
+       "main": {
+        "numValues": 3000,
+        "codec": "UNCOMPRESSED",
+        "startPageIdx": 4294967295,
+        "numPages": 0
+       },
+       "null": {
+        "numValues": 3000,
+        "codec": "BOOLEAN_BITPACKING",
+        "startPageIdx": 893,
+        "numPages": 1
+       },
+       "size": {
+        "numValues": 3000,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 894,
+        "numPages": 2
+       },
+       "sizeHasNullChunk": false,
+       "offset": {
+        "numValues": 3000,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 928,
+        "numPages": 2
+       },
+       "offsetHasNullChunk": false,
+       "data": {
+        "logicalType": "STRING",
+        "main": {
+         "numValues": 12403,
+         "codec": "UNCOMPRESSED",
+         "startPageIdx": 4294967295,
+         "numPages": 0
+        },
+        "null": {
+         "numValues": 12403,
+         "codec": "BOOLEAN_BITPACKING",
+         "startPageIdx": 896,
+         "numPages": 1
+        },
+        "index": {
+         "numValues": 12403,
+         "codec": "INTEGER_BITPACKING",
+         "startPageIdx": 897,
+         "numPages": 5
+        },
+        "dictionaryOffsets": {
+         "numValues": 7864,
+         "codec": "INTEGER_BITPACKING",
+         "startPageIdx": 923,
+         "numPages": 5
+        },
+        "dictionaryData": {
+         "numValues": 83421,
+         "codec": "UNCOMPRESSED",
+         "startPageIdx": 902,
+         "numPages": 21
+        }
+       },
+       "segmentIndex": 0
+      }
+     ],
+     "childSegments": 1,
+     "nonconsecutiveRows": [],
+     "nonmonotonicEndRows": [],
+     "maxEndOffset": 12403
+    },
+    "lb": {
+     "columnID": 3,
+     "logicalType": "BOOL[]",
+     "chunks": [
+      {
+       "logicalType": "BOOL[]",
+       "main": {
+        "numValues": 3000,
+        "codec": "UNCOMPRESSED",
+        "startPageIdx": 4294967295,
+        "numPages": 0
+       },
+       "null": {
+        "numValues": 3000,
+        "codec": "BOOLEAN_BITPACKING",
+        "startPageIdx": 162,
+        "numPages": 1
+       },
+       "size": {
+        "numValues": 3000,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 165,
+        "numPages": 1
+       },
+       "sizeHasNullChunk": false,
+       "offset": {
+        "numValues": 3000,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 930,
+        "numPages": 2
+       },
+       "offsetHasNullChunk": false,
+       "data": {
+        "logicalType": "BOOL",
+        "main": {
+         "numValues": 18923,
+         "codec": "BOOLEAN_BITPACKING",
+         "startPageIdx": 166,
+         "numPages": 1
+        },
+        "null": {
+         "numValues": 18923,
+         "codec": "BOOLEAN_BITPACKING",
+         "startPageIdx": 167,
+         "numPages": 1
+        }
+       },
+       "segmentIndex": 0
+      }
+     ],
+     "childSegments": 1,
+     "nonconsecutiveRows": [
+      0
+     ],
+     "nonmonotonicEndRows": [],
+     "maxEndOffset": 18923
+    },
+    "ld": {
+     "columnID": 4,
+     "logicalType": "DATE[]",
+     "chunks": [
+      {
+       "logicalType": "DATE[]",
+       "main": {
+        "numValues": 3000,
+        "codec": "UNCOMPRESSED",
+        "startPageIdx": 4294967295,
+        "numPages": 0
+       },
+       "null": {
+        "numValues": 3000,
+        "codec": "BOOLEAN_BITPACKING",
+        "startPageIdx": 168,
+        "numPages": 1
+       },
+       "size": {
+        "numValues": 3000,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 171,
+        "numPages": 1
+       },
+       "sizeHasNullChunk": false,
+       "offset": {
+        "numValues": 3000,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 169,
+        "numPages": 2
+       },
+       "offsetHasNullChunk": false,
+       "data": {
+        "logicalType": "DATE",
+        "main": {
+         "numValues": 9512,
+         "codec": "INTEGER_BITPACKING",
+         "startPageIdx": 172,
+         "numPages": 5
+        },
+        "null": {
+         "numValues": 9512,
+         "codec": "BOOLEAN_BITPACKING",
+         "startPageIdx": 177,
+         "numPages": 1
+        }
+       },
+       "segmentIndex": 0
+      }
+     ],
+     "childSegments": 1,
+     "nonconsecutiveRows": [],
+     "nonmonotonicEndRows": [],
+     "maxEndOffset": 9512
+    },
+    "lll": {
+     "columnID": 5,
+     "logicalType": "INT64[][]",
+     "chunks": [
+      {
+       "logicalType": "INT64[][]",
+       "main": {
+        "numValues": 3000,
+        "codec": "UNCOMPRESSED",
+        "startPageIdx": 4294967295,
+        "numPages": 0
+       },
+       "null": {
+        "numValues": 3000,
+        "codec": "BOOLEAN_BITPACKING",
+        "startPageIdx": 932,
+        "numPages": 1
+       },
+       "size": {
+        "numValues": 3000,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 933,
+        "numPages": 1
+       },
+       "sizeHasNullChunk": false,
+       "offset": {
+        "numValues": 3000,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 950,
+        "numPages": 2
+       },
+       "offsetHasNullChunk": false,
+       "data": {
+        "logicalType": "INT64[]",
+        "main": {
+         "numValues": 9292,
+         "codec": "UNCOMPRESSED",
+         "startPageIdx": 4294967295,
+         "numPages": 0
+        },
+        "null": {
+         "numValues": 9292,
+         "codec": "BOOLEAN_BITPACKING",
+         "startPageIdx": 934,
+         "numPages": 1
+        },
+        "size": {
+         "numValues": 9292,
+         "codec": "INTEGER_BITPACKING",
+         "startPageIdx": 935,
+         "numPages": 1
+        },
+        "sizeHasNullChunk": false,
+        "offset": {
+         "numValues": 9292,
+         "codec": "INTEGER_BITPACKING",
+         "startPageIdx": 945,
+         "numPages": 5
+        },
+        "offsetHasNullChunk": false,
+        "data": {
+         "logicalType": "INT64",
+         "main": {
+          "numValues": 20929,
+          "codec": "INTEGER_BITPACKING",
+          "startPageIdx": 936,
+          "numPages": 8
+         },
+         "null": {
+          "numValues": 20929,
+          "codec": "BOOLEAN_BITPACKING",
+          "startPageIdx": 944,
+          "numPages": 1
+         }
+        }
+       },
+       "segmentIndex": 0
+      }
+     ],
+     "childSegments": 1,
+     "nonconsecutiveRows": [],
+     "nonmonotonicEndRows": [],
+     "maxEndOffset": 9292
+    },
+    "a2": {
+     "columnID": 6,
+     "logicalType": "INT64[2]",
+     "chunks": [
+      {
+       "logicalType": "INT64[2]",
+       "main": {
+        "numValues": 3000,
+        "codec": "UNCOMPRESSED",
+        "startPageIdx": 4294967295,
+        "numPages": 0
+       },
+       "null": {
+        "numValues": 3000,
+        "codec": "BOOLEAN_BITPACKING",
+        "startPageIdx": 952,
+        "numPages": 1
+       },
+       "size": {
+        "numValues": 3000,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 953,
+        "numPages": 1
+       },
+       "sizeHasNullChunk": false,
+       "offset": {
+        "numValues": 3000,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 957,
+        "numPages": 2
+       },
+       "offsetHasNullChunk": false,
+       "data": {
+        "logicalType": "INT64",
+        "main": {
+         "numValues": 5672,
+         "codec": "INTEGER_BITPACKING",
+         "startPageIdx": 954,
+         "numPages": 2
+        },
+        "null": {
+         "numValues": 5672,
+         "codec": "BOOLEAN_BITPACKING",
+         "startPageIdx": 956,
+         "numPages": 1
+        }
+       },
+       "segmentIndex": 0
+      }
+     ],
+     "childSegments": 1,
+     "nonconsecutiveRows": [],
+     "nonmonotonicEndRows": [],
+     "maxEndOffset": 5672
+    },
+    "as2": {
+     "columnID": 7,
+     "logicalType": "STRING[2]",
+     "chunks": [
+      {
+       "logicalType": "STRING[2]",
+       "main": {
+        "numValues": 3000,
+        "codec": "UNCOMPRESSED",
+        "startPageIdx": 4294967295,
+        "numPages": 0
+       },
+       "null": {
+        "numValues": 3000,
+        "codec": "BOOLEAN_BITPACKING",
+        "startPageIdx": 205,
+        "numPages": 1
+       },
+       "size": {
+        "numValues": 3000,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 208,
+        "numPages": 1
+       },
+       "sizeHasNullChunk": false,
+       "offset": {
+        "numValues": 3000,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 206,
+        "numPages": 2
+       },
+       "offsetHasNullChunk": false,
+       "data": {
+        "logicalType": "STRING",
+        "main": {
+         "numValues": 5704,
+         "codec": "UNCOMPRESSED",
+         "startPageIdx": 4294967295,
+         "numPages": 0
+        },
+        "null": {
+         "numValues": 5704,
+         "codec": "BOOLEAN_BITPACKING",
+         "startPageIdx": 209,
+         "numPages": 1
+        },
+        "index": {
+         "numValues": 5704,
+         "codec": "INTEGER_BITPACKING",
+         "startPageIdx": 210,
+         "numPages": 3
+        },
+        "dictionaryOffsets": {
+         "numValues": 3685,
+         "codec": "INTEGER_BITPACKING",
+         "startPageIdx": 213,
+         "numPages": 2
+        },
+        "dictionaryData": {
+         "numValues": 38375,
+         "codec": "UNCOMPRESSED",
+         "startPageIdx": 215,
+         "numPages": 10
+        }
+       },
+       "segmentIndex": 0
+      }
+     ],
+     "childSegments": 1,
+     "nonconsecutiveRows": [],
+     "nonmonotonicEndRows": [],
+     "maxEndOffset": 5704
+    },
+    "la": {
+     "columnID": 8,
+     "logicalType": "INT64[2][]",
+     "chunks": [
+      {
+       "logicalType": "INT64[2][]",
+       "main": {
+        "numValues": 3000,
+        "codec": "UNCOMPRESSED",
+        "startPageIdx": 4294967295,
+        "numPages": 0
+       },
+       "null": {
+        "numValues": 3000,
+        "codec": "BOOLEAN_BITPACKING",
+        "startPageIdx": 959,
+        "numPages": 1
+       },
+       "size": {
+        "numValues": 3000,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 960,
+        "numPages": 1
+       },
+       "sizeHasNullChunk": false,
+       "offset": {
+        "numValues": 3000,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 976,
+        "numPages": 2
+       },
+       "offsetHasNullChunk": false,
+       "data": {
+        "logicalType": "INT64[2]",
+        "main": {
+         "numValues": 9457,
+         "codec": "UNCOMPRESSED",
+         "startPageIdx": 4294967295,
+         "numPages": 0
+        },
+        "null": {
+         "numValues": 9457,
+         "codec": "BOOLEAN_BITPACKING",
+         "startPageIdx": 961,
+         "numPages": 1
+        },
+        "size": {
+         "numValues": 9457,
+         "codec": "INTEGER_BITPACKING",
+         "startPageIdx": 962,
+         "numPages": 1
+        },
+        "sizeHasNullChunk": false,
+        "offset": {
+         "numValues": 9457,
+         "codec": "INTEGER_BITPACKING",
+         "startPageIdx": 971,
+         "numPages": 5
+        },
+        "offsetHasNullChunk": false,
+        "data": {
+         "logicalType": "INT64",
+         "main": {
+          "numValues": 17956,
+          "codec": "INTEGER_BITPACKING",
+          "startPageIdx": 963,
+          "numPages": 7
+         },
+         "null": {
+          "numValues": 17956,
+          "codec": "BOOLEAN_BITPACKING",
+          "startPageIdx": 970,
+          "numPages": 1
+         }
+        }
+       },
+       "segmentIndex": 0
+      }
+     ],
+     "childSegments": 1,
+     "nonconsecutiveRows": [],
+     "nonmonotonicEndRows": [],
+     "maxEndOffset": 9457
+    },
+    "al": {
+     "columnID": 9,
+     "logicalType": "INT64[][2]",
+     "chunks": [
+      {
+       "logicalType": "INT64[][2]",
+       "main": {
+        "numValues": 3000,
+        "codec": "UNCOMPRESSED",
+        "startPageIdx": 4294967295,
+        "numPages": 0
+       },
+       "null": {
+        "numValues": 3000,
+        "codec": "BOOLEAN_BITPACKING",
+        "startPageIdx": 978,
+        "numPages": 1
+       },
+       "size": {
+        "numValues": 3000,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 979,
+        "numPages": 1
+       },
+       "sizeHasNullChunk": false,
+       "offset": {
+        "numValues": 3000,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 991,
+        "numPages": 2
+       },
+       "offsetHasNullChunk": false,
+       "data": {
+        "logicalType": "INT64[]",
+        "main": {
+         "numValues": 5706,
+         "codec": "UNCOMPRESSED",
+         "startPageIdx": 4294967295,
+         "numPages": 0
+        },
+        "null": {
+         "numValues": 5706,
+         "codec": "BOOLEAN_BITPACKING",
+         "startPageIdx": 980,
+         "numPages": 1
+        },
+        "size": {
+         "numValues": 5706,
+         "codec": "INTEGER_BITPACKING",
+         "startPageIdx": 981,
+         "numPages": 1
+        },
+        "sizeHasNullChunk": false,
+        "offset": {
+         "numValues": 5706,
+         "codec": "INTEGER_BITPACKING",
+         "startPageIdx": 988,
+         "numPages": 3
+        },
+        "offsetHasNullChunk": false,
+        "data": {
+         "logicalType": "INT64",
+         "main": {
+          "numValues": 12808,
+          "codec": "INTEGER_BITPACKING",
+          "startPageIdx": 982,
+          "numPages": 5
+         },
+         "null": {
+          "numValues": 12808,
+          "codec": "BOOLEAN_BITPACKING",
+          "startPageIdx": 987,
+          "numPages": 1
+         }
+        }
+       },
+       "segmentIndex": 0
+      }
+     ],
+     "childSegments": 1,
+     "nonconsecutiveRows": [],
+     "nonmonotonicEndRows": [],
+     "maxEndOffset": 5706
+    },
+    "li32": {
+     "columnID": 10,
+     "logicalType": "INT32[]",
+     "chunks": [
+      {
+       "logicalType": "INT32[]",
+       "main": {
+        "numValues": 3000,
+        "codec": "UNCOMPRESSED",
+        "startPageIdx": 4294967295,
+        "numPages": 0
+       },
+       "null": {
+        "numValues": 3000,
+        "codec": "BOOLEAN_BITPACKING",
+        "startPageIdx": 259,
+        "numPages": 1
+       },
+       "size": {
+        "numValues": 3000,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 262,
+        "numPages": 1
+       },
+       "sizeHasNullChunk": false,
+       "offset": {
+        "numValues": 3000,
+        "codec": "INTEGER_BITPACKING",
+        "startPageIdx": 260,
+        "numPages": 2
+       },
+       "offsetHasNullChunk": false,
+       "data": {
+        "logicalType": "INT32",
+        "main": {
+         "numValues": 9258,
+         "codec": "UNCOMPRESSED",
+         "startPageIdx": 263,
+         "numPages": 10
+        },
+        "null": {
+         "numValues": 9258,
+         "codec": "BOOLEAN_BITPACKING",
+         "startPageIdx": 273,
+         "numPages": 1
+        }
+       },
+       "segmentIndex": 0
+      }
+     ],
+     "childSegments": 1,
+     "nonconsecutiveRows": [],
+     "nonmonotonicEndRows": [],
+     "maxEndOffset": 9258
+    }
+   },
+   "listColumnsNotes": [
+    "chunks[*] is one entry per on-disk segment of the top-level column chunk; each segment owns its size (UINT32), offset (UINT64 end offsets), null, and child data chunks, and its row ranges index only into its own child data chunk",
+    "childSegments = number of top-level segments = number of independent child domains",
+    "nonconsecutiveRows: ids whose stored start (end - size, every row incl. null rows, raw stored values) differs from the previous row's stored end in the same segment (0 before the first row of a segment); nonmonotonicEndRows: ids whose stored end is below the previous row's stored end",
+    "maxEndOffset: the largest stored end offset over all rows and segments"
+   ],
+   "valuesFile": "scan-list-db/expected-values.json",
+   "captures": [
+    {
+     "label": "count-L",
+     "statement": "MATCH (n:L) RETURN count(n);",
+     "outputMode": "csv",
+     "rawFile": "scan-list-db/count-L.raw.txt",
+     "normalizedFile": "scan-list-db/count-L.txt",
+     "expectedRowsFile": "scan-list-db/count-L.expected.json",
+     "columns": [
+      "COUNT(n._ID)"
+     ],
+     "tuples": 1
+    },
+    {
+     "label": "table-info-L",
+     "statement": "CALL table_info('L') RETURN *;",
+     "outputMode": "csv",
+     "rawFile": "scan-list-db/table-info-L.raw.txt",
+     "normalizedFile": "scan-list-db/table-info-L.txt",
+     "expectedRowsFile": "scan-list-db/table-info-L.expected.json",
+     "columns": [
+      "property id",
+      "name",
+      "type",
+      "default expression",
+      "primary key"
+     ],
+     "tuples": 11
+    },
+    {
+     "label": "column-L-li",
+     "statement": "MATCH (n:L) RETURN n.id, n.li ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-list-db/column-L-li.raw.txt",
+     "normalizedFile": "scan-list-db/column-L-li.txt",
+     "expectedRowsFile": "scan-list-db/column-L-li.expected.json",
+     "columns": [
+      "n.id",
+      "n.li"
+     ],
+     "tuples": 3000
+    },
+    {
+     "label": "column-L-ls",
+     "statement": "MATCH (n:L) RETURN n.id, n.ls ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-list-db/column-L-ls.raw.txt",
+     "normalizedFile": "scan-list-db/column-L-ls.txt",
+     "expectedRowsFile": "scan-list-db/column-L-ls.expected.json",
+     "columns": [
+      "n.id",
+      "n.ls"
+     ],
+     "tuples": 3000
+    },
+    {
+     "label": "column-L-lb",
+     "statement": "MATCH (n:L) RETURN n.id, n.lb ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-list-db/column-L-lb.raw.txt",
+     "normalizedFile": "scan-list-db/column-L-lb.txt",
+     "expectedRowsFile": "scan-list-db/column-L-lb.expected.json",
+     "columns": [
+      "n.id",
+      "n.lb"
+     ],
+     "tuples": 3000
+    },
+    {
+     "label": "column-L-ld",
+     "statement": "MATCH (n:L) RETURN n.id, n.ld ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-list-db/column-L-ld.raw.txt",
+     "normalizedFile": "scan-list-db/column-L-ld.txt",
+     "expectedRowsFile": "scan-list-db/column-L-ld.expected.json",
+     "columns": [
+      "n.id",
+      "n.ld"
+     ],
+     "tuples": 3000
+    },
+    {
+     "label": "column-L-lll",
+     "statement": "MATCH (n:L) RETURN n.id, n.lll ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-list-db/column-L-lll.raw.txt",
+     "normalizedFile": "scan-list-db/column-L-lll.txt",
+     "expectedRowsFile": "scan-list-db/column-L-lll.expected.json",
+     "columns": [
+      "n.id",
+      "n.lll"
+     ],
+     "tuples": 3000
+    },
+    {
+     "label": "column-L-a2",
+     "statement": "MATCH (n:L) RETURN n.id, n.a2 ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-list-db/column-L-a2.raw.txt",
+     "normalizedFile": "scan-list-db/column-L-a2.txt",
+     "expectedRowsFile": "scan-list-db/column-L-a2.expected.json",
+     "columns": [
+      "n.id",
+      "n.a2"
+     ],
+     "tuples": 3000
+    },
+    {
+     "label": "column-L-as2",
+     "statement": "MATCH (n:L) RETURN n.id, n.as2 ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-list-db/column-L-as2.raw.txt",
+     "normalizedFile": "scan-list-db/column-L-as2.txt",
+     "expectedRowsFile": "scan-list-db/column-L-as2.expected.json",
+     "columns": [
+      "n.id",
+      "n.as2"
+     ],
+     "tuples": 3000
+    },
+    {
+     "label": "column-L-la",
+     "statement": "MATCH (n:L) RETURN n.id, n.la ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-list-db/column-L-la.raw.txt",
+     "normalizedFile": "scan-list-db/column-L-la.txt",
+     "expectedRowsFile": "scan-list-db/column-L-la.expected.json",
+     "columns": [
+      "n.id",
+      "n.la"
+     ],
+     "tuples": 3000
+    },
+    {
+     "label": "column-L-al",
+     "statement": "MATCH (n:L) RETURN n.id, n.al ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-list-db/column-L-al.raw.txt",
+     "normalizedFile": "scan-list-db/column-L-al.txt",
+     "expectedRowsFile": "scan-list-db/column-L-al.expected.json",
+     "columns": [
+      "n.id",
+      "n.al"
+     ],
+     "tuples": 3000
+    },
+    {
+     "label": "column-L-li32",
+     "statement": "MATCH (n:L) RETURN n.id, n.li32 ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-list-db/column-L-li32.raw.txt",
+     "normalizedFile": "scan-list-db/column-L-li32.txt",
+     "expectedRowsFile": "scan-list-db/column-L-li32.expected.json",
+     "columns": [
+      "n.id",
+      "n.li32"
+     ],
+     "tuples": 3000
+    }
+   ]
   }
  },
  "negatives": [
@@ -4806,6 +7022,176 @@
    "oracle": {
     "exitCode": 0,
     "observation": "Error: Storage exception: String dictionary has an invalid first offset."
+   }
+  },
+  {
+   "id": "list-size-exceeds-end",
+   "sourceDb": "scan-list-db",
+   "fixtureFile": null,
+   "appliedAtTestTime": true,
+   "appliedAtTestTimeNote": "tests copy the pristine database into a temporary directory, check originalBytes at absoluteOffset, and write replacementBytes; no mutated copy is committed",
+   "column": "li",
+   "targetRow": 0,
+   "segmentIndex": 0,
+   "mutation": {
+    "absoluteOffset": 3260416,
+    "originalBytes": "0200",
+    "replacementBytes": "0300",
+    "note": "li row 0 (segment 0, row 0): stored size 2 -> 3 = end offset + 1 in the UINT32 size chunk"
+   },
+   "expectedFailure": "preflight of the first morsel: row 0 size 3 exceeds its end offset 2 (start would underflow); no row of morsel 0 is published",
+   "decoderCheck": {
+    "validationRaises": true,
+    "column": "li",
+    "condition": "sizeExceedsEndOffset",
+    "firstInvalidRow": 0,
+    "segmentIndex": 0,
+    "rowInSegment": 0,
+    "morsel": 0,
+    "size": 3,
+    "endOffset": "2",
+    "segmentChildCount": 69636
+   },
+   "probe": "MATCH (n:L) WHERE n.id = 0 RETURN n.li;",
+   "oracle": {
+    "exitCode": -11,
+    "observation": "exit -11 with no diagnostic line"
+   }
+  },
+  {
+   "id": "list-end-beyond-children",
+   "sourceDb": "scan-list-db",
+   "fixtureFile": null,
+   "appliedAtTestTime": true,
+   "appliedAtTestTimeNote": "tests copy the pristine database into a temporary directory, check originalBytes at absoluteOffset, and write replacementBytes; no mutated copy is committed",
+   "column": "li",
+   "targetRow": 1,
+   "segmentIndex": 0,
+   "mutation": {
+    "absoluteOffset": 3461122,
+    "originalBytes": "0e0028",
+    "replacementBytes": "0a202a",
+    "note": "li row 1 (segment 0, row 1): end offset 7 -> 69637 = segment child count 69636 + 1 in the UINT64 offset chunk"
+   },
+   "expectedFailure": "preflight: row 1 end offset 69637 exceeds segment 0's child domain of 69636 values",
+   "decoderCheck": {
+    "validationRaises": true,
+    "column": "li",
+    "condition": "endOffsetBeyondChildDomain",
+    "firstInvalidRow": 1,
+    "segmentIndex": 0,
+    "rowInSegment": 1,
+    "morsel": 0,
+    "size": 5,
+    "endOffset": "69637",
+    "segmentChildCount": 69636
+   },
+   "probe": "MATCH (n:L) WHERE n.id = 1 RETURN n.li;",
+   "oracle": {
+    "exitCode": 0,
+    "observation": "opened successfully; query executed"
+   }
+  },
+  {
+   "id": "array-wrong-size",
+   "sourceDb": "scan-list-db",
+   "fixtureFile": null,
+   "appliedAtTestTime": true,
+   "appliedAtTestTimeNote": "tests copy the pristine database into a temporary directory, check originalBytes at absoluteOffset, and write replacementBytes; no mutated copy is committed",
+   "column": "a2",
+   "targetRow": 1,
+   "segmentIndex": 0,
+   "mutation": {
+    "absoluteOffset": 3903488,
+    "originalBytes": "aa",
+    "replacementBytes": "ae",
+    "note": "a2 row 1 (segment 0, row 1): stored size 2 -> 3 in the UINT32 size chunk"
+   },
+   "expectedFailure": "preflight: non-null INT64[2] row 1 stores size 3 != declared array size 2",
+   "decoderCheck": {
+    "validationRaises": true,
+    "column": "a2",
+    "condition": "arraySizeMismatch",
+    "firstInvalidRow": 1,
+    "segmentIndex": 0,
+    "rowInSegment": 1,
+    "morsel": 0,
+    "size": 3,
+    "endOffset": "4",
+    "segmentChildCount": 5672
+   },
+   "probe": "MATCH (n:L) WHERE n.id = 1 RETURN n.a2;",
+   "oracle": {
+    "exitCode": 0,
+    "observation": "opened successfully; query executed"
+   }
+  },
+  {
+   "id": "list-later-morsel-corruption",
+   "sourceDb": "scan-list-db",
+   "fixtureFile": null,
+   "appliedAtTestTime": true,
+   "appliedAtTestTimeNote": "tests copy the pristine database into a temporary directory, check originalBytes at absoluteOffset, and write replacementBytes; no mutated copy is committed",
+   "column": "li",
+   "targetRow": 2048,
+   "segmentIndex": 1,
+   "mutation": {
+    "absoluteOffset": 3470464,
+    "originalBytes": "0100",
+    "replacementBytes": "0b07",
+    "note": "li row 2048 (segment 1, row 576, morsel 1): stored size 1 -> 1803 = end offset + 1"
+   },
+   "expectedFailure": "morsel 0 (ids 0..2047) scans and publishes; the morsel containing row 2048 fails its preflight entirely (size exceeds end) with no partial output",
+   "decoderCheck": {
+    "validationRaises": true,
+    "column": "li",
+    "condition": "sizeExceedsEndOffset",
+    "firstInvalidRow": 2048,
+    "segmentIndex": 1,
+    "rowInSegment": 576,
+    "morsel": 1,
+    "size": 1803,
+    "endOffset": "1802",
+    "segmentChildCount": 64023
+   },
+   "probe": "MATCH (n:L) WHERE n.id = 2048 RETURN n.li;",
+   "oracle": {
+    "exitCode": -11,
+    "observation": "exit -11 with no diagnostic line"
+   }
+  },
+  {
+   "id": "list-offset-overflow",
+   "sourceDb": "scan-list-db",
+   "fixtureFile": null,
+   "appliedAtTestTime": true,
+   "appliedAtTestTimeNote": "tests copy the pristine database into a temporary directory, check originalBytes at absoluteOffset, and write replacementBytes; no mutated copy is committed",
+   "column": "li",
+   "targetRow": 0,
+   "segmentIndex": 0,
+   "mutation": {
+    "absoluteOffset": 4067774,
+    "originalBytes": "0200000000000000000000000000000004100100000000000000000000000000",
+    "replacementBytes": "0200000000000080000000000000000004100100000000800000000000000000",
+    "note": "li segment 0 offset chunk (INTEGER_BITPACKING, bit width 17, frame of reference 0): CompressionMetadata min 2 -> 9223372036854775810 and max 69636 -> 9223372036854845444 (u64 in the first 8 bytes of each 16-byte field). Native IntegerBitpacking<uint64_t>::getPackingInfo compares unsigned, so the bit width stays 17 and the frame of reference becomes 9223372036854775810 (min + 2^63): every end offset of segment 0 decodes as stored packed value + 9223372036854775810, i.e. original - 0 + 9223372036854775810 >= 2^63. A data-page patch cannot reach 2^63 because the packed width bounds each value to frame of reference + 2^width - 1; a signed reading of the patched min/max sees negative values and derives a different packing"
+   },
+   "expectedFailure": "preflight: row 0 end offset >= 2^63 (unsigned); an unsigned-aware conversion rejects it before any signed arithmetic or child read",
+   "decoderCheck": {
+    "validationRaises": true,
+    "column": "li",
+    "condition": "endOffsetNotRepresentableAsInt64",
+    "firstInvalidRow": 0,
+    "segmentIndex": 0,
+    "rowInSegment": 0,
+    "morsel": 0,
+    "size": 2,
+    "endOffset": "9223372036854775812",
+    "segmentChildCount": 69636
+   },
+   "probe": "MATCH (n:L) WHERE n.id = 0 RETURN n.li;",
+   "oracle": {
+    "exitCode": -11,
+    "observation": "exit -11 with no diagnostic line"
    }
   }
  ],
@@ -5093,6 +7479,158 @@
   "scan-multi-segment-string-db/window-segment-2-ms.txt": {
    "sha256": "8f1ca2609b0608ddc7ea33542f7b01928f1dc8c73b6f6009c72fb189959f28ca",
    "size": 49141
+  },
+  "scan-list-db/column-L-a2.expected.json": {
+   "sha256": "fc3f8a12fbc2edfdc11a61357b464bec824e3f0c39806b156deae2b048bc29b0",
+   "size": 104110
+  },
+  "scan-list-db/column-L-a2.raw.txt": {
+   "sha256": "8c58fb5fd6854880c0e31524dae0f035238de41a2ceb576ff57e358846865764",
+   "size": 49963
+  },
+  "scan-list-db/column-L-a2.txt": {
+   "sha256": "79a09c4c0c31d5fd2cf0a71637d4f480cb618a8a7b9fc20da2bfb9d32a25327b",
+   "size": 49822
+  },
+  "scan-list-db/column-L-al.expected.json": {
+   "sha256": "e3e50c32e06534c8a968f610e48cf665f5081c6d6ca38ecf834438aa40c27519",
+   "size": 145556
+  },
+  "scan-list-db/column-L-al.raw.txt": {
+   "sha256": "c81be6f08788f8fed4cdd7338d77cf1b2ba83bbb7da89fda5ffd9c84d1944347",
+   "size": 91443
+  },
+  "scan-list-db/column-L-al.txt": {
+   "sha256": "191ae59e0909e4032988bc546c3e14b3211a2cf912e0dd727e56e6a2e0b16c2d",
+   "size": 91302
+  },
+  "scan-list-db/column-L-as2.expected.json": {
+   "sha256": "e187949d2e5b3de5d81b05f35bb388216eaaade2239cb5464ca5679fbede7f29",
+   "size": 162778
+  },
+  "scan-list-db/column-L-as2.raw.txt": {
+   "sha256": "f9e16213f909be3f3cfcbd99bef93aba310a62d67cab3ee3ea8c1e6d0a48b45a",
+   "size": 76979
+  },
+  "scan-list-db/column-L-as2.txt": {
+   "sha256": "82991a4eb674fc99356dd83fe419a0bc2712e92dbdc4e3226ce3c2dd958a0665",
+   "size": 76838
+  },
+  "scan-list-db/column-L-la.expected.json": {
+   "sha256": "589c239b3e983aaab29ff65f86fb784c2127b0b2e193e59667cb14754643f354",
+   "size": 174584
+  },
+  "scan-list-db/column-L-la.raw.txt": {
+   "sha256": "ec863493576a4fde1e1e0ede61aef7b36e207bfb33b6e5475e6e02be76612d5d",
+   "size": 120099
+  },
+  "scan-list-db/column-L-la.txt": {
+   "sha256": "d83a96b1d16cad30cb02419d9455e36068bb0e6993f40189d0804a64d875eeab",
+   "size": 119958
+  },
+  "scan-list-db/column-L-lb.expected.json": {
+   "sha256": "0760a66f17163f8f72f6d9a971926e026a3f68de08a567ab3d462df14b5338b5",
+   "size": 130113
+  },
+  "scan-list-db/column-L-lb.raw.txt": {
+   "sha256": "f020672b632dca6b5d12c780bc3142bb8e43f753f4a6638f770948fdec1c5ff0",
+   "size": 74795
+  },
+  "scan-list-db/column-L-lb.txt": {
+   "sha256": "a1efd7d1756e37c2ba6ba8843e061f577514cc6b127cb7c9a1deafe972aa1b82",
+   "size": 74653
+  },
+  "scan-list-db/column-L-ld.expected.json": {
+   "sha256": "88b1cb65ee98df0a1a623b0e2b936155e79f64a8f1b9a227e460515b2d69da50",
+   "size": 180348
+  },
+  "scan-list-db/column-L-ld.raw.txt": {
+   "sha256": "e187a80fa3decde2df8926dee2d1bb66803b15a8d25c9fe8273ef9855f4a5911",
+   "size": 125041
+  },
+  "scan-list-db/column-L-ld.txt": {
+   "sha256": "7e9e9369b3814d981e8f5355f0577e3fe1946f57dfecd11186e59672baaf13ed",
+   "size": 124900
+  },
+  "scan-list-db/column-L-li.expected.json": {
+   "sha256": "cae19b6257766632a4e4e166f5ecfaa98c57bbe341b5ad2d5a2edb67cd5d9e2a",
+   "size": 1186740
+  },
+  "scan-list-db/column-L-li.raw.txt": {
+   "sha256": "0ce00ab2ee7e4a57aa13404e5dfbde5639659baff16a328fecd4fd9042b36f85",
+   "size": 1131399
+  },
+  "scan-list-db/column-L-li.txt": {
+   "sha256": "4a87dee514f4ab69dda763829e048d7c42c60cf1162b15bfb7601e050aea8d34",
+   "size": 1131258
+  },
+  "scan-list-db/column-L-li32.expected.json": {
+   "sha256": "150c44484d82bf0ce58e9f37b392b2b7a231922549abfae8101ccef8cd035184",
+   "size": 112142
+  },
+  "scan-list-db/column-L-li32.raw.txt": {
+   "sha256": "44e3f3a9284ed403207f66cdac2c082ba41a0438b6dc3e3cbcc0795328aed1ac",
+   "size": 56758
+  },
+  "scan-list-db/column-L-li32.txt": {
+   "sha256": "1a73f448def57586b9023db421627890214ce01f8d3af199d08ae3970a7d23dc",
+   "size": 56616
+  },
+  "scan-list-db/column-L-lll.expected.json": {
+   "sha256": "f63d5e952c3a89cd32c33dec697b0e6becd47c1565e160c621ed2cc4143d2f1e",
+   "size": 187248
+  },
+  "scan-list-db/column-L-lll.raw.txt": {
+   "sha256": "cd16d8eee4185956f9272983a0baa11e9aa06a40b3379c5fe9f498900aa07af9",
+   "size": 132469
+  },
+  "scan-list-db/column-L-lll.txt": {
+   "sha256": "39020b2ea51e7885a02ac343b031f8963306d4ddef725778208dcde84659ddf4",
+   "size": 132328
+  },
+  "scan-list-db/column-L-ls.expected.json": {
+   "sha256": "8d4494eabe3db0a5f4b5f47a6388608127bdf22892670c067bf4d330e5f02998",
+   "size": 261716
+  },
+  "scan-list-db/column-L-ls.raw.txt": {
+   "sha256": "cab8ff8a79a05194dc5225cb1b09b23f81401f2f9bc1dbfe59f9d74c56d2494c",
+   "size": 136340
+  },
+  "scan-list-db/column-L-ls.txt": {
+   "sha256": "46978986747805a035ddf7b9823e4654858c5511b12ef08b15ed00c22c5eb406",
+   "size": 136199
+  },
+  "scan-list-db/count-L.expected.json": {
+   "sha256": "31d64ddff575c3460ae161dfdb613f8d215f44964d4e3ee40f1321d34b985760",
+   "size": 71
+  },
+  "scan-list-db/count-L.raw.txt": {
+   "sha256": "947d09aa487cdedf1a761c406968ad3d274bd858b42f6a9dcfd22b33229838fa",
+   "size": 239
+  },
+  "scan-list-db/count-L.txt": {
+   "sha256": "297621238aab4f46ab8f8705c0788835a9cccdf5a823851d4ca84cf823fa006d",
+   "size": 97
+  },
+  "scan-list-db/expected-values.json": {
+   "sha256": "c170e50455cfd9090e858d68e976759a66a0b88befd378c08744395575e10df2",
+   "size": 1849071
+  },
+  "scan-list-db/scan-list-db": {
+   "sha256": "b1c43169c9d58be46368d426e09246a20ff22542359d1cf7be8dcfc1cc710f69",
+   "size": 4079616
+  },
+  "scan-list-db/table-info-L.expected.json": {
+   "sha256": "a4e6eec124c8b4274c04936a60f312f9fe05c524ce47e0e04753281c8e12a5e1",
+   "size": 806
+  },
+  "scan-list-db/table-info-L.raw.txt": {
+   "sha256": "6411004df4a7e8d74472794f9534582d76c70ebb6712e3d67ee60c2ba0980fc4",
+   "size": 552
+  },
+  "scan-list-db/table-info-L.txt": {
+   "sha256": "df44ea862a872e60fd0fbbcb1f1187ee4d8e8ba3bf2b91080f3544c0b8fbaeee",
+   "size": 411
   }
  },
  "notes": [
@@ -5192,6 +7730,12 @@
     "satisfied": true,
     "satisfiedBy": "databases.scan-multi-segment-string-db.stringSegments",
     "detail": "ms.s spans 3 segments with numValues [56768, 56768, 1152], each with its own dictionary"
+   },
+   {
+    "id": "listArrayColumns",
+    "satisfied": true,
+    "satisfiedBy": "databases.scan-list-db.listColumns + negatives[sourceDb=scan-list-db]",
+    "detail": "LIST/ARRAY columns over every admitted leaf with nested levels, null/empty parents, null elements, long lists, checkpointed updates (out of place for li/ls/lll, in place for lb, which leaves nonzero-based ranges), and five test-time range negatives"
    },
    {
     "id": "multiGroupSizeBudget",

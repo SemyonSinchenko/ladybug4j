@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.SideEffect;
 import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLambdaExpression;
 import java.util.List;
 import java.util.Objects;
 
@@ -524,6 +525,143 @@ public sealed interface BoundExpression {
           + (overload.distinct() ? "DISTINCT " : "")
           + BoundExpression.renderAll(children)
           + ")";
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof BoundExpression that && uniqueName.equals(that.uniqueName());
+    }
+
+    @Override
+    public int hashCode() {
+      return uniqueName.hashCode();
+    }
+  }
+
+  /**
+   * A list lambda's variable, native {@code VariableExpression} from {@code
+   * Binder::createVariable}: it denotes the current element of the list the lambda runs over, so it
+   * has the list's complete child type and is valid only inside the lambda body. Its alias is the
+   * variable name.
+   */
+  record VariableExpression(
+      String uniqueName, String variableName, LogicalType type, String alias, SourceSpan span)
+      implements BoundExpression {
+
+    public VariableExpression {
+      Objects.requireNonNull(uniqueName, "uniqueName");
+      Objects.requireNonNull(variableName, "variableName");
+      Objects.requireNonNull(type, "type");
+      Objects.requireNonNull(span, "span");
+    }
+
+    @Override
+    public ExpressionType expressionType() {
+      return ExpressionType.VARIABLE;
+    }
+
+    /** A list element may be null. */
+    @Override
+    public boolean nullable() {
+      return true;
+    }
+
+    @Override
+    public List<BoundExpression> children() {
+      return List.of();
+    }
+
+    @Override
+    public VariableExpression withAlias(String alias) {
+      return new VariableExpression(uniqueName, variableName, type, alias, span);
+    }
+
+    @Override
+    public String renderInternal() {
+      return variableName;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof BoundExpression that && uniqueName.equals(that.uniqueName());
+    }
+
+    @Override
+    public int hashCode() {
+      return uniqueName.hashCode();
+    }
+  }
+
+  /**
+   * A lambda argument, native {@code LambdaExpression}: named by its parsed text, typed by its body
+   * once the list lambda function binds it. An unbound lambda (no body yet) has type {@code ANY}.
+   * Its only child is the body, so expression walkers see the parent-row values the body captures;
+   * the variables appear only inside it.
+   */
+  record LambdaExpression(
+      String uniqueName,
+      String rawName,
+      ParsedLambdaExpression parsed,
+      List<VariableExpression> variables,
+      BoundExpression body,
+      String alias,
+      SourceSpan span)
+      implements BoundExpression {
+
+    /**
+     * {@code parsed} is the parser node of an unbound lambda, which its list lambda function binds;
+     * a bound lambda drops it, so no parser AST stays reachable from a bound statement.
+     */
+    public LambdaExpression {
+      Objects.requireNonNull(uniqueName, "uniqueName");
+      Objects.requireNonNull(rawName, "rawName");
+      variables = List.copyOf(variables);
+      Objects.requireNonNull(span, "span");
+      if ((parsed == null) == (body == null)) {
+        throw new IllegalArgumentException("a lambda has either its parser node or its body");
+      }
+    }
+
+    /** Whether the body has been bound. */
+    public boolean isBound() {
+      return body != null;
+    }
+
+    @Override
+    public ExpressionType expressionType() {
+      return ExpressionType.LAMBDA;
+    }
+
+    @Override
+    public LogicalType type() {
+      return body == null ? LogicalType.ANY : body.type();
+    }
+
+    @Override
+    public boolean nullable() {
+      return body == null || body.nullable();
+    }
+
+    @Override
+    public List<BoundExpression> children() {
+      return body == null ? List.of() : List.of(body);
+    }
+
+    @Override
+    public LambdaExpression withAlias(String alias) {
+      return new LambdaExpression(uniqueName, rawName, parsed, variables, body, alias, span);
+    }
+
+    /** This lambda with its bound variables and body. */
+    public LambdaExpression bound(
+        List<VariableExpression> boundVariables, BoundExpression boundBody) {
+      return new LambdaExpression(
+          uniqueName, rawName, null, boundVariables, boundBody, alias, span);
+    }
+
+    @Override
+    public String renderInternal() {
+      return rawName;
     }
 
     @Override

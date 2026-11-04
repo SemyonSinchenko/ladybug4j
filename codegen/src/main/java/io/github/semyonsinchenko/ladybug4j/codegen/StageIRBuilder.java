@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.function.ErrorBehavior;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.NullRule;
 import io.github.semyonsinchenko.ladybug4j.function.SideEffect;
+import io.github.semyonsinchenko.ladybug4j.function.VectorCapability;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -116,10 +117,39 @@ final class StageIRBuilder {
     return switch (description) {
       case ExpressionDescription.Reference reference -> reference(reference);
       case ExpressionDescription.Literal literal -> literal(literal);
-      case ExpressionDescription.Function function -> call(function);
+      case ExpressionDescription.Function function ->
+          function.kernel().capability() == VectorCapability.STRUCTURAL
+              ? structural(function.kernel(), function.type(), function.source())
+              : call(function);
+      case ExpressionDescription.ListLambda lambda ->
+          structural(lambda.kernel(), lambda.type(), lambda.source());
+      case ExpressionDescription.LambdaVariable variable ->
+          unsupported(variable.type(), variable.source());
       case ExpressionDescription.Unsupported unsupported ->
           unsupported(unsupported.type(), unsupported.source());
     };
+  }
+
+  /**
+   * A list or array kernel, or a list lambda: an {@link StageIR.Op#UNSUPPORTED} node that keeps the
+   * descriptor, so the classification reports its specific fusion boundary. Its operands are not
+   * lowered; the region falls back to the scalar path, which runs the generated kernels.
+   */
+  private int structural(KernelDescriptor kernel, LogicalTypeId type, SourceRef source) {
+    return node(
+        StageIR.Op.UNSUPPORTED,
+        List.of(),
+        kernel,
+        -1,
+        -1,
+        type,
+        PhysicalTypeId.ANY,
+        true,
+        StageIR.Encoding.FLAT,
+        StageIR.FLAT,
+        ErrorBehavior.NEVER,
+        SideEffect.NONE,
+        source);
   }
 
   private int reference(ExpressionDescription.Reference reference) {

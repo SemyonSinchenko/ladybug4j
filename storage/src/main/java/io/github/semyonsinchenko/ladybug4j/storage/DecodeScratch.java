@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
@@ -9,9 +10,10 @@ import java.lang.foreign.MemorySegment;
 
 /**
  * Reusable governed native decode scratch of one scan state: a few named slots (CSR header windows,
- * dictionary indexes and offsets, masked-count neighbor offsets) that grow geometrically under the
- * governor and are reused across batches, so steady-state decode allocates nothing. Slot contents
- * are not preserved across growth.
+ * dictionary indexes and offsets, masked-count neighbor offsets, string preflight validity, and
+ * list sizes, end offsets, and preflight validity per nesting depth) that grow geometrically under
+ * the governor and are reused across batches, so steady-state decode allocates nothing. Slot
+ * contents are not preserved across growth.
  *
  * <p>Lifetime: one scan state ({@code WORKER_LOCAL}); not thread-safe.
  */
@@ -35,7 +37,32 @@ final class DecodeScratch implements AutoCloseable {
   /** Per-row dictionary byte ranges of one string morsel. */
   static final int DICTIONARY_RANGES = 5;
 
-  private static final int SLOTS = 6;
+  /** The validity of one string element batch checked by a list preflight. */
+  static final int STRING_VALIDITY = 6;
+
+  /**
+   * The first slot of the list size, end-offset, and preflight validity slots, three per list
+   * nesting depth.
+   */
+  private static final int LIST_SLOTS = 7;
+
+  private static final int SLOTS = LIST_SLOTS + 3 * (Limits.MAX_NESTING_DEPTH + 1);
+
+  /** The native sizes of one list morsel's rows at nesting depth {@code depth}. */
+  static int listSizes(int depth) {
+    return LIST_SLOTS + 3 * depth;
+  }
+
+  /** The native end offsets of one list morsel's rows at nesting depth {@code depth}. */
+  static int listEnds(int depth) {
+    return LIST_SLOTS + 3 * depth + 1;
+  }
+
+  /** The validity of one preflighted child batch of list rows at nesting depth {@code depth}. */
+  static int listValidity(int depth) {
+    return LIST_SLOTS + 3 * depth + 2;
+  }
+
   private static final long MIN_BYTES = 4096;
 
   private final MemoryGovernor governor;

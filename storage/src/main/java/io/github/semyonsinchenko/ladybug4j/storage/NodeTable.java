@@ -26,7 +26,8 @@ import java.util.Map;
  * internal-ID column synthesizes dense {@code (tableId, offset)} pairs from group geometry and
  * never reads a page.
  *
- * <p>CSR relationship groups, write columns, local storage, and nested columns stay stable
+ * <p>LIST and ARRAY columns over decodable descendants scan through {@link ListColumn}. CSR
+ * relationship groups, write columns, local storage, and STRUCT, MAP, and UNION columns stay stable
  * placeholders: opening a scan that requires them fails with the stable unsupported-feature
  * diagnostic before any read. The stage-10 index surface delegates to the attached {@link
  * IndexStore} and leaves scans unchanged when no index is used.

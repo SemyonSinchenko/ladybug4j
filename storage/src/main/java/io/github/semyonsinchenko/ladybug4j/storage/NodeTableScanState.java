@@ -94,6 +94,15 @@ public final class NodeTableScanState implements NodeTableScan {
     return metrics;
   }
 
+  /**
+   * The accounting of the morsel in flight or last attempted: {@link #next} resets it per node
+   * group scan and folds it into {@link #metrics()} only when the group scan returns, so after a
+   * failure it holds what the failing morsel did. For tests.
+   */
+  ScanMetrics morselMetrics() {
+    return groupState.metrics;
+  }
+
   /** Zeroes the scan counters so the same state can be re-accounted. */
   public void resetMetrics() {
     metrics.reset();

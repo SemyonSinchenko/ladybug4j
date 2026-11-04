@@ -88,6 +88,14 @@ public record Schema(List<FactorizationGroup> groups, List<ScopeEntry> scope) {
     if (expression instanceof BoundExpression.LiteralExpression || inScope(expression)) {
       return true;
     }
+    // A lambda variable is bound by its enclosing list lambda, and a function without arguments,
+    // such as the empty list constructor, reads nothing.
+    if (expression instanceof BoundExpression.VariableExpression
+        || expression instanceof BoundExpression.ScalarFunctionExpression) {
+      if (expression.children().isEmpty()) {
+        return true;
+      }
+    }
     if (expression.children().isEmpty()) {
       return false;
     }

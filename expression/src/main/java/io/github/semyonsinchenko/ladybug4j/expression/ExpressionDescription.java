@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.expression;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
@@ -25,8 +26,16 @@ public sealed interface ExpressionDescription {
   /** The native evaluator family of this node. */
   EvaluatorFamily family();
 
-  /** The logical result type; {@link LogicalTypeId#ANY} for a placeholder family. */
-  LogicalTypeId type();
+  /** The logical result type ID; {@link LogicalTypeId#ANY} for a placeholder family. */
+  default LogicalTypeId type() {
+    return logicalType().id();
+  }
+
+  /**
+   * The complete logical result type, with every child type and array size of a {@code LIST} or
+   * {@code ARRAY}; {@code ANY} for a placeholder family.
+   */
+  LogicalType logicalType();
 
   /** The source span and rendering of the expression. */
   SourceRef source();
@@ -37,13 +46,23 @@ public sealed interface ExpressionDescription {
    * STRING}), or {@code null} of any of those types or of {@code ANY}.
    */
   final class Literal implements ExpressionDescription {
+    private final LogicalType logicalType;
     private final LogicalTypeId type;
     private final Object value;
     private final SourceRef source;
     private final int hash;
 
     public Literal(LogicalTypeId type, Object value, SourceRef source) {
-      this.type = Objects.requireNonNull(type, "type");
+      this(LogicalType.of(type), value, source);
+    }
+
+    /**
+     * A constant of a complete type; a {@code LIST} or {@code ARRAY} literal is always the typed
+     * null an implicit cast gives an untyped {@code NULL}.
+     */
+    public Literal(LogicalType logicalType, Object value, SourceRef source) {
+      this.logicalType = Objects.requireNonNull(logicalType, "logicalType");
+      this.type = logicalType.id();
       this.source = Objects.requireNonNull(source, "source");
       boolean typed =
           switch (type) {
@@ -52,7 +71,8 @@ public sealed interface ExpressionDescription {
             case INT128 -> value == null || value instanceof Int128;
             case DATE -> value == null || value instanceof Integer;
             case STRING -> value == null || value instanceof Utf8Constant;
-            case ANY -> value == null;
+            // An INTERNAL_ID literal is only the typed null a cast gives a list's NULL element.
+            case ANY, LIST, ARRAY, INTERNAL_ID -> value == null;
             case NODE,
                 REL,
                 RECURSIVE_REL,
@@ -73,11 +93,8 @@ public sealed interface ExpressionDescription {
                 TIMESTAMP_TZ,
                 INTERVAL,
                 DECIMAL,
-                INTERNAL_ID,
                 UINT128,
                 BLOB,
-                LIST,
-                ARRAY,
                 STRUCT,
                 MAP,
                 UNION,
@@ -91,7 +108,7 @@ public sealed interface ExpressionDescription {
             "literal of type " + type + " cannot hold " + describe(value));
       }
       this.value = value;
-      this.hash = Objects.hash(type, valueHash(value), source);
+      this.hash = Objects.hash(logicalType, valueHash(value), source);
     }
 
     @Override
@@ -100,8 +117,8 @@ public sealed interface ExpressionDescription {
     }
 
     @Override
-    public LogicalTypeId type() {
-      return type;
+    public LogicalType logicalType() {
+      return logicalType;
     }
 
     /** The constant, or {@code null}. */
@@ -118,7 +135,7 @@ public sealed interface ExpressionDescription {
     public boolean equals(Object other) {
       return other instanceof Literal that
           && hash == that.hash
-          && type == that.type
+          && logicalType.equals(that.logicalType)
           && valueEquals(value, that.value)
           && source.equals(that.source);
     }
@@ -153,12 +170,16 @@ public sealed interface ExpressionDescription {
 
   /** A read of an input vector already computed into the caller's chunks. */
   final class Reference implements ExpressionDescription {
-    private final LogicalTypeId type;
+    private final LogicalType type;
     private final DataPos position;
     private final SourceRef source;
     private final int hash;
 
     public Reference(LogicalTypeId type, DataPos position, SourceRef source) {
+      this(LogicalType.of(type), position, source);
+    }
+
+    public Reference(LogicalType type, DataPos position, SourceRef source) {
       this.type = Objects.requireNonNull(type, "type");
       this.position = Objects.requireNonNull(position, "position");
       this.source = Objects.requireNonNull(source, "source");
@@ -171,7 +192,7 @@ public sealed interface ExpressionDescription {
     }
 
     @Override
-    public LogicalTypeId type() {
+    public LogicalType logicalType() {
       return type;
     }
 
@@ -189,7 +210,7 @@ public sealed interface ExpressionDescription {
     public boolean equals(Object other) {
       return other instanceof Reference that
           && hash == that.hash
-          && type == that.type
+          && type.equals(that.type)
           && position.equals(that.position)
           && source.equals(that.source);
     }
@@ -210,7 +231,7 @@ public sealed interface ExpressionDescription {
     private final FunctionOverload overload;
     private final KernelDescriptor kernel;
     private final List<ExpressionDescription> children;
-    private final LogicalTypeId type;
+    private final LogicalType type;
     private final SourceRef source;
     private final int hash;
 
@@ -219,6 +240,16 @@ public sealed interface ExpressionDescription {
         KernelDescriptor kernel,
         List<ExpressionDescription> children,
         LogicalTypeId type,
+        SourceRef source) {
+      this(overload, kernel, children, LogicalType.of(type), source);
+    }
+
+    /** A function whose complete result type may be a {@code LIST} or {@code ARRAY}. */
+    public Function(
+        FunctionOverload overload,
+        KernelDescriptor kernel,
+        List<ExpressionDescription> children,
+        LogicalType type,
         SourceRef source) {
       this.overload = Objects.requireNonNull(overload, "overload");
       this.kernel = Objects.requireNonNull(kernel, "kernel");
@@ -229,7 +260,8 @@ public sealed interface ExpressionDescription {
         throw new IllegalArgumentException(
             "kernel " + kernel.implementation() + " does not implement " + overload.name());
       }
-      if (kernel.inputTypes().size() != this.children.size()) {
+      if (!kernel.implementation().isVarLength()
+          && kernel.inputTypes().size() != this.children.size()) {
         throw new IllegalArgumentException(
             overload.name()
                 + " kernel takes "
@@ -246,7 +278,7 @@ public sealed interface ExpressionDescription {
     }
 
     @Override
-    public LogicalTypeId type() {
+    public LogicalType logicalType() {
       return type;
     }
 
@@ -277,7 +309,7 @@ public sealed interface ExpressionDescription {
           && overload.equals(that.overload)
           && kernel.equals(that.kernel)
           && children.equals(that.children)
-          && type == that.type
+          && type.equals(that.type)
           && source.equals(that.source);
     }
 
@@ -306,7 +338,9 @@ public sealed interface ExpressionDescription {
       this.source = Objects.requireNonNull(source, "source");
       if (family == EvaluatorFamily.LITERAL
           || family == EvaluatorFamily.REFERENCE
-          || family == EvaluatorFamily.FUNCTION) {
+          || family == EvaluatorFamily.FUNCTION
+          || family == EvaluatorFamily.LAMBDA_PARAM
+          || family == EvaluatorFamily.LIST_LAMBDA) {
         throw new IllegalArgumentException(family + " is an implemented family");
       }
       this.hash = Objects.hash(family, source);
@@ -318,8 +352,8 @@ public sealed interface ExpressionDescription {
     }
 
     @Override
-    public LogicalTypeId type() {
-      return LogicalTypeId.ANY;
+    public LogicalType logicalType() {
+      return LogicalType.ANY;
     }
 
     @Override
@@ -342,6 +376,171 @@ public sealed interface ExpressionDescription {
     @Override
     public String toString() {
       return "Unsupported[" + family + " " + source.renderedText() + "]";
+    }
+  }
+
+  /**
+   * A lambda variable, native {@code LambdaParamEvaluator}'s expression: the current element of the
+   * enclosing list lambda whose variables include {@code variable}, a bound variable's unique name.
+   */
+  final class LambdaVariable implements ExpressionDescription {
+    private final LogicalType type;
+    private final String variable;
+    private final SourceRef source;
+    private final int hash;
+
+    public LambdaVariable(LogicalType type, String variable, SourceRef source) {
+      this.type = Objects.requireNonNull(type, "type");
+      this.variable = Objects.requireNonNull(variable, "variable");
+      this.source = Objects.requireNonNull(source, "source");
+      this.hash = Objects.hash(type, variable, source);
+    }
+
+    @Override
+    public EvaluatorFamily family() {
+      return EvaluatorFamily.LAMBDA_PARAM;
+    }
+
+    @Override
+    public LogicalType logicalType() {
+      return type;
+    }
+
+    /** The bound variable's unique name. */
+    public String variable() {
+      return variable;
+    }
+
+    @Override
+    public SourceRef source() {
+      return source;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof LambdaVariable that
+          && hash == that.hash
+          && type.equals(that.type)
+          && variable.equals(that.variable)
+          && source.equals(that.source);
+    }
+
+    @Override
+    public int hashCode() {
+      return hash;
+    }
+
+    @Override
+    public String toString() {
+      return "LambdaVariable[" + variable + " " + source.renderedText() + "]";
+    }
+  }
+
+  /**
+   * A list lambda function, native {@code ListLambdaEvaluator}'s expression: {@code LIST_TRANSFORM}
+   * or {@code LIST_FILTER} over a list, with the lambda's variables, all bound to each element, and
+   * its body, evaluated in the list's element domain. References in the body to the caller's inputs
+   * are the values captured from each element's parent row.
+   */
+  final class ListLambda implements ExpressionDescription {
+    private final FunctionOverload overload;
+    private final KernelDescriptor kernel;
+    private final ExpressionDescription list;
+    private final List<String> variables;
+    private final ExpressionDescription body;
+    private final LogicalType type;
+    private final SourceRef source;
+    private final int hash;
+
+    public ListLambda(
+        FunctionOverload overload,
+        KernelDescriptor kernel,
+        ExpressionDescription list,
+        List<String> variables,
+        ExpressionDescription body,
+        LogicalType type,
+        SourceRef source) {
+      this.overload = Objects.requireNonNull(overload, "overload");
+      this.kernel = Objects.requireNonNull(kernel, "kernel");
+      this.list = Objects.requireNonNull(list, "list");
+      this.variables = List.copyOf(variables);
+      this.body = Objects.requireNonNull(body, "body");
+      this.type = Objects.requireNonNull(type, "type");
+      this.source = Objects.requireNonNull(source, "source");
+      if (!overload.scalarImplementation().isListLambda()
+          || kernel.implementation() != overload.scalarImplementation()) {
+        throw new IllegalArgumentException(overload.name() + " is not a list lambda function");
+      }
+      this.hash = Objects.hash(overload, kernel, list, this.variables, body, type, source);
+    }
+
+    @Override
+    public EvaluatorFamily family() {
+      return EvaluatorFamily.LIST_LAMBDA;
+    }
+
+    @Override
+    public LogicalType logicalType() {
+      return type;
+    }
+
+    /** The resolved overload. */
+    public FunctionOverload overload() {
+      return overload;
+    }
+
+    /** The descriptor, which names the fusion boundary. */
+    public KernelDescriptor kernel() {
+      return kernel;
+    }
+
+    /** The list argument, in the caller's row domain. */
+    public ExpressionDescription list() {
+      return list;
+    }
+
+    /** The unique names of the lambda's variables. */
+    public List<String> variables() {
+      return variables;
+    }
+
+    /** The body, in the list's element domain. */
+    public ExpressionDescription body() {
+      return body;
+    }
+
+    /** Whether this filters elements rather than transforming them. */
+    public boolean filter() {
+      return overload.scalarImplementation()
+          == io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation.LIST_FILTER;
+    }
+
+    @Override
+    public SourceRef source() {
+      return source;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof ListLambda that
+          && hash == that.hash
+          && overload.equals(that.overload)
+          && kernel.equals(that.kernel)
+          && list.equals(that.list)
+          && variables.equals(that.variables)
+          && body.equals(that.body)
+          && type.equals(that.type)
+          && source.equals(that.source);
+    }
+
+    @Override
+    public int hashCode() {
+      return hash;
+    }
+
+    @Override
+    public String toString() {
+      return "ListLambda[" + overload.name() + " " + source.renderedText() + "]";
     }
   }
 }

@@ -29,8 +29,8 @@ public final class ParserContracts {
           "LBJ-parser-parser",
           Set.of(),
           "Ladybug v0.22.1 grammar and diagnostics; transforms the read-only MATCH/WHERE/RETURN"
-              + " subset of the 30 benchmark queries, other accepted syntax fails as"
-              + " UnsupportedSyntax");
+              + " subset of the 30 benchmark queries plus list literals, IN, list indexing and"
+              + " slices, and lambda arguments; other accepted syntax fails as UnsupportedSyntax");
   public static final SupportEntry PARSER_EXCEPTION =
       implemented(
           AREA,
@@ -128,6 +128,7 @@ public final class ParserContracts {
           ast("ParsedVariableExpression", "LBJ-parser-parsed-variable-expression"),
           ast("ParsedPropertyExpression", "LBJ-parser-parsed-property-expression"),
           ast("ParsedFunctionExpression", "LBJ-parser-parsed-function-expression"),
+          ast("ParsedLambdaExpression", "LBJ-parser-parsed-lambda-expression"),
           implemented(AREA, "ExpressionType", "LBJ-parser-expression-type", Set.of(), NATIVE_CODES),
           implemented(
               AREA,
@@ -135,7 +136,7 @@ public final class ParserContracts {
               "LBJ-parser-literal-value",
               Set.of(),
               "Ladybug v0.22.1 literal typing: NULL, BOOL, INT64, INT128, UINT128, DOUBLE,"
-                  + " STRING"));
+                  + " STRING, and the INT32 default slice endpoints"));
 
   private ParserContracts() {}
 

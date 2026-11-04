@@ -18,8 +18,6 @@ import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportRegistry;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.expression.CaseExpressionEvaluator;
-import io.github.semyonsinchenko.ladybug4j.expression.LambdaParamEvaluator;
-import io.github.semyonsinchenko.ladybug4j.expression.ListLambdaEvaluator;
 import io.github.semyonsinchenko.ladybug4j.expression.PathExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.expression.PatternExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
@@ -39,6 +37,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointApplication;
 import io.github.semyonsinchenko.ladybug4j.storage.Spilling;
 import io.github.semyonsinchenko.ladybug4j.storage.wal.WalReplayer;
@@ -198,16 +197,6 @@ class ProposalPlaceholderAuditTest {
         "LBJ-expression-node-rel",
         () -> PatternExpressionEvaluator.reject(EXPRESSION_SOURCE)),
     new Row(
-        "expression lambda parameter evaluators",
-        "expression",
-        "LBJ-expression-lambda-param",
-        () -> LambdaParamEvaluator.reject(EXPRESSION_SOURCE)),
-    new Row(
-        "expression list lambda evaluators",
-        "expression",
-        "LBJ-expression-list-lambda",
-        () -> ListLambdaEvaluator.reject(EXPRESSION_SOURCE)),
-    new Row(
         "unsupported statements",
         "parser",
         "LBJ-parser-unsupported-statements",
@@ -280,7 +269,8 @@ class ProposalPlaceholderAuditTest {
         Binder.bind(
             BinderFixtures.parse("MATCH (p:Person)<-[:postHasCreator]-(post:Post) RETURN post.ID"),
             BinderFixtures.benchmarkSnapshot(),
-            FunctionRegistry.builtIn());
+            FunctionRegistry.builtIn(),
+            TestConstants.evaluator());
     LogicalPlan plan = Planner.plan(statement);
     int joinId = 0;
     while (!(plan.operator(joinId) instanceof HashJoin)) {
@@ -350,7 +340,8 @@ class ProposalPlaceholderAuditTest {
         Binder.bind(
             BinderFixtures.parse("MATCH (p:Person)<-[:postHasCreator]-(post:Post) RETURN post.ID"),
             BinderFixtures.benchmarkSnapshot(),
-            FunctionRegistry.builtIn());
+            FunctionRegistry.builtIn(),
+            TestConstants.evaluator());
     io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator root =
         Planner.plan(statement).root();
     io.github.semyonsinchenko.ladybug4j.optimizer.PassContext context =

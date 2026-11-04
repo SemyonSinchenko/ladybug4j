@@ -1177,3 +1177,112 @@
   intent: unsupported
   query: "MATCH (p:Person) RETURN p.ID ORDER BY p.creationDate"
   feature: LBJ-binder-unsupported-types
+
+# Change 109: list and array functions over the benchmark schema. MATCH keeps the projections
+# unfolded on the empty tables, so names and type IDs are compared; values are execution tests.
+- id: list-creation
+  intent: bound
+  query: "MATCH (p:Person) RETURN [p.ID, 1], [p.firstName, NULL], [], [[p.ID], []], [NULL]"
+- id: list-array-value
+  intent: bound
+  query: "MATCH (p:Person) RETURN array_value(p.ID, 2), array_value(p.firstName, NULL)"
+- id: list-size
+  intent: bound
+  query: "MATCH (p:Person) RETURN size([p.ID]), cardinality(array_value(p.ID, 1))"
+- id: list-extract
+  intent: bound
+  query: "MATCH (p:Person) RETURN [p.ID][1], list_element([p.firstName], -1), list_extract(array_value(p.ID, 2), 2)"
+- id: list-slice
+  intent: bound
+  query: "MATCH (p:Person) RETURN [p.ID, 2][1:2], [p.ID][:], [p.ID][2..], list_slice(array_value(p.ID, 1), 1, 1), array_slice([p.ID], 1, 1)"
+- id: list-contains
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.ID IN [1, 2] RETURN list_has([p.ID], 1), list_contains([], p.ID), array_contains([p.ID], 1), array_has([p.firstName], NULL)"
+- id: list-position
+  intent: bound
+  query: "MATCH (p:Person) RETURN list_position([p.ID], 1), list_indexof([p.ID], 'a'), array_position([[p.ID]], [1]), array_indexof([p.ID], p.ID)"
+- id: list-concat
+  intent: bound
+  query: "MATCH (p:Person) RETURN list_concat([p.ID], [1]), list_cat([], [p.firstName]), array_concat([p.ID], NULL), array_cat(NULL, NULL)"
+- id: list-append-prepend
+  intent: bound
+  query: "MATCH (p:Person) RETURN list_append([p.ID], 1), array_append([], p.ID), array_push_back([p.ID], NULL), list_prepend([p.ID], 1), array_prepend([p.firstName], 'a'), array_push_front(NULL, p.ID)"
+- id: list-reverse-range
+  intent: bound
+  query: "MATCH (p:Person) RETURN list_reverse([p.ID, NULL]), range(p.ID, 3), range(1, p.ID, 2)"
+- id: list-lambdas
+  intent: bound
+  query: "MATCH (p:Person) RETURN list_transform([p.ID], x -> x = 1), list_filter([p.ID, 2], x -> x > p.ID), list_transform([[p.ID]], y -> list_filter(y, z -> z = p.ID))"
+- id: list-comparisons
+  intent: bound
+  query: "MATCH (p:Person) WHERE [p.ID] = [1] RETURN [p.ID] < [2], [p.ID] <> [3], array_value(p.ID) >= array_value(1)"
+- id: list-group-distinct-count
+  intent: bound
+  query: "MATCH (p:Person) RETURN [p.firstName] AS l, COUNT(*), COUNT(DISTINCT [p.ID])"
+- id: list-distinct
+  intent: bound
+  query: "MATCH (p:Person) RETURN DISTINCT [p.ID], array_value(p.firstName)"
+- id: list-order-by-list-key
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN p.ID ORDER BY [p.ID]"
+  span: "[p.ID]"
+- id: list-concat-mismatch
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN list_concat([p.ID], ['a'])"
+  span: "list_concat([p.ID], ['a'])"
+- id: list-append-mismatch
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN list_prepend([p.ID], 'a')"
+  span: "list_prepend([p.ID], 'a')"
+- id: list-contains-mismatch
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN list_contains([p.ID], [1])"
+  span: "list_contains([p.ID], [1])"
+- id: list-creation-implicit-cast
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN [p.ID, 'a']"
+  span: "'a'"
+- id: list-lambda-variable-exists
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN list_transform([[p.ID]], x -> list_transform(x, x -> x))"
+  span: "x -> x"
+- id: list-lambda-shadows-pattern
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN list_transform([p.ID], p -> p)"
+  span: "p -> p"
+- id: list-filter-not-bool
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN list_filter([p.ID], x -> x)"
+  span: "list_filter([p.ID], x -> x)"
+- id: list-lambda-not-supported
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN list_contains([p.ID], x -> x)"
+  span: "list_contains([p.ID], x -> x)"
+- id: list-transform-not-a-lambda
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN list_transform([p.ID], p.ID)"
+  span: "list_transform([p.ID], p.ID)"
+- id: list-lambda-over-a-scalar
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN list_transform(p.ID, x -> x)"
+  span: "list_transform(p.ID, x -> x)"
+- id: list-reduce-unsupported
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN list_reduce([p.ID], (x, y) -> x)"
+  feature: LBJ-function-unsupported-builtin
+- id: list-sort-unsupported
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN list_sort([p.ID])"
+  feature: LBJ-function-unsupported-builtin
+- id: list-array-argument-needs-cast
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN array_contains(array_value(p.ID, 1), 1)"
+  feature: LBJ-binder-unsupported-casts
+- id: list-of-int128-unsupported
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN [p.ID, 170141183460469231731687303715884105727]"
+  feature: LBJ-binder-unsupported-types
+- id: list-max-mismatch
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN MAX([p.ID])"
+  span: "MAX([p.ID])"

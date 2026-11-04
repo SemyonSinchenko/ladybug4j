@@ -44,7 +44,7 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change105";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change109";
 
   private static final String NATIVE_NAMES =
       "native-function-names-" + NativeFormat.NATIVE_TAG + ".txt";
@@ -65,6 +65,21 @@ public final class FunctionRegistry {
           LogicalTypeId.UINT8,
           LogicalTypeId.DOUBLE,
           LogicalTypeId.FLOAT);
+
+  /** Native {@code LogicalTypeUtils::getIntegerTypeIDs} order. */
+  private static final List<LogicalTypeId> INTEGER =
+      List.of(
+          LogicalTypeId.INT128,
+          LogicalTypeId.INT64,
+          LogicalTypeId.INT32,
+          LogicalTypeId.INT16,
+          LogicalTypeId.INT8,
+          LogicalTypeId.SERIAL,
+          LogicalTypeId.UINT128,
+          LogicalTypeId.UINT64,
+          LogicalTypeId.UINT32,
+          LogicalTypeId.UINT16,
+          LogicalTypeId.UINT8);
 
   private static final List<LogicalTypeId> UNSIGNED =
       List.of(
@@ -213,6 +228,7 @@ public final class FunctionRegistry {
     sumOrAvg(descriptors, "AVG", ScalarImplementation.AVG);
     minOrMax(descriptors, "MIN", ScalarImplementation.MIN);
     minOrMax(descriptors, "MAX", ScalarImplementation.MAX);
+    listFunctions(descriptors);
     // Native src/function/pattern/id_function.cpp: (NODE), (REL), (STRUCT) in that order.
     rewriteSets.put(
         "ID",
@@ -288,7 +304,9 @@ public final class FunctionRegistry {
               ? VectorCapability.SCALAR_ONLY
               : type == LogicalTypeId.STRING
                   ? VectorCapability.BYTE_STRING_KERNEL
-                  : VectorCapability.PRIMITIVE_LANES;
+                  : type == LogicalTypeId.LIST || type == LogicalTypeId.ARRAY
+                      ? VectorCapability.STRUCTURAL
+                      : VectorCapability.PRIMITIVE_LANES;
       overloads.add(
           scalar(
               name,
@@ -309,6 +327,187 @@ public final class FunctionRegistry {
             ScalarImplementation.UNIMPLEMENTED,
             VectorCapability.SCALAR_ONLY));
     register(descriptors, new FunctionDescriptor(name, FunctionKind.SCALAR, overloads));
+  }
+
+  /**
+   * The list and array functions of change 109, from {@code src/function/list} and {@code
+   * src/function/array} at {@code v0.22.1}, with native overload order and native function names:
+   * an alias entry ({@code SCALAR_FUNCTION_ALIAS}, such as {@code CARDINALITY}) and an {@code
+   * ARRAY_*} entry that inherits its list function's set (such as {@code ARRAY_CONCAT}) both reuse
+   * the overloads named after the list function. Overloads over strings and maps, and {@code RANGE}
+   * over integer types other than {@code INT64}, are registered unimplemented. The complete result
+   * and parameter types come from the binder's native bind rules; the IDs here drive matching.
+   */
+  private static void listFunctions(Map<String, FunctionDescriptor> descriptors) {
+    LogicalTypeId list = LogicalTypeId.LIST;
+    LogicalTypeId array = LogicalTypeId.ARRAY;
+    LogicalTypeId any = LogicalTypeId.ANY;
+    LogicalTypeId int64 = LogicalTypeId.INT64;
+    LogicalTypeId string = LogicalTypeId.STRING;
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "LIST_CREATION",
+            FunctionKind.SCALAR,
+            List.of(
+                listOverload(
+                    "LIST_CREATION", List.of(any), list, ScalarImplementation.LIST_CREATION))));
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "ARRAY_VALUE",
+            FunctionKind.SCALAR,
+            List.of(
+                listOverload(
+                    "ARRAY_VALUE", List.of(any), array, ScalarImplementation.ARRAY_VALUE))));
+    List<FunctionOverload> size =
+        List.of(
+            listOverload("SIZE", List.of(list), int64, ScalarImplementation.LIST_SIZE),
+            listOverload("SIZE", List.of(array), int64, ScalarImplementation.LIST_SIZE),
+            listOverload(
+                "SIZE", List.of(LogicalTypeId.MAP), int64, ScalarImplementation.UNIMPLEMENTED),
+            listOverload("SIZE", List.of(string), int64, ScalarImplementation.UNIMPLEMENTED));
+    registerAll(descriptors, size, "SIZE", "CARDINALITY");
+    List<FunctionOverload> extract =
+        List.of(
+            listOverload(
+                "LIST_EXTRACT", List.of(list, int64), any, ScalarImplementation.LIST_EXTRACT),
+            listOverload(
+                "LIST_EXTRACT", List.of(string, int64), string, ScalarImplementation.UNIMPLEMENTED),
+            listOverload(
+                "LIST_EXTRACT", List.of(array, int64), any, ScalarImplementation.LIST_EXTRACT));
+    registerAll(descriptors, extract, "LIST_EXTRACT", "LIST_ELEMENT");
+    List<FunctionOverload> slice =
+        List.of(
+            listOverload(
+                "LIST_SLICE", List.of(list, int64, int64), list, ScalarImplementation.LIST_SLICE),
+            listOverload(
+                "LIST_SLICE", List.of(array, int64, int64), list, ScalarImplementation.LIST_SLICE),
+            listOverload(
+                "LIST_SLICE",
+                List.of(string, int64, int64),
+                string,
+                ScalarImplementation.UNIMPLEMENTED));
+    registerAll(descriptors, slice, "LIST_SLICE", "ARRAY_SLICE");
+    registerAll(
+        descriptors,
+        List.of(
+            listOverload(
+                "LIST_CONTAINS",
+                List.of(list, any),
+                LogicalTypeId.BOOL,
+                ScalarImplementation.LIST_CONTAINS)),
+        "LIST_CONTAINS",
+        "LIST_HAS",
+        "ARRAY_CONTAINS",
+        "ARRAY_HAS");
+    registerAll(
+        descriptors,
+        List.of(
+            listOverload(
+                "LIST_POSITION", List.of(list, any), int64, ScalarImplementation.LIST_POSITION)),
+        "LIST_POSITION",
+        "LIST_INDEXOF",
+        "ARRAY_POSITION",
+        "ARRAY_INDEXOF");
+    registerAll(
+        descriptors,
+        List.of(
+            listOverload(
+                "LIST_CONCAT", List.of(list, list), list, ScalarImplementation.LIST_CONCAT)),
+        "LIST_CONCAT",
+        "LIST_CAT",
+        "ARRAY_CONCAT",
+        "ARRAY_CAT");
+    registerAll(
+        descriptors,
+        List.of(
+            listOverload(
+                "LIST_APPEND", List.of(list, any), list, ScalarImplementation.LIST_APPEND)),
+        "LIST_APPEND",
+        "ARRAY_APPEND",
+        "ARRAY_PUSH_BACK");
+    registerAll(
+        descriptors,
+        List.of(
+            listOverload(
+                "LIST_PREPEND", List.of(list, any), list, ScalarImplementation.LIST_PREPEND)),
+        "LIST_PREPEND",
+        "ARRAY_PREPEND",
+        "ARRAY_PUSH_FRONT");
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "LIST_REVERSE",
+            FunctionKind.SCALAR,
+            List.of(
+                listOverload(
+                    "LIST_REVERSE", List.of(list), any, ScalarImplementation.LIST_REVERSE))));
+    List<FunctionOverload> range = new ArrayList<>();
+    for (LogicalTypeId type : INTEGER) {
+      ScalarImplementation implementation =
+          type == int64 ? ScalarImplementation.RANGE : ScalarImplementation.UNIMPLEMENTED;
+      range.add(listOverload("RANGE", List.of(type, type), list, implementation));
+      range.add(listOverload("RANGE", List.of(type, type, type), list, implementation));
+    }
+    register(descriptors, new FunctionDescriptor("RANGE", FunctionKind.SCALAR, range));
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "LIST_TRANSFORM",
+            FunctionKind.SCALAR,
+            List.of(
+                listOverload(
+                    "LIST_TRANSFORM",
+                    List.of(list, any),
+                    list,
+                    ScalarImplementation.LIST_TRANSFORM))));
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "LIST_FILTER",
+            FunctionKind.SCALAR,
+            List.of(
+                listOverload(
+                    "LIST_FILTER", List.of(list, any), list, ScalarImplementation.LIST_FILTER))));
+  }
+
+  /**
+   * A list function overload. Every implemented one propagates top-level nulls except {@code
+   * LIST_CREATION} and {@code ARRAY_VALUE}, which keep null elements and never return null; the
+   * extraction, slice, and range kernels can fail on a value.
+   */
+  private static FunctionOverload listOverload(
+      String name,
+      List<LogicalTypeId> parameters,
+      LogicalTypeId returnType,
+      ScalarImplementation implementation) {
+    NullRule nullRule =
+        implementation == ScalarImplementation.LIST_CREATION
+                || implementation == ScalarImplementation.ARRAY_VALUE
+            ? NullRule.NEVER_NULL
+            : NullRule.PROPAGATE;
+    ErrorBehavior errors =
+        implementation == ScalarImplementation.LIST_EXTRACT
+                || implementation == ScalarImplementation.RANGE
+            ? ErrorBehavior.RUNTIME
+            : ErrorBehavior.NEVER;
+    return scalar(
+        name,
+        parameters,
+        returnType,
+        nullRule,
+        errors,
+        implementation,
+        implementation.isList() ? VectorCapability.STRUCTURAL : VectorCapability.SCALAR_ONLY);
+  }
+
+  /** Registers one native function set under its entry name and each alias name. */
+  private static void registerAll(
+      Map<String, FunctionDescriptor> descriptors, List<FunctionOverload> set, String... names) {
+    for (String name : names) {
+      register(descriptors, new FunctionDescriptor(name, FunctionKind.SCALAR, set));
+    }
   }
 
   private static FunctionOverload scalar(

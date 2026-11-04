@@ -1,0 +1,8 @@
+Opening the database at path: /tmp/lbug-node-scan-list-az_b9d9u/list-build/scan-list-db in read-only mode.
+Enter ":help" for usage hints.
+mode set as csv
+COUNT(n._ID)
+3000
+(1 tuple)
+(1 column)
+Time: 13.58ms (compiling), 1.53ms (executing)

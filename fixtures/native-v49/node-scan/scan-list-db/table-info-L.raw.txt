@@ -1,0 +1,18 @@
+Opening the database at path: /tmp/lbug-node-scan-list-az_b9d9u/list-build/scan-list-db in read-only mode.
+Enter ":help" for usage hints.
+mode set as csv
+property id,name,type,default expression,primary key
+0,id,INT64,NULL,True
+1,li,INT64[],NULL,False
+2,ls,STRING[],NULL,False
+3,lb,BOOL[],NULL,False
+4,ld,DATE[],NULL,False
+5,lll,INT64[][],NULL,False
+6,a2,INT64[2],NULL,False
+7,as2,STRING[2],NULL,False
+8,la,INT64[2][],NULL,False
+9,al,INT64[][2],NULL,False
+10,li32,INT32[],NULL,False
+(11 tuples)
+(5 columns)
+Time: 5.13ms (compiling), 0.59ms (executing)

@@ -119,7 +119,7 @@ class PerTypeDispatchSitesTest {
               + " [io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/NestedValues.java:equalLeaves"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
-          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/NestedValues.java:expandOne"
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/NestedValues.java:expandFrom"
               + " [io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/NestedValues.java:expandPairs"
               + " [io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form]",
@@ -204,7 +204,7 @@ class PerTypeDispatchSitesTest {
               + "row/NestedValues.java:appendPlaceholders"
               + " [io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form]",
           FUNCTION
-              + "row/NestedValues.java:expandOne"
+              + "row/NestedValues.java:expandFrom"
               + " [io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form]",
           PROCESSOR
               + "AggregateMerge.java:applyDistinct"

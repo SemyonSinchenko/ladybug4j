@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -56,14 +57,16 @@ class BinderExamplesTest {
             Binder.bind(
                 BinderFixtures.parse(query),
                 BinderFixtures.benchmarkSnapshot(),
-                FunctionRegistry.builtIn());
+                FunctionRegistry.builtIn(),
+                TestConstants.evaluator());
     if (expectation.startsWith("bound ")) {
       List<String> columns = new ArrayList<>();
       for (BoundStatementResult.Column column :
           Binder.bind(
                   BinderFixtures.parse(query),
                   BinderFixtures.benchmarkSnapshot(),
-                  FunctionRegistry.builtIn())
+                  FunctionRegistry.builtIn(),
+                  TestConstants.evaluator())
               .statementResult()
               .columns()) {
         columns.add(column.name() + ":" + column.type());

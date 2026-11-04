@@ -287,6 +287,7 @@ class NodeScanFixtureDifferentialTest {
           "nullsUnderEveryRequiredCodec",
           "stringsCrossingPages",
           "multiSegmentStringChunks",
+          "listArrayColumns",
           "checkpointedDeletedRowsInteriorAndTail",
           "fullProjectionCaptures",
           "partialProjectionCaptures",
@@ -320,10 +321,11 @@ class NodeScanFixtureDifferentialTest {
     }
     assertEquals(
         ((Number) ((Map<?, ?>) multiSegment.get("valuesChecksum")).get("rows")).longValue(), start);
-    // Negative fixtures: segment count, codec code, dictionary offset, version status, and the
-    // later-segment dictionary offset patched into a copy at test time.
+    // Negative fixtures: segment count, codec code, dictionary offset, version status, the
+    // later-segment dictionary offset, and the five scan-list-db range corruptions, the last six
+    // patched into a copy at test time.
     List<?> negatives = (List<?>) manifest.get("negatives");
-    assertEquals(5, negatives.size());
+    assertEquals(10, negatives.size());
     Map<String, Map<?, ?>> seen = new HashMap<>();
     for (Object negativeObject : negatives) {
       Map<?, ?> negative = (Map<?, ?>) negativeObject;
@@ -337,7 +339,12 @@ class NodeScanFixtureDifferentialTest {
           "corrupt-codec-code",
           "corrupt-dictionary-offset",
           "corrupt-version-status",
-          "corrupt-later-segment-dictionary-offset"
+          "corrupt-later-segment-dictionary-offset",
+          "list-size-exceeds-end",
+          "list-end-beyond-children",
+          "array-wrong-size",
+          "list-later-morsel-corruption",
+          "list-offset-overflow"
         }) {
       assertTrue(seen.containsKey(required), "missing negative " + required);
     }

@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
-import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionConversionException;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import io.github.semyonsinchenko.ladybug4j.function.testing.ExpressionCases;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
@@ -108,7 +108,7 @@ class DateParserSegmentTest {
           DateParser.tryParse(MemorySegment.ofArray(bytes), 0, bytes.length),
           String.join(" ", record));
       assertThrows(
-          FunctionConversionException.class,
+          FunctionValueException.class,
           () -> DateParser.parse(MemorySegment.ofArray(bytes), 0, bytes.length),
           String.join(" ", record));
     }
@@ -123,16 +123,16 @@ class DateParserSegmentTest {
     String expectedMessage = null;
     try {
       expected = DateParser.parse(bytes);
-    } catch (FunctionConversionException failure) {
+    } catch (FunctionValueException failure) {
       expected = null;
       expectedMessage = failure.getMessage();
     }
     if (expected != null) {
       assertEquals(expected, DateParser.parse(segment, offset, bytes.length), input);
     } else {
-      FunctionConversionException failure =
+      FunctionValueException failure =
           assertThrows(
-              FunctionConversionException.class,
+              FunctionValueException.class,
               () -> DateParser.parse(segment, offset, bytes.length),
               input);
       assertEquals(expectedMessage, failure.getMessage(), input);

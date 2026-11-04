@@ -31,6 +31,6 @@ class ExpressionContractsTest {
         ExpressionContracts.all().stream()
             .filter(entry -> entry.status() == SupportStatus.PLACEHOLDER)
             .count();
-    assertEquals(EvaluatorFamily.values().length - 3, placeholders);
+    assertEquals(EvaluatorFamily.values().length - 5, placeholders);
   }
 }

@@ -15,7 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationException;
-import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionConversionException;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
@@ -474,7 +474,7 @@ final class GeneratedRegionState implements OperatorLocalState {
       int failed = frame.failedNode;
       StageIR.Node node = ir.nodes().get(plan.fallibleNodes[failed]);
       int row = frame.errorRow[failed];
-      FunctionConversionException failure = frame.errorFailure[failed];
+      FunctionValueException failure = frame.errorFailure[failed];
       failedOperator = steps[node.step()].operatorId();
       frame.resetErrors();
       emptyOutputs();

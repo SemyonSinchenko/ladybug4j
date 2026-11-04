@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.function;
 import static io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId.*;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
 
 /**
@@ -472,6 +473,68 @@ public final class CastRules {
    * Native {@code LogicalTypeUtils::tryGetMaxLogicalType} for two types without extra type
    * information: the type both sides combine to, or {@code null} when they cannot combine.
    */
+  /**
+   * Native {@code LogicalTypeUtils::tryGetMaxLogicalType} over complete types, or {@code null} when
+   * the types have no common type: a list combines its child types, an array of equal size its
+   * child types, an array with an array of another size or with a list combines to a list of the
+   * combined child type, and scalars combine by type ID, keeping a complete operand type when the
+   * result is its ID. Struct, map, union, and decimal combinations are outside the supported types
+   * and have no common type here.
+   */
+  public static LogicalType tryGetMaxLogicalType(LogicalType left, LogicalType right) {
+    LogicalTypeId leftId = left.id();
+    LogicalTypeId rightId = right.id();
+    if (canAlwaysCast(leftId) && canAlwaysCast(rightId)) {
+      return alwaysCastOrder(leftId) > alwaysCastOrder(rightId) ? left : right;
+    }
+    if (left.equals(right) || canAlwaysCast(leftId)) {
+      return right;
+    }
+    if (canAlwaysCast(rightId)) {
+      return left;
+    }
+    boolean leftList = left.extraTypeInfo() instanceof LogicalType.ListTypeInfo;
+    boolean rightList = right.extraTypeInfo() instanceof LogicalType.ListTypeInfo;
+    boolean leftArray = left.extraTypeInfo() instanceof LogicalType.ArrayTypeInfo;
+    boolean rightArray = right.extraTypeInfo() instanceof LogicalType.ArrayTypeInfo;
+    if ((leftList && leftId == LIST || leftArray) && (rightList && rightId == LIST || rightArray)) {
+      LogicalType child = tryGetMaxLogicalType(elementType(left), elementType(right));
+      if (child == null) {
+        return null;
+      }
+      if (leftArray && rightArray) {
+        long size = ((LogicalType.ArrayTypeInfo) left.extraTypeInfo()).numElements();
+        if (size == ((LogicalType.ArrayTypeInfo) right.extraTypeInfo()).numElements()) {
+          return LogicalType.array(child, size);
+        }
+      }
+      return LogicalType.list(child);
+    }
+    if (left.extraTypeInfo() != LogicalType.None.NONE
+        || right.extraTypeInfo() != LogicalType.None.NONE) {
+      return null;
+    }
+    LogicalTypeId result = tryGetMaxLogicalType(leftId, rightId);
+    if (result == null) {
+      return null;
+    }
+    return result == leftId ? left : result == rightId ? right : LogicalType.of(result);
+  }
+
+  /** The child type of a complete list or array type. */
+  public static LogicalType elementType(LogicalType type) {
+    return switch (type.extraTypeInfo()) {
+      case LogicalType.ListTypeInfo list -> list.child();
+      case LogicalType.ArrayTypeInfo array -> array.child();
+      case LogicalType.None none ->
+          throw new IllegalArgumentException(type + " has no element type");
+      case LogicalType.DecimalTypeInfo decimal ->
+          throw new IllegalArgumentException(type + " has no element type");
+      case LogicalType.StructTypeInfo struct ->
+          throw new IllegalArgumentException(type + " has no element type");
+    };
+  }
+
   public static LogicalTypeId tryGetMaxLogicalType(LogicalTypeId left, LogicalTypeId right) {
     if (canAlwaysCast(left) && canAlwaysCast(right)) {
       return alwaysCastOrder(left) > alwaysCastOrder(right) ? left : right;
@@ -509,6 +572,34 @@ public final class CastRules {
   }
 
   /** Native {@code CastFunction::hasImplicitCast} for types without extra type information. */
+  /**
+   * Native {@code CastFunction::hasImplicitCast} over complete types: a list or array casts to a
+   * list, or to an array of the same size, when its child type casts; scalars by type ID. Struct,
+   * map, and union casts are outside the supported types and report no cast.
+   */
+  public static boolean hasImplicitCast(LogicalType source, LogicalType target) {
+    boolean sourceList =
+        source.extraTypeInfo() instanceof LogicalType.ListTypeInfo && source.id() == LIST;
+    boolean targetList =
+        target.extraTypeInfo() instanceof LogicalType.ListTypeInfo && target.id() == LIST;
+    boolean sourceArray = source.extraTypeInfo() instanceof LogicalType.ArrayTypeInfo;
+    boolean targetArray = target.extraTypeInfo() instanceof LogicalType.ArrayTypeInfo;
+    if ((sourceList || sourceArray) && (targetList || targetArray)) {
+      if (sourceArray
+          && targetArray
+          && ((LogicalType.ArrayTypeInfo) source.extraTypeInfo()).numElements()
+              != ((LogicalType.ArrayTypeInfo) target.extraTypeInfo()).numElements()) {
+        return false;
+      }
+      return hasImplicitCast(elementType(source), elementType(target));
+    }
+    if (source.extraTypeInfo() != LogicalType.None.NONE
+        || target.extraTypeInfo() != LogicalType.None.NONE) {
+      return false;
+    }
+    return hasImplicitCast(source.id(), target.id());
+  }
+
   public static boolean hasImplicitCast(LogicalTypeId source, LogicalTypeId target) {
     if (LogicalTypeUtils.isNested(source) || LogicalTypeUtils.isNested(target)) {
       return false;

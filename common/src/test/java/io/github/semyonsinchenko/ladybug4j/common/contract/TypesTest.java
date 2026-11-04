@@ -106,7 +106,9 @@ class TypesTest {
           LogicalTypeId.BOOL,
           LogicalTypeId.INT64,
           LogicalTypeId.STRING,
-          LogicalTypeId.DATE);
+          LogicalTypeId.DATE,
+          LogicalTypeId.LIST,
+          LogicalTypeId.ARRAY);
   private static final Set<LogicalTypeId> SCAN =
       EnumSet.of(
           LogicalTypeId.INT32,
@@ -140,8 +142,6 @@ class TypesTest {
           LogicalTypeId.NODE,
           LogicalTypeId.REL,
           LogicalTypeId.RECURSIVE_REL,
-          LogicalTypeId.LIST,
-          LogicalTypeId.ARRAY,
           LogicalTypeId.STRUCT,
           LogicalTypeId.MAP,
           LogicalTypeId.UNION);
@@ -270,7 +270,9 @@ class TypesTest {
     assertEquals("19", LogicalTypeId.BOOL.since());
     assertEquals("07", LogicalTypeId.INT32.since());
     assertEquals("06", LogicalTypeId.TIMESTAMP.since());
-    assertEquals("02", LogicalTypeId.LIST.since());
+    assertEquals("109", LogicalTypeId.LIST.since());
+    assertEquals("109", LogicalTypeId.ARRAY.since());
+    assertEquals("02", LogicalTypeId.STRUCT.since());
     assertEquals("42.1", LogicalTypeId.INT128.since());
   }
 }

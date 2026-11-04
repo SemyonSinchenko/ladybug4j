@@ -159,7 +159,15 @@ public final class FunctionContracts {
           "FunctionRegistry",
           "LBJ-function-registry",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.22.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, and DATE, three-valued AND,"
+          "v0.22.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, DATE, and query-admitted"
+              + " LIST and ARRAY values; the list functions LIST_CREATION, ARRAY_VALUE,"
+              + " SIZE/CARDINALITY, LIST_EXTRACT/LIST_ELEMENT, LIST_SLICE/ARRAY_SLICE,"
+              + " LIST_CONTAINS/LIST_HAS/ARRAY_CONTAINS/ARRAY_HAS, LIST_POSITION/LIST_INDEXOF/"
+              + "ARRAY_POSITION/ARRAY_INDEXOF, LIST_CONCAT/LIST_CAT/ARRAY_CONCAT/ARRAY_CAT,"
+              + " LIST_APPEND/ARRAY_APPEND/ARRAY_PUSH_BACK, LIST_PREPEND/ARRAY_PREPEND/"
+              + "ARRAY_PUSH_FRONT, LIST_REVERSE, RANGE over INT64, LIST_TRANSFORM, and LIST_FILTER"
+              + " with native overload order (string and map overloads, and RANGE over other"
+              + " integers, unimplemented); three-valued AND,"
               + " IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM and"
               + " AVG over INT64, and MIN and MAX over BOOL, INT64, DATE, and STRING, each"
               + " aggregate with its DISTINCT form and native result type; other native overloads"
@@ -263,7 +271,7 @@ public final class FunctionContracts {
   public static final SupportEntry FUNCTION_CONVERSION_EXCEPTION =
       implemented(
           "function",
-          "FunctionConversionException",
+          "FunctionValueException",
           "LBJ-function-conversion-exception",
           Set.of(),
           "native ConversionException text with the client prefix");
@@ -296,9 +304,10 @@ public final class FunctionContracts {
           "LBJ-function-kernel-descriptors",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "one descriptor per implemented overload's physical types: the six comparisons over "
-              + "BOOL, INT64, DATE, STRING, and INTERNAL_ID, AND, IS_NOT_NULL, CONTAINS, TO_DATE, "
-              + "COUNT, COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, "
-              + "INT32, and STRING");
+              + "BOOL, INT64, DATE, STRING, INTERNAL_ID, LIST, and ARRAY, AND, IS_NOT_NULL, "
+              + "CONTAINS, TO_DATE, the list kernels per list form and element physical type, each"
+              + " naming its fusion boundary, COUNT, COUNT_STAR, SUM and AVG over INT64, and MIN"
+              + " and MAX over BOOL, INT64, INT32, and STRING");
 
   /** Native vector key hashing. */
   public static final SupportEntry VECTOR_HASH_FUNCTIONS =

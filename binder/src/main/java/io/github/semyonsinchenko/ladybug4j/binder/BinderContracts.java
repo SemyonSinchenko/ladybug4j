@@ -26,9 +26,12 @@ public final class BinderContracts {
           "Binder",
           "LBJ-binder-binder",
           Set.of(),
-          "v0.22.1 binding of single-part MATCH ... [WHERE] RETURN queries over INTERNAL_ID, BOOL, "
-              + "INT64, STRING, and DATE with native unique names, scoping, label pruning, "
-              + "folding, and error text; other valid constructs fail with stable diagnostics");
+          "v0.22.1 binding of single-part MATCH ... [WHERE] RETURN queries over INTERNAL_ID, BOOL,"
+              + " INT64, STRING, and DATE, and LIST and ARRAY values whose every descendant is one"
+              + " of them, with the list functions, lambdas, native unique names, scoping, label"
+              + " pruning, constant folding (list constants through the caller's constant"
+              + " evaluator), and error text; other valid constructs fail"
+              + " with stable diagnostics");
 
   /** Native binder failures with exact text and source span. */
   public static final SupportEntry BINDER_EXCEPTION =
@@ -38,6 +41,16 @@ public final class BinderContracts {
           "LBJ-binder-exception",
           Set.of(),
           "exact v0.22.1 client message with its exception prefix plus the offending span");
+
+  /** The caller-supplied bind-time evaluation of constants involving list values. */
+  public static final SupportEntry CONSTANT_EVALUATOR =
+      implemented(
+          "binder",
+          "ConstantEvaluator",
+          "LBJ-binder-constant-evaluator",
+          Set.of(),
+          "native foldExpression of constants involving list values: scalar results become"
+              + " literals, list results are evaluated only, and the first error fails binding");
 
   /** Stale catalog or registry dependency failure. */
   public static final SupportEntry STALE_BINDING_EXCEPTION =
@@ -160,8 +173,9 @@ public final class BinderContracts {
           "BoundExpression",
           "LBJ-binder-bound-expression",
           PLAN,
-          "node, relationship, property, literal, scalar-function, and aggregate expressions with "
-              + "native unique names, types, nullability, spans, and renderings");
+          "node, relationship, property, literal, scalar-function, aggregate, lambda, and lambda"
+              + " variable expressions with native unique names, complete types, nullability,"
+              + " spans, and renderings");
 
   /** Typed bound constants. */
   public static final SupportEntry BOUND_VALUE =
@@ -204,6 +218,7 @@ public final class BinderContracts {
     return List.of(
         BINDER,
         BINDER_EXCEPTION,
+        CONSTANT_EVALUATOR,
         STALE_BINDING_EXCEPTION,
         BINDING_DEPENDENCIES,
         BOUND_STATEMENT,

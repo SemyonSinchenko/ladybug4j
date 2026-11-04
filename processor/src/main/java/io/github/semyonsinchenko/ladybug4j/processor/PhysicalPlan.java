@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -81,6 +82,11 @@ public final class PhysicalPlan {
   /** The result column types, in output order: the root collector's types. */
   public List<LogicalTypeId> columnTypes() {
     return ((ResultCollector) root).types();
+  }
+
+  /** The complete result column types, in output order. */
+  public List<LogicalType> columnLogicalTypes() {
+    return ((ResultCollector) root).logicalTypes();
   }
 
   /** The result column names, in output order. */

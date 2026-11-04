@@ -188,10 +188,12 @@ public final class MainContracts {
               + " bit-packed as one counted interop copy per batch; get_next has one consumer"
               + " and reports query failures through get_last_error; bytes stay in"
               + " CLIENT_RESULTS until each array's release, from any thread and after the"
-              + " database closed; a process-wide count of live exports. Outside the A0 type set,"
-              + " a structural foundation exports internally constructed nested results as list,"
-              + " fixed-size list, struct, and dense-union fields with complete child schemas and"
-              + " zero-copy descendant buffers; SQL queries cannot produce them");
+              + " database closed; a process-wide count of live exports. Query-admitted LIST and"
+              + " ARRAY columns export as list (+l) and fixed-size list (+w:<size>) with recursive"
+              + " complete child schemas, nested STRING children as utf8, and zero-copy descendant"
+              + " buffers of the one materialized result. Outside the A0 type set, a structural"
+              + " foundation exports internally constructed struct and dense-union fields; SQL"
+              + " queries cannot produce them");
 
   /**
    * The stable diagnostic of an Arrow C Data JNI library that could not be extracted or loaded, for

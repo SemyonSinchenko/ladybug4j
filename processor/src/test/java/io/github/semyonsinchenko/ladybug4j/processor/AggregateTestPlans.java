@@ -288,7 +288,7 @@ final class AggregateTestPlans {
               aggregate.kind() + (aggregate.distinct() ? "(DISTINCT)" : ""),
               function,
               aggregate.distinct(),
-              aggregate.type(),
+              aggregate.type() == null ? null : LogicalType.of(aggregate.type()),
               aggregate.argument(),
               multiplicity.stream().mapToInt(Integer::intValue).toArray(),
               aggregate.resultType()));

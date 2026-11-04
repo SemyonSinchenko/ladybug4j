@@ -1,15 +1,18 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LambdaExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.VariableExpression;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.types.TypeAdmission;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionMismatchException;
@@ -18,13 +21,15 @@ import io.github.semyonsinchenko.ladybug4j.function.NullRule;
 import io.github.semyonsinchenko.ladybug4j.function.RewriteFunctionSet;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.UnsupportedBuiltin;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
-import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionConversionException;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLambdaExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedOperatorExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedPropertyExpression;
@@ -62,6 +67,7 @@ final class ExpressionBinder {
           case ParsedPropertyExpression property -> bindProperty(property);
           case ParsedLiteralExpression literal -> bindLiteral(literal);
           case ParsedVariableExpression variable -> bindVariable(variable);
+          case ParsedLambdaExpression lambda -> bindLambdaPlaceholder(lambda);
         };
     expression = simplify(expression);
     if (needsFold(expression)) {
@@ -156,6 +162,9 @@ final class ExpressionBinder {
       return bindComparison(
           type, List.of(internalId(children.get(0)), internalId(children.get(1))), span);
     }
+    if (isNested(children.get(0).type()) || isNested(children.get(1).type())) {
+      return bindNestedComparison(type, children, span);
+    }
     LogicalTypeId combined = tryCombineDataType(children);
     if (combined == null) {
       throw new BinderException(
@@ -185,6 +194,51 @@ final class ExpressionBinder {
     }
     return new ScalarFunctionExpression(
         type, overload, casted, LogicalType.BOOL, nullable, null, span);
+  }
+
+  /**
+   * {@code bindComparisonExpression} over a list or array operand: the complete types combine by
+   * {@code tryCombineDataType}, and both sides are cast to the combined type. A combined type whose
+   * descendants queries do not take, or an ordering over leaves without native ordered comparison,
+   * is unsupported.
+   */
+  private BoundExpression bindNestedComparison(
+      ExpressionType type, List<BoundExpression> children, SourceSpan span) {
+    LogicalType combined = ListFunctionBinder.tryCombineDataType(children);
+    if (combined == null) {
+      throw new BinderException(
+          BINDER
+              + "Type Mismatch: Cannot compare types "
+              + children.get(0).type()
+              + " and "
+              + children.get(1).type(),
+          span);
+    }
+    FunctionOverload overload =
+        state
+            .registry
+            .lookup(type.name())
+            .orElseThrow()
+            .matchScalar(List.of(combined.id(), combined.id()));
+    KeyShape shape = TypeAdmission.isQueryAdmitted(combined) ? KeyShape.ofOrNull(combined) : null;
+    boolean ordered = type != ExpressionType.EQUALS && type != ExpressionType.NOT_EQUALS;
+    if (!overload.isImplemented() || shape == null || (ordered && !shape.orderable())) {
+      UnsupportedTypes.reject(type + " over " + combined + ": " + renderCall(type, children));
+    }
+    List<BoundExpression> casted = new ArrayList<>();
+    boolean nullable = false;
+    for (BoundExpression child : children) {
+      BoundExpression cast = implicitCast(child, combined);
+      casted.add(cast);
+      nullable |= cast.nullable();
+    }
+    return new ScalarFunctionExpression(
+        type, overload, casted, LogicalType.BOOL, nullable, null, span);
+  }
+
+  private static boolean isNested(LogicalType type) {
+    return type.extraTypeInfo() instanceof LogicalType.ListTypeInfo
+        || type.extraTypeInfo() instanceof LogicalType.ArrayTypeInfo;
   }
 
   /** Native {@code bindNullOperatorExpression(IS_NOT_NULL, ...)}. */
@@ -302,8 +356,22 @@ final class ExpressionBinder {
       UnsupportedBuiltin.reject(name);
     }
     FunctionOverload overload = matchScalar(descriptor.get(), children, parsed.span());
+    if (children.size() == 2 && children.get(1) instanceof LambdaExpression lambda) {
+      if (!overload.scalarImplementation().isListLambda()) {
+        throw new BinderException(BINDER + name + " does not support lambda input.", parsed.span());
+      }
+      children.set(1, bindLambda(children.get(0), lambda));
+    }
+    for (BoundExpression child : children) {
+      if (child instanceof LambdaExpression unbound && !unbound.isBound()) {
+        throw new BinderException(BINDER + name + " does not support lambda input.", parsed.span());
+      }
+    }
     if (!overload.isImplemented()) {
       UnsupportedTypes.reject(name + " over " + types(children));
+    }
+    if (overload.scalarImplementation().isList()) {
+      return bindListFunction(parsed, overload, children);
     }
     List<BoundExpression> casted = new ArrayList<>();
     for (int i = 0; i < children.size(); i++) {
@@ -321,6 +389,123 @@ final class ExpressionBinder {
         nullable(overload, casted),
         null,
         parsed.span());
+  }
+
+  /**
+   * A list or array function after matching: the native bind rule gives the complete parameter and
+   * result types, every argument except a lambda is cast to its parameter, and every operand and
+   * the result must be query-admitted. A list or array argument a function takes only as a {@code
+   * LIST} needs native's runtime cast and is unsupported.
+   */
+  private BoundExpression bindListFunction(
+      ParsedFunctionExpression parsed, FunctionOverload overload, List<BoundExpression> children) {
+    if (overload.scalarImplementation() == ScalarImplementation.LIST_POSITION
+        && children.get(1).type().id() == LogicalTypeId.ANY) {
+      // Native list_position visits the element's physical type, and ANY reaches an internal
+      // assertion (type_utils.h, UNREACHABLE_CODE) at prepare.
+      UnsupportedTypes.reject(
+          overload.name() + " over an untyped NULL element: " + parsed.rawName());
+    }
+    ListFunctionBinder.Binding binding = ListFunctionBinder.bind(overload, children, parsed.span());
+    List<BoundExpression> casted = new ArrayList<>();
+    for (int i = 0; i < children.size(); i++) {
+      BoundExpression child = children.get(i);
+      casted.add(
+          child instanceof LambdaExpression
+              ? child
+              : implicitCast(child, binding.parameters().get(i)));
+    }
+    for (int i = 0; i < casted.size(); i++) {
+      BoundExpression child = casted.get(i);
+      LogicalType childType = child.type();
+      boolean listOperand =
+          overload.parameterTypes().get(Math.min(i, overload.parameterTypes().size() - 1))
+              == LogicalTypeId.LIST;
+      if (listOperand && childType.id() == LogicalTypeId.ARRAY) {
+        UnsupportedCasts.reject(
+            "runtime cast of " + child.render() + " from " + childType + " to a LIST");
+      }
+      if (childType.id() != LogicalTypeId.ANY && !TypeAdmission.isQueryAdmitted(childType)) {
+        UnsupportedTypes.reject(overload.name() + " over " + childType + ": " + parsed.rawName());
+      }
+    }
+    if (!TypeAdmission.isQueryAdmitted(binding.result())) {
+      UnsupportedTypes.reject(
+          overload.name() + " returning " + binding.result() + ": " + parsed.rawName());
+    }
+    return new ScalarFunctionExpression(
+        ExpressionType.FUNCTION,
+        overload,
+        casted,
+        binding.result(),
+        listNullable(overload, casted),
+        null,
+        parsed.span());
+  }
+
+  /**
+   * List-function nullability: construction is never null, extraction may read a null element, and
+   * every other list function is null exactly when an argument is.
+   */
+  private static boolean listNullable(FunctionOverload overload, List<BoundExpression> children) {
+    return switch (overload.nullRule()) {
+      case NEVER_NULL -> false;
+      case PROPAGATE ->
+          overload.scalarImplementation() == ScalarImplementation.LIST_EXTRACT
+              || children.stream().anyMatch(BoundExpression::nullable);
+      case THREE_VALUED_AND, NEVER_NULL_INPUT_SENSITIVE, IGNORE_NULLS ->
+          throw new IllegalStateException("no list function has null rule " + overload.nullRule());
+    };
+  }
+
+  /**
+   * Native {@code bindLambdaExpression(ParsedExpression)}: a lambda argument named by its text,
+   * bound only once its list lambda function knows the list's element type.
+   */
+  private BoundExpression bindLambdaPlaceholder(ParsedLambdaExpression parsed) {
+    return new LambdaExpression(
+        state.uniqueName(parsed.rawName()),
+        parsed.rawName(),
+        parsed,
+        List.of(),
+        null,
+        null,
+        parsed.span());
+  }
+
+  /**
+   * Native {@code bindLambdaExpression(lambdaInput, lambdaExpr)}: the input must be a list; each
+   * lambda variable becomes a variable of the list's element type in a saved scope, which is
+   * restored after the body binds or fails. A variable name already in scope, an outer variable or
+   * an enclosing lambda's, is the native error.
+   */
+  private LambdaExpression bindLambda(BoundExpression input, LambdaExpression lambda) {
+    if (input.type().id() != LogicalTypeId.LIST) {
+      throw new BinderException(
+          BINDER + input.render() + " has data type " + input.type() + " but LIST was expected.",
+          input.span());
+    }
+    LogicalType element = CastRules.elementType(input.type());
+    ParsedLambdaExpression parsed = lambda.parsed();
+    BinderScope saved = state.scope.copy();
+    try {
+      List<VariableExpression> variables = new ArrayList<>();
+      for (String name : parsed.variableNames()) {
+        if (state.scope.contains(name)) {
+          throw new BinderException(
+              BINDER + "Variable " + name + " already exists.", parsed.span());
+        }
+        VariableExpression variable =
+            new VariableExpression(state.uniqueName(name), name, element, name, parsed.span());
+        state.scope.add(name, variable);
+        variables.add(variable);
+      }
+      BoundExpression body = bind(parsed.body());
+      requireNotResultOnly(body, "lambda body");
+      return lambda.bound(variables, body);
+    } finally {
+      state.scope.restore(saved);
+    }
   }
 
   /** Native {@code bindAggregateFunctionExpression}: exact matching, then the COUNT rewrite. */
@@ -343,13 +528,14 @@ final class ExpressionBinder {
     try {
       overload = descriptor.get().matchAggregate(types(children), parsed.distinct());
     } catch (FunctionMismatchException e) {
-      throw new BinderException(BINDER + e.getMessage(), parsed.span());
+      throw new BinderException(
+          BINDER + completeActualTypes(e.getMessage(), children), parsed.span());
     }
     for (BoundExpression child : children) {
       LogicalTypeId type = child.type().id();
       if (type != LogicalTypeId.NODE
           && type != LogicalTypeId.REL
-          && type.support() != TypeSupport.QUERY) {
+          && !TypeAdmission.isQueryAdmitted(child.type())) {
         UnsupportedTypes.reject(name + " over " + child.type() + ": " + parsed.rawName());
       }
     }
@@ -378,8 +564,29 @@ final class ExpressionBinder {
     try {
       return descriptor.matchScalar(types(children));
     } catch (FunctionMismatchException e) {
-      throw new BinderException(BINDER + e.getMessage(), span);
+      throw new BinderException(BINDER + completeActualTypes(e.getMessage(), children), span);
     }
+  }
+
+  /**
+   * Native mismatch messages list the arguments' complete types, such as {@code INT64[]}, on their
+   * {@code Actual:} line; matching sees type IDs only, so the line is rewritten from the children.
+   */
+  private static String completeActualTypes(String message, List<BoundExpression> children) {
+    String ids = "(" + String.join(",", types(children).stream().map(Enum::name).toList()) + ")";
+    StringBuilder complete = new StringBuilder("(");
+    for (int i = 0; i < children.size(); i++) {
+      complete.append(i == 0 ? "" : ",").append(children.get(i).type());
+    }
+    complete.append(')');
+    if (children.isEmpty()) {
+      return message;
+    }
+    int line = message.indexOf("Actual:   ");
+    int at = line < 0 ? -1 : message.indexOf(ids, line);
+    return at < 0
+        ? message
+        : message.substring(0, at) + complete + message.substring(at + ids.length());
   }
 
   /** Native {@code bindPropertyExpression}. */
@@ -429,11 +636,12 @@ final class ExpressionBinder {
       if (io.github.semyonsinchenko.ladybug4j.catalog.CatalogNames.equal(
           property.propertyName(), propertyName)) {
         LogicalType type = property.type();
-        // Differing declarations (ANY) and parameterized types the contract does not query, such
-        // as DECIMAL(18, 3) or INT64[], are rejected at their first use.
+        // Differing declarations (ANY) and parameterized types queries do not take, such as
+        // DECIMAL(18, 3), STRUCT(a INT64), or INT32[], are rejected at their first use; a list or
+        // array whose every descendant is query-admitted binds with its complete type.
         if (type.id() == LogicalTypeId.ANY
             || (type.extraTypeInfo() != LogicalType.None.NONE
-                && type.id().support() != TypeSupport.QUERY)) {
+                && !TypeAdmission.isQueryAdmitted(type))) {
           UnsupportedTypes.reject("property " + property.renderInternal() + " of nested type");
         }
         return property.at(span);
@@ -457,6 +665,12 @@ final class ExpressionBinder {
           literal(new BoundValue.BooleanValue(value.value()), LogicalType.BOOL, parsed.span());
       case LiteralValue.Int64Value value ->
           literal(new BoundValue.Int64Value(value.value()), LogicalType.INT64, parsed.span());
+      // Only native's default slice endpoints are INT32 literals; the slice casts them to INT64.
+      case LiteralValue.Int32Value value ->
+          literal(
+              new BoundValue.Int64Value(value.value()),
+              LogicalType.of(LogicalTypeId.INT32),
+              parsed.span());
       case LiteralValue.StringValue value ->
           literal(
               new BoundValue.StringValue(state.constants.encode(value.value())),
@@ -503,7 +717,14 @@ final class ExpressionBinder {
     if (canCastStatically(expression)) {
       return ((LiteralExpression) expression).withType(target);
     }
-    if (CastRules.hasImplicitCast(expression.type().id(), target.id())) {
+    if (ListFunctionBinder.allowsTypeChange(expression)
+        && ListFunctionBinder.compatible(expression, target)) {
+      BoundExpression retyped = ListFunctionBinder.retype(expression, target);
+      if (retyped != null) {
+        return retyped;
+      }
+    }
+    if (CastRules.hasImplicitCast(expression.type(), target)) {
       return forceCast(expression, target);
     }
     throw new BinderException(
@@ -521,7 +742,8 @@ final class ExpressionBinder {
   /**
    * Native {@code forceCast}: binds {@code CAST(expression, '<type>')}, whose type-name literal
    * consumes an expression ID even when the cast turns out static. A string literal cast to {@code
-   * DATE} folds at bind time; every other runtime cast is unsupported.
+   * DATE} and an INT32 constant cast to {@code INT64} fold at bind time; every other runtime cast
+   * is unsupported.
    */
   BoundExpression forceCast(BoundExpression expression, LogicalType target) {
     state.uniqueName(target.toString());
@@ -530,6 +752,14 @@ final class ExpressionBinder {
     }
     if (canCastStatically(expression)) {
       return ((LiteralExpression) expression).withType(target);
+    }
+    if (expression instanceof LiteralExpression literal
+        && literal.value() instanceof BoundValue.Int64Value integer
+        && literal.type().id() == LogicalTypeId.INT32
+        && target.id() == LogicalTypeId.INT64) {
+      // Native folds CAST(<INT32 constant>, INT64), as it does for the slice endpoints.
+      return literal(integer, LogicalType.INT64, expression.span())
+          .withAlias("CAST(" + expression.render() + ", " + target + ")");
     }
     if (expression instanceof LiteralExpression literal
         && literal.value() instanceof BoundValue.StringValue string
@@ -596,19 +826,61 @@ final class ExpressionBinder {
     return !(expression instanceof LiteralExpression) && isConstant(expression);
   }
 
+  /**
+   * Native {@code ConstantExpressionVisitor::isConstant}: literals, and functions whose children
+   * all are; a lambda is never constant, so neither is a list lambda function.
+   */
   static boolean isConstant(BoundExpression expression) {
     return switch (expression) {
       case LiteralExpression ignored -> true;
       case ScalarFunctionExpression function ->
           function.children().stream().allMatch(ExpressionBinder::isConstant);
-      case NodeExpression _, RelExpression _, PropertyExpression _, AggregateFunctionExpression _ ->
+      case NodeExpression _,
+          RelExpression _,
+          PropertyExpression _,
+          AggregateFunctionExpression _,
+          VariableExpression _,
+          LambdaExpression _ ->
           false;
     };
   }
 
-  /** Native {@code foldExpression}: a fresh literal keeping the original rendering as alias. */
+  /** Whether a constant involves a list value: a list function or a nested-typed node. */
+  private static boolean involvesLists(BoundExpression expression) {
+    if (isNested(expression.type())
+        || (expression instanceof ScalarFunctionExpression function
+            && function.overload().scalarImplementation().isList())) {
+      return true;
+    }
+    for (BoundExpression child : expression.children()) {
+      if (involvesLists(child)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Native {@code foldExpression}: a fresh literal keeping the original rendering as alias. A
+   * constant involving list values evaluates through the execution engine; when its value is a
+   * list, which has no literal form here, the expression stays as bound but still consumes the
+   * folded literal's unique-name ID, so later unique names match native.
+   */
   private BoundExpression fold(BoundExpression expression) {
-    BoundValue value = ConstantFolder.evaluate(expression);
+    BoundValue value;
+    if (involvesLists(expression)) {
+      try {
+        value = state.constantEvaluator.evaluate(expression, state.constants);
+      } catch (FunctionValueException e) {
+        throw new BinderException(e.nativeMessage(), expression.span());
+      }
+      if (value == null) {
+        state.uniqueName(expression.render());
+        return expression;
+      }
+    } else {
+      value = ConstantFolder.evaluate(expression);
+    }
     String alias = expression.alias() != null ? expression.alias() : expression.render();
     return literal(value, expression.type(), expression.span()).withAlias(alias);
   }
@@ -616,7 +888,7 @@ final class ExpressionBinder {
   static BoundValue.DateValue parseDate(BoundValue.StringValue value, SourceSpan span) {
     try {
       return new BoundValue.DateValue(DateParser.parse(value.value().copyBytes()));
-    } catch (FunctionConversionException e) {
+    } catch (FunctionValueException e) {
       throw new BinderException(e.nativeMessage(), span);
     }
   }

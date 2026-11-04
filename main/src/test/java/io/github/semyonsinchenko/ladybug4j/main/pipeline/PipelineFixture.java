@@ -34,6 +34,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.ResultBatches;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
 import io.github.semyonsinchenko.ladybug4j.processor.StorageView;
 import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
 import io.github.semyonsinchenko.ladybug4j.storage.BufferManager;
 import io.github.semyonsinchenko.ladybug4j.storage.CatalogReader;
 import io.github.semyonsinchenko.ladybug4j.storage.DatabaseHeader;
@@ -150,7 +151,11 @@ public final class PipelineFixture implements AutoCloseable {
   }
 
   public BoundStatement bind(String query) {
-    return Binder.bind(BinderFixtures.parse(query), snapshot, FunctionRegistry.builtIn());
+    return Binder.bind(
+        BinderFixtures.parse(query),
+        snapshot,
+        FunctionRegistry.builtIn(),
+        TestConstants.evaluator());
   }
 
   /** One execution's outcome: rows in result order, column types, and the profile. */
@@ -378,6 +383,7 @@ public final class PipelineFixture implements AutoCloseable {
       return null;
     }
     return switch (table.columnType(column)) {
+      case LIST, ARRAY -> nested(table, row, column);
       case INTERNAL_ID -> table.getInternalId(row, column);
       case STRING -> table.getString(row, column);
       case BOOL -> table.getBoolean(row, column);
@@ -385,6 +391,19 @@ public final class PipelineFixture implements AutoCloseable {
       case INT128 -> table.getBigInteger(row, column);
       default -> table.getLong(row, column);
     };
+  }
+
+  /** A list or array value as nested Java lists, read from the batch holding {@code row}. */
+  private static Object nested(ResultBatches.Drained table, long row, int column) {
+    long first = 0;
+    for (io.github.semyonsinchenko.ladybug4j.processor.ResultBatch batch : table.batches()) {
+      if (row < first + batch.rowCount()) {
+        return io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues.read(
+            batch.nestedView(column), (int) (row - first));
+      }
+      first += batch.rowCount();
+    }
+    throw new IndexOutOfBoundsException("row " + row);
   }
 
   /** Drops every unpinned page-cache frame, so the next execution reads its pages cold. */

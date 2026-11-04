@@ -193,11 +193,11 @@ class KernelBodyExtractorTest {
           return a;
         }
 
-        public static FunctionConversionException badFailure(int a) {
+        public static FunctionValueException badFailure(int a) {
           return null;
         }
         """,
-        "import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionConversionException;");
+        "import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;");
   }
 
   @Test

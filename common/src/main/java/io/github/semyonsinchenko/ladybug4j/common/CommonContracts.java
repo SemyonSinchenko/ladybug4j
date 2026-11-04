@@ -164,8 +164,9 @@ public final class CommonContracts {
               + "and map children, array child and size, and struct, union, node, and rel fields, "
               + "with maps and unions in native layout; structural identity with cached hashes, "
               + "native type names, and physical types from the contract, decimals by precision; "
-              + "expression types INTERNAL_ID, INT64, STRING, DATE, and BOOL; parameterized types "
-              + "are declarations only");
+              + "expression types INTERNAL_ID, INT64, STRING, DATE, and BOOL, and LIST and ARRAY "
+              + "types whose every descendant is one of them; other parameterized types are "
+              + "declarations only");
 
   /** The one shared serialized native logical-type vocabulary. */
   public static final SupportEntry SERIALIZED_LOGICAL_TYPE =
@@ -362,8 +363,22 @@ public final class CommonContracts {
           "structural execution layouts of complete LIST, ARRAY, STRUCT, MAP (as a list of"
               + " KEY/VALUE structs), and UNION (as a dense union of its members) types, leaving"
               + " native type declarations unchanged; NODE, REL, RECURSIVE_REL, extension and"
-              + " unsupported leaf layouts fail with the stable diagnostic; native nested decode,"
-              + " nested SQL binding, and MAP functions are not provided");
+              + " unsupported leaf layouts fail with the stable diagnostic; queries, native node"
+              + " scans, and the list functions use the LIST and ARRAY layouts of query-admitted"
+              + " shapes, while STRUCT, MAP, and UNION stay internal: no native decode, binding,"
+              + " or functions");
+
+  /** Recursive support admission of complete types for queries and native storage. */
+  public static final SupportEntry TYPE_ADMISSION =
+      implemented(
+          "common",
+          "TypeAdmission",
+          "LBJ-common-type-admission",
+          Set.of(),
+          "per-schema admission: LIST and ARRAY are queryable when every descendant is a LIST,"
+              + " an ARRAY, or a QUERY scalar, and storage-readable when every descendant is a"
+              + " LIST, an ARRAY, or a QUERY or SCAN scalar; STRUCT, MAP, UNION, graph, extension,"
+              + " decimal, and RESULT-only descendants are never admitted");
 
   /** The recursive zero-copy publication boundary of a canonical vector tree. */
   public static final SupportEntry NESTED_PUBLICATION =
@@ -758,6 +773,7 @@ public final class CommonContracts {
         VALUE_VECTOR,
         WRITABLE_REGION,
         NESTED_VECTORS,
+        TYPE_ADMISSION,
         NESTED_PUBLICATION,
         NESTED_ARROW_VECTORS,
         SELECTION_VECTOR,

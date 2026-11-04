@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.parser;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLambdaExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedOperatorExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedPropertyExpression;
@@ -154,10 +155,15 @@ final class AstRenderer {
                   + quote(function.functionName())
                   + " distinct="
                   + function.distinct();
+          case ParsedLambdaExpression lambda ->
+              "Lambda variables=" + quote(String.join(",", lambda.variableNames()));
         };
     open(head + " raw=" + quote(expression.rawName()), expression.span());
     for (ParsedExpression child : expression.children()) {
       expression(child);
+    }
+    if (expression instanceof ParsedLambdaExpression lambda) {
+      expression(lambda.body());
     }
     close();
   }
@@ -166,6 +172,7 @@ final class AstRenderer {
     return switch (value) {
       case LiteralValue.NullValue ignored -> "NULL";
       case LiteralValue.BooleanValue bool -> "BOOL " + bool.value();
+      case LiteralValue.Int32Value int32 -> "INT32 " + int32.value();
       case LiteralValue.Int64Value int64 -> "INT64 " + int64.value();
       case LiteralValue.Int128Value int128 -> "INT128 " + int128.value();
       case LiteralValue.Uint128Value uint128 -> "UINT128 " + uint128.value();

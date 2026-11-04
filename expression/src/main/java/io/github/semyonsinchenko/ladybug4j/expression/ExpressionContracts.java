@@ -21,11 +21,12 @@ public final class ExpressionContracts {
           "ExpressionEvaluator",
           "LBJ-expression-evaluator",
           Set.of(StateOwnership.WORKER_LOCAL),
-          "literal, reference, and function evaluators for the stage-12 implemented overloads (the"
-              + " six comparisons over BOOL, INT64, DATE, STRING, and INTERNAL_ID, three-valued"
-              + " AND, IS NOT NULL, CONTAINS, and string-to-date conversion) over all, indexed, and"
-              + " bitmask selections with v0.22.1 results, nulls, filter selections, and first "
-              + "errors");
+          "literal, reference, function, lambda parameter, and list lambda evaluators for the"
+              + " implemented overloads (the six comparisons over BOOL, INT64, DATE, STRING,"
+              + " INTERNAL_ID, and query-admitted LIST and ARRAY values, three-valued AND, IS NOT"
+              + " NULL, CONTAINS, string-to-date conversion, and the list functions of change 109)"
+              + " over all, indexed, and bitmask selections with v0.22.1 results, nulls, filter"
+              + " selections, and first errors");
 
   /** Builds worker-local evaluator trees from shared descriptions. */
   public static final SupportEntry EXPRESSION_EVALUATORS =
@@ -44,8 +45,9 @@ public final class ExpressionContracts {
           "ExpressionDescription",
           "LBJ-expression-description",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "literal, reference, function, and placeholder-family descriptions with structural "
-              + "equality and cached hash codes");
+          "literal, reference, function, lambda variable, list lambda, and placeholder-family"
+              + " descriptions with complete logical types, structural equality, and cached hash"
+              + " codes");
 
   /** Input vector position. */
   public static final SupportEntry DATA_POS =
@@ -110,19 +112,25 @@ public final class ExpressionContracts {
 
   /** Lambda parameter evaluators. */
   public static final SupportEntry LAMBDA_PARAM_EVALUATOR =
-      placeholder(
+      implemented(
           "expression",
           "LambdaParamEvaluator",
           "LBJ-expression-lambda-param",
-          Set.of(StateOwnership.WORKER_LOCAL));
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "a list lambda's variable: the element vector its enclosing list lambda fills per child"
+              + " batch");
 
   /** List lambda evaluators. */
   public static final SupportEntry LIST_LAMBDA_EVALUATOR =
-      placeholder(
+      implemented(
           "expression",
           "ListLambdaEvaluator",
           "LBJ-expression-list-lambda",
-          Set.of(StateOwnership.WORKER_LOCAL));
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "LIST_TRANSFORM and LIST_FILTER over bounded child batches of selected parents' elements"
+              + " in native order, with per-element captured parent values, nested lambdas,"
+              + " cancellation between child batches, and the first body error by parent row;"
+              + " LIST_REDUCE and the quantifiers are not provided");
 
   private ExpressionContracts() {}
 

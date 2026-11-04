@@ -9,13 +9,16 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
+import io.github.semyonsinchenko.ladybug4j.function.CastRules;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionContracts;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
+import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
 import java.util.ArrayList;
 import java.util.List;
@@ -60,11 +63,20 @@ public final class ExpressionMapper {
     Optional<DataPos> input = inputs.apply(expression.uniqueName());
     if (input.isPresent()) {
       return new ExpressionDescription.Reference(
-          expression.type().id(), input.get(), sourceOf(expression));
+          expression.type(), input.get(), sourceOf(expression));
     }
     return switch (expression) {
-      case LiteralExpression literal -> literal(literal, literal.type().id());
-      case ScalarFunctionExpression function -> function(function, inputs);
+      case LiteralExpression literal -> literal(literal, literal.type());
+      case ScalarFunctionExpression function ->
+          function.overload().scalarImplementation().isListLambda()
+              ? listLambda(function, inputs)
+              : function(function, inputs);
+      case BoundExpression.VariableExpression variable ->
+          new ExpressionDescription.LambdaVariable(
+              variable.type(), variable.uniqueName(), sourceOf(variable));
+      case BoundExpression.LambdaExpression lambda ->
+          throw new PlannerInvariantException(
+              "lambda " + lambda.render() + " outside a list lambda function");
       case AggregateFunctionExpression aggregate ->
           throw new PlannerInvariantException(
               "aggregate "
@@ -82,13 +94,10 @@ public final class ExpressionMapper {
       ScalarFunctionExpression function, Function<String, Optional<DataPos>> inputs) {
     FunctionOverload overload = function.overload();
     List<BoundExpression> children = function.children();
-    List<PhysicalTypeId> childTypes = new ArrayList<>(children.size());
-    for (int i = 0; i < children.size(); i++) {
-      childTypes.add(parameterType(overload, i, children.get(i)).physicalType());
-    }
     Optional<KernelDescriptor> kernel =
         overload.isImplemented()
-            ? KernelDescriptors.lookup(overload.scalarImplementation(), childTypes)
+            ? KernelDescriptors.lookup(
+                overload.scalarImplementation(), kernelInputTypes(overload, children))
             : Optional.empty();
     if (kernel.isEmpty()) {
       throw Placeholder.fail(
@@ -100,11 +109,62 @@ public final class ExpressionMapper {
       BoundExpression child = children.get(i);
       mapped.add(
           isUntypedNull(child)
-              ? literal((LiteralExpression) child, parameterType(overload, i, child))
+              ? literal(
+                  (LiteralExpression) child, LogicalType.of(parameterType(overload, i, child)))
               : map(child, inputs));
     }
     return new ExpressionDescription.Function(
-        overload, kernel.get(), mapped, function.type().id(), sourceOf(function));
+        overload, kernel.get(), mapped, function.type(), sourceOf(function));
+  }
+
+  /**
+   * The physical input types a kernel is chosen by: the children's, except that a variable-arity
+   * kernel has one {@code ANY} input, and a {@code LIST_POSITION} whose element type differs from
+   * the list's child type takes the {@code (LIST, ANY)} kernel, which native's type check makes
+   * report no position.
+   */
+  private static List<PhysicalTypeId> kernelInputTypes(
+      FunctionOverload overload, List<BoundExpression> children) {
+    ScalarImplementation implementation = overload.scalarImplementation();
+    if (implementation.isVarLength()) {
+      return List.of(PhysicalTypeId.ANY);
+    }
+    List<PhysicalTypeId> types = new ArrayList<>(children.size());
+    for (int i = 0; i < children.size(); i++) {
+      types.add(parameterType(overload, i, children.get(i)).physicalType());
+    }
+    if (implementation == ScalarImplementation.LIST_POSITION
+        && !CastRules.elementType(children.get(0).type()).equals(children.get(1).type())) {
+      types.set(1, PhysicalTypeId.ANY);
+    }
+    return types;
+  }
+
+  /**
+   * {@code LIST_TRANSFORM} or {@code LIST_FILTER}: the list in the caller's domain and the lambda's
+   * body over its variables, which become lambda-variable descriptions.
+   */
+  private static ExpressionDescription listLambda(
+      ScalarFunctionExpression function, Function<String, Optional<DataPos>> inputs) {
+    FunctionOverload overload = function.overload();
+    BoundExpression.LambdaExpression lambda =
+        (BoundExpression.LambdaExpression) function.children().get(1);
+    KernelDescriptor kernel =
+        KernelDescriptors.lookup(
+                overload.scalarImplementation(), List.of(PhysicalTypeId.LIST, PhysicalTypeId.ANY))
+            .orElseThrow();
+    List<String> variables = new ArrayList<>();
+    for (BoundExpression.VariableExpression variable : lambda.variables()) {
+      variables.add(variable.uniqueName());
+    }
+    return new ExpressionDescription.ListLambda(
+        overload,
+        kernel,
+        map(function.children().get(0), inputs),
+        variables,
+        map(lambda.body(), inputs),
+        function.type(),
+        sourceOf(function));
   }
 
   /**
@@ -123,7 +183,7 @@ public final class ExpressionMapper {
         && literal.type().id() == LogicalTypeId.ANY;
   }
 
-  private static ExpressionDescription literal(LiteralExpression literal, LogicalTypeId type) {
+  private static ExpressionDescription literal(LiteralExpression literal, LogicalType type) {
     Object value =
         switch (literal.value()) {
           case BoundValue.NullValue ignored -> null;

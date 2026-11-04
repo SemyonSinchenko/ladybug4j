@@ -21,6 +21,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatches;
 import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
 import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
 import java.util.List;
 import java.util.Optional;
@@ -43,7 +44,11 @@ public final class InMemoryQueries {
       throw new IllegalArgumentException("one statement, got " + statements.size());
     }
     BoundStatement bound =
-        Binder.bind(statements.getFirst(), storage.catalog(), FunctionRegistry.builtIn());
+        Binder.bind(
+            statements.getFirst(),
+            storage.catalog(),
+            FunctionRegistry.builtIn(),
+            TestConstants.evaluator());
     LogicalPlan reference = Planner.plan(bound);
     LogicalPlan plan =
         Optimizer.optimize(bound, reference, Optional.of(statistics), statistics.snapshotId())

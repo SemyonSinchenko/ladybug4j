@@ -25,6 +25,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -44,7 +45,8 @@ class MultiPartPlanningTest {
         Binder.bind(
             BinderFixtures.parse(query),
             BinderFixtures.benchmarkSnapshot(),
-            FunctionRegistry.builtIn());
+            FunctionRegistry.builtIn(),
+            TestConstants.evaluator());
   }
 
   private static NormalizedQueryPart onlyPart(BoundRegularQuery query) {

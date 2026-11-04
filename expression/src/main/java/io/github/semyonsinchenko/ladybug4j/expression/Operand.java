@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.expression;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ValueAccess;
 import java.lang.foreign.MemorySegment;
 
 /**
@@ -16,6 +17,9 @@ final class Operand {
 
   final ExpressionEvaluator child;
   final boolean flat;
+
+  /** The structural access of a structural kernel's operand, rebound per batch; else null. */
+  final ValueAccess access;
 
   VectorView view;
   MemorySegment data;
@@ -32,9 +36,10 @@ final class Operand {
 
   int fixedRow;
 
-  Operand(ExpressionEvaluator child) {
+  Operand(ExpressionEvaluator child, ValueAccess access) {
     this.child = child;
     this.flat = child.isResultFlat();
+    this.access = access;
   }
 
   /**
@@ -65,6 +70,9 @@ final class Operand {
     if (lastRow >= view.count()) {
       throw new IllegalStateException(
           "row " + lastRow + " is outside the input's " + view.count() + " rows");
+    }
+    if (access != null) {
+      access.bind(view);
     }
   }
 

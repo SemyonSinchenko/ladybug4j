@@ -14,6 +14,8 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
+import io.github.semyonsinchenko.ladybug4j.common.types.TypeAdmission;
+import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
@@ -54,6 +56,8 @@ final class Column {
     BYTES,
     /** Eight-byte relationship/node offsets with an injected common table id. */
     INTERNAL_ID,
+    /** A native list or array: size, end-offset, and null chunks over a child column. */
+    LIST,
   }
 
   private final String tableName;
@@ -72,6 +76,9 @@ final class Column {
 
   /** Per-segment dictionaries of a string column, aligned with {@code segmentArray}; else null. */
   private final Dictionary[] dictionaries;
+
+  /** The list reader of a {@link ValueForm#LIST} column; else null. */
+  private final ListColumn list;
 
   private int lastSegment;
 
@@ -95,6 +102,39 @@ final class Column {
       long numRows,
       long commonTableId,
       Dictionary[] dictionaries) {
+    this(
+        tableName,
+        columnId,
+        columnName,
+        form,
+        valueWidth,
+        signed,
+        frames,
+        scratch,
+        metrics,
+        segments,
+        numRows,
+        commonTableId,
+        dictionaries,
+        null);
+  }
+
+  private Column(
+      String tableName,
+      int columnId,
+      String columnName,
+      ValueForm form,
+      int valueWidth,
+      boolean signed,
+      PagePins frames,
+      DecodeScratch scratch,
+      ScanMetrics metrics,
+      List<Segment> segments,
+      long numRows,
+      long commonTableId,
+      Dictionary[] dictionaries,
+      ListColumn list) {
+    this.list = list;
     this.tableName = tableName;
     this.columnId = columnId;
     this.columnName = columnName;
@@ -160,7 +200,67 @@ final class Column {
       long expectedRows,
       ScanMetrics metrics,
       SupportEntry support) {
+    return open(
+        tableName,
+        columnId,
+        columnName,
+        type,
+        chunk,
+        frames,
+        scratch,
+        expectedRows,
+        metrics,
+        support,
+        0);
+  }
+
+  /** {@link #open} of a column at list nesting depth {@code depth}, zero for a table column. */
+  static Column open(
+      String tableName,
+      int columnId,
+      String columnName,
+      LogicalTypeFrame type,
+      StorageMetadata.ColumnChunk chunk,
+      PagePins frames,
+      DecodeScratch scratch,
+      long expectedRows,
+      ScanMetrics metrics,
+      SupportEntry support,
+      int depth) {
     Pairing pairing = pairing(tableName, columnId, columnName, type, support);
+    if (pairing.form() == ValueForm.LIST) {
+      if (scratch == null) {
+        throw new IllegalArgumentException("list columns need decode scratch");
+      }
+      ListColumn list =
+          ListColumn.open(
+              tableName,
+              columnId,
+              columnName,
+              type,
+              chunk,
+              frames,
+              scratch,
+              expectedRows,
+              metrics,
+              support,
+              depth);
+      return new Column(
+          tableName,
+          columnId,
+          columnName,
+          ValueForm.LIST,
+          0,
+          false,
+          frames,
+          scratch,
+          metrics,
+          List.of(),
+          expectedRows,
+          -1L,
+          null,
+          list);
+    }
     List<Segment> segments =
         openSegments(tableName, columnId, columnName, pairing, chunk, frames, metrics);
     long total = 0;
@@ -420,6 +520,7 @@ final class Column {
       case BOOLEAN -> VectorLayout.booleanLayout(true);
       case STRING -> VectorLayout.utf8(true);
       case INTERNAL_ID -> VectorLayout.internalId();
+      case LIST -> NestedVectors.layoutOf(type.type());
       case BYTES -> throw new IllegalStateException("byte bodies have no execution layout");
     };
   }
@@ -435,6 +536,15 @@ final class Column {
       throw noDecodableBody(tableName, columnId, columnName, type, support);
     }
     int physical = type.physicalCode();
+    if (id == LogicalTypeId.LIST || id == LogicalTypeId.ARRAY) {
+      // Lists decode on node scans only, when every descendant is a list, an array, or a
+      // decodable scalar; a parent's support row never admits its children.
+      if (support != StorageContracts.NODE_TABLE || !TypeAdmission.isStorageReadable(type.type())) {
+        throw noDecodableBody(tableName, columnId, columnName, type, support);
+      }
+      requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
+      return new Pairing(ValueForm.LIST, 0, false);
+    }
     return switch (id) {
       case INT64, INT32, INT16, INT8, DOUBLE, FLOAT, DATE -> {
         requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
@@ -571,6 +681,7 @@ final class Column {
       case BOOLEAN -> VectorLayout.booleanLayout(true);
       case STRING -> VectorLayout.utf8(true);
       case INTERNAL_ID -> VectorLayout.internalId();
+      case LIST -> list.layout();
       case BYTES -> throw new IllegalStateException("byte bodies have no execution layout");
     };
   }
@@ -697,11 +808,26 @@ final class Column {
    * runs of consecutive positions decode as one run straight into the vector's buffers.
    */
   void scan(int[] positions, int count, ValueVector output) {
-    if (form == ValueForm.STRING) {
-      scanStrings(positions, null, count, output);
+    if (form == ValueForm.LIST) {
+      list.scan(positions, count, output);
       return;
     }
-    VectorView out = openOutput(output, count);
+    scanAt(positions, count, output, 0);
+  }
+
+  /**
+   * {@link #scan(int[], int, ValueVector)} into output rows {@code [outRow, outRow + count)}; a
+   * string output appends there, so {@code outRow} is its next unwritten row.
+   */
+  void scanAt(int[] positions, int count, ValueVector output, int outRow) {
+    if (form == ValueForm.STRING) {
+      scanStrings(positions, null, 0, count, output, outRow);
+      return;
+    }
+    if (form == ValueForm.LIST) {
+      throw new IllegalStateException("a list column scans whole rows at row zero");
+    }
+    VectorView out = openOutput(output, outRow, count);
     int i = 0;
     while (i < count) {
       int runEnd = i + 1;
@@ -716,10 +842,13 @@ final class Column {
   /** {@link #scan(int[], int, ValueVector)} over CSR data rows, which may exceed the int range. */
   void scan(long[] positions, int count, ValueVector output) {
     if (form == ValueForm.STRING) {
-      scanStrings(null, positions, count, output);
+      scanStrings(null, positions, 0, count, output, 0);
       return;
     }
-    VectorView out = openOutput(output, count);
+    if (form == ValueForm.LIST) {
+      throw new IllegalStateException("list columns are not read through CSR positions");
+    }
+    VectorView out = openOutput(output, 0, count);
     int i = 0;
     while (i < count) {
       int runEnd = i + 1;
@@ -732,11 +861,128 @@ final class Column {
   }
 
   /**
-   * The write view over output rows {@code [0, count)}, with those rows' validity marked valid
-   * first; null side-chunks then clear the null bits run by run.
+   * Decodes the contiguous positions {@code [first, first + count)} into output rows {@code
+   * [outRow, outRow + count)}, as a list column's element range does; a string output appends
+   * there, so {@code outRow} is its next unwritten row.
    */
-  private static VectorView openOutput(ValueVector output, int count) {
-    VectorView out = output.openWriteView(0, count);
+  void scanRange(long first, int count, ValueVector output, int outRow) {
+    if (count == 0) {
+      return;
+    }
+    switch (form) {
+      case STRING -> scanStrings(null, null, first, count, output, outRow);
+      case LIST -> list.scanRange(first, count, output, outRow);
+      case INTEGER, BOOLEAN, INTERNAL_ID -> {
+        VectorView out = openOutput(output, outRow, count);
+        decodeRun(out, 0, first, count);
+      }
+      case BYTES -> throw new IllegalStateException("byte bodies do not decode into vectors");
+    }
+  }
+
+  /**
+   * Whether a list parent must {@link #preflightRange preflight} this element column's ranges
+   * before copying payload: list bodies, whose ranges, and string bodies, whose dictionary indexes
+   * and offsets, can be invalid. Fixed-width bodies carry nothing beyond the checks made at open.
+   */
+  boolean preflights() {
+    return form == ValueForm.LIST || form == ValueForm.STRING;
+  }
+
+  /**
+   * Validates the values {@code [first, first + count)} exactly as a scan of them would, without
+   * writing any output or copying payload: a list body's ranges recursively, adding each nesting
+   * level's element count to {@code levelTotals}, and a string body's dictionary indexes and
+   * offsets. Only decode scratch is written.
+   *
+   * @throws FormatException for the first invalid value, as the scan would raise it
+   */
+  void preflightRange(long first, int count, long[] levelTotals) {
+    if (count == 0) {
+      return;
+    }
+    switch (form) {
+      case LIST -> list.preflightRange(first, count, levelTotals);
+      case STRING ->
+          levelTotals[ListColumn.STRING_BYTES] =
+              MemorySizes.checkedAdd(
+                  levelTotals[ListColumn.STRING_BYTES], preflightStrings(first, count));
+      case INTEGER, BOOLEAN, INTERNAL_ID -> {}
+      case BYTES -> throw new IllegalStateException("byte bodies are not list elements");
+    }
+  }
+
+  /**
+   * Whether this column's values decode straight into a caller's write view, without an output
+   * cursor: fixed-width, Boolean, and internal-ID bodies.
+   */
+  boolean decodesInPlace() {
+    return form == ValueForm.INTEGER || form == ValueForm.BOOLEAN || form == ValueForm.INTERNAL_ID;
+  }
+
+  /**
+   * Decodes the contiguous positions {@code [first, first + count)} into rows {@code [row, row +
+   * count)} of {@code out}, a write view the caller opened once for the batch; for columns that
+   * {@link #decodesInPlace()}. No object is allocated.
+   */
+  void decodeRangeInto(VectorView out, int row, long first, int count) {
+    if (!decodesInPlace()) {
+      throw new IllegalStateException(form + " bodies decode through an output cursor");
+    }
+    if (count > 0) {
+      decodeRun(out, row, first, count);
+    }
+  }
+
+  /**
+   * Writes {@code count} null placeholder rows of {@code out} from {@code row} in place, for
+   * columns that {@link #decodesInPlace()}: their validity bits only; values stay masked.
+   */
+  void nullsInto(VectorView out, int row, int count) {
+    if (!decodesInPlace()) {
+      throw new IllegalStateException(form + " bodies write placeholders through a cursor");
+    }
+    if (count > 0) {
+      long bit = (long) out.base() + row;
+      Validity.fillRange(out.validity(), bit, bit + count, false);
+      out.declareMayHaveNulls();
+    }
+  }
+
+  /**
+   * Writes {@code count} null placeholder rows at {@code [outRow, outRow + count)}: the masked
+   * slots of a null fixed-size array, which native stores no values for. Strings append empty
+   * values and lists empty lists, so offsets stay monotonic; no page is read.
+   */
+  void writeNulls(ValueVector output, int outRow, int count) {
+    if (count == 0) {
+      return;
+    }
+    switch (form) {
+      case STRING -> {
+        long cursor = output.reserveUtf8(outRow, 0);
+        MemorySegment ends = output.offsetData();
+        for (int i = 0; i < count; i++) {
+          ends.set(NativeLayouts.LE_INT, ((long) outRow + i + 1) << 2, (int) cursor);
+        }
+        output.commitUtf8(outRow, count);
+      }
+      case LIST -> list.writeNulls(output, outRow, count);
+      case INTEGER, BOOLEAN, INTERNAL_ID -> {}
+      case BYTES -> throw new IllegalStateException("byte bodies do not decode into vectors");
+    }
+    VectorView out = output.openWriteView(outRow, outRow + count);
+    for (int i = 0; i < count; i++) {
+      out.setNull(i);
+    }
+  }
+
+  /**
+   * The write view over output rows {@code [outRow, outRow + count)}, with those rows' validity
+   * marked valid first; null side-chunks then clear the null bits run by run.
+   */
+  private static VectorView openOutput(ValueVector output, int outRow, int count) {
+    VectorView out = output.openWriteView(outRow, outRow + count);
     if (out.layout().nullable()) {
       out.fillAllValid();
     }
@@ -767,11 +1013,11 @@ final class Column {
           segment.decodeValues(inSegment, step, out.idOffsets(), bufferRow << 3, 8, false);
           fillTableIds(out.tableIds(), bufferRow, step);
         }
-        case STRING, BYTES ->
+        case STRING, BYTES, LIST ->
             throw new IllegalStateException(form + " bodies do not decode into vectors");
       }
-      if (nullable) {
-        writeValidity(segment, out, bufferRow, inSegment, step);
+      if (nullable && writeValidity(segment, out.validity(), bufferRow, inSegment, step)) {
+        out.declareMayHaveNulls();
       }
       position += step;
       row += step;
@@ -779,14 +1025,17 @@ final class Column {
     }
   }
 
-  /** Writes the validity of {@code count} rows of one segment run; null-free runs fill valid. */
-  private static void writeValidity(
-      Segment segment, VectorView out, long bufferRow, long inSegment, int count) {
+  /**
+   * Writes the validity of {@code count} rows of one segment run from bit {@code bufferRow}; null-
+   * free runs fill valid. Returns whether any row is null.
+   */
+  private static boolean writeValidity(
+      Segment segment, MemorySegment validity, long bufferRow, long inSegment, int count) {
     if (segment.nullCodec == null) {
-      Validity.fillRange(out.validity(), bufferRow, bufferRow + count, true);
-    } else if (segment.decodeNulls(inSegment, count, out.validity(), bufferRow)) {
-      out.declareMayHaveNulls();
+      Validity.fillRange(validity, bufferRow, bufferRow + count, true);
+      return false;
     }
+    return segment.decodeNulls(inSegment, count, validity, bufferRow);
   }
 
   private void fillTableIds(MemorySegment tableIds, long bufferRow, int count) {
@@ -868,67 +1117,144 @@ final class Column {
    * once, and nulls stay null with empty values.
    */
   private void scanStrings(
-      int[] intPositions, long[] longPositions, int count, ValueVector output) {
+      int[] intPositions,
+      long[] longPositions,
+      long rangeFirst,
+      int count,
+      ValueVector output,
+      int outRow) {
     if (count == 0) {
       return;
     }
-    VectorView out = openOutput(output, count);
+    VectorView out = openOutput(output, outRow, count);
     MemorySegment indexes = scratch.segment(DecodeScratch.DICTIONARY_INDEXES, (long) count * 8);
     // Per-row [start, end) byte ranges, two slots per row.
     MemorySegment ranges = scratch.segment(DecodeScratch.DICTIONARY_RANGES, (long) count * 16);
-    int runStart = 0;
-    while (runStart < count) {
-      int segmentIndex = requireSegmentIndex(position(intPositions, longPositions, runStart));
-      long segmentEnd = segmentArray[segmentIndex].endValue;
-      int runEnd = runStart + 1;
-      while (runEnd < count && position(intPositions, longPositions, runEnd) < segmentEnd) {
-        runEnd++;
-      }
-      resolveSegmentRun(
-          segmentIndex, intPositions, longPositions, runStart, runEnd, out, indexes, ranges);
-      runStart = runEnd;
+    if (resolveStrings(
+        intPositions,
+        longPositions,
+        rangeFirst,
+        count,
+        out.validity(),
+        out.base(),
+        indexes,
+        ranges)) {
+      out.declareMayHaveNulls();
     }
-    copyStrings(intPositions, longPositions, count, out, ranges, output);
+    copyStrings(intPositions, longPositions, rangeFirst, count, out, ranges, output, outRow);
   }
 
-  private static long position(int[] intPositions, long[] longPositions, int row) {
-    return intPositions != null ? intPositions[row] : longPositions[row];
+  /**
+   * Resolves and validates rows {@code [0, count)} segment run by segment run, writing their
+   * validity from bit {@code validityBase} and their byte ranges; returns whether any row is null.
+   */
+  private boolean resolveStrings(
+      int[] intPositions,
+      long[] longPositions,
+      long rangeFirst,
+      int count,
+      MemorySegment validity,
+      long validityBase,
+      MemorySegment indexes,
+      MemorySegment ranges) {
+    boolean anyNull = false;
+    int runStart = 0;
+    while (runStart < count) {
+      int segmentIndex =
+          requireSegmentIndex(position(intPositions, longPositions, rangeFirst, runStart));
+      long segmentEnd = segmentArray[segmentIndex].endValue;
+      int runEnd = runStart + 1;
+      while (runEnd < count
+          && position(intPositions, longPositions, rangeFirst, runEnd) < segmentEnd) {
+        runEnd++;
+      }
+      anyNull |=
+          resolveSegmentRun(
+              segmentIndex,
+              intPositions,
+              longPositions,
+              rangeFirst,
+              runStart,
+              runEnd,
+              validity,
+              validityBase,
+              indexes,
+              ranges);
+      runStart = runEnd;
+    }
+    return anyNull;
+  }
+
+  /**
+   * {@link #scanStrings} of {@code [first, first + count)} up to the copy: every index and
+   * dictionary offset is validated into decode scratch, and no output is written. Returns the UTF-8
+   * bytes the copy would write: the sum of the non-null rows' resolved ranges.
+   */
+  private long preflightStrings(long first, int count) {
+    MemorySegment validity =
+        scratch.segment(DecodeScratch.STRING_VALIDITY, ((long) count + 63) / 64 * 8);
+    MemorySegment indexes = scratch.segment(DecodeScratch.DICTIONARY_INDEXES, (long) count * 8);
+    MemorySegment ranges = scratch.segment(DecodeScratch.DICTIONARY_RANGES, (long) count * 16);
+    Validity.fillRange(validity, 0, count, true);
+    resolveStrings(null, null, first, count, validity, 0, indexes, ranges);
+    long bytes = 0;
+    for (int row = 0; row < count; row++) {
+      if (Validity.isValid(validity, row)) {
+        long slot = (long) row * 16;
+        bytes +=
+            ranges.get(NativeLayouts.LE_LONG, slot + 8) - ranges.get(NativeLayouts.LE_LONG, slot);
+      }
+    }
+    return bytes;
+  }
+
+  /**
+   * Output row {@code row}'s chunk position: from the int or long position array, or, when both are
+   * null, the contiguous range starting at {@code rangeFirst}.
+   */
+  private static long position(int[] intPositions, long[] longPositions, long rangeFirst, int row) {
+    return intPositions != null
+        ? intPositions[row]
+        : longPositions != null ? longPositions[row] : rangeFirst + row;
   }
 
   /**
    * Resolves output rows {@code [from, to)}, whose positions all lie in segment {@code
-   * segmentIndex}: writes their validity, decodes their dictionary indexes at segment-relative
-   * positions, validates each non-null index against that segment's offset table, and writes each
-   * non-null row's byte range. A referenced index span that is dense relative to the run's row
-   * count decodes its offsets as one contiguous window; a sparse span decodes only each row's own
-   * offset pair, so the cost follows the run, not the dictionary size.
+   * segmentIndex}: writes their validity from bit {@code validityBase} (returning whether any row
+   * is null), decodes their dictionary indexes at segment-relative positions, validates each
+   * non-null index against that segment's offset table, and writes each non-null row's byte range.
+   * A referenced index span that is dense relative to the run's row count decodes its offsets as
+   * one contiguous window; a sparse span decodes only each row's own offset pair, so the cost
+   * follows the run, not the dictionary size.
    */
-  private void resolveSegmentRun(
+  private boolean resolveSegmentRun(
       int segmentIndex,
       int[] intPositions,
       long[] longPositions,
+      long rangeFirst,
       int from,
       int to,
-      VectorView out,
+      MemorySegment validity,
+      long validityBase,
       MemorySegment indexes,
       MemorySegment ranges) {
     Segment segment = segmentArray[segmentIndex];
     Dictionary dictionary = dictionaries[segmentIndex];
+    boolean anyNull = false;
     int i = from;
     while (i < to) {
-      long first = position(intPositions, longPositions, i);
+      long first = position(intPositions, longPositions, rangeFirst, i);
       int runEnd = i + 1;
-      while (runEnd < to && position(intPositions, longPositions, runEnd) == first + runEnd - i) {
+      while (runEnd < to
+          && position(intPositions, longPositions, rangeFirst, runEnd) == first + runEnd - i) {
         runEnd++;
       }
       int run = runEnd - i;
       long inSegment = first - segment.startValue;
-      writeValidity(segment, out, (long) out.base() + i, inSegment, run);
+      anyNull |= writeValidity(segment, validity, validityBase + i, inSegment, run);
       dictionary.index().decodeTo(inSegment, run, indexes, (long) i * 8, 8);
       i = runEnd;
     }
-    MemorySegment validity = out.validity();
-    long validityBase = out.base();
     long offsetRows = dictionary.offsets().numRows();
     long minIndex = Long.MAX_VALUE;
     long maxIndex = -1;
@@ -952,7 +1278,7 @@ final class Column {
       validRows++;
     }
     if (maxIndex < 0) {
-      return;
+      return anyNull;
     }
     long span = maxIndex - minIndex + 2;
     if (span <= (long) STRING_DENSE_SPAN_FACTOR * validRows) {
@@ -961,6 +1287,7 @@ final class Column {
     } else {
       resolveSparseRanges(dictionary, indexes, validity, validityBase, from, to, ranges);
     }
+    return anyNull;
   }
 
   /**
@@ -971,10 +1298,12 @@ final class Column {
   private void copyStrings(
       int[] intPositions,
       long[] longPositions,
+      long rangeFirst,
       int count,
       VectorView out,
       MemorySegment ranges,
-      ValueVector output) {
+      ValueVector output,
+      int outRow) {
     MemorySegment validity = out.validity();
     long validityBase = out.base();
     long totalBytes = 0;
@@ -986,15 +1315,17 @@ final class Column {
         totalBytes = MemorySizes.checkedAdd(totalBytes, length);
       }
     }
-    long cursor = output.reserveUtf8(0, totalBytes);
+    long cursor = output.reserveUtf8(outRow, totalBytes);
     // Reserve may have grown the data region, so the write view is taken after it.
-    VectorView write = output.openWriteView(0, count);
+    VectorView write = output.openWriteView(outRow, outRow + count);
     int row = 0;
     while (row < count) {
-      int segmentIndex = requireSegmentIndex(position(intPositions, longPositions, row));
+      int segmentIndex =
+          requireSegmentIndex(position(intPositions, longPositions, rangeFirst, row));
       long segmentEnd = segmentArray[segmentIndex].endValue;
       int runEnd = row + 1;
-      while (runEnd < count && position(intPositions, longPositions, runEnd) < segmentEnd) {
+      while (runEnd < count
+          && position(intPositions, longPositions, rangeFirst, runEnd) < segmentEnd) {
         runEnd++;
       }
       cursor =
@@ -1003,7 +1334,7 @@ final class Column {
               .copyRanges(ranges, validity, validityBase, row, runEnd, write, cursor);
       row = runEnd;
     }
-    output.commitUtf8(0, count);
+    output.commitUtf8(outRow, count);
   }
 
   /**
@@ -1258,6 +1589,24 @@ final class Column {
   }
 
   /**
+   * The value-less segment of a list column chunk segment: its row domain and, when native stores
+   * one, its null chunk; the values live in the list's child chunks.
+   */
+  static Segment parentSegment(
+      StorageMetadata.ColumnChunkData data, long startValue, PagePins frames, ScanMetrics metrics) {
+    Codec nullCodec =
+        data.nullData() == null
+            ? null
+            : Codec.open(
+                data.nullData().compression().compressionCode(),
+                1,
+                false,
+                data.nullData(),
+                data.sourceLocation());
+    return new Segment(data, startValue, null, nullCodec, 0, frames, metrics);
+  }
+
+  /**
    * One segment of a column chunk: metadata, resolved codecs, and its position in the value domain.
    * Segment reads pin one page per decoded page run and never hold a pin beyond the call.
    */
@@ -1334,6 +1683,16 @@ final class Column {
 
     long numValues() {
       return data.numValues();
+    }
+
+    /** Whether native stores a null chunk for this segment. */
+    boolean hasNulls() {
+      return nullCodec != null;
+    }
+
+    /** The diagnostic source location of this segment. */
+    String sourceLocation() {
+      return data.sourceLocation();
     }
 
     /** The first value position of this segment inside the column's value domain. */

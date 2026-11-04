@@ -129,7 +129,8 @@ class CapabilitiesTest {
   void everyFusableKernelIsAScalarLaneUnflatAndAScalarBatchFlat() {
     int checked = 0;
     for (KernelDescriptor kernel : KernelDescriptors.all()) {
-      if (kernel.definition().isNone()) {
+      // List kernels name a fusion boundary; they run through their generated interpreter kernel.
+      if (kernel.definition().isNone() || !kernel.unfusableReason().isEmpty()) {
         continue;
       }
       StageIR unflat = callOver(kernel, false, false);

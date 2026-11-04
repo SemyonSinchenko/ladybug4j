@@ -20,6 +20,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedExpression;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
 import java.io.IOException;
 import java.lang.reflect.RecordComponent;
 import java.nio.file.Files;
@@ -75,7 +76,8 @@ class BinderAuditAndDeterminismTest {
     return Binder.bind(
         BinderFixtures.parse(query),
         BinderFixtures.benchmarkSnapshot(),
-        FunctionRegistry.builtIn());
+        FunctionRegistry.builtIn(),
+        TestConstants.evaluator());
   }
 
   @Test

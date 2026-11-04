@@ -17,7 +17,13 @@ public enum NullRule implements StableCode {
   NEVER_NULL_INPUT_SENSITIVE(30),
 
   /** Aggregate that skips null inputs and never returns null. */
-  IGNORE_NULLS(40);
+  IGNORE_NULLS(40),
+
+  /**
+   * Never null; the definition reads its inputs' nulls itself, as list and array construction keeps
+   * null arguments as null elements.
+   */
+  NEVER_NULL(50);
 
   private final int stableCode;
 

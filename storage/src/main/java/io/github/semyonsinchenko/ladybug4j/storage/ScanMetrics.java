@@ -48,6 +48,11 @@ public final class ScanMetrics {
   private long parentsServed;
   private long childrenEmitted;
   private long morselsEmitted;
+  private long childBatches;
+  // Test seam: the child batch at which recordChildBatch interrupts its thread; zero is never.
+  private long interruptAtChildBatch;
+  // Test seam: the int32 UTF-8 offset limit list scans preflight their string bytes against.
+  private long utf8OffsetLimit = Integer.MAX_VALUE;
 
   /** Counts one page read from the file into a page-access frame (a frame miss). */
   public void recordPageRead() {
@@ -100,6 +105,43 @@ public final class ScanMetrics {
   /** Attributes {@code bytes} of copying to {@code reason}. */
   public void recordBytesCopied(CopyReason reason, long bytes) {
     bytesCopied[reason.ordinal()] += bytes;
+  }
+
+  /**
+   * Counts one bounded child batch of a list preflight or decode, each followed by a cancellation
+   * check.
+   */
+  void recordChildBatch() {
+    childBatches++;
+    if (childBatches == interruptAtChildBatch) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  /** Child batches counted since the last reset. */
+  long childBatches() {
+    return childBatches;
+  }
+
+  /**
+   * Test seam: interrupts the recording thread when the {@code batch}-th child batch since the last
+   * reset is counted, so a cancellation inside a long child traversal is deterministic.
+   */
+  void interruptAtChildBatch(long batch) {
+    interruptAtChildBatch = batch;
+  }
+
+  /** The UTF-8 offset limit a list scan's string elements must fit, normally the int32 range. */
+  long utf8OffsetLimit() {
+    return utf8OffsetLimit;
+  }
+
+  /**
+   * Test seam: lowers the UTF-8 offset limit, so a scan whose individually valid string ranges add
+   * up past it is reachable without multi-gigabyte payloads.
+   */
+  void limitUtf8OffsetsTo(long limit) {
+    utf8OffsetLimit = limit;
   }
 
   /** Counts decoded values (including null markers). */
@@ -279,6 +321,7 @@ public final class ScanMetrics {
     parentsServed += other.parentsServed;
     childrenEmitted += other.childrenEmitted;
     morselsEmitted += other.morselsEmitted;
+    childBatches += other.childBatches;
   }
 
   /** Zeroes every counter so a scan state can run again with clean accounting. */
@@ -301,6 +344,7 @@ public final class ScanMetrics {
     parentsServed = 0;
     childrenEmitted = 0;
     morselsEmitted = 0;
+    childBatches = 0;
   }
 
   /** An immutable counter snapshot with value equality for reproducibility assertions. */

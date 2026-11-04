@@ -14,7 +14,13 @@ public enum VectorCapability implements StableCode {
   BYTE_STRING_KERNEL(20),
 
   /** Maps onto primitive Vector API lanes. */
-  PRIMITIVE_LANES(30);
+  PRIMITIVE_LANES(30),
+
+  /**
+   * Reads or writes {@code LIST}/{@code ARRAY} values through borrowed structural access: the batch
+   * loop is generated, and the fused stage ABI has no form for it yet.
+   */
+  STRUCTURAL(40);
 
   private final int stableCode;
 

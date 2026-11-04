@@ -68,6 +68,14 @@ public final class KernelBodyExtractor {
   private static final Set<String> PRIMITIVES =
       Set.of("boolean", "byte", "short", "char", "int", "long", "float", "double");
 
+  /**
+   * The borrowed structural-access types of list and array definitions: an operand's bounded view
+   * access, the arguments of a variable-arity kernel, the batch's output cursors, and the nested
+   * comparator. They live in the definitions' own package, so they appear unqualified.
+   */
+  private static final Set<String> STRUCTURAL =
+      Set.of("ValueAccess", "ArgumentAccess", "ListWriter", "ValueWriter", "NestedComparator");
+
   private KernelBodyExtractor() {}
 
   /** Command line: {@code <definitions-dir> <output-dir>}. */
@@ -214,8 +222,8 @@ public final class KernelBodyExtractor {
       }
       String returnType = method.getReturnType() == null ? "" : method.getReturnType().toString();
       if (failure) {
-        if (!returnType.equals("FunctionConversionException")
-            && !returnType.endsWith(".FunctionConversionException")) {
+        if (!returnType.equals("FunctionValueException")
+            && !returnType.endsWith(".FunctionValueException")) {
           throw fail(owner, name, "failure method return type " + returnType);
         }
         if (sink) {
@@ -313,7 +321,8 @@ public final class KernelBodyExtractor {
     return PRIMITIVES.contains(type)
         || type.equals("MemorySegment")
         || type.endsWith(".MemorySegment")
-        || isErrorSink(type);
+        || isErrorSink(type)
+        || STRUCTURAL.contains(type);
   }
 
   private static boolean isErrorSink(String type) {

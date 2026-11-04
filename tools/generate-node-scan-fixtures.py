@@ -3,8 +3,9 @@
 
 Stdlib-only. The databases are created by the released Ladybug v0.22.1 CLI oracle
 recorded in .build-cache/oracle-v0.22.1/oracle-identity.json; the generator asserts
-the oracle version, builds four databases under fixtures/native-v49/node-scan/
-(scan-db, scan-multi-group-db, scan-deletes-db, scan-multi-segment-string-db),
+the oracle version, builds five databases under fixtures/native-v49/node-scan/
+(scan-db, scan-multi-group-db, scan-deletes-db, scan-multi-segment-string-db,
+scan-list-db),
 decodes their catalog and metadata sections with an embedded copy of the stage-06 reference decoder, captures expected
 oracle query outputs read-only (CSV output mode), derives negative fixtures by
 mutating copies of the database files at recorded byte offsets, and records
@@ -23,6 +24,7 @@ Usage:
     python3 tools/generate-node-scan-fixtures.py --check   # verify hashes + expected facts offline
     python3 tools/generate-node-scan-fixtures.py --database scan-multi-segment-string-db
                                                            # rebuild only that database
+    python3 tools/generate-node-scan-fixtures.py --database scan-list-db
 """
 
 from __future__ import annotations
@@ -862,15 +864,16 @@ def decode_string_dictionary(seg: dict, db_bytes: bytes):
 
 
 def validate_dictionary_offsets(offsets, data_len: int):
-    """Native dictionary-offset validation: offsets must start at 0, be
-    monotonic, and stay within the dictionary data buffer."""
+    """Native dictionary-offset validation: offsets must start at 0, never
+    decrease (equal neighbours are empty-string entries), and stay within the
+    dictionary data buffer."""
     if not offsets:
         return
     if offsets[0] != 0:
         raise AssertionError(f"dictionary offsets must start at 0, got {offsets[0]}")
     prev = offsets[0]
     for o in offsets[1:]:
-        if o <= prev:
+        if o < prev:
             raise AssertionError(f"dictionary offsets not monotonic: {prev} -> {o}")
         prev = o
     if prev > data_len:
@@ -1305,7 +1308,12 @@ def table_facts(decoded: dict, db_bytes: bytes, verify_values: bool = True) -> d
                             "codecName": CODEC_NAMES.get(wseg["nullMeta"]["comp"]["alg"],
                                                          f"UNKNOWN({wseg['nullMeta']['comp']['alg']})"),
                         }
-                    if wseg["sub"] is not None:
+                    if wseg["sub"] is not None and wseg["sub"][0] == "list":
+                        _, size_s, data_s, off_s = wseg["sub"]
+                        seg["listSubChunks"] = {"size": meta_summary(size_s["meta"]),
+                                                "offset": meta_summary(off_s["meta"]),
+                                                "data": meta_summary(data_s["meta"])}
+                    elif wseg["sub"] is not None:
                         kind, idx_s, off_s, data_s = wseg["sub"]
                         seg["stringSubChunks"] = {
                             "index": {"codec": CODEC_NAMES.get(idx_s["meta"]["comp"]["alg"]),
@@ -1323,6 +1331,15 @@ def table_facts(decoded: dict, db_bytes: bytes, verify_values: bool = True) -> d
                         }
                     segs.append(seg)
                     if verify_values:
+                        if prop["physicalType"] in ("LIST", "ARRAY"):
+                            try:
+                                seg_values = decode_chunk_values(wseg, db_bytes)
+                            except AssertionError as e:
+                                die(f"{name}.{prop['name']}: nested decode failed: {e}")
+                            values = seg_values if values is None else values + seg_values
+                            seg_nulls = segment_nulls(wseg, db_bytes)
+                            nulls = seg_nulls if nulls is None else nulls + seg_nulls
+                            continue
                         if prop["physicalType"] == "STRING":
                             rows, offsets, data = decode_string_dictionary(wseg, db_bytes)
                             try:
@@ -1470,6 +1487,8 @@ def parse_csv_output(text: str):
     rest = lines[start + 1:]
     end = next(i for i, l in enumerate(rest) if re.fullmatch(r"\(\d+ tuples?\)", l.strip()))
     body = "\n".join(rest[:end])
+    # long LIST values (scan-list-db) render as one field of several hundred KiB
+    csv.field_size_limit(1 << 26)
     reader = csv.reader(io.StringIO(body))
     records = list(reader)
     columns = records[0]
@@ -2064,6 +2083,17 @@ def coverage_checks(manifest: dict) -> list:
                    "numValues "
                    f"{[s['numValues'] for s in manifest['databases'][MSS_DB]['stringSegments']]}"
                    ", each with its own dictionary"},
+        {"id": "listArrayColumns",
+         "satisfied": bool(manifest["databases"].get(LIST_DB, {}).get("listColumns")) and any(
+             c["nonconsecutiveRows"] for c in
+             manifest["databases"][LIST_DB]["listColumns"].values())
+             and {n["id"] for n in manifest["negatives"] if n.get("sourceDb") == LIST_DB}
+             == set(LIST_NEGATIVE_IDS),
+         "satisfiedBy": f"databases.{LIST_DB}.listColumns + negatives[sourceDb={LIST_DB}]",
+         "detail": "LIST/ARRAY columns over every admitted leaf with nested levels, null/empty "
+                   "parents, null elements, long lists, checkpointed updates (out of place for "
+                   "li/ls/lll, in place for lb, which leaves nonzero-based ranges), and five "
+                   "test-time range negatives"},
         {"id": "multiGroupSizeBudget", "satisfied": True,
          "satisfiedBy": "databases.scan-multi-group-db.sizeBudget",
          "detail": "measured file size asserted <= 48 MiB at generation and check time"},
@@ -2090,7 +2120,7 @@ REQUIRED_CHECK_IDS = ["multipleChunkedGroups", "multipleNodeGroups",
                       "persistedColumnRanges",
                       "corruptSegmentCountNegative", "corruptCodecCodeNegative",
                       "corruptDictionaryOffsetNegative", "corruptVersionStatusNegative",
-                      "multiSegmentStringChunks",
+                      "multiSegmentStringChunks", "listArrayColumns",
                       "multiGroupSizeBudget", "oracleIdentityRecorded"]
 
 
@@ -2623,6 +2653,977 @@ def generate_mss_only() -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------
+# LIST/ARRAY scan database (change 109, D7): scan-list-db
+# ---------------------------------------------------------------------------
+# Native v0.22.1 stores a LIST or ARRAY column chunk as ListChunkData
+# (src/storage/table/list_chunk_data.cpp): the parent chunk carries only the
+# null side-chunk, then three serialized children in this order: a UINT32 size
+# chunk, the child data chunk (recursively of the child type), and a UINT64
+# offset chunk holding END offsets into that segment's own child data chunk.
+# Row i spans child values [end[i] - size[i], end[i]). Null rows keep their
+# stored size/end but native never reads their range.
+
+LIST_DB = "scan-list-db"
+LIST_TABLE = "L"
+LIST_ROWS = 3000
+LIST_SEED = 10901
+LIST_UPDATE_SEED = 10902
+LIST_NULL_P = 0.05
+LIST_EMPTY_P = 0.05
+LIST_ELEMENT_NULL_P = 0.05
+LIST_LONG_LI = {7: 5000, 300: 20000, 1200: 40000, 2200: 60000, 2800: 30000}
+LIST_LONG_LS = {2100: 3000}
+LIST_STRING_ALPHABET = "abcxyzé☃ü字Z9-_"
+LIST_FIXED_STRINGS = ("", "héllo wörld ☃", "字字字", "Z")
+LIST_VALUES_FILE = f"{LIST_DB}/expected-values.json"
+LIST_VALUES_SCHEMA = "ladybug4j.list-scan-expected-values/1"
+LIST_NEGATIVE_IDS = ["list-size-exceeds-end", "list-end-beyond-children", "array-wrong-size",
+                     "list-later-morsel-corruption", "list-offset-overflow"]
+UINT64_SIGN_BIT = 1 << 63
+
+# Column name -> type. A type is a leaf name ("INT64", "INT32", "BOOL", "DATE",
+# "STRING") or ("LIST", child) / ("ARRAY", child, size).
+LIST_COLUMNS = [
+    ("li", ("LIST", "INT64")),
+    ("ls", ("LIST", "STRING")),
+    ("lb", ("LIST", "BOOL")),
+    ("ld", ("LIST", "DATE")),
+    ("lll", ("LIST", ("LIST", "INT64"))),
+    ("a2", ("ARRAY", "INT64", 2)),
+    ("as2", ("ARRAY", "STRING", 2)),
+    ("la", ("LIST", ("ARRAY", "INT64", 2))),
+    ("al", ("ARRAY", ("LIST", "INT64"), 2)),
+    ("li32", ("LIST", "INT32")),
+]
+
+
+def recipe_type_string(t) -> str:
+    if isinstance(t, str):
+        return t
+    if t[0] == "LIST":
+        return recipe_type_string(t[1]) + "[]"
+    return recipe_type_string(t[1]) + f"[{t[2]}]"
+
+
+def list_ddl() -> str:
+    cols = ", ".join(f"{n} {recipe_type_string(t)}" for n, t in LIST_COLUMNS)
+    return f"CREATE NODE TABLE {LIST_TABLE}(id INT64, {cols}, PRIMARY KEY(id));"
+
+
+def decoded_type_string(t) -> str:
+    """Native LogicalType::toString for the decoded catalog/chunk type tuples."""
+    lt, ph, _, extra = t
+    if extra is not None and extra[0] == "LIST":
+        return decoded_type_string(extra[1]) + "[]"
+    if extra is not None and extra[0] == "ARRAY":
+        return decoded_type_string(extra[1]) + f"[{extra[2]}]"
+    return lt
+
+
+class ListValueGenerator:
+    """Seeded value generator; every draw goes through one random.Random in a
+    fixed order, so the recipe is a pure function of the seed."""
+
+    def __init__(self, seed: int):
+        self.rng = random.Random(seed)
+
+    def maybe_null(self, make, p=LIST_ELEMENT_NULL_P):
+        return None if self.rng.random() < p else make()
+
+    def int64(self):
+        return self.rng.randint(-1000, 1000)
+
+    def int32(self):
+        if self.rng.random() < 0.03:
+            return self.rng.choice((-(1 << 31), (1 << 31) - 1))
+        return self.rng.randint(-50, 50)
+
+    def boolean(self):
+        return self.rng.random() < 0.5
+
+    def date_days(self):
+        return self.rng.randint(-20000, 20000)
+
+    def string(self):
+        if self.rng.random() < 0.15:
+            return self.rng.choice(LIST_FIXED_STRINGS)
+        return "".join(self.rng.choice(LIST_STRING_ALPHABET)
+                       for _ in range(self.rng.randint(0, 12)))
+
+    def leaf(self, t):
+        return {"INT64": self.int64, "INT32": self.int32, "BOOL": self.boolean,
+                "DATE": self.date_days, "STRING": self.string}[t]()
+
+    def value(self, t, max_len=6):
+        """A non-null value of type t (lists may be empty; elements may be null)."""
+        if isinstance(t, str):
+            return self.leaf(t)
+        if t[0] == "ARRAY":
+            out = [self.maybe_null(lambda: self.value(t[1], 4)) for _ in range(t[2])]
+            if not isinstance(t[1], str) and all(e is None for e in out):
+                # Native v0.22.1 rejects an all-NULL literal for an ARRAY of LIST
+                # ("Unsupported casting function from INT64 to LIST", with or without CAST).
+                out[0] = []
+            return out
+        if self.rng.random() < LIST_EMPTY_P / (1 - LIST_NULL_P):
+            return []
+        return [self.maybe_null(lambda: self.value(t[1], 4))
+                for _ in range(self.rng.randint(1, max_len))]
+
+    def top(self, t):
+        return self.maybe_null(lambda: self.value(t), LIST_NULL_P)
+
+    def long_list(self, count: int, leaf):
+        return [None if self.rng.random() < 0.01 else leaf() for _ in range(count)]
+
+
+def list_base_rows() -> list:
+    """Rows as inserted, in id order: [id, <one value per LIST_COLUMNS entry>]."""
+    gen = ListValueGenerator(LIST_SEED)
+    rows = []
+    for rid in range(LIST_ROWS):
+        row = [rid]
+        for name, t in LIST_COLUMNS:
+            if name == "li" and rid in LIST_LONG_LI:
+                row.append(gen.long_list(LIST_LONG_LI[rid], lambda: gen.rng.randrange(1 << 20)))
+            elif name == "ls" and rid in LIST_LONG_LS:
+                row.append(gen.long_list(LIST_LONG_LS[rid], gen.string))
+            else:
+                row.append(gen.top(t))
+        rows.append(row)
+    return rows
+
+
+def list_literal(v, t) -> str:
+    """Cypher literal for a recipe value. Recipe strings never contain quotes,
+    backslashes, commas, or brackets, so no escaping is needed."""
+    if v is None:
+        return "NULL"
+    if isinstance(t, str):
+        if t in ("INT64", "INT32"):
+            return str(v)
+        if t == "BOOL":
+            return "true" if v else "false"
+        if t == "DATE":
+            return f"date('{date.fromordinal(v + EPOCH_ORDINAL).isoformat()}')"
+        if any(c in v for c in "'\\,[]{}\"\n"):
+            raise AssertionError(f"recipe string {v!r} needs escaping")
+        return "'" + v + "'"
+    return "[" + ",".join(list_literal(e, t[1]) for e in v) + "]"
+
+
+def list_updates(base_rows: list) -> list:
+    """The native SET statements of the second session, as (id, column, value)."""
+    gen = ListValueGenerator(LIST_UPDATE_SEED)
+    col = {name: i + 1 for i, (name, _) in enumerate(LIST_COLUMNS)}
+
+    def first_null(name, lo, hi):
+        return next(r for r in range(lo, hi) if base_rows[r][col[name]] is None)
+
+    def ints(n):
+        return [gen.int64() for _ in range(n)]
+
+    out = [
+        (5, "li", ints(9)),                                  # longer
+        (6, "li", [gen.int64()]),                            # shorter
+        (9, "li", []),                                       # to empty
+        (10, "li", None),                                    # to null
+        (first_null("li", 20, 2048), "li", [1, 2, 3]),        # from null
+        (2050, "li", ints(7) + [None]),                      # second morsel, longer
+        (2101, "li", [None, 4]),
+        (11, "ls", [gen.string() for _ in range(8)] + ["héllo wörld ☃"]),
+        (12, "ls", []),
+        (13, "ls", None),
+        (first_null("ls", 20, 2048), "ls", ["é", "☃", ""]),
+        (2060, "ls", [gen.string() for _ in range(6)]),
+        (14, "lll", [[1, 2, 3], [], None, [None, 5], ints(4)]),
+        (15, "lll", []),
+        (16, "lll", None),
+        (first_null("lll", 20, 2048), "lll", [[7]]),
+        (2070, "lll", [[1], [], None]),
+        # lb is the one column whose child data chunk (BOOLEAN_BITPACKING, one page of
+        # 32,768 values) can absorb a second copy of its values, so its checkpoint runs
+        # in place and shifts every range of the segment past the stale old values.
+        (5, "lb", [True, False, True, True, False, True, None]),
+        (6, "lb", None),
+        (first_null("lb", 20, 2048), "lb", [True]),
+        (2050, "lb", []),
+        (17, "a2", [11, None]),
+        (first_null("a2", 20, 2048), "a2", [21, 22]),
+        (18, "la", [[1, 2], None, [None, 3]]),
+        (19, "al", [[1, 2, 3, 4], None]),
+    ]
+    seen = set()
+    for rid, name, _ in out:
+        if (rid, name) in seen:
+            raise AssertionError(f"duplicate update {rid}.{name}")
+        seen.add((rid, name))
+    return out
+
+
+def list_update_statements(updates: list) -> list:
+    types = dict(LIST_COLUMNS)
+    return [f"MATCH (n:{LIST_TABLE}) WHERE n.id = {rid} SET n.{name} = "
+            f"{list_literal(v, types[name])};" for rid, name, v in updates]
+
+
+def list_rows() -> list:
+    """Expected rows after the native updates, in id order."""
+    rows = list_base_rows()
+    col = {name: i + 1 for i, (name, _) in enumerate(LIST_COLUMNS)}
+    for rid, name, v in list_updates(rows):
+        rows[rid][col[name]] = v
+    return rows
+
+
+def list_create_statements(rows: list) -> list:
+    statements = []
+    batch = []
+
+    def flush():
+        if batch:
+            statements.append("CREATE " + ", ".join(batch) + ";")
+            batch.clear()
+
+    for row in rows:
+        props = [f"id: {row[0]}"] + [f"{name}: {list_literal(v, t)}"
+                                     for (name, t), v in zip(LIST_COLUMNS, row[1:])]
+        node = f"(:{LIST_TABLE} {{{', '.join(props)}}})"
+        if row[0] in LIST_LONG_LI or row[0] in LIST_LONG_LS:
+            flush()
+            batch.append(node)
+            flush()
+        else:
+            batch.append(node)
+            if len(batch) == 50:
+                flush()
+    flush()
+    return statements
+
+
+def list_value_coverage(rows: list) -> dict:
+    """Per-column counts of the required value shapes; every column must have
+    null parents, empty lists (LIST only), and null elements."""
+    out = {}
+    for ci, (name, t) in enumerate(LIST_COLUMNS, start=1):
+        vals = [r[ci] for r in rows]
+        non_null = [v for v in vals if v is not None]
+        rec = {"nullParents": sum(v is None for v in vals),
+               "emptyLists": sum(1 for v in non_null if v == []),
+               "parentsWithNullElements": sum(1 for v in non_null if None in v),
+               "totalElements": sum(len(v) for v in non_null),
+               "maxElements": max(len(v) for v in non_null)}
+        if rec["nullParents"] == 0 or rec["parentsWithNullElements"] == 0 or \
+                (t[0] == "LIST" and rec["emptyLists"] == 0):
+            die(f"{LIST_DB}.{name}: recipe misses a required value shape: {rec}")
+        if t[0] == "ARRAY" and any(len(v) != t[2] for v in non_null):
+            die(f"{LIST_DB}.{name}: an array value has the wrong size")
+        out[name] = rec
+    return out
+
+
+def list_script(rows: list) -> tuple:
+    """(session-1 script, session-2 script)."""
+    create = "\n".join([list_ddl()] + list_create_statements(rows)) + "\nCHECKPOINT;\n"
+    updates = "\n".join(list_update_statements(list_updates(rows))) + "\nCHECKPOINT;\n"
+    return create, updates
+
+
+def build_list_db(binary: Path, db_path: Path, history_dir: Path, tmp_dir: Path) -> None:
+    create, updates = list_script(list_base_rows())
+    tag = f"{db_path.parent.name}-{db_path.name}"
+    run_lbug_script(binary, db_path, create + ":quit\n", history_dir, tmp_dir, f"{tag}-create")
+    assert_clean_close(db_path)
+    run_lbug_script(binary, db_path, updates + ":quit\n", history_dir, tmp_dir, f"{tag}-update")
+    assert_clean_close(db_path)
+
+
+# --- recursive decoding ------------------------------------------------------
+
+def segment_nulls(seg: dict, db_bytes: bytes) -> list:
+    n = seg["meta"]["numValues"]
+    if seg["nullMeta"] is None:
+        return [False] * n
+    nulls = decode_null_chunk(seg, db_bytes)
+    if len(nulls) != n:
+        raise AssertionError(f"null chunk has {len(nulls)} values for a {n}-value chunk")
+    return nulls
+
+
+def decode_chunk_values(seg: dict, db_bytes: bytes) -> list:
+    """Decode one serialized ColumnChunkData (any level) into Python values,
+    None for null; lists/arrays recurse into their own child data chunk."""
+    t = seg["type"]
+    logical, physical = t[0], t[1]
+    n = seg["meta"]["numValues"]
+    nulls = segment_nulls(seg, db_bytes)
+    if physical in ("LIST", "ARRAY"):
+        ranges = list_ranges(seg, db_bytes)
+        _, _, data_s, _ = seg["sub"]
+        child = decode_chunk_values(data_s, db_bytes)
+        out = []
+        for i in range(n):
+            if nulls[i]:
+                out.append(None)
+                continue
+            start, end = ranges["starts"][i], ranges["ends"][i]
+            if not 0 <= start <= end <= len(child):
+                raise AssertionError(f"row {i}: range [{start}, {end}) outside the "
+                                     f"{len(child)}-value child chunk")
+            if physical == "ARRAY" and end - start != t[3][2]:
+                raise AssertionError(f"row {i}: array size {end - start} != {t[3][2]}")
+            out.append(child[start:end])
+        return out
+    if physical == "STRING":
+        rows, offsets, data = decode_string_dictionary(seg, db_bytes)
+        validate_dictionary_offsets(offsets, len(data))
+        if len(rows) != n:
+            raise AssertionError(f"string chunk decodes {len(rows)} of {n} values")
+        return [None if nl else v.decode("utf-8") for v, nl in zip(rows, nulls)]
+    values = decode_segment(seg, db_bytes, physical)
+    if len(values) != n:
+        raise AssertionError(f"{logical} chunk decodes {len(values)} of {n} values")
+    if physical == "BOOL":
+        return [None if nl else bool(v) for v, nl in zip(values, nulls)]
+    if physical in ("INT64", "INT32"):
+        return [None if nl else v for v, nl in zip(values, nulls)]
+    raise AssertionError(f"leaf type {logical}/{physical} is not decoded here")
+
+
+def list_ranges(seg: dict, db_bytes: bytes) -> dict:
+    """Raw stored sizes and end offsets of one LIST/ARRAY chunk (every row,
+    null rows included), with start = end - size computed unsigned."""
+    _, size_s, data_s, off_s = seg["sub"]
+    n = seg["meta"]["numValues"]
+    sizes = decode_segment(size_s, db_bytes, "UINT32")
+    ends = decode_segment(off_s, db_bytes, "UINT64")
+    if len(sizes) != n or len(ends) != n:
+        raise AssertionError(f"size/offset chunks hold {len(sizes)}/{len(ends)} values "
+                             f"for {n} rows")
+    return {"sizes": sizes, "ends": ends, "starts": [e - s for e, s in zip(ends, sizes)],
+            "childCount": data_s["meta"]["numValues"]}
+
+
+def meta_summary(meta: dict) -> dict:
+    if meta is None:
+        return None
+    alg = meta["comp"]["alg"]
+    return {"numValues": meta["numValues"], "codec": CODEC_NAMES.get(alg, f"UNKNOWN({alg})"),
+            "startPageIdx": meta["startPageIdx"], "numPages": meta["numPages"]}
+
+
+def chunk_layout(seg: dict) -> dict:
+    """Recursive per-chunk layout: main/null metadata plus size/offset/data
+    children for LIST/ARRAY and index/dictionary children for STRING."""
+    out = {"logicalType": decoded_type_string(seg["type"]),
+           "main": meta_summary(seg["meta"]),
+           "null": meta_summary(seg["nullMeta"])}
+    if seg["sub"] is not None and seg["sub"][0] == "list":
+        _, size_s, data_s, off_s = seg["sub"]
+        out["size"] = meta_summary(size_s["meta"])
+        out["sizeHasNullChunk"] = size_s["nullMeta"] is not None
+        out["offset"] = meta_summary(off_s["meta"])
+        out["offsetHasNullChunk"] = off_s["nullMeta"] is not None
+        out["data"] = chunk_layout(data_s)
+    elif seg["sub"] is not None and seg["sub"][0] == "str":
+        _, idx_s, doff_s, ddata_s = seg["sub"]
+        out["index"] = meta_summary(idx_s["meta"])
+        out["dictionaryOffsets"] = meta_summary(doff_s["meta"])
+        out["dictionaryData"] = meta_summary(ddata_s["meta"])
+    return out
+
+
+def list_column_segments(decoded: dict, column: str) -> list:
+    tid = tables_by_name(decoded)[LIST_TABLE]
+    groups = decoded["walker"][tid]["groups"]
+    if len(groups) != 1:
+        die(f"{LIST_DB}: expected one node group, got {len(groups)}")
+    cid = 1 + [n for n, _ in LIST_COLUMNS].index(column)
+    return groups[0]["body"]["chunks"][cid]["segments"]
+
+
+def list_column_facts(decoded: dict, db_bytes: bytes, tfacts: dict) -> dict:
+    props = {p["name"]: p for p in tfacts[LIST_TABLE]["properties"]}
+    out = {}
+    for name, t in LIST_COLUMNS:
+        segs = list_column_segments(decoded, name)
+        nonconsecutive, nonmonotonic = [], []
+        row = 0
+        max_end = 0
+        for seg in segs:
+            r = list_ranges(seg, db_bytes)
+            prev_end = 0
+            for i in range(seg["meta"]["numValues"]):
+                if r["starts"][i] != prev_end:
+                    nonconsecutive.append(row + i)
+                if r["ends"][i] < prev_end:
+                    nonmonotonic.append(row + i)
+                prev_end = r["ends"][i]
+                max_end = max(max_end, r["ends"][i])
+            row += seg["meta"]["numValues"]
+        out[name] = {
+            "columnID": props[name]["columnID"],
+            "logicalType": decoded_type_string(segs[0]["type"]),
+            "chunks": [dict(chunk_layout(s), segmentIndex=si) for si, s in enumerate(segs)],
+            "childSegments": len(segs),
+            "nonconsecutiveRows": nonconsecutive,
+            "nonmonotonicEndRows": nonmonotonic,
+            "maxEndOffset": max_end,
+        }
+    return out
+
+
+def list_decoded_rows(decoded: dict, db_bytes: bytes) -> list:
+    columns = []
+    tid = tables_by_name(decoded)[LIST_TABLE]
+    chunks = decoded["walker"][tid]["groups"][0]["body"]["chunks"]
+    ids = []
+    for seg in chunks[0]["segments"]:
+        ids.extend(decode_chunk_values(seg, db_bytes))
+    if ids != list(range(LIST_ROWS)):
+        die(f"{LIST_DB}: decoded ids are not 0..{LIST_ROWS - 1} in offset order")
+    for name, _ in LIST_COLUMNS:
+        vals = []
+        for seg in list_column_segments(decoded, name):
+            vals.extend(decode_chunk_values(seg, db_bytes))
+        columns.append(vals)
+    return [[rid] + [c[rid] for c in columns] for rid in ids]
+
+
+# --- rendering and captures --------------------------------------------------
+
+def list_render(v, t, top=True):
+    """The CLI's CSV-mode rendering; NULL renders empty (top-level NULL is then
+    parsed to None by parse_csv_output)."""
+    if v is None:
+        return None if top else ""
+    if isinstance(t, str):
+        if t in ("INT64", "INT32"):
+            return str(v)
+        if t == "BOOL":
+            return "True" if v else "False"
+        if t == "DATE":
+            return date.fromordinal(v + EPOCH_ORDINAL).isoformat()
+        return v
+    return "[" + ",".join(list_render(e, t[1], False) for e in v) + "]"
+
+
+def list_captures(binary: Path, db_path: Path, history_dir: Path) -> list:
+    caps = [capture_query(binary, db_path, history_dir, f"count-{LIST_TABLE}",
+                          f"MATCH (n:{LIST_TABLE}) RETURN count(n);"),
+            capture_query(binary, db_path, history_dir, f"table-info-{LIST_TABLE}",
+                          f"CALL table_info('{LIST_TABLE}') RETURN *;")]
+    for name, _ in LIST_COLUMNS:
+        caps.append(capture_query(binary, db_path, history_dir, f"column-{LIST_TABLE}-{name}",
+                                  f"MATCH (n:{LIST_TABLE}) RETURN n.id, n.{name} ORDER BY n.id;"))
+    return caps
+
+
+def list_cross_check(captures: list, rows: list) -> None:
+    by_label = {c["label"]: with_rows(c) for c in captures}
+    check_counts(by_label[f"count-{LIST_TABLE}"], LIST_ROWS)
+    info = by_label[f"table-info-{LIST_TABLE}"]
+    types = {r[1]: r[2] for r in info["rows"]}
+    want = {"id": "INT64", **{n: recipe_type_string(t) for n, t in LIST_COLUMNS}}
+    if types != want:
+        die(f"{LIST_DB}: table_info types {types} != declared {want}")
+    for ci, (name, t) in enumerate(LIST_COLUMNS, start=1):
+        cap = by_label[f"column-{LIST_TABLE}-{name}"]
+        if len(cap["rows"]) != LIST_ROWS:
+            die(f"{cap['label']}: {len(cap['rows'])} rows, expected {LIST_ROWS}")
+        for rid, (got_id, got) in enumerate(cap["rows"]):
+            if got_id != str(rid):
+                die(f"{cap['label']}: row {rid} has id {got_id}")
+            exp = list_render(rows[rid][ci], t)
+            if got != exp:
+                die(f"{cap['label']}: id {rid}: native {got!r} != expected {exp!r}")
+
+
+def list_values_document(rows: list) -> bytes:
+    doc = {"schema": LIST_VALUES_SCHEMA, "table": LIST_TABLE,
+           "columns": ["id"] + [n for n, _ in LIST_COLUMNS], "rows": rows}
+    return (json.dumps(doc, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+
+
+# --- negatives -----------------------------------------------------------------
+
+def encode_value_patch(db_bytes: bytes, meta: dict, physical: str, index: int, new_value: int):
+    """Byte patch storing new_value at value index of a chunk, honouring its
+    codec. Returns (absoluteOffset, original, replacement) or None when the
+    codec cannot represent the value in place."""
+    comp = meta["comp"]
+    alg = comp["alg"]
+    width = {"UINT32": 4, "UINT64": 8}[physical]
+    if alg == 0:
+        per_page = PAGE_SIZE // width
+        page = meta["startPageIdx"] + index // per_page
+        off = page * PAGE_SIZE + (index % per_page) * width
+        if not 0 <= new_value < (1 << (8 * width)):
+            return None
+        return off, db_bytes[off:off + width], new_value.to_bytes(width, "little")
+    if alg == 1:
+        info = packing_info(comp, physical)
+        bw = info["bitWidth"]
+        if bw == 0 or info["hasNegative"]:
+            return None
+        raw = new_value - info["offset"]
+        if not 0 <= raw < (1 << bw):
+            return None
+        per_page = PAGE_SIZE * 8 // bw
+        page = meta["startPageIdx"] + index // per_page
+        bit = (index % per_page) * bw
+        first, last = bit // 8, (bit + bw - 1) // 8
+        base = page * PAGE_SIZE
+        orig = db_bytes[base + first:base + last + 1]
+        word = int.from_bytes(orig, "little")
+        shift = bit - first * 8
+        mask = ((1 << bw) - 1) << shift
+        word = (word & ~mask) | (raw << shift)
+        return base + first, orig, word.to_bytes(len(orig), "little")
+    return None
+
+
+def apply_patch(db_bytes: bytes, patch) -> bytes:
+    off, orig, repl = patch
+    mutated = bytearray(db_bytes)
+    if mutated[off:off + len(orig)] != orig:
+        raise AssertionError("patch original bytes do not match")
+    mutated[off:off + len(repl)] = repl
+    return bytes(mutated)
+
+
+def list_violation(db_bytes: bytes, column: str):
+    """First range violation of a top-level LIST/ARRAY column in row order,
+    checked the way a scan must preflight each non-null parent: unsigned end
+    offset representable as int64, size <= end, end <= the segment's child
+    count, and ARRAY size == declared size. Returns None when all rows pass."""
+    decoded = decode_database(db_bytes, LIST_DB)
+    row = 0
+    for si, seg in enumerate(list_column_segments(decoded, column)):
+        n = seg["meta"]["numValues"]
+        nulls = segment_nulls(seg, db_bytes)
+        r = list_ranges(seg, db_bytes)
+        t = seg["type"]
+        for i in range(n):
+            if nulls[i]:
+                continue
+            size, end = r["sizes"][i], r["ends"][i]
+            condition = None
+            if end >= UINT64_SIGN_BIT:
+                condition = "endOffsetNotRepresentableAsInt64"
+            elif size > end:
+                condition = "sizeExceedsEndOffset"
+            elif end > r["childCount"]:
+                condition = "endOffsetBeyondChildDomain"
+            elif t[1] == "ARRAY" and size != t[3][2]:
+                condition = "arraySizeMismatch"
+            if condition:
+                return {"validationRaises": True, "column": column, "condition": condition,
+                        "firstInvalidRow": row + i, "segmentIndex": si, "rowInSegment": i,
+                        "morsel": (row + i) // VECTOR_CAPACITY,
+                        "size": size, "endOffset": str(end),
+                        "segmentChildCount": r["childCount"]}
+        row += n
+    return None
+
+
+def list_negative_targets(decoded: dict, db_bytes: bytes, rows: list) -> list:
+    """Pick the mutation targets deterministically from the pristine bytes.
+    Returns [(id, column, patch, note, expectedFailure)]."""
+    li_col = 1 + [n for n, _ in LIST_COLUMNS].index("li")
+    # walker offsets are relative to the metadata section
+    metadata_base = decoded["header"]["metadataStart"] * PAGE_SIZE
+    out = []
+
+    def seg_of(column, rid):
+        start = 0
+        for si, seg in enumerate(list_column_segments(decoded, column)):
+            n = seg["meta"]["numValues"]
+            if start <= rid < start + n:
+                return si, seg, rid - start
+            start += n
+        raise AssertionError(rid)
+
+    def pick(column, lo, hi, make):
+        for rid in range(lo, hi):
+            if rows[rid][1 + [n for n, _ in LIST_COLUMNS].index(column)] is None:
+                continue
+            si, seg, i = seg_of(column, rid)
+            got = make(seg, i)
+            if got is not None:
+                return rid, si, seg, i, got
+        die(f"{LIST_DB}: no {column} row in [{lo}, {hi}) admits the planned mutation")
+
+    def size_beyond_end(seg, i):
+        r = list_ranges(seg, db_bytes)
+        if r["sizes"][i] == 0:
+            return None
+        _, size_s, _, _ = seg["sub"]
+        p = encode_value_patch(db_bytes, size_s["meta"], "UINT32", i, r["ends"][i] + 1)
+        return None if p is None else (p, r)
+
+    rid, si, seg, i, (p, r) = pick("li", 0, VECTOR_CAPACITY, size_beyond_end)
+    out.append(("list-size-exceeds-end", "li", rid, si, p,
+                f"li row {rid} (segment {si}, row {i}): stored size {r['sizes'][i]} -> "
+                f"{r['ends'][i] + 1} = end offset + 1 in the UINT32 size chunk",
+                f"preflight of the first morsel: row {rid} size {r['ends'][i] + 1} exceeds its "
+                f"end offset {r['ends'][i]} (start would underflow); no row of morsel 0 is "
+                "published"))
+
+    def end_beyond_children(seg, i):
+        r = list_ranges(seg, db_bytes)
+        _, _, _, off_s = seg["sub"]
+        target = r["childCount"] + 1
+        p = encode_value_patch(db_bytes, off_s["meta"], "UINT64", i, target)
+        if p is None:
+            return None
+        return p, r, target
+
+    rid2, si2, seg2, i2, (p2, r2, t2) = pick("li", 1, VECTOR_CAPACITY, end_beyond_children)
+    out.append(("list-end-beyond-children", "li", rid2, si2, p2,
+                f"li row {rid2} (segment {si2}, row {i2}): end offset {r2['ends'][i2]} -> {t2} "
+                f"= segment child count {r2['childCount']} + 1 in the UINT64 offset chunk",
+                f"preflight: row {rid2} end offset {t2} exceeds segment {si2}'s child domain of "
+                f"{r2['childCount']} values"))
+
+    def array_size_three(seg, i):
+        # end >= 3 keeps size <= end, so the declared-size check is the one that fails
+        if list_ranges(seg, db_bytes)["ends"][i] < 3:
+            return None
+        _, size_s, _, _ = seg["sub"]
+        p = encode_value_patch(db_bytes, size_s["meta"], "UINT32", i, 3)
+        if p is not None:
+            return p, "data"
+        if size_s["meta"]["comp"]["alg"] == 3:
+            return "constant", "metadata"
+        return None
+
+    rid3, si3, seg3, i3, (p3, where3) = pick("a2", 0, LIST_ROWS, array_size_three)
+    if p3 == "constant":
+        _, size_s, _, _ = seg3["sub"]
+        wcomp = size_s["meta"]["comp"]
+        off = metadata_base + wcomp["minOffset"]
+        orig = db_bytes[off:off + 32]
+        repl = struct.pack("<I", 3) + orig[4:16] + struct.pack("<I", 3) + orig[20:32]
+        p3 = (off, orig, repl)
+        note3 = (f"a2 segment {si3} size chunk is CONSTANT (no pages): its CompressionMetadata "
+                 "min and max (16 + 16 bytes, u32 value in the first 4 bytes) 2 -> 3, so every "
+                 f"non-null a2 row of the segment, first row {rid3}, stores size 3")
+    else:
+        note3 = (f"a2 row {rid3} (segment {si3}, row {i3}): stored size 2 -> 3 in the UINT32 "
+                 "size chunk")
+    out.append(("array-wrong-size", "a2", rid3, si3, p3, note3,
+                f"preflight: non-null INT64[2] row {rid3} stores size 3 != declared array "
+                "size 2"))
+
+    rid4, si4, seg4, i4, (p4, r4) = pick("li", VECTOR_CAPACITY, LIST_ROWS, size_beyond_end)
+    out.append(("list-later-morsel-corruption", "li", rid4, si4, p4,
+                f"li row {rid4} (segment {si4}, row {i4}, morsel {rid4 // VECTOR_CAPACITY}): "
+                f"stored size {r4['sizes'][i4]} -> {r4['ends'][i4] + 1} = end offset + 1",
+                f"morsel 0 (ids 0..{VECTOR_CAPACITY - 1}) scans and publishes; the morsel "
+                f"containing row {rid4} fails its preflight entirely (size exceeds end) with "
+                "no partial output"))
+
+    # list-offset-overflow: shift the offset chunk's frame of reference by 2^63.
+    segs = list_column_segments(decoded, "li")
+    off_s = segs[0]["sub"][3]
+    comp = off_s["meta"]["comp"]
+    first_live = next(r for r in range(segs[0]["meta"]["numValues"])
+                      if rows[r][li_col] is not None)
+    if comp["alg"] == 0:
+        r5 = list_ranges(segs[0], db_bytes)
+        p5 = encode_value_patch(db_bytes, off_s["meta"], "UINT64", first_live,
+                                UINT64_SIGN_BIT + r5["ends"][first_live])
+        note5 = (f"li row {first_live}: UNCOMPRESSED u64 end offset += 2^63")
+    elif comp["alg"] == 1:
+        mn = struct.unpack_from("<Q", comp["min"], 0)[0]
+        mx = struct.unpack_from("<Q", comp["max"], 0)[0]
+        info = packing_info(comp, "UINT64")
+        if info["hasNegative"] or mx >= UINT64_SIGN_BIT:
+            die(f"{LIST_DB}: li offset chunk frame of reference cannot be shifted")
+        off = metadata_base + comp["minOffset"]
+        orig = db_bytes[off:off + 32]
+        repl = (struct.pack("<Q", mn + UINT64_SIGN_BIT) + orig[8:16] +
+                struct.pack("<Q", mx + UINT64_SIGN_BIT) + orig[24:32])
+        p5 = (off, orig, repl)
+        shifted = packing_info({"min": repl[:16], "max": repl[16:]}, "UINT64")
+        if shifted["bitWidth"] != info["bitWidth"] or shifted["hasNegative"]:
+            die(f"{LIST_DB}: shifted frame of reference changes the bit width: {shifted}")
+        note5 = (f"li segment 0 offset chunk (INTEGER_BITPACKING, bit width {info['bitWidth']}, "
+                 f"frame of reference {info['offset']}): CompressionMetadata min {mn} -> "
+                 f"{mn + UINT64_SIGN_BIT} and max {mx} -> {mx + UINT64_SIGN_BIT} (u64 in the "
+                 "first 8 bytes of each 16-byte field). Native IntegerBitpacking<uint64_t>::"
+                 "getPackingInfo compares unsigned, so the bit width stays "
+                 f"{shifted['bitWidth']} and the frame of reference becomes {shifted['offset']} "
+                 f"(min + 2^63): every end offset of segment 0 decodes as stored packed value + "
+                 f"{shifted['offset']}, i.e. original - {info['offset']} + {shifted['offset']} "
+                 ">= 2^63. A data-page patch cannot reach 2^63 because the packed width bounds "
+                 "each value to frame of reference + 2^width - 1; a signed reading of the "
+                 "patched min/max sees negative values and derives a different packing")
+    else:
+        die(f"{LIST_DB}: li offset chunk codec {comp['alg']} not handled")
+    out.append(("list-offset-overflow", "li", first_live, 0, p5, note5,
+                f"preflight: row {first_live} end offset >= 2^63 (unsigned); an unsigned-aware "
+                "conversion rejects it before any signed arithmetic or child read"))
+    return out
+
+
+def list_negatives(binary: Path, history_dir: Path, tmp_dir: Path, db_bytes: bytes,
+                   decoded: dict, rows: list) -> list:
+    for name, _ in LIST_COLUMNS:
+        if list_violation(db_bytes, name) is not None:
+            die(f"{LIST_DB}.{name}: pristine bytes already violate the range checks")
+    records = []
+    for neg_id, column, rid, si, patch, note, expected in \
+            list_negative_targets(decoded, db_bytes, rows):
+        mutated = apply_patch(db_bytes, patch)
+        check = list_violation(mutated, column)
+        if check is None or check["firstInvalidRow"] != rid:
+            die(f"{neg_id}: decoder does not flag row {rid}: {check}")
+        if neg_id == "list-later-morsel-corruption" and check["morsel"] < 1:
+            die(f"{neg_id}: corrupted row is not in a later morsel")
+        probe = f"MATCH (n:{LIST_TABLE}) WHERE n.id = {rid} RETURN n.{column};"
+        probe_db = tmp_dir / f"probe-{neg_id}"
+        probe_db.write_bytes(mutated)
+        rc, out = run_lbug_stdin(binary, probe_db, probe + "\n:quit\n", history_dir,
+                                 timeout=120, read_only=True)
+        off, orig, repl = patch
+        records.append({
+            "id": neg_id,
+            "sourceDb": LIST_DB,
+            "fixtureFile": None,
+            "appliedAtTestTime": True,
+            "appliedAtTestTimeNote": "tests copy the pristine database into a temporary "
+                                     "directory, check originalBytes at absoluteOffset, and "
+                                     "write replacementBytes; no mutated copy is committed",
+            "column": column,
+            "targetRow": rid,
+            "segmentIndex": si,
+            "mutation": {"absoluteOffset": off, "originalBytes": orig.hex(),
+                         "replacementBytes": repl.hex(), "note": note},
+            "expectedFailure": expected,
+            "decoderCheck": check,
+            "probe": probe,
+            "oracle": oracle_observation(rc, out, probe_db),
+        })
+    return records
+
+
+def check_list_negatives(manifest: dict, data: bytes) -> None:
+    records = {n["id"]: n for n in manifest["negatives"] if n.get("sourceDb") == LIST_DB}
+    if sorted(records) != sorted(LIST_NEGATIVE_IDS):
+        die(f"{LIST_DB}: negative set {sorted(records)} != {sorted(LIST_NEGATIVE_IDS)}")
+    for neg_id, record in records.items():
+        if not record.get("appliedAtTestTime") or record["fixtureFile"] is not None:
+            die(f"{neg_id}: must be applied at test time with no fixture file")
+        mut = record["mutation"]
+        patch = (mut["absoluteOffset"], bytes.fromhex(mut["originalBytes"]),
+                 bytes.fromhex(mut["replacementBytes"]))
+        if data[patch[0]:patch[0] + len(patch[1])] != patch[1]:
+            die(f"{neg_id}: recorded original bytes do not match the pristine db")
+        check = list_violation(apply_patch(data, patch), record["column"])
+        if json.dumps(check, sort_keys=True) != json.dumps(record["decoderCheck"],
+                                                           sort_keys=True):
+            die(f"{neg_id}: offline decoder check drifted from the manifest")
+
+
+# --- generation and check ------------------------------------------------------
+
+def list_non_reproducible_ranges(decoded: dict, db_bytes: bytes) -> list:
+    """non_reproducible_ranges plus every page on the serialized free list
+    (FreeSpaceManager::serializeInternal, free_space_manager.cpp:147-160): the
+    update checkpoint frees the pages rewritten out of place and the
+    session-1 catalog/metadata pages, which keep stale bytes no reader decodes."""
+    header = decoded["header"]
+    _, _, free, _, _ = read_metadata(section_slice(db_bytes, header, "metadata"), 0,
+                                     header["metadataNumPages"])
+    out = non_reproducible_ranges(decoded)
+    for start, num in sorted(free):
+        out.append({"range": [start * PAGE_SIZE, (start + num) * PAGE_SIZE],
+                    "reason": f"free page range [{start}, {start + num}) on the page manager's "
+                              "free list"})
+    return out
+
+
+def generate_list(binary: Path, history_dir: Path, tmp_dir: Path) -> tuple:
+    """Builds, verifies, and captures scan-list-db into FIXTURE_ROOT/LIST_DB;
+    returns (manifest entry, negative records)."""
+    base = list_base_rows()
+    rows = list_rows()
+    coverage = list_value_coverage(rows)
+    builds = []
+    for attempt in ("build", "rebuild"):
+        build_dir = tmp_dir / f"list-{attempt}"
+        build_dir.mkdir()
+        db_path = build_dir / LIST_DB
+        build_list_db(binary, db_path, history_dir, tmp_dir)
+        builds.append(db_path)
+    data = builds[0].read_bytes()
+    again = builds[1].read_bytes()
+    decoded = decode_database(data, LIST_DB)
+    excluded = list_non_reproducible_ranges(decoded, data)
+    if list_non_reproducible_ranges(decode_database(again, LIST_DB), again) != excluded:
+        die(f"{LIST_DB}: rebuild has a different catalog, metadata, or free-page geometry")
+    differing = differing_outside(data, again, excluded)
+    if differing:
+        die(f"{LIST_DB}: rebuild differs in {differing} bytes outside {excluded}")
+    tfacts = table_facts(decoded, data)
+    if list_decoded_rows(decoded, data) != rows:
+        die(f"{LIST_DB}: decoded values disagree with the recipe after updates")
+    lfacts = list_column_facts(decoded, data, tfacts)
+    if not any(c["nonconsecutiveRows"] for c in lfacts.values()):
+        die(f"{LIST_DB}: the native updates left every range consecutive")
+
+    shutil.rmtree(FIXTURE_ROOT / LIST_DB, ignore_errors=True)
+    (FIXTURE_ROOT / LIST_DB).mkdir(parents=True)
+    (FIXTURE_ROOT / LIST_DB / LIST_DB).write_bytes(data)
+    (FIXTURE_ROOT / LIST_VALUES_FILE).write_bytes(list_values_document(rows))
+    captures = list_captures(binary, builds[0], history_dir)
+    if builds[0].read_bytes() != data:
+        die(f"{LIST_DB}: read-only captures changed the database")
+    list_cross_check(captures, rows)
+    negatives = list_negatives(binary, history_dir, tmp_dir, data, decoded, rows)
+    updates = list_update_statements(list_updates(base))
+    entry = {
+        "description": f"{LIST_TABLE} node table ({LIST_ROWS} rows, one node group, two "
+                       "2,048-row morsels) with LIST/ARRAY columns over INT64/INT32/BOOL/DATE/"
+                       "STRING leaves, nested LIST/ARRAY, null/empty parents, null elements and "
+                       "long lists; checkpointed native SET updates leave nonconsecutive and "
+                       "non-monotonic child ranges",
+        "generatedAt": date.today().isoformat(),
+        "recipe": {
+            "statements": (list_ddl() + "\n-- session 1: " +
+                           f"{len(list_create_statements(base))} multi-row CREATE statements "
+                           f"(50 rows each; long-list rows {sorted(set(LIST_LONG_LI) | set(LIST_LONG_LS))} "
+                           "alone), ids 0.."
+                           f"{LIST_ROWS - 1} in order, then CHECKPOINT; :quit\n-- session 2: "
+                           f"the {len(updates)} SET statements in recipe.updates, then "
+                           "CHECKPOINT; :quit"),
+            "seed": LIST_SEED,
+            "updateSeed": LIST_UPDATE_SEED,
+            "rows": LIST_ROWS,
+            "valueGenerator": (
+                f"Python random.Random({LIST_SEED}), one draw sequence over rows in id order "
+                "and columns in declaration order. Top-level value: NULL with p=0.05, else a "
+                "non-null value. LIST: empty with overall p=0.05, else 1..6 elements (nested "
+                "levels 1..4); ARRAY: exactly the declared size. Each element NULL with "
+                "p=0.05; an ARRAY of LIST whose elements all drew NULL gets [] as its first "
+                "element, because native v0.22.1 rejects an all-NULL INT64[][2] literal "
+                "('Unsupported casting function from INT64 to LIST', also under CAST). Leaves: INT64 randint(-1000, 1000); INT32 randint(-50, 50) or, with "
+                "p=0.03, -2^31 or 2^31-1; BOOL random() < 0.5; DATE days randint(-20000, "
+                "20000); STRING with p=0.15 one of "
+                f"{list(LIST_FIXED_STRINGS)} else 0..12 chars from '{LIST_STRING_ALPHABET}'. "
+                f"Long lists: li rows {LIST_LONG_LI} (elements randrange(2^20), NULL with "
+                f"p=0.01) and ls rows {LIST_LONG_LS} (strings as above, NULL with p=0.01). "
+                f"Updates draw from random.Random({LIST_UPDATE_SEED}). The exact generator is "
+                "list_base_rows/list_updates in tools/generate-node-scan-fixtures.py; the "
+                "resulting values are in valuesFile."),
+            "updates": updates,
+            "valueCoverage": coverage,
+        },
+        "rowOrderFacts": {f"{LIST_DB}.{LIST_TABLE}": "offset == n.id (multi-row CREATE in id "
+                                                     "order; the decoded id column is 0..2999 "
+                                                     "in offset order)"},
+        "header": decoded["header"],
+        "dbFile": {"path": f"{LIST_DB}/{LIST_DB}", "size": len(data),
+                   "sha256": sha256_bytes(data)},
+        "walOrShadowFiles": [],
+        "reproducibility": {
+            "excludedByteRanges": excluded,
+            "verifiedAtGeneration": "a second build from the same recipe matched every byte "
+                                    "outside the excluded ranges",
+        },
+        "tables": public_table_facts(tfacts),
+        "listColumns": lfacts,
+        "listColumnsNotes": [
+            "chunks[*] is one entry per on-disk segment of the top-level column chunk; each "
+            "segment owns its size (UINT32), offset (UINT64 end offsets), null, and child data "
+            "chunks, and its row ranges index only into its own child data chunk",
+            "childSegments = number of top-level segments = number of independent child "
+            "domains",
+            "nonconsecutiveRows: ids whose stored start (end - size, every row incl. null rows, "
+            "raw stored values) differs from the previous row's stored end in the same segment "
+            "(0 before the first row of a segment); nonmonotonicEndRows: ids whose stored end "
+            "is below the previous row's stored end",
+            "maxEndOffset: the largest stored end offset over all rows and segments",
+        ],
+        "valuesFile": LIST_VALUES_FILE,
+        "captures": captures,
+    }
+    return entry, negatives
+
+
+def check_list(manifest: dict) -> None:
+    """Offline verification of the scan-list-db entry, its values file, its
+    captures, and its test-time negatives."""
+    entry = manifest["databases"][LIST_DB]
+    data = (FIXTURE_ROOT / entry["dbFile"]["path"]).read_bytes()
+    if entry["dbFile"]["sha256"] != sha256_bytes(data) or entry["dbFile"]["size"] != len(data):
+        die(f"{LIST_DB}: shipped database bytes disagree with the manifest record")
+    leftovers = sorted(p.name for p in (FIXTURE_ROOT / LIST_DB).glob(LIST_DB + ".*"))
+    if leftovers or entry["walOrShadowFiles"]:
+        die(f"{LIST_DB}: pending artifacts present: {leftovers}")
+    decoded = decode_database(data, LIST_DB)
+    if entry["reproducibility"]["excludedByteRanges"] != list_non_reproducible_ranges(decoded,
+                                                                                     data):
+        die(f"{LIST_DB}: reproducibility exclusions drifted from the shipped geometry")
+    tfacts = table_facts(decoded, data)
+    if json.dumps(entry["tables"], sort_keys=True) != \
+            json.dumps(public_table_facts(tfacts), sort_keys=True):
+        die(f"{LIST_DB}: recorded table facts drifted from the shipped bytes")
+    lfacts = list_column_facts(decoded, data, tfacts)
+    if json.dumps(entry["listColumns"], sort_keys=True) != json.dumps(lfacts, sort_keys=True):
+        die(f"{LIST_DB}: recorded list column facts drifted from the shipped bytes")
+    if not any(c["nonconsecutiveRows"] for c in lfacts.values()):
+        die(f"{LIST_DB}: no nonconsecutive range")
+    rows = list_rows()
+    if entry["recipe"]["updates"] != list_update_statements(list_updates(list_base_rows())):
+        die(f"{LIST_DB}: recorded updates drifted from the recipe")
+    if entry["recipe"]["valueCoverage"] != list_value_coverage(rows):
+        die(f"{LIST_DB}: recorded value coverage drifted from the recipe")
+    if list_decoded_rows(decoded, data) != rows:
+        die(f"{LIST_DB}: decoded values disagree with the recipe")
+    values_doc = (FIXTURE_ROOT / entry["valuesFile"]).read_bytes()
+    if values_doc != list_values_document(rows):
+        die(f"{LIST_DB}: {entry['valuesFile']} disagrees with the recipe")
+    captures = []
+    for rc in entry["captures"]:
+        columns, crow = check_capture_rows(rc)
+        captures.append(dict(rc, columns=columns, rows=crow))
+    list_cross_check(captures, rows)
+    check_list_negatives(manifest, data)
+
+
+def generate_list_only() -> int:
+    """Regenerates only scan-list-db and merges its entry, negatives, coverage,
+    and files into the existing manifest; the other fixtures stay byte-identical."""
+    binary = oracle_binary()
+    verify_oracle(binary)
+    target_commit()
+    manifest = json.loads(MANIFEST.read_text())
+    tmp_dir = Path(tempfile.mkdtemp(prefix="lbug-node-scan-list-"))
+    history_dir = tmp_dir / "cli-history"
+    history_dir.mkdir()
+    entry, negatives = generate_list(binary, history_dir, tmp_dir)
+    manifest["databases"][LIST_DB] = entry
+    manifest["negatives"] = [n for n in manifest["negatives"]
+                             if n.get("sourceDb") != LIST_DB] + negatives
+    manifest["coverage"] = {"checks": coverage_checks(manifest)}
+    gaps = required_coverage_gaps(manifest["coverage"]["checks"])
+    if gaps:
+        die("generated coverage falls short:\n  " + "\n  ".join(gaps))
+    files = {rel: rec for rel, rec in manifest["files"].items()
+             if (FIXTURE_ROOT / rel).is_file()}
+    record_tree_files(files)
+    manifest["files"] = files
+    MANIFEST.write_text(json.dumps(manifest, indent=1) + "\n")
+    shutil.rmtree(tmp_dir, ignore_errors=True)
+    print(f"generated {LIST_DB}: {entry['dbFile']['size']} bytes, child segments "
+          f"{ {n: c['childSegments'] for n, c in entry['listColumns'].items()} }")
+    return 0
+
+
 def generate() -> int:
     binary = oracle_binary()
     identity = verify_oracle(binary)
@@ -2665,6 +3666,8 @@ def generate() -> int:
                                  db_bytes_by_name, decoded_by_name)
     mss_entry, mss_negative_record = generate_mss(binary, history_dir, tmp_dir)
     negatives.append(mss_negative_record)
+    list_entry, list_negative_records = generate_list(binary, history_dir, tmp_dir)
+    negatives.extend(list_negative_records)
 
     multi_size = len(db_bytes_by_name["scan-multi-group-db"])
     if multi_size > MULTI_GROUP_SIZE_BUDGET_BYTES:
@@ -2732,6 +3735,7 @@ def generate() -> int:
             entry["deletesCheck"] = deletes_check
         databases[name] = entry
     databases[MSS_DB] = mss_entry
+    databases[LIST_DB] = list_entry
 
     manifest = {
         "schema": SCHEMA_ID,
@@ -3005,6 +4009,7 @@ def check() -> int:
             die(f"negative {neg_id}: offline decoder check drifted from the manifest")
 
     check_mss(manifest)
+    check_list(manifest)
 
     gaps = required_coverage_gaps(manifest["coverage"]["checks"])
     if gaps:
@@ -3022,7 +4027,7 @@ def main() -> int:
     parser.add_argument("--check", action="store_true", help="verify instead of generate")
     parser.add_argument("--profile", choices=["stage", "mid-scale"], default="stage",
                         help="stage: the stage fixtures; mid-scale: the shared mid-scale database")
-    parser.add_argument("--database", choices=[MSS_DB],
+    parser.add_argument("--database", choices=[MSS_DB, LIST_DB],
                         help="regenerate only this database and merge it into the manifest")
     args = parser.parse_args()
     if args.profile == "mid-scale":
@@ -3035,6 +4040,8 @@ def main() -> int:
         return check()
     if args.database == MSS_DB:
         return generate_mss_only()
+    if args.database == LIST_DB:
+        return generate_list_only()
     return generate()
 
 

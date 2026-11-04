@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
@@ -54,6 +55,14 @@ final class LiteralExpressionEvaluator implements ExpressionEvaluator {
     // A null literal of ANY type takes any layout; the Boolean one is the smallest.
     if (type == LogicalTypeId.ANY) {
       return VectorLayout.booleanLayout(true);
+    }
+    // A list or array literal is the typed null of an implicit cast; its layout is complete.
+    if (type == LogicalTypeId.LIST || type == LogicalTypeId.ARRAY) {
+      return NestedVectors.layoutOf(literal.logicalType());
+    }
+    // An ID literal is a typed null, so its layout needs validity.
+    if (type == LogicalTypeId.INTERNAL_ID) {
+      return VectorLayout.internalId(true);
     }
     if (type != LogicalTypeId.INT64
         && type != LogicalTypeId.INT128

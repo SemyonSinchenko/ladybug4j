@@ -15,7 +15,10 @@ final class FunctionMatcher {
     List<FunctionOverload> candidates = new ArrayList<>();
     long minCost = Long.MAX_VALUE;
     for (FunctionOverload overload : function.overloads()) {
-      long cost = parameterCost(inputs, overload.parameterTypes());
+      long cost =
+          overload.scalarImplementation().isVarLength()
+              ? varLengthCost(inputs, overload.parameterTypes().get(0))
+              : parameterCost(inputs, overload.parameterTypes());
       if (cost < 0) {
         continue;
       }
@@ -138,6 +141,22 @@ final class FunctionMatcher {
     long cost = 0;
     for (int i = 0; i < inputs.size(); i++) {
       int castCost = CastRules.castCost(inputs.get(i), parameters.get(i));
+      if (castCost == CastRules.UNDEFINED) {
+        return -1;
+      }
+      cost += castCost;
+    }
+    return cost;
+  }
+
+  /**
+   * Native {@code matchVarLengthParameters}: every argument, of any count, casts to the one
+   * parameter type.
+   */
+  private static long varLengthCost(List<LogicalTypeId> inputs, LogicalTypeId parameter) {
+    long cost = 0;
+    for (LogicalTypeId input : inputs) {
+      int castCost = CastRules.castCost(input, parameter);
       if (castCost == CastRules.UNDEFINED) {
         return -1;
       }

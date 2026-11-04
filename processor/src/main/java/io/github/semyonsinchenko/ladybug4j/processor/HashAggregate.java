@@ -96,7 +96,8 @@ final class HashAggregate implements PhysicalOperator {
   /** Whether {@code aggregate} keeps out-of-line string state. */
   static boolean stringState(AggregateSpec aggregate) {
     return (aggregate.kind() == AggregateKind.MIN || aggregate.kind() == AggregateKind.MAX)
-        && aggregate.argumentType() == LogicalTypeId.STRING;
+        && aggregate.argumentType() != null
+        && aggregate.argumentType().id() == LogicalTypeId.STRING;
   }
 
   @Override
@@ -166,7 +167,7 @@ final class HashAggregate implements PhysicalOperator {
           continue;
         }
         List<LogicalType> distinctKeys = new ArrayList<>(keyTypes);
-        distinctKeys.add(HashTable.keyTypeOf(aggregates[a].argumentType()));
+        distinctKeys.add(aggregates[a].argumentType());
         distinct[a] =
             new HashTable(
                 id,

@@ -11,6 +11,8 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.types.TypeAdmission;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.parser.UnsupportedSyntax;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ReadingClause;
@@ -257,6 +259,11 @@ final class QueryBinder {
               aggregate.span());
       case PropertyExpression property -> property;
       case LiteralExpression literal -> literal;
+      case BoundExpression.VariableExpression variable -> variable;
+      case BoundExpression.LambdaExpression lambda ->
+          lambda.isBound()
+              ? lambda.bound(lambda.variables(), republishPatterns(lambda.body()))
+              : lambda;
     };
   }
 
@@ -371,7 +378,11 @@ final class QueryBinder {
     for (BoundExpression expression : keyed) {
       ExpressionBinder.requireNotResultOnly(expression, "ordering, grouping, or DISTINCT key");
       LogicalTypeId type = expression.type().id();
-      if (type.support() != TypeSupport.QUERY) {
+      boolean nested = type == LogicalTypeId.LIST || type == LogicalTypeId.ARRAY;
+      if (nested
+          ? !TypeAdmission.isQueryAdmitted(expression.type())
+              || KeyShape.ofOrNull(expression.type()) == null
+          : type.support() != TypeSupport.QUERY) {
         UnsupportedTypes.reject(
             "ordering, grouping, or DISTINCT over " + type + ": " + expression.render());
       }

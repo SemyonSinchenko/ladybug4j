@@ -220,7 +220,11 @@ final class ProjectionPushDownOptimizer extends NativePass {
         }
         out.add(rel.internalId().uniqueName());
       }
-      case LiteralExpression _, ScalarFunctionExpression _, AggregateFunctionExpression _ -> {
+      case LiteralExpression _,
+          ScalarFunctionExpression _,
+          AggregateFunctionExpression _,
+          BoundExpression.LambdaExpression _,
+          BoundExpression.VariableExpression _ -> {
         for (BoundExpression child : expression.children()) {
           collect(child, out);
         }

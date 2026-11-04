@@ -20,7 +20,7 @@ import java.util.List;
  * struct has at least one field (the native struct hash starts from its first field), and no
  * descendant is a graph semantic type ({@code NODE}, {@code REL}, {@code RECURSIVE_REL}). Ordered
  * comparison is admitted separately ({@link #orderable()}): only over {@code BOOL}, {@code INT64},
- * {@code DATE}, and {@code STRING} leaves.
+ * {@code DATE}, {@code STRING}, and {@code INTERNAL_ID} leaves.
  *
  * <p>Lifetime: immutable metadata ({@code IMMUTABLE_PLAN}); no state, no buffers. The hash is
  * cached.
@@ -149,7 +149,8 @@ public final class KeyShape {
     return id == LogicalTypeId.BOOL
         || id == LogicalTypeId.INT64
         || id == LogicalTypeId.DATE
-        || id == LogicalTypeId.STRING;
+        || id == LogicalTypeId.STRING
+        || id == LogicalTypeId.INTERNAL_ID;
   }
 
   private static LogicalType logicalOfPhysical(PhysicalTypeId type) {

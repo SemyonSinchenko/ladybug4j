@@ -1,10 +1,11 @@
 package io.github.semyonsinchenko.ladybug4j.expression;
 
-import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
+import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
@@ -28,6 +29,7 @@ final class FunctionExpressionEvaluator implements ExpressionEvaluator {
   private final List<ExpressionEvaluator> children;
   private final Operand[] operands;
   private final Kernel kernel;
+  private final StructuralContext context;
   private final ErrorSink errors = new ErrorSink();
   private final DataChunk flatChunk;
   private final ValueVector result;
@@ -38,17 +40,20 @@ final class FunctionExpressionEvaluator implements ExpressionEvaluator {
       ExpressionDescription.Function description,
       List<ExpressionEvaluator> children,
       Kernel kernel,
+      StructuralContext context,
       DataChunk flatChunk,
       ValueVector result) {
     this.description = description;
     this.children = children;
     this.kernel = kernel;
+    this.context = context;
     this.flatChunk = flatChunk;
     this.result = result;
     this.flat = flatChunk != null;
     this.operands = new Operand[children.size()];
     for (int i = 0; i < operands.length; i++) {
-      operands[i] = new Operand(children.get(i));
+      operands[i] =
+          new Operand(children.get(i), context.accesses == null ? null : context.accesses[i]);
     }
   }
 
@@ -77,34 +82,42 @@ final class FunctionExpressionEvaluator implements ExpressionEvaluator {
                 + " reads unflat vectors of two factorization domains");
       }
     }
-    VectorLayout layout = resultLayout(function.kernel().outputType());
-    if (shared != null) {
-      ValueVector result = ValueVector.allocate(layout, shared.capacity(), shared, governor, scope);
-      return new FunctionExpressionEvaluator(function, children, kernel, null, result);
+    VectorLayout layout = NestedVectors.layoutOf(function.logicalType());
+    if (!layout.isSupported()) {
+      throw new IllegalArgumentException("no function result layout for " + function.logicalType());
     }
-    DataChunk chunk = DataChunk.create(1, governor, scope);
+    List<LogicalType> childTypes = new java.util.ArrayList<>(children.size());
+    for (ExpressionDescription child : function.children()) {
+      childTypes.add(child.logicalType());
+    }
+    int capacity = shared != null ? shared.capacity() : 1;
+    StructuralContext context =
+        StructuralContext.create(function, childTypes, layout, capacity, governor);
     try {
-      chunk.setFlatSingleValue(0);
-      chunk.setCount(1);
-      ValueVector result = ValueVector.allocate(layout, 1, chunk.state(), governor, scope);
+      if (shared != null) {
+        ValueVector result = ValueVector.allocate(layout, capacity, shared, governor, scope);
+        return new FunctionExpressionEvaluator(function, children, kernel, context, null, result);
+      }
+      DataChunk chunk = DataChunk.create(1, governor, scope);
       try {
-        chunk.setVector(0, result);
+        chunk.setFlatSingleValue(0);
+        chunk.setCount(1);
+        ValueVector result = ValueVector.allocate(layout, 1, chunk.state(), governor, scope);
+        try {
+          chunk.setVector(0, result);
+        } catch (RuntimeException | Error failure) {
+          result.close();
+          throw failure;
+        }
+        return new FunctionExpressionEvaluator(function, children, kernel, context, chunk, result);
       } catch (RuntimeException | Error failure) {
-        result.close();
+        chunk.close();
         throw failure;
       }
-      return new FunctionExpressionEvaluator(function, children, kernel, chunk, result);
     } catch (RuntimeException | Error failure) {
-      chunk.close();
+      context.close();
       throw failure;
     }
-  }
-
-  private static VectorLayout resultLayout(PhysicalTypeId type) {
-    if (type != PhysicalTypeId.BOOL && type != PhysicalTypeId.INT32) {
-      throw new IllegalArgumentException("no function result layout for " + type);
-    }
-    return VectorLayout.forPhysicalType(type);
   }
 
   @Override
@@ -134,11 +147,18 @@ final class FunctionExpressionEvaluator implements ExpressionEvaluator {
     for (Operand operand : operands) {
       operand.bind(lastPosition);
     }
+    if (context.arguments != null) {
+      for (int i = 0; i < operands.length; i++) {
+        context.arguments.mapRows(i, operands[i].rowMask, operands[i].fixedRow);
+      }
+    }
     result.resetForReuse();
     result.setBaseAndCount(0, lastPosition + 1);
     VectorView out = result.openWriteView(0, result.count());
     try {
-      kernel.execute(operands, selection, out, description.source(), errors);
+      context.bindOutput(result);
+      kernel.execute(operands, selection, out, context, description.source(), errors);
+      context.finishOutput();
     } catch (RuntimeException | Error failure) {
       result.setBaseAndCount(0, 0);
       throw failure;
@@ -160,6 +180,7 @@ final class FunctionExpressionEvaluator implements ExpressionEvaluator {
     for (int i = children.size() - 1; i >= 0; i--) {
       children.get(i).close();
     }
+    context.close();
     if (flatChunk != null) {
       flatChunk.close();
     } else {

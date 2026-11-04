@@ -345,14 +345,27 @@ class ArrowNestedExportTest {
             unsupported.diagnosticId());
       }
     }
-    // A bare nested type ID still has no mapping, so prepare-time checks are unchanged.
+    // A bare nested type ID still has no mapping; prepare-time checks admit only query-admitted
+    // list and array shapes.
     for (LogicalTypeId id :
         List.of(LogicalTypeId.LIST, LogicalTypeId.STRUCT, LogicalTypeId.UNION)) {
       assertEquals(null, ArrowExport.mapping(id));
+    }
+    for (LogicalType type :
+        List.of(
+            LogicalType.list(LogicalType.of(LogicalTypeId.INT32)),
+            LogicalType.list(
+                LogicalType.struct(List.of(new LogicalType.StructField("a", LogicalType.INT64)))),
+            LogicalType.struct(List.of(new LogicalType.StructField("a", LogicalType.INT64))))) {
       assertThrows(
           UnsupportedFeatureException.class,
-          () -> ArrowExport.requireExportable(List.of("v"), List.of(id)));
+          () -> ArrowExport.requireExportable(List.of("v"), List.of(type)));
     }
+    ArrowExport.requireExportable(
+        List.of("l", "a"),
+        List.of(
+            LogicalType.list(LogicalType.list(LogicalType.INT64)),
+            LogicalType.array(LogicalType.STRING, 2)));
     assertEquals(reserved, holder.governor().outstandingBytes(), "nothing was reserved");
     assertEquals(List.of("nested test"), holderNames());
   }

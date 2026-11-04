@@ -22,6 +22,12 @@ public sealed interface LiteralValue {
   /** A {@code BOOL} literal. */
   record BooleanValue(boolean value) implements LiteralValue {}
 
+  /**
+   * An {@code INT32} literal. The transformer never reads one from query text; it is the type of
+   * native's default slice endpoints {@code Value(1)} and {@code Value(-1)}.
+   */
+  record Int32Value(int value) implements LiteralValue {}
+
   /** An {@code INT64} literal. */
   record Int64Value(long value) implements LiteralValue {}
 

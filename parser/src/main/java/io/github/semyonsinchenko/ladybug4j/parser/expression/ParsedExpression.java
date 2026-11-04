@@ -17,7 +17,8 @@ public sealed interface ParsedExpression
         ParsedLiteralExpression,
         ParsedVariableExpression,
         ParsedPropertyExpression,
-        ParsedFunctionExpression {
+        ParsedFunctionExpression,
+        ParsedLambdaExpression {
 
   ExpressionType type();
 

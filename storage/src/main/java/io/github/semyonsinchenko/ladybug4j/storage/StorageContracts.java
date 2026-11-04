@@ -141,10 +141,13 @@ public final class StorageContracts {
           "projected, visibility-aware node-column scans of clean v0.22.1 files: INT64/DATE/BOOL/"
               + "STRING plus other fixed-width bodies under uncompressed, constant, integer "
               + "bit-packing, and boolean bit-packing codecs, STRING as dictionary chunks of one "
-              + "or more segments, each segment with its own dictionary; LIST, ARRAY, and STRUCT "
-              + "columns (MAP and UNION included) "
-              + "open with every nested child chunk validated against the declared type but "
-              + "refuse scans; no writes, local storage, "
+              + "or more segments, each segment with its own dictionary; LIST and ARRAY columns "
+              + "whose every descendant is a list, an array, or a decodable scalar decode "
+              + "recursively from each segment's size, end-offset, null, and child chunks, with "
+              + "every referenced range validated before the morsel is copied, consecutive ranges "
+              + "decoded together, other ranges gathered, and canonical int32 offsets; STRUCT, "
+              + "MAP, and UNION columns, and lists of them, open with every nested child chunk "
+              + "validated against the declared type but refuse scans; no writes, local storage, "
               + "transaction-local rows, CSR rows, or index page content; "
               + "IndexStore provides lazy read-only index lookups over the same tables");
 

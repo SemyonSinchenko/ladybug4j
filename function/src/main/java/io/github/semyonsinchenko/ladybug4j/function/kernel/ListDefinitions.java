@@ -1,0 +1,180 @@
+package io.github.semyonsinchenko.ladybug4j.function.kernel;
+
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
+import java.lang.foreign.MemorySegment;
+
+/**
+ * The per-value definitions of the list and array functions: one per overload, over the overload's
+ * physical inputs. A list or array operand, and an element operand that a list receives, is a
+ * borrowed {@link ValueAccess} plus its primitive row; scalar operands are primitives or byte
+ * ranges, as in every other definition. A definition producing a list or a value of the element
+ * type writes it at the primitive {@code position} through the batch's borrowed {@link ListWriter}
+ * or {@link ValueWriter} and returns whether the written value is valid. Definitions hold no state
+ * and own nothing; the structural work is in {@link ListKernels}.
+ *
+ * <p>Shape rule: as for every {@code *Definitions} class, checked by the kernel body extractor. The
+ * structural access, writer, and comparator types are the only non-primitive parameters, and their
+ * calls are qualified.
+ */
+public final class ListDefinitions {
+
+  private ListDefinitions() {}
+
+  public static long size(ValueAccess list, int row) {
+    return ListKernels.size(list, row);
+  }
+
+  public static boolean create(ArgumentAccess arguments, ListWriter out, int position) {
+    return ListKernels.create(arguments, out, position);
+  }
+
+  public static boolean extract(
+      ValueAccess list, int row, long index, ValueWriter out, int position, ErrorSink errors) {
+    return ListKernels.extract(list, row, index, out, position, errors);
+  }
+
+  public static FunctionValueException extractFailure(
+      ValueAccess list, int row, long index, ValueWriter out, int position) {
+    return ListKernels.extractFailure(index);
+  }
+
+  public static boolean slice(
+      ValueAccess list, int row, long begin, long end, ListWriter out, int position) {
+    return ListKernels.slice(list, row, begin, end, out, position);
+  }
+
+  public static boolean containsBool(ValueAccess list, int row, boolean value) {
+    return ListKernels.positionBool(list, row, value) != 0;
+  }
+
+  public static boolean containsInt64(ValueAccess list, int row, long value) {
+    return ListKernels.positionInt64(list, row, value) != 0;
+  }
+
+  public static boolean containsInt32(ValueAccess list, int row, int value) {
+    return ListKernels.positionInt32(list, row, value) != 0;
+  }
+
+  public static boolean containsString(
+      ValueAccess list, int row, MemorySegment data, long offset, int length) {
+    return ListKernels.positionString(list, row, data, offset, length) != 0;
+  }
+
+  public static boolean containsInternalId(ValueAccess list, int row, long tableId, long offset) {
+    return ListKernels.positionInternalId(list, row, tableId, offset) != 0;
+  }
+
+  public static boolean containsNested(
+      ValueAccess list, int row, ValueAccess value, int valueRow, NestedComparator comparator) {
+    return ListKernels.positionNested(list, row, value, valueRow, comparator) != 0;
+  }
+
+  public static long positionBool(ValueAccess list, int row, boolean value) {
+    return ListKernels.positionBool(list, row, value);
+  }
+
+  public static long positionInt64(ValueAccess list, int row, long value) {
+    return ListKernels.positionInt64(list, row, value);
+  }
+
+  public static long positionInt32(ValueAccess list, int row, int value) {
+    return ListKernels.positionInt32(list, row, value);
+  }
+
+  public static long positionString(
+      ValueAccess list, int row, MemorySegment data, long offset, int length) {
+    return ListKernels.positionString(list, row, data, offset, length);
+  }
+
+  public static long positionInternalId(ValueAccess list, int row, long tableId, long offset) {
+    return ListKernels.positionInternalId(list, row, tableId, offset);
+  }
+
+  public static long positionNested(
+      ValueAccess list, int row, ValueAccess value, int valueRow, NestedComparator comparator) {
+    return ListKernels.positionNested(list, row, value, valueRow, comparator);
+  }
+
+  /**
+   * Native {@code ListPosition} when the element's type differs from the list's child type: no
+   * element can match.
+   */
+  public static long positionOfOtherType(
+      ValueAccess list, int row, ValueAccess value, int valueRow) {
+    return 0L;
+  }
+
+  public static boolean concat(
+      ValueAccess left,
+      int leftRow,
+      ValueAccess right,
+      int rightRow,
+      ListWriter out,
+      int position) {
+    return ListKernels.concat(left, leftRow, right, rightRow, out, position);
+  }
+
+  public static boolean append(
+      ValueAccess list, int row, ValueAccess value, int valueRow, ListWriter out, int position) {
+    return ListKernels.append(list, row, value, valueRow, out, position);
+  }
+
+  public static boolean prepend(
+      ValueAccess list, int row, ValueAccess value, int valueRow, ListWriter out, int position) {
+    return ListKernels.prepend(list, row, value, valueRow, out, position);
+  }
+
+  public static boolean reverse(ValueAccess list, int row, ListWriter out, int position) {
+    return ListKernels.reverse(list, row, out, position);
+  }
+
+  public static boolean range(
+      long start, long end, ListWriter out, int position, ErrorSink errors) {
+    return ListKernels.range(start, end, 1L, out, position, errors);
+  }
+
+  public static FunctionValueException rangeFailure(
+      long start, long end, ListWriter out, int position) {
+    return ListKernels.rangeFailure(start, end, 1L);
+  }
+
+  public static boolean rangeWithStep(
+      long start, long end, long step, ListWriter out, int position, ErrorSink errors) {
+    return ListKernels.range(start, end, step, out, position, errors);
+  }
+
+  public static FunctionValueException rangeWithStepFailure(
+      long start, long end, long step, ListWriter out, int position) {
+    return ListKernels.rangeFailure(start, end, step);
+  }
+
+  public static boolean equals(
+      ValueAccess left, int leftRow, ValueAccess right, int rightRow, NestedComparator comparator) {
+    return ListKernels.equal(left, leftRow, right, rightRow, comparator);
+  }
+
+  public static boolean notEquals(
+      ValueAccess left, int leftRow, ValueAccess right, int rightRow, NestedComparator comparator) {
+    return !ListKernels.equal(left, leftRow, right, rightRow, comparator);
+  }
+
+  public static boolean lessThan(
+      ValueAccess left, int leftRow, ValueAccess right, int rightRow, NestedComparator comparator) {
+    return ListKernels.compare(left, leftRow, right, rightRow, comparator) < 0;
+  }
+
+  public static boolean lessThanEquals(
+      ValueAccess left, int leftRow, ValueAccess right, int rightRow, NestedComparator comparator) {
+    return ListKernels.compare(left, leftRow, right, rightRow, comparator) <= 0;
+  }
+
+  public static boolean greaterThan(
+      ValueAccess left, int leftRow, ValueAccess right, int rightRow, NestedComparator comparator) {
+    return ListKernels.compare(left, leftRow, right, rightRow, comparator) > 0;
+  }
+
+  public static boolean greaterThanEquals(
+      ValueAccess left, int leftRow, ValueAccess right, int rightRow, NestedComparator comparator) {
+    return ListKernels.compare(left, leftRow, right, rightRow, comparator) >= 0;
+  }
+}

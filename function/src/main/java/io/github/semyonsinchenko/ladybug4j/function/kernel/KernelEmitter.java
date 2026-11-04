@@ -13,9 +13,10 @@ import java.util.List;
  * <p>The null rule is applied here identically for both outputs: a propagating rule skips the
  * definition when an input is null, the three-valued {@code AND} rule derives validity from both
  * values and validities, and the null-sensitive rule passes the inputs' validity to the definition
- * and always reports a valid result. A fallible definition records its failure in the error sink;
- * the emitter checks the sink after the definition and hands the rendered failure-method call to
- * the caller's handler, so the error object exists only on the failure path.
+ * and always reports a valid result, and the never-null rule passes the arguments unchanged to a
+ * definition that reads its inputs' nulls itself. A fallible definition records its failure in the
+ * error sink; the emitter checks the sink after the definition and hands the rendered
+ * failure-method call to the caller's handler, so the error object exists only on the failure path.
  *
  * <p>Every local the emitter declares contains {@code $}, which definitions may not use, so an
  * inlined body never collides with the renderer's names. The emitter renders no literal value and
@@ -125,6 +126,10 @@ public final class KernelEmitter {
           threeValuedAnd(out, form, body, arguments, validities, result, validity, indent, sink);
       case NEVER_NULL_INPUT_SENSITIVE ->
           inputSensitive(out, form, body, validities, result, validity, indent, sink);
+      case NEVER_NULL -> {
+        definition(out, form, body, arguments, result, indent, sink);
+        out.append(indent).append(validity).append(" = true;\n");
+      }
       case IGNORE_NULLS ->
           throw new IllegalStateException(
               descriptor.implementation() + " has no scalar null rule and cannot be rendered");

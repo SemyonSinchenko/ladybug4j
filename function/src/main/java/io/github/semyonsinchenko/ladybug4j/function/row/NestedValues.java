@@ -258,6 +258,103 @@ public final class NestedValues implements AutoCloseable {
   }
 
   /**
+   * Appends the {@code count} element rows {@code positions[from..from + count)} of {@code
+   * elements}, a view of this list layout's child, with every descendant to the end of {@code
+   * list}'s child domain, growing it geometrically under the governor. {@code list} is a vector of
+   * this {@code LIST} layout; its offsets and parent validity stay the caller's to write.
+   *
+   * @return the descendant bytes copied
+   * @throws IllegalArgumentException if the layouts differ
+   * @throws IllegalStateException if this layout is not a list
+   */
+  public long appendElements(
+      VectorView elements, int[] positions, int from, int count, ValueVector list) {
+    int child = elementNode(VectorLayout.Form.LIST, list);
+    System.arraycopy(positions, from, ensure(left, child, count), 0, count);
+    return appendExpandedElements(child, elements, count, list);
+  }
+
+  /** Appends the element rows {@code [from, from + count)}; see {@link #appendElements}. */
+  public long appendElementRange(VectorView elements, int from, int count, ValueVector list) {
+    int child = elementNode(VectorLayout.Form.LIST, list);
+    int[] rows = ensure(left, child, count);
+    for (int i = 0; i < count; i++) {
+      rows[i] = from + i;
+    }
+    return appendExpandedElements(child, elements, count, list);
+  }
+
+  /**
+   * Writes the element rows {@code [from, from + count)} of {@code elements}, with descendants, to
+   * child rows {@code [childRow, childRow + count)} of {@code fixedList}, a vector of this {@code
+   * FIXED_LIST} layout. The child rows are written in ascending order, so {@code childRow} is the
+   * next unwritten slot.
+   *
+   * @return the descendant bytes copied
+   * @throws IllegalArgumentException if the layouts differ or the slots exceed the child capacity
+   * @throws IllegalStateException if this layout is not a fixed list
+   */
+  public long writeElementRange(
+      VectorView elements, int from, int count, ValueVector fixedList, int childRow) {
+    int child = elementNode(VectorLayout.Form.FIXED_LIST, fixedList);
+    ValueVector slots = fixedList.child(0);
+    if (count < 0 || childRow < 0 || (long) childRow + count > slots.capacity()) {
+      throw new IllegalArgumentException(
+          "fixed-list slots [" + childRow + ", +" + count + ") outside " + slots.capacity());
+    }
+    int[] rows = ensure(left, child, count);
+    for (int i = 0; i < count; i++) {
+      rows[i] = from + i;
+    }
+    leftViews[child] = elements;
+    counts[child] = count;
+    expandFrom(child);
+    targets[child] = slots;
+    targetRows[child] = childRow;
+    long copied = 0;
+    for (int node = child; node < nodes; node++) {
+      copied += copyNode(node);
+    }
+    Arrays.fill(targets, null);
+    Arrays.fill(leftViews, null);
+    return copied;
+  }
+
+  /** The element node of this {@code form} layout after checking {@code target}'s layout. */
+  private int elementNode(VectorLayout.Form form, ValueVector target) {
+    if (layout.form() != form) {
+      throw new IllegalStateException(form + " element copy over " + layout);
+    }
+    if (!hasLayout(target.layout())) {
+      throw new IllegalArgumentException("element copy of " + layout + " into " + target);
+    }
+    return childNodes[0][0];
+  }
+
+  private long appendExpandedElements(int child, VectorView elements, int count, ValueVector list) {
+    if (count < 0) {
+      throw new IllegalArgumentException("negative element copy: " + count);
+    }
+    leftViews[child] = elements;
+    counts[child] = count;
+    expandFrom(child);
+    ValueVector values = list.child(0);
+    int start = values.count();
+    int end = Math.addExact(start, count);
+    list.ensureChildCapacity(0, end);
+    values.setBaseAndCount(0, end);
+    targets[child] = values;
+    targetRows[child] = start;
+    long copied = 0;
+    for (int node = child; node < nodes; node++) {
+      copied += copyNode(node);
+    }
+    Arrays.fill(targets, null);
+    Arrays.fill(leftViews, null);
+    return copied;
+  }
+
+  /**
    * Writes {@code count} placeholder rows at {@code [targetRow, targetRow + count)} of {@code
    * target}, a batch vector, in the same row order as the copies: null where a node is nullable,
    * otherwise an empty list, empty string, or member-zero union row, and aligned struct-field and
@@ -497,7 +594,15 @@ public final class NestedValues implements AutoCloseable {
   private void expandOne(VectorView root, int count) {
     leftViews[0] = root;
     counts[0] = count;
-    for (int node = 0; node < nodes; node++) {
+    expandFrom(0);
+  }
+
+  /**
+   * The top-down expansion from node {@code from}, whose rows, view, and count are set; every later
+   * preorder node belongs to its subtree when {@code from} is the root's only child.
+   */
+  private void expandFrom(int from) {
+    for (int node = from; node < nodes; node++) {
       VectorView view = leftViews[node];
       int n = counts[node];
       int[] positions = left[node];
@@ -1246,6 +1351,19 @@ public final class NestedValues implements AutoCloseable {
                       : 0;
         }
       }
+    } else if (id == LogicalTypeId.INTERNAL_ID) {
+      for (int i = 0; i < n; i++) {
+        if (state[i] == UNRESOLVED) {
+          long lt = lv.tableIdAt(lp[i]);
+          long lo = lv.offsetAt(lp[i]);
+          long rt = rv.tableIdAt(rp[i]);
+          long ro = rv.offsetAt(rp[i]);
+          state[i] =
+              ComparisonDefinitions.lessThanInternalId(lt, lo, rt, ro)
+                  ? -1
+                  : ComparisonDefinitions.greaterThanInternalId(lt, lo, rt, ro) ? 1 : 0;
+        }
+      }
     } else {
       throw new IllegalStateException("no native ordered comparison for leaf " + id);
     }
@@ -1288,7 +1406,7 @@ public final class NestedValues implements AutoCloseable {
           "no native ordered comparison for "
               + shape.type()
               + "; leaves must be BOOL, INT64,"
-              + " DATE or STRING");
+              + " DATE, STRING or INTERNAL_ID");
     }
   }
 

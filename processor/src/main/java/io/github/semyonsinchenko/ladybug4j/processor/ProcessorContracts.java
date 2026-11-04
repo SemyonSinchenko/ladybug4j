@@ -101,6 +101,16 @@ public final class ProcessorContracts {
               + "descriptor; stable diagnostics for unresolvable expressions, aggregates, and "
               + "overloads without a scalar kernel");
 
+  /** The binder's list-constant evaluator over the production expression evaluators. */
+  public static final SupportEntry CONSTANT_EXPRESSION_EVALUATOR =
+      implemented(
+          "processor",
+          "ConstantExpressionEvaluator",
+          "LBJ-processor-constant-expression-evaluator",
+          Set.of(),
+          "one-shot evaluation of a mapped constant through the generated kernels under a lazily"
+              + " opened child governor; BOOL, INT64, DATE and STRING results become bound values");
+
   /** ResultSetDescriptor. */
   public static final SupportEntry RESULT_SET_DESCRIPTOR =
       implemented(
@@ -506,9 +516,9 @@ public final class ProcessorContracts {
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "worker-local flat tables of fixed-width, Boolean, string, and internal-ID columns"
               + " expanding factorized tuples times multiplicity, combined by worker index and"
-              + " finalized once; internally typed nested columns are gathered once into canonical"
-              + " result storage with descendant copy bytes counted; other column types are not"
-              + " collected");
+              + " finalized once; query-admitted LIST and ARRAY columns, and internally typed"
+              + " nested columns, are gathered once into canonical result storage with descendant"
+              + " copy bytes counted; other column types are not collected");
 
   /** Deferred physical contract SecondaryIndexScan. */
   public static final SupportEntry SECONDARY_INDEX_SCAN =
@@ -669,6 +679,7 @@ public final class ProcessorContracts {
   /** Every {@code processor} support entry in catalog order. */
   public static List<SupportEntry> all() {
     return List.of(
+        CONSTANT_EXPRESSION_EVALUATOR,
         RESULT_SET,
         RESULT_SET_POOL,
         POOLED_RESULT,

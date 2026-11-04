@@ -103,6 +103,6 @@ class KeyShapeTest {
     assertTrue(KeyShape.of(LogicalType.list(LogicalType.BOOL)).orderable());
     assertFalse(KeyShape.of(LogicalType.list(LogicalType.of(LogicalTypeId.INT32))).orderable());
     assertFalse(KeyShape.of(LogicalType.list(LogicalType.of(LogicalTypeId.DOUBLE))).orderable());
-    assertFalse(KeyShape.of(LogicalType.list(LogicalType.INTERNAL_ID)).orderable());
+    assertTrue(KeyShape.of(LogicalType.list(LogicalType.INTERNAL_ID)).orderable());
   }
 }

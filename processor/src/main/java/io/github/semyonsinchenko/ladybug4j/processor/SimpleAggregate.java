@@ -95,7 +95,7 @@ final class SimpleAggregate implements PhysicalOperator {
               new HashTable(
                   id,
                   context,
-                  Collections.singletonList(HashTable.keyTypeOf(aggregates[a].argumentType())),
+                  Collections.singletonList(aggregates[a].argumentType()),
                   List.of(),
                   List.of(),
                   0,

@@ -1,0 +1,98 @@
+package io.github.semyonsinchenko.ladybug4j.processor;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.ConstantEvaluator;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationException;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluator;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluators;
+import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
+import java.lang.foreign.ValueLayout;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Optional;
+import java.util.function.Supplier;
+
+/**
+ * The binder's {@link ConstantEvaluator}: maps a constant through {@link ExpressionMapper} and runs
+ * it once through the production expression evaluators, so a folded list constant has exactly the
+ * values and first error execution would give it. A scalar result becomes a bound value; a nested
+ * result is only evaluated.
+ *
+ * <p>Memory: the governor is created on the first evaluation from the caller's supplier, a child of
+ * the database budget, and closed by {@link #close()}; each evaluation runs in its own scope,
+ * closed before it returns, so no buffer outlives the call.
+ *
+ * <p>Lifetime: one per bind call. Not thread-safe.
+ */
+public final class ConstantExpressionEvaluator implements ConstantEvaluator, AutoCloseable {
+
+  private final Supplier<MemoryGovernor> governors;
+  private MemoryGovernor governor;
+
+  /** An evaluator whose governor comes from {@code governors} when first needed. */
+  public ConstantExpressionEvaluator(Supplier<MemoryGovernor> governors) {
+    this.governors = governors;
+  }
+
+  @Override
+  public BoundValue evaluate(BoundExpression constant, Utf8ConstantPool constants) {
+    ExpressionDescription description = ExpressionMapper.map(constant, name -> Optional.empty());
+    if (governor == null) {
+      governor = governors.get();
+    }
+    MemoryScope scope = MemoryScope.create("constant folding", ScopeRole.QUERY);
+    try (ExpressionEvaluator evaluator =
+        ExpressionEvaluators.create(description, List.of(), governor, scope)) {
+      evaluator.evaluate();
+      ValueVector result = evaluator.resultVector();
+      int row = evaluator.isResultFlat() ? result.state().selection().lastPosition() : 0;
+      return value(result.view(), row, constant, constants);
+    } catch (ExpressionEvaluationException failure) {
+      throw failure.failure();
+    } finally {
+      scope.close();
+    }
+  }
+
+  private static BoundValue value(
+      VectorView view, int row, BoundExpression constant, Utf8ConstantPool constants) {
+    if (!view.isValid(row)) {
+      return new BoundValue.NullValue();
+    }
+    LogicalTypeId type = constant.type().id();
+    if (type == LogicalTypeId.BOOL) {
+      return new BoundValue.BooleanValue(view.getBoolean(row));
+    }
+    if (type == LogicalTypeId.INT64) {
+      return new BoundValue.Int64Value(view.getLong(row));
+    }
+    if (type == LogicalTypeId.DATE) {
+      return new BoundValue.DateValue(view.getInt(row));
+    }
+    if (type == LogicalTypeId.STRING) {
+      long start = view.utf8Start(row);
+      byte[] bytes =
+          view.data().asSlice(start, view.utf8End(row) - start).toArray(ValueLayout.JAVA_BYTE);
+      return new BoundValue.StringValue(
+          constants.encode(new String(bytes, StandardCharsets.UTF_8)));
+    }
+    // A nested value, or a scalar no literal holds: evaluated only.
+    return null;
+  }
+
+  @Override
+  public void close() {
+    if (governor != null) {
+      governor.close();
+      governor = null;
+    }
+  }
+}

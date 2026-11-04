@@ -94,7 +94,11 @@ final class PlanBuilder {
       case PropertyExpression property -> out.add(property.variableUniqueName());
       case NodeExpression node -> out.add(node.uniqueName());
       case RelExpression rel -> out.add(rel.uniqueName());
-      case LiteralExpression _, ScalarFunctionExpression _, AggregateFunctionExpression _ -> {
+      case LiteralExpression _,
+          ScalarFunctionExpression _,
+          AggregateFunctionExpression _,
+          BoundExpression.LambdaExpression _,
+          BoundExpression.VariableExpression _ -> {
         for (BoundExpression child : expression.children()) {
           collectVariables(child, out);
         }

@@ -12,9 +12,10 @@ import java.util.Objects;
  * function resolution, and error text.
  *
  * <p>Binding reads the catalog snapshot and function registry and never mutates them or the parsed
- * statement; it performs no storage access and allocates no native memory. Each call owns its
- * expression-ID counter, scope, and constant pool, so concurrent binds share nothing mutable and
- * repeated binds produce equal results.
+ * statement; it performs no storage access, and native memory is allocated only by the caller's
+ * {@link ConstantEvaluator} while it folds a list constant. Each call owns its expression-ID
+ * counter, scope, and constant pool, so concurrent binds share nothing mutable and repeated binds
+ * produce equal results.
  *
  * <p>Failures: {@link BinderException} carries the exact native message and the span of the
  * offending construct; {@link io.github.semyonsinchenko.ladybug4j.common.support.
@@ -25,17 +26,24 @@ public final class Binder {
 
   private Binder() {}
 
-  /** Binds {@code statement} against {@code snapshot} and {@code registry}. */
+  /**
+   * Binds {@code statement} against {@code snapshot} and {@code registry}, folding constants that
+   * involve list values through {@code constants}.
+   */
   public static BoundStatement bind(
-      Statement statement, CatalogSnapshot snapshot, FunctionRegistry registry) {
+      Statement statement,
+      CatalogSnapshot snapshot,
+      FunctionRegistry registry,
+      ConstantEvaluator constants) {
     Objects.requireNonNull(statement, "statement");
     Objects.requireNonNull(snapshot, "snapshot");
     Objects.requireNonNull(registry, "registry");
+    Objects.requireNonNull(constants, "constants");
     if (!(statement instanceof RegularQuery query)) {
       throw new IllegalArgumentException(
           "only QUERY statements bind: " + statement.statementType());
     }
-    BindingState state = new BindingState(snapshot.catalog(), registry);
+    BindingState state = new BindingState(snapshot.catalog(), registry, constants);
     try {
       return new QueryBinder(state).bind(query, snapshot);
     } finally {

@@ -39,7 +39,30 @@ public final class ScalarFunctions {
       case LESS_THAN_EQUALS -> ComparisonDefinitions.lessThanEqualsInt64(left, right);
       case GREATER_THAN -> ComparisonDefinitions.greaterThanInt64(left, right);
       case GREATER_THAN_EQUALS -> ComparisonDefinitions.greaterThanEqualsInt64(left, right);
-      case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, COUNT, SUM, AVG, MIN, MAX ->
+      case UNIMPLEMENTED,
+          AND,
+          IS_NOT_NULL,
+          CONTAINS,
+          TO_DATE,
+          COUNT,
+          SUM,
+          AVG,
+          MIN,
+          MAX,
+          LIST_CREATION,
+          ARRAY_VALUE,
+          LIST_SIZE,
+          LIST_EXTRACT,
+          LIST_SLICE,
+          LIST_CONTAINS,
+          LIST_POSITION,
+          LIST_CONCAT,
+          LIST_APPEND,
+          LIST_PREPEND,
+          LIST_REVERSE,
+          RANGE,
+          LIST_TRANSFORM,
+          LIST_FILTER ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }
@@ -53,7 +76,30 @@ public final class ScalarFunctions {
       case LESS_THAN_EQUALS -> ComparisonDefinitions.lessThanEqualsInt32(left, right);
       case GREATER_THAN -> ComparisonDefinitions.greaterThanInt32(left, right);
       case GREATER_THAN_EQUALS -> ComparisonDefinitions.greaterThanEqualsInt32(left, right);
-      case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, COUNT, SUM, AVG, MIN, MAX ->
+      case UNIMPLEMENTED,
+          AND,
+          IS_NOT_NULL,
+          CONTAINS,
+          TO_DATE,
+          COUNT,
+          SUM,
+          AVG,
+          MIN,
+          MAX,
+          LIST_CREATION,
+          ARRAY_VALUE,
+          LIST_SIZE,
+          LIST_EXTRACT,
+          LIST_SLICE,
+          LIST_CONTAINS,
+          LIST_POSITION,
+          LIST_CONCAT,
+          LIST_APPEND,
+          LIST_PREPEND,
+          LIST_REVERSE,
+          RANGE,
+          LIST_TRANSFORM,
+          LIST_FILTER ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }
@@ -67,7 +113,30 @@ public final class ScalarFunctions {
       case LESS_THAN_EQUALS -> ComparisonDefinitions.lessThanEqualsBool(left, right);
       case GREATER_THAN -> ComparisonDefinitions.greaterThanBool(left, right);
       case GREATER_THAN_EQUALS -> ComparisonDefinitions.greaterThanEqualsBool(left, right);
-      case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, COUNT, SUM, AVG, MIN, MAX ->
+      case UNIMPLEMENTED,
+          AND,
+          IS_NOT_NULL,
+          CONTAINS,
+          TO_DATE,
+          COUNT,
+          SUM,
+          AVG,
+          MIN,
+          MAX,
+          LIST_CREATION,
+          ARRAY_VALUE,
+          LIST_SIZE,
+          LIST_EXTRACT,
+          LIST_SLICE,
+          LIST_CONTAINS,
+          LIST_POSITION,
+          LIST_CONCAT,
+          LIST_APPEND,
+          LIST_PREPEND,
+          LIST_REVERSE,
+          RANGE,
+          LIST_TRANSFORM,
+          LIST_FILTER ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }
@@ -86,7 +155,30 @@ public final class ScalarFunctions {
       case GREATER_THAN_EQUALS -> left > right || left == right;
       case LESS_THAN -> !(left > right || left == right);
       case LESS_THAN_EQUALS -> !(left > right);
-      case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, COUNT, SUM, AVG, MIN, MAX ->
+      case UNIMPLEMENTED,
+          AND,
+          IS_NOT_NULL,
+          CONTAINS,
+          TO_DATE,
+          COUNT,
+          SUM,
+          AVG,
+          MIN,
+          MAX,
+          LIST_CREATION,
+          ARRAY_VALUE,
+          LIST_SIZE,
+          LIST_EXTRACT,
+          LIST_SLICE,
+          LIST_CONTAINS,
+          LIST_POSITION,
+          LIST_CONCAT,
+          LIST_APPEND,
+          LIST_PREPEND,
+          LIST_REVERSE,
+          RANGE,
+          LIST_TRANSFORM,
+          LIST_FILTER ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }
@@ -124,7 +216,30 @@ public final class ScalarFunctions {
       case GREATER_THAN_EQUALS ->
           ComparisonDefinitions.greaterThanEqualsInternalId(
               leftTableId, leftOffset, rightTableId, rightOffset);
-      case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, COUNT, SUM, AVG, MIN, MAX ->
+      case UNIMPLEMENTED,
+          AND,
+          IS_NOT_NULL,
+          CONTAINS,
+          TO_DATE,
+          COUNT,
+          SUM,
+          AVG,
+          MIN,
+          MAX,
+          LIST_CREATION,
+          ARRAY_VALUE,
+          LIST_SIZE,
+          LIST_EXTRACT,
+          LIST_SLICE,
+          LIST_CONTAINS,
+          LIST_POSITION,
+          LIST_CONCAT,
+          LIST_APPEND,
+          LIST_PREPEND,
+          LIST_REVERSE,
+          RANGE,
+          LIST_TRANSFORM,
+          LIST_FILTER ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }
@@ -166,7 +281,30 @@ public final class ScalarFunctions {
       case GREATER_THAN_EQUALS ->
           ComparisonDefinitions.greaterThanEqualsString(
               left.bytes(), 0, left.length(), right.bytes(), 0, right.length());
-      case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, COUNT, SUM, AVG, MIN, MAX ->
+      case UNIMPLEMENTED,
+          AND,
+          IS_NOT_NULL,
+          CONTAINS,
+          TO_DATE,
+          COUNT,
+          SUM,
+          AVG,
+          MIN,
+          MAX,
+          LIST_CREATION,
+          ARRAY_VALUE,
+          LIST_SIZE,
+          LIST_EXTRACT,
+          LIST_SLICE,
+          LIST_CONTAINS,
+          LIST_POSITION,
+          LIST_CONCAT,
+          LIST_APPEND,
+          LIST_PREPEND,
+          LIST_REVERSE,
+          RANGE,
+          LIST_TRANSFORM,
+          LIST_FILTER ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }

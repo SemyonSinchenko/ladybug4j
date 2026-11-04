@@ -117,7 +117,7 @@ class SupportMatrixTest {
   void committedMatrixClaimsA0ForExactlyTheExportedTypes() throws IOException {
     String json = Files.readString(Path.of("../support-matrix.json"), StandardCharsets.UTF_8);
     String types = section(json, "types", "codecs");
-    assertEquals(15, countOccurrences(types, "\"level\": \"A0\""));
+    assertEquals(17, countOccurrences(types, "\"level\": \"A0\""));
     for (String exported :
         List.of(
             "\"name\": \"INT64\"",
@@ -134,7 +134,9 @@ class SupportMatrixTest {
             "\"name\": \"DATE\"",
             "\"name\": \"BOOL\"",
             "\"name\": \"STRING\"",
-            "\"name\": \"INTERNAL_ID\"")) {
+            "\"name\": \"INTERNAL_ID\"",
+            "\"name\": \"LIST\"",
+            "\"name\": \"ARRAY\"")) {
       String row = types.substring(types.indexOf(exported));
       row = row.substring(0, row.indexOf("}"));
       assertTrue(row.contains("\"arrowExport\": { \"level\": \"A0\""), exported);
@@ -149,6 +151,8 @@ class SupportMatrixTest {
         types.contains(
             "\"arrowExport\": { \"level\": \"A0\", \"format\": \"d:38,0\", \"copy\":"
                 + " \"ZERO_COPY\" }"));
+    assertTrue(types.contains("\"format\": \"+l\", \"copy\": \"ZERO_COPY\""));
+    assertTrue(types.contains("\"format\": \"+w:<size>\", \"copy\": \"ZERO_COPY\""));
   }
 
   @Test

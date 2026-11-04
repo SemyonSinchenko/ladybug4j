@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -83,6 +84,16 @@ class ParameterizedTypeFixtureTest {
       NodeTable table = opened.table();
       assertEquals(9, table.columnCount());
       for (int columnId = 1; columnId < table.columnCount(); columnId++) {
+        String name = table.columnName(columnId);
+        if (name.equals("l") || name.equals("a")) {
+          // Change 109: INT64[] and STRING[3] decode; this rebuilt catalog fixture has no value
+          // pages, so only their layouts are checked here and the list-scan fixture scans values.
+          assertEquals(
+              name.equals("l") ? VectorLayout.Form.LIST : VectorLayout.Form.FIXED_LIST,
+              table.scanVectorLayouts(new int[] {columnId}).getFirst().form(),
+              name);
+          continue;
+        }
         long loadsBefore = opened.cache().status().loads();
         int projected = columnId;
         UnsupportedFeatureException failure =

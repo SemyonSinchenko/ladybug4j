@@ -6224,6 +6224,648 @@
         ],
         "rows": []
       }
+    },
+    {
+      "id": "list-creation",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN [p.ID, 1], [p.firstName, NULL], [], [[p.ID], []], [NULL]",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_CREATION(p.ID,1)",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_CREATION(p.firstName,)",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_CREATION()",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_CREATION(LIST_CREATION(p.ID),LIST_CREATION())",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_CREATION()",
+            "typeId": 52
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-array-value",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN array_value(p.ID, 2), array_value(p.firstName, NULL)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "ARRAY_VALUE(p.ID,2)",
+            "typeId": 53
+          },
+          {
+            "name": "ARRAY_VALUE(p.firstName,)",
+            "typeId": 53
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-size",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN size([p.ID]), cardinality(array_value(p.ID, 1))",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "SIZE(LIST_CREATION(p.ID))",
+            "typeId": 23
+          },
+          {
+            "name": "SIZE(ARRAY_VALUE(p.ID,1))",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-extract",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN [p.ID][1], list_element([p.firstName], -1), list_extract(array_value(p.ID, 2), 2)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_EXTRACT(LIST_CREATION(p.ID),1)",
+            "typeId": 23
+          },
+          {
+            "name": "LIST_EXTRACT(LIST_CREATION(p.firstName),-1)",
+            "typeId": 50
+          },
+          {
+            "name": "LIST_EXTRACT(ARRAY_VALUE(p.ID,2),2)",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-slice",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN [p.ID, 2][1:2], [p.ID][:], [p.ID][2..], list_slice(array_value(p.ID, 1), 1, 1), array_slice([p.ID], 1, 1)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_SLICE(LIST_CREATION(p.ID,2),1,2)",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_SLICE(LIST_CREATION(p.ID),CAST(1, INT64),CAST(-1, INT64))",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_SLICE(LIST_CREATION(p.ID),2,CAST(-1, INT64))",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_SLICE(ARRAY_VALUE(p.ID,1),1,1)",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_SLICE(LIST_CREATION(p.ID),1,1)",
+            "typeId": 52
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-contains",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.ID IN [1, 2] RETURN list_has([p.ID], 1), list_contains([], p.ID), array_contains([p.ID], 1), array_has([p.firstName], NULL)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_CONTAINS(LIST_CREATION(p.ID),1)",
+            "typeId": 22
+          },
+          {
+            "name": "LIST_CONTAINS(LIST_CREATION(),p.ID)",
+            "typeId": 22
+          },
+          {
+            "name": "LIST_CONTAINS(LIST_CREATION(p.ID),1)",
+            "typeId": 22
+          },
+          {
+            "name": "LIST_CONTAINS(LIST_CREATION(p.firstName),)",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-position",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN list_position([p.ID], 1), list_indexof([p.ID], 'a'), array_position([[p.ID]], [1]), array_indexof([p.ID], p.ID)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_POSITION(LIST_CREATION(p.ID),1)",
+            "typeId": 23
+          },
+          {
+            "name": "LIST_POSITION(LIST_CREATION(p.ID),a)",
+            "typeId": 23
+          },
+          {
+            "name": "LIST_POSITION(LIST_CREATION(LIST_CREATION(p.ID)),LIST_CREATION(1))",
+            "typeId": 23
+          },
+          {
+            "name": "LIST_POSITION(LIST_CREATION(p.ID),p.ID)",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-concat",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN list_concat([p.ID], [1]), list_cat([], [p.firstName]), array_concat([p.ID], NULL), array_cat(NULL, NULL)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_CONCAT(LIST_CREATION(p.ID),LIST_CREATION(1))",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_CONCAT(LIST_CREATION(),LIST_CREATION(p.firstName))",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_CONCAT(LIST_CREATION(p.ID),)",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_CONCAT(,)",
+            "typeId": 52
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-append-prepend",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN list_append([p.ID], 1), array_append([], p.ID), array_push_back([p.ID], NULL), list_prepend([p.ID], 1), array_prepend([p.firstName], 'a'), array_push_front(NULL, p.ID)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_APPEND(LIST_CREATION(p.ID),1)",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_APPEND(LIST_CREATION(),p.ID)",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_APPEND(LIST_CREATION(p.ID),)",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_PREPEND(LIST_CREATION(p.ID),1)",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_PREPEND(LIST_CREATION(p.firstName),a)",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_PREPEND(,p.ID)",
+            "typeId": 52
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-reverse-range",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN list_reverse([p.ID, NULL]), range(p.ID, 3), range(1, p.ID, 2)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_REVERSE(LIST_CREATION(p.ID,))",
+            "typeId": 52
+          },
+          {
+            "name": "RANGE(p.ID,3)",
+            "typeId": 52
+          },
+          {
+            "name": "RANGE(1,p.ID,2)",
+            "typeId": 52
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-lambdas",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN list_transform([p.ID], x -> x = 1), list_filter([p.ID, 2], x -> x > p.ID), list_transform([[p.ID]], y -> list_filter(y, z -> z = p.ID))",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_TRANSFORM(LIST_CREATION(p.ID),x -> x = 1)",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_FILTER(LIST_CREATION(p.ID,2),x -> x > p.ID)",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_TRANSFORM(LIST_CREATION(LIST_CREATION(p.ID)),y -> list_filter(y, z -> z = p.ID))",
+            "typeId": 52
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-comparisons",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE [p.ID] = [1] RETURN [p.ID] < [2], [p.ID] <> [3], array_value(p.ID) >= array_value(1)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LESS_THAN(LIST_CREATION(p.ID),LIST_CREATION(2))",
+            "typeId": 22
+          },
+          {
+            "name": "NOT_EQUALS(LIST_CREATION(p.ID),LIST_CREATION(3))",
+            "typeId": 22
+          },
+          {
+            "name": "GREATER_THAN_EQUALS(ARRAY_VALUE(p.ID),ARRAY_VALUE(1))",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-group-distinct-count",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN [p.firstName] AS l, COUNT(*), COUNT(DISTINCT [p.ID])",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "l",
+            "typeId": 52
+          },
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          },
+          {
+            "name": "COUNT(DISTINCT LIST_CREATION(p.ID))",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-distinct",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN DISTINCT [p.ID], array_value(p.firstName)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_CREATION(p.ID)",
+            "typeId": 52
+          },
+          {
+            "name": "ARRAY_VALUE(p.firstName)",
+            "typeId": 53
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-order-by-list-key",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN p.ID ORDER BY [p.ID]",
+      "span": {
+        "text": "[p.ID]",
+        "startOffset": 38
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot order by LIST_CREATION(p.ID). Order by INT64[] is not supported.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "list-concat-mismatch",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN list_concat([p.ID], ['a'])",
+      "span": {
+        "text": "list_concat([p.ID], ['a'])",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot bind LIST_CONCAT with parameter type INT64[] and STRING[].",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "list-append-mismatch",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN list_prepend([p.ID], 'a')",
+      "span": {
+        "text": "list_prepend([p.ID], 'a')",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot bind LIST_APPEND with parameter type INT64[] and STRING.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "list-contains-mismatch",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN list_contains([p.ID], [1])",
+      "span": {
+        "text": "list_contains([p.ID], [1])",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot compare INT64 and INT64[] in list_contains function.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "list-creation-implicit-cast",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN [p.ID, 'a']",
+      "span": {
+        "text": "'a'",
+        "startOffset": 31
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Expression a has data type STRING but expected INT64. Implicit cast is not supported.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "list-lambda-variable-exists",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN list_transform([[p.ID]], x -> list_transform(x, x -> x))",
+      "span": {
+        "text": "x -> x",
+        "startOffset": 72
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Variable x already exists.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "list-lambda-shadows-pattern",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN list_transform([p.ID], p -> p)",
+      "span": {
+        "text": "p -> p",
+        "startOffset": 47
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Variable p already exists.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "list-filter-not-bool",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN list_filter([p.ID], x -> x)",
+      "span": {
+        "text": "list_filter([p.ID], x -> x)",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: LIST_FILTER requires the result type of lambda expression be BOOL.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "list-lambda-not-supported",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN list_contains([p.ID], x -> x)",
+      "span": {
+        "text": "list_contains([p.ID], x -> x)",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: LIST_CONTAINS does not support lambda input.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "list-transform-not-a-lambda",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN list_transform([p.ID], p.ID)",
+      "span": {
+        "text": "list_transform([p.ID], p.ID)",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: The second argument of LIST_TRANSFORM should be a lambda expression but got PROPERTY.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "list-lambda-over-a-scalar",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN list_transform(p.ID, x -> x)",
+      "span": {
+        "text": "list_transform(p.ID, x -> x)",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function LIST_TRANSFORM did not receive correct arguments:\nActual:   (INT64,ANY)\nExpected: (LIST,ANY) -> LIST\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "list-reduce-unsupported",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN list_reduce([p.ID], (x, y) -> x)",
+      "feature": "LBJ-function-unsupported-builtin",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_REDUCE(LIST_CREATION(p.ID),(x, y) -> x)",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-sort-unsupported",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN list_sort([p.ID])",
+      "feature": "LBJ-function-unsupported-builtin",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_SORT(LIST_CREATION(p.ID))",
+            "typeId": 52
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-array-argument-needs-cast",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN array_contains(array_value(p.ID, 1), 1)",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_CONTAINS(CAST(ARRAY_VALUE(p.ID,1), INT64[]),1)",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-of-int128-unsupported",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN [p.ID, 170141183460469231731687303715884105727]",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_CREATION(CAST(p.ID, INT128),170141183460469231731687303715884105727)",
+            "typeId": 52
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "list-max-mismatch",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN MAX([p.ID])",
+      "span": {
+        "text": "MAX([p.ID])",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function MAX did not receive correct arguments:\nActual:   (INT64[])\nExpected: DISTINCT (BOOL) -> BOOL\n          (BOOL) -> BOOL\n          DISTINCT (INT64) -> INT64\n          (INT64) -> INT64\n          DISTINCT (INT32) -> INT32\n          (INT32) -> INT32\n          DISTINCT (INT16) -> INT16\n          (INT16) -> INT16\n          DISTINCT (INT8) -> INT8\n          (INT8) -> INT8\n          DISTINCT (UINT64) -> UINT64\n          (UINT64) -> UINT64\n          DISTINCT (UINT32) -> UINT32\n          (UINT32) -> UINT32\n          DISTINCT (UINT16) -> UINT16\n          (UINT16) -> UINT16\n          DISTINCT (UINT8) -> UINT8\n          (UINT8) -> UINT8\n          DISTINCT (INT128) -> INT128\n          (INT128) -> INT128\n          DISTINCT (UINT128) -> UINT128\n          (UINT128) -> UINT128\n          DISTINCT (DOUBLE) -> DOUBLE\n          (DOUBLE) -> DOUBLE\n          DISTINCT (FLOAT) -> FLOAT\n          (FLOAT) -> FLOAT\n          DISTINCT (DATE) -> DATE\n          (DATE) -> DATE\n          DISTINCT (TIMESTAMP) -> TIMESTAMP\n          (TIMESTAMP) -> TIMESTAMP\n          DISTINCT (TIMESTAMP_NS) -> TIMESTAMP_NS\n          (TIMESTAMP_NS) -> TIMESTAMP_NS\n          DISTINCT (TIMESTAMP_MS) -> TIMESTAMP_MS\n          (TIMESTAMP_MS) -> TIMESTAMP_MS\n          DISTINCT (TIMESTAMP_SEC) -> TIMESTAMP_SEC\n          (TIMESTAMP_SEC) -> TIMESTAMP_SEC\n          DISTINCT (TIMESTAMP_TZ) -> TIMESTAMP_TZ\n          (TIMESTAMP_TZ) -> TIMESTAMP_TZ\n          DISTINCT (INTERVAL) -> INTERVAL\n          (INTERVAL) -> INTERVAL\n          DISTINCT (BLOB) -> BLOB\n          (BLOB) -> BLOB\n          DISTINCT (UUID) -> UUID\n          (UUID) -> UUID\n          DISTINCT (STRING) -> STRING\n          (STRING) -> STRING\n          DISTINCT (SERIAL) -> SERIAL\n          (SERIAL) -> SERIAL\n\n",
+        "columns": null,
+        "rows": null
+      }
     }
   ]
 }
