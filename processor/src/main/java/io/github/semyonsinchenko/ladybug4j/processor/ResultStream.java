@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -26,10 +27,10 @@ public final class ResultStream implements AutoCloseable {
   private final ResultHandOff<StreamingTask.Worker> handOff;
   private final ExecutionContext context;
   private final List<String> names;
-  private final List<LogicalTypeId> types;
+  private final List<LogicalType> types;
   private final AtomicBoolean consumerClosed = new AtomicBoolean();
 
-  ResultStream(StreamingTask task, List<String> names, List<LogicalTypeId> types) {
+  ResultStream(StreamingTask task, List<String> names, List<LogicalType> types) {
     this.task = task;
     this.handOff = task.handOff();
     this.context = task.context();
@@ -47,8 +48,13 @@ public final class ResultStream implements AutoCloseable {
     return names.get(column);
   }
 
-  /** The logical type of column {@code column}. */
+  /** The logical type ID of column {@code column}. */
   public LogicalTypeId columnType(int column) {
+    return types.get(column).id();
+  }
+
+  /** The complete logical type of column {@code column}, with every nested child type. */
+  public LogicalType columnLogicalType(int column) {
     return types.get(column);
   }
 

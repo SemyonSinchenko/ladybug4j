@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.X87;
+import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.List;
@@ -161,6 +162,10 @@ final class HashAggregateScan implements PhysicalOperator {
     private final Partitions partitions;
     private final HashTable main;
     private final HashTable[] distinct;
+    // This worker's nested key operations of the main table and of each DISTINCT table.
+    private final NestedValues[] mainNested;
+    private final NestedValues[][] distinctNested;
+    private final TableColumnGather.Nested[] keyNested;
     private final AggregateSpec[] aggregates;
     private final DataChunk chunk;
     private final ValueVector[] vectors;
@@ -184,6 +189,16 @@ final class HashAggregateScan implements PhysicalOperator {
       this.partitions = partitions;
       this.main = partitions.tables.main;
       this.distinct = partitions.tables.distinct;
+      this.mainNested = main.newNestedKeys(worker.governor());
+      this.keyNested = new TableColumnGather.Nested[main.keyCount()];
+      for (int k = 0; k < keyNested.length; k++) {
+        keyNested[k] = TableColumnGather.nested(main.keyShape(k).layout(), worker.governor());
+      }
+      this.distinctNested = new NestedValues[distinct.length][];
+      for (int a = 0; a < distinct.length; a++) {
+        distinctNested[a] =
+            distinct[a] == null ? null : distinct[a].newNestedKeys(worker.governor());
+      }
       this.aggregates = child.aggregates();
       this.chunk = chunk;
       this.vectors = vectors;
@@ -237,7 +252,9 @@ final class HashAggregateScan implements PhysicalOperator {
       chunkIndex = 0;
       localRow = 0;
       ordinal = 0;
-      merge = new AggregateMerge(main.partitionRows(p), true, worker.governor(), worker.scope());
+      merge =
+          new AggregateMerge(
+              main.partitionRows(p), true, mainNested, worker.governor(), worker.scope());
       long partitionBits = (long) p << HashTable.REFERENCE_BITS;
       long merged = 0;
       long position = 0;
@@ -271,7 +288,12 @@ final class HashAggregateScan implements PhysicalOperator {
         }
         worker.checkCancelled(operatorId);
         try (AggregateMerge distinctMerge =
-            new AggregateMerge(table.partitionRows(p), false, worker.governor(), worker.scope())) {
+            new AggregateMerge(
+                table.partitionRows(p),
+                false,
+                distinctNested[a],
+                worker.governor(),
+                worker.scope())) {
           distinctMerge.applyDistinct(
               table, p, keyCount, aggregates[a].function(), merge, main, target);
         }
@@ -316,6 +338,7 @@ final class HashAggregateScan implements PhysicalOperator {
                 rows,
                 vectors[keySlots[k]],
                 rows,
+                keyNested[k],
                 worker.governor().metrics());
       }
       for (int i = 0; i < rows; i++) {
@@ -392,6 +415,13 @@ final class HashAggregateScan implements PhysicalOperator {
       source.clear();
       RuntimeException failure = Cleanup.close(merge, null);
       merge = null;
+      failure = HashTable.closeNestedKeys(mainNested, failure);
+      for (NestedValues[] nested : distinctNested) {
+        failure = HashTable.closeNestedKeys(nested, failure);
+      }
+      for (TableColumnGather.Nested nested : keyNested) {
+        failure = Cleanup.close(nested, failure);
+      }
       if (failure != null) {
         throw failure;
       }

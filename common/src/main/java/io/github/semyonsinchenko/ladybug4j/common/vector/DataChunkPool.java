@@ -58,6 +58,8 @@ public final class DataChunkPool implements AutoCloseable {
   // the borrow shells and views.
   private static final long BORROW_SHELL_BASE_BYTES = 288;
   private static final long BORROW_SHELL_PER_VECTOR_BYTES = 320;
+  // The extra child view shells each view of a nested parent prepares, per nested schema node.
+  private static final long BORROW_SHELL_PER_NESTED_PARENT_BYTES = 32;
 
   private final String name;
   private final int maxSlots;
@@ -181,6 +183,34 @@ public final class DataChunkPool implements AutoCloseable {
       throw new IllegalArgumentException("negative vector count: " + vectors);
     }
     return BORROW_SHELL_BASE_BYTES + BORROW_SHELL_PER_VECTOR_BYTES * vectors;
+  }
+
+  /**
+   * The documented per-batch heap allowance of a borrow of {@code shape}, nested or not: the base
+   * shell constant plus the per-vector constant for every schema node, so that each child vector
+   * shell and its view shells count like a top-level vector, plus a small constant per nested
+   * parent node for the child view shells its views prepare. Child-view arrays belong to their
+   * vectors and are not allocated per batch. The allowance depends only on the schema, never on
+   * rows or child values.
+   */
+  public static long borrowShellBudgetBytes(List<VectorLayout> shape) {
+    long nodes = 0;
+    long nestedParents = 0;
+    for (VectorLayout layout : shape) {
+      nodes += layout.nodeCount();
+      nestedParents += nestedParents(layout);
+    }
+    return BORROW_SHELL_BASE_BYTES
+        + BORROW_SHELL_PER_VECTOR_BYTES * nodes
+        + BORROW_SHELL_PER_NESTED_PARENT_BYTES * nestedParents;
+  }
+
+  private static long nestedParents(VectorLayout layout) {
+    long parents = layout.isNested() ? 1 : 0;
+    for (VectorLayout child : layout.children()) {
+      parents += nestedParents(child);
+    }
+    return parents;
   }
 
   /** Pins the vector-layout shape of every slot; must match a shape fixed earlier. */
@@ -494,51 +524,45 @@ public final class DataChunkPool implements AutoCloseable {
   private static long dataRegionBytes(List<ValueVector> vectors) {
     long total = 0;
     for (ValueVector vector : vectors) {
-      if (vector.isClosed()) {
-        // A retired shell (its result set already closed it) retains no measurable data region.
-        continue;
-      }
-      total =
-          MemorySizes.checkedAdd(
-              total,
-              switch (vector.layout().form()) {
-                case FIXED_WIDTH, BOOLEAN, UTF8 -> vector.dataSnapshot().byteSize();
-                case INTERNAL_ID, UNSUPPORTED -> 0L;
-              });
+      // A retired shell (its result set already closed it) retains no measurable data region;
+      // nested vectors count every descendant's data and offset regions.
+      total = MemorySizes.checkedAdd(total, vector.retainedDataBytes());
     }
     return total;
   }
 
-  /** The per-row bytes of a layout used by the default retention ceiling. */
   private static long rowBytes(VectorLayout layout) {
     return switch (layout.form()) {
       case FIXED_WIDTH -> layout.byteWidth();
       case BOOLEAN, UTF8 -> 1L;
       case INTERNAL_ID -> 16L;
+      // One list offset per row plus about one child row per parent row.
+      case LIST -> MemorySizes.checkedAdd(4L, rowBytes(layout.child(0)));
+      case FIXED_LIST -> MemorySizes.checkedMultiply(layout.listSize(), rowBytes(layout.child(0)));
+      case STRUCT -> {
+        long total = 0;
+        for (VectorLayout child : layout.children()) {
+          total = MemorySizes.checkedAdd(total, rowBytes(child));
+        }
+        yield Math.max(1L, total);
+      }
+      case DENSE_UNION -> {
+        long widest = 0;
+        for (VectorLayout member : layout.children()) {
+          widest = Math.max(widest, rowBytes(member));
+        }
+        yield MemorySizes.checkedAdd(5L, widest);
+      }
       case UNSUPPORTED -> throw new AssertionError("unsupported layouts are rejected earlier");
     };
   }
 
-  /** The exact allocation the governor will see for one slot of the fixed shape. */
   private long slotAllocationBytes(List<VectorLayout> layouts) {
     long total = 0;
     for (VectorLayout layout : layouts) {
       total =
           MemorySizes.checkedAdd(
-              total,
-              switch (layout.form()) {
-                case FIXED_WIDTH, BOOLEAN ->
-                    VectorAllocators.allocationBytes(layout.dataBytes(chunkCapacity));
-                case UTF8 -> VectorAllocators.allocationBytes(layout.offsetBytes(chunkCapacity));
-                case INTERNAL_ID ->
-                    MemorySizes.checkedAdd(
-                        VectorAllocators.allocationBytes(layout.tableIdBytes(chunkCapacity)),
-                        VectorAllocators.allocationBytes(layout.idOffsetBytes(chunkCapacity)));
-                case UNSUPPORTED -> throw new AssertionError("unsupported layouts are rejected");
-              });
-      total =
-          MemorySizes.checkedAdd(
-              total, VectorAllocators.allocationBytes(layout.validityBytes(chunkCapacity)));
+              total, ValueVector.treeAllocationBytes(layout, chunkCapacity, chunkCapacity));
     }
     return total;
   }

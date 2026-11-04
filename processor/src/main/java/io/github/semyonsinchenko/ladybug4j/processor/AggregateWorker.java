@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
-import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
@@ -14,8 +14,8 @@ import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateOverflowException;
 import io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
-import io.github.semyonsinchenko.ladybug4j.function.row.KeyHashing;
-import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
+import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import java.util.List;
 
 /**
@@ -47,7 +47,9 @@ final class AggregateWorker implements AutoCloseable {
   private final int operatorId;
   private final WorkerContext worker;
   private final List<DataPos> keys;
-  private final KeyType[] keyTypes;
+  private final KeyShape[] keyShapes;
+  // Worker-local nested key hashing, one per nested key; null for a scalar key.
+  private final NestedValues[] nestedKeys;
   private final AggregateSpec[] aggregates;
   private final int[] inputScope;
 
@@ -63,7 +65,8 @@ final class AggregateWorker implements AutoCloseable {
 
   private final DataChunk[] argumentChunks;
   private final boolean[] argumentFlat;
-  private final PhysicalTypeId[] argumentTypes;
+  private final KeyShape[] argumentShapes;
+  private final NestedValues[] nestedArguments;
   private final DataChunk[][] multiplicityChunks;
   private int[] argumentPositions = HeapScratch.emptyInts();
   private final SelectionCursor cursor = new SelectionCursor();
@@ -84,6 +87,7 @@ final class AggregateWorker implements AutoCloseable {
 
   /**
    * @param keys the key positions; empty for the simple aggregate
+   * @param keyShapes the admitted shape of each key, as its hash table admitted it
    * @param inputScope the chunk positions of the sink input's groups in scope
    * @param distinctTables each {@code DISTINCT} aggregate's table, {@code null} for the others
    */
@@ -92,17 +96,15 @@ final class AggregateWorker implements AutoCloseable {
       WorkerContext worker,
       ResultSetDescriptor descriptor,
       List<DataPos> keys,
-      PhysicalTypeId[] keyTypes,
+      KeyShape[] keyShapes,
       AggregateSpec[] aggregates,
       int[] inputScope,
       HashTable[] distinctTables) {
     this.operatorId = operatorId;
     this.worker = worker;
     this.keys = keys;
-    this.keyTypes = new KeyType[keyTypes.length];
-    for (int k = 0; k < keyTypes.length; k++) {
-      this.keyTypes[k] = KeyType.of(keyTypes[k]);
-    }
+    this.keyShapes = keyShapes.clone();
+    this.nestedKeys = nestedValues(this.keyShapes, worker.governor());
     this.aggregates = aggregates;
     this.inputScope = inputScope;
     this.chunks = worker.chunks().toArray(DataChunk[]::new);
@@ -139,7 +141,7 @@ final class AggregateWorker implements AutoCloseable {
     this.entries = AggregateEntries.growable(capacity);
     this.argumentChunks = new DataChunk[aggregates.length];
     this.argumentFlat = new boolean[aggregates.length];
-    this.argumentTypes = new PhysicalTypeId[aggregates.length];
+    this.argumentShapes = new KeyShape[aggregates.length];
     this.multiplicityChunks = new DataChunk[aggregates.length][];
     for (int a = 0; a < aggregates.length; a++) {
       AggregateSpec aggregate = aggregates[a];
@@ -147,7 +149,10 @@ final class AggregateWorker implements AutoCloseable {
         int position = aggregate.argument().chunkPosition();
         argumentChunks[a] = worker.chunk(position);
         argumentFlat[a] = flat(descriptor, position);
-        argumentTypes[a] = aggregate.argumentType().physicalType();
+        if (distinctTables[a] != null) {
+          // The DISTINCT table admitted the argument as its last key.
+          argumentShapes[a] = distinctTables[a].keyShape(keys.size());
+        }
         if (aggregate.distinct()
             && unflatKeyChunk != null
             && !argumentFlat[a]
@@ -166,6 +171,7 @@ final class AggregateWorker implements AutoCloseable {
         multiplicityChunks[a][m] = worker.chunk(positions[m]);
       }
     }
+    this.nestedArguments = nestedValues(argumentShapes, worker.governor());
     this.distinctTables = distinctTables;
     this.distinctPartitions = new HashTable.WorkerPartitions[aggregates.length];
     this.distinctKeyViews = new VectorView[keys.size() + 1];
@@ -193,6 +199,17 @@ final class AggregateWorker implements AutoCloseable {
       throw failure;
     }
     this.scratch = scratchChunk;
+  }
+
+  /** Nested operations for each nested shape of {@code shapes}; null for scalar or absent ones. */
+  private static NestedValues[] nestedValues(KeyShape[] shapes, MemoryGovernor governor) {
+    NestedValues[] nested = new NestedValues[shapes.length];
+    for (int i = 0; i < shapes.length; i++) {
+      if (shapes[i] != null && shapes[i].nested()) {
+        nested[i] = new NestedValues(shapes[i], governor);
+      }
+    }
+    return nested;
   }
 
   /** The most tuples one batch holds. */
@@ -290,7 +307,7 @@ final class AggregateWorker implements AutoCloseable {
   /**
    * Writes the combined hash of tuple {@code t}'s keys at row {@code tuples[t]} of the group
    * hashes, keys combined left to right: an unflat key through the vector kernel over its
-   * selection, a flat key once through {@link KeyHashing}.
+   * selection, a flat key once; nested keys through their worker-local {@link NestedValues}.
    */
   private void hashKeys(int count) {
     VectorView hashView = groupHashes.view();
@@ -299,13 +316,14 @@ final class AggregateWorker implements AutoCloseable {
         ValueVector key = unflatKeyChunk.vector(keys.get(k).vectorPosition());
         SelectionVector selection = unflatKeyChunk.state().selection();
         if (k == 0) {
-          VectorHashFunctions.computeHash(keyTypes[k], key, selection, hashView);
+          VectorHashFunctions.computeHash(keyShapes[k], nestedKeys[k], key, selection, hashView);
         } else {
-          VectorHashFunctions.combineHash(keyTypes[k], key, selection, hashView);
+          VectorHashFunctions.combineHash(keyShapes[k], nestedKeys[k], key, selection, hashView);
         }
         continue;
       }
-      long keyHash = KeyHashing.hashAt(keyTypes[k], keyViews[k], keyFlat[k]);
+      long keyHash =
+          VectorHashFunctions.hashAt(keyShapes[k], nestedKeys[k], keyViews[k], keyFlat[k]);
       for (int t = 0; t < count; t++) {
         int tuple = tuples[t];
         hashView.setLong(
@@ -422,10 +440,15 @@ final class AggregateWorker implements AutoCloseable {
       VectorView argumentHashView = argumentHashes.view();
       if (argumentFlatPosition >= 0) {
         constantArgumentHash =
-            KeyHashing.hashAt(KeyType.of(argumentTypes[a]), argument, argumentFlatPosition);
+            VectorHashFunctions.hashAt(
+                argumentShapes[a], nestedArguments[a], argument, argumentFlatPosition);
       } else {
         VectorHashFunctions.computeHash(
-            KeyType.of(argumentTypes[a]), argumentVector, drivingSelection, argumentHashView);
+            argumentShapes[a],
+            nestedArguments[a],
+            argumentVector,
+            drivingSelection,
+            argumentHashView);
       }
       VectorView groupHashView = groupHashes.view();
       VectorView hashView = distinctHashes.view();
@@ -499,6 +522,8 @@ final class AggregateWorker implements AutoCloseable {
   @Override
   public void close() {
     RuntimeException failure = closeDistinct(null);
+    failure = HashTable.closeNestedKeys(nestedKeys, failure);
+    failure = HashTable.closeNestedKeys(nestedArguments, failure);
     entries.clear();
     failure = Cleanup.close(scratch, failure);
     if (failure != null) {

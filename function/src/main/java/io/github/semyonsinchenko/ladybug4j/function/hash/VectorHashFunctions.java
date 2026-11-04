@@ -8,7 +8,10 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyHashing;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
+import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import io.github.semyonsinchenko.ladybug4j.function.string.StringKernelPolicy;
 import java.lang.foreign.MemorySegment;
@@ -110,21 +113,83 @@ public final class VectorHashFunctions {
     hash(keyType, key, selection, hashInOut, true, false);
   }
 
-  private static void hash(
-      KeyType keyType,
+  /**
+   * {@link #computeHash(KeyType, ValueVector, SelectionVector, VectorView)} over a complete key
+   * shape: a scalar shape hashes through its {@link KeyType}; a nested shape hashes through {@code
+   * nested}, the caller's worker-local {@link NestedValues} of that shape (ignored and may be
+   * {@code null} for a scalar shape), composing the same leaf definitions and combine.
+   *
+   * @throws IllegalArgumentException as {@link #computeHash}, or when {@code nested} does not serve
+   *     a nested {@code shape}
+   */
+  public static void computeHash(
+      KeyShape shape,
+      NestedValues nested,
+      ValueVector key,
+      SelectionVector selection,
+      VectorView hashOut) {
+    hashShape(shape, nested, key, selection, hashOut, false);
+  }
+
+  /** {@link #combineHash(KeyType, ValueVector, SelectionVector, VectorView)} over a key shape. */
+  public static void combineHash(
+      KeyShape shape,
+      NestedValues nested,
+      ValueVector key,
+      SelectionVector selection,
+      VectorView hashInOut) {
+    hashShape(shape, nested, key, selection, hashInOut, true);
+  }
+
+  /**
+   * The native hash of {@code view}'s key value at {@code position} under {@code shape}: the flat
+   * key path, called once per flat key per batch.
+   */
+  public static long hashAt(KeyShape shape, NestedValues nested, VectorView view, int position) {
+    if (!shape.nested()) {
+      return KeyHashing.hashAt(shape.scalar(), view, position);
+    }
+    requireNested(shape, nested);
+    return nested.hashAt(shape, view, position);
+  }
+
+  private static void hashShape(
+      KeyShape shape,
+      NestedValues nested,
       ValueVector key,
       SelectionVector selection,
       VectorView hashes,
-      boolean combine,
-      boolean vectorIds) {
-    requireKeyLayout(keyType, key.layout());
+      boolean combine) {
+    if (!shape.nested()) {
+      hash(shape.scalar(), key, selection, hashes, combine, false);
+      return;
+    }
+    requireNested(shape, nested);
+    requireHashView(hashes);
+    VectorView keys = key.view();
+    requireSelection(selection, keys, hashes);
+    nested.hash(shape, keys, selection, hashes, combine);
+  }
+
+  /** Rejects nested operations that were not built for {@code shape}. */
+  static void requireNested(KeyShape shape, NestedValues nested) {
+    if (nested == null || nested.shape() == null || !nested.shape().equals(shape)) {
+      throw new IllegalArgumentException(
+          "nested key " + shape.type() + " needs its nested value operations");
+    }
+  }
+
+  private static void requireHashView(VectorView hashes) {
     VectorLayout hashLayout = hashes.layout();
     if (hashLayout.form() != VectorLayout.Form.FIXED_WIDTH
         || hashLayout.byteWidth() != 8
         || hashLayout.nullable()) {
       throw new IllegalArgumentException("hashes need a non-nullable fixedWidth(8) view");
     }
-    VectorView keys = key.view();
+  }
+
+  private static void requireSelection(
+      SelectionVector selection, VectorView keys, VectorView hashes) {
     int last = selection.lastPosition();
     if (last >= keys.count() || last >= hashes.count()) {
       throw new IllegalArgumentException(
@@ -136,6 +201,19 @@ public final class VectorHashFunctions {
               + hashes.count()
               + " rows");
     }
+  }
+
+  private static void hash(
+      KeyType keyType,
+      ValueVector key,
+      SelectionVector selection,
+      VectorView hashes,
+      boolean combine,
+      boolean vectorIds) {
+    requireKeyLayout(keyType, key.layout());
+    requireHashView(hashes);
+    VectorView keys = key.view();
+    requireSelection(selection, keys, hashes);
     switch (keyType) {
       case BOOL -> hashBool(keys, selection, hashes, combine);
       case INT64 -> hashInt64(keys, selection, hashes, combine);

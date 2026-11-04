@@ -9,11 +9,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
@@ -88,58 +91,84 @@ class HashTableTest {
     try (HashTableFixture fixture = fixture(options(4, 14, true), PhysicalTypeId.INT64)) {
       MemoryMetrics.Snapshot before = governor.metrics().snapshot();
       int children = fixture.scope.children().size();
-      int rejected = 0;
-      for (PhysicalTypeId type : PhysicalTypeId.values()) {
-        if (KeyType.ofOrNull(type) != null) {
-          continue;
+      List<LogicalType> rejected = new ArrayList<>();
+      Set<PhysicalTypeId> rejectedPhysical = new HashSet<>();
+      for (LogicalTypeId id : LogicalTypeId.values()) {
+        LogicalType type = HashTable.keyTypeOf(id);
+        if (type != null && KeyType.ofOrNull(type.physicalType()) == null) {
+          rejected.add(type);
+          rejectedPhysical.add(type.physicalType());
         }
-        rejected++;
-        assertThrows(IllegalArgumentException.class, () -> KeyType.of(type), type.name());
+      }
+      // Nested keys whose complete schema holds an unsupported descendant.
+      LogicalType int128 = LogicalType.of(LogicalTypeId.INT128);
+      rejected.add(LogicalType.list(int128));
+      rejected.add(LogicalType.array(LogicalType.of(LogicalTypeId.INTERVAL), 2));
+      rejected.add(LogicalType.struct(List.of()));
+      rejected.add(LogicalType.list(LogicalType.struct(List.of())));
+      rejected.add(
+          LogicalType.struct(
+              List.of(
+                  new LogicalType.StructField("a", LogicalType.INT64),
+                  new LogicalType.StructField("n", LogicalType.NODE))));
+      rejected.add(LogicalType.list(LogicalType.REL));
+      rejected.add(
+          LogicalType.union(
+              List.of(
+                  new LogicalType.StructField("a", LogicalType.INT64),
+                  new LogicalType.StructField("b", int128))));
+      rejected.add(LogicalType.map(LogicalType.STRING, int128));
+      for (LogicalType type : rejected) {
+        assertEquals(null, KeyShape.ofOrNull(type), "KeyShape rejects " + type);
         QueryExecutionException failure =
             assertThrows(
                 QueryExecutionException.class,
-                () ->
-                    new HashTable(
-                        9,
-                        fixture.context,
-                        List.of(PhysicalTypeId.INT64, type),
-                        List.of(),
-                        List.of(),
-                        0,
-                        false,
-                        HashTable.NullKeys.SKIP,
-                        false,
-                        HashTable.NO_ROW_LIMIT));
+                () -> table(fixture, List.of(LogicalType.INT64, type)),
+                type.toString());
         assertEquals("LBJ-processor-hash-table", failure.diagnosticId());
-        assertTrue(failure.getMessage().contains(type.name()), failure.getMessage());
+        assertTrue(failure.getMessage().contains(type.toString()), failure.getMessage());
       }
-      assertEquals(11, rejected, "every non-key physical type is rejected");
-      // The table accepts exactly the key types: every KeyType, and nothing else.
+      // A key known only by an ID that needs parameters has no complete schema.
+      List<LogicalType> missing = new ArrayList<>();
+      missing.add(HashTable.keyTypeOf(LogicalTypeId.LIST));
+      QueryExecutionException failure =
+          assertThrows(QueryExecutionException.class, () -> table(fixture, missing));
+      assertEquals("LBJ-processor-hash-table", failure.diagnosticId());
+      for (PhysicalTypeId type : PhysicalTypeId.values()) {
+        if (KeyType.ofOrNull(type) == null && rejectedPhysical.contains(type)) {
+          assertThrows(IllegalArgumentException.class, () -> KeyType.of(type), type.name());
+        }
+      }
+      // The table accepts exactly the key types: every KeyType and nested schemas of them.
       int admitted = 0;
       for (KeyType key : KeyType.values()) {
         admitted++;
-        PhysicalTypeId type = key.physicalType();
-        assertDoesNotThrow(
-            () ->
-                new HashTable(
-                    9,
-                    fixture.context,
-                    List.of(type),
-                    List.of(),
-                    List.of(),
-                    0,
-                    false,
-                    HashTable.NullKeys.SKIP,
-                    false,
-                    HashTable.NO_ROW_LIMIT),
-            type.name());
+        LogicalType type = KeyShape.scalar(key.physicalType()).type();
+        assertDoesNotThrow(() -> table(fixture, List.of(type)), type.toString());
       }
       assertEquals(13, admitted, "every key type is admitted");
+      for (LogicalType type : NestedKeyTypes.ALL) {
+        assertDoesNotThrow(() -> table(fixture, List.of(type)), type.toString());
+      }
       MemoryMetrics.Snapshot after = governor.metrics().snapshot();
       assertEquals(before.ownersAllocated(), after.ownersAllocated());
       assertEquals(before.currentBytes(), after.currentBytes());
       assertEquals(children, fixture.scope.children().size(), "no scope was created");
     }
+  }
+
+  private static HashTable table(HashTableFixture fixture, List<LogicalType> keys) {
+    return new HashTable(
+        9,
+        fixture.context,
+        keys,
+        List.of(),
+        List.of(),
+        0,
+        false,
+        HashTable.NullKeys.SKIP,
+        false,
+        HashTable.NO_ROW_LIMIT);
   }
 
   @Test
@@ -455,7 +484,7 @@ class HashTableTest {
           new HashTable(
               0,
               fixture.context,
-              List.of(PhysicalTypeId.INT64),
+              List.of(LogicalType.INT64),
               List.of(),
               List.of(List.of(HashTableFixture.ID_PAYLOAD)),
               0,

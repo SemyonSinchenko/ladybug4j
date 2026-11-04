@@ -4,7 +4,11 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.vector.NestedPublication;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import java.lang.foreign.MemorySegment;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
@@ -17,7 +21,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * collector published, each column typed by its logical type, with typed accessors indexed by the
  * row within the batch. Typed accessors read the off-heap buffers directly; a {@code String} is
  * created only by {@link #getString}. Every buffer covers only this batch: string offsets start at
- * zero and string bytes hold only this batch's values.
+ * zero and string bytes hold only this batch's values. A nested column (list, array, struct, map,
+ * union; internal construction only, as SQL binding rejects nested types) holds its value tree in
+ * canonical base-zero storage that the collector gathered into this batch, read through {@link
+ * #nestedView}.
  *
  * <p>Native counterpart: one chunk of the {@code FactorizedTable} a {@code QueryResult} iterates
  * ({@code src/processor/operator/result_collector.cpp}).
@@ -33,13 +40,13 @@ public final class ResultBatch implements AutoCloseable {
   private static final BigInteger LOW_WORD = BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE);
 
   private final List<String> names;
-  private final List<LogicalTypeId> types;
+  private final List<LogicalType> types;
   private final RowBuffer rows;
   private final ResultHolder holder;
   private final AtomicBoolean closed = new AtomicBoolean();
 
   private ResultBatch(
-      List<String> names, List<LogicalTypeId> types, RowBuffer rows, ResultHolder holder) {
+      List<String> names, List<LogicalType> types, RowBuffer rows, ResultHolder holder) {
     this.names = names;
     this.types = types;
     this.rows = rows;
@@ -49,12 +56,12 @@ public final class ResultBatch implements AutoCloseable {
   /**
    * Starts an empty batch whose buffers {@code holder} reserves, with a first allocation of {@code
    * initialRows} rows and {@code initialStringBytes} bytes per string column, counting its copies
-   * in {@code copies}; takes one holder token. {@code names} and {@code types} are immutable lists
-   * shared by every batch of a result.
+   * in {@code copies}; takes one holder token. {@code names} and {@code types}, the complete
+   * logical types, are immutable lists shared by every batch of a result.
    */
   static ResultBatch start(
       List<String> names,
-      List<LogicalTypeId> types,
+      List<LogicalType> types,
       List<VectorLayout> layouts,
       ResultHolder holder,
       MemoryMetrics copies,
@@ -77,6 +84,68 @@ public final class ResultBatch implements AutoCloseable {
     return new ResultBatch(names, types, rows, holder);
   }
 
+  /**
+   * An internally constructed batch of rows {@code [0, rows)} of {@code views}, one per column of
+   * the complete types {@code types}, collected as the root result collector collects: scalar
+   * values copied into result buffers, and nested values gathered once into canonical base-zero
+   * result storage through the shared nested operations, every byte counted as a {@code RESULT}
+   * copy in the holder's metrics. Reserved by {@code holder}; takes one holder token. The views
+   * stay with the caller. For internal producers of results that SQL cannot express yet, such as
+   * nested columns, and for tests.
+   *
+   * @throws IllegalArgumentException if the counts disagree, {@code rows} is outside {@code [1,
+   *     16384]}, or a view's layout does not have its column's form, or for a nested column is not
+   *     exactly the column's layout
+   */
+  public static ResultBatch collect(
+      List<String> names,
+      List<LogicalType> types,
+      VectorView[] views,
+      int rows,
+      ResultHolder holder) {
+    if (names.size() != types.size() || views.length != types.size()) {
+      throw new IllegalArgumentException(
+          names.size() + " names, " + types.size() + " types, and " + views.length + " views");
+    }
+    if (rows < 1 || rows > ResultCollector.RESULT_BATCH_ROWS) {
+      throw new IllegalArgumentException("a result batch holds 1 to 16384 rows, not " + rows);
+    }
+    List<VectorLayout> layouts = new ArrayList<>(types.size());
+    for (int c = 0; c < types.size(); c++) {
+      VectorLayout layout = ResultCollector.layoutOf(types.get(c));
+      VectorLayout given = views[c].layout();
+      if (layout.isNested() ? !given.equals(layout) : given.form() != layout.form()) {
+        throw new IllegalArgumentException(
+            "column " + c + " view has layout " + given + ", not " + layout);
+      }
+      layouts.add(layout);
+    }
+    int[] positions = new int[rows];
+    for (int i = 0; i < rows; i++) {
+      positions[i] = i;
+    }
+    ResultBatch batch =
+        start(
+            List.copyOf(names),
+            List.copyOf(types),
+            layouts,
+            holder,
+            holder.governor().metrics(),
+            rows,
+            RowBuffer.INITIAL_STRING_BYTES);
+    try {
+      batch.rows.append(views, new int[views.length], new int[][] {positions}, rows);
+    } catch (RuntimeException | Error failure) {
+      try {
+        batch.close();
+      } catch (RuntimeException closeFailure) {
+        failure.addSuppressed(closeFailure);
+      }
+      throw failure;
+    }
+    return batch;
+  }
+
   /** The row buffer being filled; for the collector that builds this batch. */
   RowBuffer rows() {
     return rows;
@@ -92,9 +161,32 @@ public final class ResultBatch implements AutoCloseable {
     return names.get(column);
   }
 
-  /** The logical type of column {@code column}. */
+  /** The logical type ID of column {@code column}. */
   public LogicalTypeId columnType(int column) {
+    return types.get(column).id();
+  }
+
+  /** The complete logical type of column {@code column}, with every nested child type. */
+  public LogicalType columnLogicalType(int column) {
     return types.get(column);
+  }
+
+  /**
+   * A read view of nested column {@code column}'s value tree: view row {@code r} is batch row
+   * {@code r}, and its root validity equals {@link #isNull}. Borrowed: valid until this batch
+   * closes.
+   *
+   * @throws IllegalStateException if the column is not nested or the batch is closed
+   */
+  public VectorView nestedView(int column) {
+    if (closed.get()) {
+      throw new IllegalStateException("result batch is closed");
+    }
+    ValueVector store = rows.nestedStore(column);
+    if (store == null) {
+      throw new IllegalStateException("nested column " + column + " has no rows");
+    }
+    return store.storeView();
   }
 
   /** The number of rows. */
@@ -119,7 +211,7 @@ public final class ResultBatch implements AutoCloseable {
    */
   public long getLong(int row, int column) {
     long value = rows.getFixed(checkRow(row), column);
-    LogicalTypeId type = types.get(column);
+    LogicalTypeId type = types.get(column).id();
     if (type == LogicalTypeId.UINT32) {
       return value & 0xFFFF_FFFFL;
     }
@@ -135,7 +227,7 @@ public final class ResultBatch implements AutoCloseable {
   /** The value of a {@code DOUBLE} or {@code FLOAT} column. */
   public double getDouble(int row, int column) {
     long bits = rows.getFixed(checkRow(row), column);
-    return types.get(column) == LogicalTypeId.FLOAT
+    return types.get(column).id() == LogicalTypeId.FLOAT
         ? Float.intBitsToFloat((int) bits)
         : Double.longBitsToDouble(bits);
   }
@@ -194,53 +286,28 @@ public final class ResultBatch implements AutoCloseable {
 
   /**
    * Publishes this batch's buffers for a zero-copy boundary such as an Arrow export: per column its
-   * form, the bytes a string column uses, and one publication retain per allocated buffer. The
-   * retains keep the bytes alive and reserved after {@link #close()} until the caller closes each
-   * of them exactly once; on failure every retain taken so far is closed. Every buffer covers only
-   * this batch, and string offsets start at zero.
+   * form, the bytes a string column uses, and one publication retain per allocated buffer; a nested
+   * column publishes its whole value tree through {@link NestedPublication}, every node in Arrow
+   * schema preorder. The retains keep the bytes alive and reserved after {@link #close()} until the
+   * caller closes each of them exactly once; on failure every retain taken so far, of every column
+   * and descendant, is closed and no copy is reported. Every buffer covers only this batch, string
+   * offsets start at zero, and every nested node starts at base zero.
    *
-   * @throws IllegalStateException if this batch has closed
+   * @throws IllegalStateException if this batch has closed, or a nested column has no store
    */
   public Published publish() {
     if (closed.get()) {
       throw new IllegalStateException("result batch is closed");
     }
+    for (int c = 0; c < rows.columnCount(); c++) {
+      if (rows.form(c).nested() && rows.nestedStore(c) == null) {
+        throw new IllegalStateException("nested column " + c + " of an empty batch has no store");
+      }
+    }
     List<PublishedColumn> columns = new ArrayList<>(rows.columnCount());
     try {
       for (int c = 0; c < rows.columnCount(); c++) {
-        PublishedBuffer validity = publish(c, RowBuffer.Part.VALIDITY);
-        PublishedBuffer values = null;
-        PublishedBuffer offsets = null;
-        PublishedBuffer bytes = null;
-        ColumnForm form;
-        try {
-          values = publish(c, RowBuffer.Part.VALUES);
-          offsets = publish(c, RowBuffer.Part.OFFSETS);
-          bytes = publish(c, RowBuffer.Part.BYTES);
-          form =
-              switch (rows.form(c)) {
-                case FIXED_1, FIXED_2, FIXED_4, FIXED_8, FIXED_16 -> ColumnForm.FIXED;
-                case BOOLEAN -> ColumnForm.BOOLEAN;
-                case UTF8 -> ColumnForm.STRING;
-                case INTERNAL_ID -> ColumnForm.INTERNAL_ID;
-              };
-        } catch (RuntimeException | Error failure) {
-          for (PublishedBuffer buffer : new PublishedBuffer[] {validity, values, offsets, bytes}) {
-            if (buffer != null) {
-              closeAfter(buffer.retain(), failure);
-            }
-          }
-          throw failure;
-        }
-        columns.add(
-            new PublishedColumn(
-                form,
-                rows.width(c),
-                form == ColumnForm.STRING ? rows.stringBytes(c) : 0,
-                validity,
-                values,
-                offsets,
-                bytes));
+        columns.add(publishColumn(c));
       }
     } catch (RuntimeException | Error failure) {
       for (PublishedColumn column : columns) {
@@ -251,6 +318,50 @@ public final class ResultBatch implements AutoCloseable {
       throw failure;
     }
     return new Published(rows.rows(), List.copyOf(columns));
+  }
+
+  private PublishedColumn publishColumn(int c) {
+    if (rows.form(c).nested()) {
+      NestedPublication tree = NestedPublication.retain(rows.nestedStore(c));
+      List<NestedPublication.Node> nodes = tree.nodes();
+      tree.transferRetains();
+      return new PublishedColumn(ColumnForm.NESTED, 0, 0, null, null, null, null, nodes);
+    }
+    PublishedBuffer validity = publish(c, RowBuffer.Part.VALIDITY);
+    PublishedBuffer values = null;
+    PublishedBuffer offsets = null;
+    PublishedBuffer bytes = null;
+    ColumnForm form;
+    try {
+      values = publish(c, RowBuffer.Part.VALUES);
+      offsets = publish(c, RowBuffer.Part.OFFSETS);
+      bytes = publish(c, RowBuffer.Part.BYTES);
+      form =
+          switch (rows.form(c)) {
+            case FIXED_1, FIXED_2, FIXED_4, FIXED_8, FIXED_16 -> ColumnForm.FIXED;
+            case BOOLEAN -> ColumnForm.BOOLEAN;
+            case UTF8 -> ColumnForm.STRING;
+            case INTERNAL_ID -> ColumnForm.INTERNAL_ID;
+            case LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
+                throw new AssertionError("nested columns publish their tree above");
+          };
+    } catch (RuntimeException | Error failure) {
+      for (PublishedBuffer buffer : new PublishedBuffer[] {validity, values, offsets, bytes}) {
+        if (buffer != null) {
+          closeAfter(buffer.retain(), failure);
+        }
+      }
+      throw failure;
+    }
+    return new PublishedColumn(
+        form,
+        rows.width(c),
+        form == ColumnForm.STRING ? rows.stringBytes(c) : 0,
+        validity,
+        values,
+        offsets,
+        bytes,
+        null);
   }
 
   private PublishedBuffer publish(int column, RowBuffer.Part part) {
@@ -282,17 +393,25 @@ public final class ResultBatch implements AutoCloseable {
     /**
      * {@code int64} table IDs in the values buffer and {@code int64} node offsets in the offsets.
      */
-    INTERNAL_ID
+    INTERNAL_ID,
+    /**
+     * A list, fixed-size list, struct, or dense union: {@link PublishedColumn#nodes()} in Arrow
+     * schema preorder, each with its bounded buffer ranges in Arrow C Data order (see {@link
+     * NestedPublication}); Booleans inside are bit-packed and strings use {@code int32} offsets.
+     */
+    NESTED
   }
 
   /** One published buffer: its publication retain and a read-only view of its bytes. */
   public record PublishedBuffer(PublicationRetain retain, MemorySegment segment) {}
 
   /**
-   * One published column. Every column has validity, an Arrow-polarity bitmap whose bits past the
-   * batch's rows are zero; the other buffers are {@code null} where {@link ColumnForm} names none.
-   * {@code width} is the value width of a {@code FIXED} column; {@code stringBytes} the bytes a
-   * {@code STRING} column uses.
+   * One published column. Every scalar column has validity, an Arrow-polarity bitmap whose bits
+   * past the batch's rows are zero; the other buffers are {@code null} where {@link ColumnForm}
+   * names none. {@code width} is the value width of a {@code FIXED} column; {@code stringBytes} the
+   * bytes a {@code STRING} column uses. A {@code NESTED} column has only {@code nodes}, the
+   * retained value tree in schema preorder whose validity tails are zero at every node; {@code
+   * nodes} is {@code null} for scalar columns.
    */
   public record PublishedColumn(
       ColumnForm form,
@@ -301,14 +420,24 @@ public final class ResultBatch implements AutoCloseable {
       PublishedBuffer validity,
       PublishedBuffer values,
       PublishedBuffer offsets,
-      PublishedBuffer bytes) {
+      PublishedBuffer bytes,
+      List<NestedPublication.Node> nodes) {
 
-    /** Every publication retain of the column. */
+    /** Every publication retain of the column, nested nodes in preorder. */
     public List<PublicationRetain> retains() {
       List<PublicationRetain> retains = new ArrayList<>(4);
       for (PublishedBuffer buffer : new PublishedBuffer[] {validity, values, offsets, bytes}) {
         if (buffer != null) {
           retains.add(buffer.retain());
+        }
+      }
+      if (nodes != null) {
+        for (NestedPublication.Node node : nodes) {
+          for (NestedPublication.Buffer buffer : node.buffers()) {
+            if (buffer.retain() != null) {
+              retains.add(buffer.retain());
+            }
+          }
         }
       }
       return retains;

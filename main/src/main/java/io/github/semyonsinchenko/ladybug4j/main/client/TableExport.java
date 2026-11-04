@@ -1,9 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.main.client;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
-import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch.PublishedBuffer;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultHolder;
 import java.lang.foreign.MemorySegment;
@@ -34,14 +34,14 @@ final class TableExport {
    */
   static ResultStreamReader stream(ClientTable table, String name, MemoryManager memory) {
     List<String> names = new ArrayList<>(table.columns().size());
-    List<LogicalTypeId> types = new ArrayList<>(table.columns().size());
+    List<LogicalType> types = new ArrayList<>(table.columns().size());
     for (ClientTable.Column column : table.columns()) {
       names.add(column.name());
       types.add(
           switch (column.type()) {
-            case STRING -> LogicalTypeId.STRING;
-            case INT64 -> LogicalTypeId.INT64;
-            case BOOL -> LogicalTypeId.BOOL;
+            case STRING -> LogicalType.STRING;
+            case INT64 -> LogicalType.INT64;
+            case BOOL -> LogicalType.BOOL;
           });
     }
     var schema = ArrowExport.schema(names, types);

@@ -57,15 +57,17 @@ class HashTableEqualityAgreementTest {
               String pair = type + " (" + left + ", " + right + ")";
               assertEquals(
                   expected,
-                  fixture.table.keyEquals(0, handles[left], probe[0], right),
+                  fixture.table.keyEquals(
+                      0, handles[left], fixture.table.keyShape(0), probe[0], right, fixture.nested),
                   "stored-vector " + pair);
               assertEquals(
                   expected,
-                  fixture.table.probeKeyEquals(0, probe[0], left, right),
+                  fixture.table.probeKeyEquals(
+                      0, fixture.table.keyShape(0), probe[0], left, right, fixture.nested),
                   "probe-probe " + pair);
               assertEquals(
                   expected,
-                  fixture.table.entryKeysEqual(handles[left], handles[right]),
+                  fixture.table.entryKeysEqual(handles[left], handles[right], fixture.nested),
                   "stored-stored " + pair);
               MemorySegment leftPositions = positions(arena, left);
               MemorySegment rightPositions = positions(arena, right);

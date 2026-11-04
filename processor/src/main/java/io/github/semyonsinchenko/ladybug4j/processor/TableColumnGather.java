@@ -2,13 +2,17 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.row.BooleanValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.FixedWidthValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.InternalIdValues;
+import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.Utf8Values;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import java.lang.foreign.MemorySegment;
@@ -24,9 +28,12 @@ import java.lang.foreign.MemorySegment;
  * <p>Build rows are hash-table entry handles; values are read straight from the table chunks'
  * off-heap columns through the value-form owners, one loop per form chosen once per call, and
  * nothing is allocated per row. The copied-byte count is the real width of each value: its storage
- * width, 16 for an internal ID, and the string bytes plus four bytes per string row.
+ * width, 16 for an internal ID, and the string bytes plus four bytes per string row. A nested
+ * column gathers through the shared {@link NestedValues} operations from each chunk's prepared
+ * store view, one call per run of consecutive output rows from one chunk, and counts the descendant
+ * bytes they report; window rows no position reaches get structural placeholders.
  *
- * <p>Lifetime: stateless utility.
+ * <p>Lifetime: stateless utility; a nested column's caller owns one worker-local {@link Nested}.
  */
 final class TableColumnGather {
 
@@ -38,7 +45,34 @@ final class TableColumnGather {
 
   private TableColumnGather() {}
 
-  /** Writes the column and returns the bytes copied. */
+  /**
+   * One worker's nested gather state of one column: the shared operations, whose traversal scratch
+   * is accounted under the worker's governor, and a reusable row scratch of at most the output
+   * capacity. Not thread-safe; the worker closes it.
+   */
+  static final class Nested implements AutoCloseable {
+    final NestedValues values;
+    int[] rows = HeapScratch.emptyInts();
+
+    private Nested(VectorLayout layout, MemoryGovernor governor) {
+      this.values = new NestedValues(layout, governor);
+    }
+
+    @Override
+    public void close() {
+      values.close();
+    }
+  }
+
+  /** The gather state a column of {@code layout} needs: {@code null} for a scalar column. */
+  static Nested nested(VectorLayout layout, MemoryGovernor governor) {
+    return layout.isNested() ? new Nested(layout, governor) : null;
+  }
+
+  /**
+   * Writes the column and returns the bytes copied; {@code nested} is the caller's {@link #nested}
+   * state of the column, {@code null} for a scalar column.
+   */
   static long write(
       HashTable table,
       Part part,
@@ -49,13 +83,18 @@ final class TableColumnGather {
       int count,
       ValueVector out,
       int window,
+      Nested nested,
       MemoryMetrics metrics) {
     out.resetForReuse();
     out.setBaseAndCount(0, window);
-    long copied =
-        form == ValueForm.UTF8
-            ? writeStrings(table, part, column, refs, positions, count, out, window)
-            : writeFixed(table, part, form, column, refs, positions, count, out, window);
+    long copied;
+    if (form.nested()) {
+      copied = writeNested(table, part, column, refs, positions, count, out, window, nested);
+    } else if (form == ValueForm.UTF8) {
+      copied = writeStrings(table, part, column, refs, positions, count, out, window);
+    } else {
+      copied = writeFixed(table, part, form, column, refs, positions, count, out, window);
+    }
     metrics.recordCopy(CopyReason.RESULT, copied);
     return copied;
   }
@@ -76,9 +115,22 @@ final class TableColumnGather {
       int position,
       ValueVector out,
       int window,
+      Nested nested,
       MemoryMetrics metrics) {
     RowBuffer chunk = chunk(table, part, ref);
     long local = table.localRow(ref);
+    if (form.nested()) {
+      out.resetForReuse();
+      out.setBaseAndCount(0, window);
+      nested.values.appendPlaceholders(out, 0, position);
+      nested.rows = HeapScratch.ensure(nested.rows, 1, 1);
+      nested.rows[0] = (int) local;
+      long copied =
+          nested.values.append(chunk.nestedView(column), nested.rows, 0, 1, out, position);
+      nested.values.appendPlaceholders(out, position + 1, window - position - 1);
+      metrics.recordCopy(CopyReason.RESULT, copied);
+      return copied;
+    }
     boolean nullable = out.layout().nullable();
     boolean isNull = nullable && !Validity.isValid(chunk.validity(column), local);
     long copied;
@@ -124,6 +176,8 @@ final class TableColumnGather {
           InternalIdValues.copyValue(
               chunk.values(column), chunk.offsets(column), local, view, position);
       case UTF8 -> throw new IllegalStateException("a string value is not fixed-width");
+      case LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
+          throw new IllegalStateException("a nested value is not fixed-width");
     }
   }
 
@@ -197,8 +251,50 @@ final class TableColumnGather {
         }
       }
       case UTF8 -> throw new IllegalStateException("a string value is not fixed-width");
+      case LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
+          throw new IllegalStateException("a nested value is not fixed-width");
     }
     return (long) (form == ValueForm.INTERNAL_ID ? 16 : form.byteWidth()) * count;
+  }
+
+  /**
+   * Writes the window's nested rows in order: each run of consecutive positions whose refs share a
+   * chunk is one shared append from that chunk's store view, and every row between runs a
+   * placeholder.
+   */
+  private static long writeNested(
+      HashTable table,
+      Part part,
+      int column,
+      long[] refs,
+      int[] positions,
+      int count,
+      ValueVector out,
+      int window,
+      Nested nested) {
+    NestedValues values = nested.values;
+    nested.rows = HeapScratch.ensure(nested.rows, count, Math.max(count, window));
+    int[] local = nested.rows;
+    long copied = 0;
+    int row = 0;
+    int i = 0;
+    while (i < count) {
+      int start = positions[i];
+      values.appendPlaceholders(out, row, start - row);
+      RowBuffer chunk = chunk(table, part, refs[i]);
+      int n = 0;
+      while (i + n < count
+          && positions[i + n] == start + n
+          && chunk(table, part, refs[i + n]) == chunk) {
+        local[n] = (int) table.localRow(refs[i + n]);
+        n++;
+      }
+      copied += values.append(chunk.nestedView(column), local, 0, n, out, start);
+      row = start + n;
+      i += n;
+    }
+    values.appendPlaceholders(out, row, window - row);
+    return copied;
   }
 
   /**

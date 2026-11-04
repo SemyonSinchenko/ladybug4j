@@ -6,7 +6,9 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
+import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 
@@ -52,13 +54,7 @@ public final class VectorKeyEquality {
           "key layouts differ: " + left.layout() + " and " + right.layout());
     }
     VectorHashFunctions.requireKeyLayout(keyType, left.layout());
-    if (boolOut.layout().form() != VectorLayout.Form.BOOLEAN || boolOut.layout().nullable()) {
-      throw new IllegalArgumentException("equality output must be a non-nullable Boolean view");
-    }
-    if (pairs < 0 || pairs > boolOut.count()) {
-      throw new IllegalArgumentException(
-          pairs + " pairs do not fit the output's " + boolOut.count() + " rows");
-    }
+    requireBooleanOutput(boolOut, pairs);
     VectorView leftView = left.view();
     VectorView rightView = right.view();
     requirePositions(leftPositions, pairs, leftView.count(), "left");
@@ -90,6 +86,64 @@ public final class VectorKeyEquality {
               leftView, leftPositions, rightView, rightPositions, pairs, nullsEqual, boolOut);
       case INTERNAL_ID ->
           equalIds(leftView, leftPositions, rightView, rightPositions, pairs, nullsEqual, boolOut);
+    }
+  }
+
+  /**
+   * {@link #equalsAt(KeyType, ValueVector, MemorySegment, ValueVector, MemorySegment, int, boolean,
+   * VectorView)} over a complete key shape: a scalar shape compares through its {@link KeyType}; a
+   * nested shape through {@code nested}, the caller's worker-local {@link NestedValues} of that
+   * shape (may be {@code null} for a scalar shape). Nested nulls below the top level are equal, as
+   * native's nested equality; the top-level null policy is {@code nullsEqual}.
+   *
+   * @throws IllegalArgumentException as the scalar overload, or when {@code nested} does not serve
+   *     a nested {@code shape}
+   */
+  public static void equalsAt(
+      KeyShape shape,
+      NestedValues nested,
+      ValueVector left,
+      MemorySegment leftPositions,
+      ValueVector right,
+      MemorySegment rightPositions,
+      int pairs,
+      boolean nullsEqual,
+      VectorView boolOut) {
+    if (!shape.nested()) {
+      equalsAt(
+          shape.scalar(), left, leftPositions, right, rightPositions, pairs, nullsEqual, boolOut);
+      return;
+    }
+    VectorHashFunctions.requireNested(shape, nested);
+    if (!left.layout().equals(shape.layout()) || !right.layout().equals(shape.layout())) {
+      throw new IllegalArgumentException(
+          "key layouts " + left.layout() + " and " + right.layout() + " are not " + shape.type());
+    }
+    requireBooleanOutput(boolOut, pairs);
+    VectorView leftView = left.view();
+    VectorView rightView = right.view();
+    requirePositions(leftPositions, pairs, leftView.count(), "left");
+    requirePositions(rightPositions, pairs, rightView.count(), "right");
+    nested.equal(shape, leftView, leftPositions, shape, rightView, rightPositions, pairs, boolOut);
+    if (nullsEqual || (!leftView.mayHaveNulls() && !rightView.mayHaveNulls())) {
+      return;
+    }
+    for (int i = 0; i < pairs; i++) {
+      int l = leftPositions.get(NativeLayouts.LE_INT, (long) i << 2);
+      int r = rightPositions.get(NativeLayouts.LE_INT, (long) i << 2);
+      if (!leftView.isValid(l) && !rightView.isValid(r)) {
+        boolOut.setBoolean(i, false);
+      }
+    }
+  }
+
+  private static void requireBooleanOutput(VectorView boolOut, int pairs) {
+    if (boolOut.layout().form() != VectorLayout.Form.BOOLEAN || boolOut.layout().nullable()) {
+      throw new IllegalArgumentException("equality output must be a non-nullable Boolean view");
+    }
+    if (pairs < 0 || pairs > boolOut.count()) {
+      throw new IllegalArgumentException(
+          pairs + " pairs do not fit the output's " + boolOut.count() + " rows");
     }
   }
 

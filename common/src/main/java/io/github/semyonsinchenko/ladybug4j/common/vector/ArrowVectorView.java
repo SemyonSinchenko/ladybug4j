@@ -249,7 +249,7 @@ public final class ArrowVectorView implements AutoCloseable {
               "bit-packed value offset " + vector.base() + " is not byte aligned");
         }
       }
-      case UTF8, INTERNAL_ID, UNSUPPORTED ->
+      case UTF8, INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION, UNSUPPORTED ->
           Placeholder.fail(CommonContracts.ARROW_VECTOR_VIEW, "layout not publishable: " + layout);
     }
   }

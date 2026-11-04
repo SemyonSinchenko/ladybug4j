@@ -120,7 +120,8 @@ final class InMemoryReads {
             case 8 -> view.getLong(row);
             default -> throw new IllegalStateException("width " + layout.byteWidth());
           };
-      case UNSUPPORTED -> throw new IllegalStateException("unsupported layout");
+      case LIST, FIXED_LIST, STRUCT, DENSE_UNION, UNSUPPORTED ->
+          throw new IllegalStateException("unsupported layout");
     };
   }
 }

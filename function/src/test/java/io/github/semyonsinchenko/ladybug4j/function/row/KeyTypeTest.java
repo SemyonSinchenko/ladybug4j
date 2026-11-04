@@ -74,23 +74,26 @@ class KeyTypeTest {
   }
 
   /**
-   * The vector kernels take a {@link KeyType}, not a {@code PhysicalTypeId}: {@code
-   * VectorHashFunctions.computeHash}/{@code combineHash} and {@code VectorKeyEquality.equalsAt}
-   * cannot be called with a physical type that {@link #ofOrNull} rejects, so their accepted set is
-   * this enum's set by construction and there is no second admission switch to drift from it.
+   * The vector kernels take a {@link KeyType} or an admitted {@link KeyShape}, never a {@code
+   * PhysicalTypeId}: {@code VectorHashFunctions.computeHash}/{@code combineHash} and {@code
+   * VectorKeyEquality.equalsAt} cannot be called with a type that {@link #ofOrNull} or {@link
+   * KeyShape#ofOrNull} rejects, so their accepted set is fixed by construction and there is no
+   * second admission switch to drift from it.
    */
   @Test
   void theVectorKernelsAdmitExactlyTheKeyTypes() throws NoSuchMethodException {
     for (java.lang.reflect.Method method :
         io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctions.class.getMethods()) {
       if (method.getName().equals("computeHash") || method.getName().equals("combineHash")) {
-        assertEquals(KeyType.class, method.getParameterTypes()[0], method.toString());
+        Class<?> first = method.getParameterTypes()[0];
+        assertTrue(first == KeyType.class || first == KeyShape.class, method.toString());
       }
     }
     for (java.lang.reflect.Method method :
         io.github.semyonsinchenko.ladybug4j.function.hash.VectorKeyEquality.class.getMethods()) {
       if (method.getName().equals("equalsAt")) {
-        assertEquals(KeyType.class, method.getParameterTypes()[0], method.toString());
+        Class<?> first = method.getParameterTypes()[0];
+        assertTrue(first == KeyType.class || first == KeyShape.class, method.toString());
       }
     }
   }

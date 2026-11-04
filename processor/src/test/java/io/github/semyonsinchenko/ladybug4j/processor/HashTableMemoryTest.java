@@ -511,7 +511,9 @@ class HashTableMemoryTest {
               for (long entry = table.first(hash);
                   entry != HashTable.NO_ENTRY;
                   entry = table.next(entry)) {
-                if (table.hash(entry) == hash && table.keyEquals(0, entry, probe, position)) {
+                if (table.hash(entry) == hash
+                    && table.keyEquals(
+                        0, entry, table.keyShape(0), probe, position, fixture.nested)) {
                   found[0]++;
                 }
               }

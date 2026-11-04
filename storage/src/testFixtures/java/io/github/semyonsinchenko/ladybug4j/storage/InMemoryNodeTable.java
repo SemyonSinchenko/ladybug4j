@@ -18,8 +18,9 @@ import java.util.Set;
  * A node table served from frozen heap columns behind {@link NodeTableSource}, with the native
  * geometry: offsets {@code [0, cardinality)} in node groups of {@code NODE_GROUP_SIZE} rows.
  *
- * <p>Lifetime: immutable after build; the table holds only heap arrays, leases no native memory,
- * and registers nothing with a governor.
+ * <p>Lifetime: immutable after build. Scalar columns are heap arrays; nested columns are native
+ * stores owned by the {@link InMemoryTables} that built the table, and scans of them fail once
+ * those tables are closed. The table registers nothing with a query governor.
  */
 final class InMemoryNodeTable implements NodeTableSource {
 
@@ -95,7 +96,7 @@ final class InMemoryNodeTable implements NodeTableSource {
       layouts.add(
           columnId == INTERNAL_ID_COLUMN_ID
               ? VectorLayout.internalId()
-              : InMemoryColumn.layoutOf(columns[columnId].type()));
+              : columns[columnId].layout());
     }
     return layouts;
   }

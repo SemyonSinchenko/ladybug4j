@@ -1,17 +1,30 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogNames;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSet;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogVersion;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexConstraintType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexDefinitionType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,8 +52,15 @@ import java.util.Map;
  *
  * <p>{@link Builder#build()} validates everything before any table is published and fails with
  * {@link IllegalArgumentException} on data a native database cannot hold.
+ *
+ * <p>Nested node properties ({@code LIST}, {@code ARRAY}, {@code STRUCT}, {@code MAP}, {@code
+ * UNION}) take values in the {@code NestedTestValues} representation and need a catalog declaring
+ * their complete type, for example through {@link #withPropertyType}. They are frozen into native
+ * stores under a governor and scope private to these tables; {@link #close()} releases them, and
+ * scans of a closed nested column fail. Tables without nested columns hold heap arrays only and
+ * need no close. Relationship properties stay scalar.
  */
-public final class InMemoryTables {
+public final class InMemoryTables implements AutoCloseable {
 
   private static final String REBUILT_REASON = "rebuilt in this process from in-memory test rows";
   private static final String SCAN_REASON =
@@ -50,16 +70,168 @@ public final class InMemoryTables {
   private final Map<Long, InMemoryNodeTable> nodeTables;
   private final Map<Long, List<InMemoryRelTable>> relTables;
   private final Map<String, Long> idsByName;
+  private final NestedStorage nestedStorage;
 
   private InMemoryTables(
       CatalogSnapshot catalog,
       Map<Long, InMemoryNodeTable> nodeTables,
       Map<Long, List<InMemoryRelTable>> relTables,
-      Map<String, Long> idsByName) {
+      Map<String, Long> idsByName,
+      NestedStorage nestedStorage) {
     this.catalog = catalog;
     this.nodeTables = nodeTables;
     this.relTables = relTables;
     this.idsByName = idsByName;
+    this.nestedStorage = nestedStorage;
+  }
+
+  /**
+   * {@code catalog} with the node property {@code table.property} declared as the complete {@code
+   * type}, which may be parameterized, such as {@code STRUCT(a INT64, b STRING[])}; every other
+   * entry is unchanged. Test catalogs declare only scan types, so nested properties are declared
+   * with a placeholder type first and retyped here.
+   */
+  public static CatalogSnapshot withPropertyType(
+      CatalogSnapshot catalog, String table, String property, LogicalType type) {
+    LogicalTypeFrame frame =
+        new LogicalTypeFrame(
+            new SerializedLogicalType(
+                type.id().nativeCode(),
+                type.id().physicalType().nativeCode(),
+                SerializedLogicalType.CATEGORY_INTERNAL),
+            type);
+    CatalogSet tables = catalog.catalog().tables();
+    List<CatalogEntry> entries = new ArrayList<>();
+    boolean found = false;
+    for (CatalogEntry entry : tables.entries()) {
+      if (CatalogNames.fold(entry.name()).equals(CatalogNames.fold(table))
+          && entry.payload() instanceof CatalogEntry.NodeTablePayload payload) {
+        CatalogEntry.PropertyCollection properties = payload.properties();
+        List<CatalogEntry.PropertyDefinition> definitions = new ArrayList<>();
+        for (CatalogEntry.PropertyDefinition definition : properties.definitions()) {
+          if (CatalogNames.fold(definition.name()).equals(CatalogNames.fold(property))) {
+            definition =
+                new CatalogEntry.PropertyDefinition(
+                    definition.propertyId(),
+                    definition.name(),
+                    frame,
+                    definition.defaultExpression());
+            found = true;
+          }
+          definitions.add(definition);
+        }
+        CatalogEntry.NodeTablePayload retyped =
+            new CatalogEntry.NodeTablePayload(
+                new CatalogEntry.PropertyCollection(
+                    properties.nextColumnId(),
+                    properties.nextPropertyId(),
+                    definitions,
+                    properties.propertyIdToColumnId()),
+                payload.primaryKeyName(),
+                payload.sortedByProperties(),
+                payload.csr(),
+                payload.csrChangeEpoch(),
+                payload.storage(),
+                payload.storageFormatCode(),
+                payload.partitioning(),
+                payload.partitionChild());
+        entry =
+            new CatalogEntry(
+                entry.nativeTag(),
+                entry.kind(),
+                entry.name(),
+                entry.oid(),
+                entry.hasParent(),
+                entry.sourceOffset(),
+                retyped);
+      }
+      entries.add(entry);
+    }
+    if (!found) {
+      throw new IllegalArgumentException(table + " is not a node table with property " + property);
+    }
+    Catalog old = catalog.catalog();
+    Catalog retyped =
+        new Catalog(
+            new CatalogSet(tables.name(), tables.nextOid(), entries),
+            old.sequences(),
+            old.functions(),
+            old.types(),
+            old.indexes(),
+            old.macros(),
+            old.internalTables(),
+            old.internalSequences(),
+            old.internalFunctions(),
+            old.graphs(),
+            old.consumedBytes());
+    return new CatalogSnapshot(
+        retyped, new CatalogVersion(catalog.version().databaseId(), sha256(entries)));
+  }
+
+  private static String sha256(List<CatalogEntry> entries) {
+    try {
+      MessageDigest digest = MessageDigest.getInstance("SHA-256");
+      for (CatalogEntry entry : entries) {
+        digest.update(entry.toString().getBytes(StandardCharsets.UTF_8));
+      }
+      return HexFormat.of().formatHex(digest.digest());
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  /**
+   * Releases the native stores of every nested column; scans of them then fail. Idempotent, and a
+   * no-op for tables without nested columns.
+   */
+  @Override
+  public void close() {
+    if (nestedStorage != null) {
+      nestedStorage.close(nodeTables.values());
+    }
+  }
+
+  /** The native bytes held by nested column stores; zero after {@link #close()}. */
+  public long nestedStoreBytes() {
+    long total = 0;
+    for (InMemoryNodeTable table : nodeTables.values()) {
+      for (int column = 0; column < table.columnCount(); column++) {
+        total += table.column(column).nativeBytes();
+      }
+    }
+    return total;
+  }
+
+  /** The private governor and scope of nested column stores, created on the first nested column. */
+  private static final class NestedStorage {
+    private final MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+    private final MemoryScope scope =
+        MemoryScope.create("in-memory-nested-stores", ScopeRole.QUERY);
+    private boolean closed;
+
+    synchronized void close(Iterable<InMemoryNodeTable> tables) {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      for (InMemoryNodeTable table : tables) {
+        for (int column = 0; column < table.columnCount(); column++) {
+          table.column(column).close();
+        }
+      }
+      scope.close();
+      governor.close();
+    }
+
+    /** Releases stores frozen before a failed build. */
+    synchronized void abandon(List<InMemoryColumn> frozen) {
+      closed = true;
+      for (InMemoryColumn column : frozen) {
+        column.close();
+      }
+      scope.close();
+      governor.close();
+    }
   }
 
   /** A builder over the tables of {@code catalog}. */
@@ -111,8 +283,9 @@ public final class InMemoryTables {
 
   /**
    * One stored property value of a node table as the test declared it ({@code Long} for integer
-   * types, {@code Double}, {@code Float}, {@code LocalDate}, {@code Boolean}, {@code String}), or
-   * {@code null}; deleted rows keep their values. For test-side statistics, never a hot path.
+   * types, {@code Double}, {@code Float}, {@code LocalDate}, {@code Boolean}, {@code String}, and
+   * nested values as {@code NestedTestValues} reads them), or {@code null}; deleted rows keep their
+   * values. For test-side statistics, never a hot path.
    */
   public Object value(String table, String property, long offset) {
     InMemoryNodeTable node = (InMemoryNodeTable) nodeTable(table);
@@ -142,6 +315,8 @@ public final class InMemoryTables {
     private final Map<String, List<Object[]>> edges = new HashMap<>();
     private final Map<String, List<Integer>> deletedEdges = new HashMap<>();
     private final Map<String, Boolean> withoutIndex = new HashMap<>();
+    private NestedStorage nestedStorage;
+    private final List<InMemoryColumn> nestedColumns = new ArrayList<>();
 
     private Builder(CatalogSnapshot catalog) {
       this.catalog = catalog;
@@ -150,7 +325,11 @@ public final class InMemoryTables {
       }
     }
 
-    /** The values of one node property, one per row; {@code null} is a null value. */
+    /**
+     * The values of one node property, one per row; {@code null} is a null value. Nested values use
+     * the {@code NestedTestValues} representation; the outer array is copied now and the nested
+     * values are frozen by {@link #build()}, after which the caller may change them freely.
+     */
     public Builder column(String table, String property, Object... values) {
       CatalogEntry entry = nodeEntry(table);
       String key = CatalogNames.fold(property);
@@ -219,23 +398,56 @@ public final class InMemoryTables {
       return this;
     }
 
-    /** Validates every table and freezes them; nothing is published on failure. */
+    /**
+     * Validates every table and freezes them; nothing is published on failure, and nested stores
+     * frozen before the failure are released.
+     */
     public InMemoryTables build() {
-      Map<Long, InMemoryNodeTable> nodes = new LinkedHashMap<>();
-      Map<String, Long> ids = new HashMap<>();
-      for (CatalogEntry entry : entries.values()) {
-        ids.put(CatalogNames.fold(entry.name()), entry.oid().value());
-        if (entry.payload() instanceof CatalogEntry.NodeTablePayload payload) {
-          nodes.put(entry.oid().value(), buildNode(entry, payload));
+      try {
+        Map<Long, InMemoryNodeTable> nodes = new LinkedHashMap<>();
+        Map<String, Long> ids = new HashMap<>();
+        for (CatalogEntry entry : entries.values()) {
+          ids.put(CatalogNames.fold(entry.name()), entry.oid().value());
+          if (entry.payload() instanceof CatalogEntry.NodeTablePayload payload) {
+            nodes.put(entry.oid().value(), buildNode(entry, payload));
+          }
         }
-      }
-      Map<Long, List<InMemoryRelTable>> rels = new LinkedHashMap<>();
-      for (CatalogEntry entry : entries.values()) {
-        if (entry.payload() instanceof CatalogEntry.RelGroupPayload payload) {
-          rels.put(entry.oid().value(), List.of(buildRel(entry, payload, nodes)));
+        Map<Long, List<InMemoryRelTable>> rels = new LinkedHashMap<>();
+        for (CatalogEntry entry : entries.values()) {
+          if (entry.payload() instanceof CatalogEntry.RelGroupPayload payload) {
+            rels.put(entry.oid().value(), List.of(buildRel(entry, payload, nodes)));
+          }
         }
+        InMemoryTables tables = new InMemoryTables(catalog, nodes, rels, ids, nestedStorage);
+        nestedStorage = null;
+        nestedColumns.clear();
+        return tables;
+      } catch (RuntimeException | Error failure) {
+        if (nestedStorage != null) {
+          nestedStorage.abandon(nestedColumns);
+          nestedStorage = null;
+          nestedColumns.clear();
+        }
+        throw failure;
       }
-      return new InMemoryTables(catalog, nodes, rels, ids);
+    }
+
+    /** Freezes one node property: nested types into a native store, others into heap arrays. */
+    private InMemoryColumn freezeNodeColumn(
+        String table, CatalogEntry.PropertyDefinition definition, Object[] values) {
+      String where = "table " + table + " property " + definition.name();
+      LogicalType type = definition.type().type();
+      if (!InMemoryColumn.isNestedType(type.id())) {
+        return InMemoryColumn.freeze(where, typeOf(table, definition), values);
+      }
+      if (nestedStorage == null) {
+        nestedStorage = new NestedStorage();
+      }
+      InMemoryColumn column =
+          InMemoryColumn.freezeNested(
+              where, type, values, nestedStorage.governor, nestedStorage.scope);
+      nestedColumns.add(column);
+      return column;
     }
 
     private InMemoryNodeTable buildNode(CatalogEntry entry, CatalogEntry.NodeTablePayload payload) {
@@ -281,11 +493,7 @@ public final class InMemoryTables {
         names[columnId] = definition.name();
         types[columnId] = definition.type();
         Object[] values = given.getOrDefault(CatalogNames.fold(definition.name()), new Object[0]);
-        frozen[columnId] =
-            InMemoryColumn.freeze(
-                "table " + name + " property " + definition.name(),
-                typeOf(name, definition),
-                values);
+        frozen[columnId] = freezeNodeColumn(name, definition, values);
         if (CatalogNames.fold(definition.name())
             .equals(CatalogNames.fold(payload.primaryKeyName()))) {
           primaryKeyColumn = columnId;

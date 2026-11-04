@@ -29,12 +29,18 @@ before any nested type is decoded.
     does not compact a child.
   - There is still exactly one hierarchy, and no second owning type.
 - **Bounds:**
-  - Offsets are validated monotonic and within the child length once per batch.
-  - Nesting depth is bounded by a contract limit.
+  - LIST offsets are validated monotonic and within the child length once per batch;
+    dense-union offsets increase within each member and remain in its child range.
+  - Nesting depth is bounded by `Limits.MAX_NESTING_DEPTH = 32` (scalar depth zero,
+    each child edge adds one). The operator explicitly approved this contract
+    addition and its associated `contract.sha256` update on 2026-11-04.
   - Recursive operations never recurse per row.
 - **Per-type operations** (change 106) gain the nested forms: encode, compare, hash and
   equality where native allows comparison, and payload copy.
-- **Arrow export and the client stream** (changes 35, 37) handle child arrays.
+- **Arrow export and the client stream** (changes 35, 37) handle child arrays
+  supplied through internal result construction, without enabling nested SQL results.
+  Native logical-type metadata stays unchanged; DENSE_UNION is an execution form,
+  not a replacement for native UNION's tagged STRUCT declaration.
 - **Spill-format readiness:** the layout must round-trip through Arrow IPC unchanged,
   so change 138 needs no nested-specific code. A unit test checks the round-trip.
 - **Test-only builders:** the in-memory sources (change 101) gain nested columns, so
@@ -45,7 +51,10 @@ before any nested type is decoded.
 
 ## Non-goals
 
-Native decode of nested columns and nested-type binding and functions (changes 109–112 and 136–143).
+Native decode of nested columns, nested-type binding and functions (changes 109
+and 112), graph/path value semantics (changes 113–114), nested SQL ORDER BY keys,
+and spilling. MAP-specific functions and validation remain with change 112; its
+structural storage here is a LIST of STRUCT children.
 
 ## Capabilities
 
@@ -56,9 +65,11 @@ None.
 - `common/vector-memory`: child vectors and nested forms.
 - `common/contract-surface`: nesting-depth limit (maintainer-approved).
 - `main/arrow-export`: nested export.
-- `processor/hash-table`, `processor/order-by`: nested key forms.
+- `processor/hash-table`: nested key forms and shared nested payload storage.
+- `processor/order-by`: nested payloads with existing order-key admission preserved.
+- `codegen/kernel-emitter`: composite traversal reuses leaf definitions and combine.
 
 ## Impact
 
-`common`, `processor`, `main`, test fixtures. Support-matrix: no type changes status;
+`common`, `function`, `processor`, `main`, storage test fixtures. Support-matrix: no type changes status;
 the vector-memory contract scope text lists nested forms.

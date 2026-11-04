@@ -7,7 +7,10 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
+import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
@@ -45,12 +48,29 @@ public final class ResultBatches {
       List<LogicalTypeId> types,
       List<List<Object[]>> batches,
       ResultHolder holder) {
-    List<VectorLayout> layouts = new ArrayList<>(types.size());
+    List<LogicalType> complete = new ArrayList<>(types.size());
     for (LogicalTypeId type : types) {
-      layouts.add(nullable(VectorLayouts.of(type)));
+      complete.add(LogicalType.of(type));
+    }
+    return ofTypes(names, complete, batches, holder);
+  }
+
+  /**
+   * {@link #of} over complete logical types: a nested column's array holds {@link NestedTestValues}
+   * values (lists, structs, unions) and is appended through the same nested result collection as
+   * the collector, so its batch holds canonical base-zero result storage.
+   */
+  public static List<ResultBatch> ofTypes(
+      List<String> names,
+      List<LogicalType> types,
+      List<List<Object[]>> batches,
+      ResultHolder holder) {
+    List<VectorLayout> layouts = new ArrayList<>(types.size());
+    for (LogicalType type : types) {
+      layouts.add(layoutOf(type));
     }
     List<String> sharedNames = List.copyOf(names);
-    List<LogicalTypeId> sharedTypes = List.copyOf(types);
+    List<LogicalType> sharedTypes = List.copyOf(types);
     List<ResultBatch> result = new ArrayList<>();
     for (List<Object[]> columns : batches) {
       ResultBatch batch =
@@ -63,9 +83,14 @@ public final class ResultBatches {
               RowBuffer.INITIAL_ROWS,
               RowBuffer.INITIAL_STRING_BYTES);
       result.add(batch);
-      append(batch.rows(), layouts, types, columns, holder.governor());
+      append(batch.rows(), layouts, columns, holder.governor());
     }
     return result;
+  }
+
+  private static VectorLayout layoutOf(LogicalType type) {
+    VectorLayout layout = NestedVectors.layoutOf(type);
+    return layout.isNested() ? layout : nullable(VectorLayouts.of(type.id()));
   }
 
   /**
@@ -249,6 +274,7 @@ public final class ResultBatches {
       case BOOLEAN -> VectorLayout.booleanLayout(true);
       case UTF8 -> VectorLayout.utf8(true);
       case INTERNAL_ID -> VectorLayout.internalId(true);
+      case LIST, FIXED_LIST, STRUCT, DENSE_UNION -> layout;
       case UNSUPPORTED -> throw new IllegalArgumentException(layout.unsupportedKind());
     };
   }
@@ -256,7 +282,6 @@ public final class ResultBatches {
   private static void append(
       RowBuffer table,
       List<VectorLayout> layouts,
-      List<LogicalTypeId> types,
       List<Object[]> columns,
       MemoryGovernor governor) {
     int rows = columns.isEmpty() ? 0 : columns.getFirst().length;
@@ -273,12 +298,20 @@ public final class ResultBatches {
         try {
           VectorView[] views = new VectorView[columns.size()];
           for (int c = 0; c < columns.size(); c++) {
-            ValueVector vector =
-                ValueVector.allocate(layouts.get(c), chunk, state, governor, vectors);
+            VectorLayout layout = layouts.get(c);
+            if (layout.isNested()) {
+              ValueVector vector = ValueVector.allocate(layout, chunk, state, governor, vectors, 0);
+              vectorList.add(vector);
+              NestedTestValues.write(
+                  vector, java.util.Arrays.asList(columns.get(c)).subList(start, start + count));
+              views[c] = vector.view();
+              continue;
+            }
+            ValueVector vector = ValueVector.allocate(layout, chunk, state, governor, vectors);
             vectorList.add(vector);
             vector.setBaseAndCount(0, count);
             for (int i = 0; i < count; i++) {
-              set(vector, types.get(c), columns.get(c)[start + i], i);
+              set(vector, layout, columns.get(c)[start + i], i);
             }
             views[c] = vector.view();
           }
@@ -293,9 +326,9 @@ public final class ResultBatches {
     }
   }
 
-  private static void set(ValueVector vector, LogicalTypeId type, Object value, int index) {
+  private static void set(ValueVector vector, VectorLayout layout, Object value, int index) {
     if (value == null) {
-      if (type == LogicalTypeId.STRING) {
+      if (layout.form() == VectorLayout.Form.UTF8) {
         vector.appendUtf8(index, new byte[0]);
       }
       vector.setNull(index);

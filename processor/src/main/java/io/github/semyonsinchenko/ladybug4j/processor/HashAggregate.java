@@ -1,12 +1,13 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalLong;
@@ -40,7 +41,7 @@ final class HashAggregate implements PhysicalOperator {
   private final PhysicalOperator child;
   private final List<String> keyNames;
   private final List<DataPos> keys;
-  private final List<LogicalTypeId> keyTypes;
+  private final List<LogicalType> keyTypes;
   private final AggregateSpec[] aggregates;
   private final ResultSetDescriptor descriptor;
   private final int[] inputScope;
@@ -60,7 +61,7 @@ final class HashAggregate implements PhysicalOperator {
       PhysicalOperator child,
       List<String> keyNames,
       List<DataPos> keys,
-      List<LogicalTypeId> keyTypes,
+      List<LogicalType> keyTypes,
       List<AggregateSpec> aggregates,
       ResultSetDescriptor descriptor,
       int[] inputScope,
@@ -118,7 +119,7 @@ final class HashAggregate implements PhysicalOperator {
     return true;
   }
 
-  List<LogicalTypeId> keyTypes() {
+  List<LogicalType> keyTypes() {
     return keyTypes;
   }
 
@@ -134,17 +135,17 @@ final class HashAggregate implements PhysicalOperator {
     return distinctLimit;
   }
 
-  private static PhysicalTypeId[] physical(List<LogicalTypeId> types) {
-    PhysicalTypeId[] out = new PhysicalTypeId[types.size()];
+  /** The admitted shapes of {@code table}'s first {@code count} keys. */
+  private static KeyShape[] shapes(HashTable table, int count) {
+    KeyShape[] out = new KeyShape[count];
     for (int i = 0; i < out.length; i++) {
-      out[i] = types.get(i).physicalType();
+      out[i] = table.keyShape(i);
     }
     return out;
   }
 
   @Override
   public OperatorSharedState createSharedState(ExecutionContext context) {
-    List<PhysicalTypeId> keyPhysical = List.of(physical(keyTypes));
     HashTable[] distinct = new HashTable[aggregates.length];
     HashTable main = null;
     try {
@@ -152,7 +153,7 @@ final class HashAggregate implements PhysicalOperator {
           new HashTable(
               id,
               context,
-              keyPhysical,
+              keyTypes,
               List.of(),
               List.of(),
               stateBytes,
@@ -164,8 +165,8 @@ final class HashAggregate implements PhysicalOperator {
         if (!aggregates[a].distinct()) {
           continue;
         }
-        List<PhysicalTypeId> distinctKeys = new ArrayList<>(keyPhysical);
-        distinctKeys.add(aggregates[a].argumentType().physicalType());
+        List<LogicalType> distinctKeys = new ArrayList<>(keyTypes);
+        distinctKeys.add(HashTable.keyTypeOf(aggregates[a].argumentType()));
         distinct[a] =
             new HashTable(
                 id,
@@ -293,7 +294,7 @@ final class HashAggregate implements PhysicalOperator {
               worker,
               descriptor,
               keys,
-              physical(keyTypes),
+              shapes(tables.main, keys.size()),
               aggregates,
               inputScope,
               tables.distinct);

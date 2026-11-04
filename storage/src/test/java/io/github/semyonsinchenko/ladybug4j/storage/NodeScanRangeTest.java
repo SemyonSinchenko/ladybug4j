@@ -181,7 +181,7 @@ class NodeScanRangeTest {
           new String(
               vector.utf8Bytes(row).toArray(java.lang.foreign.ValueLayout.JAVA_BYTE),
               java.nio.charset.StandardCharsets.UTF_8);
-      case UNSUPPORTED -> "unsupported";
+      case LIST, FIXED_LIST, STRUCT, DENSE_UNION, UNSUPPORTED -> "unsupported";
     };
   }
 }

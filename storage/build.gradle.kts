@@ -15,6 +15,10 @@ dependencies {
     testFixturesApi(project(":catalog"))
     testFixturesApi(testFixtures(project(":catalog")))
     testFixturesImplementation(project(":common"))
+    // Nested in-memory columns are built from the common nested test values and frozen and
+    // scanned through the shared nested copy operations.
+    testFixturesImplementation(testFixtures(project(":common")))
+    testFixturesImplementation(project(":function"))
 }
 
 // Stage-16 page-access probe on the mid-scale fixture: a bounded local measurement, not in check.

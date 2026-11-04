@@ -28,6 +28,8 @@ public final class Compaction {
    * @throws IllegalArgumentException if the layouts differ, the target is too small, or the
    *     selection reaches past the source's rows
    * @throws IllegalStateException if the target is a slice
+   * @throws IllegalArgumentException for nested layouts, whose explicit materialization gathers
+   *     whole child trees through the shared nested value operations instead
    */
   public static int compact(
       ValueVector source, SelectionVector selection, ValueVector target, MemoryMetrics metrics) {
@@ -35,6 +37,10 @@ public final class Compaction {
       throw new IllegalArgumentException("compaction arguments must be non-null");
     }
     VectorLayout layout = source.layout();
+    if (layout.isNested()) {
+      throw new IllegalArgumentException(
+          "compaction does not copy nested child trees: " + layout.form());
+    }
     if (!layout.equals(target.layout())) {
       throw new IllegalArgumentException(
           "compaction target layout " + target.layout() + " differs from source " + layout);
@@ -159,6 +165,8 @@ public final class Compaction {
             in.idOffsets(), sourceRow << 3, out.idOffsets(), targetRow << 3, runBytes);
         yield runBytes << 1;
       }
+      case LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
+          throw new AssertionError("nested layouts are rejected before compaction");
       case UNSUPPORTED -> throw new AssertionError("unsupported layouts are never constructed");
     };
   }

@@ -112,6 +112,8 @@ class KeyHashingTest {
           case FIXED_16 -> VectorLayout.fixedWidth(16, true);
           case UTF8 -> VectorLayout.utf8(true);
           case INTERNAL_ID -> VectorLayout.internalId(true);
+          case LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
+              throw new AssertionError("scalar key types have scalar forms");
         };
     ValueVector vector = ValueVector.allocate(layout, ROWS, state, governor, scope);
     for (int row = 0; row < ROWS; row++) {

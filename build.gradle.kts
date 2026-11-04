@@ -561,13 +561,26 @@ val pythonJdk = provider {
         .launcherFor { languageVersion = JavaLanguageVersion.of(25) }.get().metadata.installationPath.asFile
 }
 
+// Java test-support classes that only the Python suite loads, next to the vendored jar and never
+// inside it: the nested result stream producer of the bridge stress tests (change 108). The suite
+// appends this directory to the embedded JVM's class path through LADYBUG4J_TEST_CLASSES.
+val pythonTestClasses = tasks.register<Sync>("pythonTestClasses") {
+    group = "verification"
+    description = "Copies the Java test-support classes the Python tests load into build/python/test-classes."
+    from(project(":main").extensions.getByType<SourceSetContainer>().named("test").map { it.output.classesDirs }) {
+        include("io/github/semyonsinchenko/ladybug4j/main/client/NestedTestStreams*.class")
+    }
+    into(pythonBuildDir.map { it.dir("test-classes") })
+}
+
 val pythonTest = tasks.register("pythonTest") {
     group = "verification"
     description = "Runs the Python package's pytest suite against the JDK 25 toolchain (skipped without CPython 3.11+)."
     timeout = java.time.Duration.ofMinutes(10)
-    dependsOn(vendorPythonJar, checkPythonLockfiles)
+    dependsOn(vendorPythonJar, pythonTestClasses, checkPythonLockfiles)
     onlyIf("a CPython 3.11 or newer interpreter is available") { pythonAvailable(it) }
     inputs.files(vendorPythonJar).withPropertyName("vendoredJar")
+    inputs.files(pythonTestClasses).withPropertyName("testClasses")
     inputs.files(pythonLockfiles).withPropertyName("lockfiles")
     inputs.dir(pythonDir.dir("src")).withPropertyName("sources")
     inputs.dir(pythonDir.dir("tests")).withPropertyName("tests")
@@ -584,6 +597,7 @@ val pythonTest = tasks.register("pythonTest") {
             environment("JAVA_HOME", pythonJdk.get().path)
             environment("PYTHONPATH", pythonDir.dir("src").asFile.path)
             environment("PYTHONDONTWRITEBYTECODE", "1")
+            environment("LADYBUG4J_TEST_CLASSES", pythonBuildDir.get().dir("test-classes").asFile.path)
             // Ends before the task timeout, which would not kill the child process.
             commandLine("timeout", "--kill-after=10", "570", venv.resolve("bin/python").path, "-m", "pytest",
                 "-q", "-ra", "--junitxml=${report.get().asFile.path}")

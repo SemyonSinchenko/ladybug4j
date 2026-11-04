@@ -57,7 +57,7 @@ public final class QueryProcessor {
     results.acquire();
     StreamingTask task = new StreamingTask(plan, context, scheduler, results, onEnd);
     ResultCollector root = (ResultCollector) plan.root();
-    ResultStream stream = new ResultStream(task, root.names(), root.types());
+    ResultStream stream = new ResultStream(task, root.names(), root.logicalTypes());
     List<Pipeline> pipelines = plan.pipelines();
     try {
       if (context.isCancelled()) {

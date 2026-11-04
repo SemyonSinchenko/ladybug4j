@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
-import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
@@ -9,6 +9,8 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
 import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
@@ -17,7 +19,9 @@ import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.row.FixedWidthValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.InternalIdValues;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
+import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.Utf8Values;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import java.lang.foreign.MemorySegment;
@@ -37,6 +41,12 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  * collisions by passing a constant hash. Hash bits 52 and up pick one of {@code
  * 2^hashPartitionBits} partitions, the low bits pick a directory slot, and bits 60-63 pick one of
  * 16 tag-filter bits.
+ *
+ * <p>Keys have complete schemas ({@link KeyShape}): a nested key column is stored as a row-buffer
+ * nested column (its parent validity in the chunk, its value tree in a governed nested store) and
+ * compared stored/probe, probe/probe, and stored/stored through the shared {@link NestedValues}
+ * traversal of the calling thread ({@link #newNestedKeys}); scalar keys keep their stored bytes and
+ * per-type comparisons.
  *
  * <p>Layout: each worker appends into its own lazily created partitions, each a list of chunks of
  * 256 rows doubling up to {@code min(2^joinChunkShift, 2^20)}. A chunk holds its key and flat
@@ -115,6 +125,8 @@ public final class HashTable implements OperatorSharedState {
 
   private final int operatorId;
   private final ExecutionContext context;
+  private final KeyShape[] keyShapes;
+  // The scalar key type of each key, null for a nested key.
   private final KeyType[] keyTypes;
   private final List<VectorLayout> keyLayouts;
   private final List<VectorLayout> payloadLayouts;
@@ -147,7 +159,8 @@ public final class HashTable implements OperatorSharedState {
   private long directRange;
 
   /**
-   * @param keyTypes the physical type of each key column, in key order
+   * @param keyTypes the complete type of each key column, in key order; a nested key's child
+   *     schemas come from it, never from its physical type alone
    * @param payloadLayouts the flat payload columns stored per entry
    * @param listLayouts the columns of each list group, stored once per batch and referenced
    * @param stateBytes the zeroed per-entry state bytes; zero allocates no state
@@ -155,13 +168,14 @@ public final class HashTable implements OperatorSharedState {
    *     a {@link PartitionStrings} store
    * @param uniqueKeys whether finalize verifies that no two entries have equal keys
    * @param rowLimit the most entries; {@link #NO_ROW_LIMIT} outside tests
-   * @throws QueryExecutionException {@code LBJ-processor-hash-table} for a key type execution
-   *     cannot hold, before anything is allocated
+   * @throws QueryExecutionException {@code LBJ-processor-hash-table} for a missing key type or one
+   *     {@link KeyShape} does not admit (an unsupported leaf, an empty struct, a graph type),
+   *     before anything is allocated
    */
   HashTable(
       int operatorId,
       ExecutionContext context,
-      List<PhysicalTypeId> keyTypes,
+      List<LogicalType> keyTypes,
       List<VectorLayout> payloadLayouts,
       List<List<VectorLayout>> listLayouts,
       int stateBytes,
@@ -176,23 +190,28 @@ public final class HashTable implements OperatorSharedState {
       throw new IllegalArgumentException("stateBytes must not be negative: " + stateBytes);
     }
     List<VectorLayout> layouts = new ArrayList<>();
-    KeyType[] admitted = new KeyType[keyTypes.size()];
+    KeyShape[] shapes = new KeyShape[keyTypes.size()];
+    KeyType[] scalars = new KeyType[keyTypes.size()];
     for (int k = 0; k < keyTypes.size(); k++) {
-      PhysicalTypeId type = keyTypes.get(k);
-      KeyType keyType = KeyType.ofOrNull(type);
-      if (keyType == null) {
+      LogicalType type = keyTypes.get(k);
+      KeyShape shape = KeyShape.ofOrNull(type);
+      if (shape == null) {
         throw QueryExecutionException.rejected(
             ProcessorContracts.HASH_TABLE.diagnosticId(),
-            "no hash-table key of physical type " + type,
+            type == null
+                ? "a hash-table key needs its complete type"
+                : "no hash-table key of type " + type,
             operatorId,
             -1);
       }
-      admitted[k] = keyType;
-      layouts.add(VectorLayout.forPhysicalType(type));
+      shapes[k] = shape;
+      scalars[k] = shape.scalar();
+      layouts.add(shape.layout());
     }
     this.operatorId = operatorId;
     this.context = context;
-    this.keyTypes = admitted;
+    this.keyShapes = shapes;
+    this.keyTypes = scalars;
     this.keyLayouts = List.copyOf(layouts);
     this.payloadLayouts = List.copyOf(payloadLayouts);
     this.listLayouts = List.copyOf(listLayouts);
@@ -209,6 +228,18 @@ public final class HashTable implements OperatorSharedState {
     this.partitionMask = partitionCount - 1;
   }
 
+  /**
+   * The complete type of a key known only by its ID, or {@code null}, which the constructor rejects
+   * as a missing schema, when the ID needs parameters it does not carry ({@code DECIMAL} and the
+   * nested IDs).
+   */
+  static LogicalType keyTypeOf(LogicalTypeId id) {
+    if (id == LogicalTypeId.DECIMAL || LogicalTypeUtils.isNested(id)) {
+      return null;
+    }
+    return LogicalType.of(id);
+  }
+
   /** The partition of a key hash: hash bits 52 and up. */
   int partitionOf(long hash) {
     return (int) (hash >>> PARTITION_SHIFT) & partitionMask;
@@ -220,6 +251,68 @@ public final class HashTable implements OperatorSharedState {
 
   int keyCount() {
     return keyTypes.length;
+  }
+
+  /** The admitted shape of key column {@code key}. */
+  KeyShape keyShape(int key) {
+    return keyShapes[key];
+  }
+
+  /**
+   * New worker-local nested key operations for this table's keys: element {@code k} serves nested
+   * key {@code k} and is {@code null} for a scalar key. Every key-equality call of one thread
+   * passes its own array; the operations hold scratch accounted under {@code governor}, are not
+   * thread-safe, and their owner closes them with {@link #closeNestedKeys}.
+   */
+  NestedValues[] newNestedKeys(MemoryGovernor governor) {
+    NestedValues[] nested = new NestedValues[keyShapes.length];
+    for (int k = 0; k < keyShapes.length; k++) {
+      if (keyShapes[k].nested()) {
+        nested[k] = new NestedValues(keyShapes[k], governor);
+      }
+    }
+    return nested;
+  }
+
+  /** Closes the nested key operations of {@link #newNestedKeys}; {@code null} is accepted. */
+  static RuntimeException closeNestedKeys(NestedValues[] nested, RuntimeException failure) {
+    if (nested != null) {
+      for (NestedValues values : nested) {
+        failure = Cleanup.close(values, failure);
+      }
+    }
+    return failure;
+  }
+
+  /**
+   * Rejects a probe whose declared key types are not this table's admitted key schemas, before any
+   * comparison: equal physical layouts do not make different parameterized types comparable.
+   *
+   * @throws QueryExecutionException {@code LBJ-processor-hash-table} naming both types
+   */
+  void requireProbeKeys(List<LogicalType> probeTypes) {
+    if (probeTypes.size() != keyShapes.length) {
+      throw QueryExecutionException.rejected(
+          ProcessorContracts.HASH_TABLE.diagnosticId(),
+          probeTypes.size() + " probe keys for a table of " + keyShapes.length + " keys",
+          operatorId,
+          -1);
+    }
+    for (int k = 0; k < keyShapes.length; k++) {
+      LogicalType probe = probeTypes.get(k);
+      if (!keyShapes[k].type().equals(probe)) {
+        throw QueryExecutionException.rejected(
+            ProcessorContracts.HASH_TABLE.diagnosticId(),
+            "probe key "
+                + k
+                + " of type "
+                + probe
+                + " cannot match build key type "
+                + keyShapes[k].type(),
+            operatorId,
+            -1);
+      }
+    }
   }
 
   int payloadCount() {
@@ -324,9 +417,17 @@ public final class HashTable implements OperatorSharedState {
         && buildDirect(tableId, minOffset, maxOffset - minOffset + 1)) {
       variant = Variant.DIRECT;
     } else {
-      for (int p = 0; p < partitionCount; p++) {
-        if (merged[p] != null) {
-          buildChained(p, merged[p]);
+      NestedValues[] nested = uniqueKeys ? newNestedKeys(context.governor()) : null;
+      try {
+        for (int p = 0; p < partitionCount; p++) {
+          if (merged[p] != null) {
+            buildChained(p, merged[p], nested);
+          }
+        }
+      } finally {
+        RuntimeException failure = closeNestedKeys(nested, null);
+        if (failure != null) {
+          throw failure;
         }
       }
       variant = Variant.CHAINED;
@@ -443,7 +544,7 @@ public final class HashTable implements OperatorSharedState {
     return true;
   }
 
-  private void buildChained(int p, Partition partition) {
+  private void buildChained(int p, Partition partition, NestedValues[] nested) {
     long slots = Long.highestOneBit(partition.rows * 2 - 1) << 1;
     partition.allocateDirectory(MemorySizes.checkedMultiply(slots, Long.BYTES));
     MemorySegment table = partition.directory;
@@ -458,7 +559,7 @@ public final class HashTable implements OperatorSharedState {
         long slot = hash & slotMask;
         long word = table.getAtIndex(NativeLayouts.LE_LONG, slot);
         if (uniqueKeys) {
-          requireNewKey(p, reference, hash, (word & REFERENCE_MASK) - 1);
+          requireNewKey(p, reference, hash, (word & REFERENCE_MASK) - 1, nested);
         }
         nexts.set(NativeLayouts.LE_LONG, local << 3, word & REFERENCE_MASK);
         long tag = 1L << (TAG_BASE + (int) (hash >>> 60));
@@ -473,12 +574,12 @@ public final class HashTable implements OperatorSharedState {
    * Fails the build when {@code reference}'s keys already sit on the chain starting at {@code
    * head}; sound per partition because equal keys share a partition.
    */
-  private void requireNewKey(int p, long reference, long hash, long head) {
+  private void requireNewKey(int p, long reference, long hash, long head, NestedValues[] nested) {
     long entry = ((long) p << REFERENCE_BITS) | reference;
     long partitionBits = (long) p << REFERENCE_BITS;
     for (long other = head; other >= 0; other = nextReference(partitions[p], other)) {
       long otherEntry = partitionBits | other;
-      if (hash(otherEntry) == hash && entryKeysEqual(otherEntry, entry)) {
+      if (hash(otherEntry) == hash && entryKeysEqual(otherEntry, entry, nested)) {
         throw QueryExecutionException.rejected(
             QueryExecutionException.JOIN_DUPLICATE_KEY,
             "the unflat probe key needs unique build keys, but a build key occurs more than once",
@@ -719,7 +820,7 @@ public final class HashTable implements OperatorSharedState {
 
   /** The value form of key column {@code key}. */
   ValueForm keyForm(int key) {
-    return keyTypes[key].form();
+    return ValueForm.of(keyLayouts.get(key));
   }
 
   /** The replaced string bytes the stores of partition {@code p} of every worker hold. */
@@ -779,23 +880,42 @@ public final class HashTable implements OperatorSharedState {
 
   /**
    * Whether key {@code key} of {@code entry} equals {@code probe} at {@code position} under native
-   * {@code Equals}; nulls follow the table's {@link NullKeys}.
+   * {@code Equals}; nulls follow the table's {@link NullKeys}. {@code nested} is the calling
+   * thread's {@link #newNestedKeys}; {@code probeShape} is the probe key's declared shape, and a
+   * nested probe of another schema fails instead of comparing raw bytes.
    */
-  boolean keyEquals(int key, long entry, VectorView probe, int position) {
-    return storedKeyEquals(key, keys(entry), localRow(entry), probe, position);
+  boolean keyEquals(
+      int key,
+      long entry,
+      KeyShape probeShape,
+      VectorView probe,
+      int position,
+      NestedValues[] nested) {
+    return storedKeyEquals(key, keys(entry), localRow(entry), probeShape, probe, position, nested);
   }
 
   /** Whether key {@code key} at row {@code local} of {@code keys} equals {@code probe}'s value. */
   private boolean storedKeyEquals(
-      int key, RowBuffer keys, long local, VectorView probe, int position) {
+      int key,
+      RowBuffer keys,
+      long local,
+      KeyShape probeShape,
+      VectorView probe,
+      int position,
+      NestedValues[] nested) {
     boolean storedNull = keys.isNull(local, key);
     boolean probeNull = probe.mayHaveNulls() && !probe.isValid(position);
     int outcome = nullOutcome(storedNull, probeNull);
     if (outcome >= 0) {
       return outcome == 1;
     }
+    KeyType type = keyTypes[key];
+    if (type == null) {
+      return nested[key].equalAt(
+          keyShapes[key], keys.nestedView(key), (int) local, probeShape, probe, position);
+    }
     MemorySegment values = keys.values(key);
-    return switch (keyTypes[key]) {
+    return switch (type) {
       case BOOL ->
           ComparisonDefinitions.equalsBool(keys.booleanAt(local, key), probe.getBoolean(position));
       case INT8, UINT8 ->
@@ -835,14 +955,19 @@ public final class HashTable implements OperatorSharedState {
    * Whether key {@code key}'s values at probe rows {@code left} and {@code right} are equal under
    * native {@code Equals}; nulls follow the table's {@link NullKeys}.
    */
-  boolean probeKeyEquals(int key, VectorView probe, int left, int right) {
+  boolean probeKeyEquals(
+      int key, KeyShape probeShape, VectorView probe, int left, int right, NestedValues[] nested) {
     boolean leftNull = probe.mayHaveNulls() && !probe.isValid(left);
     boolean rightNull = probe.mayHaveNulls() && !probe.isValid(right);
     int outcome = nullOutcome(leftNull, rightNull);
     if (outcome >= 0) {
       return outcome == 1;
     }
-    return switch (keyTypes[key]) {
+    KeyType type = keyTypes[key];
+    if (type == null) {
+      return nested[key].equalAt(probeShape, probe, left, probeShape, probe, right);
+    }
+    return switch (type) {
       case BOOL ->
           ComparisonDefinitions.equalsBool(probe.getBoolean(left), probe.getBoolean(right));
       case INT8, UINT8 ->
@@ -877,21 +1002,30 @@ public final class HashTable implements OperatorSharedState {
   }
 
   /** Whether two stored entries have equal keys under native {@code Equals}. */
-  boolean entryKeysEqual(long left, long right) {
-    return keysEqual(keyTypes.length, keys(left), localRow(left), keys(right), localRow(right));
+  boolean entryKeysEqual(long left, long right, NestedValues[] nested) {
+    return keysEqual(
+        keyTypes.length, keys(left), localRow(left), keys(right), localRow(right), nested);
   }
 
   /**
    * Whether the first {@code count} keys of {@code entry} equal the first {@code count} keys of
    * {@code otherEntry} of {@code other}, whose key types must start with this table's first {@code
-   * count} key types; nulls follow this table's {@link NullKeys}.
+   * count} key shapes; nulls follow this table's {@link NullKeys}, and {@code nested} is this
+   * table's {@link #newNestedKeys} of the calling thread.
    */
-  boolean prefixKeysEqual(long entry, HashTable other, long otherEntry, int count) {
+  boolean prefixKeysEqual(
+      long entry, HashTable other, long otherEntry, int count, NestedValues[] nested) {
     return keysEqual(
-        count, keys(entry), localRow(entry), other.keys(otherEntry), other.localRow(otherEntry));
+        count,
+        keys(entry),
+        localRow(entry),
+        other.keys(otherEntry),
+        other.localRow(otherEntry),
+        nested);
   }
 
-  private boolean keysEqual(int count, RowBuffer leftKeys, long l, RowBuffer rightKeys, long r) {
+  private boolean keysEqual(
+      int count, RowBuffer leftKeys, long l, RowBuffer rightKeys, long r, NestedValues[] nested) {
     for (int key = 0; key < count; key++) {
       boolean leftNull = leftKeys.isNull(l, key);
       boolean rightNull = rightKeys.isNull(r, key);
@@ -902,10 +1036,19 @@ public final class HashTable implements OperatorSharedState {
         }
         continue;
       }
+      KeyType type = keyTypes[key];
+      if (type == null) {
+        KeyShape shape = keyShapes[key];
+        if (!nested[key].equalAt(
+            shape, leftKeys.nestedView(key), (int) l, shape, rightKeys.nestedView(key), (int) r)) {
+          return false;
+        }
+        continue;
+      }
       MemorySegment leftValues = leftKeys.values(key);
       MemorySegment rightValues = rightKeys.values(key);
       boolean equal =
-          switch (keyTypes[key]) {
+          switch (type) {
             case BOOL ->
                 ComparisonDefinitions.equalsBool(
                     leftKeys.booleanAt(l, key), rightKeys.booleanAt(r, key));
@@ -1091,6 +1234,9 @@ public final class HashTable implements OperatorSharedState {
         keys[c] = chunk.keys;
         payloads[c] = chunk.payloads;
         lists[c] = chunk.lists;
+        // Merged chunks never change again; readers on any thread share these views.
+        chunk.keys.prepareNestedViews();
+        chunk.payloads.prepareNestedViews();
       }
     }
 
@@ -1248,6 +1394,7 @@ public final class HashTable implements OperatorSharedState {
     private final long[] listStarts;
     private final int[][] listChunkOf;
     private final int[][] listPositionHolder = new int[1][];
+    private final NestedValues[] nestedKeys;
     private boolean closed;
 
     // The insert-or-find directory, open only for findOrAppend: `slots` words of `tag | (index +
@@ -1290,6 +1437,7 @@ public final class HashTable implements OperatorSharedState {
       Arrays.fill(payloadPositions, HeapScratch.emptyInts());
       this.keyIdentity = identity(keyCount);
       this.payloadIdentity = identity(payloadCount);
+      this.nestedKeys = table.newNestedKeys(governor);
       int groups = table.listLayouts.size();
       this.listStarts = new long[groups];
       this.listChunkOf = new int[groups][];
@@ -1622,7 +1770,9 @@ public final class HashTable implements OperatorSharedState {
 
     private boolean probeKeysEqual(VectorView[] keys, int[] keyFlat, int left, int right) {
       for (int k = 0; k < keys.length; k++) {
-        if (keyFlat[k] < 0 && !table.probeKeyEquals(k, keys[k], left, right)) {
+        // The inserting operator's keys are the table's own admitted schemas.
+        if (keyFlat[k] < 0
+            && !table.probeKeyEquals(k, table.keyShapes[k], keys[k], left, right, nestedKeys)) {
           return false;
         }
       }
@@ -1634,7 +1784,8 @@ public final class HashTable implements OperatorSharedState {
       long local = handle & table.chunkMask;
       for (int k = 0; k < keys.length; k++) {
         int position = keyFlat[k] >= 0 ? keyFlat[k] : tuple;
-        if (!table.storedKeyEquals(k, chunk.keys, local, keys[k], position)) {
+        if (!table.storedKeyEquals(
+            k, chunk.keys, local, table.keyShapes[k], keys[k], position, nestedKeys)) {
           return false;
         }
       }
@@ -2007,13 +2158,14 @@ public final class HashTable implements OperatorSharedState {
       try {
         keys =
             RowBuffer.forHashTableChunk(
-                table.keyLayouts, governor, scope, capacity, lease, offsets, 1);
+                table.keyLayouts, governor, scope, capacity, owner, lease, offsets, 1);
         payloads =
             RowBuffer.forHashTableChunk(
                 table.payloadLayouts,
                 governor,
                 scope,
                 capacity,
+                owner,
                 lease,
                 offsets,
                 1 + keyBytes.length);
@@ -2064,6 +2216,7 @@ public final class HashTable implements OperatorSharedState {
           failure = merge(failure, partition.close());
         }
       }
+      failure = closeNestedKeys(nestedKeys, failure);
       failure = Cleanup.close(scope, failure);
       if (failure != null) {
         throw failure;

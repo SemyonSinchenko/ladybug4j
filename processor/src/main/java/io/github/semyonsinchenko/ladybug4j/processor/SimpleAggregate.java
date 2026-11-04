@@ -1,6 +1,5 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
-import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -8,8 +7,11 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
+import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
@@ -93,7 +95,7 @@ final class SimpleAggregate implements PhysicalOperator {
               new HashTable(
                   id,
                   context,
-                  List.of(aggregates[a].argumentType().physicalType()),
+                  Collections.singletonList(HashTable.keyTypeOf(aggregates[a].argumentType())),
                   List.of(),
                   List.of(),
                   0,
@@ -250,9 +252,16 @@ final class SimpleAggregate implements PhysicalOperator {
             if (context.isCancelled()) {
               throw QueryExecutionException.cancelled(id, QueryExecutionException.NO_OPERATOR);
             }
+            NestedValues[] nested = table.newNestedKeys(context.governor());
             try (AggregateMerge merge =
-                new AggregateMerge(table.partitionRows(p), false, context.governor(), merges)) {
+                new AggregateMerge(
+                    table.partitionRows(p), false, nested, context.governor(), merges)) {
               merge.applyDistinct(table, p, 0, aggregates[a].function(), null, null, result);
+            } finally {
+              RuntimeException failure = HashTable.closeNestedKeys(nested, null);
+              if (failure != null) {
+                throw failure;
+              }
             }
             table.releasePartition(p);
           }
@@ -340,7 +349,7 @@ final class SimpleAggregate implements PhysicalOperator {
               worker,
               descriptor,
               List.<DataPos>of(),
-              new PhysicalTypeId[0],
+              new KeyShape[0],
               aggregates,
               inputScope,
               state.distinct);

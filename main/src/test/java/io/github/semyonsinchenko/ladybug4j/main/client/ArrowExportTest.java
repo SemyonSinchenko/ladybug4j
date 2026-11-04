@@ -18,6 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatches;
@@ -150,7 +151,7 @@ class ArrowExportTest {
     Deque<ResultBatch> left = new ArrayDeque<>(batches);
     return ArrowExport.resultStream(
         names,
-        types,
+        complete(types),
         left::pollFirst,
         () -> {
           for (ResultBatch batch : left) {
@@ -160,6 +161,15 @@ class ArrowExportTest {
         },
         holder,
         memory);
+  }
+
+  /** The complete types of scalar type IDs. */
+  static List<LogicalType> complete(List<LogicalTypeId> types) {
+    List<LogicalType> complete = new ArrayList<>(types.size());
+    for (LogicalTypeId type : types) {
+      complete.add(LogicalType.of(type));
+    }
+    return complete;
   }
 
   /** Exports {@code reader} into a fresh consumer stream and commits it. */
@@ -392,7 +402,8 @@ class ArrowExportTest {
   @Test
   void anUnmappedTypeFailsBeforeAnythingIsAllocated() {
     for (LogicalTypeId type : LogicalTypeId.values()) {
-      if (ArrowExport.mapping(type) != null) {
+      // A type that needs extra information has no bare-ID form; nested ones are mapped by shape.
+      if (ArrowExport.mapping(type) != null || needsExtraInformation(type)) {
         continue;
       }
       UnsupportedFeatureException failure =
@@ -401,7 +412,7 @@ class ArrowExportTest {
               () ->
                   ArrowExport.resultStream(
                       List.of("ok", "bad"),
-                      List.of(LogicalTypeId.INT64, type),
+                      List.of(LogicalType.INT64, LogicalType.of(type)),
                       () -> fail("a batch was taken before the type check"),
                       () -> {},
                       holder,
@@ -411,6 +422,15 @@ class ArrowExportTest {
       assertTrue(failure.getMessage().contains("'bad'"), failure.getMessage());
     }
     assertEquals(List.of("result test"), holderNames());
+  }
+
+  private static boolean needsExtraInformation(LogicalTypeId type) {
+    try {
+      LogicalType.of(type);
+      return false;
+    } catch (IllegalArgumentException needsMore) {
+      return true;
+    }
   }
 
   private List<String> holderNames() {
@@ -697,7 +717,7 @@ class ArrowExportTest {
     ResultStreamReader reader =
         ArrowExport.resultStream(
             MIXED_NAMES,
-            MIXED_TYPES,
+            complete(MIXED_TYPES),
             () -> {
               entered.countDown();
               try {
@@ -750,7 +770,7 @@ class ArrowExportTest {
     ResultStreamReader reader =
         ArrowExport.resultStream(
             MIXED_NAMES,
-            MIXED_TYPES,
+            complete(MIXED_TYPES),
             () -> {
               ResultBatch next = left.pollFirst();
               if (next == null) {
@@ -937,7 +957,8 @@ class ArrowExportTest {
     ResultHolder small = holder(tight, 64);
     Deque<ResultBatch> left = new ArrayDeque<>(batches);
     ResultStreamReader reader =
-        ArrowExport.resultStream(MIXED_NAMES, MIXED_TYPES, left::pollFirst, () -> {}, small, tight);
+        ArrowExport.resultStream(
+            MIXED_NAMES, complete(MIXED_TYPES), left::pollFirst, () -> {}, small, tight);
     try (BufferAllocator consumer = new RootAllocator();
         ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
       export(reader, stream);

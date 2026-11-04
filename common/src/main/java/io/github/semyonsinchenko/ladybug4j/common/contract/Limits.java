@@ -23,6 +23,12 @@ public final class Limits {
   /** Largest fixed value width of a vector layout, in bytes. */
   public static final int MAX_FIXED_BYTE_WIDTH = 64;
 
+  /**
+   * Largest root-to-leaf depth of a nested execution layout. A scalar layout has depth zero, and
+   * each parent-to-child edge adds one level.
+   */
+  public static final int MAX_NESTING_DEPTH = 32;
+
   // Memory.
 
   /** Default per-query memory limit, in bytes (4 GiB). */

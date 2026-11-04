@@ -82,7 +82,7 @@ final class OrderKeys {
       case FIXED_8 -> 9;
       case FIXED_4 -> 5;
       case UTF8 -> 1 + STRING_PREFIX_BYTES + 1;
-      case FIXED_1, FIXED_2, FIXED_16, INTERNAL_ID ->
+      case FIXED_1, FIXED_2, FIXED_16, INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
           throw new IllegalArgumentException("no order key for " + form);
     };
   }
@@ -186,7 +186,8 @@ final class OrderKeys {
           FixedWidthValues.encodeOrderKeys(
               forms[key], view, positions, count, records, at, stride, desc);
       case UTF8 -> Utf8Values.encodeOrderKeys(view, positions, count, records, at, stride, desc);
-      case FIXED_1, FIXED_2, FIXED_16, INTERNAL_ID ->
+      // The constructor admits only order-key forms; nested values are payloads, never keys.
+      case FIXED_1, FIXED_2, FIXED_16, INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
           throw new IllegalStateException("unreachable order-key form " + forms[key]);
     }
   }

@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.row.BooleanValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.FixedWidthValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.InternalIdValues;
+import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.Utf8Values;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import java.lang.foreign.MemorySegment;
@@ -43,6 +44,19 @@ import java.util.List;
  * (validity, values, internal-ID arrays, and string offsets) as slices of the chunk's entry region,
  * one buffer group with the chunk's owner; only its string bytes have owners of their own. Its rows
  * never exceed the chunk's capacity.
+ *
+ * <p>A nested column (list, fixed-size list, struct, dense union) keeps its parent validity in the
+ * column's validity buffer, like every column, and its whole value tree in one materialized nested
+ * store ({@link NestedValues#newStore}): canonical, base-zero Arrow buffers in a parentless
+ * child-domain {@link ValueVector} whose rows are this buffer's rows. Every nested append, range
+ * copy, gather, and row move goes through the column's {@link NestedValues}, which counts the
+ * descendant bytes it copies. The store's owners are its own, grow geometrically under the same
+ * governor, and are released when the buffer closes. In a hash-table chunk the store is a chunk
+ * tree ({@link ValueVector#allocateChunkTree}): its fixed-size buffers (list offsets, union type
+ * IDs and offsets, validity, and every struct-field and fixed-list descendant) are members of the
+ * chunk's single allocation, and only list children, union members and string data regions, which
+ * grow with the stored data, have owners of their own. The column's {@link NestedValues} holds
+ * governed traversal scratch and closes with the buffer.
  *
  * <p>Lifetime: written by one worker, then handed to the sink's shared state at combine and read by
  * any thread after the task joined, or, for a result batch, after the stream's hand-off published
@@ -74,14 +88,24 @@ final class RowBuffer implements AutoCloseable {
   /** One column's buffers and the one value form every per-form dispatch uses. */
   private static final class Column {
     final ValueForm form;
+    final VectorLayout layout;
     final Buffer values = new Buffer();
     final Buffer offsets = new Buffer();
     final Buffer bytes = new Buffer();
     final Buffer validity = new Buffer();
+    // Nested columns only: the shared operations and the materialized value tree.
+    final NestedValues nested;
+    // The logical bytes of the store's buffers borrowed from a hash-table chunk; zero otherwise.
+    long borrowedStoreBytes;
+    ValueVector store;
+    // The cached read view of the store; dropped whenever the store changes.
+    VectorView storeView;
     long bytesUsed;
 
-    Column(ValueForm form) {
-      this.form = form;
+    Column(VectorLayout layout, MemoryGovernor governor) {
+      this.form = ValueForm.of(layout);
+      this.layout = layout;
+      this.nested = form.nested() ? new NestedValues(layout, governor) : null;
     }
   }
 
@@ -148,7 +172,8 @@ final class RowBuffer implements AutoCloseable {
    * The fixed-size buffer sizes of a hash-table chunk buffer of {@code rows} rows over {@code
    * layouts}, in the member order {@link #forHashTableChunk} consumes: per column its validity,
    * then its values unless it is a string column, then its offsets for an internal-ID or string
-   * column.
+   * column; for a nested column, after its validity, the {@link ValueVector#chunkTreeBytes} of its
+   * store.
    */
   static long[] chunkBufferBytes(List<VectorLayout> layouts, long rows) {
     long validityBytes =
@@ -168,6 +193,14 @@ final class RowBuffer implements AutoCloseable {
         }
         case UTF8 ->
             sizes[n++] = MemorySizes.checkedMultiply(MemorySizes.checkedAdd(rows, 1), Long.BYTES);
+        case LIST, FIXED_LIST, STRUCT, DENSE_UNION -> {
+          long[] tree = ValueVector.chunkTreeBytes(layout, Math.toIntExact(rows));
+          if (n + tree.length > sizes.length) {
+            sizes = Arrays.copyOf(sizes, n + tree.length + 3 * layouts.size());
+          }
+          System.arraycopy(tree, 0, sizes, n, tree.length);
+          n += tree.length;
+        }
       }
     }
     return Arrays.copyOf(sizes, n);
@@ -177,14 +210,16 @@ final class RowBuffer implements AutoCloseable {
    * A hash-table chunk buffer of exactly {@code rows} rows whose fixed-size buffers are slices of
    * {@code region}, a zeroed lease the caller keeps open until this buffer closes: member {@code
    * firstMember + i} of {@code offsets}, laid out by {@link MemorySizes#groupOffsets} over {@link
-   * #chunkBufferBytes}, backs this buffer's {@code i}-th fixed-size buffer. String bytes are owned
-   * and grow under {@code governor} in {@code scope}.
+   * #chunkBufferBytes}, backs this buffer's {@code i}-th fixed-size buffer; {@code regionOwner}
+   * owns {@code region} and lends nested stores their members. String bytes, list children and
+   * union members are owned and grow under {@code governor} in {@code scope}.
    */
   static RowBuffer forHashTableChunk(
       List<VectorLayout> layouts,
       MemoryGovernor governor,
       MemoryScope scope,
       long rows,
+      MemoryOwner regionOwner,
       BufferLease region,
       long[] offsets,
       int firstMember) {
@@ -201,17 +236,52 @@ final class RowBuffer implements AutoCloseable {
     long[] sizes = chunkBufferBytes(layouts, rows);
     int member = firstMember;
     int n = 0;
-    for (Column column : buffer.columns) {
-      borrow(column.validity, region, offsets[member++], sizes[n++]);
-      if (column.form != ValueForm.UTF8) {
-        borrow(column.values, region, offsets[member++], sizes[n++]);
+    try {
+      for (Column column : buffer.columns) {
+        borrow(column.validity, region, offsets[member++], sizes[n++]);
+        if (column.form.nested()) {
+          int treeMembers = ValueVector.chunkTreeBytes(column.layout, (int) rows).length;
+          MemoryOwner.Member[] members = new MemoryOwner.Member[treeMembers];
+          long borrowed = 0;
+          for (int i = 0; i < treeMembers; i++) {
+            members[i] = new MemoryOwner.Member(regionOwner, offsets[member++], sizes[n]);
+            borrowed += sizes[n++];
+          }
+          column.store =
+              ValueVector.allocateChunkTree(
+                  column.layout, (int) rows, members, 0, governor, scope, (int) rows);
+          column.borrowedStoreBytes = borrowed;
+          continue;
+        }
+        borrowFixed(column, region, offsets, sizes, member, n);
+        member += fixedMembers(column.form);
+        n += fixedMembers(column.form);
       }
-      if (column.form == ValueForm.INTERNAL_ID || column.form == ValueForm.UTF8) {
-        borrow(column.offsets, region, offsets[member++], sizes[n++]);
+    } catch (RuntimeException | Error failure) {
+      RuntimeException cleanup = Cleanup.close(buffer, null);
+      if (cleanup != null) {
+        failure.addSuppressed(cleanup);
       }
+      throw failure;
     }
     buffer.capacity = rows;
     return buffer;
+  }
+
+  /** The fixed-size buffers after validity of a scalar chunk column: values and/or offsets. */
+  private static int fixedMembers(ValueForm form) {
+    return (form != ValueForm.UTF8 ? 1 : 0)
+        + (form == ValueForm.INTERNAL_ID || form == ValueForm.UTF8 ? 1 : 0);
+  }
+
+  private static void borrowFixed(
+      Column column, BufferLease region, long[] offsets, long[] sizes, int member, int n) {
+    if (column.form != ValueForm.UTF8) {
+      borrow(column.values, region, offsets[member++], sizes[n++]);
+    }
+    if (column.form == ValueForm.INTERNAL_ID || column.form == ValueForm.UTF8) {
+      borrow(column.offsets, region, offsets[member], sizes[n]);
+    }
   }
 
   private static void borrow(Buffer buffer, BufferLease region, long offset, long bytes) {
@@ -242,7 +312,7 @@ final class RowBuffer implements AutoCloseable {
     this.metrics = copies;
     this.columns = new Column[layouts.size()];
     for (int c = 0; c < columns.length; c++) {
-      columns[c] = new Column(ValueForm.of(layouts.get(c)));
+      columns[c] = new Column(layouts.get(c), governor);
     }
   }
 
@@ -315,9 +385,13 @@ final class RowBuffer implements AutoCloseable {
           copiedBytes += 16L * count;
         }
         case UTF8 -> appendStrings(column, view, rowsOf, count);
+        case LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
+            copiedBytes +=
+                column.nested.append(view, rowsOf, 0, count, store(column), Math.toIntExact(rows));
       }
     }
     rows += count;
+    dropStoreViews();
     metrics.recordCopy(CopyReason.RESULT, copiedBytes - before);
   }
 
@@ -397,6 +471,10 @@ final class RowBuffer implements AutoCloseable {
           copied += Utf8Values.storedRangeByteCount(column.offsets.segment, start, count);
           copied += 4L * count;
         }
+        case LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
+            copied +=
+                column.nested.appendRange(
+                    column.store.storeView(), Math.toIntExact(start), count, vectors[c], 0);
       }
     }
     copiedBytes += copied;
@@ -464,6 +542,8 @@ final class RowBuffer implements AutoCloseable {
           copied += Utf8Values.storedByteCount(column.offsets.segment, rows, from, count);
           copied += 4L * count;
         }
+        case LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
+            copied += column.nested.gather(column.store, rows, from, count, vectors[c], outRow);
       }
     }
     copiedBytes += copied;
@@ -535,9 +615,14 @@ final class RowBuffer implements AutoCloseable {
                   column.bytesUsed);
           copied += total + 8L * count;
         }
+        case LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
+            copied +=
+                column.nested.gather(
+                    in.store, rows, 0, count, store(column), Math.toIntExact(this.rows));
       }
     }
     this.rows += count;
+    dropStoreViews();
     copiedBytes += copied;
     metrics.recordCompaction(count, copied);
   }
@@ -550,6 +635,67 @@ final class RowBuffer implements AutoCloseable {
   /** The storage width in bytes of a column; see {@link ValueForm#byteWidth()}. */
   int width(int column) {
     return columns[column].form.byteWidth();
+  }
+
+  /**
+   * The materialized value tree of nested column {@code column}: a canonical, base-zero store whose
+   * rows are this buffer's rows, or {@code null} before the first row. Borrowed: the buffer owns
+   * and closes it.
+   */
+  ValueVector nestedStore(int column) {
+    Column c = columns[column];
+    if (!c.form.nested()) {
+      throw new IllegalStateException("column " + column + " is " + c.form + ", not nested");
+    }
+    return c.store;
+  }
+
+  /** The shared nested operations of nested column {@code column}. */
+  NestedValues nestedValues(int column) {
+    Column c = columns[column];
+    if (!c.form.nested()) {
+      throw new IllegalStateException("column " + column + " is " + c.form + ", not nested");
+    }
+    return c.nested;
+  }
+
+  /**
+   * The read view of nested column {@code column}'s store over this buffer's rows, created once
+   * after each change and reused, so stored-side hashing and key comparison allocate no view per
+   * value. Valid until the next append, row move, or growth. Borrowed: never retain it.
+   *
+   * @throws IllegalStateException for a scalar column, or before the column's first row
+   */
+  VectorView nestedView(int column) {
+    Column c = columns[column];
+    ValueVector store = nestedStore(column);
+    if (store == null) {
+      throw new IllegalStateException("nested column " + column + " holds no rows");
+    }
+    VectorView view = c.storeView;
+    if (view == null) {
+      view = store.storeView();
+      c.storeView = view;
+    }
+    return view;
+  }
+
+  /**
+   * Creates every nested store view now, so readers on other threads find them prepared. Called
+   * once a buffer stops changing, before it is shared.
+   */
+  void prepareNestedViews() {
+    for (int c = 0; c < columns.length; c++) {
+      if (columns[c].store != null) {
+        nestedView(c);
+      }
+    }
+  }
+
+  private void dropStoreViews() {
+    for (Column column : columns) {
+      column.storeView = null;
+    }
   }
 
   /**
@@ -623,13 +769,21 @@ final class RowBuffer implements AutoCloseable {
   }
 
   /**
-   * The native bytes this buffer owns, over every column buffer; borrowed slices count elsewhere.
+   * The governed bytes this buffer owns, over every column buffer, nested store, and nested
+   * traversal scratch; borrowed slices count with their lender.
    */
   long allocatedBytes() {
     long total = 0;
     for (Column column : columns) {
       total += size(column.values) + size(column.offsets) + size(column.bytes);
       total += size(column.validity);
+      if (column.store != null) {
+        // A chunk tree's borrowed members are the chunk's bytes, counted with its owner.
+        total += column.store.allocatedTreeBytes() - column.borrowedStoreBytes;
+      }
+      if (column.nested != null) {
+        total += column.nested.accountedScratchBytes();
+      }
     }
     return total;
   }
@@ -653,7 +807,7 @@ final class RowBuffer implements AutoCloseable {
       case FIXED_1, FIXED_2, FIXED_4, FIXED_8 ->
           FixedWidthValues.longAt(c.form, c.values.segment, row);
       case BOOLEAN -> booleanAt(row, column) ? 1 : 0;
-      case FIXED_16, UTF8, INTERNAL_ID ->
+      case FIXED_16, UTF8, INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
           throw new IllegalStateException("column " + column + " is " + c.form);
     };
   }
@@ -731,9 +885,28 @@ final class RowBuffer implements AutoCloseable {
             grow(column.bytes, Math.max(initialStringBytes, 64), 0);
           }
         }
+        case LIST, FIXED_LIST, STRUCT, DENSE_UNION -> {
+          if (column.store != null) {
+            column.store.ensureDomainCapacity(Math.toIntExact(next));
+          }
+        }
       }
     }
     capacity = next;
+    dropStoreViews();
+  }
+
+  /**
+   * The nested store of {@code column}, created on the first rows with this buffer's row capacity
+   * and child domains of the same initial size; later growth follows {@link #ensureRows}.
+   */
+  private ValueVector store(Column column) {
+    if (column.store == null) {
+      int rowsCapacity = Math.toIntExact(capacity);
+      column.store =
+          NestedValues.newStore(column.layout, rowsCapacity, rowsCapacity, governor, scope);
+    }
+    return column.store;
   }
 
   private void ensureBytes(Column column, long needed) {
@@ -807,6 +980,14 @@ final class RowBuffer implements AutoCloseable {
       release(column.offsets);
       release(column.bytes);
       release(column.validity);
+      if (column.store != null) {
+        column.store.closeAndReleaseStorage();
+        column.store = null;
+        column.storeView = null;
+      }
+      if (column.nested != null) {
+        column.nested.close();
+      }
     }
   }
 }

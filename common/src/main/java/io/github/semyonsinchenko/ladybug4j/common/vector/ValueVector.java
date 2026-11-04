@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.common.vector;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -20,8 +21,18 @@ import java.util.List;
  * The column/buffer-view role of the single runtime hierarchy: one concrete closeable metadata
  * shell over layout-specific Arrow-compatible buffers, with no subclass hierarchy. Behavior
  * switches on the physical {@link VectorLayout} form: bit-packed Boolean, fixed-width little-endian
- * values, int32-offset UTF-8, and named internal-ID components; nested and extension layouts are
- * rejected before any allocation.
+ * values, int32-offset UTF-8, named internal-ID components, and the nested Arrow forms list,
+ * fixed-size list, struct, and dense union; extension layouts are rejected before any allocation.
+ *
+ * <p>Nested vectors own an ordered array of child vectors over the same owner/lease machinery, so
+ * there is still exactly one vector type. Struct children cover the parent's row window and
+ * fixed-list children {@code size} rows per parent row; both follow the parent's base and count.
+ * List and dense-union children are independent child domains: their capacity and count are their
+ * own, may be zero, and grow geometrically through {@link #ensureChildCapacity}, and parent int32
+ * offsets address child window rows. A parent selection never compacts a child. List, fixed-list,
+ * and struct parents have a nullable parent validity that masks, but never rewrites, the children;
+ * a dense union has no validity and is null exactly when its active member value is null. Child
+ * vectors have no {@link DataChunkState}: only the root belongs to a batch.
  *
  * <p>Native counterpart: {@code src/include/common/vector/value_vector.h}. The vector borrows its
  * buffers through retained {@link BufferLease}s; fixed-width paths allocate no object per row, and
@@ -50,7 +61,8 @@ import java.util.List;
 public final class ValueVector implements AutoCloseable {
 
   private final VectorLayout layout;
-  private final int capacity;
+  // Final for every vector except independent child domains, which grow in place.
+  private int capacity;
   private final DataChunkState state;
   private final MemoryGovernor governor;
   private final MemoryMetrics metrics;
@@ -60,11 +72,12 @@ public final class ValueVector implements AutoCloseable {
   // Each buffer is a member of an owner's allocation: the whole allocation of an owner of its own,
   // or a range of a buffer group that allocate() formed where rounding costs nothing. The vector
   // holds one lease per distinct owner.
+  // Replaced only by UTF-8 data growth and by in-place growth of independent child domains.
   private MemoryOwner.Member valueBuffer;
-  private final MemoryOwner.Member validityBuffer;
-  private final MemoryOwner.Member offsetBuffer;
-  private final MemoryOwner.Member tableIdBuffer;
-  private final MemoryOwner.Member idOffsetBuffer;
+  private MemoryOwner.Member validityBuffer;
+  private MemoryOwner.Member offsetBuffer;
+  private MemoryOwner.Member tableIdBuffer;
+  private MemoryOwner.Member idOffsetBuffer;
 
   private BufferLease valueLease;
   private BufferLease validityLease;
@@ -79,6 +92,21 @@ public final class ValueVector implements AutoCloseable {
   private MemorySegment idOffsets;
 
   private final NullTracking nulls;
+
+  private static final ValueVector[] NO_CHILDREN = new ValueVector[0];
+
+  // Ordered child vectors of nested forms, closed with this vector; empty for scalar forms.
+  private final ValueVector[] children;
+  // Per-member scratch of the dense-union offset validation, allocated once with the vector.
+  private final int[] unionScratch;
+  // The child-view array every view of this nested vector carries, allocated once.
+  private final VectorView[] viewChildren;
+  // Whether this child-domain vector belongs to a parent, by allocation or adoption; a child
+  // belongs to at most one parent.
+  private boolean adoptedAsChild;
+  // Whether this vector's fixed-size buffers are borrowed members of a caller's allocation (a
+  // hash-table chunk); its own UTF-8 data region and its growable children stay its own.
+  private boolean borrowedBuffers;
 
   private int base;
   private int count;
@@ -103,7 +131,8 @@ public final class ValueVector implements AutoCloseable {
       MemoryOwner.Member offsetBuffer,
       MemoryOwner.Member tableIdBuffer,
       MemoryOwner.Member idOffsetBuffer,
-      NullTracking nulls) {
+      NullTracking nulls,
+      ValueVector[] children) {
     this.layout = layout;
     this.capacity = capacity;
     this.state = state;
@@ -117,13 +146,21 @@ public final class ValueVector implements AutoCloseable {
     this.tableIdBuffer = tableIdBuffer;
     this.idOffsetBuffer = idOffsetBuffer;
     this.nulls = nulls;
+    this.children = children;
+    this.unionScratch =
+        layout.form() == VectorLayout.Form.DENSE_UNION ? new int[layout.childCount()] : null;
+    this.viewChildren =
+        children.length == 0 ? VectorView.NO_CHILDREN : new VectorView[children.length];
   }
 
   /**
    * Allocates the buffers of {@code layout} for {@code capacity} rows under {@code governor} and
    * registers their owners with {@code scope}. Nullable layouts start all-valid with publication
    * tails cleared; UTF-8 vectors start with a zero cursor and an empty data region. Unsupported
-   * nested/extension layouts are rejected before any reservation, metric, or registration.
+   * extension layouts are rejected before any reservation, metric, or registration. Nested layouts
+   * allocate their whole child tree, with independent child domains (list children and union
+   * members) starting at {@code capacity} rows; see {@link #allocate(VectorLayout, int,
+   * DataChunkState, MemoryGovernor, MemoryScope, int)}.
    *
    * @throws IllegalStateException if {@code state.capacity()} differs from {@code capacity}
    */
@@ -133,11 +170,57 @@ public final class ValueVector implements AutoCloseable {
       DataChunkState state,
       MemoryGovernor governor,
       MemoryScope scope) {
+    return allocate(layout, capacity, state, governor, scope, capacity);
+  }
+
+  /**
+   * Allocates like {@link #allocate(VectorLayout, int, DataChunkState, MemoryGovernor,
+   * MemoryScope)}, with every independent child domain (list children and union members, at every
+   * level) starting at {@code initialChildCapacity} rows, which may be zero. The complete shape is
+   * sized with checked arithmetic before the first reservation; a failure while allocating any
+   * descendant closes every owner and lease acquired so far.
+   */
+  public static ValueVector allocate(
+      VectorLayout layout,
+      int capacity,
+      DataChunkState state,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      int initialChildCapacity) {
     rejectUnsupported(layout);
     VectorLayout.checkCapacity(capacity);
+    VectorLayout.checkChildCapacity(initialChildCapacity);
     validateState(state, capacity);
     requireRuntime(governor, scope);
-    return allocate(layout, capacity, state, governor, scope, null);
+    treeAllocationBytes(layout, capacity, initialChildCapacity);
+    return allocate(layout, capacity, state, governor, scope, null, initialChildCapacity);
+  }
+
+  /**
+   * The checked allocation bytes of {@code layout}'s whole vector tree for {@code capacity} rows,
+   * with independent child domains at {@code initialChildCapacity} rows; UTF-8 data regions start
+   * empty and count zero. Used to preflight a shape before any reservation.
+   *
+   * @throws IllegalArgumentException if any size or child capacity overflows
+   */
+  public static long treeAllocationBytes(
+      VectorLayout layout, int capacity, int initialChildCapacity) {
+    rejectUnsupported(layout);
+    VectorLayout.checkChildCapacity(capacity);
+    long total = 0;
+    for (long bytes : mainBytes(layout, capacity)) {
+      total = MemorySizes.checkedAdd(total, bytes);
+    }
+    if (layout.nullable()) {
+      total = MemorySizes.checkedAdd(total, validityBytes(layout, capacity));
+    }
+    for (int i = 0; i < layout.childCount(); i++) {
+      int childCapacity = layout.childCapacity(i, capacity, initialChildCapacity);
+      total =
+          MemorySizes.checkedAdd(
+              total, treeAllocationBytes(layout.child(i), childCapacity, initialChildCapacity));
+    }
+    return total;
   }
 
   /**
@@ -163,6 +246,7 @@ public final class ValueVector implements AutoCloseable {
     for (int i = 0; i < count; i++) {
       VectorLayout layout = layouts.get(i);
       rejectUnsupported(layout);
+      treeAllocationBytes(layout, capacity, capacity);
       validitySizes[i] = -1;
       if (layout.nullable()
           && !MemorySizes.groupFits(
@@ -193,7 +277,8 @@ public final class ValueVector implements AutoCloseable {
         }
       }
       for (int i = 0; i < count; i++) {
-        vectors[i] = allocate(layouts.get(i), capacity, state, governor, scope, validity[i]);
+        vectors[i] =
+            allocate(layouts.get(i), capacity, state, governor, scope, validity[i], capacity);
       }
     } catch (RuntimeException | Error failure) {
       for (ValueVector vector : vectors) {
@@ -214,13 +299,23 @@ public final class ValueVector implements AutoCloseable {
    * Closes every owner of a vector that never left its allocating call; owner close is idempotent.
    */
   private void closeOwners() {
-    for (MemoryOwner.Member member :
-        new MemoryOwner.Member[] {
-          valueBuffer, validityBuffer, offsetBuffer, tableIdBuffer, idOffsetBuffer
-        }) {
-      if (member != null) {
-        member.owner().close();
+    if (borrowedBuffers) {
+      // Only the UTF-8 data region is this vector's own; the lender closes the rest.
+      if (layout.form() == VectorLayout.Form.UTF8) {
+        valueBuffer.owner().close();
       }
+    } else {
+      for (MemoryOwner.Member member :
+          new MemoryOwner.Member[] {
+            valueBuffer, validityBuffer, offsetBuffer, tableIdBuffer, idOffsetBuffer
+          }) {
+        if (member != null) {
+          member.owner().close();
+        }
+      }
+    }
+    for (ValueVector child : children) {
+      child.closeOwners();
     }
   }
 
@@ -231,19 +326,36 @@ public final class ValueVector implements AutoCloseable {
   private static long[] mainBytes(VectorLayout layout, int capacity) {
     return switch (layout.form()) {
       case FIXED_WIDTH, BOOLEAN ->
-          new long[] {VectorAllocators.allocationBytes(layout.dataBytes(capacity))};
-      case UTF8 -> new long[] {VectorAllocators.allocationBytes(layout.offsetBytes(capacity))};
+          new long[] {VectorAllocators.allocationBytes(layout.domainDataBytes(capacity))};
+      case UTF8, LIST ->
+          new long[] {VectorAllocators.allocationBytes(layout.domainOffsetBytes(capacity))};
       case INTERNAL_ID ->
           new long[] {
-            VectorAllocators.allocationBytes(layout.tableIdBytes(capacity)),
-            VectorAllocators.allocationBytes(layout.idOffsetBytes(capacity))
+            VectorAllocators.allocationBytes(layout.domainIdBytes(capacity)),
+            VectorAllocators.allocationBytes(layout.domainIdBytes(capacity))
           };
+      case DENSE_UNION ->
+          new long[] {
+            VectorAllocators.allocationBytes(layout.domainDataBytes(capacity)),
+            VectorAllocators.allocationBytes(layout.domainOffsetBytes(capacity))
+          };
+      case FIXED_LIST, STRUCT -> new long[0];
+      case UNSUPPORTED -> throw new AssertionError("unsupported layouts are rejected earlier");
+    };
+  }
+
+  private static MemoryPurpose mainPurpose(VectorLayout layout) {
+    return switch (layout.form()) {
+      case FIXED_WIDTH, BOOLEAN, DENSE_UNION -> MemoryPurpose.DATA;
+      case UTF8, LIST -> MemoryPurpose.OFFSET;
+      case INTERNAL_ID -> MemoryPurpose.TABLE_ID;
+      case FIXED_LIST, STRUCT -> MemoryPurpose.VALIDITY;
       case UNSUPPORTED -> throw new AssertionError("unsupported layouts are rejected earlier");
     };
   }
 
   private static long validityBytes(VectorLayout layout, int capacity) {
-    return VectorAllocators.allocationBytes(layout.validityBytes(capacity));
+    return VectorAllocators.allocationBytes(layout.domainValidityBytes(capacity));
   }
 
   private static long[] append(long[] sizes, long last) {
@@ -253,8 +365,9 @@ public final class ValueVector implements AutoCloseable {
   }
 
   /**
-   * Allocates one vector; a non-null {@code sharedValidity} is the vector's validity bitmap, a
-   * member of a group the caller already registered in {@code scope}.
+   * Allocates one vector and its child tree; a non-null {@code sharedValidity} is the vector's
+   * validity bitmap, a member of a group the caller already registered in {@code scope}. A null
+   * {@code state} marks a child domain.
    */
   private static ValueVector allocate(
       VectorLayout layout,
@@ -262,7 +375,44 @@ public final class ValueVector implements AutoCloseable {
       DataChunkState state,
       MemoryGovernor governor,
       MemoryScope scope,
-      MemoryOwner.Member sharedValidity) {
+      MemoryOwner.Member sharedValidity,
+      int initialChildCapacity) {
+    return allocate(
+        layout, capacity, state, governor, scope, sharedValidity, initialChildCapacity, null);
+  }
+
+  /** Borrowed fixed-size buffers for {@link #allocateChunkTree}: members consumed in tree order. */
+  private static final class BorrowedMembers {
+    private final MemoryOwner.Member[] members;
+    private int next;
+
+    BorrowedMembers(MemoryOwner.Member[] members, int first) {
+      this.members = members;
+      this.next = first;
+    }
+
+    MemoryOwner.Member take(long bytes) {
+      if (next >= members.length) {
+        throw new IllegalArgumentException("chunk tree needs more borrowed members");
+      }
+      MemoryOwner.Member member = members[next++];
+      if (member.bytes() < bytes) {
+        throw new IllegalArgumentException(
+            "borrowed member of " + member.bytes() + " bytes cannot hold " + bytes);
+      }
+      return member;
+    }
+  }
+
+  private static ValueVector allocate(
+      VectorLayout layout,
+      int capacity,
+      DataChunkState state,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      MemoryOwner.Member sharedValidity,
+      int initialChildCapacity,
+      BorrowedMembers borrowed) {
     MemoryOwner.Member valueBuffer = null;
     MemoryOwner.Member validityBuffer = null;
     MemoryOwner.Member offsetBuffer = null;
@@ -272,17 +422,19 @@ public final class ValueVector implements AutoCloseable {
     // The main buffers in layout order, then validity when nullable; UTF-8 data is separate.
     long validityBytes = layout.nullable() ? validityBytes(layout, capacity) : -1;
     long[] main = mainBytes(layout, capacity);
-    MemoryPurpose mainPurpose =
-        switch (layout.form()) {
-          case FIXED_WIDTH, BOOLEAN -> MemoryPurpose.DATA;
-          case UTF8 -> MemoryPurpose.OFFSET;
-          case INTERNAL_ID -> MemoryPurpose.TABLE_ID;
-          case UNSUPPORTED -> throw new AssertionError("unsupported layouts are rejected earlier");
-        };
+    MemoryPurpose mainPurpose = mainPurpose(layout);
+    ValueVector[] children =
+        layout.childCount() == 0 ? NO_CHILDREN : new ValueVector[layout.childCount()];
     try {
       MemoryOwner.Member[] members;
       long[] all = validityBytes >= 0 ? append(main, validityBytes) : main;
-      if (all.length > 1 && MemorySizes.groupFits(all)) {
+      if (borrowed != null) {
+        long[] logical = chunkNodeBytes(layout, capacity);
+        members = new MemoryOwner.Member[logical.length];
+        for (int i = 0; i < logical.length; i++) {
+          members[i] = borrowed.take(logical[i]);
+        }
+      } else if (all.length > 1 && MemorySizes.groupFits(all)) {
         members = group(all, mainPurpose, governor, scope, created);
       } else {
         MemoryOwner.Member[] mainMembers =
@@ -311,9 +463,34 @@ public final class ValueVector implements AutoCloseable {
           tableIdBuffer = members[0];
           idOffsetBuffer = members[1];
         }
+        case LIST -> offsetBuffer = members[0];
+        case DENSE_UNION -> {
+          valueBuffer = members[0];
+          offsetBuffer = members[1];
+        }
+        case FIXED_LIST, STRUCT -> {}
         case UNSUPPORTED -> throw new AssertionError("unsupported layouts are rejected earlier");
       }
+      for (int i = 0; i < children.length; i++) {
+        // Struct fields and fixed-list children are tied to the parent rows and keep borrowing;
+        // list children and union members are growable domains with owners of their own.
+        boolean tied =
+            layout.form() == VectorLayout.Form.STRUCT
+                || layout.form() == VectorLayout.Form.FIXED_LIST;
+        children[i] =
+            allocate(
+                layout.child(i),
+                layout.childCapacity(i, capacity, initialChildCapacity),
+                null,
+                governor,
+                scope,
+                null,
+                initialChildCapacity,
+                tied ? borrowed : null);
+        children[i].adoptedAsChild = true;
+      }
     } catch (RuntimeException | Error failure) {
+      closeChildTrees(children);
       for (int i = created.size() - 1; i >= 0; i--) {
         created.get(i).close();
       }
@@ -332,11 +509,14 @@ public final class ValueVector implements AutoCloseable {
             offsetBuffer,
             tableIdBuffer,
             idOffsetBuffer,
-            new NullTracking(false));
+            new NullTracking(layout, false),
+            children);
+    vector.borrowedBuffers = borrowed != null;
     try {
       vector.leaseAndCache();
     } catch (RuntimeException | Error failure) {
       vector.closeLeases();
+      closeChildTrees(children);
       for (int i = created.size() - 1; i >= 0; i--) {
         created.get(i).close();
       }
@@ -351,13 +531,25 @@ public final class ValueVector implements AutoCloseable {
     return vector;
   }
 
+  /** Closes the leases and owners of every already allocated child tree, in reverse order. */
+  private static void closeChildTrees(ValueVector[] children) {
+    for (int i = children.length - 1; i >= 0; i--) {
+      if (children[i] != null) {
+        children[i].close();
+        children[i].closeOwners();
+      }
+    }
+  }
+
   /**
    * Takes ownership of already-allocated {@code buffers} and leases them for this vector.
    * Construction validates every buffer size against the layout once, and UTF-8 offsets for a zero
    * start, monotonicity, and a terminal offset inside the data region; any violation is rejected
    * before the vector is exposed. The pinned buffer order is: fixed-width/Boolean data (or value
    * bitmap) then validity; UTF-8 offsets then data; internal-ID table IDs then ID offsets, then
-   * validity when nullable. The owners stay with the caller.
+   * validity when nullable. The owners stay with the caller. Nested layouts adopt their children
+   * through {@link #adoptBuffers(VectorLayout, int, DataChunkState, List, List, MemoryGovernor,
+   * MemoryScope)}.
    */
   public static ValueVector adoptBuffers(
       VectorLayout layout,
@@ -366,12 +558,174 @@ public final class ValueVector implements AutoCloseable {
       List<MemoryOwner> buffers,
       MemoryGovernor governor,
       MemoryScope scope) {
+    return adoptBuffers(layout, capacity, state, buffers, List.of(), governor, scope);
+  }
+
+  /**
+   * Adopts a root vector of any supported layout: its own {@code buffers} as for {@link
+   * #adoptBuffers(VectorLayout, int, DataChunkState, List, MemoryGovernor, MemoryScope)}, plus the
+   * ordered {@code children} built with {@link #adoptChild} or {@link #allocateChild}. Nested
+   * buffer order: list offsets then validity when nullable; fixed-list and struct validity when
+   * nullable; dense-union int8 type IDs then int32 offsets. The parent takes the children over and
+   * closes them with itself; on failure they stay the caller's.
+   *
+   * <p>Validation before the vector is exposed: every child layout and capacity matches the shape
+   * (struct children cover {@code capacity} rows, a fixed-list child {@code capacity * size} rows),
+   * list offsets of all {@code capacity + 1} entries are nonnegative, monotonic, and at most the
+   * child's count, and every union row names a declared member through an offset inside the
+   * member's count that increases within the member.
+   */
+  public static ValueVector adoptBuffers(
+      VectorLayout layout,
+      int capacity,
+      DataChunkState state,
+      List<MemoryOwner> buffers,
+      List<ValueVector> children,
+      MemoryGovernor governor,
+      MemoryScope scope) {
     rejectUnsupported(layout);
     VectorLayout.checkCapacity(capacity);
     validateState(state, capacity);
+    return adopt(layout, capacity, state, buffers, children, governor, scope);
+  }
+
+  /**
+   * Adopts a child-domain vector, which has no batch state and may have zero capacity, for a later
+   * {@link #adoptBuffers(VectorLayout, int, DataChunkState, List, List, MemoryGovernor,
+   * MemoryScope)} or {@code adoptChild} parent. Buffers and children follow the same rules; its row
+   * count is set with {@link #setBaseAndCount} before its parent adopts it.
+   */
+  public static ValueVector adoptChild(
+      VectorLayout layout,
+      int capacity,
+      List<MemoryOwner> buffers,
+      List<ValueVector> children,
+      MemoryGovernor governor,
+      MemoryScope scope) {
+    rejectUnsupported(layout);
+    VectorLayout.checkChildCapacity(capacity);
+    return adopt(layout, capacity, null, buffers, children, governor, scope);
+  }
+
+  /**
+   * Allocates a child-domain vector of {@code capacity} rows (zero allowed) and its own child tree,
+   * for adoption by a parent built with {@link #adoptBuffers(VectorLayout, int, DataChunkState,
+   * List, List, MemoryGovernor, MemoryScope)} or {@link #adoptChild}.
+   */
+  public static ValueVector allocateChild(
+      VectorLayout layout,
+      int capacity,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      int initialChildCapacity) {
+    rejectUnsupported(layout);
+    VectorLayout.checkChildCapacity(capacity);
+    VectorLayout.checkChildCapacity(initialChildCapacity);
+    requireRuntime(governor, scope);
+    treeAllocationBytes(layout, capacity, initialChildCapacity);
+    return allocate(layout, capacity, null, governor, scope, null, initialChildCapacity);
+  }
+
+  /**
+   * The logical byte sizes of the fixed-size buffers that {@link #allocateChunkTree} borrows for
+   * {@code layout} at {@code rows} rows, in consumption order: a preorder walk over the root and
+   * every struct field and fixed-list child reachable without crossing a list child or union
+   * member, each node's buffers in {@link #adoptBuffers} order (values or offsets or type IDs, then
+   * validity when nullable; a UTF-8 node contributes its int32 offsets, while its data region stays
+   * growable and owned).
+   */
+  public static long[] chunkTreeBytes(VectorLayout layout, int rows) {
+    rejectUnsupported(layout);
+    VectorLayout.checkChildCapacity(rows);
+    List<Long> sizes = new ArrayList<>();
+    chunkTreeBytes(layout, rows, sizes);
+    long[] out = new long[sizes.size()];
+    for (int i = 0; i < out.length; i++) {
+      out[i] = sizes.get(i);
+    }
+    return out;
+  }
+
+  private static void chunkTreeBytes(VectorLayout layout, int rows, List<Long> sizes) {
+    for (long bytes : chunkNodeBytes(layout, rows)) {
+      sizes.add(bytes);
+    }
+    switch (layout.form()) {
+      case STRUCT, FIXED_LIST -> {
+        for (int i = 0; i < layout.childCount(); i++) {
+          chunkTreeBytes(layout.child(i), layout.childCapacity(i, rows, 0), sizes);
+        }
+      }
+      case BOOLEAN, FIXED_WIDTH, UTF8, INTERNAL_ID, LIST, DENSE_UNION, UNSUPPORTED -> {}
+    }
+  }
+
+  /** One node's borrowed buffer sizes: its fixed main buffers, then validity when nullable. */
+  private static long[] chunkNodeBytes(VectorLayout layout, int rows) {
+    long[] main =
+        switch (layout.form()) {
+          case FIXED_WIDTH, BOOLEAN -> new long[] {layout.domainDataBytes(rows)};
+          case UTF8, LIST -> new long[] {layout.domainOffsetBytes(rows)};
+          case INTERNAL_ID -> new long[] {layout.domainIdBytes(rows), layout.domainIdBytes(rows)};
+          case DENSE_UNION ->
+              new long[] {layout.domainDataBytes(rows), layout.domainOffsetBytes(rows)};
+          case FIXED_LIST, STRUCT -> new long[0];
+          case UNSUPPORTED -> throw new AssertionError("unsupported layouts are rejected earlier");
+        };
+    return layout.nullable() ? append(main, layout.domainValidityBytes(rows)) : main;
+  }
+
+  /**
+   * A parentless store of {@code rows} fixed rows whose fixed-size buffers - see {@link
+   * #chunkTreeBytes} - are the borrowed {@code members} starting at {@code firstMember}, slices of
+   * one caller-owned allocation such as a hash-table chunk; list children and union members are
+   * allocated as growable child domains of {@code initialChildRows} rows with owners of their own,
+   * as is every UTF-8 data region. The store never grows its rows and never closes a borrowed
+   * owner: {@link #closeAndReleaseStorage()} releases only what it owns, and the lender's owner
+   * must outlive the store's leases. The members are zeroed and initialized like a fresh vector.
+   *
+   * @throws IllegalArgumentException if the members are too few or too small
+   */
+  public static ValueVector allocateChunkTree(
+      VectorLayout layout,
+      int rows,
+      MemoryOwner.Member[] members,
+      int firstMember,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      int initialChildRows) {
+    rejectUnsupported(layout);
+    VectorLayout.checkChildCapacity(rows);
+    VectorLayout.checkChildCapacity(initialChildRows);
+    requireRuntime(governor, scope);
+    if (members == null) {
+      throw new IllegalArgumentException("members");
+    }
+    return allocate(
+        layout,
+        rows,
+        null,
+        governor,
+        scope,
+        null,
+        initialChildRows,
+        new BorrowedMembers(members, firstMember));
+  }
+
+  private static ValueVector adopt(
+      VectorLayout layout,
+      int capacity,
+      DataChunkState state,
+      List<MemoryOwner> buffers,
+      List<ValueVector> children,
+      MemoryGovernor governor,
+      MemoryScope scope) {
     requireRuntime(governor, scope);
     if (buffers == null) {
       throw new IllegalArgumentException("buffers");
+    }
+    if (children == null) {
+      throw new IllegalArgumentException("children");
     }
     long[] expected = adoptExpectedSizes(layout, capacity);
     if (buffers.size() != expected.length) {
@@ -406,6 +760,7 @@ public final class ValueVector implements AutoCloseable {
                 + capacity);
       }
     }
+    validateAdoptedChildren(layout, capacity, children);
     MemoryOwner.Member valueBuffer = null;
     MemoryOwner.Member validityBuffer = null;
     MemoryOwner.Member offsetBuffer = null;
@@ -426,6 +781,16 @@ public final class ValueVector implements AutoCloseable {
         idOffsetBuffer = whole(buffers.get(1));
         validityBuffer = expected.length > 2 ? whole(buffers.get(2)) : null;
       }
+      case LIST -> {
+        offsetBuffer = whole(buffers.get(0));
+        validityBuffer = expected.length > 1 ? whole(buffers.get(1)) : null;
+      }
+      case FIXED_LIST, STRUCT ->
+          validityBuffer = expected.length > 0 ? whole(buffers.get(0)) : null;
+      case DENSE_UNION -> {
+        valueBuffer = whole(buffers.get(0));
+        offsetBuffer = whole(buffers.get(1));
+      }
       case UNSUPPORTED -> throw new AssertionError("unsupported layouts are rejected earlier");
     }
     ValueVector vector =
@@ -442,51 +807,106 @@ public final class ValueVector implements AutoCloseable {
             tableIdBuffer,
             idOffsetBuffer,
             // Adopted validity is unknown until proven otherwise.
-            new NullTracking(layout.nullable()));
+            new NullTracking(layout, layout.nullable()),
+            children.isEmpty() ? NO_CHILDREN : children.toArray(new ValueVector[0]));
     try {
       vector.leaseAndCache();
-    } catch (RuntimeException | Error failure) {
-      vector.closeLeases();
-      throw failure;
-    }
-    try {
       vector.validateAdoptedContent();
     } catch (RuntimeException | Error failure) {
       vector.closeLeases();
       throw failure;
     }
+    for (ValueVector child : vector.children) {
+      child.adoptedAsChild = true;
+    }
     return vector;
   }
 
+  private static void validateAdoptedChildren(
+      VectorLayout layout, int capacity, List<ValueVector> children) {
+    if (children.size() != layout.childCount()) {
+      throw new IllegalArgumentException(
+          layout.form()
+              + " layout needs "
+              + layout.childCount()
+              + " child vector(s), got "
+              + children.size());
+    }
+    for (int i = 0; i < children.size(); i++) {
+      ValueVector child = children.get(i);
+      if (child == null) {
+        throw new IllegalArgumentException("child " + i + " is missing");
+      }
+      child.ensureOpen();
+      if (child.state != null || child.slice || child.adoptedAsChild) {
+        throw new IllegalArgumentException(
+            "child "
+                + i
+                + " must be an unadopted child-domain vector, not a batch vector or slice");
+      }
+      for (int j = 0; j < i; j++) {
+        if (children.get(j) == child) {
+          throw new IllegalArgumentException("child " + i + " repeats an earlier child");
+        }
+      }
+      if (!child.layout.equals(layout.child(i))) {
+        throw new IllegalArgumentException(
+            "child " + i + " has layout " + child.layout + ", expected " + layout.child(i));
+      }
+      switch (layout.form()) {
+        case STRUCT, FIXED_LIST -> {
+          int rows = layout.childCapacity(i, capacity, 0);
+          if (child.capacity != rows || child.base != 0) {
+            throw new IllegalArgumentException(
+                "child "
+                    + i
+                    + " of capacity "
+                    + child.capacity
+                    + " at base "
+                    + child.base
+                    + " does not cover the "
+                    + rows
+                    + " rows of its "
+                    + layout.form()
+                    + " parent");
+          }
+        }
+        case LIST, DENSE_UNION -> {}
+        case BOOLEAN, FIXED_WIDTH, UTF8, INTERNAL_ID, UNSUPPORTED ->
+            throw new AssertionError("scalar layouts have no children");
+      }
+    }
+  }
+
   private static long[] adoptExpectedSizes(VectorLayout layout, int capacity) {
-    long validityBytes = layout.validityBytes(capacity);
-    return switch (layout.form()) {
-      case FIXED_WIDTH ->
-          layout.nullable()
-              ? new long[] {layout.dataBytes(capacity), validityBytes}
-              : new long[] {layout.dataBytes(capacity)};
-      case BOOLEAN ->
-          layout.nullable()
-              ? new long[] {layout.dataBytes(capacity), validityBytes}
-              : new long[] {layout.dataBytes(capacity)};
-      case UTF8 ->
-          layout.nullable()
-              ? new long[] {layout.offsetBytes(capacity), 0, validityBytes}
-              : new long[] {layout.offsetBytes(capacity), 0};
-      case INTERNAL_ID ->
-          layout.nullable()
-              ? new long[] {
-                layout.tableIdBytes(capacity), layout.idOffsetBytes(capacity), validityBytes
-              }
-              : new long[] {layout.tableIdBytes(capacity), layout.idOffsetBytes(capacity)};
-      case UNSUPPORTED -> throw new AssertionError("unsupported layouts are rejected earlier");
-    };
+    long validityBytes = layout.domainValidityBytes(capacity);
+    long[] main =
+        switch (layout.form()) {
+          case FIXED_WIDTH, BOOLEAN -> new long[] {layout.domainDataBytes(capacity)};
+          // The UTF-8 data extent is validated through the offsets.
+          case UTF8 -> new long[] {layout.domainOffsetBytes(capacity), 0};
+          case INTERNAL_ID ->
+              new long[] {layout.domainIdBytes(capacity), layout.domainIdBytes(capacity)};
+          case LIST -> new long[] {layout.domainOffsetBytes(capacity)};
+          case FIXED_LIST, STRUCT -> new long[0];
+          case DENSE_UNION ->
+              new long[] {layout.domainDataBytes(capacity), layout.domainOffsetBytes(capacity)};
+          case UNSUPPORTED -> throw new AssertionError("unsupported layouts are rejected earlier");
+        };
+    return layout.nullable() ? append(main, validityBytes) : main;
   }
 
   private void validateAdoptedContent() {
-    if (layout.form() != VectorLayout.Form.UTF8) {
-      return;
+    switch (layout.form()) {
+      case UTF8 -> validateAdoptedUtf8();
+      case LIST -> validateListOffsets(0, capacity, children[0].count);
+      case DENSE_UNION -> validateUnionRows(0, capacity, null);
+      case BOOLEAN, FIXED_WIDTH, INTERNAL_ID, FIXED_LIST, STRUCT -> {}
+      case UNSUPPORTED -> throw new AssertionError("unsupported layouts are rejected earlier");
     }
+  }
+
+  private void validateAdoptedUtf8() {
     long terminal = 0;
     for (int i = 0; i <= capacity; i++) {
       long current = readOffset(i);
@@ -507,6 +927,76 @@ public final class ValueVector implements AutoCloseable {
     utf8Cursor = terminal;
   }
 
+  /**
+   * Validates the list offset entries {@code [fromRow, toRow]} as nonnegative, monotonic, and at
+   * most {@code childCount}, the row count of the child window they address. Runs once per batch or
+   * adoption, never per value access; a null parent row does not exempt its offsets.
+   */
+  private void validateListOffsets(long fromRow, long toRow, int childCount) {
+    long bytes = MemorySizes.checkedMultiply(toRow + 1, 4L);
+    if (offsets.byteSize() < bytes) {
+      throw new IllegalArgumentException(
+          "list offsets of " + offsets.byteSize() + " bytes cannot cover entry " + toRow);
+    }
+    int previous = 0;
+    for (long entry = fromRow; entry <= toRow; entry++) {
+      int current = offsets.get(NativeLayouts.LE_INT, entry << 2);
+      if (current < 0 || current > childCount || (entry > fromRow && current < previous)) {
+        throw new IllegalArgumentException(
+            "list offset "
+                + current
+                + " at entry "
+                + entry
+                + " is negative, decreasing from "
+                + previous
+                + ", or beyond the child count "
+                + childCount);
+      }
+      previous = current;
+    }
+  }
+
+  /**
+   * Validates dense-union rows {@code [fromRow, toRow)}: every int8 type ID names a declared
+   * member, and every offset lies inside that member's count and strictly increases within the
+   * member; offsets need not be globally monotonic. Member counts come from {@code memberViews}
+   * when given, otherwise from the member vectors.
+   */
+  private void validateUnionRows(long fromRow, long toRow, VectorView[] memberViews) {
+    long typeBytes = toRow;
+    long offsetBytes = MemorySizes.checkedMultiply(toRow, 4L);
+    if (value.byteSize() < typeBytes || offsets.byteSize() < offsetBytes) {
+      throw new IllegalArgumentException(
+          "union type IDs or offsets cannot cover rows up to " + toRow);
+    }
+    int[] last = unionScratch;
+    Arrays.fill(last, -1);
+    int members = children.length;
+    for (long row = fromRow; row < toRow; row++) {
+      int typeId = value.get(ValueLayout.JAVA_BYTE, row);
+      if (typeId < 0 || typeId >= members) {
+        throw new IllegalArgumentException(
+            "union type ID " + typeId + " at row " + row + " names no member of " + members);
+      }
+      int offset = offsets.get(NativeLayouts.LE_INT, row << 2);
+      int memberCount = memberViews != null ? memberViews[typeId].count() : children[typeId].count;
+      if (offset < 0 || offset >= memberCount || offset <= last[typeId]) {
+        throw new IllegalArgumentException(
+            "union offset "
+                + offset
+                + " at row "
+                + row
+                + " of member "
+                + typeId
+                + " is outside [0, "
+                + memberCount
+                + ") or does not increase from "
+                + last[typeId]);
+      }
+      last[typeId] = offset;
+    }
+  }
+
   /** The physical layout metadata. */
   public VectorLayout layout() {
     ensureOpen();
@@ -519,7 +1009,7 @@ public final class ValueVector implements AutoCloseable {
     return capacity;
   }
 
-  /** The shared batch state this vector participates in. */
+  /** The shared batch state this vector participates in; {@code null} for child domains. */
   public DataChunkState state() {
     ensureOpen();
     return state;
@@ -532,6 +1022,9 @@ public final class ValueVector implements AutoCloseable {
       case FIXED_WIDTH, BOOLEAN -> MemoryPurpose.DATA;
       case UTF8 -> MemoryPurpose.AUXILIARY;
       case INTERNAL_ID -> MemoryPurpose.TABLE_ID;
+      case LIST -> MemoryPurpose.OFFSET;
+      case FIXED_LIST, STRUCT -> MemoryPurpose.VALIDITY;
+      case DENSE_UNION -> MemoryPurpose.DATA;
       case UNSUPPORTED -> throw new AssertionError("unsupported layouts are never constructed");
     };
   }
@@ -552,7 +1045,8 @@ public final class ValueVector implements AutoCloseable {
    * Sets the logical base and count; both must stay inside the capacity. Publishing rows whose
    * validity bits were never written valid since the last reset (see {@link
    * VectorView#fillAllValid()}) sets the may-have-nulls flag, so zero bits are never reported as
-   * "no nulls".
+   * "no nulls". Struct children follow the same window and a fixed-list child the window scaled by
+   * the list size; list and union children keep their own windows.
    */
   public void setBaseAndCount(int base, int count) {
     ensureOpen();
@@ -564,6 +1058,18 @@ public final class ValueVector implements AutoCloseable {
     this.count = count;
     if (layout.nullable() && count > 0) {
       nulls.publishWindow((long) base + count);
+    }
+    switch (layout.form()) {
+      case STRUCT -> {
+        for (ValueVector child : children) {
+          child.setBaseAndCount(base, count);
+        }
+      }
+      case FIXED_LIST -> {
+        int size = layout.listSize();
+        children[0].setBaseAndCount(base * size, count * size);
+      }
+      case BOOLEAN, FIXED_WIDTH, UTF8, INTERNAL_ID, LIST, DENSE_UNION, UNSUPPORTED -> {}
     }
   }
 
@@ -628,12 +1134,16 @@ public final class ValueVector implements AutoCloseable {
     }
   }
 
-  /** The data or Boolean value bitmap segment; UTF-8 vectors expose their grown data region. */
+  /**
+   * The data or Boolean value bitmap segment; UTF-8 vectors expose their grown data region and
+   * dense unions their int8 type IDs.
+   *
+   * @throws IllegalStateException for internal IDs, lists, fixed lists, and structs
+   */
   public MemorySegment dataSnapshot() {
     ensureOpen();
-    if (layout.form() == VectorLayout.Form.INTERNAL_ID) {
-      throw new IllegalStateException(
-          "internal-ID vectors have named components, not a data buffer");
+    if (value == null) {
+      throw new IllegalStateException(layout.form() + " vectors have no data buffer");
     }
     return value;
   }
@@ -651,6 +1161,24 @@ public final class ValueVector implements AutoCloseable {
     return segment;
   }
 
+  /**
+   * The raw validity segment for a copy owner that writes every validity bit of the rows it fills,
+   * at absolute buffer rows: unlike {@link #validityData()} it leaves the may-have-nulls flag
+   * alone, so the owner calls {@link #declareMayHaveNulls()} when it wrote a null bit. Allocates
+   * nothing.
+   *
+   * @throws IllegalStateException for non-nullable layouts
+   */
+  public MemorySegment validityForCopy() {
+    return validitySegment();
+  }
+
+  /** Declares that this vector may have nulls, after a raw write of a null validity bit. */
+  public void declareMayHaveNulls() {
+    ensureOpen();
+    nulls.mayHaveNulls = true;
+  }
+
   /** The validity segment for read-only or tail-clearing internal use; leaves the flag alone. */
   MemorySegment validitySegment() {
     ensureOpen();
@@ -666,6 +1194,14 @@ public final class ValueVector implements AutoCloseable {
    */
   public boolean mayHaveNulls() {
     ensureOpen();
+    if (layout.form() == VectorLayout.Form.DENSE_UNION) {
+      for (ValueVector member : children) {
+        if (member.mayHaveNulls()) {
+          return true;
+        }
+      }
+      return false;
+    }
     return nulls.mayHaveNulls;
   }
 
@@ -681,7 +1217,24 @@ public final class ValueVector implements AutoCloseable {
    */
   public VectorView view() {
     ensureOpen();
-    return checkedView(base, count);
+    return checkedView(base, count, true, true);
+  }
+
+  /**
+   * The read view of a materialized child-domain store, such as a nested store written only by the
+   * shared nested copy operations: like {@link #view()}, with every storage bound checked, but
+   * without rescanning list offsets and union rows, which those operations produce canonical when
+   * they write them. The cost is proportional to the schema, not to the stored rows, so random
+   * gathers from a large store stay linear in the gathered rows.
+   *
+   * @throws IllegalStateException for batch vectors, which use {@link #view()}
+   */
+  public VectorView storeView() {
+    ensureOpen();
+    if (state != null) {
+      throw new IllegalStateException("batch vectors validate their content through view()");
+    }
+    return checkedView(base, count, false, true);
   }
 
   /**
@@ -717,10 +1270,17 @@ public final class ValueVector implements AutoCloseable {
               + " at base "
               + base);
     }
-    return checkedView(base + fromRow, toRowExclusive - fromRow);
+    return checkedView(base + fromRow, toRowExclusive - fromRow, false, false);
   }
 
-  private VectorView checkedView(int viewBase, int rows) {
+  /**
+   * The checked view of buffer rows {@code [viewBase, viewBase + rows)} with prepared child views.
+   * Read views validate nested offsets and union type IDs once here; write views only check that
+   * storage covers the rows, because their producer has not written the content yet.
+   */
+  private VectorView checkedView(
+      int viewBase, int rows, boolean validateContent, boolean readWindow) {
+    ensureOpen();
     long end = (long) viewBase + rows;
     if (layout.nullable()) {
       requireCovered("validity", validity, (end + 7) >>> 3);
@@ -751,10 +1311,84 @@ public final class ValueVector implements AutoCloseable {
         requireCovered("table IDs", tableIds, end << 3);
         requireCovered("ID offsets", idOffsets, end << 3);
       }
+      case LIST, FIXED_LIST, STRUCT, DENSE_UNION -> {
+        return checkedNestedView(viewBase, rows, end, validateContent, readWindow);
+      }
       case UNSUPPORTED -> throw new AssertionError("unsupported layouts are never constructed");
     }
     return new VectorView(
-        layout, viewBase, rows, value, validity, offsets, tableIds, idOffsets, nulls);
+        viewBase,
+        rows,
+        value,
+        validity,
+        offsets,
+        tableIds,
+        idOffsets,
+        nulls,
+        VectorView.NO_CHILDREN);
+  }
+
+  private VectorView checkedNestedView(
+      int viewBase, int rows, long end, boolean validateContent, boolean readWindow) {
+    // The vector's own child-view array, refilled per view: no heap array per batch.
+    VectorView[] childViews = viewChildren;
+    switch (layout.form()) {
+      case STRUCT -> {
+        for (int i = 0; i < children.length; i++) {
+          childViews[i] = children[i].checkedView(viewBase, rows, validateContent, readWindow);
+        }
+      }
+      case FIXED_LIST -> {
+        long size = layout.listSize();
+        long childBase = MemorySizes.checkedMultiply(viewBase, size);
+        long childRows = MemorySizes.checkedMultiply(rows, size);
+        if (MemorySizes.checkedAdd(childBase, childRows) > Integer.MAX_VALUE) {
+          throw new IllegalStateException("fixed-list child window overflows the int32 row range");
+        }
+        childViews[0] =
+            children[0].checkedView((int) childBase, (int) childRows, validateContent, readWindow);
+      }
+      case LIST -> {
+        requireCovered("list offsets", offsets, MemorySizes.checkedMultiply(end + 1, 4L));
+        childViews[0] = children[0].independentChildView(validateContent, readWindow);
+        if (validateContent) {
+          try {
+            validateListOffsets(viewBase, end, childViews[0].count());
+          } catch (IllegalArgumentException invalid) {
+            throw new IllegalStateException(invalid.getMessage(), invalid);
+          }
+        }
+      }
+      case DENSE_UNION -> {
+        requireCovered("union type IDs", value, end);
+        requireCovered("union offsets", offsets, MemorySizes.checkedMultiply(end, 4L));
+        for (int i = 0; i < children.length; i++) {
+          childViews[i] = children[i].independentChildView(validateContent, readWindow);
+        }
+        if (validateContent) {
+          try {
+            validateUnionRows(viewBase, end, childViews);
+          } catch (IllegalArgumentException invalid) {
+            throw new IllegalStateException(invalid.getMessage(), invalid);
+          }
+        }
+      }
+      case BOOLEAN, FIXED_WIDTH, UTF8, INTERNAL_ID, UNSUPPORTED ->
+          throw new AssertionError("scalar layouts have no children");
+    }
+    return new VectorView(
+        viewBase, rows, value, validity, offsets, tableIds, idOffsets, nulls, childViews);
+  }
+
+  /**
+   * The view of an independent child domain (a list child or union member): its own window for read
+   * views; for write views its whole capacity, so producers can fill child rows before publishing
+   * the child count.
+   */
+  private VectorView independentChildView(boolean validateContent, boolean readWindow) {
+    return readWindow
+        ? checkedView(base, count, validateContent, true)
+        : checkedView(base, capacity, false, false);
   }
 
   private static void requireCovered(String component, MemorySegment segment, long bytes) {
@@ -794,22 +1428,173 @@ public final class ValueVector implements AutoCloseable {
   }
 
   /**
-   * Batch-reset support: zeroes every validity bit from window row {@code rowCount} upward, so the
-   * next batch's publication tail is clean, and records that those rows are no longer known valid.
+   * Clears the publication tail of every published nullable node of this vector tree: this vector's
+   * own tail as {@link #clearPublicationTail()} when it is nullable, then each child's tail over
+   * the child's own window. Non-nullable nodes, such as dense unions, are skipped.
    */
-  void clearValidityFrom(int rowCount) {
-    long fromBit = (long) base + rowCount;
-    Validity.clearPublicationTail(validity, fromBit, validity.byteSize() << 3);
-    nulls.truncateValid(fromBit);
+  public void clearPublicationTails() {
+    ensureOpen();
+    if (layout.nullable()) {
+      clearPublicationTail();
+    }
+    for (ValueVector child : children) {
+      child.clearPublicationTails();
+    }
   }
 
-  /** The UTF-8 int32 offset segment; only defined for UTF-8 layouts. */
+  /**
+   * Batch-reset support: zeroes every validity bit from window row {@code rowCount} upward, so the
+   * next batch's publication tail is clean, and records that those rows are no longer known valid.
+   * Struct and fixed-list children, which share the row window, are cleared from the matching row;
+   * independent child domains keep the all-valid state of their reset.
+   */
+  void clearValidityFrom(int rowCount) {
+    if (layout.nullable()) {
+      long fromBit = (long) base + rowCount;
+      Validity.clearPublicationTail(validity, fromBit, validity.byteSize() << 3);
+      nulls.truncateValid(fromBit);
+    }
+    switch (layout.form()) {
+      case STRUCT -> {
+        for (ValueVector child : children) {
+          child.clearValidityFrom(rowCount);
+        }
+      }
+      case FIXED_LIST -> children[0].clearValidityFrom(rowCount * layout.listSize());
+      case BOOLEAN, FIXED_WIDTH, UTF8, INTERNAL_ID, LIST, DENSE_UNION, UNSUPPORTED -> {}
+    }
+  }
+
+  /**
+   * The int32 offset segment of UTF-8 and list layouts ({@code capacity + 1} entries) and of dense
+   * unions ({@code capacity} entries).
+   */
   public MemorySegment offsetData() {
     ensureOpen();
-    if (layout.form() != VectorLayout.Form.UTF8) {
-      throw new IllegalStateException("offsets are only defined for UTF8, got " + layout.form());
+    if (offsets == null) {
+      throw new IllegalStateException(
+          "offsets are only defined for UTF8, LIST, and DENSE_UNION, got " + layout.form());
     }
     return offsets;
+  }
+
+  /**
+   * The child vector at {@code index}: a struct field, the list or fixed-list child, or a union
+   * member in declaration order. The parent owns its children and closes them with itself.
+   *
+   * @throws IndexOutOfBoundsException if {@code index} names no child
+   */
+  public ValueVector child(int index) {
+    ensureOpen();
+    return children[java.util.Objects.checkIndex(index, children.length)];
+  }
+
+  /** The number of child vectors; zero for scalar forms. */
+  public int childCount() {
+    ensureOpen();
+    return children.length;
+  }
+
+  /**
+   * Grows the independent child domain {@code index} of a list or dense union, in place and
+   * geometrically under the governor, so it can hold at least {@code rows} rows. Existing child
+   * values, validity, and offsets are copied (recorded as growth, not as a data copy) and new rows
+   * start valid; a struct or fixed-list grandchild grows with its parent. A denied growth leaves
+   * the previous child storage usable. Views taken before the growth must not be used after it.
+   *
+   * @throws IllegalStateException for other forms, slices, or a closed or stale vector
+   * @throws IllegalArgumentException if {@code rows} is outside the child capacity range
+   */
+  public void ensureChildCapacity(int index, int rows) {
+    ensureOpen();
+    if (layout.form() != VectorLayout.Form.LIST && layout.form() != VectorLayout.Form.DENSE_UNION) {
+      throw new IllegalStateException(
+          "only list and union children have growable domains, got " + layout.form());
+    }
+    if (slice) {
+      throw new IllegalStateException("a slice cannot grow its retained child domain");
+    }
+    VectorLayout.checkChildCapacity(rows);
+    ValueVector child = children[java.util.Objects.checkIndex(index, children.length)];
+    if (rows <= child.capacity) {
+      return;
+    }
+    long doubled = Math.min(2L * child.capacity, Limits.MAX_VECTOR_CAPACITY);
+    child.growTo((int) Math.max(rows, doubled));
+  }
+
+  /**
+   * Grows a parentless child-domain vector, such as a materialized nested store from {@link
+   * #allocateChild}, in place and geometrically under the governor so it can hold at least {@code
+   * rows} rows; see {@link #ensureChildCapacity} for the growth contract. Batch vectors keep their
+   * fixed capacity, and a child grows only through its parent.
+   *
+   * @throws IllegalStateException for batch vectors, slices, children, or a closed or stale vector
+   */
+  public void ensureDomainCapacity(int rows) {
+    ensureOpen();
+    if (state != null || slice || adoptedAsChild) {
+      throw new IllegalStateException(
+          "only a parentless child-domain vector grows in place; batch vectors, slices, and"
+              + " children do not");
+    }
+    VectorLayout.checkChildCapacity(rows);
+    if (rows <= capacity) {
+      return;
+    }
+    long doubled = Math.min(2L * capacity, Limits.MAX_VECTOR_CAPACITY);
+    growTo((int) Math.max(rows, doubled));
+  }
+
+  /** The int32 list offset entry {@code entry} of the window, {@code 0 <= entry <= capacity}. */
+  public int listOffset(int entry) {
+    ensureOpen();
+    requireForm(VectorLayout.Form.LIST);
+    if (entry < 0 || entry > capacity) {
+      throw new IndexOutOfBoundsException(
+          "list offset entry " + entry + " outside [0, " + capacity + "]");
+    }
+    return offsets.get(NativeLayouts.LE_INT, ((long) base + entry) << 2);
+  }
+
+  /** Writes the int32 list offset entry {@code entry} of the window. */
+  public void setListOffset(int entry, int offset) {
+    ensureOpen();
+    requireForm(VectorLayout.Form.LIST);
+    if (entry < 0 || entry > capacity) {
+      throw new IndexOutOfBoundsException(
+          "list offset entry " + entry + " outside [0, " + capacity + "]");
+    }
+    offsets.set(NativeLayouts.LE_INT, ((long) base + entry) << 2, offset);
+  }
+
+  /** The int8 dense-union type ID of row {@code index}. */
+  public byte typeIdAt(int index) {
+    ensureOpen();
+    requireForm(VectorLayout.Form.DENSE_UNION);
+    return value.get(ValueLayout.JAVA_BYTE, (long) base + checkRowIndex(index));
+  }
+
+  /** The int32 dense-union offset of row {@code index} into its member. */
+  public int unionOffsetAt(int index) {
+    ensureOpen();
+    requireForm(VectorLayout.Form.DENSE_UNION);
+    return offsets.get(NativeLayouts.LE_INT, ((long) base + checkRowIndex(index)) << 2);
+  }
+
+  /** Writes the type ID and member offset of dense-union row {@code index}. */
+  public void setUnionRow(int index, byte typeId, int memberOffset) {
+    ensureOpen();
+    requireForm(VectorLayout.Form.DENSE_UNION);
+    long row = (long) base + checkRowIndex(index);
+    value.set(ValueLayout.JAVA_BYTE, row, typeId);
+    offsets.set(NativeLayouts.LE_INT, row << 2, memberOffset);
+  }
+
+  private void requireForm(VectorLayout.Form expected) {
+    if (layout.form() != expected) {
+      throw new IllegalStateException("access requires " + expected + ", got " + layout.form());
+    }
   }
 
   /** The internal-ID table-ID component segment; only defined for internal-ID layouts. */
@@ -838,7 +1623,7 @@ public final class ValueVector implements AutoCloseable {
     return switch (layout.form()) {
       case UTF8 -> new AuxiliaryBuffer.Utf8Aux(offsets, value, utf8Cursor);
       case INTERNAL_ID -> new AuxiliaryBuffer.IdAux(tableIds, idOffsets);
-      case FIXED_WIDTH, BOOLEAN, UNSUPPORTED ->
+      case FIXED_WIDTH, BOOLEAN, LIST, FIXED_LIST, STRUCT, DENSE_UNION, UNSUPPORTED ->
           throw new IllegalStateException("no auxiliary storage for " + layout.form() + " layouts");
     };
   }
@@ -860,6 +1645,33 @@ public final class ValueVector implements AutoCloseable {
   MemoryOwner.Member validityBufferForPublication() {
     ensureOpen();
     return validityBuffer;
+  }
+
+  /**
+   * Publication-boundary access to the int32 offset member of UTF-8, list, and dense-union vectors;
+   * null for every other form. Not part of the public vector API.
+   */
+  MemoryOwner.Member offsetBufferForPublication() {
+    ensureOpen();
+    return offsetBuffer;
+  }
+
+  /**
+   * Publication-boundary access to the table-ID member of internal-ID vectors; null for every other
+   * form. Not part of the public vector API.
+   */
+  MemoryOwner.Member tableIdBufferForPublication() {
+    ensureOpen();
+    return tableIdBuffer;
+  }
+
+  /**
+   * Publication-boundary access to the ID-offset member of internal-ID vectors; null for every
+   * other form. Not part of the public vector API.
+   */
+  MemoryOwner.Member idOffsetBufferForPublication() {
+    ensureOpen();
+    return idOffsetBuffer;
   }
 
   private long dataOffset(int index) {
@@ -988,11 +1800,25 @@ public final class ValueVector implements AutoCloseable {
     }
   }
 
-  /** Whether the row is null; non-nullable layouts report no nulls. */
+  /**
+   * Whether the row is null; non-nullable layouts report no nulls. A dense-union row is null
+   * exactly when the value it references in its active member is null.
+   */
   public boolean isNull(int index) {
     ensureOpen();
     checkRowIndex(index);
-    return layout.nullable() && !Validity.isValid(validity, base + index);
+    // Unions of unions resolve iteratively through their active members.
+    ValueVector vector = this;
+    long row = (long) base + index;
+    while (vector.layout.form() == VectorLayout.Form.DENSE_UNION) {
+      ValueVector member = vector.children[vector.value.get(ValueLayout.JAVA_BYTE, row)];
+      int offset = vector.offsets.get(NativeLayouts.LE_INT, row << 2);
+      member.ensureOpen();
+      member.checkRowIndex(offset);
+      vector = member;
+      row = (long) member.base + offset;
+    }
+    return vector.layout.nullable() && !Validity.isValid(vector.validity, row);
   }
 
   /**
@@ -1379,6 +2205,184 @@ public final class ValueVector implements AutoCloseable {
     previousOwner.close();
   }
 
+  /**
+   * Grows this child-domain vector in place to {@code newCapacity} rows: tied struct and fixed-list
+   * children first, then this vector's own fixed buffers, transactionally. Existing rows are
+   * copied, new validity rows start valid, and new list and UTF-8 offset entries repeat the
+   * terminal offset, so every new row reads as empty. The UTF-8 data region is kept as is. Old
+   * owners close after the swap, deferring physical release while a slice still leases them.
+   */
+  private void growTo(int newCapacity) {
+    if (newCapacity <= capacity) {
+      return;
+    }
+    if (borrowedBuffers) {
+      throw new IllegalStateException(
+          "a vector over borrowed chunk members keeps its fixed row capacity " + capacity);
+    }
+    switch (layout.form()) {
+      case STRUCT -> {
+        for (ValueVector child : children) {
+          child.growTo(newCapacity);
+        }
+      }
+      case FIXED_LIST -> children[0].growTo(layout.childCapacity(0, newCapacity, 0));
+      case BOOLEAN, FIXED_WIDTH, UTF8, INTERNAL_ID, LIST, DENSE_UNION, UNSUPPORTED -> {}
+    }
+    long[] main = mainBytes(layout, newCapacity);
+    long newValidityBytes = layout.nullable() ? validityBytes(layout, newCapacity) : -1;
+    long[] all = newValidityBytes >= 0 ? append(main, newValidityBytes) : main;
+    if (all.length == 0) {
+      capacity = newCapacity;
+      return;
+    }
+    List<MemoryOwner> created = new ArrayList<>(3);
+    List<BufferLease> newLeases = new ArrayList<>(3);
+    MemoryOwner.Member[] members;
+    MemorySegment[] segments = new MemorySegment[all.length];
+    try {
+      members =
+          all.length > 1 && MemorySizes.groupFits(all)
+              ? group(all, mainPurpose(layout), governor, scope, created)
+              : separateWithValidity(main, newValidityBytes, created);
+      for (int i = 0; i < members.length; i++) {
+        BufferLease lease = null;
+        for (int j = 0; j < i; j++) {
+          if (members[j].owner() == members[i].owner()) {
+            lease = newLeases.get(j);
+          }
+        }
+        if (lease == null) {
+          lease = members[i].owner().lease();
+        }
+        newLeases.add(lease);
+        segments[i] = segmentOf(members[i], lease);
+        VectorAllocators.zero(segments[i]);
+      }
+    } catch (RuntimeException | Error failure) {
+      closeDistinct(newLeases);
+      for (int i = created.size() - 1; i >= 0; i--) {
+        created.get(i).close();
+      }
+      throw failure;
+    }
+    int oldCapacity = capacity;
+    long copied = 0;
+    List<BufferLease> oldLeases = new ArrayList<>(4);
+    List<MemoryOwner> oldOwners = new ArrayList<>(4);
+    switch (layout.form()) {
+      case FIXED_WIDTH, BOOLEAN -> {
+        copied += copyPrefix(value, segments[0], layout.domainDataBytes(oldCapacity));
+        retire(valueBuffer, valueLease, oldLeases, oldOwners);
+        valueBuffer = members[0];
+        valueLease = newLeases.get(0);
+        value = segments[0];
+      }
+      case UTF8, LIST -> {
+        copied += copyPrefix(offsets, segments[0], layout.domainOffsetBytes(oldCapacity));
+        int terminal = segments[0].get(NativeLayouts.LE_INT, (long) oldCapacity << 2);
+        for (long entry = oldCapacity + 1L; entry <= newCapacity; entry++) {
+          segments[0].set(NativeLayouts.LE_INT, entry << 2, terminal);
+        }
+        retire(offsetBuffer, offsetLease, oldLeases, oldOwners);
+        offsetBuffer = members[0];
+        offsetLease = newLeases.get(0);
+        offsets = segments[0];
+      }
+      case INTERNAL_ID -> {
+        copied += copyPrefix(tableIds, segments[0], layout.domainIdBytes(oldCapacity));
+        copied += copyPrefix(idOffsets, segments[1], layout.domainIdBytes(oldCapacity));
+        retire(tableIdBuffer, tableIdLease, oldLeases, oldOwners);
+        retire(idOffsetBuffer, idOffsetLease, oldLeases, oldOwners);
+        tableIdBuffer = members[0];
+        tableIdLease = newLeases.get(0);
+        tableIds = segments[0];
+        idOffsetBuffer = members[1];
+        idOffsetLease = newLeases.get(1);
+        idOffsets = segments[1];
+      }
+      case DENSE_UNION -> {
+        copied += copyPrefix(value, segments[0], layout.domainDataBytes(oldCapacity));
+        copied += copyPrefix(offsets, segments[1], layout.domainOffsetBytes(oldCapacity));
+        retire(valueBuffer, valueLease, oldLeases, oldOwners);
+        retire(offsetBuffer, offsetLease, oldLeases, oldOwners);
+        valueBuffer = members[0];
+        valueLease = newLeases.get(0);
+        value = segments[0];
+        offsetBuffer = members[1];
+        offsetLease = newLeases.get(1);
+        offsets = segments[1];
+      }
+      case FIXED_LIST, STRUCT -> {}
+      case UNSUPPORTED -> throw new AssertionError("unsupported layouts are never constructed");
+    }
+    if (newValidityBytes >= 0) {
+      MemorySegment grown = segments[main.length];
+      copied += copyPrefix(validity, grown, layout.domainValidityBytes(oldCapacity));
+      Validity.fillRange(grown, oldCapacity, newCapacity, true);
+      Validity.clearPublicationTail(grown, newCapacity, grown.byteSize() << 3);
+      retire(validityBuffer, validityLease, oldLeases, oldOwners);
+      validityBuffer = members[main.length];
+      validityLease = newLeases.get(main.length);
+      validity = grown;
+      nulls.markValid(oldCapacity, newCapacity);
+    }
+    capacity = newCapacity;
+    metrics.recordCopy(CopyReason.GROW, copied);
+    metrics.recordResize();
+    closeDistinct(oldLeases);
+    for (MemoryOwner owner : oldOwners) {
+      owner.close();
+    }
+  }
+
+  private MemoryOwner.Member[] separateWithValidity(
+      long[] main, long validityBytes, List<MemoryOwner> created) {
+    MemoryOwner.Member[] mainMembers =
+        main.length > 1 && MemorySizes.groupFits(main)
+            ? group(main, mainPurpose(layout), governor, scope, created)
+            : separate(main, mainPurpose(layout), governor, scope, created);
+    if (validityBytes < 0) {
+      return mainMembers;
+    }
+    MemoryOwner.Member[] members = Arrays.copyOf(mainMembers, main.length + 1);
+    members[main.length] =
+        separate(new long[] {validityBytes}, MemoryPurpose.VALIDITY, governor, scope, created)[0];
+    return members;
+  }
+
+  private static long copyPrefix(MemorySegment from, MemorySegment to, long bytes) {
+    long length = Math.min(bytes, Math.min(from.byteSize(), to.byteSize()));
+    MemorySegment.copy(from, 0, to, 0, length);
+    return length;
+  }
+
+  private static void retire(
+      MemoryOwner.Member member,
+      BufferLease lease,
+      List<BufferLease> leases,
+      List<MemoryOwner> owners) {
+    if (lease != null && !leases.contains(lease)) {
+      leases.add(lease);
+    }
+    if (member != null && !owners.contains(member.owner())) {
+      owners.add(member.owner());
+    }
+  }
+
+  private static void closeDistinct(List<BufferLease> leases) {
+    for (int i = 0; i < leases.size(); i++) {
+      BufferLease lease = leases.get(i);
+      boolean earlier = false;
+      for (int j = 0; j < i; j++) {
+        earlier |= leases.get(j) == lease;
+      }
+      if (!earlier) {
+        lease.close();
+      }
+    }
+  }
+
   private long readOffset(long index) {
     return offsets.get(NativeLayouts.LE_INT, MemorySizes.checkedMultiply(index, 4L)) & 0xFFFFFFFFL;
   }
@@ -1390,7 +2394,10 @@ public final class ValueVector implements AutoCloseable {
   /**
    * A zero-copy view over {@code [fromRow, fromRow + rowCount)} of this vector: fresh leases from
    * the same owners, an adjusted base, and no copied bytes. Slices of slices accumulate their bit
-   * and byte offsets.
+   * and byte offsets. A nested slice retains its children: struct children are sliced at the same
+   * rows, a fixed-list child at the rows scaled by the list size, and list and union children keep
+   * their whole retained domains, so parent offsets stay valid. Closing the original leaves the
+   * slice readable until it closes.
    */
   public ValueVector slice(int fromRow, int rowCount) {
     ensureOpen();
@@ -1413,11 +2420,29 @@ public final class ValueVector implements AutoCloseable {
             offsetBuffer,
             tableIdBuffer,
             idOffsetBuffer,
-            nulls);
+            nulls,
+            children.length == 0 ? NO_CHILDREN : new ValueVector[children.length]);
     try {
       sliced.leaseAndCache();
+      for (int i = 0; i < children.length; i++) {
+        ValueVector child = children[i];
+        sliced.children[i] =
+            switch (layout.form()) {
+              case STRUCT -> child.slice(fromRow, rowCount);
+              case FIXED_LIST ->
+                  child.slice(fromRow * layout.listSize(), rowCount * layout.listSize());
+              case LIST, DENSE_UNION -> child.retainedDomain();
+              case BOOLEAN, FIXED_WIDTH, UTF8, INTERNAL_ID, UNSUPPORTED ->
+                  throw new AssertionError("scalar layouts have no children");
+            };
+      }
     } catch (RuntimeException | Error failure) {
       sliced.closeLeases();
+      for (ValueVector child : sliced.children) {
+        if (child != null) {
+          child.close();
+        }
+      }
       throw failure;
     }
     sliced.poolGuard = this.poolGuard;
@@ -1431,11 +2456,23 @@ public final class ValueVector implements AutoCloseable {
   }
 
   /**
+   * A zero-copy slice of this independent child domain that keeps its exact window, so the parent's
+   * offsets address the same rows.
+   */
+  private ValueVector retainedDomain() {
+    ValueVector retained = slice(0, capacity);
+    retained.base = base;
+    retained.count = count;
+    return retained;
+  }
+
+  /**
    * Restores the reusable output state: all-valid validity with a cleared publication tail, base
-   * and count back to zero, and for UTF-8 a zero cursor with all offsets cleared. Data bytes are
-   * not zeroed; lengths and validity make stale bytes unreachable. Only the allocating vector may
-   * be reset: a slice is a shared read-side window, and resetting one would rewrite the parent's
-   * validity and offsets.
+   * and count back to zero, for UTF-8 a zero cursor with all offsets cleared, for lists zero
+   * offsets (every row an empty list), and for unions zero type IDs and offsets; every child is
+   * reset the same way, so no level exposes the previous batch. Data bytes are not zeroed; lengths
+   * and validity make stale bytes unreachable. Only the allocating vector may be reset: a slice is
+   * a shared read-side window, and resetting one would rewrite the parent's validity and offsets.
    */
   public void resetForReuse() {
     ensureOpen();
@@ -1451,11 +2488,23 @@ public final class ValueVector implements AutoCloseable {
     }
     nulls.mayHaveNulls = false;
     nulls.allValidEnd = capacity;
-    if (layout.form() == VectorLayout.Form.UTF8) {
-      // The whole offsets buffer covers capacity + 1 entries; zeroing all of it allocates nothing.
-      offsets.fill((byte) 0);
-      utf8Cursor = 0;
-      utf8ReservedEnd = -1;
+    switch (layout.form()) {
+      case UTF8 -> {
+        // The whole offsets buffer covers capacity + 1 entries; zeroing all of it allocates
+        // nothing.
+        offsets.fill((byte) 0);
+        utf8Cursor = 0;
+        utf8ReservedEnd = -1;
+      }
+      case LIST -> offsets.fill((byte) 0);
+      case DENSE_UNION -> {
+        value.fill((byte) 0);
+        offsets.fill((byte) 0);
+      }
+      case BOOLEAN, FIXED_WIDTH, INTERNAL_ID, FIXED_LIST, STRUCT, UNSUPPORTED -> {}
+    }
+    for (ValueVector child : children) {
+      child.resetForReuse();
     }
   }
 
@@ -1471,6 +2520,47 @@ public final class ValueVector implements AutoCloseable {
     }
     closed = true;
     closeLeases();
+    for (int i = children.length - 1; i >= 0; i--) {
+      if (children[i] != null) {
+        children[i].close();
+      }
+    }
+  }
+
+  /**
+   * Closes a parentless child-domain vector, such as a materialized nested store, and releases its
+   * whole tree's owners now instead of at scope close: a store discarded mid-query (a top-k
+   * reduction, a released partition) returns its bytes immediately. Physical release still waits
+   * for any foreign lease or publication retain. Idempotent.
+   *
+   * @throws IllegalStateException for batch vectors, slices, and children
+   */
+  public void closeAndReleaseStorage() {
+    if (state != null || slice || adoptedAsChild) {
+      throw new IllegalStateException(
+          "only a parentless child-domain vector releases its own storage");
+    }
+    close();
+    closeOwners();
+  }
+
+  /**
+   * The allocated bytes of this vector tree's buffers: every validity, value, offset, internal-ID,
+   * and grown UTF-8 data region of every node. Diagnostics and memory accounting only.
+   */
+  public long allocatedTreeBytes() {
+    ensureOpen();
+    long total = 0;
+    for (MemorySegment segment :
+        new MemorySegment[] {value, validity, offsets, tableIds, idOffsets}) {
+      if (segment != null) {
+        total = MemorySizes.checkedAdd(total, segment.byteSize());
+      }
+    }
+    for (ValueVector child : children) {
+      total = MemorySizes.checkedAdd(total, child.allocatedTreeBytes());
+    }
+    return total;
   }
 
   /** Whether {@link #close()} has won; closed vectors reject every access. */
@@ -1627,6 +2717,9 @@ public final class ValueVector implements AutoCloseable {
   void attachPoolGuard(PoolGuard guard, long generation) {
     this.poolGuard = guard;
     this.poolGeneration = generation;
+    for (ValueVector child : children) {
+      child.attachPoolGuard(guard, generation);
+    }
   }
 
   /**
@@ -1665,8 +2758,33 @@ public final class ValueVector implements AutoCloseable {
     this.tableIds = source.tableIds;
     this.idOffsets = source.idOffsets;
     this.nulls = source.nulls;
+    this.utf8Cursor = source.utf8Cursor;
+    this.unionScratch = source.unionScratch;
+    // Shared: the source shell is stale once this borrow shell exists.
+    this.viewChildren = source.viewChildren;
+    this.adoptedAsChild = source.adoptedAsChild;
+    this.borrowedBuffers = source.borrowedBuffers;
     this.poolGuard = guard;
     this.poolGeneration = generation;
+    // The slot's schema-sized child container is reused across borrows: each borrow refills it
+    // with fresh generation-checked child shells, so no array is allocated per acquisition. The
+    // stale source shell fails every accessor before it could reach the refilled container, and
+    // child references saved from an earlier borrow keep their own stale shells.
+    this.children = source.children;
+    for (int i = 0; i < children.length; i++) {
+      ValueVector previous = children[i];
+      ValueVector shell = new ValueVector(previous, guard, generation);
+      // Child shells keep their window: an independent child domain's base and count are its own
+      // state, reset by the pool like every other level.
+      shell.base = previous.base;
+      shell.count = previous.count;
+      children[i] = shell;
+    }
+  }
+
+  /** The child container itself, for pool reuse checks in tests; not a public accessor. */
+  ValueVector[] childContainer() {
+    return children;
   }
 
   /**
@@ -1676,11 +2794,45 @@ public final class ValueVector implements AutoCloseable {
    * aliases.
    */
   boolean hasExtraAuthority() {
-    return extraAuthority(valueBuffer)
+    if (extraAuthority(valueBuffer)
         || extraAuthority(validityBuffer)
         || extraAuthority(offsetBuffer)
         || extraAuthority(tableIdBuffer)
-        || extraAuthority(idOffsetBuffer);
+        || extraAuthority(idOffsetBuffer)) {
+      return true;
+    }
+    for (ValueVector child : children) {
+      if (child.hasExtraAuthority()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * The bytes this vector tree currently holds in data regions that can grow or that a pool retains
+   * per slot: fixed data, Boolean bitmaps, the grown UTF-8 data region, union type IDs, and the
+   * offsets of lists and unions, summed over every descendant. Used for pool retention ceilings, so
+   * an oversized child store discards its slot.
+   */
+  long retainedDataBytes() {
+    if (closed) {
+      return 0;
+    }
+    long total =
+        switch (layout.form()) {
+          case FIXED_WIDTH, BOOLEAN, UTF8, DENSE_UNION -> value.byteSize();
+          case INTERNAL_ID, FIXED_LIST, STRUCT -> 0L;
+          case LIST -> offsets.byteSize();
+          case UNSUPPORTED -> throw new AssertionError("unsupported layouts are never constructed");
+        };
+    if (layout.form() == VectorLayout.Form.DENSE_UNION) {
+      total = MemorySizes.checkedAdd(total, offsets.byteSize());
+    }
+    for (ValueVector child : children) {
+      total = MemorySizes.checkedAdd(total, child.retainedDataBytes());
+    }
+    return total;
   }
 
   // The shell holds one lease per distinct owner, shared by the buffers of a group.

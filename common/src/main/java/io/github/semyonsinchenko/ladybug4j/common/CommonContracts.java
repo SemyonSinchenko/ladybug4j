@@ -2,7 +2,6 @@ package io.github.semyonsinchenko.ladybug4j.common;
 
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.implemented;
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.partial;
-import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.placeholder;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
@@ -262,7 +261,9 @@ public final class CommonContracts {
           "LBJ-common-vector-layout",
           Set.of(),
           "bit-packed Boolean, checked fixed width, int32-offset UTF-8, and named internal-ID"
-              + " forms; nested/extension forms are explicit metadata that reject before"
+              + " forms, plus the structural Arrow list, fixed-size list, struct, and dense-union"
+              + " forms with complete child metadata, validated up to the contract nesting depth"
+              + " before allocation; extension forms are explicit metadata that reject before"
               + " allocation");
 
   /** Stateless Arrow-polarity validity utility. */
@@ -330,7 +331,11 @@ public final class CommonContracts {
           "LBJ-common-value-vector",
           Set.of(StateOwnership.BATCH_LOCAL),
           "fixed-width, bit-packed Boolean, UTF-8, and internal-ID layouts over Arrow-compatible "
-              + "buffers; nested/extension layouts are rejected");
+              + "buffers, and nested list, fixed-size list, struct, and dense-union vectors with "
+              + "ordered child vectors, independent list and union child domains, batch-validated "
+              + "offsets and union rows, zero-copy slices, recursive lifetime and pool reuse; "
+              + "extension layouts are rejected; native nested decode and nested SQL are not "
+              + "provided");
 
   /** Checked writable-region token enforcing one writer per vector unless ranges are disjoint. */
   public static final SupportEntry WRITABLE_REGION =
@@ -343,9 +348,46 @@ public final class CommonContracts {
               + "rejected and disjoint ranges must be declared explicitly; the token is a checked "
               + "discipline and vector setters do not enforce it");
 
-  /** The stable rejection path for nested and extension vector layouts. */
+  /**
+   * The structural mapping from complete logical types to nested execution layouts and the stable
+   * rejection path for layouts execution cannot hold. Partial because graph value types, extension
+   * layouts, native nested decode, and nested SQL binding and functions are not provided.
+   */
   public static final SupportEntry NESTED_VECTORS =
-      placeholder("common", "NestedVectors", "LBJ-common-nested-vectors");
+      partial(
+          "common",
+          "NestedVectors",
+          "LBJ-common-nested-vectors",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "structural execution layouts of complete LIST, ARRAY, STRUCT, MAP (as a list of"
+              + " KEY/VALUE structs), and UNION (as a dense union of its members) types, leaving"
+              + " native type declarations unchanged; NODE, REL, RECURSIVE_REL, extension and"
+              + " unsupported leaf layouts fail with the stable diagnostic; native nested decode,"
+              + " nested SQL binding, and MAP functions are not provided");
+
+  /** The recursive zero-copy publication boundary of a canonical vector tree. */
+  public static final SupportEntry NESTED_PUBLICATION =
+      implemented(
+          "common",
+          "NestedPublication",
+          "LBJ-common-nested-publication",
+          Set.of(StateOwnership.BATCH_LOCAL),
+          "transactional publication retains of every buffer of a canonical base-zero vector"
+              + " tree in Arrow schema preorder and C Data buffer order, with bounded ranges,"
+              + " recursive validity tails, and exact-once release or transfer; slices and"
+              + " selections must be materialized first");
+
+  /** The explicit Arrow Java IPC/export boundary over nested publications. */
+  public static final SupportEntry NESTED_ARROW_VECTORS =
+      implemented(
+          "common",
+          "NestedArrowVectors",
+          "LBJ-common-nested-arrow-vectors",
+          Set.of(StateOwnership.BATCH_LOCAL),
+          "zero-copy Arrow Java list, fixed-size list, struct, dense-union, Boolean, UTF-8,"
+              + " 1/2/4/8-byte fixed-width, and internal-ID (offset, table struct) vectors over"
+              + " retained nested publication buffers for Arrow IPC, with exact-once view and"
+              + " retain release; other fixed widths fail with the stable diagnostic");
 
   /** Ordered-selection contract of the single runtime hierarchy. */
   public static final SupportEntry SELECTION_VECTOR =
@@ -716,6 +758,8 @@ public final class CommonContracts {
         VALUE_VECTOR,
         WRITABLE_REGION,
         NESTED_VECTORS,
+        NESTED_PUBLICATION,
+        NESTED_ARROW_VECTORS,
         SELECTION_VECTOR,
         DATA_CHUNK,
         DATA_CHUNK_STATE,

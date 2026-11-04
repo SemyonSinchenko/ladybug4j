@@ -9,6 +9,10 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.vector.NestedPublication;
+import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.MainContracts;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
@@ -31,6 +35,7 @@ import org.apache.arrow.memory.BufferAllocator;
 import org.apache.arrow.memory.RootAllocator;
 import org.apache.arrow.vector.types.DateUnit;
 import org.apache.arrow.vector.types.FloatingPointPrecision;
+import org.apache.arrow.vector.types.UnionMode;
 import org.apache.arrow.vector.types.pojo.ArrowType;
 import org.apache.arrow.vector.types.pojo.Field;
 import org.apache.arrow.vector.types.pojo.FieldType;
@@ -43,6 +48,17 @@ import org.apache.arrow.vector.types.pojo.Schema;
  * {@code utf8}, because result strings use {@code int64} offsets; the contract's {@code
  * Types.ArrowFormat} keeps recording native's format. Every logical type that can reach a result
  * column has a mapping; {@link #requireExportable} enforces that at prepare.
+ *
+ * <p>Internally constructed results may also carry nested columns, which SQL binding still rejects:
+ * {@code LIST} exports as {@code +l} and {@code ARRAY} as {@code +w:<size>}, both with one child
+ * {@code l} as native {@code ArrowConverter}; {@code STRUCT} as {@code +s} with its fields; {@code
+ * UNION} as {@code +ud:0,1,...} with its members and no tag child. A {@code MAP} exports
+ * structurally as its storage, a {@code +l} of {@code entries} structs of {@code KEY} and {@code
+ * VALUE}; the semantic {@code +m} mapping is not provided. Leaves inside a nested value use the
+ * nested storage directly: {@code BOOL} is bit-packed {@code b} and {@code STRING} is {@code utf8}
+ * ({@code int32} offsets), so a nested column crosses with no copy; other leaves use their scalar
+ * mapping. The schema needs every child type, so it is built from complete {@link LogicalType}s; a
+ * bare nested type ID has no mapping.
  *
  * <p>Native counterpart: {@code ArrowConverter} in {@code src/include/common/arrow/
  * arrow_converter.h}.
@@ -146,25 +162,107 @@ public final class ArrowExport {
   }
 
   /**
-   * The schema of columns {@code names} of logical types {@code types}, in order. Every field is
-   * nullable; an {@code INTERNAL_ID} field is a struct of the non-nullable {@code int64} children
-   * {@code offset} and {@code table}.
+   * The schema of columns {@code names} of the complete logical types {@code types}, in order.
+   * Every field is nullable; an {@code INTERNAL_ID} field, also inside a nested value, is a struct
+   * of the non-nullable {@code int64} children {@code offset} and {@code table}. A nested type's
+   * shape is checked as its execution layout is, so an invalid shape fails here, before any batch
+   * is taken or retained.
    *
    * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException {@code
-   *     LBJ-main-arrow-export-type} naming the first column without a mapping
+   *     LBJ-main-arrow-export-type} naming the first column with a type, or a descendant type,
+   *     without a mapping
+   * @throws IllegalArgumentException for an invalid nested shape, such as a union of no members
    */
-  static Schema schema(List<String> names, List<LogicalTypeId> types) {
-    requireExportable(names, types);
+  static Schema schema(List<String> names, List<LogicalType> types) {
     List<Field> fields = new ArrayList<>(names.size());
     for (int c = 0; c < names.size(); c++) {
-      LogicalTypeId type = types.get(c);
-      List<Field> children = null;
-      if (type == LogicalTypeId.INTERNAL_ID) {
-        children = List.of(idChild("offset"), idChild("table"));
+      LogicalType type = types.get(c);
+      if (isNested(type)) {
+        NestedVectors.layoutOf(type);
       }
-      fields.add(new Field(names.get(c), FieldType.nullable(mapping(type).arrowType()), children));
+      fields.add(field(names.get(c), names.get(c), type, false));
     }
     return new Schema(fields);
+  }
+
+  private static boolean isNested(LogicalType type) {
+    return switch (type.extraTypeInfo()) {
+      case LogicalType.ListTypeInfo list -> true;
+      case LogicalType.ArrayTypeInfo array -> true;
+      case LogicalType.StructTypeInfo struct ->
+          type.id() == LogicalTypeId.STRUCT || type.id() == LogicalTypeId.UNION;
+      case LogicalType.DecimalTypeInfo decimal -> false;
+      case LogicalType.None none -> false;
+    };
+  }
+
+  /**
+   * The field {@code name} of {@code type} in column {@code column}; {@code inside} for a
+   * descendant of a nested column, whose leaves use the nested storage formats.
+   */
+  private static Field field(String column, String name, LogicalType type, boolean inside) {
+    return switch (type.extraTypeInfo()) {
+      case LogicalType.ListTypeInfo list ->
+          new Field(
+              name,
+              FieldType.nullable(ArrowType.List.INSTANCE),
+              List.of(
+                  field(
+                      column,
+                      type.id() == LogicalTypeId.MAP ? "entries" : "l",
+                      list.child(),
+                      true)));
+      case LogicalType.ArrayTypeInfo array ->
+          new Field(
+              name,
+              FieldType.nullable(new ArrowType.FixedSizeList((int) array.numElements())),
+              List.of(field(column, "l", array.child(), true)));
+      case LogicalType.StructTypeInfo struct -> {
+        if (type.id() != LogicalTypeId.STRUCT && type.id() != LogicalTypeId.UNION) {
+          throw unmapped(column, type);
+        }
+        // A native union's first field is its tag, which the dense union carries as type IDs.
+        int first = type.id() == LogicalTypeId.UNION ? 1 : 0;
+        List<Field> children = new ArrayList<>(struct.fields().size());
+        for (int i = first; i < struct.fields().size(); i++) {
+          LogicalType.StructField member = struct.fields().get(i);
+          children.add(field(column, member.name(), member.type(), true));
+        }
+        if (type.id() == LogicalTypeId.STRUCT) {
+          yield new Field(name, FieldType.nullable(ArrowType.Struct.INSTANCE), children);
+        }
+        int[] typeIds = new int[children.size()];
+        for (int i = 0; i < typeIds.length; i++) {
+          typeIds[i] = i;
+        }
+        yield new Field(
+            name, FieldType.nullable(new ArrowType.Union(UnionMode.Dense, typeIds)), children);
+      }
+      case LogicalType.DecimalTypeInfo decimal -> throw unmapped(column, type);
+      case LogicalType.None none -> leaf(column, name, type.id(), inside);
+    };
+  }
+
+  private static Field leaf(String column, String name, LogicalTypeId type, boolean inside) {
+    Mapping mapping = mapping(type);
+    if (mapping == null) {
+      throw unmapped(column, LogicalType.of(type));
+    }
+    if (type == LogicalTypeId.INTERNAL_ID) {
+      return new Field(
+          name,
+          FieldType.nullable(mapping.arrowType()),
+          List.of(idChild("offset"), idChild("table")));
+    }
+    ArrowType arrowType =
+        inside && type == LogicalTypeId.STRING ? ArrowType.Utf8.INSTANCE : mapping.arrowType();
+    return new Field(name, FieldType.nullable(arrowType), null);
+  }
+
+  private static RuntimeException unmapped(String column, LogicalType type) {
+    return Placeholder.fail(
+        MainContracts.ARROW_EXPORT_TYPE,
+        "column '" + column + "' has logical type " + type + ", which has no export");
   }
 
   private static Field idChild(String name) {
@@ -239,10 +337,10 @@ public final class ArrowExport {
    */
   static ResultStreamReader resultStream(QueryResult result, MemoryManager memory) {
     List<String> names = new ArrayList<>(result.columnCount());
-    List<LogicalTypeId> types = new ArrayList<>(result.columnCount());
+    List<LogicalType> types = new ArrayList<>(result.columnCount());
     for (int c = 0; c < result.columnCount(); c++) {
       names.add(result.columnName(c));
-      types.add(result.columnType(c));
+      types.add(result.columnLogicalType(c));
     }
     return resultStream(names, types, result::next, result::detach, result.holder(), memory);
   }
@@ -254,7 +352,7 @@ public final class ArrowExport {
    */
   static ResultStreamReader resultStream(
       List<String> names,
-      List<LogicalTypeId> types,
+      List<LogicalType> types,
       Supplier<ResultBatch> next,
       Runnable release,
       ResultHolder holder,
@@ -272,9 +370,9 @@ public final class ArrowExport {
 
     private final Supplier<ResultBatch> next;
     private final Runnable release;
-    private final List<LogicalTypeId> types;
+    private final List<LogicalType> types;
 
-    LiveSource(Supplier<ResultBatch> next, Runnable release, List<LogicalTypeId> types) {
+    LiveSource(Supplier<ResultBatch> next, Runnable release, List<LogicalType> types) {
       this.next = next;
       this.release = release;
       this.types = List.copyOf(types);
@@ -308,7 +406,7 @@ public final class ArrowExport {
   }
 
   private static ResultStreamReader.Table table(
-      ResultBatch.Published published, List<LogicalTypeId> types, ExportedResult.Batch into) {
+      ResultBatch.Published published, List<LogicalType> types, ExportedResult.Batch into) {
     long rows = published.rows();
     List<ResultStreamReader.Column> columns = new ArrayList<>(published.columns().size());
     for (int c = 0; c < published.columns().size(); c++) {
@@ -317,7 +415,7 @@ public final class ArrowExport {
           switch (column.form()) {
             case FIXED ->
                 new ResultStreamReader.Column(
-                    fixedLayout(column.width(), types.get(c)),
+                    fixedLayout(column.width(), types.get(c).id()),
                     column.validity(),
                     column.values(),
                     null,
@@ -350,10 +448,29 @@ public final class ArrowExport {
                     column.values(),
                     into.childValidity(rows),
                     0);
+            case NESTED -> nested(column.nodes(), into);
           };
       columns.add(exported);
     }
     return new ResultStreamReader.Table(rows, columns);
+  }
+
+  /**
+   * A nested column over its published nodes, with the export's shared all-valid child bitmap when
+   * an internal-ID leaf needs it. Adds no copy: every node's buffers are the batch's own.
+   */
+  private static ResultStreamReader.Column nested(
+      List<NestedPublication.Node> nodes, ExportedResult.Batch into) {
+    long idRows = -1;
+    for (int n = 0; n < nodes.size(); n++) {
+      NestedPublication.Node node = nodes.get(n);
+      if (node.layout().form() == VectorLayout.Form.INTERNAL_ID) {
+        idRows = Math.max(idRows, node.length());
+      }
+    }
+    PublishedBuffer childValidity = idRows >= 0 ? into.childValidity(Math.max(1, idRows)) : null;
+    return new ResultStreamReader.Column(
+        ResultStreamReader.Layout.NESTED, null, null, null, null, childValidity, 0, nodes);
   }
 
   private static ResultStreamReader.Layout fixedLayout(int width, LogicalTypeId type) {

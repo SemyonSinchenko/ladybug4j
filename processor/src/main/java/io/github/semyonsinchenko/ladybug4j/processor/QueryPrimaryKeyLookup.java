@@ -304,6 +304,9 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
    */
   private static long copy(VectorView source, int row, ValueVector out, int position, int domain) {
     ValueForm form = ValueForm.of(out.layout());
+    if (form.nested()) {
+      throw new IllegalStateException("primary-key lookup copies no nested value: " + out.layout());
+    }
     boolean isNull = source.mayHaveNulls() && !source.isValid(row);
     if (form == ValueForm.UTF8) {
       out.resetForReuse();
@@ -333,6 +336,8 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
         case BOOLEAN -> BooleanValues.copyVectorValue(source, row, view, 0);
         case INTERNAL_ID -> InternalIdValues.copyVectorValue(source, row, view, 0);
         case UTF8 -> throw new IllegalStateException("a string value is not fixed-width");
+        // Node-table scans produce no nested property vectors; the guard above rejects them.
+        case LIST, FIXED_LIST, STRUCT, DENSE_UNION -> throw new AssertionError(form);
       }
     }
     return form == ValueForm.INTERNAL_ID ? 16 : Math.max(1, form.byteWidth());

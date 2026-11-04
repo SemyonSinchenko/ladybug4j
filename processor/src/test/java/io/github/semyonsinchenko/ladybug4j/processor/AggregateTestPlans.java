@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
@@ -349,9 +350,11 @@ final class AggregateTestPlans {
     }
     List<AggregateSpec> specs = specs(source, keys, aggregates);
     List<LogicalTypeId> keyTypes = new ArrayList<>();
+    List<LogicalType> completeKeyTypes = new ArrayList<>();
     List<String> keyNames = new ArrayList<>();
     for (DataPos key : keys) {
       keyTypes.add(source.chunks.get(key.chunkPosition()).types().get(key.vectorPosition()));
+      completeKeyTypes.add(LogicalType.of(keyTypes.getLast()));
       keyNames.add("k" + keyNames.size());
     }
     List<LogicalTypeId> outputTypes = new ArrayList<>(keyTypes);
@@ -386,7 +389,7 @@ final class AggregateTestPlans {
     } else {
       HashAggregate hash =
           new HashAggregate(
-              sinkId, input, keyNames, keys, keyTypes, specs, descriptor, inputScope, cap);
+              sinkId, input, keyNames, keys, completeKeyTypes, specs, descriptor, inputScope, cap);
       sink = hash;
       scan =
           new HashAggregateScan(

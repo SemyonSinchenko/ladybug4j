@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import java.util.List;
 
 /**
@@ -13,8 +14,13 @@ import java.util.List;
  * in ascending order, as {@link NodeTableScanState} emits them. Only row metrics are counted: the
  * source touches no pages.
  *
- * <p>Lifetime: one worker; the scan holds primitive cursors and one position scratch array sized at
- * construction, so steady-state batches allocate nothing per row.
+ * <p>Nested columns are copied from their frozen store with one {@link NestedValues} per projected
+ * nested slot, over a store view taken at construction, so a batch gathers exactly the selected
+ * rows through the shared copy operations.
+ *
+ * <p>Lifetime: one worker; the scan holds primitive cursors, one position scratch array sized at
+ * construction, and the nested copy state, so steady-state batches allocate nothing per row. The
+ * nested store views stay valid until the owning {@link InMemoryTables} close.
  */
 final class InMemoryNodeTableScan implements NodeTableScan {
 
@@ -25,6 +31,8 @@ final class InMemoryNodeTableScan implements NodeTableScan {
   private final SemiMask mask;
   private final ScanMetrics metrics = new ScanMetrics();
   private final int[] positions = new int[WINDOW];
+  private final NestedValues[] nestedCopies;
+  private final VectorView[] nestedViews;
   private long cursor;
   private long end;
   private boolean closed;
@@ -34,6 +42,16 @@ final class InMemoryNodeTableScan implements NodeTableScan {
     this.columnIds = columnIds;
     this.mask = mask;
     this.end = table.cardinality();
+    this.nestedCopies = new NestedValues[columnIds.length];
+    this.nestedViews = new VectorView[columnIds.length];
+    for (int slot = 0; slot < columnIds.length; slot++) {
+      if (columnIds[slot] != NodeTableSource.INTERNAL_ID_COLUMN_ID
+          && table.column(columnIds[slot]).isNested()) {
+        InMemoryColumn column = table.column(columnIds[slot]);
+        nestedCopies[slot] = new NestedValues(column.layout(), column.storeGovernor());
+        nestedViews[slot] = column.nestedStoreView();
+      }
+    }
   }
 
   @Override
@@ -155,6 +173,8 @@ final class InMemoryNodeTableScan implements NodeTableScan {
         for (int i = 0; i < count; i++) {
           ids.setId(i, tableId, positions[i]);
         }
+      } else if (nestedCopies[slot] != null) {
+        nestedCopies[slot].append(nestedViews[slot], positions, 0, count, output.vector(slot), 0);
       } else {
         table.column(columnIds[slot]).write(output.vector(slot), positions, count);
       }
@@ -169,6 +189,14 @@ final class InMemoryNodeTableScan implements NodeTableScan {
 
   @Override
   public void close() {
+    if (closed) {
+      return;
+    }
     closed = true;
+    for (NestedValues copies : nestedCopies) {
+      if (copies != null) {
+        copies.close();
+      }
+    }
   }
 }

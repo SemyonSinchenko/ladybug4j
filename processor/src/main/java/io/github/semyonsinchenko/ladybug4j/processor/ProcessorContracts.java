@@ -296,8 +296,10 @@ public final class ProcessorContracts {
           "LBJ-processor-result-batch",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           "at most 16,384 flat result rows owning their own buffers, string offsets from zero, with"
-              + " typed column accessors; readable after its stream and database closed, until"
-              + " closed");
+              + " typed column accessors and complete column types; internally constructed nested"
+              + " list, fixed-size list, struct, and dense-union columns publish their canonical"
+              + " value trees by transactional zero-copy retains; readable after its stream and"
+              + " database closed, until closed");
 
   /** ResultHolder. */
   public static final SupportEntry RESULT_HOLDER =
@@ -504,7 +506,9 @@ public final class ProcessorContracts {
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "worker-local flat tables of fixed-width, Boolean, string, and internal-ID columns"
               + " expanding factorized tuples times multiplicity, combined by worker index and"
-              + " finalized once; other column types are not collected");
+              + " finalized once; internally typed nested columns are gathered once into canonical"
+              + " result storage with descendant copy bytes counted; other column types are not"
+              + " collected");
 
   /** Deferred physical contract SecondaryIndexScan. */
   public static final SupportEntry SECONDARY_INDEX_SCAN =
@@ -544,7 +548,10 @@ public final class ProcessorContracts {
               + " Arrow-layout key, payload, and list columns, 64-bit entry references, zeroed"
               + " per-entry state as one column array per chunk, partitions released"
               + " independently; insert-or-find through a fixed worker directory whose resets"
-              + " seal runs, published per partition without merging; another key type fails at"
+              + " seal runs, published per partition without merging; internally constructed keys"
+              + " of complete LIST, ARRAY, STRUCT, structural MAP, and dense UNION types over those"
+              + " leaves (non-empty structs, no graph types) hash and compare with native nested"
+              + " semantics through the shared nested owner; another key type fails at"
               + " construction");
 
   /** SemiMasker: the node-key semi masker of sideways information passing. */
@@ -635,7 +642,9 @@ public final class ProcessorContracts {
               + " ties in any order, deterministic with one worker; SKIP and LIMIT count result"
               + " rows after factorization and multiplicity, at the top-k or, when skip + limit"
               + " overflows, at the full sort's scan; unflat payload groups stay factorized and"
-              + " multiplicity is a row weight; per-worker sorted runs in Arrow-layout columns"
+              + " multiplicity is a row weight; nested list, fixed-size list, struct, and"
+              + " dense-union payloads move through the shared nested storage while nested keys"
+              + " stay unsupported; per-worker sorted runs in Arrow-layout columns"
               + " leased from EXECUTION, LSD radix sorted, merged by a single-threaded scan; top-k"
               + " state bounded by max(10240, 2 x (skip + limit)) rows per worker with a boundary"
               + " filter; LIMIT 0 stores nothing; memory denial fails with"

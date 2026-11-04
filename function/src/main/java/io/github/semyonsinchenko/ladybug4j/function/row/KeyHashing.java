@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.function.row;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
+import java.lang.foreign.MemorySegment;
 
 /**
  * The one scalar "hash the key value at a position" dispatch. A null hashes to native's {@code
@@ -41,5 +42,107 @@ public final class KeyHashing {
       case INTERNAL_ID ->
           HashDefinitions.hashInternalId(view.tableIdAt(position), view.offsetAt(position));
     };
+  }
+
+  /**
+   * The native hashes of {@code view}'s values at {@code positions[0..count)} into {@code
+   * out[0..count)}: one switch over the key type, then one counted loop. Nested traversal hashes
+   * its scalar leaves through this method.
+   */
+  public static void hashInto(
+      KeyType type, VectorView view, int[] positions, int count, long[] out) {
+    boolean nulls = view.mayHaveNulls();
+    switch (type) {
+      case BOOL -> {
+        for (int i = 0; i < count; i++) {
+          int p = positions[i];
+          out[i] =
+              nulls && !view.isValid(p)
+                  ? NativeFormat.HASH_NULL
+                  : HashDefinitions.hashBool(view.getBoolean(p));
+        }
+      }
+      case INT8, UINT8 -> {
+        boolean unsigned = type == KeyType.UINT8;
+        for (int i = 0; i < count; i++) {
+          int p = positions[i];
+          byte value = view.getByte(p);
+          out[i] =
+              nulls && !view.isValid(p)
+                  ? NativeFormat.HASH_NULL
+                  : HashDefinitions.hashInteger(unsigned ? Byte.toUnsignedLong(value) : value);
+        }
+      }
+      case INT16, UINT16 -> {
+        boolean unsigned = type == KeyType.UINT16;
+        for (int i = 0; i < count; i++) {
+          int p = positions[i];
+          short value = view.getShort(p);
+          out[i] =
+              nulls && !view.isValid(p)
+                  ? NativeFormat.HASH_NULL
+                  : HashDefinitions.hashInteger(unsigned ? Short.toUnsignedLong(value) : value);
+        }
+      }
+      case INT32, UINT32 -> {
+        boolean unsigned = type == KeyType.UINT32;
+        for (int i = 0; i < count; i++) {
+          int p = positions[i];
+          int value = view.getInt(p);
+          out[i] =
+              nulls && !view.isValid(p)
+                  ? NativeFormat.HASH_NULL
+                  : HashDefinitions.hashInteger(unsigned ? Integer.toUnsignedLong(value) : value);
+        }
+      }
+      case INT64, UINT64 -> {
+        for (int i = 0; i < count; i++) {
+          int p = positions[i];
+          out[i] =
+              nulls && !view.isValid(p)
+                  ? NativeFormat.HASH_NULL
+                  : HashDefinitions.hashInteger(view.getLong(p));
+        }
+      }
+      case FLOAT -> {
+        for (int i = 0; i < count; i++) {
+          int p = positions[i];
+          out[i] =
+              nulls && !view.isValid(p)
+                  ? NativeFormat.HASH_NULL
+                  : HashDefinitions.hashFloat(view.getFloat(p));
+        }
+      }
+      case DOUBLE -> {
+        for (int i = 0; i < count; i++) {
+          int p = positions[i];
+          out[i] =
+              nulls && !view.isValid(p)
+                  ? NativeFormat.HASH_NULL
+                  : HashDefinitions.hashDouble(view.getDouble(p));
+        }
+      }
+      case STRING -> {
+        MemorySegment data = view.data();
+        for (int i = 0; i < count; i++) {
+          int p = positions[i];
+          if (nulls && !view.isValid(p)) {
+            out[i] = NativeFormat.HASH_NULL;
+          } else {
+            long start = view.utf8Start(p);
+            out[i] = HashDefinitions.hashString(data, start, (int) (view.utf8End(p) - start));
+          }
+        }
+      }
+      case INTERNAL_ID -> {
+        for (int i = 0; i < count; i++) {
+          int p = positions[i];
+          out[i] =
+              nulls && !view.isValid(p)
+                  ? NativeFormat.HASH_NULL
+                  : HashDefinitions.hashInternalId(view.tableIdAt(p), view.offsetAt(p));
+        }
+      }
+    }
   }
 }

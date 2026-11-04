@@ -712,13 +712,13 @@ class ValueVectorTest {
       assertThrows(IllegalArgumentException.class, () -> ids.setId(0, null));
 
       // Named struct-of-arrays access only: writing through the named segments is visible through
-      // getId, and there is no positional child accessor to reach.
+      // getId, and the components are not positional child vectors.
       ids.tableIdData().setAtIndex(ValueLayout.JAVA_LONG, 1, 42);
       ids.idOffsetData().setAtIndex(ValueLayout.JAVA_LONG, 1, 43);
       assertEquals(new InternalId(42, 43), ids.getId(1));
-      for (var method : ValueVector.class.getDeclaredMethods()) {
-        assertFalse(method.getName().toLowerCase().contains("child"), method.getName());
-      }
+      assertEquals(0, ids.childCount());
+      assertThrows(IndexOutOfBoundsException.class, () -> ids.child(0));
+      assertEquals(0, ids.view().childCount());
       assertThrows(IllegalStateException.class, ids::dataSnapshot);
       assertThrows(IllegalStateException.class, () -> ids.getInt(0));
 

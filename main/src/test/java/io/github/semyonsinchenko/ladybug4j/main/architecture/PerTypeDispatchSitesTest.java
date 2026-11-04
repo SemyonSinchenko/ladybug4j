@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,6 +18,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
 import javax.tools.JavaFileObject;
+import javax.tools.SimpleJavaFileObject;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
@@ -27,7 +29,10 @@ import org.junit.jupiter.api.Test;
  * io.github.semyonsinchenko.ladybug4j.function.row.ValueForm} or {@link
  * io.github.semyonsinchenko.ladybug4j.function.row.KeyType} anywhere in main sources, and, in the
  * touched files, a {@code switch} over {@code PhysicalTypeId}, {@code VectorLayout.Form} or an
- * {@code int} byte width. An unlisted site and a listed site that no longer exists both fail.
+ * {@code int} byte width. An unlisted site and a listed site that no longer exists both fail. The
+ * nested-value sites of change 108 are deliberate: one structural owner, {@code
+ * function.row.NestedValues}, dispatches once per schema node and batch, and is the only row-format
+ * file besides {@code ValueForm.of} that switches over a vector layout form.
  */
 class PerTypeDispatchSitesTest {
 
@@ -102,10 +107,30 @@ class PerTypeDispatchSitesTest {
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/KeyHashing.java:hashAt"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/KeyHashing.java:hashInto"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/KeyShape.java:logicalOfPhysical"
+              + " [io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/KeyType.java:ofOrNull"
               + " [io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId]",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/NestedValues.java:appendPlaceholders"
+              + " [io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form]",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/NestedValues.java:copyNode"
+              + " [io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form]",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/NestedValues.java:equalLeaves"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/NestedValues.java:expandOne"
+              + " [io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form]",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/NestedValues.java:expandPairs"
+              + " [io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form]",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/NestedValues.java:foldPairs"
+              + " [io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form]",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/NestedValues.java:hashNode"
+              + " [io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/ValueForm.java:fixed"
               + " [int]",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/ValueForm.java:nested"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/ValueForm.java:of"
               + " [io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/AggregateMerge.java:applyDistinct"
@@ -122,7 +147,7 @@ class PerTypeDispatchSitesTest {
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/QueryPrimaryKeyLookup.java:copy"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/ResultBatch.java:publish"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/ResultBatch.java:publishColumn"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:append"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
@@ -143,8 +168,138 @@ class PerTypeDispatchSitesTest {
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/TableColumnGather.java:writeFixed"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]");
 
+  /**
+   * The structural owner of nested values (change 108): within the row-format files, the only
+   * dispatch over a vector layout form besides {@code ValueForm.of} lives in {@code NestedValues},
+   * so no operator or row owner grows a second nested traversal or copy loop.
+   */
+  private static final String NESTED_OWNER = FUNCTION + "row/NestedValues.java:";
+
   @Test
   void everyDispatchSiteIsPinned() throws IOException {
+    assertEquals(PINNED, sites(scan().sites()));
+  }
+
+  @Test
+  void onlyTheStructuralOwnerDispatchesOverNestedLayouts() throws IOException {
+    for (String site : sites(scan().sites())) {
+      if (site.endsWith("[" + LAYOUT_FORM + "]")
+          && !site.startsWith(FUNCTION + "row/ValueForm.java:of ")) {
+        assertTrue(
+            site.startsWith(NESTED_OWNER), "layout-form dispatch outside NestedValues: " + site);
+      }
+    }
+  }
+
+  /**
+   * The only row-format dispatches allowed inside a loop body, each in a loop over plan- or
+   * schema-sized items, never over rows, values, or pairs: the hash-chain key comparison walks the
+   * key columns of one candidate entry; the row buffer and the DISTINCT merge dispatch once per
+   * column or per chunk; the structural owner dispatches once per schema node and batch. A switch
+   * placed in any other loop, such as a per-row or per-pair batch loop, fails this test.
+   */
+  private static final List<String> LOOP_ALLOWED =
+      List.of(
+          FUNCTION
+              + "row/NestedValues.java:appendPlaceholders"
+              + " [io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form]",
+          FUNCTION
+              + "row/NestedValues.java:expandOne"
+              + " [io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form]",
+          PROCESSOR
+              + "AggregateMerge.java:applyDistinct"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
+          PROCESSOR
+              + "HashTable.java:keysEqual"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          PROCESSOR
+              + "RowBuffer.java:append"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
+          PROCESSOR
+              + "RowBuffer.java:appendRows"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
+          PROCESSOR
+              + "RowBuffer.java:chunkBufferBytes"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
+          PROCESSOR
+              + "RowBuffer.java:copyRows"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
+          PROCESSOR
+              + "RowBuffer.java:copyRows"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]#2",
+          PROCESSOR
+              + "RowBuffer.java:ensureRows"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]");
+
+  @Test
+  void noRowFormatDispatchRunsInsideABatchLoop() throws IOException {
+    List<SwitchScanner.Site> inLoops = new ArrayList<>();
+    for (SwitchScanner.Site site : scan().sites()) {
+      if (site.inLoop()) {
+        inLoops.add(site);
+      }
+    }
+    assertEquals(LOOP_ALLOWED, sites(inLoops), "type switches inside loop bodies");
+  }
+
+  /** The loop gate sees a switch planted in a per-row loop, and not one hoisted before it. */
+  @Test
+  void theLoopGateCatchesAPlantedPerRowSwitch() throws IOException {
+    String planted =
+        """
+        class Planted {
+          enum Form { A, B }
+          int perRow(Form form, int[] rows) {
+            int sum = 0;
+            for (int row : rows) {
+              switch (form) {
+                case A -> sum += row;
+                case B -> sum -= row;
+              }
+            }
+            return sum;
+          }
+          int hoisted(Form form, int[] rows) {
+            int sign = switch (form) { case A -> 1; case B -> -1; };
+            int sum = 0;
+            int i = 0;
+            while (i < rows.length) {
+              sum += sign * rows[i++];
+            }
+            return sum;
+          }
+          Runnable lambdaInLoop(Form form) {
+            Runnable last = null;
+            for (int i = 0; i < 2; i++) {
+              last = () -> { switch (form) { case A, B -> {} } };
+            }
+            return last;
+          }
+        }
+        """;
+    JavaFileObject source =
+        new SimpleJavaFileObject(URI.create("string:///Planted.java"), JavaFileObject.Kind.SOURCE) {
+          @Override
+          public CharSequence getCharContent(boolean ignoreEncodingErrors) {
+            return planted;
+          }
+        };
+    List<String> sites = new ArrayList<>();
+    try (StandardJavaFileManager fileManager =
+        ToolProvider.getSystemJavaCompiler()
+            .getStandardFileManager(null, null, StandardCharsets.UTF_8)) {
+      for (SwitchScanner.Site site :
+          SwitchScanner.scan(
+                  List.of(source), System.getProperty("java.class.path"), fileManager, s -> "P")
+              .sites()) {
+        sites.add(site.member() + " " + site.inLoop());
+      }
+    }
+    // A lambda body is its own scope: the loop around its creation is not a loop over its rows.
+    assertEquals(List.of("perRow true", "hoisted false", "lambdaInLoop false"), sites);
+  }
+
+  private static SwitchScanner.Report scan() throws IOException {
     String property = System.getProperty("ladybug4j.scanSourceRoots");
     assertNotNull(property, "ladybug4j.scanSourceRoots is not set by main/build.gradle.kts");
     Path rootDir = Path.of(System.getProperty("ladybug4j.rootDir", ".")).toAbsolutePath();
@@ -171,23 +326,30 @@ class PerTypeDispatchSitesTest {
               fileManager,
               source -> rootDir.relativize(Path.of(source.toUri())).toString());
     }
-    assertEquals(PINNED, sites(report.sites()));
+    return report;
+  }
+
+  /**
+   * Whether a switch is a row-format dispatch: over {@code ValueForm} or {@code KeyType} anywhere,
+   * or over a physical type, a layout form or an {@code int} width in a touched file.
+   */
+  private static boolean inspected(SwitchScanner.Site site) {
+    boolean rowType =
+        site.selectorType().equals(VALUE_FORM) || site.selectorType().equals(KEY_TYPE);
+    boolean touched = TOUCHED.contains(site.source()) || site.source().contains("/function/row/");
+    boolean rowFormat =
+        site.selectorType().equals(PHYSICAL_TYPE_ID)
+            || site.selectorType().equals(LAYOUT_FORM)
+            || site.selectorType().equals(INT);
+    return rowType || (touched && rowFormat);
   }
 
   private static List<String> sites(List<SwitchScanner.Site> sites) {
     List<String> inspected = new ArrayList<>();
     for (SwitchScanner.Site site : sites) {
-      boolean rowType =
-          site.selectorType().equals(VALUE_FORM) || site.selectorType().equals(KEY_TYPE);
-      boolean touched = TOUCHED.contains(site.source()) || site.source().contains("/function/row/");
-      boolean rowFormat =
-          site.selectorType().equals(PHYSICAL_TYPE_ID)
-              || site.selectorType().equals(LAYOUT_FORM)
-              || site.selectorType().equals(INT);
-      if (!rowType && !(touched && rowFormat)) {
-        continue;
+      if (inspected(site)) {
+        inspected.add(site.source() + ":" + site.member() + " [" + site.selectorType() + "]");
       }
-      inspected.add(site.source() + ":" + site.member() + " [" + site.selectorType() + "]");
     }
     // A method may hold more than one dispatch over the same type; number them in source order.
     Map<String, Integer> occurrences = new LinkedHashMap<>();

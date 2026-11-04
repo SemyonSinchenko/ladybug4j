@@ -168,7 +168,8 @@ public final class StorageGraphLoader {
           layout.byteWidth() == 4
               ? new RowReferenceEvaluator.Date(vector.getInt(row))
               : (Object) vector.getLong(row);
-      case UNSUPPORTED -> throw new IllegalStateException("unsupported layout");
+      case LIST, FIXED_LIST, STRUCT, DENSE_UNION, UNSUPPORTED ->
+          throw new IllegalStateException("unsupported layout");
     };
   }
 }

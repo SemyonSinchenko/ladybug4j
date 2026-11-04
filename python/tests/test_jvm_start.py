@@ -10,6 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import _child
+import _test_classes
 import pytest
 
 import ladybug4j
@@ -37,9 +38,12 @@ def test_the_jvm_has_every_required_option_and_the_vendored_jar(jvm):
         assert managed in arguments
     assert any(argument.startswith("-XX:ErrorFile=" + str(jvm)) for argument in arguments)
     class_path = str(jpype.JClass("java.lang.System").getProperty("java.class.path")).split(":")
-    # JPype always appends its own support jar after the caller's class path.
+    # JPype always appends its own support jar after the caller's class path; between them only
+    # the suite's Java test-support classes (see _test_classes), never anything of the package.
+    support = [str(_test_classes.directory())] if _test_classes.directory().is_dir() else []
     assert class_path[0] == str(jar)
-    assert [Path(entry).name for entry in class_path[1:]] == ["org.jpype.jar"]
+    assert class_path[1:-1] == support
+    assert Path(class_path[-1]).name == "org.jpype.jar"
 
 
 def test_the_jvm_is_sized_from_the_process_memory_limit(jvm):

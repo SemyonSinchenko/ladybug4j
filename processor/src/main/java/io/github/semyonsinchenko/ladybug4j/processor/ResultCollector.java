@@ -6,9 +6,11 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
+import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
@@ -60,13 +62,20 @@ public final class ResultCollector implements PhysicalOperator {
   private final PhysicalOperator child;
   private final boolean root;
   private final List<String> names;
-  private final List<LogicalTypeId> types;
+  private final List<LogicalType> types;
+  private final List<LogicalTypeId> typeIds;
   private final List<VectorLayout> layouts;
   private final List<DataPos> payloads;
   private final int[] expandedChunks;
   private final ResultSetDescriptor descriptor;
   private final int hash;
 
+  /**
+   * A collector of scalar columns of {@code types}; a nested ID has no complete type and fails
+   * here.
+   *
+   * @throws IllegalArgumentException for a nested or decimal type ID, which needs its complete type
+   */
   ResultCollector(
       int id,
       PhysicalOperator child,
@@ -76,20 +85,83 @@ public final class ResultCollector implements PhysicalOperator {
       List<DataPos> payloads,
       int[] expandedChunks,
       ResultSetDescriptor descriptor) {
+    this(id, child, root, names, scalarTypes(types), payloads, expandedChunks, descriptor);
+  }
+
+  /**
+   * A collector of columns of the complete logical types {@code types}. A nested column's layout is
+   * the structural layout of its complete type ({@link NestedVectors#layoutOf}); the collector
+   * gathers its selected rows once into canonical base-zero result storage through the shared
+   * nested operations, counting every descendant byte as a {@code RESULT} copy.
+   */
+  static ResultCollector withTypes(
+      int id,
+      PhysicalOperator child,
+      boolean root,
+      List<String> names,
+      List<LogicalType> types,
+      List<DataPos> payloads,
+      int[] expandedChunks,
+      ResultSetDescriptor descriptor) {
+    return new ResultCollector(
+        id,
+        child,
+        root,
+        names,
+        types.toArray(new LogicalType[0]),
+        payloads,
+        expandedChunks,
+        descriptor);
+  }
+
+  private ResultCollector(
+      int id,
+      PhysicalOperator child,
+      boolean root,
+      List<String> names,
+      LogicalType[] types,
+      List<DataPos> payloads,
+      int[] expandedChunks,
+      ResultSetDescriptor descriptor) {
     this.id = id;
     this.child = child;
     this.root = root;
     this.names = List.copyOf(names);
-    this.types = List.copyOf(types);
-    List<VectorLayout> resolved = new ArrayList<>(types.size());
-    for (LogicalTypeId type : types) {
-      resolved.add(VectorLayouts.of(type));
+    this.types = List.of(types);
+    List<LogicalTypeId> ids = new ArrayList<>(types.length);
+    List<VectorLayout> resolved = new ArrayList<>(types.length);
+    for (LogicalType type : types) {
+      ids.add(type.id());
+      resolved.add(layoutOf(type));
     }
+    this.typeIds = List.copyOf(ids);
     this.layouts = List.copyOf(resolved);
     this.payloads = List.copyOf(payloads);
     this.expandedChunks = expandedChunks.clone();
     this.descriptor = descriptor;
     this.hash = 31 * id + PhysicalOperatorType.RESULT_COLLECTOR.stableCode();
+  }
+
+  private static LogicalType[] scalarTypes(List<LogicalTypeId> types) {
+    LogicalType[] complete = new LogicalType[types.size()];
+    for (int c = 0; c < complete.length; c++) {
+      complete[c] = LogicalType.of(types.get(c));
+    }
+    return complete;
+  }
+
+  /** The scalar layout of the type's ID, as the storage decoders produce, or the nested layout. */
+  static VectorLayout layoutOf(LogicalType type) {
+    return switch (type.extraTypeInfo()) {
+      case LogicalType.ListTypeInfo list -> NestedVectors.layoutOf(type);
+      case LogicalType.ArrayTypeInfo array -> NestedVectors.layoutOf(type);
+      case LogicalType.StructTypeInfo struct ->
+          type.id() == LogicalTypeId.STRUCT || type.id() == LogicalTypeId.UNION
+              ? NestedVectors.layoutOf(type)
+              : VectorLayouts.of(type.id());
+      case LogicalType.DecimalTypeInfo decimal -> VectorLayouts.of(type.id());
+      case LogicalType.None none -> VectorLayouts.of(type.id());
+    };
   }
 
   @Override
@@ -126,7 +198,13 @@ public final class ResultCollector implements PhysicalOperator {
     return names;
   }
 
+  /** The result column type IDs. */
   List<LogicalTypeId> types() {
+    return typeIds;
+  }
+
+  /** The complete result column types. */
+  List<LogicalType> logicalTypes() {
     return types;
   }
 

@@ -41,8 +41,6 @@ python/src/ladybug4j/jars/*.jar
 .agents-memory/
 
 # CLI
-bin/
-# One-time SSH key pair for the change 104 AWS session
-/aws-session-key
-/aws-session-key.pub
 agent-key.pem
+.codex-container
+.dsh

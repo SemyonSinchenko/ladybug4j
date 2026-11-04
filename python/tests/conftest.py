@@ -4,9 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import _test_classes
 import pytest
 
 pytest_plugins = ["_guard"]
+
+# The Java test-support classes, such as the nested stream producer, join every test JVM.
+_test_classes.install()
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 # The jar smoke run's database: Person, Organisation, Place, Tag, and their edges.

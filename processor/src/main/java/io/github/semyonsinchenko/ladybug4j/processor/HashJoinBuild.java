@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
-import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
@@ -135,7 +135,7 @@ final class HashJoinBuild implements PhysicalOperator {
     return new HashTable(
         id,
         context,
-        Collections.nCopies(keys.size(), PhysicalTypeId.INTERNAL_ID),
+        Collections.nCopies(keys.size(), LogicalType.INTERNAL_ID),
         payloadLayouts,
         listLayouts,
         0,

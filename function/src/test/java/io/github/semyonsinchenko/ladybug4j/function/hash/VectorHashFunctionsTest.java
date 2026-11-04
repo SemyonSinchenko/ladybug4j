@@ -333,7 +333,8 @@ class VectorHashFunctionsTest {
       case FIXED_4 -> KeyType.INT32;
       case UTF8 -> KeyType.STRING;
       case INTERNAL_ID -> KeyType.INTERNAL_ID;
-      case FIXED_1, FIXED_2, FIXED_16 -> throw new AssertionError(layout);
+      case FIXED_1, FIXED_2, FIXED_16, LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
+          throw new AssertionError(layout);
     };
   }
 }

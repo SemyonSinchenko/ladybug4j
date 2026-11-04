@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.main.client;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.vector.NestedPublication;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch.PublishedBuffer;
 import java.io.IOException;
 import java.lang.foreign.MemorySegment;
@@ -19,9 +20,10 @@ import org.apache.arrow.vector.types.pojo.Schema;
  * The Arrow reader behind an exported stream: each batch request takes the next batch from its
  * {@link BatchSource} and exports exactly that batch as one Arrow array. Every buffer of an array
  * is a whole-batch view, starting at offset 0, of a buffer its export holds: a result batch's own
- * buffer, or one the export allocated. Arrays are loaded through the reader's one reused root and
- * loader; producing one allocates no native memory beyond its packed Boolean bitmaps and a constant
- * number of objects per column.
+ * buffer, or one the export allocated; a nested column's buffers are the bounded ranges its
+ * publication names, node by node in schema preorder. Arrays are loaded through the reader's one
+ * reused root and loader; producing one allocates no native memory beyond its packed Boolean
+ * bitmaps and a constant number of objects per column and per nested schema node.
  *
  * <p>A failure of the source becomes an {@link IOException} whose text starts with the failure's
  * stable diagnostic; Arrow Java's stream exporter reports it as {@code get_next} error {@code EIO}
@@ -49,7 +51,12 @@ final class ResultStreamReader extends ArrowReader {
     /** {@code large_utf8}: validity, {@code int64} offsets from zero, and bytes. */
     LARGE_UTF8,
     /** {@code struct<offset: int64, table: int64>}: validity; children with all-valid bitmaps. */
-    ID_STRUCT
+    ID_STRUCT,
+    /**
+     * A list, fixed-size list, struct, or dense union: {@link Column#nodes()} in schema preorder;
+     * an internal-ID node becomes the {@code ID_STRUCT} struct with {@code childValidity} children.
+     */
+    NESTED
   }
 
   /**
@@ -57,7 +64,8 @@ final class ResultStreamReader extends ArrowReader {
    * the string bytes, or the node offsets of an internal ID; {@code offsets} the string offsets;
    * {@code tableIds} and {@code childValidity} the table IDs and the all-valid child bitmap of an
    * internal ID. Buffers a layout does not use are {@code null}. {@code bytes} is the length of a
-   * string column's bytes.
+   * string column's bytes. {@code nodes} is the published value tree of a {@code NESTED} column,
+   * whose internal-ID leaves use {@code childValidity}, sized for the longest of them.
    */
   record Column(
       Layout layout,
@@ -66,7 +74,21 @@ final class ResultStreamReader extends ArrowReader {
       PublishedBuffer offsets,
       PublishedBuffer tableIds,
       PublishedBuffer childValidity,
-      long bytes) {}
+      long bytes,
+      List<NestedPublication.Node> nodes) {
+
+    /** A scalar column. */
+    Column(
+        Layout layout,
+        PublishedBuffer validity,
+        PublishedBuffer values,
+        PublishedBuffer offsets,
+        PublishedBuffer tableIds,
+        PublishedBuffer childValidity,
+        long bytes) {
+      this(layout, validity, values, offsets, tableIds, childValidity, bytes, null);
+    }
+  }
 
   /** One exported batch; its columns follow the schema's fields. */
   record Table(long rows, List<Column> columns) {}
@@ -150,6 +172,10 @@ final class ResultStreamReader extends ArrowReader {
 
   /** Appends the field nodes and whole-batch buffer views of {@code column}. */
   private void addColumn(Column column, int n, ExportedResult.Batch batch) {
+    if (column.layout() == Layout.NESTED) {
+      addNested(column, batch);
+      return;
+    }
     long bitmapBytes = (n + 7L) >>> 3;
     nodes.add(new ArrowFieldNode(n, n - validCount(column.validity().segment(), n)));
     buffers.add(batch.view(column.validity().retain(), 0, bitmapBytes));
@@ -172,7 +198,46 @@ final class ResultStreamReader extends ArrowReader {
         buffers.add(batch.view(column.childValidity().retain(), 0, bitmapBytes));
         buffers.add(batch.view(column.tableIds().retain(), 0, (long) n << 3));
       }
+      case NESTED -> throw new AssertionError("nested columns are added by addNested");
     }
+  }
+
+  /**
+   * Appends the field nodes and bounded buffer views of a nested column, node by node in schema
+   * preorder: each node's published null count and its buffers in C Data order. An absent validity
+   * slot of a non-nullable node is Arrow's empty buffer; an internal-ID leaf becomes a struct of
+   * its {@code offset} and {@code table} arrays over the shared all-valid child bitmap.
+   */
+  private void addNested(Column column, ExportedResult.Batch batch) {
+    for (NestedPublication.Node node : column.nodes()) {
+      long length = node.length();
+      List<NestedPublication.Buffer> parts = node.buffers();
+      nodes.add(new ArrowFieldNode(length, node.nullCount()));
+      switch (node.layout().form()) {
+        case INTERNAL_ID -> {
+          long bitmapBytes = (length + 7) >>> 3;
+          buffers.add(view(parts.get(0), batch));
+          nodes.add(new ArrowFieldNode(length, 0));
+          buffers.add(batch.view(column.childValidity().retain(), 0, bitmapBytes));
+          buffers.add(view(parts.get(2), batch));
+          nodes.add(new ArrowFieldNode(length, 0));
+          buffers.add(batch.view(column.childValidity().retain(), 0, bitmapBytes));
+          buffers.add(view(parts.get(1), batch));
+        }
+        case FIXED_WIDTH, BOOLEAN, UTF8, LIST, FIXED_LIST, STRUCT, DENSE_UNION -> {
+          for (int b = 0; b < parts.size(); b++) {
+            buffers.add(view(parts.get(b), batch));
+          }
+        }
+        case UNSUPPORTED -> throw new AssertionError("unsupported layouts are never published");
+      }
+    }
+  }
+
+  private ArrowBuf view(NestedPublication.Buffer part, ExportedResult.Batch batch) {
+    return part.retain() == null
+        ? allocator.getEmpty()
+        : batch.view(part.retain(), part.offset(), part.length());
   }
 
   /**

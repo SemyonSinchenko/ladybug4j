@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
@@ -57,9 +58,14 @@ public final class QueryResult implements AutoCloseable {
     return stream.columnName(column);
   }
 
-  /** The logical type of column {@code column}. */
+  /** The logical type ID of column {@code column}. */
   public LogicalTypeId columnType(int column) {
     return stream.columnType(column);
+  }
+
+  /** The complete logical type of column {@code column}, with every nested child type. */
+  public LogicalType columnLogicalType(int column) {
+    return stream.columnLogicalType(column);
   }
 
   /**

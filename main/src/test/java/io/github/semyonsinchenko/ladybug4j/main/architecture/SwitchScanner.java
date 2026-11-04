@@ -6,14 +6,19 @@ import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ConstantCaseLabelTree;
 import com.sun.source.tree.DefaultCaseLabelTree;
+import com.sun.source.tree.DoWhileLoopTree;
+import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.ForLoopTree;
 import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.SwitchExpressionTree;
 import com.sun.source.tree.SwitchTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
+import com.sun.source.tree.WhileLoopTree;
 import com.sun.source.util.JavacTask;
 import com.sun.source.util.SourcePositions;
 import com.sun.source.util.TreePath;
@@ -68,8 +73,12 @@ final class SwitchScanner {
   record Report(
       int sourceCount, List<Violation> violations, List<DefaultSite> defaults, List<Site> sites) {}
 
-  /** One switch, statement or expression, with the selector's qualified type and its member. */
-  record Site(String source, long line, String member, String selectorType) {
+  /**
+   * One switch, statement or expression, with the selector's qualified type, its member, and
+   * whether it lies inside a {@code for}, {@code while}, or {@code do} body of that member (a
+   * lambda or local class body starts a new member scope).
+   */
+  record Site(String source, long line, String member, String selectorType, boolean inLoop) {
     @Override
     public String toString() {
       return source + ":" + member + " [" + selectorType + "]";
@@ -183,7 +192,7 @@ final class SwitchScanner {
       String typeName = element == null ? String.valueOf(type) : element.getSimpleName().toString();
       String qualifiedName =
           element == null ? String.valueOf(type) : element.getQualifiedName().toString();
-      sites.add(new Site(source, line(switchTree), enclosingMember(), qualifiedName));
+      sites.add(new Site(source, line(switchTree), enclosingMember(), qualifiedName, insideLoop()));
       for (CaseTree caseTree : cases) {
         for (CaseLabelTree label : caseTree.getLabels()) {
           if (label instanceof DefaultCaseLabelTree) {
@@ -254,6 +263,27 @@ final class SwitchScanner {
 
     private long line(Tree tree) {
       return unit.getLineMap().getLineNumber(positions.getStartPosition(unit, tree));
+    }
+
+    /** Whether the current switch lies in a loop body of its enclosing method or lambda. */
+    private boolean insideLoop() {
+      for (TreePath path = getCurrentPath().getParentPath();
+          path != null;
+          path = path.getParentPath()) {
+        Tree leaf = path.getLeaf();
+        if (leaf instanceof MethodTree
+            || leaf instanceof ClassTree
+            || leaf instanceof LambdaExpressionTree) {
+          return false;
+        }
+        if (leaf instanceof ForLoopTree
+            || leaf instanceof EnhancedForLoopTree
+            || leaf instanceof WhileLoopTree
+            || leaf instanceof DoWhileLoopTree) {
+          return true;
+        }
+      }
+      return false;
     }
 
     /** The enclosing method, field, or (for initializers) class of the current switch. */

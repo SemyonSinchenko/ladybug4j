@@ -314,9 +314,8 @@ public final class DataChunk implements AutoCloseable {
       // knows the exposed row count, so the publication tail above it is cleared here as well.
       // A producer that later widens the window past rowCount must write those validity bits
       // (VectorView.fillAllValid, for example); otherwise publication reports possible nulls.
-      if (vector.layout().nullable()) {
-        vector.clearValidityFrom(rowCount);
-      }
+      // Struct and fixed-list children are cleared at the same rows; see clearValidityFrom.
+      vector.clearValidityFrom(rowCount);
     }
   }
 

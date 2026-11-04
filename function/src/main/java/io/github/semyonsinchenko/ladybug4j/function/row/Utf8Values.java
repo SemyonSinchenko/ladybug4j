@@ -117,6 +117,35 @@ public final class Utf8Values {
     return cursor;
   }
 
+  /**
+   * Appends the values of {@code positions} of {@code view} to the UTF-8 vector {@code target} at
+   * its sequential append row {@code targetRow}, with the vector's int32 offsets: one reservation,
+   * the bytes, the end offsets, then the commit. Returns the copied bytes, offsets included.
+   * Validity stays the caller's.
+   */
+  public static long appendToVector(
+      VectorView view, int[] positions, int count, ValueVector target, int targetRow) {
+    if (count == 0) {
+      return 0;
+    }
+    long total = byteCount(view, positions, count);
+    long cursor = target.reserveUtf8(targetRow, total);
+    // The target appends at base zero; its grown data region and offsets are written directly.
+    MemorySegment bytes = target.dataSnapshot();
+    MemorySegment ends = target.offsetData();
+    MemorySegment source = view.data();
+    for (int i = 0; i < count; i++) {
+      int row = positions[i];
+      long start = view.utf8Start(row);
+      long length = view.utf8End(row) - start;
+      MemorySegment.copy(source, start, bytes, cursor, length);
+      cursor += length;
+      ends.set(NativeLayouts.LE_INT, ((long) targetRow + i + 1) << 2, (int) cursor);
+    }
+    target.commitUtf8(targetRow, count);
+    return total + 4L * count;
+  }
+
   /** The bytes of {@code rows} of a stored column, summed for the caller's reservation. */
   public static long storedByteCount(MemorySegment ends, long[] rows, int from, int count) {
     long total = 0;

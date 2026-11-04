@@ -14,7 +14,12 @@ class MainContractsTest {
         "main",
         getClass().getClassLoader(),
         MainContracts.contracts(),
-        java.util.Set.of(MainContracts.class, TestDatabases.class, QueryResults.class),
+        // Test-support types in the scanned packages: test sources, never production contracts.
+        java.util.Set.of(
+            MainContracts.class,
+            TestDatabases.class,
+            QueryResults.class,
+            io.github.semyonsinchenko.ladybug4j.main.client.NestedTestStreams.class),
         "io.github.semyonsinchenko.ladybug4j.main",
         "io.github.semyonsinchenko.ladybug4j.main.client");
   }

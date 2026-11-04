@@ -5,19 +5,22 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
-import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
+import io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -31,6 +34,12 @@ import org.junit.jupiter.api.Timeout;
 class TableColumnGatherTest {
 
   private static final int ROWS = 2;
+
+  /**
+   * The steady-state heap bytes one warmed nested gather call may allocate, whatever its row count:
+   * a schema-sized constant for the output vector's view shells, never per row.
+   */
+  private static final long NESTED_GATHER_BUDGET_BYTES = 256;
 
   private final MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
   private final MemoryScope scope = MemoryScope.create("table-column-gather", ScopeRole.QUERY);
@@ -105,6 +114,7 @@ class TableColumnGatherTest {
                   ROWS,
                   out,
                   ROWS,
+                  null,
                   governor.metrics());
           assertFalse(out.view().isValid(1), "row 1 is null for " + form);
           assertTrue(out.view().isValid(0), "row 0 is valid for " + form);
@@ -125,6 +135,7 @@ class TableColumnGatherTest {
               1,
               out,
               ROWS,
+              null,
               governor.metrics());
           assertGathered(form, values[c].view(), out.view(), 1);
         }
@@ -151,6 +162,7 @@ class TableColumnGatherTest {
                       ROWS,
                       out,
                       ROWS,
+                      null,
                       governor.metrics()));
         }
       }
@@ -160,6 +172,205 @@ class TableColumnGatherTest {
       scope.close();
     }
     assertEquals(0, governor.outstandingBytes());
+  }
+
+  /**
+   * Nested payloads of every form stored across several chunks and gathered back: an unflat write
+   * in a different row order whose refs alternate chunks, at sparse positions of a wider window as
+   * a selected factorized group leaves them, and a flat write; values, nulls, placeholder rows and
+   * copy counts are exact.
+   */
+  @Test
+  @Timeout(300)
+  void nestedPayloadsGatherAcrossChunksAtSelectedPositions() {
+    int rows = 700;
+    List<VectorLayout> payloads = new ArrayList<>();
+    List<List<Object>> columns = new ArrayList<>();
+    for (LogicalType type : NestedKeyTypes.ALL) {
+      payloads.add(NestedVectors.layoutOf(type));
+      List<Object> distinct = new ArrayList<>(NestedKeyTypes.distinctValues(type));
+      distinct.add(null);
+      List<Object> values = new ArrayList<>();
+      for (int i = 0; i < TestPlans.capacity(); i++) {
+        values.add(i < rows ? distinct.get(i % distinct.size()) : null);
+      }
+      columns.add(values);
+    }
+    HashTable table = table(payloads);
+    DataChunk chunk = DataChunk.create(TestPlans.capacity(), governor, scope);
+    ValueVector key = install(chunk, 0, VectorLayout.internalId(true));
+    ValueVector hashes = install(chunk, 1, VectorLayout.fixedWidth(8, false));
+    List<ValueVector> sources = new ArrayList<>();
+    try {
+      chunk.reset(rows);
+      VectorView keyView = key.openWriteView(0, rows);
+      VectorView hashView = hashes.openWriteView(0, rows);
+      int[] tuples = new int[rows];
+      for (int i = 0; i < rows; i++) {
+        keyView.setId(i, 5, i);
+        hashView.setLong(i, 0);
+        tuples[i] = i;
+      }
+      VectorView[] payloadViews = new VectorView[payloads.size()];
+      int[] payloadFlat = new int[payloads.size()];
+      for (int c = 0; c < payloads.size(); c++) {
+        ValueVector source =
+            NestedTestValues.vector(
+                NestedKeyTypes.ALL.get(c), columns.get(c), chunk.state(), governor, scope);
+        sources.add(source);
+        payloadViews[c] = source.view();
+        payloadFlat[c] = -1;
+      }
+      HashTable.WorkerPartitions partitions =
+          table.openPartitions(governor, 0, 0, TestPlans.capacity());
+      partitions.append(
+          new VectorView[] {key.view()},
+          new int[] {-1},
+          hashes.view(),
+          payloadViews,
+          payloadFlat,
+          tuples,
+          rows,
+          new VectorView[0][],
+          new int[0][],
+          new int[0],
+          1);
+      table.publish(0, partitions);
+      table.finalizeState();
+      assertTrue(table.chunkCount(0) >= 2, "the payloads span several chunks");
+      // Entry handles of rows in a different order: alternating between the first and last chunk.
+      int count = 64;
+      long[] refs = new long[count];
+      List<Integer> sourceRows = new ArrayList<>();
+      for (int i = 0; i < count; i++) {
+        int row = i % 2 == 0 ? i : rows - 1 - i;
+        sourceRows.add(row);
+        refs[i] = handleOf(table, row);
+      }
+      // Sparse positions in a window of 3 * count rows, with runs of consecutive positions.
+      int window = 3 * count;
+      int[] positions = new int[count];
+      for (int i = 0; i < count; i++) {
+        positions[i] = i < count / 2 ? i : 2 * i + 1;
+      }
+      for (int c = 0; c < payloads.size(); c++) {
+        LogicalType type = NestedKeyTypes.ALL.get(c);
+        try (TableColumnGather.Nested nested = TableColumnGather.nested(payloads.get(c), governor);
+            ValueVector out =
+                ValueVector.allocate(
+                    payloads.get(c), TestPlans.capacity(), chunk.state(), governor, scope)) {
+          long metric = governor.metrics().snapshot().resultCopyBytes();
+          long copied =
+              TableColumnGather.write(
+                  table,
+                  TableColumnGather.Part.PAYLOAD,
+                  ValueForm.of(payloads.get(c)),
+                  c,
+                  refs,
+                  positions,
+                  count,
+                  out,
+                  window,
+                  nested,
+                  governor.metrics());
+          assertTrue(copied > 0, type + " copies descendant bytes");
+          assertEquals(copied, governor.metrics().snapshot().resultCopyBytes() - metric);
+          VectorView view = out.view();
+          assertEquals(window, view.count());
+          for (int i = 0; i < count; i++) {
+            assertEquals(
+                NestedKeyTypes.normalized(columns.get(c).get(sourceRows.get(i))),
+                NestedKeyTypes.normalized(NestedTestValues.read(view, positions[i])),
+                type + " output row " + positions[i]);
+          }
+          // The flat shape writes one stored value at the exposed position.
+          TableColumnGather.writeFlat(
+              table,
+              TableColumnGather.Part.PAYLOAD,
+              ValueForm.of(payloads.get(c)),
+              c,
+              refs[3],
+              5,
+              out,
+              window,
+              nested,
+              governor.metrics());
+          assertEquals(
+              NestedKeyTypes.normalized(columns.get(c).get(sourceRows.get(3))),
+              NestedKeyTypes.normalized(NestedTestValues.read(out.view(), 5)),
+              type + " flat");
+        }
+      }
+      // Warmed gathers allocate nothing per row: a small and a large gather, both alternating
+      // source chunks at sparse output positions, allocate the same schema-sized constant.
+      long[] handleOfRow = new long[rows];
+      for (int row = 0; row < rows; row++) {
+        handleOfRow[row] = handleOf(table, row);
+      }
+      for (int c = 0; c < payloads.size(); c++) {
+        LogicalType type = NestedKeyTypes.ALL.get(c);
+        int column = c;
+        ValueForm form = ValueForm.of(payloads.get(c));
+        long[] perRun = new long[2];
+        int[] counts = {16, 600};
+        for (int run = 0; run < 2; run++) {
+          int n = counts[run];
+          long[] gatherRefs = new long[n];
+          int[] gatherPositions = new int[n];
+          for (int i = 0; i < n; i++) {
+            gatherRefs[i] = handleOfRow[i % 2 == 0 ? i % 256 : rows - 1 - (i % 256)];
+            gatherPositions[i] = 3 * i + (i % 3);
+          }
+          int gatherWindow = 3 * n + 2;
+          try (TableColumnGather.Nested nested =
+                  TableColumnGather.nested(payloads.get(c), governor);
+              ValueVector out =
+                  ValueVector.allocate(
+                      payloads.get(c), TestPlans.capacity(), chunk.state(), governor, scope)) {
+            perRun[run] =
+                AllocationBudget.assertAtMost(
+                    type + " nested gather of " + n + " rows",
+                    NESTED_GATHER_BUDGET_BYTES,
+                    () ->
+                        TableColumnGather.write(
+                            table,
+                            TableColumnGather.Part.PAYLOAD,
+                            form,
+                            column,
+                            gatherRefs,
+                            gatherPositions,
+                            n,
+                            out,
+                            gatherWindow,
+                            nested,
+                            governor.metrics()));
+          }
+        }
+        AllocationBudget.assertRowCountIndependent(
+            type + " nested gather", perRun[0], perRun[1], NESTED_GATHER_BUDGET_BYTES);
+      }
+    } finally {
+      for (ValueVector source : sources) {
+        source.close();
+      }
+      table.close();
+      chunk.close();
+      scope.close();
+    }
+    assertEquals(0, governor.outstandingBytes());
+  }
+
+  /** The entry handle of the row whose internal-ID key offset is {@code offset}. */
+  private static long handleOf(HashTable table, long offset) {
+    for (int c = 0; c < table.chunkCount(0); c++) {
+      RowBuffer keys = table.chunkKeys(0, c);
+      for (long local = 0; local < table.chunkRows(0, c); local++) {
+        if (keys.offsetAt(local, 0) == offset) {
+          return ((long) c << table.chunkShift) | local;
+        }
+      }
+    }
+    throw new AssertionError("no entry for offset " + offset);
   }
 
   private HashTable table(List<VectorLayout> payloads) {
@@ -177,7 +388,7 @@ class TableColumnGatherTest {
     return new HashTable(
         1,
         context,
-        List.of(PhysicalTypeId.INTERNAL_ID),
+        List.of(LogicalType.INTERNAL_ID),
         payloads,
         List.of(),
         0,
@@ -257,6 +468,7 @@ class TableColumnGatherTest {
       case BOOLEAN -> ROWS;
       case UTF8 -> 3 + 4L * ROWS;
       case INTERNAL_ID -> 16L * ROWS;
+      case LIST, FIXED_LIST, STRUCT, DENSE_UNION -> throw new AssertionError(form);
     };
   }
 

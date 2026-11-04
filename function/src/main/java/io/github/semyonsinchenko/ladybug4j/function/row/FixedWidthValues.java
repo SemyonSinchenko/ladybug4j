@@ -64,7 +64,7 @@ public final class FixedWidthValues {
           out.set(ValueLayout.JAVA_BYTE, startRow + i, view.getByte(positions[i]));
         }
       }
-      case BOOLEAN, UTF8, INTERNAL_ID ->
+      case BOOLEAN, UTF8, INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
           throw new IllegalArgumentException("not a fixed-width form: " + form);
     }
   }
@@ -89,7 +89,7 @@ public final class FixedWidthValues {
       case FIXED_2 -> in.get(NativeLayouts.LE_SHORT, row << 1);
       case FIXED_1 -> in.get(ValueLayout.JAVA_BYTE, row);
       case FIXED_16 -> throw new IllegalStateException("a 16-byte value has no widened long load");
-      case BOOLEAN, UTF8, INTERNAL_ID ->
+      case BOOLEAN, UTF8, INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
           throw new IllegalStateException("not a fixed-width form: " + form);
     };
   }
@@ -163,7 +163,7 @@ public final class FixedWidthValues {
           view.setByte(i, in.get(ValueLayout.JAVA_BYTE, start + i));
         }
       }
-      case BOOLEAN, UTF8, INTERNAL_ID ->
+      case BOOLEAN, UTF8, INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
           throw new IllegalArgumentException("not a fixed-width form: " + form);
     }
     RowValidity.copyRange(validity, start, count, view);
@@ -209,7 +209,7 @@ public final class FixedWidthValues {
           view.setByte(i, in.get(ValueLayout.JAVA_BYTE, rows[from + i]));
         }
       }
-      case BOOLEAN, UTF8, INTERNAL_ID ->
+      case BOOLEAN, UTF8, INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
           throw new IllegalArgumentException("not a fixed-width form: " + form);
     }
     RowValidity.copyGather(validity, rows, from, count, view);
@@ -312,7 +312,16 @@ public final class FixedWidthValues {
           }
         }
       }
-      case FIXED_1, FIXED_2, FIXED_16, BOOLEAN, UTF8, INTERNAL_ID ->
+      case FIXED_1,
+          FIXED_2,
+          FIXED_16,
+          BOOLEAN,
+          UTF8,
+          INTERNAL_ID,
+          LIST,
+          FIXED_LIST,
+          STRUCT,
+          DENSE_UNION ->
           throw new IllegalArgumentException("no order key for " + form);
     }
   }
@@ -325,7 +334,7 @@ public final class FixedWidthValues {
       case FIXED_4 -> 4;
       case FIXED_8 -> 8;
       case FIXED_16 -> 16;
-      case BOOLEAN, UTF8, INTERNAL_ID ->
+      case BOOLEAN, UTF8, INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
           throw new IllegalArgumentException("not a fixed-width form: " + form);
     };
   }

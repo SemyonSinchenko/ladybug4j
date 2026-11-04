@@ -25,6 +25,17 @@ import java.lang.foreign.ValueLayout;
  * utf8Start(r) <= utf8End(r)} for every row, and on every value lying inside the checked first and
  * terminal offsets, only as long as no one wrote the offsets segment directly.
  *
+ * <p>Nested views carry child views prepared and validated once when the view is obtained: a read
+ * view of a list has checked every offset of its rows as nonnegative, monotonic, and inside the
+ * child window, and a read view of a dense union every type ID and per-member offset. List offsets
+ * and union offsets address rows of the child view, whose own base locates them in the child
+ * buffers. A struct child view covers the parent's rows and a fixed-list child view {@code size}
+ * rows per parent row. Parent nulls mask children without rewriting them. A dense-union row is
+ * valid exactly when its active member value is valid, resolved iteratively through nested unions.
+ * One view allocates one shell per schema node and nothing proportional to rows; a nested parent's
+ * child-view array belongs to its vector and is refilled by the vector's next view, so the child
+ * views of a nested view stay valid only until another view of the same vector is taken.
+ *
  * <p>Lifetime: borrow-only, for one batch. A view must not be stored beyond the batch, published to
  * another thread, or kept in generated or global state; the segments it carries are valid only
  * while the vector's leases are.
@@ -33,7 +44,8 @@ public final class VectorView {
 
   private static final MemorySegment EMPTY = MemorySegment.ofArray(new byte[0]);
 
-  private final VectorLayout layout;
+  static final VectorView[] NO_CHILDREN = new VectorView[0];
+
   private final int base;
   private final int count;
   private final MemorySegment data;
@@ -42,9 +54,9 @@ public final class VectorView {
   private final MemorySegment tableIds;
   private final MemorySegment idOffsets;
   private final NullTracking nulls;
+  private final VectorView[] children;
 
   VectorView(
-      VectorLayout layout,
       int base,
       int count,
       MemorySegment data,
@@ -52,8 +64,8 @@ public final class VectorView {
       MemorySegment offsets,
       MemorySegment tableIds,
       MemorySegment idOffsets,
-      NullTracking nulls) {
-    this.layout = layout;
+      NullTracking nulls,
+      VectorView[] children) {
     this.base = base;
     this.count = count;
     this.data = data == null ? EMPTY : data;
@@ -62,11 +74,12 @@ public final class VectorView {
     this.tableIds = tableIds == null ? EMPTY : tableIds;
     this.idOffsets = idOffsets == null ? EMPTY : idOffsets;
     this.nulls = nulls;
+    this.children = children;
   }
 
   /** The vector's physical layout. */
   public VectorLayout layout() {
-    return layout;
+    return nulls.layout;
   }
 
   /** The buffer row of view row zero. */
@@ -79,7 +92,10 @@ public final class VectorView {
     return count;
   }
 
-  /** Fixed-width values, the Boolean value bitmap, or UTF-8 bytes; empty for internal IDs. */
+  /**
+   * Fixed-width values, the Boolean value bitmap, UTF-8 bytes, or dense-union int8 type IDs; empty
+   * for internal IDs, lists, fixed lists, and structs.
+   */
   public MemorySegment data() {
     return data;
   }
@@ -94,7 +110,7 @@ public final class VectorView {
     return base;
   }
 
-  /** UTF-8 int32 offsets; empty for other layouts. */
+  /** UTF-8, list, or dense-union int32 offsets; empty for other layouts. */
   public MemorySegment offsets() {
     return offsets;
   }
@@ -114,6 +130,14 @@ public final class VectorView {
    * {@code false} guarantees all validity bits of the view's rows are one.
    */
   public boolean mayHaveNulls() {
+    if (nulls.union) {
+      for (VectorView member : children) {
+        if (member.mayHaveNulls()) {
+          return true;
+        }
+      }
+      return false;
+    }
     return nulls.mayHaveNulls;
   }
 
@@ -125,9 +149,70 @@ public final class VectorView {
     nulls.mayHaveNulls = true;
   }
 
-  /** Whether view row {@code row} is valid; reads no bit when the view has no nulls. */
+  /**
+   * Whether view row {@code row} is valid; reads no bit when the view has no nulls. A dense-union
+   * row is valid exactly when its active member value is valid.
+   */
   public boolean isValid(int row) {
-    return !nulls.mayHaveNulls || Validity.isValid(validity, (long) base + row);
+    if (!nulls.union) {
+      return !nulls.mayHaveNulls || Validity.isValid(validity, (long) base + row);
+    }
+    // Union of unions: follow active members iteratively, at most the nesting depth.
+    VectorView view = this;
+    int at = row;
+    while (view.nulls.union) {
+      int member = view.typeId(at);
+      at = view.unionOffset(at);
+      view = view.children[member];
+    }
+    return !view.nulls.mayHaveNulls || Validity.isValid(view.validity, (long) view.base + at);
+  }
+
+  /**
+   * The prepared view of child {@code index}: a struct field, the list child, or a union member.
+   */
+  public VectorView child(int index) {
+    return children[index];
+  }
+
+  /** The number of child views; zero for scalar forms. */
+  public int childCount() {
+    return children.length;
+  }
+
+  /** The first child-view row of the list at view row {@code row}. */
+  public int listStart(int row) {
+    return offsets.get(NativeLayouts.LE_INT, ((long) base + row) << 2);
+  }
+
+  /** The child-view row after the last element of the list at view row {@code row}. */
+  public int listEnd(int row) {
+    return offsets.get(NativeLayouts.LE_INT, ((long) base + row + 1) << 2);
+  }
+
+  /**
+   * Writes list offset entry {@code entry} ({@code 0 <= entry <= count()}) of a write view; the
+   * producer keeps the offsets monotonic and inside the child rows it publishes.
+   */
+  public void setListOffset(int entry, int offset) {
+    offsets.set(NativeLayouts.LE_INT, ((long) base + entry) << 2, offset);
+  }
+
+  /** The int8 type ID, the member index, of the dense-union row {@code row}. */
+  public int typeId(int row) {
+    return data.get(ValueLayout.JAVA_BYTE, (long) base + row);
+  }
+
+  /** The member-view row referenced by the dense-union row {@code row}. */
+  public int unionOffset(int row) {
+    return offsets.get(NativeLayouts.LE_INT, ((long) base + row) << 2);
+  }
+
+  /** Writes the type ID and member offset of the dense-union row {@code row} of a write view. */
+  public void setUnionRow(int row, int typeId, int memberOffset) {
+    long position = (long) base + row;
+    data.set(ValueLayout.JAVA_BYTE, position, (byte) typeId);
+    offsets.set(NativeLayouts.LE_INT, position << 2, memberOffset);
   }
 
   /** Marks view row {@code row} null and sets the may-have-nulls flag. */
@@ -149,7 +234,7 @@ public final class VectorView {
    * before publishing them; otherwise publication reports that the rows may be null.
    */
   public void fillAllValid() {
-    if (layout.nullable()) {
+    if (nulls.layout.nullable()) {
       long end = (long) base + count;
       Validity.fillRange(validity, base, end, true);
       nulls.markValid(base, end);

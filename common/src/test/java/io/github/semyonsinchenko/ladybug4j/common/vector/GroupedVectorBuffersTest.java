@@ -47,7 +47,7 @@ class GroupedVectorBuffersTest {
       case FIXED_WIDTH, BOOLEAN -> List.of(vector.dataSnapshot());
       case UTF8 -> List.of(vector.offsetData());
       case INTERNAL_ID -> List.of(vector.tableIdData(), vector.idOffsetData());
-      case UNSUPPORTED -> throw new AssertionError();
+      case LIST, FIXED_LIST, STRUCT, DENSE_UNION, UNSUPPORTED -> throw new AssertionError();
     };
   }
 
@@ -61,7 +61,7 @@ class GroupedVectorBuffersTest {
             VectorAllocators.allocationBytes(layout.tableIdBytes(capacity)),
             VectorAllocators.allocationBytes(layout.idOffsetBytes(capacity))
           };
-      case UNSUPPORTED -> throw new AssertionError();
+      case LIST, FIXED_LIST, STRUCT, DENSE_UNION, UNSUPPORTED -> throw new AssertionError();
     };
   }
 

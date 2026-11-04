@@ -6,14 +6,18 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctions;
-import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
+import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -25,7 +29,8 @@ import java.util.List;
  *
  * <p>Key values are Java objects: {@code Boolean}, {@code Long} for every integer type (truncated
  * to the width), {@code Double} for {@code FLOAT} and {@code DOUBLE}, {@code String}, and {@code
- * long[] {tableId, offset}} for internal IDs; {@code null} is a null key.
+ * long[] {tableId, offset}} for internal IDs; {@code null} is a null key. A nested key, built with
+ * {@link #nested}, takes {@link NestedTestValues} values and hashes through the table's shapes.
  */
 final class HashTableFixture implements AutoCloseable {
 
@@ -35,7 +40,15 @@ final class HashTableFixture implements AutoCloseable {
   final MemoryScope scope = MemoryScope.create("hash-table-test", ScopeRole.QUERY);
   final ExecutionContext context;
   final HashTable table;
+
+  /** The physical type of each scalar key; {@code null} at a nested key. */
   final List<PhysicalTypeId> types;
+
+  final List<LogicalType> logicalTypes;
+
+  /** The fixture thread's nested key operations of {@link #table}. */
+  final NestedValues[] nested;
+
   final DataChunk chunk;
   final ValueVector[] keyVectors;
   final ValueVector ids;
@@ -66,9 +79,52 @@ final class HashTableFixture implements AutoCloseable {
       boolean stringState,
       long rowLimit,
       boolean uniqueKeys) {
+    this(
+        governor,
+        options,
+        logical(types).toArray(LogicalType[]::new),
+        nullKeys,
+        stateBytes,
+        stringState,
+        rowLimit,
+        uniqueKeys);
+  }
+
+  /** A fixture keyed by complete types, nested ones included. */
+  static HashTableFixture nested(
+      MemoryGovernor governor,
+      ExecutionOptions options,
+      List<LogicalType> types,
+      HashTable.NullKeys nullKeys,
+      boolean uniqueKeys) {
+    return new HashTableFixture(
+        governor,
+        options,
+        types.toArray(LogicalType[]::new),
+        nullKeys,
+        0,
+        false,
+        HashTable.NO_ROW_LIMIT,
+        uniqueKeys);
+  }
+
+  private HashTableFixture(
+      MemoryGovernor governor,
+      ExecutionOptions options,
+      LogicalType[] keyTypes,
+      HashTable.NullKeys nullKeys,
+      int stateBytes,
+      boolean stringState,
+      long rowLimit,
+      boolean uniqueKeys) {
     this.governor = governor;
     this.baseline = governor.outstandingBytes();
-    this.types = List.copyOf(types);
+    this.logicalTypes = List.of(keyTypes);
+    List<PhysicalTypeId> physical = new ArrayList<>();
+    for (LogicalType type : logicalTypes) {
+      physical.add(NestedVectors.layoutOf(type).isNested() ? null : type.physicalType());
+    }
+    this.types = java.util.Collections.unmodifiableList(physical);
     context = TestPlans.context(governor, scope, options);
     context.start(
         TestPlans.plan(
@@ -84,7 +140,7 @@ final class HashTableFixture implements AutoCloseable {
         new HashTable(
             1,
             context,
-            types,
+            logicalTypes,
             List.of(ID_PAYLOAD),
             List.of(),
             stateBytes,
@@ -95,8 +151,14 @@ final class HashTableFixture implements AutoCloseable {
     chunk = DataChunk.create(TestPlans.capacity(), governor, scope);
     keyVectors = new ValueVector[types.size()];
     for (int k = 0; k < keyVectors.length; k++) {
-      keyVectors[k] = install(k, layoutOf(types.get(k)));
+      keyVectors[k] =
+          install(
+              k,
+              types.get(k) == null
+                  ? NestedVectors.layoutOf(logicalTypes.get(k))
+                  : layoutOf(types.get(k)));
     }
+    nested = table.newNestedKeys(governor);
     ids = install(types.size(), ID_PAYLOAD);
     hashes = install(types.size() + 1, VectorLayout.fixedWidth(8, false));
   }
@@ -118,6 +180,15 @@ final class HashTableFixture implements AutoCloseable {
         ValueVector.allocate(layout, chunk.capacity(), chunk.state(), governor, scope);
     chunk.setVector(slot, vector);
     return vector;
+  }
+
+  /** The complete scalar type of each physical key type. */
+  static List<LogicalType> logical(List<PhysicalTypeId> types) {
+    List<LogicalType> out = new ArrayList<>();
+    for (PhysicalTypeId type : types) {
+      out.add(KeyShape.scalar(type).type());
+    }
+    return out;
   }
 
   static VectorLayout layoutOf(PhysicalTypeId type) {
@@ -205,6 +276,15 @@ final class HashTableFixture implements AutoCloseable {
     for (int k = 0; k < keyVectors.length; k++) {
       ValueVector vector = keyVectors[k];
       PhysicalTypeId type = types.get(k);
+      if (type == null) {
+        List<Object> values = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+          values.add(rows[start + i][k]);
+        }
+        NestedTestValues.write(vector, values);
+        views[k] = vector.view();
+        continue;
+      }
       if (type == PhysicalTypeId.STRING) {
         for (int i = 0; i < count; i++) {
           Object value = rows[start + i][k];
@@ -243,10 +323,11 @@ final class HashTableFixture implements AutoCloseable {
     } else {
       SelectionVector all = SelectionVector.all(0, count);
       for (int k = 0; k < keyVectors.length; k++) {
+        KeyShape shape = table.keyShape(k);
         if (k == 0) {
-          VectorHashFunctions.computeHash(KeyType.of(types.get(k)), keyVectors[k], all, hashView);
+          VectorHashFunctions.computeHash(shape, nested[k], keyVectors[k], all, hashView);
         } else {
-          VectorHashFunctions.combineHash(KeyType.of(types.get(k)), keyVectors[k], all, hashView);
+          VectorHashFunctions.combineHash(shape, nested[k], keyVectors[k], all, hashView);
         }
       }
     }
@@ -296,7 +377,7 @@ final class HashTableFixture implements AutoCloseable {
             entry = table.next(entry)) {
           boolean equal = table.hash(entry) == hash;
           for (int k = 0; k < probe.length && equal; k++) {
-            equal = table.keyEquals(k, entry, probe[k], 0);
+            equal = table.keyEquals(k, entry, table.keyShape(k), probe[k], 0, nested);
           }
           if (equal) {
             found.add(entry);
@@ -319,6 +400,7 @@ final class HashTableFixture implements AutoCloseable {
 
   @Override
   public void close() {
+    HashTable.closeNestedKeys(nested, null);
     table.close();
     chunk.close();
     scope.close();

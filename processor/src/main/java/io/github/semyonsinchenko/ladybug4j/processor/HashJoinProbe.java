@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
@@ -22,6 +23,7 @@ import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -183,9 +185,12 @@ final class HashJoinProbe implements PhysicalOperator {
     final ValueVector[] payloadVectors;
     final DataChunk[] payloadChunks;
     final ValueForm[] payloadForms;
+    final TableColumnGather.Nested[] payloadNested;
 
     ProbeState(WorkerContext worker, OperatorLocalState input, HashTable table) {
       super(id, worker);
+      // Join keys are internal IDs; a build table of any other key schema cannot be probed.
+      table.requireProbeKeys(Collections.nCopies(keys.size(), LogicalType.INTERNAL_ID));
       this.input = input;
       this.table = table;
       this.chunks = worker.chunks().toArray(DataChunk[]::new);
@@ -194,11 +199,24 @@ final class HashJoinProbe implements PhysicalOperator {
       this.payloadVectors = new ValueVector[layouts.size()];
       this.payloadChunks = new DataChunk[layouts.size()];
       this.payloadForms = new ValueForm[layouts.size()];
+      this.payloadNested = new TableColumnGather.Nested[layouts.size()];
       for (int c = 0; c < payloadVectors.length; c++) {
         DataPos position = payloadOutputs.get(c);
         payloadChunks[c] = worker.chunk(position.chunkPosition());
         payloadVectors[c] = install(payloadChunks[c], position.vectorPosition(), layouts.get(c));
         payloadForms[c] = ValueForm.of(layouts.get(c));
+        payloadNested[c] = TableColumnGather.nested(layouts.get(c), worker.governor());
+      }
+    }
+
+    @Override
+    public void close() {
+      RuntimeException failure = null;
+      for (TableColumnGather.Nested nested : payloadNested) {
+        failure = Cleanup.close(nested, failure);
+      }
+      if (failure != null) {
+        throw failure;
       }
     }
 
@@ -230,6 +248,7 @@ final class HashJoinProbe implements PhysicalOperator {
           count,
           payloadVectors[column],
           window,
+          payloadNested[column],
           metrics);
     }
 
@@ -243,6 +262,7 @@ final class HashJoinProbe implements PhysicalOperator {
           position,
           payloadVectors[column],
           window,
+          payloadNested[column],
           metrics);
     }
   }
@@ -533,6 +553,11 @@ final class HashJoinProbe implements PhysicalOperator {
       RuntimeException failure = Cleanup.close(positionsLease, null);
       failure = Cleanup.close(positionsOwner, failure);
       failure = Cleanup.close(scratch, failure);
+      try {
+        super.close();
+      } catch (RuntimeException closeFailure) {
+        failure = failure == null ? closeFailure : Cleanup.attach(failure, closeFailure);
+      }
       if (failure != null) {
         throw failure;
       }

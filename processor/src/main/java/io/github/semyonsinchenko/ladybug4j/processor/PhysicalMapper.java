@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
@@ -1072,11 +1073,11 @@ public final class PhysicalMapper {
       PipelineLayout layout) {
     List<String> keyNames = new ArrayList<>();
     List<DataPos> keyPositions = new ArrayList<>();
-    List<LogicalTypeId> keyTypes = new ArrayList<>();
+    List<LogicalType> keyTypes = new ArrayList<>();
     for (BoundExpression key : keys) {
       keyNames.add(key.render());
       keyPositions.add(childLayout.position(key));
-      keyTypes.add(key.type().id());
+      keyTypes.add(key.type());
     }
     int[] inputScope = PipelineLayout.groupsInScope(input);
     List<BoundExpression> outputs = new ArrayList<>(keys);

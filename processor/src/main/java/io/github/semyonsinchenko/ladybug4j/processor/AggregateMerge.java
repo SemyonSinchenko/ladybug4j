@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
 import io.github.semyonsinchenko.ladybug4j.function.row.FixedWidthValues;
+import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.Utf8Values;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
@@ -31,9 +32,20 @@ final class AggregateMerge implements AutoCloseable {
   private final MemorySegment directory;
   private final MemorySegment merged;
   private final long slotMask;
+  private final NestedValues[] nestedKeys;
 
-  /** A directory for {@code entries} entries, with a merged bitmap when {@code bitmap} is set. */
-  AggregateMerge(long entries, boolean bitmap, MemoryGovernor governor, MemoryScope scope) {
+  /**
+   * A directory for {@code entries} entries of one table, with a merged bitmap when {@code bitmap}
+   * is set; {@code nestedKeys} is that table's {@link HashTable#newNestedKeys} of the merging
+   * thread.
+   */
+  AggregateMerge(
+      long entries,
+      boolean bitmap,
+      NestedValues[] nestedKeys,
+      MemoryGovernor governor,
+      MemoryScope scope) {
+    this.nestedKeys = nestedKeys;
     long slots = Long.highestOneBit(Math.max(1, entries) * 2 - 1) << 1;
     long directoryBytes = MemorySizes.checkedMultiply(slots, Long.BYTES);
     long bitmapBytes = bitmap ? (entries + 63) / 64 * Long.BYTES : 0;
@@ -67,7 +79,8 @@ final class AggregateMerge implements AutoCloseable {
         return HashTable.NO_ENTRY;
       }
       long representative = word - 1;
-      if (table.hash(representative) == hash && table.entryKeysEqual(representative, entry)) {
+      if (table.hash(representative) == hash
+          && table.entryKeysEqual(representative, entry, nestedKeys)) {
         return representative;
       }
       slot = (slot + 1) & slotMask;
@@ -89,7 +102,7 @@ final class AggregateMerge implements AutoCloseable {
       }
       long representative = word - 1;
       if (table.hash(representative) == hash
-          && table.prefixKeysEqual(representative, other, otherEntry, keyCount)) {
+          && table.prefixKeysEqual(representative, other, otherEntry, keyCount, nestedKeys)) {
         return representative;
       }
       slot = (slot + 1) & slotMask;
@@ -206,6 +219,9 @@ final class AggregateMerge implements AutoCloseable {
         }
         case INTERNAL_ID ->
             throw new IllegalStateException(function.kind() + " over an internal ID");
+        // Aggregate admission accepts no nested argument; only COUNT, handled above, ignores it.
+        case LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
+            throw new IllegalStateException(function.kind() + " over a nested value");
       }
     }
   }

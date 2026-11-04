@@ -393,7 +393,7 @@ class VectorViewTest {
           assertEquals(vector.getId(row).tableId(), view.tableIdAt(row));
           assertEquals(vector.getId(row).offset(), view.offsetAt(row));
         }
-        case UNSUPPORTED -> throw new AssertionError();
+        case LIST, FIXED_LIST, STRUCT, DENSE_UNION, UNSUPPORTED -> throw new AssertionError();
       }
     }
   }

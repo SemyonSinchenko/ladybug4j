@@ -2,6 +2,8 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -58,6 +60,31 @@ class OrderKeysGoldenTest {
     assertEquals(9, OrderKeys.orderKeyBytes(ValueForm.FIXED_8));
     assertEquals(5, OrderKeys.orderKeyBytes(ValueForm.FIXED_4));
     assertEquals(14, OrderKeys.orderKeyBytes(ValueForm.UTF8));
+  }
+
+  /**
+   * Nested payload support admits no nested order key (change 108 scenario "Nested key stays
+   * unsupported"): the mapper's order-key check sees no form for any nested type, and the key
+   * records, which the mapper builds before any sort state, reject every nested form.
+   */
+  @Test
+  void nestedValuesAreNeverOrderKeys() {
+    for (LogicalTypeId nested :
+        List.of(
+            LogicalTypeId.LIST,
+            LogicalTypeId.ARRAY,
+            LogicalTypeId.STRUCT,
+            LogicalTypeId.MAP,
+            LogicalTypeId.UNION)) {
+      assertNull(OrderKeys.formOf(nested), nested.name());
+    }
+    for (ValueForm form :
+        List.of(ValueForm.LIST, ValueForm.FIXED_LIST, ValueForm.STRUCT, ValueForm.DENSE_UNION)) {
+      assertThrows(IllegalArgumentException.class, () -> OrderKeys.orderKeyBytes(form));
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> new OrderKeys(List.of(ValueForm.FIXED_8, form), List.of(false, true), new int[2]));
+    }
   }
 
   private void assertBool(DataChunkState state, MemoryGovernor governor, MemoryScope scope) {
