@@ -14,8 +14,7 @@ class CodegenContractsTest {
         "codegen",
         getClass().getClassLoader(),
         CodegenContracts.all(),
-        // The species test fixture shares the package only to reach the package-private policy.
-        java.util.Set.of(CodegenContracts.class, CodegenBackends.class),
+        java.util.Set.of(CodegenContracts.class),
         "io.github.semyonsinchenko.ladybug4j.codegen",
         "io.github.semyonsinchenko.ladybug4j.codegen.runtime");
   }

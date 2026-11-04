@@ -1,4 +1,4 @@
-CODEGEN mode=eager verify=false denseThreshold=0.25 species N-bit LongVector/IntVector/ByteVector.SPECIES_N (machine)
+CODEGEN mode=eager verify=false
 PIPELINE 0
   REGION #1 FILTER #2 PROJECTION
     barriers #0 SCAN_NODE_TABLE before, #3 RESULT_COLLECTOR after

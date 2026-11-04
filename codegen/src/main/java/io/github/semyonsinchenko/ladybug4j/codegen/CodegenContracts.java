@@ -32,8 +32,8 @@ public final class CodegenContracts {
           "CompiledStage",
           "LBJ-codegen-compiled-stage",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "one generated class per region shape evaluating a batch over a borrowed frame; Vector"
-              + " API blocks and scalar islands, owning no state or buffer");
+          "one generated class per region shape evaluating a batch over a borrowed frame; plain"
+              + " Java row loops with inlined kernel definitions, owning no state or buffer");
 
   /** The database's code generation backend. */
   public static final SupportEntry CODEGEN_BACKEND =
@@ -42,10 +42,11 @@ public final class CodegenContracts {
           "CodegenBackend",
           "LBJ-codegen-backend",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "lowers mapped regions, compiles eligible ones with Janino through a bounded"
-              + " single-flight cache, and falls back to scalar evaluators with a recorded reason;"
-              + " interpreted execution is the default mode, and eager, tiered, and verified"
-              + " compilation are opt-in");
+          "the kernel emitter's database backend: lowers mapped regions, renders plain Java fused"
+              + " stages from the inlined kernel definitions, compiles eligible ones with Janino"
+              + " through a bounded single-flight cache, and falls back to the build-time kernels"
+              + " with a recorded reason; interpreted execution is the default mode, and eager,"
+              + " tiered, and verified compilation are opt-in");
 
   /** The code generation settings. */
   public static final SupportEntry CODEGEN_OPTIONS =
@@ -55,7 +56,7 @@ public final class CodegenContracts {
           "LBJ-codegen-options",
           Set.of(),
           "interpreted (default), eager, and tiered modes, cache capacity, source budget, compile"
-              + " timeout, dense threshold, verification, and test fault injection");
+              + " timeout, verification, and test fault injection");
 
   /** The code generation state of one prepared statement. */
   public static final SupportEntry STATEMENT_STAGES =
@@ -83,8 +84,9 @@ public final class CodegenContracts {
           "StageFrame",
           "LBJ-codegen-stage-frame",
           Set.of(StateOwnership.WORKER_LOCAL),
-          "per-batch input segments, working masks, scratch, outputs, and step results, refreshed"
-              + " without allocation");
+          "per-batch input segments, working masks, scratch, outputs, step results, the reused"
+              + " error sink, and the deferred first-error rows and failures, refreshed without"
+              + " allocation");
 
   /** The typed constant slots of a stage instance. */
   public static final SupportEntry STAGE_CONSTANTS =
@@ -95,32 +97,14 @@ public final class CodegenContracts {
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "literal values, UTF-8 constants, and source references; never in generated source");
 
-  /** Precompiled Vector API and bit-word helpers. */
+  /** Precompiled little-endian, bit, and checked UTF-8 helpers. */
   public static final SupportEntry VECTOR_OPS =
       implemented(
           "codegen",
           "VectorOps",
           "LBJ-codegen-vector-ops",
           Set.of(),
-          "unsigned comparison constants and little-endian value and bit-word access");
-
-  /** Byte-string semantics of generated stages. */
-  public static final SupportEntry STRING_OPS =
-      implemented(
-          "codegen",
-          "StringOps",
-          "LBJ-codegen-string-ops",
-          Set.of(StateOwnership.WORKER_LOCAL),
-          "stage-08 equality, containment, and ordering with the StringKernelPolicy per batch");
-
-  /** String-to-date conversion of generated stages. */
-  public static final SupportEntry DATE_OPS =
-      implemented(
-          "codegen",
-          "DateOps",
-          "LBJ-codegen-date-ops",
-          Set.of(),
-          "DateParser conversion raising the scalar engine's exception on failure");
+          "little-endian value and bit-word access plus checked UTF-8 start and length reads");
 
   private CodegenContracts() {}
 
@@ -135,8 +119,6 @@ public final class CodegenContracts {
         CODEGEN_VERIFICATION_EXCEPTION,
         STAGE_FRAME,
         STAGE_CONSTANTS,
-        VECTOR_OPS,
-        STRING_OPS,
-        DATE_OPS);
+        VECTOR_OPS);
   }
 }

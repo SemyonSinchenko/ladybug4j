@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenBackend;
-import io.github.semyonsinchenko.ladybug4j.codegen.CodegenBackends;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -36,15 +35,14 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.UnaryOperator;
-import jdk.incubator.vector.IntVector;
 
 /**
  * Differential checks of the vector evaluators and of stage-21 generated stages against {@link
  * RowReferenceEvaluator}: per seed, a {@link RandomBatch} is evaluated by the scalar evaluator, by
  * the shape's generated filter region, and by its generated projection region, and results,
  * validity, filter selections, and first errors must be identical to the row oracle. The generated
- * regions are compiled under each of the 128-, 256-, and 512-bit species. A failing seed names
- * itself, and a failing generated leg its species, in the assertion message.
+ * regions are compiled once per shape, from the same emitter as every other stage. A failing seed
+ * names itself and the generated leg in the assertion message.
  */
 final class Differential {
 
@@ -83,63 +81,28 @@ final class Differential {
         compared += Math.max(rows, 0);
         failedSeeds += rows < 0 ? 1 : 0;
       }
-      // A generated projection writes its output into the batch, so every species gets the
+      // A generated projection writes its output into the batch, so the generated leg gets the
       // seed's batch afresh.
-      for (SpeciesLeg leg : SPECIES_LEGS) {
-        if (seed >= leg.seeds(seeds)) {
-          continue;
-        }
-        try (MemoryScope scope = MemoryScope.create("differential", ScopeRole.WORKER);
-            RandomBatch batch =
-                RandomBatch.generate(seed, unflat, flat, invalidDates, governor, scope)) {
-          compareGenerated(
-              leg.backend(),
-              shape,
-              description,
-              batch,
-              unflat.size(),
-              governor,
-              scope,
-              "seed "
-                  + seed
-                  + " "
-                  + shape.render()
-                  + " (generated, "
-                  + leg.vectorBits()
-                  + "-bit species)");
-        }
+      try (MemoryScope scope = MemoryScope.create("differential", ScopeRole.WORKER);
+          RandomBatch batch =
+              RandomBatch.generate(seed, unflat, flat, invalidDates, governor, scope)) {
+        compareGenerated(
+            GENERATED,
+            shape,
+            description,
+            batch,
+            unflat.size(),
+            governor,
+            scope,
+            "seed " + seed + " " + shape.render() + " (generated)");
       }
     }
     return new Stats(compared, failedSeeds);
   }
 
-  /**
-   * One species the generated legs compile with; its backend's cache is shared by all seeds. The
-   * running JVM's preferred species gets the full seed budget; the others, which may be emulated by
-   * the Vector API and therefore slow, get an eighth of it.
-   */
-  private record SpeciesLeg(int vectorBits, CodegenBackend backend, boolean preferred) {
-
-    int seeds(int budget) {
-      return preferred ? budget : Math.max(1, budget / 8);
-    }
-  }
-
-  private static final List<SpeciesLeg> SPECIES_LEGS = speciesLegs();
-
-  private static List<SpeciesLeg> speciesLegs() {
-    int preferred = Math.clamp(IntVector.SPECIES_PREFERRED.vectorBitSize(), 128, 512);
-    List<SpeciesLeg> legs = new ArrayList<>();
-    for (int bits : new int[] {128, 256, 512}) {
-      legs.add(
-          new SpeciesLeg(
-              bits,
-              CodegenBackends.withSpecies(
-                  CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER), bits),
-              bits == preferred));
-    }
-    return List.copyOf(legs);
-  }
+  /** The one generated leg; its backend's cache is shared by all seeds and shapes. */
+  private static final CodegenBackend GENERATED =
+      new CodegenBackend(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
 
   /**
    * The generated leg: the shape as a one-filter region and as a one-projection region, each run

@@ -14,7 +14,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
-import io.github.semyonsinchenko.ladybug4j.function.string.StringKernelPolicy;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import java.lang.ref.WeakReference;
 import java.time.Duration;
@@ -53,6 +52,7 @@ class StageCacheTest {
     KernelDescriptor next =
         new KernelDescriptor(
             kernel.implementation(),
+            kernel.definition(),
             kernel.inputTypes(),
             kernel.outputType(),
             kernel.nullRule(),
@@ -61,27 +61,29 @@ class StageCacheTest {
             kernel.capability(),
             kernel.costPerRow(),
             kernel.kernelVersion() + 1,
-            kernel.templateAbiVersion(),
+            kernel.kernelAbiVersion(),
+            kernel.unfusableReason(),
             kernel.nativeSource());
     ExpressionDescription.Function changed =
         new ExpressionDescription.Function(
             current.overload(), next, current.children(), current.type(), current.source());
     CodegenOptions options = CodegenOptions.defaults();
-    SpeciesPolicy policy = SpeciesPolicy.of(256);
-    StageCacheKey before =
-        StageCacheKey.of(StageIRBuilder.build(greaterThan(current)), policy, options);
-    StageCacheKey after =
-        StageCacheKey.of(StageIRBuilder.build(greaterThan(changed)), policy, options);
+    StageCacheKey before = StageCacheKey.of(StageIRBuilder.build(greaterThan(current)), options);
+    StageCacheKey after = StageCacheKey.of(StageIRBuilder.build(greaterThan(changed)), options);
     assertNotEquals(before, after);
     assertNotEquals(before.className(), after.className());
     assertNotEquals(
         before,
-        StageCacheKey.of(
-            StageIRBuilder.build(greaterThan(current)), SpeciesPolicy.of(128), options));
+        StageCacheKey.of(StageIRBuilder.build(greaterThan(current)), options.withVerify(true)));
+    StageIR ir = StageIRBuilder.build(greaterThan(current));
     assertNotEquals(
-        before,
-        StageCacheKey.of(
-            StageIRBuilder.build(greaterThan(current)), policy, options.withVerify(true)));
+        StageCacheKey.of(ir, options, 1, "fingerprint-a"),
+        StageCacheKey.of(ir, options, 1, "fingerprint-b"),
+        "the body fingerprint is part of the key");
+    assertNotEquals(
+        StageCacheKey.of(ir, options, 1, "fingerprint-a"),
+        StageCacheKey.of(ir, options, 2, "fingerprint-a"),
+        "the emitter version is part of the key");
     StageCache cache = new StageCache(8);
     AtomicInteger compiles = new AtomicInteger();
     cache.getOrCompile(before, () -> outcome("v1-" + compiles.incrementAndGet()), WAIT);
@@ -245,7 +247,6 @@ class StageCacheTest {
   @Timeout(60)
   void aRegionWaitingTooLongForACompilationFallsBackWithCompileTimeout() throws Exception {
     ExpressionStageRegion region = greaterThan(comparison());
-    SpeciesPolicy policy = SpeciesPolicy.of(256);
     CodegenOptions options =
         new CodegenOptions(
             CodegenOptions.Mode.EAGER,
@@ -253,11 +254,10 @@ class StageCacheTest {
             8,
             200_000,
             Duration.ofMillis(50),
-            0.25,
             false,
             CodegenOptions.Fault.NONE);
     StageCache cache = new StageCache(8);
-    StageCacheKey key = StageCacheKey.of(StageIRBuilder.build(region), policy, options);
+    StageCacheKey key = StageCacheKey.of(StageIRBuilder.build(region), options);
     CountDownLatch started = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
     Thread owner =
@@ -278,13 +278,8 @@ class StageCacheTest {
     owner.start();
     try {
       assertTrue(started.await(10, TimeUnit.SECONDS));
-      RegionCompilation compilation = RegionCompilation.analyze(null, region, policy);
-      compilation.compile(
-          cache,
-          options,
-          policy,
-          new StringKernelPolicy(),
-          StringKernelPolicy.currentMachineFacts());
+      RegionCompilation compilation = RegionCompilation.analyze(null, region);
+      compilation.compile(cache, options);
       assertEquals(FallbackReason.COMPILE_TIMEOUT, compilation.fallback());
       assertTrue(!compilation.generated());
     } finally {
@@ -307,11 +302,9 @@ class StageCacheTest {
 
   private static WeakReference<ClassLoader> compileAndEvict(StageCache cache) {
     ExpressionStageRegion region = greaterThan(comparison());
-    SpeciesPolicy policy = SpeciesPolicy.of(256);
     CodegenOptions options = CodegenOptions.defaults();
-    RegionCompilation compilation = RegionCompilation.analyze(null, region, policy);
-    compilation.compile(
-        cache, options, policy, new StringKernelPolicy(), StringKernelPolicy.currentMachineFacts());
+    RegionCompilation compilation = RegionCompilation.analyze(null, region);
+    compilation.compile(cache, options);
     assertTrue(compilation.generated());
     WeakReference<ClassLoader> loader =
         new WeakReference<>(compilation.factory.type().getClassLoader());

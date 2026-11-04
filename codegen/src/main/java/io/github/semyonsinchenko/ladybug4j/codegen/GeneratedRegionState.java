@@ -1,7 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.runtime.StageFrame;
-import io.github.semyonsinchenko.ladybug4j.codegen.runtime.StringOps;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
@@ -16,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationException;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionConversionException;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
@@ -46,8 +46,8 @@ import java.util.List;
  *       appended at the mapped position.
  *   <li>The covered operators' {@code SCALAR_ROWS}, {@code SELECTED_ROWS}, {@code OUTPUT_ROWS}, and
  *       {@code BATCHES}, and the multiplicity folding of projections, are reproduced step by step;
- *       the region's vector, scalar-selected, island, and batch counters go under its first
- *       operator.
+ *       the region's generated rows are the selected input rows its loops evaluated; the region's
+ *       generated-row and batch counters go under its first operator.
  * </ul>
  *
  * <p>Scratch columns and native copies of the UTF-8 constants are one governed native allocation,
@@ -79,7 +79,6 @@ final class GeneratedRegionState implements OperatorLocalState {
   private final DataChunk[] domainChunks;
   private final boolean[] refined;
   private final SavedSelection[] savedSelections;
-  private final boolean[] vectorDomain;
   private final SelectionForm[] inputForm;
   private final long[] inputSelected;
   private final ValueVector[] outputs;
@@ -88,7 +87,8 @@ final class GeneratedRegionState implements OperatorLocalState {
   private final DataChunk[] ownedChunks;
   private final MemoryOwner scratchOwner;
   private final BufferLease scratchLease;
-  private final StringOps strings;
+
+  private int failedOperator = -1;
 
   private final Step[] steps;
   private final boolean projects;
@@ -168,12 +168,6 @@ final class GeneratedRegionState implements OperatorLocalState {
         savedSelections[d] = new SavedSelection(domainChunks[d].capacity());
       }
     }
-    vectorDomain = new boolean[domains];
-    for (Partition.Run run : plan.partition.runs()) {
-      if (run.kind() == Partition.Kind.VECTOR && run.domain() != StageIR.FLAT) {
-        vectorDomain[ir.domainIndex(run.domain())] = true;
-      }
-    }
     inputForm = new SelectionForm[domains];
     inputSelected = new long[domains];
     List<StageIR.WriteColumn> writes = ir.writes();
@@ -190,9 +184,8 @@ final class GeneratedRegionState implements OperatorLocalState {
             writes.size(),
             plan.partition.batch().size(),
             ir.region().steps().size(),
-            plan.strings.size(),
+            plan.fallibleNodes.length,
             ir.slots().size());
-    strings = new StringOps(plan.stringPolicy, plan.machine);
     MemoryOwner owner = null;
     BufferLease lease = null;
     try {
@@ -416,20 +409,36 @@ final class GeneratedRegionState implements OperatorLocalState {
   boolean evaluateBatch() {
     refresh();
     frame.resetResults();
+    failedOperator = -1;
+    boolean passed;
     try {
-      return plan.stage.run(frame);
+      passed = plan.stage.run(frame);
     } catch (RuntimeException | Error failure) {
-      for (ValueVector output : outputs) {
-        output.setBaseAndCount(0, 0);
-      }
+      emptyOutputs();
       throw failure;
+    }
+    if (frame.failedNode >= 0) {
+      int failed = frame.failedNode;
+      StageIR.Node node = ir.nodes().get(plan.fallibleNodes[failed]);
+      int row = frame.errorRow[failed];
+      FunctionConversionException failure = frame.errorFailure[failed];
+      failedOperator = steps[node.step()].operatorId();
+      frame.resetErrors();
+      emptyOutputs();
+      throw new ExpressionEvaluationException(node.source(), row, failure);
+    }
+    return passed;
+  }
+
+  private void emptyOutputs() {
+    for (ValueVector output : outputs) {
+      output.setBaseAndCount(0, 0);
     }
   }
 
-  /** The operator of the step whose fallible run failed. */
+  /** The operator of the step whose fallible node failed. */
   int failingOperator() {
-    int step = frame.failingStep;
-    return step >= 0 ? steps[step].operatorId() : firstOperator;
+    return failedOperator >= 0 ? failedOperator : firstOperator;
   }
 
   StageFrame frame() {
@@ -452,13 +461,6 @@ final class GeneratedRegionState implements OperatorLocalState {
       int end = selection.lastPosition() + 1;
       frame.end[d] = end;
       buildMask(selection, frame.mask[d], (end + 63) >>> 6);
-      frame.dense[d] =
-          switch (selection.form()) {
-            case ALL -> true;
-            case INDEXED -> false;
-            case BITMASK ->
-                selection.selectedCount() >= plan.denseThreshold * selection.domainCount();
-          };
     }
     for (int i = 0; i < inputs.length; i++) {
       VectorView view = inputs[i].view();
@@ -493,33 +495,6 @@ final class GeneratedRegionState implements OperatorLocalState {
       frame.outValues[o] = view.data();
       frame.outValidity[o] = view.validity();
     }
-    for (int k = 0; k < plan.strings.size(); k++) {
-      GeneratedRegionStage.StringNode node = plan.strings.get(k);
-      int i = node.column();
-      int d = inputDomain[i];
-      if (stringConstant(node) == null) {
-        // A null constant makes every row null; the node never compares bytes.
-        frame.stringVector[k] = false;
-        continue;
-      }
-      frame.stringVector[k] =
-          strings.vectorPath(
-              node.operation(),
-              frame.offsets[i],
-              frame.validity[i],
-              frame.base[i],
-              frame.mayHaveNulls[i],
-              frame.end[d],
-              inputForm[d],
-              inputSelected[d],
-              domainChunks[d].state().selection().domainCount(),
-              plan.inputFact(i),
-              stringConstant(node));
-    }
-  }
-
-  private Utf8Constant stringConstant(GeneratedRegionStage.StringNode node) {
-    return (Utf8Constant) ir.slots().get(node.slot()).value();
   }
 
   /** Writes {@code selection}'s positions as mask words {@code [0, words)}. */
@@ -642,25 +617,11 @@ final class GeneratedRegionState implements OperatorLocalState {
       resultSet.setMultiplicity(multiplicity);
     }
     profile.add(QueryProfile.Metric.GENERATED_BATCHES, firstOperator, 1);
+    long generatedRows = 0;
     for (int d = 0; d < domainChunks.length; d++) {
-      // A domain with no vector block evaluates every node per selected row, dense or not.
-      profile.add(
-          frame.dense[d] && vectorDomain[d]
-              ? QueryProfile.Metric.VECTOR_ROWS
-              : QueryProfile.Metric.SCALAR_SELECTED_ROWS,
-          firstOperator,
-          inputSelected[d]);
+      generatedRows = MemorySizes.checkedAdd(generatedRows, inputSelected[d]);
     }
-    profile.add(QueryProfile.Metric.ISLAND_ROWS, firstOperator, frame.islandRows);
-    for (int k = 0; k < plan.strings.size(); k++) {
-      strings.recordRows(frame.stringVector[k], frame.stringRows[k]);
-      profile.add(
-          frame.stringVector[k]
-              ? QueryProfile.Metric.STRING_VECTOR_ROWS
-              : QueryProfile.Metric.STRING_SCALAR_ROWS,
-          firstOperator,
-          frame.stringRows[k]);
-    }
+    profile.add(QueryProfile.Metric.GENERATED_ROWS, firstOperator, generatedRows);
   }
 
   private long tupleCount(int[] scope, long multiplicity) {
@@ -669,11 +630,6 @@ final class GeneratedRegionState implements OperatorLocalState {
       product = MemorySizes.checkedMultiply(product, counts[position]);
     }
     return product;
-  }
-
-  /** The worker's string-kernel counters. */
-  StringOps strings() {
-    return strings;
   }
 
   @Override

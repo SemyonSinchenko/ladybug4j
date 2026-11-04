@@ -32,6 +32,12 @@ class RowReferenceEvaluatorIndependenceTest {
     }
     String source = Files.readString(SOURCE);
     assertFalse(source.contains("ladybug4j.expression."), "fully qualified expression reference");
+    assertFalse(source.contains("GeneratedKernels"), "generated interpreter kernel reference");
+    assertFalse(source.contains("KernelEmitter"), "kernel emitter reference");
+    assertFalse(source.contains("KernelBodies"), "extracted body reference");
+    assertFalse(source.contains("ladybug4j.codegen"), "code generation reference");
+    assertFalse(source.contains("ComparisonKernels"), "hand-written kernel reference");
     assertTrue(source.contains("import io.github.semyonsinchenko.ladybug4j.function.scalar"));
+    assertTrue(source.contains("import io.github.semyonsinchenko.ladybug4j.function.kernel"));
   }
 }

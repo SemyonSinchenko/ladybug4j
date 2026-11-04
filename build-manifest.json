@@ -505,7 +505,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "lowers mapped regions, compiles eligible ones with Janino through a bounded single-flight cache, and falls back to scalar evaluators with a recorded reason; interpreted execution is the default mode, and eager, tiered, and verified compilation are opt-in"
+        "supportedScope": "the kernel emitter's database backend: lowers mapped regions, renders plain Java fused stages from the inlined kernel definitions, compiles eligible ones with Janino through a bounded single-flight cache, and falls back to the build-time kernels with a recorded reason; interpreted execution is the default mode, and eager, tiered, and verified compilation are opt-in"
       },
       {
         "area": "codegen",
@@ -515,15 +515,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "one generated class per region shape evaluating a batch over a borrowed frame; Vector API blocks and scalar islands, owning no state or buffer"
-      },
-      {
-        "area": "codegen",
-        "contract": "DateOps",
-        "status": "IMPLEMENTED",
-        "diagnosticId": "LBJ-codegen-date-ops",
-        "ownership": [],
-        "supportedScope": "DateParser conversion raising the scalar engine's exception on failure"
+        "supportedScope": "one generated class per region shape evaluating a batch over a borrowed frame; plain Java row loops with inlined kernel definitions, owning no state or buffer"
       },
       {
         "area": "codegen",
@@ -531,7 +523,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-codegen-options",
         "ownership": [],
-        "supportedScope": "interpreted (default), eager, and tiered modes, cache capacity, source budget, compile timeout, dense threshold, verification, and test fault injection"
+        "supportedScope": "interpreted (default), eager, and tiered modes, cache capacity, source budget, compile timeout, verification, and test fault injection"
       },
       {
         "area": "codegen",
@@ -551,7 +543,7 @@
         "ownership": [
           "WORKER_LOCAL"
         ],
-        "supportedScope": "per-batch input segments, working masks, scratch, outputs, and step results, refreshed without allocation"
+        "supportedScope": "per-batch input segments, working masks, scratch, outputs, step results, the reused error sink, and the deferred first-error rows and failures, refreshed without allocation"
       },
       {
         "area": "codegen",
@@ -575,21 +567,11 @@
       },
       {
         "area": "codegen",
-        "contract": "StringOps",
-        "status": "IMPLEMENTED",
-        "diagnosticId": "LBJ-codegen-string-ops",
-        "ownership": [
-          "WORKER_LOCAL"
-        ],
-        "supportedScope": "stage-08 equality, containment, and ordering with the StringKernelPolicy per batch"
-      },
-      {
-        "area": "codegen",
         "contract": "VectorOps",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-codegen-vector-ops",
         "ownership": [],
-        "supportedScope": "unsigned comparison constants and little-endian value and bit-word access"
+        "supportedScope": "little-endian value and bit-word access plus checked UTF-8 start and length reads"
       },
       {
         "area": "codegen",
@@ -1467,7 +1449,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "physical input and output types, null rule, error behavior, side effect, vector capability, relative cost, kernel version, template ABI version, and native source"
+        "supportedScope": "per-value definition method, physical input and output types, null rule, error behavior, side effect, vector capability, relative cost, kernel version, kernel ABI version, the reason against fusion (empty when fusable), and native source"
       },
       {
         "area": "function",
@@ -1478,6 +1460,16 @@
           "IMMUTABLE_PLAN"
         ],
         "supportedScope": "one descriptor per implemented overload's physical types: the six comparisons over BOOL, INT64, DATE, STRING, and INTERNAL_ID, AND, IS_NOT_NULL, CONTAINS, TO_DATE, COUNT, COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, INT32, and STRING"
+      },
+      {
+        "area": "function",
+        "contract": "KernelMethod",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-kernel-method",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "definition owner and method names, with NONE for a descriptor without a definition"
       },
       {
         "area": "function",

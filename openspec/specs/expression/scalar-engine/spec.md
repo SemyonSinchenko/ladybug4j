@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Evaluates bound scalar expressions over selected `ValueVector` batches with native `v0.22.1` semantics. It is the semantic oracle and complete fallback for physical operators and generated stages, and it is checked against an independent row reference evaluator and native fixtures.
+Evaluates bound scalar expressions over selected `ValueVector` batches with native `v0.22.1` semantics. It runs the build-time generated kernels, which are the complete fallback for generated stages; the row reference evaluator is the semantic oracle, and it is checked against an independent row reference evaluator and native fixtures.
 
 ## Requirements
 
@@ -159,7 +159,7 @@ Evaluating one batch SHALL be bounded by the batch capacity. Callers SHALL obser
 - **THEN** no further batch is evaluated, and after close the governor and scope return to their baselines
 
 ### Requirement: Kernel descriptors
-Each implemented kernel SHALL have one immutable, versioned descriptor that states its scalar implementation, its physical input and output types, null rule, error behavior, side effect, vector capability, relative per-row cost, generated-template ABI version, and native source location. Descriptors SHALL be the single place a later code generator reads these facts from.
+Each implemented kernel SHALL have one immutable, versioned descriptor that states its per-value definition method, its physical input and output types, null rule, error behavior, side effect, whether it is fusable and if not why, relative per-row cost, kernel ABI version, and native source location. Descriptors SHALL be the single place the kernel emitter reads these facts from.
 
 #### Scenario: Descriptor coverage
 - **WHEN** the descriptor registry is compared with the implemented function overloads
@@ -167,7 +167,11 @@ Each implemented kernel SHALL have one immutable, versioned descriptor that stat
 
 #### Scenario: Version change is visible
 - **WHEN** a kernel's semantics change
-- **THEN** its descriptor version changes, and a test pins every current descriptor version
+- **THEN** its descriptor version changes, and a test pins every current descriptor version together with the definition body fingerprint
+
+#### Scenario: Definition named
+- **WHEN** the descriptor of `LESS_THAN(INT64, INT64)` is looked up
+- **THEN** it names the `INT64` less-than definition method, and states no reason against fusion
 
 ### Requirement: Aggregate inputs: counts
 Count inputs SHALL be computed over a batch's selected rows times a caller-supplied multiplicity: `COUNT(*)` counts every selected row, and `COUNT(x)` counts only selected rows where `x` is valid. Aggregate state SHALL remain owned by the caller. A product that overflows MUST fail instead of wrapping.
@@ -203,11 +207,15 @@ Key equality SHALL compare key values of two vectors at given position pairs wit
 - **THEN** the results are true, false, false, false, and then true, false, false, true
 
 ### Requirement: Row reference evaluator
-An independent row reference evaluator SHALL evaluate a bound expression on one row of values using per-value function semantics. It MUST NOT use the vector evaluators, their kernels, or their selection, null, and loop handling. It MAY call the per-value leaf helpers that native fixtures already pin (byte comparison, byte-string containment, and the date parse core). It is test infrastructure, not an execution path.
+An independent row reference evaluator SHALL evaluate a bound expression on one row of values using per-value function semantics. It SHALL compute each function by calling that overload's per-value definition, and MUST NOT use the vector evaluators, the build-time kernels, the fused stages, or any selection, null, and loop handling of the kernel emitter. It is test infrastructure, not an execution path.
 
 #### Scenario: Differential agreement
 - **WHEN** seeded random batches covering nulls, all selection forms, flat and unflat inputs, empty strings, multibyte strings, and dates are evaluated by both the vector evaluators and the row reference evaluator
 - **THEN** results, validity, filter selections, and first errors are identical
+
+#### Scenario: Oracle independence
+- **WHEN** the row reference evaluator's compiled references are inspected
+- **THEN** it references definition classes and their leaf helpers, and no build-time kernel, evaluator, emitter, or generated-stage class
 
 ### Requirement: Benchmark expression coverage
 Every filter, projection, and aggregate-input expression of the 30 bound benchmark queries SHALL map to evaluators and evaluate correctly through the scalar vector path and the row reference path.
@@ -217,7 +225,7 @@ Every filter, projection, and aggregate-input expression of the 30 bound benchma
 - **THEN** every expression maps without an unsupported-feature error and its vector results equal the row reference results
 
 ### Requirement: Steady-state allocation budget
-Evaluating a steady-state batch SHALL allocate no Java object per row and no heap array or native buffer per batch. Result buffers, scratch selections, and evaluation state SHALL be reused across batches.
+Evaluating a steady-state batch through the build-time kernels SHALL allocate no Java object per row and no heap array or native buffer per batch. Result buffers, scratch selections, error sinks, and evaluation state SHALL be reused across batches.
 
 #### Scenario: Allocation budget
 - **WHEN** each implemented function and a filter over a conjunction are evaluated repeatedly over warmed batches

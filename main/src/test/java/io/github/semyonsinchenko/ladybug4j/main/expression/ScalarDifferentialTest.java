@@ -85,8 +85,8 @@ class ScalarDifferentialTest {
 
   @Test
   void theShapeListCoversEveryTypeOperatorAndInputForm() {
-    // Per type: six comparisons in four input forms, and IS_NOT_NULL; then twelve mixed shapes.
-    assertEquals(TYPES.size() * (COMPARISONS.size() * 4 + 1) + 12, shapes().size());
+    // Per type: six comparisons in four input forms, and IS_NOT_NULL; then thirteen mixed shapes.
+    assertEquals(TYPES.size() * (COMPARISONS.size() * 4 + 1) + 13, shapes().size());
   }
 
   @Test
@@ -222,6 +222,16 @@ class ScalarDifferentialTest {
             "TO_DATE compared with a date",
             call("LESS_THAN_EQUALS", call("TO_DATE", s), d),
             List.of(s, d),
+            List.of(),
+            true));
+    shapes.add(
+        new Shape(
+            "first error across two conversions in one AND",
+            call(
+                "AND",
+                call("LESS_THAN", call("TO_DATE", s), d),
+                call("LESS_THAN", call("TO_DATE", t), d)),
+            List.of(s, t, d),
             List.of(),
             true));
     shapes.add(

@@ -2,7 +2,6 @@ package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.runtime.StageConstants;
 import io.github.semyonsinchenko.ladybug4j.codegen.runtime.StageFrame;
-import io.github.semyonsinchenko.ladybug4j.function.string.StringKernelPolicy;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
 import java.util.ArrayList;
@@ -54,8 +53,7 @@ final class RegionCompilation {
   }
 
   /** Lowers, classifies, and partitions {@code region}; never compiles. */
-  static RegionCompilation analyze(
-      Pipeline pipeline, ExpressionStageRegion region, SpeciesPolicy policy) {
+  static RegionCompilation analyze(Pipeline pipeline, ExpressionStageRegion region) {
     StageIR ir;
     try {
       ir = StageIRBuilder.build(region);
@@ -73,7 +71,7 @@ final class RegionCompilation {
           FallbackReason.EMPTY,
           "no expression is evaluated; the operators pass batches through");
     }
-    List<Capabilities.Classification> classes = Capabilities.classify(ir, policy);
+    List<Capabilities.Classification> classes = Capabilities.classify(ir);
     for (StageIR.Node node : ir.nodes()) {
       Capabilities.Classification classification = classes.get(node.id());
       if (!classification.nodeClass().supported()) {
@@ -124,19 +122,14 @@ final class RegionCompilation {
    * its reason and leaves the region scalar; it never fails the statement. Each request emits one
    * JFR region-compile event.
    */
-  void compile(
-      StageCache cache,
-      CodegenOptions options,
-      SpeciesPolicy policy,
-      StringKernelPolicy stringPolicy,
-      StringKernelPolicy.MachineFacts machine) {
+  void compile(StageCache cache, CodegenOptions options) {
     if (!eligible() || stage != null || compileFailure != null) {
       return;
     }
     RegionCompileEvent event = new RegionCompileEvent();
     event.begin();
     try {
-      lookUpAndBind(cache, options, policy, stringPolicy, machine);
+      lookUpAndBind(cache, options);
     } finally {
       event.end();
       if (event.shouldCommit()) {
@@ -152,15 +145,10 @@ final class RegionCompilation {
     }
   }
 
-  private void lookUpAndBind(
-      StageCache cache,
-      CodegenOptions options,
-      SpeciesPolicy policy,
-      StringKernelPolicy stringPolicy,
-      StringKernelPolicy.MachineFacts machine) {
-    key = StageCacheKey.of(ir, policy, options);
+  private void lookUpAndBind(StageCache cache, CodegenOptions options) {
+    key = StageCacheKey.of(ir, options);
     StageCache.Lookup lookup =
-        cache.getOrCompile(key, () -> renderAndCompile(options, policy), options.compileTimeout());
+        cache.getOrCompile(key, () -> renderAndCompile(options), options.compileTimeout());
     cacheStatus = lookup.status();
     if (lookup.status() == StageCache.Status.TIMEOUT) {
       compileFailure = FallbackReason.COMPILE_TIMEOUT;
@@ -183,9 +171,7 @@ final class RegionCompilation {
       if (options.fault() == CodegenOptions.Fault.WRONG_RESULT) {
         compiled = new DroppingStage(compiled);
       }
-      stage =
-          new GeneratedRegionStage(
-              ir, partition, compiled, options.denseThreshold(), stringPolicy, machine);
+      stage = new GeneratedRegionStage(ir, partition, compiled);
       factory = outcome.factory();
     } catch (RuntimeException failure) {
       compileFailure = FallbackReason.COMPILE_FAILED;
@@ -194,12 +180,12 @@ final class RegionCompilation {
   }
 
   /** The cache-miss work: renders the source and compiles it, or injects a compile failure. */
-  private StageCompiler.Outcome renderAndCompile(CodegenOptions options, SpeciesPolicy policy) {
+  private StageCompiler.Outcome renderAndCompile(CodegenOptions options) {
     String className = key.className();
     long renderStart = System.nanoTime();
     String source;
     try {
-      source = CodegenTemplates.render(ir, partition, classes, policy, className);
+      source = StageEmitter.render(ir, partition, className);
     } catch (RuntimeException failure) {
       return StageCompiler.Outcome.failed(
           FallbackReason.COMPILE_FAILED,

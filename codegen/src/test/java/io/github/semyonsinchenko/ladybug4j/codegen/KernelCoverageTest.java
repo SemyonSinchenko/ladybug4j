@@ -1,0 +1,294 @@
+package io.github.semyonsinchenko.ladybug4j.codegen;
+
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.call;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.computed;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.filter;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.projection;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.ref;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.region;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.source;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
+import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
+import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
+import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
+import io.github.semyonsinchenko.ladybug4j.processor.RegionHarness;
+import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeSet;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The generated-stage coverage rule (design D7): every fusable scalar descriptor compiles as a
+ * one-node region, flat and unflat, and equals the scalar evaluators; a stated reason or a missing
+ * definition falls back visibly; and the Vector API source pin lists only the kernels a decision
+ * record still allows.
+ */
+class KernelCoverageTest {
+
+  /** Chunk 0 unflat and chunk 1 flat, with every physical type a scalar descriptor takes. */
+  private static final List<RegionHarness.ChunkSpec> CHUNKS =
+      List.of(
+          new RegionHarness.ChunkSpec(
+              false,
+              List.of(
+                  LogicalTypeId.INT64,
+                  LogicalTypeId.STRING,
+                  LogicalTypeId.DATE,
+                  LogicalTypeId.BOOL,
+                  LogicalTypeId.INTERNAL_ID),
+              List.of(),
+              false),
+          new RegionHarness.ChunkSpec(
+              true,
+              List.of(
+                  LogicalTypeId.INT64,
+                  LogicalTypeId.STRING,
+                  LogicalTypeId.DATE,
+                  LogicalTypeId.BOOL,
+                  LogicalTypeId.INTERNAL_ID),
+              List.of(),
+              false));
+
+  private static final List<String> PINNED_VECTOR_API_SOURCES =
+      List.of(
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/hash/"
+              + "VectorHashFunctions.java",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/string/"
+              + "AsciiVectorKernels.java",
+          "main/src/main/java/io/github/semyonsinchenko/ladybug4j/main/MainContracts.java",
+          "main/src/main/java/io/github/semyonsinchenko/ladybug4j/main/StartupValidator.java");
+
+  @Test
+  void everyFusableDescriptorCompilesFlatAndUnflatAndEqualsScalar() {
+    int checked = 0;
+    for (KernelDescriptor descriptor : KernelDescriptors.all()) {
+      if (descriptor.definition().isNone()) {
+        continue;
+      }
+      for (boolean flat : new boolean[] {false, true}) {
+        ExpressionStageRegion region = filterRegion(descriptor, flat);
+        RegionCompilation compiled = TestStages.compile(region);
+        RegionHarness.Spec spec =
+            new RegionHarness.Spec(region, CHUNKS, List.of(batch(descriptor, flat)), List.of());
+        RegionHarness.Run scalar = RegionHarness.run(spec, StageBindings.NONE, 1);
+        RegionHarness.Run generated = RegionHarness.run(spec, TestStages.bind(compiled), 1);
+        assertNull(scalar.failure(), () -> descriptor + " scalar: " + scalar.failure());
+        assertNull(generated.failure(), () -> descriptor + " generated: " + generated.failure());
+        assertEquals(scalar.snapshots(), generated.snapshots(), descriptor.toString());
+        assertTrue(
+            generated
+                    .profile()
+                    .get(
+                        io.github.semyonsinchenko.ladybug4j.processor.QueryProfile.Metric
+                            .GENERATED_BATCHES,
+                        1)
+                > 0);
+        checked++;
+      }
+    }
+    assertEquals(34 * 2, checked);
+  }
+
+  /** A one-node filter region over the descriptor's physical input types. */
+  private static ExpressionStageRegion filterRegion(KernelDescriptor descriptor, boolean flat) {
+    List<ExpressionDescription> children = new ArrayList<>();
+    List<PhysicalTypeId> inputs = descriptor.inputTypes();
+    for (int i = 0; i < inputs.size(); i++) {
+      PhysicalTypeId type =
+          inputs.get(i) == PhysicalTypeId.ANY ? PhysicalTypeId.INT64 : inputs.get(i);
+      LogicalTypeId logical = logical(type);
+      int chunk = flat ? 1 : 0;
+      int slot = slot(logical);
+      children.add(ref(logical, chunk, slot));
+    }
+    ExpressionDescription call =
+        call(
+            functionName(descriptor.implementation()),
+            children.toArray(ExpressionDescription[]::new));
+    ExpressionDescription predicate =
+        descriptor.outputType() == PhysicalTypeId.BOOL
+            ? call
+            : call("GREATER_THAN", call, TestRegions.literal(logical(descriptor.outputType()), 0));
+    if (flat) {
+      return region(Set.of(1), filter(1, predicate, -1));
+    }
+    return region(Set.of(1), filter(1, predicate, 0));
+  }
+
+  private static RegionHarness.Batch batch(KernelDescriptor descriptor, boolean flat) {
+    RegionHarness.Batch batch =
+        TestStages.batch(
+            new Random(descriptor.implementation().ordinal() * 31L + (flat ? 1 : 0)),
+            CHUNKS,
+            256,
+            0,
+            SelectionForm.ALL,
+            100,
+            15);
+    if (descriptor.implementation() == ScalarImplementation.TO_DATE) {
+      for (RegionHarness.ChunkBatch chunk : batch.chunks()) {
+        Object[] strings = chunk.values()[1];
+        for (int row = 0; row < strings.length; row++) {
+          if (strings[row] != null) {
+            strings[row] = "2010-01-0" + (row % 9 + 1);
+          }
+        }
+      }
+    }
+    return batch;
+  }
+
+  private static String functionName(ScalarImplementation implementation) {
+    return switch (implementation) {
+      case TO_DATE -> "DATE";
+      case EQUALS,
+          NOT_EQUALS,
+          LESS_THAN,
+          LESS_THAN_EQUALS,
+          GREATER_THAN,
+          GREATER_THAN_EQUALS,
+          AND,
+          IS_NOT_NULL,
+          CONTAINS ->
+          implementation.name();
+      case UNIMPLEMENTED, COUNT, SUM, AVG, MIN, MAX ->
+          throw new IllegalArgumentException(implementation + " is not fusable");
+    };
+  }
+
+  private static LogicalTypeId logical(PhysicalTypeId type) {
+    return switch (type) {
+      case BOOL -> LogicalTypeId.BOOL;
+      case INT64 -> LogicalTypeId.INT64;
+      case INT32 -> LogicalTypeId.DATE;
+      case STRING -> LogicalTypeId.STRING;
+      case INTERNAL_ID -> LogicalTypeId.INTERNAL_ID;
+      default -> throw new IllegalArgumentException("no logical type for " + type);
+    };
+  }
+
+  private static int slot(LogicalTypeId type) {
+    return switch (type) {
+      case INT64 -> 0;
+      case STRING -> 1;
+      case DATE -> 2;
+      case BOOL -> 3;
+      case INTERNAL_ID -> 4;
+      default -> throw new IllegalArgumentException("no slot for " + type);
+    };
+  }
+
+  @Test
+  void aStatedReasonFallsBackWithTheReasonInTheExplainReport() {
+    ExpressionDescription.Function real =
+        call("GREATER_THAN", ref(LogicalTypeId.INT64, 0, 0), ref(LogicalTypeId.INT64, 0, 0));
+    KernelDescriptor unfusable =
+        new KernelDescriptor(
+            real.kernel().implementation(),
+            real.kernel().definition(),
+            real.kernel().inputTypes(),
+            real.kernel().outputType(),
+            real.kernel().nullRule(),
+            real.kernel().errorBehavior(),
+            real.kernel().sideEffect(),
+            real.kernel().capability(),
+            real.kernel().costPerRow(),
+            real.kernel().kernelVersion(),
+            real.kernel().kernelAbiVersion(),
+            "measured too slow on this shape",
+            real.kernel().nativeSource());
+    ExpressionDescription.Function changed =
+        new ExpressionDescription.Function(
+            real.overload(), unfusable, real.children(), real.type(), real.source());
+    ExpressionStageRegion region = region(filter(1, changed, 0));
+    StatementStages stages =
+        new CodegenBackend(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER))
+            .prepare(
+                RegionHarness.plan(
+                    new RegionHarness.Spec(region, CHUNKS, List.of(batchFor(region)), List.of())));
+    String report = stages.explain();
+    assertTrue(report.contains("measured too slow on this shape"), report);
+    assertEquals("UNSUPPORTED_NODE", stages.regionStatus().get(1));
+    assertTrue(stages.bindingsForExecution().isEmpty());
+  }
+
+  @Test
+  void anOperationWithoutADefinitionFallsBackWithNoKernelDefinition() {
+    var countOverload =
+        io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry.builtIn()
+            .lookup("COUNT")
+            .orElseThrow()
+            .matchAggregate(List.of(LogicalTypeId.INT64), false);
+    KernelDescriptor aggregate = KernelDescriptors.forOverload(countOverload).orElseThrow();
+    ExpressionDescription.Function noDefinition =
+        new ExpressionDescription.Function(
+            countOverload,
+            aggregate,
+            List.of(ref(LogicalTypeId.INT64, 0, 0)),
+            LogicalTypeId.INT64,
+            source("COUNT(c0.0)"));
+    ExpressionStageRegion region =
+        region(Set.of(1), projection(1, computed(noDefinition, 0, 5, false)));
+    StatementStages stages =
+        new CodegenBackend(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER))
+            .prepare(
+                RegionHarness.plan(
+                    new RegionHarness.Spec(
+                        region,
+                        CHUNKS,
+                        List.of(batchFor(region)),
+                        List.of(
+                            new io.github.semyonsinchenko.ladybug4j.expression.DataPos(0, 5)))));
+    String report = stages.explain();
+    assertTrue(report.contains("no kernel definition"), report);
+    assertEquals("UNSUPPORTED_NODE", stages.regionStatus().get(1));
+  }
+
+  private static RegionHarness.Batch batchFor(ExpressionStageRegion region) {
+    return TestStages.batch(new Random(9), CHUNKS, 128, 0, SelectionForm.ALL, 100, 10);
+  }
+
+  @Test
+  void vectorApiSourcesEqualThePin() throws IOException {
+    String property = System.getProperty("ladybug4j.scanSourceRoots");
+    assertTrue(
+        property != null, "ladybug4j.scanSourceRoots is not set by codegen/build.gradle.kts");
+    Path rootDir = Path.of(System.getProperty("ladybug4j.rootDir", ".")).toAbsolutePath();
+    SortedSet<String> actual = new TreeSet<>();
+    int scanned = 0;
+    for (String root : property.split(File.pathSeparator)) {
+      Path dir = Path.of(root);
+      assertTrue(Files.isDirectory(dir), "missing source root: " + dir);
+      List<Path> sources;
+      try (Stream<Path> walk = Files.walk(dir)) {
+        sources = walk.filter(path -> path.toString().endsWith(".java")).toList();
+      }
+      for (Path source : sources) {
+        scanned++;
+        if (Files.readString(source, StandardCharsets.UTF_8).contains("jdk.incubator.vector")) {
+          actual.add(rootDir.relativize(source.toAbsolutePath()).toString());
+        }
+      }
+    }
+    assertTrue(scanned > 100, "only " + scanned + " production sources scanned");
+    assertEquals(new TreeSet<>(PINNED_VECTOR_API_SOURCES), actual, "Vector API source list");
+  }
+}

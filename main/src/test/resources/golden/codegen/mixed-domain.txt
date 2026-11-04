@@ -1,0 +1,15 @@
+CODEGEN mode=eager verify=false
+PIPELINE 0
+  REGION #1 FILTER #2 FILTER #3 FILTER #4 PROJECTION
+    barriers #0 SCAN_NODE_TABLE before, #5 RESULT_COLLECTOR after
+    status GENERATED
+    domains d0=chunk 0
+    run 0 rows d0 nodes 3
+      n2 GREATER_THAN[INT32, INT32] inputs [0, 1] SCALAR_LANE (inlined GREATER_THAN per selected row) span 59..90
+      refine n2 step 0 #1
+      n5 LESS_THAN[STRING, STRING] inputs [3, 4] SCALAR_LANE (inlined LESS_THAN per selected row) span 37..54
+      refine n5 step 1 #2
+      n8 GREATER_THAN[INT64, INT64] inputs [6, 7] SCALAR_LANE (inlined GREATER_THAN per selected row) span 23..32
+      refine n8 step 2 #3
+    materialized none
+    class Stage_HASH cache MISS source 4814 chars

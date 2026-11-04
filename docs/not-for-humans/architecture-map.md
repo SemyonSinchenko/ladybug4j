@@ -152,16 +152,14 @@ native counterpart to claim.
 | `LBJ-catalog-version` | `catalog.CatalogVersion` | `src/include/storage/storage_version_info.h` database ID plus consumed catalog bytes | identity checked by bound-statement dependencies |
 | `LBJ-catalog-set` | `catalog.CatalogSet` | src/include/catalog/catalog_set.h, src/catalog/catalog_set.cpp | decoded set with next-OID, entries, and the internal boundary 2^63 |
 | `LBJ-catalog-transactions` | `catalog.CatalogTransactions` | native catalog transaction surface | deferred: catalog transactions placeholder |
-| `LBJ-codegen-backend` | `codegen.CodegenBackend` | JVM-specific (no native counterpart) | lowers mapped regions, compiles eligible ones with Janino through the database's bounded single-flight stage cache, falls back to scalar with a recorded reason |
-| `LBJ-codegen-compiled-stage` | `codegen.CompiledStage` | JVM-specific (no native counterpart) | generated class ABI: evaluates one batch over a borrowed StageFrame; owns no state or buffer |
-| `LBJ-codegen-date-ops` | `codegen.runtime.DateOps` | JVM-specific (no native counterpart) | DateParser conversion raising the scalar engine's exception |
-| `LBJ-codegen-options` | `codegen.CodegenOptions` | JVM-specific (no native counterpart) | interpreted (default), eager, and tiered modes, cache bound, source budget, compile timeout, dense threshold, verification |
+| `LBJ-codegen-backend` | `codegen.CodegenBackend` | JVM-specific (no native counterpart) | the kernel emitter's backend: lowers mapped regions, renders plain Java fused stages from the inlined kernel definitions, compiles them with Janino through the database's bounded single-flight stage cache, falls back to the build-time kernels with a recorded reason |
+| `LBJ-codegen-compiled-stage` | `codegen.CompiledStage` | JVM-specific (no native counterpart) | generated class ABI: one plain Java row loop per region shape evaluating a batch over a borrowed StageFrame; owns no state or buffer |
+| `LBJ-codegen-options` | `codegen.CodegenOptions` | JVM-specific (no native counterpart) | interpreted (default), eager, and tiered modes, cache bound, source budget, compile timeout, verification |
 | `LBJ-codegen-stage-constants` | `codegen.runtime.StageConstants` | JVM-specific (no native counterpart) | typed constant slots: literal values, UTF-8 constants, source references |
-| `LBJ-codegen-stage-frame` | `codegen.runtime.StageFrame` | JVM-specific (no native counterpart) | per-worker batch frame: input segments, working masks, scratch, outputs, step results |
+| `LBJ-codegen-stage-frame` | `codegen.runtime.StageFrame` | JVM-specific (no native counterpart) | per-worker batch frame: input segments, working masks, scratch, outputs, step results, the reused error sink, and the deferred first-error rows and failures |
 | `LBJ-codegen-stage-ir` | `codegen.StageIR` | JVM-specific (no native counterpart) | typed, validated SSA IR of one expression-stage region of a mapped pipeline |
 | `LBJ-codegen-statement-stages` | `codegen.StatementStages` | JVM-specific (no native counterpart) | per-statement compilation state, one binding per execution, code generation explain report |
-| `LBJ-codegen-string-ops` | `codegen.runtime.StringOps` | JVM-specific (no native counterpart) | stage-08 byte-string semantics with per-batch StringKernelPolicy dispatch |
-| `LBJ-codegen-vector-ops` | `codegen.runtime.VectorOps` | JVM-specific (no native counterpart) | unsigned Vector API comparison constants and bit-word access for templates |
+| `LBJ-codegen-vector-ops` | `codegen.runtime.VectorOps` | JVM-specific (no native counterpart) | little-endian value and bit-word access plus checked UTF-8 start and length reads |
 | `LBJ-codegen-verification-mismatch` | `codegen.CodegenVerificationException` | JVM-specific (no native counterpart) | verification mode: generated and scalar results of a batch disagreed |
 | `LBJ-common-auxiliary-buffer` | `common.AuxiliaryBuffer` | auxiliary buffers of `src/include/common/vector/value_vector.h` | sealed UTF-8 cursor/data and named ID-component view roles; general nested children stay rejected |
 | `LBJ-common-arrow-vector-view` | `common.ArrowVectorView` | `ArrowConverter` in `src/include/common/arrow/arrow_converter.h`; `value_vector.h` befriends `ArrowColumnVector` | explicit zero-copy Arrow wrapper at import/export/result boundaries; fixed widths 1/2/4/8 and Boolean only, slices need byte-aligned bit bases |
@@ -256,7 +254,8 @@ native counterpart to claim.
 | `LBJ-function-scalar-functions` | `function.scalar.ScalarFunctions` | `src/include/function/comparison/comparison_functions.h`, `src/include/function/boolean/boolean_functions.h`, `src/include/function/string/functions/contains_function.h` | per-value benchmark semantics |
 | `LBJ-function-scalar-implementation` | `function.ScalarImplementation` | JVM function metadata | per-value implementation identity |
 | `LBJ-function-side-effect` | `function.SideEffect` | JVM function metadata | observable side effects |
-| `LBJ-function-kernel-descriptor` | `function.KernelDescriptor` | JVM code-generation metadata over native `src/include/function` kernels | versioned per-kernel execution facts |
+| `LBJ-function-kernel-descriptor` | `function.KernelDescriptor` | JVM code-generation metadata over native `src/include/function` kernels | versioned per-kernel execution facts: per-value definition, fusion reason, kernel version and ABI |
+| `LBJ-function-kernel-method` | `function.KernelMethod` | JVM code-generation metadata | the owner and method of a per-value definition, with NONE for a descriptor without one |
 | `LBJ-function-kernel-descriptors` | `function.KernelDescriptors` | JVM code-generation metadata | fixed descriptor table of every implemented kernel |
 | `LBJ-function-vector-hash-functions` | `function.hash.VectorHashFunctions` | `src/function/vector_hash_functions.cpp`, `src/include/function/hash/hash_functions.h` | native key hashing and combining |
 | `LBJ-function-vector-key-equality` | `function.hash.VectorKeyEquality` | key equality of `src/processor/operator/aggregate/aggregate_hash_table.cpp` and `src/processor/result/base_hash_table.cpp` | native key equality at position pairs |

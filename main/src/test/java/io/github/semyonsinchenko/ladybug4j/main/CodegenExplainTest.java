@@ -13,9 +13,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The code generation report (design D11): goldens for a benchmark query with string and date
- * filters, a query with a scalar island between vector blocks, and a fallback region, compared
- * outside timing lines and with the machine's species normalized. Run with {@code
- * -Dladybug4j.updateGoldens=true} to rewrite them.
+ * filters, a query whose nodes all share one run, and a fallback region, compared outside timing
+ * lines with the generated class digest fixed. Run with {@code -Dladybug4j.updateGoldens=true} to
+ * rewrite them.
  */
 class CodegenExplainTest {
 
@@ -26,25 +26,19 @@ class CodegenExplainTest {
    * date filter (about 0.06) runs first, the string filter (0.1) second, and the ID filter (1)
    * last.
    */
-  static final String ISLAND =
+  static final String MIXED =
       "MATCH (p:Person) WHERE p.ID > 10 AND p.firstName < \"M\""
           + " AND p.birthday > DATE(\"2001-01-01\") RETURN p.ID";
 
   /** A projection of a constant has no generated form: the region reports {@code INELIGIBLE}. */
   static final String FALLBACK = "MATCH (p:Person) WHERE p.ID > 10 RETURN p.ID, true";
 
-  /** The report without its timing lines, with the machine's species and class digests fixed. */
+  /** The report without its timing lines, with the generated class digest fixed. */
   static String stable(String report) {
     return report
         .lines()
         .filter(line -> !line.trim().startsWith("time "))
-        .map(
-            line ->
-                line.replaceAll("SPECIES_\\d+", "SPECIES_N")
-                    .replaceAll("species \\d+-bit", "species N-bit")
-                    .replaceAll("species none", "species N-bit")
-                    .replaceAll("\\((x86_64|aarch64)[^)]*\\)", "(machine)")
-                    .replaceAll("Stage_[0-9a-f]{16}", "Stage_HASH"))
+        .map(line -> line.replaceAll("Stage_[0-9a-f]{16}", "Stage_HASH"))
         .collect(Collectors.joining("\n", "", "\n"));
   }
 
@@ -58,17 +52,16 @@ class CodegenExplainTest {
             CodegenModesTest.open(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
         Connection connection = database.connect()) {
       String dates = report(connection, CodegenModesTest.DATES);
-      assertTrue(dates.contains("scalar island"), dates);
-      assertTrue(dates.contains(": scalar byte path (no producer confirms ASCII)"), dates);
+      assertTrue(dates.contains("run 0 rows"), dates);
+      assertTrue(!dates.contains("scalar island") && !dates.contains("vector block"), dates);
       assertTrue(dates.contains("    barriers "), dates);
       assertTrue(dates.contains("status GENERATED"), dates);
       assertTrue(dates.matches("(?s).* source [1-9]\\d* chars.*"), dates);
       golden("string-and-date-filters.txt", stable(dates));
-      String island = report(connection, ISLAND);
-      assertTrue(
-          island.matches("(?s).*vector block.*scalar island.*vector block.*"),
-          "an island between blocks:\n" + island);
-      golden("island-between-blocks.txt", stable(island));
+      String mixed = report(connection, MIXED);
+      assertTrue(mixed.contains("run 0 rows"), "one run for one domain:\n" + mixed);
+      assertTrue(!mixed.contains("scalar island") && !mixed.contains("vector block"), mixed);
+      golden("mixed-domain.txt", stable(mixed));
       String fallback = report(connection, FALLBACK);
       assertTrue(fallback.contains("status INELIGIBLE"), fallback);
       golden("fallback-region.txt", stable(fallback));

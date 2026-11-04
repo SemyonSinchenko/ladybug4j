@@ -15,21 +15,14 @@ final class TestStages {
 
   private TestStages() {}
 
-  /** The analyzed region, compiled under {@code policy} with default options. */
-  static RegionCompilation compile(ExpressionStageRegion region, SpeciesPolicy policy) {
-    return compile(region, policy, CodegenOptions.defaults());
+  /** The analyzed region, compiled with default options. */
+  static RegionCompilation compile(ExpressionStageRegion region) {
+    return compile(region, CodegenOptions.defaults());
   }
 
-  static RegionCompilation compile(
-      ExpressionStageRegion region, SpeciesPolicy policy, CodegenOptions options) {
-    RegionCompilation compilation = RegionCompilation.analyze(null, region, policy);
-    compilation.compile(
-        new StageCache(16),
-        options,
-        policy,
-        new io.github.semyonsinchenko.ladybug4j.function.string.StringKernelPolicy(),
-        io.github.semyonsinchenko.ladybug4j.function.string.StringKernelPolicy
-            .currentMachineFacts());
+  static RegionCompilation compile(ExpressionStageRegion region, CodegenOptions options) {
+    RegionCompilation compilation = RegionCompilation.analyze(null, region);
+    compilation.compile(new StageCache(16), options);
     if (!compilation.generated()) {
       throw new AssertionError(
           "region was not generated: "

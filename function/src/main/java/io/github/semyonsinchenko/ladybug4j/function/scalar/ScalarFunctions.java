@@ -1,7 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.function.scalar;
 
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
-import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.BooleanDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.NullDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.StringDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
@@ -29,17 +32,44 @@ public final class ScalarFunctions {
 
   /** Comparison of two {@code INT64} values. */
   public static boolean compareInt64(ScalarImplementation operator, long left, long right) {
-    return holds(operator, Long.compare(left, right));
+    return switch (operator) {
+      case EQUALS -> ComparisonDefinitions.equalsInt64(left, right);
+      case NOT_EQUALS -> ComparisonDefinitions.notEqualsInt64(left, right);
+      case LESS_THAN -> ComparisonDefinitions.lessThanInt64(left, right);
+      case LESS_THAN_EQUALS -> ComparisonDefinitions.lessThanEqualsInt64(left, right);
+      case GREATER_THAN -> ComparisonDefinitions.greaterThanInt64(left, right);
+      case GREATER_THAN_EQUALS -> ComparisonDefinitions.greaterThanEqualsInt64(left, right);
+      case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, COUNT, SUM, AVG, MIN, MAX ->
+          throw new IllegalArgumentException(operator + " is not a comparison");
+    };
   }
 
   /** Comparison of two {@code DATE} day counts. */
   public static boolean compareDate(ScalarImplementation operator, int left, int right) {
-    return holds(operator, Integer.compare(left, right));
+    return switch (operator) {
+      case EQUALS -> ComparisonDefinitions.equalsInt32(left, right);
+      case NOT_EQUALS -> ComparisonDefinitions.notEqualsInt32(left, right);
+      case LESS_THAN -> ComparisonDefinitions.lessThanInt32(left, right);
+      case LESS_THAN_EQUALS -> ComparisonDefinitions.lessThanEqualsInt32(left, right);
+      case GREATER_THAN -> ComparisonDefinitions.greaterThanInt32(left, right);
+      case GREATER_THAN_EQUALS -> ComparisonDefinitions.greaterThanEqualsInt32(left, right);
+      case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, COUNT, SUM, AVG, MIN, MAX ->
+          throw new IllegalArgumentException(operator + " is not a comparison");
+    };
   }
 
   /** Comparison of two {@code BOOL} values; native orders {@code false} before {@code true}. */
   public static boolean compareBool(ScalarImplementation operator, boolean left, boolean right) {
-    return holds(operator, Boolean.compare(left, right));
+    return switch (operator) {
+      case EQUALS -> ComparisonDefinitions.equalsBool(left, right);
+      case NOT_EQUALS -> ComparisonDefinitions.notEqualsBool(left, right);
+      case LESS_THAN -> ComparisonDefinitions.lessThanBool(left, right);
+      case LESS_THAN_EQUALS -> ComparisonDefinitions.lessThanEqualsBool(left, right);
+      case GREATER_THAN -> ComparisonDefinitions.greaterThanBool(left, right);
+      case GREATER_THAN_EQUALS -> ComparisonDefinitions.greaterThanEqualsBool(left, right);
+      case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, COUNT, SUM, AVG, MIN, MAX ->
+          throw new IllegalArgumentException(operator + " is not a comparison");
+    };
   }
 
   /**
@@ -75,11 +105,40 @@ public final class ScalarFunctions {
       long leftOffset,
       long rightTableId,
       long rightOffset) {
+    return switch (operator) {
+      case EQUALS ->
+          ComparisonDefinitions.equalsInternalId(
+              leftTableId, leftOffset, rightTableId, rightOffset);
+      case NOT_EQUALS ->
+          ComparisonDefinitions.notEqualsInternalId(
+              leftTableId, leftOffset, rightTableId, rightOffset);
+      case LESS_THAN ->
+          ComparisonDefinitions.lessThanInternalId(
+              leftTableId, leftOffset, rightTableId, rightOffset);
+      case LESS_THAN_EQUALS ->
+          ComparisonDefinitions.lessThanEqualsInternalId(
+              leftTableId, leftOffset, rightTableId, rightOffset);
+      case GREATER_THAN ->
+          ComparisonDefinitions.greaterThanInternalId(
+              leftTableId, leftOffset, rightTableId, rightOffset);
+      case GREATER_THAN_EQUALS ->
+          ComparisonDefinitions.greaterThanEqualsInternalId(
+              leftTableId, leftOffset, rightTableId, rightOffset);
+      case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, COUNT, SUM, AVG, MIN, MAX ->
+          throw new IllegalArgumentException(operator + " is not a comparison");
+    };
+  }
+
+  /**
+   * The native {@code internalID_t} order over two ID pairs: table ID, then offset, both unsigned.
+   */
+  public static int compareInternalIds(
+      long leftTableId, long leftOffset, long rightTableId, long rightOffset) {
     int order = Long.compareUnsigned(leftTableId, rightTableId);
     if (order == 0) {
       order = Long.compareUnsigned(leftOffset, rightOffset);
     }
-    return holds(operator, order);
+    return order;
   }
 
   /**
@@ -88,8 +147,28 @@ public final class ScalarFunctions {
    */
   public static boolean compareStrings(
       ScalarImplementation operator, Utf8Constant left, Utf8Constant right) {
-    return holds(
-        operator, compareBytes(left.bytes(), left.length(), right.bytes(), right.length()));
+    return switch (operator) {
+      case EQUALS ->
+          ComparisonDefinitions.equalsString(
+              left.bytes(), 0, left.length(), right.bytes(), 0, right.length());
+      case NOT_EQUALS ->
+          ComparisonDefinitions.notEqualsString(
+              left.bytes(), 0, left.length(), right.bytes(), 0, right.length());
+      case LESS_THAN ->
+          ComparisonDefinitions.lessThanString(
+              left.bytes(), 0, left.length(), right.bytes(), 0, right.length());
+      case LESS_THAN_EQUALS ->
+          ComparisonDefinitions.lessThanEqualsString(
+              left.bytes(), 0, left.length(), right.bytes(), 0, right.length());
+      case GREATER_THAN ->
+          ComparisonDefinitions.greaterThanString(
+              left.bytes(), 0, left.length(), right.bytes(), 0, right.length());
+      case GREATER_THAN_EQUALS ->
+          ComparisonDefinitions.greaterThanEqualsString(
+              left.bytes(), 0, left.length(), right.bytes(), 0, right.length());
+      case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, COUNT, SUM, AVG, MIN, MAX ->
+          throw new IllegalArgumentException(operator + " is not a comparison");
+    };
   }
 
   /** Native {@code string_t} ordering over two bounded byte ranges starting at offset zero. */
@@ -131,32 +210,19 @@ public final class ScalarFunctions {
     if (left == NULL || right == NULL) {
       return NULL;
     }
-    return TRUE;
+    return BooleanDefinitions.and(true, true) ? TRUE : FALSE;
   }
 
   /**
    * Native {@code CONTAINS} through the shared byte-string kernel; an empty needle never matches.
    */
   public static boolean contains(Utf8Constant haystack, Utf8Constant needle) {
-    return StringKernels.contains(
-        haystack.bytes(), 0, haystack.length(), needle.bytes(), 0, needle.length(), null);
+    return StringDefinitions.contains(
+        haystack.bytes(), 0, haystack.length(), needle.bytes(), 0, needle.length());
   }
 
   /** Native {@code IS_NOT_NULL}: never null itself. */
   public static boolean isNotNull(boolean isNull) {
-    return !isNull;
-  }
-
-  private static boolean holds(ScalarImplementation operator, int order) {
-    return switch (operator) {
-      case EQUALS -> order == 0;
-      case NOT_EQUALS -> order != 0;
-      case LESS_THAN -> order < 0;
-      case LESS_THAN_EQUALS -> order <= 0;
-      case GREATER_THAN -> order > 0;
-      case GREATER_THAN_EQUALS -> order >= 0;
-      case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, COUNT, SUM, AVG, MIN, MAX ->
-          throw new IllegalArgumentException(operator + " is not a comparison");
-    };
+    return NullDefinitions.isNotNull(!isNull);
   }
 }

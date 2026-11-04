@@ -1,0 +1,783 @@
+package io.github.semyonsinchenko.ladybug4j.codegen;
+
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelBodies;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelEmitter;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelEmitter.Form;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * The trusted renderer of generated stages. It renders one fused plain-Java class from a validated
+ * {@link StageIR} and its {@link Partition}: one method per run, a fused row loop for a rows run
+ * and one batch pass for a flat run. Every operation call is rendered by {@link KernelEmitter} in
+ * {@link Form#INLINE} form, so the operation text comes from the extracted definition bodies and
+ * never from this class.
+ *
+ * <p>No literal value, identifier, query text, or path enters the source: values are read from the
+ * stage's {@code StageConstants} slots. Every name this renderer declares contains {@code $}, which
+ * definitions may not use, so an inlined body cannot collide with the loop's state.
+ *
+ * <p>The deferred first-error protocol writes, per fallible node, the lowest failing row and its
+ * native failure into the {@link io.github.semyonsinchenko.ladybug4j.codegen.runtime.StageFrame};
+ * the run returns {@code false} after its loop and the region state raises the recorded error.
+ *
+ * <p>Lifetime: stateless.
+ */
+final class StageEmitter {
+
+  static final String PACKAGE = "io.github.semyonsinchenko.ladybug4j.codegen.generated";
+
+  private final StageIR ir;
+  private final Partition partition;
+  private final int[] failSlot;
+  private final int[] outputOf;
+
+  private StageEmitter(StageIR ir, Partition partition) {
+    this.ir = ir;
+    this.partition = partition;
+    this.failSlot = new int[ir.nodes().size()];
+    int next = 0;
+    for (StageIR.Node node : ir.nodes()) {
+      failSlot[node.id()] = node.fallible() ? next++ : -1;
+    }
+    this.outputOf = new int[ir.nodes().size()];
+    java.util.Arrays.fill(outputOf, -1);
+    for (StageIR.WriteColumn write : ir.writes()) {
+      outputOf[write.node()] = write.output();
+    }
+  }
+
+  /** Renders the source of class {@code simpleName} in {@link #PACKAGE}. */
+  static String render(StageIR ir, Partition partition, String simpleName) {
+    return new StageEmitter(ir, partition).source(simpleName);
+  }
+
+  private String source(String simpleName) {
+    List<String> methods = new ArrayList<>();
+    for (Partition.Run run : partition.runs()) {
+      methods.add(new RunWriter(run).write());
+    }
+    StringBuilder out = new StringBuilder();
+    out.append("package ").append(PACKAGE).append(";\n\n");
+    out.append("import java.lang.foreign.MemorySegment;\n");
+    out.append("import io.github.semyonsinchenko.ladybug4j.codegen.CompiledStage;\n");
+    out.append("import io.github.semyonsinchenko.ladybug4j.codegen.runtime.StageConstants;\n");
+    out.append("import io.github.semyonsinchenko.ladybug4j.codegen.runtime.StageFrame;\n");
+    out.append("import io.github.semyonsinchenko.ladybug4j.codegen.runtime.VectorOps;\n");
+    out.append("import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;\n");
+    Set<String> owners = new LinkedHashSet<>();
+    for (StageIR.Node node : ir.nodes()) {
+      if (node.op() == StageIR.Op.CALL && !node.kernel().definition().isNone()) {
+        owners.add(node.kernel().definition().owner());
+      }
+    }
+    for (String owner : owners) {
+      out.append("import io.github.semyonsinchenko.ladybug4j.function.kernel.")
+          .append(owner)
+          .append(";\n");
+    }
+    for (String imported : KernelBodies.IMPORTS) {
+      if (!imported.equals("java.lang.foreign.MemorySegment")) {
+        out.append("import ").append(imported).append(";\n");
+      }
+    }
+    out.append("\n/** Generated fused stage; rendered from validated stage IR. Do not edit. */\n");
+    out.append("public final class ").append(simpleName).append(" implements CompiledStage {\n\n");
+    out.append("  private final StageConstants c$;\n\n");
+    out.append("  public ").append(simpleName).append("(StageConstants c$) {\n");
+    out.append("    this.c$ = c$;\n  }\n\n");
+    out.append("  public boolean run(StageFrame f$) {\n");
+    for (int r = 0; r < methods.size(); r++) {
+      out.append("    if (!run").append(r).append("(f$)) {\n      return false;\n    }\n");
+    }
+    out.append("    return true;\n  }\n");
+    for (String method : methods) {
+      out.append('\n').append(method);
+    }
+    out.append("}\n");
+    return out.toString();
+  }
+
+  /** Writes one run's method. */
+  private final class RunWriter {
+    private final Partition.Run run;
+    private final StringBuilder prelude = new StringBuilder();
+    private final StringBuilder body = new StringBuilder();
+    private final StringBuilder epilogue = new StringBuilder();
+    private final List<Integer> refinedSteps = new ArrayList<>();
+    private final Set<Integer> outputs = new LinkedHashSet<>();
+
+    RunWriter(Partition.Run run) {
+      this.run = run;
+    }
+
+    String write() {
+      for (int node : run.prelude()) {
+        batchNode(node, prelude, run.kind() == Partition.Kind.BATCH);
+      }
+      if (run.kind() == Partition.Kind.BATCH) {
+        for (StageIR.Event event : run.events()) {
+          event(event, "    ");
+        }
+      } else {
+        rowsLoop();
+      }
+      StringBuilder method = new StringBuilder();
+      method.append("  private boolean run").append(run.index()).append("(StageFrame f$) {\n");
+      method.append(prelude).append(body).append(epilogue);
+      method.append("    return true;\n  }\n");
+      return method.toString();
+    }
+
+    private void rowsLoop() {
+      int domain = ir.domainIndex(run.domain());
+      body.append("    final long[] mask$ = f$.mask[").append(domain).append("];\n");
+      body.append("    final int end$ = f$.end[").append(domain).append("];\n");
+      body.append("    final int words$ = (end$ + 63) >>> 6;\n");
+      for (StageIR.Event event : run.events()) {
+        if (event.action() instanceof StageIR.RefineSelection refine
+            && !refinedSteps.contains(refine.step())) {
+          refinedSteps.add(refine.step());
+          body.append("    long s$").append(refine.step()).append(" = 0L;\n");
+        }
+      }
+      for (StageIR.Node node : ir.nodes()) {
+        if (partition.runOf(node.id()) == run.index()
+            && partition.storage(node.id()) == Partition.Storage.OUTPUT) {
+          outputs.add(partition.storageIndex(node.id()));
+        }
+      }
+      for (int output : outputs) {
+        body.append("    final int outWords$").append(output).append(" = (end$ + 63) >>> 6;\n");
+        body.append("    for (int i$")
+            .append(output)
+            .append(" = 0; i$")
+            .append(output)
+            .append(" < outWords$")
+            .append(output)
+            .append("; i$")
+            .append(output)
+            .append("++) {\n");
+        body.append("      VectorOps.storeWord(f$.outValidity[")
+            .append(output)
+            .append("], i$")
+            .append(output)
+            .append(", 0L);\n    }\n");
+      }
+      body.append("    for (int w$ = 0; w$ < words$; w$++) {\n");
+      body.append("      long sel$ = mask$[w$];\n");
+      body.append("      if (sel$ == 0L) {\n        continue;\n      }\n");
+      body.append("      long bits$ = sel$;\n");
+      body.append("      while (bits$ != 0L) {\n");
+      body.append("        final int lane$ = Long.numberOfTrailingZeros(bits$);\n");
+      body.append("        bits$ &= bits$ - 1L;\n");
+      body.append("        final int row$ = (w$ << 6) + lane$;\n");
+      for (StageIR.Event event : run.events()) {
+        event(event, "        ");
+      }
+      body.append("      }\n");
+      body.append("      mask$[w$] = sel$;\n");
+      body.append("    }\n");
+      for (int step : refinedSteps) {
+        epilogue
+            .append("    f$.stepSelected[")
+            .append(step)
+            .append("] = s$")
+            .append(step)
+            .append(";\n");
+      }
+      epilogue.append("    if (f$.failedNode >= 0) {\n      return false;\n    }\n");
+      for (int step : refinedSteps) {
+        epilogue
+            .append("    if (s$")
+            .append(step)
+            .append(" == 0L) {\n      f$.droppedStep = ")
+            .append(step)
+            .append(";\n      return false;\n    }\n");
+      }
+    }
+
+    private void event(StageIR.Event event, String indent) {
+      if (event.action() instanceof StageIR.WriteColumn) {
+        // Projections are written where their node is computed; the partition does not assign
+        // actions to runs.
+        return;
+      }
+      if (event.action() instanceof StageIR.RefineSelection refine) {
+        refine(refine, indent);
+        return;
+      }
+      StageIR.Node node = ir.nodes().get(event.node());
+      if (node.domain() == StageIR.FLAT) {
+        batchNode(node.id(), body, true);
+      } else {
+        rowNode(node.id(), indent);
+      }
+    }
+
+    private void rowNode(int nodeId, String indent) {
+      StageIR.Node node = ir.nodes().get(nodeId);
+      int id = node.id();
+      String result = "r$" + id;
+      String valid = "m$" + id;
+      body.append(indent)
+          .append(resultType(node.physicalType()))
+          .append(' ')
+          .append(result)
+          .append(" = ")
+          .append(defaultValue(node.physicalType()))
+          .append(";\n");
+      body.append(indent).append("boolean ").append(valid).append(" = false;\n");
+      body.append(indent).append("{\n");
+      body.append(renderNode(node, result, valid, indent + "  ", true, true));
+      body.append(indent).append("}\n");
+      store(node, result, valid, indent, "row$");
+    }
+
+    private void batchNode(int nodeId, StringBuilder out, boolean stopOnFailure) {
+      StageIR.Node node = ir.nodes().get(nodeId);
+      int id = node.id();
+      int slot = partition.storageIndex(id);
+      String result = "r$" + id;
+      String valid = "m$" + id;
+      out.append("    ")
+          .append(resultType(node.physicalType()))
+          .append(' ')
+          .append(result)
+          .append(" = ")
+          .append(defaultValue(node.physicalType()))
+          .append(";\n");
+      out.append("    boolean ").append(valid).append(" = false;\n");
+      out.append("    {\n");
+      out.append(renderNode(node, result, valid, "      ", false, stopOnFailure));
+      out.append("    }\n");
+      if (node.physicalType() == PhysicalTypeId.BOOL) {
+        out.append("    f$.batchValue[")
+            .append(slot)
+            .append("] = ")
+            .append(result)
+            .append(" ? 1L : 0L;\n");
+      } else {
+        out.append("    f$.batchValue[")
+            .append(slot)
+            .append("] = (long) ")
+            .append(result)
+            .append(";\n");
+      }
+      out.append("    f$.batchValid[").append(slot).append("] = ").append(valid).append(";\n");
+      int output = outputOf[id];
+      if (output >= 0) {
+        if (node.physicalType() == PhysicalTypeId.BOOL) {
+          out.append("    VectorOps.setBit(f$.outValues[")
+              .append(output)
+              .append("], 0L, ")
+              .append(result)
+              .append(");\n");
+        } else {
+          out.append("    VectorOps.setInt(f$.outValues[")
+              .append(output)
+              .append("], 0L, ")
+              .append(result)
+              .append(");\n");
+        }
+        out.append("    VectorOps.setBit(f$.outValidity[")
+            .append(output)
+            .append("], 0L, ")
+            .append(valid)
+            .append(");\n");
+        out.append("    if (!(")
+            .append(valid)
+            .append(")) {\n      f$.outNulls[")
+            .append(output)
+            .append("] = true;\n    }\n");
+      }
+      if (stopOnFailure) {
+        out.append("    if (f$.failedNode >= 0) {\n      return false;\n    }\n");
+      }
+    }
+
+    private String renderNode(
+        StageIR.Node node,
+        String result,
+        String valid,
+        String indent,
+        boolean rows,
+        boolean stopOnFailure) {
+      List<String> arguments = new ArrayList<>();
+      List<String> validities = new ArrayList<>();
+      for (int inputId : node.inputs()) {
+        StageIR.Node input = ir.nodes().get(inputId);
+        valueArguments(input, arguments);
+        validities.add(validity(input));
+      }
+      if (node.kernel().nullRule()
+          == io.github.semyonsinchenko.ladybug4j.function.NullRule.NEVER_NULL_INPUT_SENSITIVE) {
+        // The null-sensitive rule's definition arguments are the inputs' validity.
+        arguments.clear();
+        arguments.addAll(validities);
+      }
+      return KernelEmitter.render(
+          Form.INLINE,
+          node.kernel(),
+          arguments,
+          validities,
+          result,
+          valid,
+          "f$.errors",
+          indent,
+          failureHandler(node, rows, stopOnFailure));
+    }
+
+    private KernelEmitter.FailureHandler failureHandler(
+        StageIR.Node node, boolean rows, boolean stopOnFailure) {
+      int slot = failSlot[node.id()];
+      return failureCall -> {
+        StringBuilder out = new StringBuilder();
+        out.append("if (f$.errorRow[").append(slot).append("] < 0) {\n");
+        out.append("  f$.errorRow[")
+            .append(slot)
+            .append("] = ")
+            .append(rows ? "row$" : "0")
+            .append(";\n");
+        out.append("  f$.errorFailure[")
+            .append(slot)
+            .append("] = ")
+            .append(failureCall)
+            .append(";\n");
+        out.append("  if (f$.failedNode < 0 || ")
+            .append(slot)
+            .append(" < f$.failedNode) {\n    f$.failedNode = ")
+            .append(slot)
+            .append(";\n  }\n");
+        out.append("}\n");
+        if (rows) {
+          out.append("continue;");
+        } else if (stopOnFailure) {
+          out.append("return false;");
+        }
+        return out.toString();
+      };
+    }
+
+    private void refine(StageIR.RefineSelection refine, String indent) {
+      StageIR.Node node = ir.nodes().get(refine.node());
+      String valid = validity(node);
+      String value = value(node);
+      if (run.kind() == Partition.Kind.BATCH) {
+        body.append(indent)
+            .append("if (!(")
+            .append(valid)
+            .append(") || !(")
+            .append(value)
+            .append(")) {\n")
+            .append(indent)
+            .append("  f$.droppedStep = ")
+            .append(refine.step())
+            .append(";\n")
+            .append(indent)
+            .append("  return false;\n")
+            .append(indent)
+            .append("}\n");
+        body.append(indent).append("f$.stepSelected[").append(refine.step()).append("] = 1L;\n");
+        return;
+      }
+      body.append(indent)
+          .append("if (!(")
+          .append(valid)
+          .append(") || !(")
+          .append(value)
+          .append(")) {\n")
+          .append(indent)
+          .append("  sel$ &= ~(1L << lane$);\n")
+          .append(indent)
+          .append("  continue;\n")
+          .append(indent)
+          .append("}\n");
+      body.append(indent).append("s$").append(refine.step()).append("++;\n");
+    }
+
+    /** Writes a projected node's value and validity where it is computed. */
+    private void store(
+        StageIR.Node node, String result, String valid, String indent, String position) {
+      Partition.Storage storage = partition.storage(node.id());
+      if (storage == Partition.Storage.SCRATCH) {
+        int index = partition.storageIndex(node.id());
+        if (node.physicalType() == PhysicalTypeId.BOOL) {
+          body.append(indent)
+              .append("VectorOps.setBit(f$.scratchValues[")
+              .append(index)
+              .append("], ")
+              .append(position)
+              .append(", ")
+              .append(result)
+              .append(");\n");
+        } else {
+          body.append(indent)
+              .append("VectorOps.setInt(f$.scratchValues[")
+              .append(index)
+              .append("], ")
+              .append(position)
+              .append(", ")
+              .append(result)
+              .append(");\n");
+        }
+        body.append(indent)
+            .append("VectorOps.setBit(f$.scratchValidity[")
+            .append(index)
+            .append("], ")
+            .append(position)
+            .append(", ")
+            .append(valid)
+            .append(");\n");
+        return;
+      }
+      if (storage != Partition.Storage.OUTPUT) {
+        return;
+      }
+      int output = partition.storageIndex(node.id());
+      if (node.physicalType() == PhysicalTypeId.BOOL) {
+        body.append(indent)
+            .append("VectorOps.setBit(f$.outValues[")
+            .append(output)
+            .append("], ")
+            .append(position)
+            .append(", ")
+            .append(result)
+            .append(");\n");
+      } else {
+        body.append(indent)
+            .append("VectorOps.setInt(f$.outValues[")
+            .append(output)
+            .append("], ")
+            .append(position)
+            .append(", ")
+            .append(result)
+            .append(");\n");
+      }
+      body.append(indent)
+          .append("VectorOps.setBit(f$.outValidity[")
+          .append(output)
+          .append("], ")
+          .append(position)
+          .append(", ")
+          .append(valid)
+          .append(");\n");
+      body.append(indent)
+          .append("if (!(")
+          .append(valid)
+          .append(")) {\n")
+          .append(indent)
+          .append("  f$.outNulls[")
+          .append(output)
+          .append("] = true;\n")
+          .append(indent)
+          .append("}\n");
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Operand expressions.
+
+    private void valueArguments(StageIR.Node node, List<String> arguments) {
+      switch (node.physicalType()) {
+        case BOOL, INT64, INT32 -> arguments.add(value(node));
+        case STRING -> {
+          if (node.op() == StageIR.Op.LITERAL) {
+            arguments.add("f$.utf8[" + node.slot() + "]");
+            arguments.add("0L");
+            arguments.add("c$.utf8Length(" + node.slot() + ")");
+          } else {
+            String data = "f$.data[" + node.column() + "]";
+            String offsets = "f$.offsets[" + node.column() + "]";
+            String base = "f$.base[" + node.column() + "]";
+            String row = row(node);
+            arguments.add(data);
+            arguments.add(
+                "VectorOps.utf8Start(" + data + ", " + offsets + ", " + base + ", " + row + ")");
+            arguments.add(
+                "VectorOps.utf8Length("
+                    + offsets
+                    + ", "
+                    + base
+                    + ", "
+                    + row
+                    + ", VectorOps.utf8Start("
+                    + data
+                    + ", "
+                    + offsets
+                    + ", "
+                    + base
+                    + ", "
+                    + row
+                    + "))");
+          }
+        }
+        case INTERNAL_ID -> {
+          String at = "(long) f$.base[" + node.column() + "] + " + row(node);
+          arguments.add("VectorOps.longAt(f$.tableIds[" + node.column() + "], " + at + ")");
+          arguments.add("VectorOps.longAt(f$.idOffsets[" + node.column() + "], " + at + ")");
+        }
+        case ANY -> {}
+        case INT16,
+            INT8,
+            UINT64,
+            UINT32,
+            UINT16,
+            UINT8,
+            INT128,
+            DOUBLE,
+            FLOAT,
+            INTERVAL,
+            ALP_EXCEPTION_FLOAT,
+            ALP_EXCEPTION_DOUBLE,
+            UINT128,
+            JSON,
+            LIST,
+            ARRAY,
+            STRUCT,
+            POINTER ->
+            throw new IllegalStateException("no generated argument for " + node.physicalType());
+      }
+    }
+
+    private String value(StageIR.Node node) {
+      if (node.op() == StageIR.Op.LITERAL) {
+        int slot = node.slot();
+        return switch (node.physicalType()) {
+          case BOOL -> "c$.booleanAt(" + slot + ")";
+          case INT32 -> "c$.intAt(" + slot + ")";
+          case INT64 -> "c$.longAt(" + slot + ")";
+          case ANY,
+              INT16,
+              INT8,
+              UINT64,
+              UINT32,
+              UINT16,
+              UINT8,
+              INT128,
+              DOUBLE,
+              FLOAT,
+              INTERVAL,
+              INTERNAL_ID,
+              STRING,
+              ALP_EXCEPTION_FLOAT,
+              ALP_EXCEPTION_DOUBLE,
+              UINT128,
+              JSON,
+              LIST,
+              ARRAY,
+              STRUCT,
+              POINTER ->
+              throw new IllegalStateException("no literal value for " + node.physicalType());
+        };
+      }
+      if (node.op() == StageIR.Op.COLUMN) {
+        int column = node.column();
+        String at = "(long) f$.base[" + column + "] + " + row(node);
+        return switch (node.physicalType()) {
+          case BOOL -> "VectorOps.bit(f$.data[" + column + "], " + at + ")";
+          case INT32 -> "VectorOps.intAt(f$.data[" + column + "], " + at + ")";
+          case INT64 -> "VectorOps.longAt(f$.data[" + column + "], " + at + ")";
+          case ANY,
+              INT16,
+              INT8,
+              UINT64,
+              UINT32,
+              UINT16,
+              UINT8,
+              INT128,
+              DOUBLE,
+              FLOAT,
+              INTERVAL,
+              INTERNAL_ID,
+              STRING,
+              ALP_EXCEPTION_FLOAT,
+              ALP_EXCEPTION_DOUBLE,
+              UINT128,
+              JSON,
+              LIST,
+              ARRAY,
+              STRUCT,
+              POINTER ->
+              throw new IllegalStateException("no column value for " + node.physicalType());
+        };
+      }
+      if (node.kernel() != null && node.kernel().definition().isNone()) {
+        throw new IllegalStateException("unsupported node rendered: " + StageIR.name(node));
+      }
+      boolean local = partition.runOf(node.id()) == run.index();
+      if (local) {
+        return "r$" + node.id();
+      }
+      if (partition.storage(node.id()) == Partition.Storage.BATCH) {
+        int slot = partition.storageIndex(node.id());
+        return switch (node.physicalType()) {
+          case BOOL -> "(f$.batchValue[" + slot + "] != 0L)";
+          case INT32 -> "((int) f$.batchValue[" + slot + "])";
+          case INT64 -> "f$.batchValue[" + slot + "]";
+          case ANY,
+              INT16,
+              INT8,
+              UINT64,
+              UINT32,
+              UINT16,
+              UINT8,
+              INT128,
+              DOUBLE,
+              FLOAT,
+              INTERVAL,
+              INTERNAL_ID,
+              STRING,
+              ALP_EXCEPTION_FLOAT,
+              ALP_EXCEPTION_DOUBLE,
+              UINT128,
+              JSON,
+              LIST,
+              ARRAY,
+              STRUCT,
+              POINTER ->
+              throw new IllegalStateException("no batch value for " + node.physicalType());
+        };
+      }
+      String[] stored = stored(node);
+      return switch (node.physicalType()) {
+        case BOOL -> "VectorOps.bit(" + stored[0] + ", " + row(node) + ")";
+        case INT32 -> "VectorOps.intAt(" + stored[0] + ", " + row(node) + ")";
+        case INT64 -> "VectorOps.longAt(" + stored[0] + ", " + row(node) + ")";
+        case ANY,
+            INT16,
+            INT8,
+            UINT64,
+            UINT32,
+            UINT16,
+            UINT8,
+            INT128,
+            DOUBLE,
+            FLOAT,
+            INTERVAL,
+            INTERNAL_ID,
+            STRING,
+            ALP_EXCEPTION_FLOAT,
+            ALP_EXCEPTION_DOUBLE,
+            UINT128,
+            JSON,
+            LIST,
+            ARRAY,
+            STRUCT,
+            POINTER ->
+            throw new IllegalStateException("no stored value for " + node.physicalType());
+      };
+    }
+
+    private String validity(StageIR.Node node) {
+      if (node.op() == StageIR.Op.LITERAL) {
+        return "c$.isValid(" + node.slot() + ")";
+      }
+      if (node.op() == StageIR.Op.COLUMN) {
+        int column = node.column();
+        return "(!f$.mayHaveNulls["
+            + column
+            + "] || VectorOps.bit(f$.validity["
+            + column
+            + "], (long) f$.base["
+            + column
+            + "] + "
+            + row(node)
+            + "))";
+      }
+      boolean local = partition.runOf(node.id()) == run.index();
+      if (local) {
+        return "m$" + node.id();
+      }
+      if (partition.storage(node.id()) == Partition.Storage.BATCH) {
+        return "f$.batchValid[" + partition.storageIndex(node.id()) + "]";
+      }
+      return "VectorOps.bit(" + stored(node)[1] + ", " + row(node) + ")";
+    }
+
+    /** The read row expression: the loop's row, or the flat row of a flat input. */
+    private String row(StageIR.Node node) {
+      if (node.domain() == StageIR.FLAT) {
+        if (node.op() == StageIR.Op.COLUMN) {
+          return "f$.flatRow[" + node.column() + "]";
+        }
+        throw new IllegalStateException("flat node is not a column: " + StageIR.name(node));
+      }
+      return "row$";
+    }
+
+    private String[] stored(StageIR.Node node) {
+      int index = partition.storageIndex(node.id());
+      return switch (partition.storage(node.id())) {
+        case SCRATCH ->
+            new String[] {"f$.scratchValues[" + index + "]", "f$.scratchValidity[" + index + "]"};
+        case OUTPUT ->
+            new String[] {"f$.outValues[" + index + "]", "f$.outValidity[" + index + "]"};
+        case LEAF, REGISTER, BATCH ->
+            throw new IllegalStateException("n" + node.id() + " is not stored");
+      };
+    }
+  }
+
+  private static String resultType(PhysicalTypeId type) {
+    return switch (type) {
+      case BOOL -> "boolean";
+      case INT32 -> "int";
+      case INT64 -> "long";
+      case ANY,
+          INT16,
+          INT8,
+          UINT64,
+          UINT32,
+          UINT16,
+          UINT8,
+          INT128,
+          DOUBLE,
+          FLOAT,
+          INTERVAL,
+          INTERNAL_ID,
+          STRING,
+          ALP_EXCEPTION_FLOAT,
+          ALP_EXCEPTION_DOUBLE,
+          UINT128,
+          JSON,
+          LIST,
+          ARRAY,
+          STRUCT,
+          POINTER ->
+          throw new IllegalStateException("no generated result type for " + type);
+    };
+  }
+
+  private static String defaultValue(PhysicalTypeId type) {
+    return switch (type) {
+      case BOOL -> "false";
+      case INT32 -> "0";
+      case INT64 -> "0L";
+      case ANY,
+          INT16,
+          INT8,
+          UINT64,
+          UINT32,
+          UINT16,
+          UINT8,
+          INT128,
+          DOUBLE,
+          FLOAT,
+          INTERVAL,
+          INTERNAL_ID,
+          STRING,
+          ALP_EXCEPTION_FLOAT,
+          ALP_EXCEPTION_DOUBLE,
+          UINT128,
+          JSON,
+          LIST,
+          ARRAY,
+          STRUCT,
+          POINTER ->
+          throw new IllegalStateException("no generated default for " + type);
+    };
+  }
+}

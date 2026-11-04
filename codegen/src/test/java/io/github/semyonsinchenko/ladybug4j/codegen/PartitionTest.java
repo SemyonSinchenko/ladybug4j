@@ -14,12 +14,12 @@ import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** Blocks, islands, liveness, and fallible placement (design D4). */
+/** Runs, liveness, and fallible placement (design D6). */
 class PartitionTest {
 
   private static Partition partition(ExpressionStageRegion region) {
     StageIR ir = StageIRBuilder.build(region);
-    return Partition.of(ir, Capabilities.classify(ir, SpeciesPolicy.of(256)), 64);
+    return Partition.of(ir, Capabilities.classify(ir), 64);
   }
 
   private static List<Partition.Kind> kinds(Partition partition) {
@@ -27,7 +27,7 @@ class PartitionTest {
   }
 
   @Test
-  void aStringOrderingBetweenFixedWidthComparisonsIsAnIslandBetweenBlocks() {
+  void oneDomainFusesEveryNodeIntoOneRun() {
     // c.length > 1000 AND c.name < c.other AND c.date > c.date2, as the spec scenario.
     Partition partition =
         partition(
@@ -51,25 +51,14 @@ class PartitionTest {
                             ref(LogicalTypeId.DATE, 0, 3),
                             ref(LogicalTypeId.DATE, 0, 4))),
                     0)));
-    assertEquals(
-        List.of(Partition.Kind.VECTOR, Partition.Kind.ISLAND, Partition.Kind.VECTOR),
-        kinds(partition));
+    assertEquals(List.of(Partition.Kind.ROWS), kinds(partition));
     StageIR ir = partition.ir();
-    // The INT64 comparison and the string island outlive their runs; nothing else does.
-    List<Integer> materialized = partition.scratch();
-    assertEquals(2, materialized.size(), ir.canonical());
-    for (int node : materialized) {
-      assertTrue(
-          ir.nodes().get(node).kernel().implementation()
-                  == io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation.GREATER_THAN
-              || ir.nodes().get(node).kernel().implementation()
-                  == io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation.LESS_THAN);
-    }
+    assertTrue(partition.scratch().isEmpty(), ir.canonical());
     assertEquals(Partition.Storage.REGISTER, partition.storage(ir.nodes().size() - 1));
   }
 
   @Test
-  void aOneBlockRegionMaterializesNothing() {
+  void oneRunMaterializesNothing() {
     Partition partition =
         partition(
             region(
@@ -83,12 +72,12 @@ class PartitionTest {
                             literal(LogicalTypeId.INT64, 1000L)),
                         call("IS_NOT_NULL", ref(LogicalTypeId.STRING, 0, 1))),
                     0)));
-    assertEquals(List.of(Partition.Kind.VECTOR), kinds(partition));
+    assertEquals(List.of(Partition.Kind.ROWS), kinds(partition));
     assertTrue(partition.scratch().isEmpty());
   }
 
   @Test
-  void aFallibleSecondFilterRunsAloneAfterTheFirstFilterRefined() {
+  void aFallibleSecondFilterStaysInTheRunAndSeesTheRefinedMask() {
     // c.length > 1000, then c.date > DATE(c.text): the conversion sees the refined mask.
     Partition partition =
         partition(
@@ -108,15 +97,12 @@ class PartitionTest {
                         call("DATE", ref(LogicalTypeId.STRING, 0, 2))),
                     0)));
     List<Partition.Run> runs = partition.runs();
-    assertEquals(
-        List.of(Partition.Kind.VECTOR, Partition.Kind.ISLAND, Partition.Kind.VECTOR),
-        kinds(partition));
-    assertTrue(runs.get(0).refines(), "the first filter refines before the conversion");
-    assertTrue(runs.get(1).fallible());
-    assertEquals(1, runs.get(1).nodeCount());
+    assertEquals(List.of(Partition.Kind.ROWS), kinds(partition));
+    assertEquals(1, runs.size());
+    assertTrue(runs.getFirst().refines(), "both filters are in the same run");
     StageIR ir = partition.ir();
-    int date = ir.nodes().stream().filter(StageIR.Node::fallible).findFirst().orElseThrow().id();
-    assertEquals(List.of(date), partition.scratch());
+    assertTrue(ir.nodes().stream().anyMatch(StageIR.Node::fallible));
+    assertTrue(partition.scratch().isEmpty(), ir.canonical());
   }
 
   @Test

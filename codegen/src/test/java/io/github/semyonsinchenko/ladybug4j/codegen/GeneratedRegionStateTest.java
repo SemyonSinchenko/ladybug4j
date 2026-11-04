@@ -66,7 +66,7 @@ class GeneratedRegionStateTest {
     QueryProfile.Metric.BATCHES
   };
 
-  /** A region with a vector block, a string island, a filter, and a projection. */
+  /** A region with two filters, two projections, strings, dates, and internal IDs. */
   static ExpressionStageRegion mixedRegion() {
     return region(
         Set.of(1),
@@ -144,11 +144,7 @@ class GeneratedRegionStateTest {
     RegionHarness.Spec spec =
         new RegionHarness.Spec(
             region, CHUNKS, batches(21, 48), List.of(new DataPos(0, 6), new DataPos(0, 7)));
-    // Execution runs the machine policy and the no-vector policy only: executing several species
-    // in one JVM makes the Vector API call sites polymorphic (design D9).
-    for (SpeciesPolicy policy : List.of(SpeciesPolicy.current(), SpeciesPolicy.of(0))) {
-      assertEquivalent(spec, TestStages.compile(region, policy), threads);
-    }
+    assertEquivalent(spec, TestStages.compile(region), threads);
   }
 
   static void assertEquivalent(RegionHarness.Spec spec, RegionCompilation compiled, int threads) {
@@ -176,7 +172,7 @@ class GeneratedRegionStateTest {
   }
 
   @Test
-  void theVectorAndScalarSelectedCountersSumToTheSelectedInputRows() {
+  void theGeneratedRowCounterEqualsTheSelectedInputRows() {
     ExpressionStageRegion region =
         region(
             filter(
@@ -193,23 +189,21 @@ class GeneratedRegionStateTest {
       selected += chunk.form() == SelectionForm.ALL ? chunk.rows() : chunk.positions().length;
     }
     RegionHarness.Spec spec = new RegionHarness.Spec(region, CHUNKS, batches, List.of());
-    RegionCompilation compiled = TestStages.compile(region, SpeciesPolicy.current());
+    RegionCompilation compiled = TestStages.compile(region);
     for (int threads : new int[] {1, 4}) {
       RegionHarness.Run run = RegionHarness.run(spec, TestStages.bind(compiled), threads);
-      long vector = run.profile().get(QueryProfile.Metric.VECTOR_ROWS, 1);
-      long sparse = run.profile().get(QueryProfile.Metric.SCALAR_SELECTED_ROWS, 1);
-      assertEquals(selected, vector + sparse, threads + " workers");
-      assertTrue(vector > 0 && sparse > 0, vector + " vector, " + sparse + " scalar selected");
+      assertEquals(
+          selected, run.profile().get(QueryProfile.Metric.GENERATED_ROWS, 1), threads + " workers");
     }
   }
 
   /**
-   * The spec's island-between-blocks scenario: an {@code INT64} comparison, a string ordering, and
-   * a {@code DATE} comparison under {@code AND}. The report shows vector blocks around a scalar
-   * island, and the same executions copy and compact nothing.
+   * The spec's one-run scenario: an {@code INT64} comparison, a string ordering, and a {@code DATE}
+   * comparison under {@code AND}. The report shows one run containing every node, and the same
+   * executions copy and compact nothing.
    */
   @Test
-  void anIslandBetweenBlocksSharesBuffersWithNoCopyOrCompaction() {
+  void oneRunSharesBuffersWithNoCopyOrCompaction() {
     ExpressionStageRegion region =
         region(
             filter(
@@ -230,29 +224,26 @@ class GeneratedRegionStateTest {
                 0));
     RegionHarness.Spec spec = new RegionHarness.Spec(region, CHUNKS, batches(17, 24), List.of());
     StatementStages stages =
-        new CodegenBackend(
-                CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER),
-                SpeciesPolicy.current())
+        new CodegenBackend(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER))
             .prepare(RegionHarness.plan(spec));
     String report = stages.explain();
-    assertTrue(
-        report.matches("(?s).*run 0 vector block.*run 1 scalar island.*run 2 vector block.*"),
-        report);
+    assertTrue(report.matches("(?s).*run 0 rows d0 nodes \\d+.*"), report);
+    assertTrue(!report.contains("scalar island") && !report.contains("vector block"), report);
     StageBindings bindings = stages.bindingsForExecution();
     for (int threads : new int[] {1, 4}) {
       RegionHarness.Run scalar = RegionHarness.run(spec, StageBindings.NONE, threads);
       RegionHarness.Run generated = RegionHarness.run(spec, bindings, threads);
       assertEquals(scalar.snapshots(), generated.snapshots());
       assertEquals(24, generated.profile().get(QueryProfile.Metric.GENERATED_BATCHES, 1));
-      assertTrue(generated.profile().get(QueryProfile.Metric.ISLAND_ROWS, 1) > 0);
+      assertTrue(generated.profile().get(QueryProfile.Metric.GENERATED_ROWS, 1) > 0);
       assertEquals(0, generated.copiedBytes(), "no stage-boundary copy");
       assertEquals(0, generated.compactions(), "no compaction");
     }
   }
 
-  /** A domain with only scalar islands counts its rows as scalar selected, never as vector. */
+  /** A string-only domain reports its selected input rows as generated rows. */
   @Test
-  void aDomainWithoutAVectorBlockCountsNoVectorRows() {
+  void aStringOnlyDomainCountsItsSelectedInputRows() {
     ExpressionStageRegion region =
         region(filter(1, call("LESS_THAN", ref(LogicalTypeId.STRING, 0, 1), string("m")), 0));
     List<RegionHarness.Batch> batches = batches(9, 16);
@@ -262,11 +253,8 @@ class GeneratedRegionStateTest {
       selected += chunk.form() == SelectionForm.ALL ? chunk.rows() : chunk.positions().length;
     }
     RegionHarness.Spec spec = new RegionHarness.Spec(region, CHUNKS, batches, List.of());
-    RegionHarness.Run run =
-        RegionHarness.run(
-            spec, TestStages.bind(TestStages.compile(region, SpeciesPolicy.current())), 1);
-    assertEquals(0, run.profile().get(QueryProfile.Metric.VECTOR_ROWS, 1));
-    assertEquals(selected, run.profile().get(QueryProfile.Metric.SCALAR_SELECTED_ROWS, 1));
+    RegionHarness.Run run = RegionHarness.run(spec, TestStages.bind(TestStages.compile(region)), 1);
+    assertEquals(selected, run.profile().get(QueryProfile.Metric.GENERATED_ROWS, 1));
   }
 
   /**
@@ -285,7 +273,7 @@ class GeneratedRegionStateTest {
                 1,
                 call("LESS_THAN", ref(LogicalTypeId.INT64, 0, 0), ref(LogicalTypeId.INT64, 1, 1)),
                 0));
-    RegionCompilation compiled = TestStages.compile(region, SpeciesPolicy.current());
+    RegionCompilation compiled = TestStages.compile(region);
     int[] flatPositions = {0, 1, 2, 3, 4, 5, 6, 7};
     RegionHarness.Batch batch = replayedBatch(form, flatPositions.length);
     RegionHarness.Spec spec = new RegionHarness.Spec(region, CHUNKS, List.of(batch), List.of());

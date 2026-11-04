@@ -1,6 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.codegen.runtime;
 
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionConversionException;
 import java.lang.foreign.MemorySegment;
+import java.util.Arrays;
 
 /**
  * The per-worker frame a generated stage evaluates one batch over. The worker's region state
@@ -9,15 +12,18 @@ import java.lang.foreign.MemorySegment;
  *
  * <p>Per input column {@code i}: the component segments, buffer base, may-have-nulls flag, and for
  * a flat input its selected row. Per row domain {@code d}: the working mask words (bit {@code p} is
- * position {@code p}, refined in place by filters), the loop end (the last selected position plus
- * one), and whether the batch takes the dense vector path. Stage-owned scratch columns, projected
- * outputs at base 0, flat batch values, and per-step results complete it. Every array is allocated
- * once at construction; refreshing allocates nothing.
+ * position {@code p}, refined in place by filters) and the loop end (the last selected position
+ * plus one). Stage-owned scratch columns, projected outputs at base 0, flat batch values, and
+ * per-step results complete it. Every array is allocated once at construction; refreshing allocates
+ * nothing.
+ *
+ * <p>The deferred first-error protocol uses one slot per fallible node, in node order: {@link
+ * #errorRow} is the lowest failing row or -1, {@link #errorFailure} the native failure recorded
+ * there, and {@link #failedNode} the lowest-numbered failing node or -1. {@link #errors} is the one
+ * reused error sink. The region state raises the recorded error after the stage returns.
  *
  * <p>UTF-8 constants are worker-owned native copies of the statement's constant slots, made once
- * when the state is created. A heap constant compared with a native column would make the shared
- * Vector API load sites see two segment implementations, and C2 then falls back to allocating per
- * row.
+ * when the state is created, so generated string reads never see a heap segment.
  *
  * <p>The public signatures use only types a generated class may see: segments, primitives, and
  * arrays of them.
@@ -40,7 +46,6 @@ public final class StageFrame {
 
   public final long[][] mask;
   public final int[] end;
-  public final boolean[] dense;
 
   /** Scratch values: Boolean value words, or {@code INT32} values; validity words beside them. */
   public final MemorySegment[] scratchValues;
@@ -64,24 +69,25 @@ public final class StageFrame {
   /** Per constant slot: the native copy of a non-null UTF-8 constant, else an empty segment. */
   public final MemorySegment[] utf8;
 
-  /** Per string-template node: whether this batch takes the vector path, and rows evaluated. */
-  public final boolean[] stringVector;
+  /** The deferred first error per fallible node, in node order: -1 when none. */
+  public final int[] errorRow;
 
-  public final long[] stringRows;
+  /** The native failure per fallible node, or {@code null}. */
+  public final FunctionConversionException[] errorFailure;
+
+  /** The lowest-numbered failing fallible node, or -1. */
+  public int failedNode;
+
+  /** The reused error sink of this worker. */
+  public final ErrorSink errors = new ErrorSink();
 
   /** The filter step that left no row, or -1. */
   public int droppedStep;
 
-  /** The step of the fallible run that is evaluating, for error attribution. */
-  public int failingStep;
-
-  /** Rows evaluated in scalar islands this batch. */
-  public long islandRows;
-
   /**
    * A frame for {@code inputs} columns, {@code domains} row domains of {@code words} mask words,
-   * and the given numbers of scratch columns, outputs, flat values, steps, string nodes, and
-   * constant slots.
+   * the given numbers of scratch columns, outputs, flat values, steps, fallible nodes, and constant
+   * slots.
    */
   public StageFrame(
       int inputs,
@@ -91,7 +97,7 @@ public final class StageFrame {
       int outputs,
       int batchValues,
       int steps,
-      int strings,
+      int fallible,
       int slots) {
     data = segments(inputs);
     validity = segments(inputs);
@@ -103,7 +109,6 @@ public final class StageFrame {
     flatRow = new int[inputs];
     mask = new long[domains][words];
     end = new int[domains];
-    dense = new boolean[domains];
     scratchValues = segments(scratch);
     scratchValidity = segments(scratch);
     outValues = segments(outputs);
@@ -113,26 +118,31 @@ public final class StageFrame {
     batchValid = new boolean[batchValues];
     stepSelected = new long[steps];
     utf8 = segments(slots);
-    stringVector = new boolean[strings];
-    stringRows = new long[strings];
+    errorRow = new int[fallible];
+    errorFailure = new FunctionConversionException[fallible];
+    failedNode = -1;
     droppedStep = -1;
-    failingStep = -1;
+    resetErrors();
   }
 
   /** Clears the per-batch results before a call. */
   public void resetResults() {
     droppedStep = -1;
-    failingStep = -1;
-    islandRows = 0;
     for (int i = 0; i < stepSelected.length; i++) {
       stepSelected[i] = 0;
     }
     for (int i = 0; i < outNulls.length; i++) {
       outNulls[i] = false;
     }
-    for (int i = 0; i < stringRows.length; i++) {
-      stringRows[i] = 0;
-    }
+    resetErrors();
+  }
+
+  /** Clears the deferred error state, including a sink failure left by an aborted batch. */
+  public void resetErrors() {
+    Arrays.fill(errorRow, -1);
+    Arrays.fill(errorFailure, null);
+    failedNode = -1;
+    errors.takeFailure();
   }
 
   /** Drops every segment reference, so a closed state keeps no view of released buffers. */

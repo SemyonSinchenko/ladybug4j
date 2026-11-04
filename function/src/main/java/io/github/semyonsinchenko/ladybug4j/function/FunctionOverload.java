@@ -27,7 +27,7 @@ public record FunctionOverload(
     int codegenAbiVersion) {
 
   /** The generated-code calling convention version every current overload uses. */
-  public static final int CODEGEN_ABI_VERSION = 1;
+  public static final int CODEGEN_ABI_VERSION = 2;
 
   public FunctionOverload {
     Objects.requireNonNull(name, "name");

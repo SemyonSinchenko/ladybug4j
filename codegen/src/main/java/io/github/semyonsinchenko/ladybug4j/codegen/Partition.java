@@ -9,18 +9,18 @@ import java.util.List;
  * domain, evaluated for the whole batch before the next run starts:
  *
  * <ul>
- *   <li>a vector block: consecutive vector-class nodes of one domain, 64 rows per word, Vector API
- *       lanes on the dense path and selected rows on the scalar selected path;
- *   <li>a scalar island: consecutive scalar-lane nodes of one domain, over the selected rows;
+ *   <li>a rows run: consecutive scalar-lane nodes of one row domain, one fused loop over the
+ *       selected rows;
  *   <li>a batch run: flat nodes and flat filters, once per batch.
  * </ul>
  *
- * <p>Nodes keep scalar post-order. A fallible node is a run of its own, so it runs over the
- * selection current at its position and reports the scalar first error. A refinement joins the
- * current block or island of its domain, so later nodes of that domain see the refined working
- * mask; a run's refinements are checked for an empty selection when the run ends. Flat nodes join
- * the prelude of the current block or island, evaluated before its loop, unless the run already
- * refined its selection: a flat node must not run before a filter that could drop the batch.
+ * <p>Nodes keep scalar post-order. A new run starts only at a row-domain change, at a flat node
+ * that must follow a refinement, or at {@code maxNodesPerRun}; a fallible node stays in its run and
+ * reports its failure through the deferred first-error protocol. A refinement joins the current run
+ * of its domain, so later nodes of that domain see the refined working mask; a run's refinements
+ * are checked for an empty selection when the run ends. Flat nodes join the prelude of the current
+ * run, evaluated before its loop, unless the run already refined its selection: a flat node must
+ * not run before a filter that could drop the batch.
  *
  * <p>A value lives in registers when every reader is in its own run. A value read by a later run is
  * materialized in stage-owned scratch, unless a projection writes it, in which case the output
@@ -30,8 +30,9 @@ final class Partition {
 
   /** The loop form of a run. */
   enum Kind {
-    VECTOR,
-    ISLAND,
+    /** One fused loop over the selected rows of one row domain. */
+    ROWS,
+    /** Once per batch, over flat inputs. */
     BATCH
   }
 
@@ -51,13 +52,7 @@ final class Partition {
    * @param prelude flat nodes evaluated once before the loop
    * @param events the call nodes and actions of the loop body (or of a batch run), in order
    */
-  record Run(
-      int index,
-      Kind kind,
-      int domain,
-      List<Integer> prelude,
-      List<StageIR.Event> events,
-      boolean fallible) {
+  record Run(int index, Kind kind, int domain, List<Integer> prelude, List<StageIR.Event> events) {
 
     boolean refines() {
       for (StageIR.Event event : events) {
@@ -121,13 +116,12 @@ final class Partition {
       if (event.action() instanceof StageIR.RefineSelection refine) {
         if (refine.domain() == StageIR.FLAT) {
           if (current == null || current.kind != Kind.BATCH) {
-            current = add(drafts, new Draft(Kind.BATCH, StageIR.FLAT, false));
+            current = add(drafts, new Draft(Kind.BATCH, StageIR.FLAT));
           }
         } else if (current == null
             || current.kind == Kind.BATCH
-            || current.domain != refine.domain()
-            || current.fallible) {
-          current = add(drafts, new Draft(Kind.VECTOR, refine.domain(), false));
+            || current.domain != refine.domain()) {
+          current = add(drafts, new Draft(Kind.ROWS, refine.domain()));
         }
         current.events.add(event);
         continue;
@@ -137,7 +131,6 @@ final class Partition {
       if (kind == Kind.BATCH) {
         if (current != null
             && current.kind != Kind.BATCH
-            && !current.fallible
             && !current.refines()
             && current.nodeCount() < maxNodesPerRun) {
           current.prelude.add(node.id());
@@ -146,7 +139,7 @@ final class Partition {
             && current.nodeCount() < maxNodesPerRun) {
           current.events.add(event);
         } else {
-          current = add(drafts, new Draft(Kind.BATCH, StageIR.FLAT, false));
+          current = add(drafts, new Draft(Kind.BATCH, StageIR.FLAT));
           current.events.add(event);
         }
         continue;
@@ -155,8 +148,6 @@ final class Partition {
           current != null
               && current.kind == kind
               && current.domain == node.domain()
-              && !current.fallible
-              && !node.fallible()
               && current.nodeCount() < maxNodesPerRun;
       if (!joins
           && current != null
@@ -170,11 +161,10 @@ final class Partition {
         current.events.clear();
         current.kind = kind;
         current.domain = node.domain();
-        current.fallible = node.fallible();
         joins = true;
       }
       if (!joins) {
-        current = add(drafts, new Draft(kind, node.domain(), node.fallible()));
+        current = add(drafts, new Draft(kind, node.domain()));
       }
       current.events.add(event);
     }
@@ -188,9 +178,8 @@ final class Partition {
 
   private static Kind kindOf(NodeClass nodeClass) {
     return switch (nodeClass) {
-      case VECTOR_DENSE, VECTOR_MASKED -> Kind.VECTOR;
-      case SCALAR_LANE -> Kind.ISLAND;
-      case VECTOR_GATHER, SCALAR_BATCH, BARRIER, SIDE_EFFECT, UNSUPPORTED -> Kind.BATCH;
+      case SCALAR_LANE -> Kind.ROWS;
+      case SCALAR_BATCH, SIDE_EFFECT, UNSUPPORTED -> Kind.BATCH;
     };
   }
 
@@ -206,12 +195,7 @@ final class Partition {
       Draft draft = drafts.get(r);
       runs.add(
           new Run(
-              r,
-              draft.kind,
-              draft.domain,
-              List.copyOf(draft.prelude),
-              List.copyOf(draft.events),
-              draft.fallible));
+              r, draft.kind, draft.domain, List.copyOf(draft.prelude), List.copyOf(draft.events)));
       for (int node : draft.prelude) {
         runOf[node] = r;
       }
@@ -320,14 +304,12 @@ final class Partition {
   private static final class Draft {
     Kind kind;
     int domain;
-    boolean fallible;
     final List<Integer> prelude = new ArrayList<>();
     final List<StageIR.Event> events = new ArrayList<>();
 
-    Draft(Kind kind, int domain, boolean fallible) {
+    Draft(Kind kind, int domain) {
       this.kind = kind;
       this.domain = domain;
-      this.fallible = fallible;
     }
 
     boolean refines() {

@@ -7,10 +7,12 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunction
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
-import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.DateDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.StringDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionConversionException;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
-import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
 import java.lang.foreign.MemorySegment;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
@@ -163,7 +165,17 @@ public final class RowReferenceEvaluator {
       }
       case TO_DATE -> {
         Object text = evaluate(function.children().getFirst(), row);
-        return text == null ? null : new Date(DateParser.parse(((Str) text).bytes()));
+        if (text == null) {
+          return null;
+        }
+        byte[] bytes = ((Str) text).bytes();
+        MemorySegment segment = MemorySegment.ofArray(bytes);
+        ErrorSink errors = new ErrorSink();
+        int days = DateDefinitions.toDate(segment, 0, bytes.length, errors);
+        if (errors.takeFailure()) {
+          throw DateDefinitions.toDateFailure(segment, 0, bytes.length);
+        }
+        return new Date(days);
       }
       default -> {}
     }
@@ -173,30 +185,36 @@ public final class RowReferenceEvaluator {
       return null;
     }
     if (implementation == ScalarImplementation.CONTAINS) {
-      MemorySegment haystack = MemorySegment.ofArray(((Str) left).bytes());
-      MemorySegment needle = MemorySegment.ofArray(((Str) right).bytes());
-      return StringKernels.contains(
-          haystack, 0, (int) haystack.byteSize(), needle, 0, (int) needle.byteSize(), null);
+      byte[] haystack = ((Str) left).bytes();
+      byte[] needle = ((Str) right).bytes();
+      return StringDefinitions.contains(
+          MemorySegment.ofArray(haystack),
+          0,
+          haystack.length,
+          MemorySegment.ofArray(needle),
+          0,
+          needle.length);
     }
     return switch (left) {
       case Long l -> ScalarFunctions.compareInt64(implementation, l, (Long) right);
       case Date d -> ScalarFunctions.compareDate(implementation, d.days(), ((Date) right).days());
       case Boolean b -> ScalarFunctions.compareBool(implementation, b, (Boolean) right);
       case Str s -> {
+        byte[] l = s.bytes();
         byte[] r = ((Str) right).bytes();
-        int order =
-            ScalarFunctions.compareBytes(
-                MemorySegment.ofArray(s.bytes()),
-                s.bytes().length,
-                MemorySegment.ofArray(r),
-                r.length);
+        MemorySegment ls = MemorySegment.ofArray(l);
+        MemorySegment rs = MemorySegment.ofArray(r);
         yield switch (implementation) {
-          case EQUALS -> order == 0;
-          case NOT_EQUALS -> order != 0;
-          case LESS_THAN -> order < 0;
-          case LESS_THAN_EQUALS -> order <= 0;
-          case GREATER_THAN -> order > 0;
-          case GREATER_THAN_EQUALS -> order >= 0;
+          case EQUALS -> ComparisonDefinitions.equalsString(ls, 0, l.length, rs, 0, r.length);
+          case NOT_EQUALS ->
+              ComparisonDefinitions.notEqualsString(ls, 0, l.length, rs, 0, r.length);
+          case LESS_THAN -> ComparisonDefinitions.lessThanString(ls, 0, l.length, rs, 0, r.length);
+          case LESS_THAN_EQUALS ->
+              ComparisonDefinitions.lessThanEqualsString(ls, 0, l.length, rs, 0, r.length);
+          case GREATER_THAN ->
+              ComparisonDefinitions.greaterThanString(ls, 0, l.length, rs, 0, r.length);
+          case GREATER_THAN_EQUALS ->
+              ComparisonDefinitions.greaterThanEqualsString(ls, 0, l.length, rs, 0, r.length);
           default -> throw new AssertionError(implementation);
         };
       }

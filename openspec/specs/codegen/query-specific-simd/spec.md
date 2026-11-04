@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Executes eligible straight-line filter and projection regions of already mapped physical pipelines as query-specific generated Java stages with explicit Vector API SIMD, with the scalar evaluators as semantic oracle and complete fallback.
+Executes eligible straight-line filter and projection regions of already mapped physical pipelines as query-specific fused plain-Java stages rendered by the kernel emitter, with the build-time generated kernels as complete fallback and the row reference evaluator as semantic oracle.
 
 ## Requirements
 
@@ -29,30 +29,27 @@ Every stage IR value SHALL carry its logical and physical type, validity source,
 - **THEN** the stage IR records the unflat chunk as the row domain and the flat input as a broadcast value
 
 ### Requirement: Capability classification
-Each stage IR node SHALL be classified as exactly one of `VECTOR_DENSE`, `VECTOR_MASKED`, `VECTOR_GATHER`, `SCALAR_LANE`, `SCALAR_BATCH`, `BARRIER`, `SIDE_EFFECT`, or `UNSUPPORTED`. The class SHALL be a deterministic function of the operation, physical input types, null rule, encoding, flatness, and vector species policy.
+Each stage IR node SHALL be classified as exactly one of `SCALAR_LANE`, `SCALAR_BATCH`, `SIDE_EFFECT`, or `UNSUPPORTED`. The class SHALL be a deterministic function of the operation, physical input types, the descriptor's fusion facts, and flatness: an unflat node with a fusable definition is `SCALAR_LANE`, a flat one `SCALAR_BATCH`.
 
 #### Scenario: Fixed-width comparison
-- **WHEN** an unflat `INT64` column is compared with an `INT64` literal under a species policy that supports 64-bit lanes
-- **THEN** the node is classified `VECTOR_MASKED`
+- **WHEN** an unflat `INT64` column is compared with an `INT64` literal
+- **THEN** the node is classified `SCALAR_LANE`
 
 #### Scenario: Fallible conversion
 - **WHEN** a string-to-date conversion has an unflat input
 - **THEN** the node is classified `SCALAR_LANE`, and with a flat input it is classified `SCALAR_BATCH`
 
 #### Scenario: Species unavailable
-- **WHEN** the species policy reports no vector support for a node's lane type
-- **THEN** a node that would be vector-classified is classified `SCALAR_LANE` instead, and the reason is recorded
+- **WHEN** the running JVM reports no vector support for a node's lane type
+- **THEN** the node's class is the same as on a JVM with vector support
+
+#### Scenario: Not fusable
+- **WHEN** a node's operation has no kernel definition, or its descriptor states a reason that it is not fusable
+- **THEN** the node is classified `UNSUPPORTED`, and the reason is recorded
 
 #### Scenario: Deterministic classification
-- **WHEN** the same stage IR is classified twice under the same species policy
+- **WHEN** the same stage IR is classified twice
 - **THEN** both classifications are identical
-
-### Requirement: SIMD blocks and scalar islands share buffers
-A generated stage SHALL partition its nodes into vector blocks and scalar islands that read and write the same chunk buffers and stage-owned scratch. A block transition MUST NOT convert to or from Arrow vectors, compact the selection, or copy a column.
-
-#### Scenario: Island between blocks
-- **WHEN** a stage evaluates an `INT64` comparison, a string ordering comparison, and a `DATE` comparison combined by `AND`
-- **THEN** the explain report shows vector blocks around a scalar island, and the copy and compaction counters for the execution are zero
 
 ### Requirement: Eligibility and scalar fallback
 A region SHALL run as a generated stage only when every node has a supported class and the stage fits the source budget. Any other region SHALL run on the scalar evaluators unchanged, with a recorded fallback reason. Fallback MUST never change results or fail the query.
@@ -70,7 +67,7 @@ A region SHALL run as a generated stage only when every node has a supported cla
 - **THEN** nothing is compiled, its operators run unchanged, and it reports the status `EMPTY`
 
 ### Requirement: Trusted generated source
-Generated source SHALL be rendered only from validated stage IR and trusted templates. Query text, identifiers, string values, literal values, paths, and arbitrary object text MUST NOT appear in source. Literals, UTF-8 constants, source references, and kernel contexts SHALL live in typed constant slots.
+Generated source SHALL be rendered only by the kernel emitter, from validated stage IR, the emitter's loop skeletons, and definition bodies extracted from the committed definition sources. Query text, identifiers, string values, literal values, paths, and arbitrary object text MUST NOT appear in source. Literals, UTF-8 constants, source references, and kernel contexts SHALL live in typed constant slots.
 
 #### Scenario: Hostile literal
 - **WHEN** a filter compares a column with the string literal `"\"); System.exit(1); //"`
@@ -80,12 +77,16 @@ Generated source SHALL be rendered only from validated stage IR and trusted temp
 - **WHEN** two queries differ only in an `INT64` literal value
 - **THEN** both use the same generated class with different constant slots
 
+#### Scenario: Only the emitter renders source
+- **WHEN** the codegen module's main sources are listed
+- **THEN** no class other than the emitter renders generated Java source, and no hand-written template class remains
+
 ### Requirement: Generated classes own no state
-A generated class SHALL contain no mutable static state, no worker or query state, no buffer, lease, segment, raw address, or storage object in any field. It SHALL be loaded by a class loader that exposes only the permitted runtime packages.
+A generated class SHALL contain no mutable static state, no worker or query state, no buffer, lease, segment, raw address, or storage object in any field. It SHALL be loaded by a class loader that exposes only the permitted runtime packages and the classes the definition bodies import.
 
 #### Scenario: Class field audit
 - **WHEN** every generated class of the benchmark plans is inspected by reflection
-- **THEN** every static field is a final vector species or primitive constant, and no field of any kind has a memory, lease, storage, or buffer type
+- **THEN** every static field is a final primitive constant, and no field of any kind has a memory, lease, storage, or buffer type
 
 #### Scenario: Forbidden reference
 - **WHEN** a template change makes generated source reference a storage or memory-adapter internal class
@@ -99,7 +100,7 @@ A compiled stage SHALL borrow the worker's chunks, vectors, and selections for o
 - **THEN** every lease count equals the count before the stage first ran, and the scope reports no leak
 
 ### Requirement: Semantic equivalence with scalar
-For every batch, a generated stage SHALL produce the same values, validity, selected positions, selection form, flat results, and per-operator row counts as the scalar evaluators of the same region.
+For every batch, a generated stage SHALL produce the same values, validity, selected positions, selection form, flat results, and per-operator row counts as the scalar evaluators of the same region, which run the build-time kernels.
 
 #### Scenario: Filter selection equivalence
 - **WHEN** a filter region runs on the same input batch through the generated stage and through the scalar evaluators
@@ -129,7 +130,7 @@ A generated stage SHALL apply each kernel's null rule and the three-valued `AND`
 - **THEN** the result does not depend on that value
 
 ### Requirement: Evaluation order and first error
-A generated stage SHALL report the same first error as the scalar evaluators: fallible nodes run in scalar evaluation order, each over the selection the scalar path would use, and the failing row is the lowest selected position. A failed batch MUST publish no result and leave the input selection unchanged.
+A generated stage SHALL report the same first error as the scalar evaluators through the deferred first-error protocol: each fallible node runs over the rows the scalar path would give it, the reported node is the lowest-numbered failing node in scalar evaluation order, and the row is its lowest failing selected position. A failed batch MUST publish no result and leave the input selection unchanged.
 
 #### Scenario: First failing row
 - **WHEN** a date conversion fails at several selected rows of a batch
@@ -140,44 +141,37 @@ A generated stage SHALL report the same first error as the scalar evaluators: fa
 - **THEN** no error is raised, as on the scalar path
 
 #### Scenario: No partial publication
-- **WHEN** a batch fails during a scalar island after a vector block refined its working mask
+- **WHEN** a batch fails at a row after earlier rows of the same run refined the working mask and wrote projected values
 - **THEN** the chunk's published selection and projected vectors are unchanged
 
 ### Requirement: Selection forms, tails, and slices
-A generated stage SHALL accept `ALL`, `INDEXED`, and `BITMASK` selections, sliced and unaligned buffers, and any row count up to the vector capacity. Vector loops SHALL use full-vector bounds and in-range tail masks, and sparse selections SHALL use a scalar selected path.
+A generated stage SHALL accept `ALL`, `INDEXED`, and `BITMASK` selections, sliced and unaligned buffers, and any row count up to the vector capacity. It SHALL evaluate exactly the selected positions, in ascending order, through one loop shape for every selection form, and SHALL NOT read an unselected position or form an address outside the batch.
 
 #### Scenario: Tails
-- **WHEN** a batch has a row count that is not a multiple of the species lane count
+- **WHEN** a batch has a row count that is not a multiple of 64
 - **THEN** the tail rows are evaluated, no out-of-range address is formed, and the result equals scalar
 
 #### Scenario: Sparse selection
-- **WHEN** the input selection is `INDEXED` or a bitmask below the density threshold
-- **THEN** the stage evaluates only the selected positions on its scalar selected path, and the profile counts those rows as scalar-selected
+- **WHEN** the input selection is `INDEXED` or a sparse bitmask
+- **THEN** the stage evaluates only the selected positions, and the profile counts exactly those rows as generated rows
 
 #### Scenario: Sliced buffers
 - **WHEN** input vectors are views at a nonzero, unaligned base offset
 - **THEN** results equal scalar
 
-### Requirement: Explicit species policy
-Every vector block SHALL use an explicitly chosen species from a species policy derived from the running JVM and machine. The policy SHALL be part of the cache key and the explain report.
-
-#### Scenario: Policy recorded
-- **WHEN** a stage is compiled
-- **THEN** its explain entry names the species of each vector block, and the cache key includes the species policy
-
 ### Requirement: String predicates use the byte-string kernels
-String equality, inequality, and containment against a constant SHALL use the stage-08 byte-string semantics, ASCII confirmation, and SIMD enablement policy. Other string comparisons SHALL run as scalar lanes with stage-08 byte ordering.
+String equality, inequality, ordering, and containment in generated stages SHALL run the same definitions as the scalar evaluators, which use the stage-08 scalar byte-string semantics. Generated stages SHALL NOT select a string path per batch.
 
 #### Scenario: ASCII equality path
-- **WHEN** a filter `t.name = "Jamaica"` runs over an ASCII-confirmed column under a policy that enables the vector path
-- **THEN** the string kernel counters record the vector path, and the result equals scalar
+- **WHEN** a filter `t.name = "Jamaica"` runs generated over an ASCII column
+- **THEN** the result equals scalar, and no string kernel path decision is recorded for the region
 
 #### Scenario: Non-ASCII input
 - **WHEN** a containment filter runs over values containing bytes above `0x7F`
-- **THEN** the stage-08 non-ASCII routing applies, and the result equals scalar
+- **THEN** the result equals scalar
 
 ### Requirement: Canonical cache key
-A compiled stage SHALL be cached under a canonical key covering the canonical stage IR, input and output physical schemas and nullability, template and kernel ABI versions, kernel versions, JDK and Vector API versions, species policy, semantic settings, and debug mode. Literal values MUST NOT be part of the key.
+A compiled stage SHALL be cached under a canonical key covering the canonical stage IR, input and output physical schemas and nullability, the emitter and kernel ABI versions, kernel versions, the definition body fingerprint, the JDK version, semantic settings, and debug mode. Literal values MUST NOT be part of the key.
 
 #### Scenario: Version change misses
 - **WHEN** a kernel descriptor's version changes
@@ -236,22 +230,22 @@ A compilation failure SHALL fall back to the scalar evaluators for that region, 
 - **THEN** the execution runs on the bindings published so far, and the status request and report fail with a deterministic error instead of waiting longer
 
 ### Requirement: Code generation explain report
-A prepared statement SHALL render a code generation report showing, for each pipeline and region: the operators covered, vector blocks and scalar islands with their nodes, species, string paths, selection handling, materialized values, barriers, fallback reasons, cache status, source size, and compile time.
+A prepared statement SHALL render a code generation report showing, for each pipeline and region: the operators covered, the runs with their row domain and nodes, selection handling, materialized values, barriers, fallback reasons, cache status, source size, and compile time.
 
 #### Scenario: Benchmark explain
 - **WHEN** the code generation report of a benchmark query with a string filter and a date filter is rendered
-- **THEN** it lists the region's operators, each block and island, the species, the string path, the cache status, and a nonzero source size
+- **THEN** it lists the region's operators, each run with its nodes, the cache status, and a nonzero source size
 
 #### Scenario: Deterministic report
 - **WHEN** the same statement is prepared twice with a warm cache
 - **THEN** both reports are identical except for timing fields
 
 ### Requirement: Generated stage profile counters
-The execution profile SHALL report, per region, rows evaluated on vector paths, rows evaluated on scalar selected paths, rows evaluated in scalar islands, rows its string nodes compared on the vector and scalar byte paths, and whether the region ran generated or scalar. A row domain with no vector block counts its rows as scalar selected.
+The execution profile SHALL report, per region, the selected input rows its generated loops evaluated and the batches it evaluated, and whether the region ran generated or scalar.
 
 #### Scenario: Counters match work
 - **WHEN** a generated filter region processes a known number of selected rows
-- **THEN** the sum of its vector and scalar-selected row counters equals the number of selected input rows, for 1 and 4 workers
+- **THEN** its generated-row counter equals the number of selected input rows, for 1 and 4 workers
 
 ### Requirement: Worker-local state and cleanup
 Each worker SHALL create its own stage state from the shared compiled stage. On success, error, cancellation, and timeout, that state SHALL release every buffer it owns exactly once, and the query SHALL return no partial result.
@@ -272,11 +266,11 @@ A generated stage SHALL allocate no Java object per row and no heap array or nat
 - **THEN** per-thread allocated bytes per batch are within the stage-15 steady-state budget, and the governor records no allocation after the first batch
 
 ### Requirement: Differential coverage
-Every generated template SHALL be differentially tested against the scalar evaluators and the row reference evaluator over seeded inputs covering nulls, empty and multibyte strings, dates, extreme values, all selection forms, tails, slices, flat and unflat inputs, errors, and multi-worker execution.
+Every kernel definition SHALL be differentially tested through the build-time kernels, the fused stages, and the row reference evaluator over seeded inputs covering nulls, empty and multibyte strings, dates, extreme values, all selection forms, tails, slices, flat and unflat inputs, errors, and multi-worker execution.
 
 #### Scenario: Seeded differential run
-- **WHEN** the seeded differential suite runs every template over its input matrix
-- **THEN** values, validity, selections, and first errors are identical across generated, scalar, and row reference results
+- **WHEN** the seeded differential suite runs every definition over its input matrix
+- **THEN** values, validity, selections, and first errors are identical across fused, build-time kernel, and row reference results
 
 #### Scenario: Verification mode
 - **WHEN** a query runs in verification mode
@@ -308,21 +302,6 @@ Every expression-stage region of the LDBC regression plans that evaluates an exp
 - **WHEN** the native-oracle pipeline queries are executed in eager and verification modes
 - **THEN** every result multiset equals the native oracle result
 
-### Requirement: Generated-stage coverage freeze
-The set of generated-stage coverage SHALL equal a pinned set: every combination of scalar operation, first-input physical type, and flatness whose node class is not `UNSUPPORTED`, plus the production source files that use the Vector API. Growing or shrinking either set SHALL fail the pin. This pin SHALL hold until the single-source kernel emitter replaces it with its own coverage rule.
-
-#### Scenario: Pinned coverage
-- **WHEN** the coverage pin test classifies every scalar operation over every physical type, flat and unflat, under a species policy that supports every lane type
-- **THEN** the set of combinations not classified `UNSUPPORTED` equals the pinned set exactly
-
-#### Scenario: Pinned Vector API users
-- **WHEN** the coverage pin test lists the production source files that import the Vector API
-- **THEN** the list equals the pinned list exactly
-
-#### Scenario: Operation outside the pinned set
-- **WHEN** a region whose predicate uses a scalar operation outside the pinned set is prepared in eager mode
-- **THEN** the region runs on the scalar evaluators, the code generation report names the node and the fallback reason, the execution profile records the region as scalar, and the result equals interpreted mode
-
 ### Requirement: Generated regions undo selection refinement before the next pull
 A generated region that publishes a refined selection SHALL restore each refined group's selection to the one its input published before it pulls the input again, exactly as the scalar filter does. Over a re-emitted unflat batch, every generated mode SHALL return the scalar result.
 
@@ -333,3 +312,14 @@ A generated region that publishes a refined selection SHALL restore each refined
 #### Scenario: Region over a re-emitted batch
 - **WHEN** a generated filter region receives the same unflat batch under several flat tuples
 - **THEN** each published selection equals the scalar filter's for that tuple, and the input selection is intact before each pull
+
+### Requirement: Runs share buffers
+A generated stage SHALL partition its nodes into runs, one fused row loop per run, that read and write the same chunk buffers and stage-owned scratch. A new run SHALL start only at a row-domain change, at a flat node that must follow a refinement, or at the per-run node cap. A run boundary MUST NOT convert to or from Arrow vectors, compact the selection, or copy a column.
+
+#### Scenario: One run for one domain
+- **WHEN** a stage evaluates an `INT64` comparison, a string ordering comparison, a date conversion, and a `DATE` comparison combined by `AND` over one unflat domain
+- **THEN** the explain report shows one run containing every node, and the copy and compaction counters for the execution are zero
+
+#### Scenario: Domain change starts a run
+- **WHEN** a region filters two different unflat row domains
+- **THEN** the explain report shows one run per domain, and the results equal the scalar evaluators'

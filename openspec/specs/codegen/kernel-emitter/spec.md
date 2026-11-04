@@ -1,0 +1,139 @@
+# codegen/kernel-emitter Specification
+
+## Purpose
+Defines every scalar operation once, as a per-value method, and derives from that one definition both the build-time generated interpreter kernels and the run-time fused query stages, including their null handling and native error order.
+
+## Requirements
+
+### Requirement: One per-value definition per scalar overload
+Each implemented scalar overload SHALL have exactly one definition: a public static per-value method over the overload's physical input types. Fixed-width values SHALL be primitives, internal IDs a (table ID, offset) pair of longs, and strings a (segment, offset, length) triple. A fallible definition SHALL take an error sink as its last argument and SHALL NOT throw for a value error.
+
+#### Scenario: Every overload has its definition
+- **WHEN** the kernel descriptors of all implemented scalar overloads are listed
+- **THEN** each one names exactly one definition method, and that method exists with the parameter list its physical input types prescribe
+
+#### Scenario: Strings are byte ranges
+- **WHEN** the definition of `CONTAINS(STRING, STRING)` is inspected
+- **THEN** its parameters are two (segment, offset, length) triples, and no parameter is a `String` or a byte array
+
+#### Scenario: Fallible definitions use the error sink
+- **WHEN** the `TO_DATE` definition is evaluated on `"1990-13-01"`
+- **THEN** it returns without throwing and the error sink reports one failure
+
+### Requirement: Failure messages from a companion method
+Every fallible definition SHALL have one companion failure method that takes the same value arguments and returns the native error for them. Generated code SHALL call it only on the failure path, and the error it returns SHALL carry the native `v0.22.1` message unchanged.
+
+#### Scenario: Native date message
+- **WHEN** a build-time kernel and a fused stage each fail to convert `"2021-02-29"`
+- **THEN** both raise the error whose message equals the native conversion message for that input
+
+#### Scenario: No message on success
+- **WHEN** a `TO_DATE` kernel converts a batch of valid dates repeatedly
+- **THEN** no error object is created and the steady-state allocation budget holds
+
+### Requirement: Checked definition shape
+A definition body SHALL consist of statements followed by one final `return`, with no other `return`. It SHALL NOT create objects, throw, use lambdas, switches, labels, `try` or unqualified method calls. Its identifiers SHALL NOT contain `$`. The build SHALL fail, naming the method and the rule, when a definition breaks this shape.
+
+#### Scenario: Forbidden construct
+- **WHEN** a definition body contains a `switch` statement or an object creation
+- **THEN** the build fails with a message naming the definition method and the violated rule
+
+#### Scenario: Early return
+- **WHEN** a definition body contains a `return` before its last statement
+- **THEN** the build fails with a message naming the definition method
+
+### Requirement: Build-time generated interpreter kernels
+The scalar evaluators SHALL run each scalar overload through a kernel generated at build time from its definition: one class per (operation, physical input types), with one loop per selection form that calls the definition per selected row. The interpreter SHALL contain no hand-written per-operation batch loop.
+
+#### Scenario: Interpreter kernels are generated
+- **WHEN** the expression module is built from a clean checkout
+- **THEN** every implemented scalar overload's kernel class is a generated build output, and no main source file of the expression module contains a per-operation batch loop
+
+#### Scenario: Same native results
+- **WHEN** each implemented function is evaluated over the native expression fixture values through the scalar evaluators
+- **THEN** every value and null equals the captured native result
+
+### Requirement: Reproducible kernel generation
+Generated kernel sources and extracted definition bodies SHALL be build outputs that are never committed or hand-edited. Generating them twice from the same definitions SHALL produce byte-identical files, and the build's verification SHALL fail otherwise.
+
+#### Scenario: Regeneration is byte-identical
+- **WHEN** the kernel generation and body extraction run twice from the same sources
+- **THEN** both runs produce byte-identical files, and the verification task passes
+
+#### Scenario: No committed generated kernel
+- **WHEN** the repository tree is listed
+- **THEN** no generated kernel source or extracted body file is tracked
+
+### Requirement: Fused stages inline the definition bodies
+A fused query stage SHALL compute each node by inlining the body of the node's definition, taken from the definition source by the build and never re-typed. It SHALL NOT call the definition method itself, and SHALL contain no per-operation code other than inlined definition bodies.
+
+#### Scenario: Body text comes from the definition
+- **WHEN** a fused stage for `p.id < 100` is rendered
+- **THEN** its source contains the body of the `INT64` less-than definition, and the emitter's own source files contain no comparison expression for that operation
+
+#### Scenario: Extracted body equals the source
+- **WHEN** the extracted body of every definition is compared with the body of its method in the definition source file
+- **THEN** the statements and the returned expression are textually equal
+
+### Requirement: Null rules belong to the emitter
+The emitter SHALL apply each descriptor's null rule identically in both outputs. Propagating rules SHALL skip the definition for a row with a null input and produce null. The three-valued `AND` rule SHALL derive validity from both inputs' values and validity. The null-sensitive rule SHALL pass input validity to the definition and produce a valid result.
+
+#### Scenario: Propagating rule skips the body
+- **WHEN** `TO_DATE` receives a null input row holding the bytes `"x"`
+- **THEN** the result row is null and no error is recorded, in both outputs
+
+#### Scenario: Three-valued AND in both outputs
+- **WHEN** `AND` combines false with null, and true with null, through a build-time kernel and a fused stage
+- **THEN** both outputs give false and null respectively
+
+### Requirement: Deferred first-error protocol in fused stages
+A fused stage SHALL evaluate its rows without throwing. It SHALL record, per fallible node, the lowest row where that node fails, and SHALL skip only the rest of a failing row. After its loop it SHALL raise the error of the lowest-numbered failing node in evaluation order, at that node's lowest failing row, before any selection result.
+
+#### Scenario: Earlier node wins over earlier row
+- **WHEN** a filter `TO_DATE(a) < d AND TO_DATE(b) < d` fails for `a` only at row 9 and for `b` only at row 2
+- **THEN** the fused stage reports the conversion error of `TO_DATE(a)` at row 9, as the scalar evaluators do
+
+#### Scenario: Error before empty selection
+- **WHEN** a filter's predicate fails at one selected row and is false at every other selected row
+- **THEN** the batch fails with the conversion error, and the empty selection is not reported
+
+#### Scenario: Error within one step
+- **WHEN** a projection's date conversion fails at rows 4 and 7 of a batch
+- **THEN** the error reports row 4
+
+### Requirement: Plain Java generated stages
+Fused stages and build-time kernels SHALL be plain Java: no Vector API type, species, or mask SHALL appear in their source, and generated stages SHALL have one form per region, with no per-batch choice between variants. A Vector API kernel SHALL be added only with a decision record.
+
+#### Scenario: No Vector API in generated source
+- **WHEN** the fused stages of the codegen test regions and every build-time kernel source are scanned
+- **THEN** none references `jdk.incubator.vector`
+
+#### Scenario: One form per region
+- **WHEN** a fused filter region runs over a dense `ALL` batch and then over a sparse `BITMASK` batch
+- **THEN** both batches run the same generated loop, and the results equal the scalar evaluators'
+
+### Requirement: Generated-stage coverage rule
+Every implemented scalar overload SHALL be fusable unless its descriptor states a non-empty reason why not. A region with a node whose overload is not fusable, or that has no definition, SHALL run on the scalar evaluators with that reason recorded in the explain report and the profile.
+
+#### Scenario: Every fusable overload compiles
+- **WHEN** a one-node filter region is compiled for every implemented scalar overload whose descriptor states no reason, with flat and unflat inputs
+- **THEN** each region compiles, runs generated, and returns the scalar evaluators' result
+
+#### Scenario: Stated reason falls back
+- **WHEN** a test descriptor states a reason that its overload is not fusable, and a region using it is prepared in eager mode
+- **THEN** the region runs on the scalar evaluators, and the explain report names the node and that reason
+
+#### Scenario: Overload without a definition
+- **WHEN** a region whose predicate uses an operation with no kernel definition is prepared in eager mode
+- **THEN** the region runs on the scalar evaluators, the report names the node and the fallback reason, and the result equals interpreted mode
+
+### Requirement: Definition bodies are versioned
+The extracted definition bodies SHALL have one fingerprint that is part of every fused stage's cache key. A test SHALL pin that fingerprint together with every descriptor version, so that changing a definition body fails the build until the affected descriptor version and the pin change.
+
+#### Scenario: Body edit without version bump
+- **WHEN** a definition body changes and no descriptor version changes
+- **THEN** the version pin test fails and names the changed fingerprint
+
+#### Scenario: Fingerprint in the key
+- **WHEN** two fused stages are keyed under two different body fingerprints
+- **THEN** their cache keys differ

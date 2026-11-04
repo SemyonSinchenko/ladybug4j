@@ -1,19 +1,17 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
-import io.github.semyonsinchenko.ladybug4j.codegen.runtime.StringOps;
-import io.github.semyonsinchenko.ladybug4j.codegen.runtime.VectorOps;
-import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelBodies;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelEmitter;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 
 /**
- * The canonical cache key of one generated stage (design D8): the canonical stage IR text (which
- * already names every column and output physical type, nullability, encoding, kernel version, and
- * kernel template ABI version) plus the template and helper ABI versions, the JDK feature release,
- * the {@code jdk.incubator.vector} module version, the species policy, the string-kernel and date
- * semantics versions, and the verification and fault modes. Literal values are not part of it.
+ * The canonical cache key of one generated stage: the canonical stage IR text (which names every
+ * column and output physical type, nullability, encoding, kernel version, and kernel ABI version),
+ * the kernel emitter's ABI version, the extracted definition-body fingerprint, the JDK feature
+ * release, and the verification and fault modes. Literal values are not part of it.
  *
  * <p>Equality is over the full text; the hash code only buckets. The SHA-256 of the text names the
  * generated class and appears in explain, never in a lookup.
@@ -30,37 +28,28 @@ final class StageCacheKey {
     this.hash = hash;
   }
 
-  /** The key of {@code ir} compiled under {@code policy} and {@code options}. */
-  static StageCacheKey of(StageIR ir, SpeciesPolicy policy, CodegenOptions options) {
+  /** The key of {@code ir} compiled under {@code options}. */
+  static StageCacheKey of(StageIR ir, CodegenOptions options) {
+    return of(ir, options, KernelEmitter.VERSION, KernelBodies.FINGERPRINT);
+  }
+
+  /** The key under an explicit emitter version and body fingerprint, for key tests. */
+  static StageCacheKey of(
+      StageIR ir, CodegenOptions options, int emitterVersion, String bodyFingerprint) {
     String text =
         ir.canonical()
-            + "templates="
-            + CodegenTemplates.ABI_VERSION
-            + " vector-ops="
-            + VectorOps.VERSION
-            + " string-ops="
-            + StringOps.VERSION
-            + " date="
-            + DateParser.SEMANTICS_VERSION
+            + "emitter="
+            + emitterVersion
+            + " bodies="
+            + bodyFingerprint
             + "\njdk="
             + Runtime.version().feature()
-            + " vector-module="
-            + vectorModuleVersion()
-            + "\n"
-            + policy.render()
             + "\nverify="
             + options.verify()
             + " fault="
             + options.fault()
             + "\n";
     return new StageCacheKey(text, text.hashCode());
-  }
-
-  private static String vectorModuleVersion() {
-    return ModuleLayer.boot()
-        .findModule("jdk.incubator.vector")
-        .flatMap(module -> module.getDescriptor().rawVersion())
-        .orElse(Runtime.version().toString());
   }
 
   String text() {

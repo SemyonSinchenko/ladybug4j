@@ -1,7 +1,20 @@
 {
   "comment": "Committed exception list of checkSemanticFixtureReaders (change 101, design D11): semantic-module test and test-fixture classes may read native fixtures only when listed here with the native fact they need. The check fails on an unlisted reader and on a listed class that no longer reads a native fixture. Change 117 reviews these readers.",
-  "projects": ["binder", "planner", "optimizer", "expression", "function", "codegen", "processor"],
-  "markers": ["native-v49", "ExpressionCases", "FixtureVectors", "BinderOracleRecords"],
+  "projects": [
+    "binder",
+    "planner",
+    "optimizer",
+    "expression",
+    "function",
+    "codegen",
+    "processor"
+  ],
+  "markers": [
+    "native-v49",
+    "ExpressionCases",
+    "FixtureVectors",
+    "BinderOracleRecords"
+  ],
   "exceptions": [
     {
       "class": "io.github.semyonsinchenko.ladybug4j.planner.PlannerVocabularyTest",
@@ -62,6 +75,14 @@
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.string.StringFixtureCoverageTest",
       "reason": "coverage of every native string-kernel fixture row"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.function.DateParserSegmentTest",
+      "reason": "native Date::fromCString results and the to-date-error fixture cases for the segment and tryParse overloads"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.function.kernel.DefinitionsTest",
+      "reason": "native expression-case values check every per-value definition, including comparison, AND, CONTAINS, and TO_DATE results and error text"
     }
   ]
 }

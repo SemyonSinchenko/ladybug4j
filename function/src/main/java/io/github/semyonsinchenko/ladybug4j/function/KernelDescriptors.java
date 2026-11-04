@@ -96,6 +96,7 @@ public final class KernelDescriptors {
         table.add(
             descriptor(
                 comparison,
+                comparisonDefinition(comparison, type),
                 List.of(type, type),
                 PhysicalTypeId.BOOL,
                 NullRule.PROPAGATE,
@@ -108,6 +109,7 @@ public final class KernelDescriptors {
     table.add(
         descriptor(
             ScalarImplementation.AND,
+            new KernelMethod("BooleanDefinitions", "and"),
             List.of(PhysicalTypeId.BOOL, PhysicalTypeId.BOOL),
             PhysicalTypeId.BOOL,
             NullRule.THREE_VALUED_AND,
@@ -118,6 +120,7 @@ public final class KernelDescriptors {
     table.add(
         descriptor(
             ScalarImplementation.IS_NOT_NULL,
+            new KernelMethod("NullDefinitions", "isNotNull"),
             List.of(PhysicalTypeId.ANY),
             PhysicalTypeId.BOOL,
             NullRule.NEVER_NULL_INPUT_SENSITIVE,
@@ -128,6 +131,7 @@ public final class KernelDescriptors {
     table.add(
         descriptor(
             ScalarImplementation.CONTAINS,
+            new KernelMethod("StringDefinitions", "contains"),
             List.of(PhysicalTypeId.STRING, PhysicalTypeId.STRING),
             PhysicalTypeId.BOOL,
             NullRule.PROPAGATE,
@@ -138,6 +142,7 @@ public final class KernelDescriptors {
     table.add(
         descriptor(
             ScalarImplementation.TO_DATE,
+            new KernelMethod("DateDefinitions", "toDate"),
             List.of(PhysicalTypeId.STRING),
             PhysicalTypeId.INT32,
             NullRule.PROPAGATE,
@@ -181,6 +186,7 @@ public final class KernelDescriptors {
       String nativeFile) {
     return descriptor(
         implementation,
+        KernelMethod.NONE,
         inputTypes,
         outputType,
         NullRule.IGNORE_NULLS,
@@ -192,6 +198,7 @@ public final class KernelDescriptors {
 
   private static KernelDescriptor descriptor(
       ScalarImplementation implementation,
+      KernelMethod definition,
       List<PhysicalTypeId> inputTypes,
       PhysicalTypeId outputType,
       NullRule nullRule,
@@ -201,6 +208,7 @@ public final class KernelDescriptors {
       String nativeSource) {
     return new KernelDescriptor(
         implementation,
+        definition,
         inputTypes,
         outputType,
         nullRule,
@@ -210,6 +218,52 @@ public final class KernelDescriptors {
         costPerRow,
         1,
         FunctionOverload.CODEGEN_ABI_VERSION,
+        "",
         nativeSource);
+  }
+
+  /** The definition method name of a comparison over one physical type. */
+  private static KernelMethod comparisonDefinition(
+      ScalarImplementation comparison, PhysicalTypeId type) {
+    String op =
+        switch (comparison) {
+          case EQUALS -> "equals";
+          case NOT_EQUALS -> "notEquals";
+          case LESS_THAN -> "lessThan";
+          case LESS_THAN_EQUALS -> "lessThanEquals";
+          case GREATER_THAN -> "greaterThan";
+          case GREATER_THAN_EQUALS -> "greaterThanEquals";
+          case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, COUNT, SUM, AVG, MIN, MAX ->
+              throw new IllegalArgumentException(comparison + " is not a comparison");
+        };
+    String suffix =
+        switch (type) {
+          case BOOL -> "Bool";
+          case INT64 -> "Int64";
+          case INT32 -> "Int32";
+          case STRING -> "String";
+          case INTERNAL_ID -> "InternalId";
+          case ANY,
+              INT16,
+              INT8,
+              UINT64,
+              UINT32,
+              UINT16,
+              UINT8,
+              INT128,
+              DOUBLE,
+              FLOAT,
+              INTERVAL,
+              ALP_EXCEPTION_FLOAT,
+              ALP_EXCEPTION_DOUBLE,
+              UINT128,
+              JSON,
+              LIST,
+              ARRAY,
+              STRUCT,
+              POINTER ->
+              throw new IllegalArgumentException("no comparison definition for " + type);
+        };
+    return new KernelMethod("ComparisonDefinitions", op + suffix);
   }
 }

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionConversionException;
+import io.github.semyonsinchenko.ladybug4j.function.testing.ExpressionCases;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
@@ -79,7 +80,41 @@ class DateParserSegmentTest {
           0,
           () -> sink[0] += DateParser.parse(segment, 3, bytes.length));
       assertEquals(0, sink[0] % 11016);
+      AllocationBudget.assertAtMost(
+          "DateParser.tryParse(MemorySegment)",
+          0,
+          () -> sink[0] += DateParser.tryParse(segment, 3, bytes.length));
+      assertEquals(0, sink[0] % 11016);
     }
+  }
+
+  @Test
+  void tryParseReturnsTheParseResultOnValidAndInvalidOnErrors() {
+    for (String[] record : ExpressionCases.records("to-date")) {
+      byte[] bytes = ExpressionCases.bytes(record[0]);
+      if (bytes == null) {
+        continue;
+      }
+      Integer expected = ExpressionCases.int32(record[1]);
+      assertEquals(
+          expected,
+          DateParser.tryParse(MemorySegment.ofArray(bytes), 0, bytes.length),
+          String.join(" ", record));
+    }
+    for (String[] record : ExpressionCases.records("to-date-error")) {
+      byte[] bytes = ExpressionCases.bytes(record[0]);
+      assertEquals(
+          DateParser.INVALID,
+          DateParser.tryParse(MemorySegment.ofArray(bytes), 0, bytes.length),
+          String.join(" ", record));
+      assertThrows(
+          FunctionConversionException.class,
+          () -> DateParser.parse(MemorySegment.ofArray(bytes), 0, bytes.length),
+          String.join(" ", record));
+    }
+    assertThrows(
+        IndexOutOfBoundsException.class,
+        () -> DateParser.tryParse(MemorySegment.ofArray(new byte[4]), 2, 3));
   }
 
   private static void assertSameOutcome(

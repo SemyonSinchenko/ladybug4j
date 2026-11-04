@@ -1,7 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
@@ -9,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.function.ErrorBehavior;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
+import io.github.semyonsinchenko.ladybug4j.function.KernelMethod;
 import io.github.semyonsinchenko.ladybug4j.function.NullRule;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.SideEffect;
@@ -19,12 +19,8 @@ import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-/** Table-driven classification over every implemented scalar kernel and species policy (D3). */
+/** Classification is a deterministic function of the descriptor's fusion facts and flatness. */
 class CapabilitiesTest {
-
-  private static final List<SpeciesPolicy> POLICIES =
-      List.of(
-          SpeciesPolicy.of(128), SpeciesPolicy.of(256), SpeciesPolicy.of(512), SpeciesPolicy.of(0));
 
   /** One call node over plain (or, with {@code flat}, flat) columns of the descriptor's types. */
   private static StageIR callOver(KernelDescriptor kernel, boolean flat, boolean literalSecond) {
@@ -107,115 +103,113 @@ class CapabilitiesTest {
         -1);
   }
 
-  /** The table of design D3, as expected for an unflat call under {@code policy}. */
-  private static NodeClass expected(KernelDescriptor kernel, SpeciesPolicy policy) {
-    PhysicalTypeId type = kernel.inputTypes().isEmpty() ? null : kernel.inputTypes().getFirst();
-    return switch (kernel.implementation()) {
-      case EQUALS, NOT_EQUALS, LESS_THAN, LESS_THAN_EQUALS, GREATER_THAN, GREATER_THAN_EQUALS ->
-          switch (type) {
-            case INT64, INT32, INTERNAL_ID ->
-                policy.vectorBits() == 0 ? NodeClass.SCALAR_LANE : NodeClass.VECTOR_MASKED;
-            case BOOL -> NodeClass.VECTOR_MASKED;
-            case STRING -> NodeClass.SCALAR_LANE;
-            default -> NodeClass.UNSUPPORTED;
-          };
-      case AND, IS_NOT_NULL -> NodeClass.VECTOR_DENSE;
-      case CONTAINS, TO_DATE -> NodeClass.SCALAR_LANE;
-      case COUNT, SUM, AVG, MIN, MAX, UNIMPLEMENTED -> NodeClass.UNSUPPORTED;
-    };
+  private static KernelDescriptor descriptor(
+      ScalarImplementation implementation,
+      List<PhysicalTypeId> inputs,
+      KernelMethod definition,
+      String reason,
+      SideEffect sideEffect) {
+    return new KernelDescriptor(
+        implementation,
+        definition,
+        inputs,
+        PhysicalTypeId.BOOL,
+        NullRule.PROPAGATE,
+        ErrorBehavior.NEVER,
+        sideEffect,
+        VectorCapability.PRIMITIVE_LANES,
+        1,
+        1,
+        1,
+        reason,
+        "synthetic");
   }
 
   @Test
-  void everyImplementedKernelClassifiesAsTheDesignTableUnderEveryPolicy() {
+  void everyFusableKernelIsAScalarLaneUnflatAndAScalarBatchFlat() {
     int checked = 0;
     for (KernelDescriptor kernel : KernelDescriptors.all()) {
-      if (kernel.implementation().isAggregate()) {
+      if (kernel.definition().isNone()) {
         continue;
       }
-      for (SpeciesPolicy policy : POLICIES) {
-        StageIR ir = callOver(kernel, false, false);
-        StageIR.Node node = ir.nodes().getLast();
-        Capabilities.Classification classification = Capabilities.classify(ir, node, policy);
-        assertEquals(
-            expected(kernel, policy),
-            classification.nodeClass(),
-            kernel.implementation() + " " + kernel.inputTypes() + " under " + policy.render());
-        assertEquals(classification, Capabilities.classify(ir, node, policy), "deterministic");
-        if (policy.vectorBits() == 0
-            && classification.nodeClass() == NodeClass.SCALAR_LANE
-            && kernel.capability() == VectorCapability.PRIMITIVE_LANES) {
-          assertTrue(
-              classification.reason().contains("no vector support"), classification.reason());
-        }
-        checked++;
-      }
-    }
-    assertEquals(4 * (6 * 5 + 4), checked);
-  }
-
-  @Test
-  void aCallOverOnlyFlatInputsRunsOncePerBatch() {
-    for (KernelDescriptor kernel : KernelDescriptors.all()) {
-      if (kernel.implementation().isAggregate()) {
-        continue;
-      }
-      StageIR ir = callOver(kernel, true, false);
+      StageIR unflat = callOver(kernel, false, false);
+      StageIR.Node node = unflat.nodes().getLast();
+      Capabilities.Classification lane = Capabilities.classify(unflat, node);
+      assertEquals(NodeClass.SCALAR_LANE, lane.nodeClass(), kernel.toString());
+      assertEquals(lane, Capabilities.classify(unflat, node), "deterministic");
+      StageIR flat = callOver(kernel, true, false);
       assertEquals(
           NodeClass.SCALAR_BATCH,
-          Capabilities.classify(ir, ir.nodes().getLast(), SpeciesPolicy.of(256)).nodeClass(),
-          kernel.implementation() + " " + kernel.inputTypes());
+          Capabilities.classify(flat, flat.nodes().getLast()).nodeClass(),
+          kernel.toString());
+      checked++;
     }
+    assertEquals(34, checked);
   }
 
   @Test
-  void aStringEqualityAgainstAConstantUsesTheStringTemplate() {
+  void classificationTakesNoMachineInputAndKeepsTheFixedWidthClass() {
+    // There is no species parameter: the same IR gives the same class on every JVM.
+    KernelDescriptor lessThan =
+        KernelDescriptors.lookup(
+                ScalarImplementation.LESS_THAN, List.of(PhysicalTypeId.INT64, PhysicalTypeId.INT64))
+            .orElseThrow();
+    StageIR ir = callOver(lessThan, false, false);
+    assertEquals(
+        NodeClass.SCALAR_LANE, Capabilities.classify(ir, ir.nodes().getLast()).nodeClass());
+  }
+
+  @Test
+  void aStringEqualityAgainstAConstantIsAScalarLane() {
     KernelDescriptor equals =
         KernelDescriptors.lookup(
                 ScalarImplementation.EQUALS, List.of(PhysicalTypeId.STRING, PhysicalTypeId.STRING))
             .orElseThrow();
     StageIR ir = callOver(equals, false, true);
-    Capabilities.Classification classification =
-        Capabilities.classify(ir, ir.nodes().getLast(), SpeciesPolicy.of(256));
-    assertEquals(NodeClass.SCALAR_LANE, classification.nodeClass());
-    assertTrue(classification.reason().contains("length prefilter"), classification.reason());
+    assertEquals(
+        NodeClass.SCALAR_LANE, Capabilities.classify(ir, ir.nodes().getLast()).nodeClass());
   }
 
   @Test
-  void aSideEffectAndAnUnknownEncodingAreNotGenerated() {
+  void aSideEffectForcesFallback() {
     KernelDescriptor mutating =
-        new KernelDescriptor(
+        descriptor(
             ScalarImplementation.EQUALS,
             List.of(PhysicalTypeId.INT64, PhysicalTypeId.INT64),
-            PhysicalTypeId.BOOL,
-            NullRule.PROPAGATE,
-            ErrorBehavior.NEVER,
-            SideEffect.MUTATES_STATE,
-            VectorCapability.PRIMITIVE_LANES,
-            1,
-            1,
-            1,
-            "synthetic");
-    StageIR effect = callOver(mutating, false, false);
+            new KernelMethod("ComparisonDefinitions", "equalsInt64"),
+            "",
+            SideEffect.MUTATES_STATE);
+    StageIR ir = callOver(mutating, false, false);
     assertEquals(
-        NodeClass.SIDE_EFFECT,
-        Capabilities.classify(effect, effect.nodes().getLast(), SpeciesPolicy.of(256)).nodeClass());
-    KernelDescriptor doubles =
-        new KernelDescriptor(
+        NodeClass.SIDE_EFFECT, Capabilities.classify(ir, ir.nodes().getLast()).nodeClass());
+  }
+
+  @Test
+  void aStatedReasonAndAMissingDefinitionAreUnsupportedWithTheReason() {
+    KernelDescriptor unfusable =
+        descriptor(
             ScalarImplementation.EQUALS,
-            List.of(PhysicalTypeId.DOUBLE, PhysicalTypeId.DOUBLE),
-            PhysicalTypeId.BOOL,
-            NullRule.PROPAGATE,
-            ErrorBehavior.NEVER,
-            SideEffect.NONE,
-            VectorCapability.PRIMITIVE_LANES,
-            1,
-            1,
-            1,
-            "synthetic");
-    StageIR unknown = callOver(doubles, false, false);
-    Capabilities.Classification classification =
-        Capabilities.classify(unknown, unknown.nodes().getLast(), SpeciesPolicy.of(256));
-    assertEquals(NodeClass.UNSUPPORTED, classification.nodeClass());
-    assertTrue(classification.reason().contains("DOUBLE"), classification.reason());
+            List.of(PhysicalTypeId.INT64, PhysicalTypeId.INT64),
+            new KernelMethod("ComparisonDefinitions", "equalsInt64"),
+            "measured too slow on this shape",
+            SideEffect.NONE);
+    StageIR unfusableIr = callOver(unfusable, false, false);
+    Capabilities.Classification reason =
+        Capabilities.classify(unfusableIr, unfusableIr.nodes().getLast());
+    assertEquals(NodeClass.UNSUPPORTED, reason.nodeClass());
+    assertEquals("measured too slow on this shape", reason.reason());
+
+    KernelDescriptor missing =
+        descriptor(
+            ScalarImplementation.COUNT,
+            List.of(PhysicalTypeId.INT64),
+            KernelMethod.NONE,
+            "",
+            SideEffect.NONE);
+    StageIR missingIr = callOver(missing, false, false);
+    Capabilities.Classification noDefinition =
+        Capabilities.classify(missingIr, missingIr.nodes().getLast());
+    assertEquals(NodeClass.UNSUPPORTED, noDefinition.nodeClass());
+    assertEquals("no kernel definition", noDefinition.reason());
   }
 }

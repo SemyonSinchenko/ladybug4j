@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.expression;
 
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
 
 /**
  * One function family's batch kernel. A function evaluator chooses its kernel once at creation, so
@@ -16,5 +17,10 @@ interface Kernel {
    *
    * @throws ExpressionEvaluationException at the first failing position in ascending order
    */
-  void execute(Operand[] operands, SelectionVector selection, VectorView out, SourceRef source);
+  void execute(
+      Operand[] operands,
+      SelectionVector selection,
+      VectorView out,
+      SourceRef source,
+      ErrorSink errors);
 }

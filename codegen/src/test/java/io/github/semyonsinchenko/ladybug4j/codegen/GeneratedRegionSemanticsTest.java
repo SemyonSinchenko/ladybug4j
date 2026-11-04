@@ -87,8 +87,7 @@ class GeneratedRegionSemanticsTest {
         new RegionHarness.Spec(
             region, WITH_OWNED, batches(WITH_OWNED, 11), List.of(new DataPos(2, 0)));
     for (int threads : new int[] {1, 4}) {
-      GeneratedRegionStateTest.assertEquivalent(
-          spec, TestStages.compile(region, SpeciesPolicy.current()), threads);
+      GeneratedRegionStateTest.assertEquivalent(spec, TestStages.compile(region), threads);
     }
   }
 
@@ -147,10 +146,7 @@ class GeneratedRegionSemanticsTest {
               List.of());
       RegionHarness.Run scalar = RegionHarness.run(failing, StageBindings.NONE, 1);
       RegionHarness.Run generated =
-          RegionHarness.run(
-              failing,
-              TestStages.bind(TestStages.compile(failing.region(), SpeciesPolicy.current())),
-              1);
+          RegionHarness.run(failing, TestStages.bind(TestStages.compile(failing.region())), 1);
       assertNotNull(scalar.failure(), form.name());
       assertNotNull(generated.failure(), form.name());
       ExpressionEvaluationException expected =
@@ -174,11 +170,171 @@ class GeneratedRegionSemanticsTest {
               List.of());
       assertNull(RegionHarness.run(shielded, StageBindings.NONE, 1).failure());
       RegionHarness.Run generatedShielded =
-          RegionHarness.run(
-              shielded,
-              TestStages.bind(TestStages.compile(shielded.region(), SpeciesPolicy.current())),
-              1);
+          RegionHarness.run(shielded, TestStages.bind(TestStages.compile(shielded.region())), 1);
       assertNull(generatedShielded.failure(), () -> String.valueOf(generatedShielded.failure()));
+    }
+  }
+
+  /** Chunk 0: two STRING columns, a DATE, and a DATE output; chunk 1 flat STRING. */
+  private static final List<RegionHarness.ChunkSpec> DATE_CHUNKS =
+      List.of(
+          new RegionHarness.ChunkSpec(
+              false,
+              List.of(
+                  LogicalTypeId.STRING,
+                  LogicalTypeId.STRING,
+                  LogicalTypeId.DATE,
+                  LogicalTypeId.DATE),
+              List.of(3),
+              false),
+          new RegionHarness.ChunkSpec(true, List.of(LogicalTypeId.STRING), List.of(), false));
+
+  private static RegionHarness.Batch twoDateBatch(
+      int rows, int[] firstBad, int[] secondBad, SelectionForm form, boolean flatBad) {
+    Object[][] values = new Object[4][rows];
+    for (int row = 0; row < rows; row++) {
+      values[0][row] = "2010-01-0" + (row % 9 + 1);
+      values[1][row] = "2010-02-0" + (row % 9 + 1);
+      values[2][row] = 100;
+    }
+    for (int row : firstBad) {
+      values[0][row] = "not a date";
+    }
+    for (int row : secondBad) {
+      values[1][row] = "not a date";
+    }
+    int[] positions = new int[rows];
+    for (int i = 0; i < positions.length; i++) {
+      positions[i] = i;
+    }
+    Object[][] flatValues = new Object[1][4];
+    if (flatBad) {
+      flatValues[0][0] = "not a date";
+    }
+    return new RegionHarness.Batch(
+        List.of(
+            new RegionHarness.ChunkBatch(rows, 0, form, positions, 0, values),
+            new RegionHarness.ChunkBatch(4, 0, SelectionForm.ALL, new int[0], 0, flatValues)));
+  }
+
+  private static void assertSameFirstError(
+      ExpressionStageRegion region, RegionHarness.Batch batch) {
+    RegionCompilation compiled = TestStages.compile(region);
+    RegionHarness.Spec spec =
+        new RegionHarness.Spec(region, DATE_CHUNKS, List.of(batch), List.of());
+    for (int threads : new int[] {1, 4}) {
+      RegionHarness.Run scalar = RegionHarness.run(spec, StageBindings.NONE, threads);
+      RegionHarness.Run generated = RegionHarness.run(spec, TestStages.bind(compiled), threads);
+      assertNotNull(scalar.failure(), threads + " workers");
+      assertNotNull(generated.failure(), threads + " workers");
+      ExpressionEvaluationException expected =
+          assertInstanceOf(ExpressionEvaluationException.class, scalar.failure().getCause());
+      ExpressionEvaluationException actual =
+          assertInstanceOf(ExpressionEvaluationException.class, generated.failure().getCause());
+      assertEquals(expected.row(), actual.row(), threads + " workers");
+      assertEquals(expected.getMessage(), actual.getMessage(), threads + " workers");
+      assertEquals(expected.source(), actual.source(), threads + " workers");
+      assertEquals(
+          scalar.failure().operatorId(), generated.failure().operatorId(), threads + " workers");
+    }
+  }
+
+  @Test
+  void aFlatFalliblePreludeDoesNotWinOverALowerUnflatNode() {
+    ExpressionStageRegion region =
+        region(
+            Set.of(1),
+            filter(
+                1,
+                call(
+                    "AND",
+                    call(
+                        "LESS_THAN",
+                        call("DATE", ref(LogicalTypeId.STRING, 0, 0)),
+                        ref(LogicalTypeId.DATE, 0, 2)),
+                    call(
+                        "LESS_THAN",
+                        call("DATE", ref(LogicalTypeId.STRING, 1, 0)),
+                        ref(LogicalTypeId.DATE, 0, 2))),
+                0));
+    for (SelectionForm form : SelectionForm.values()) {
+      assertSameFirstError(region, twoDateBatch(300, new int[] {9}, new int[0], form, true));
+    }
+  }
+
+  @Test
+  void aFlatFalliblePreludeFailsAtItsOwnRowWhenItIsTheOnlyFailure() {
+    ExpressionStageRegion region =
+        region(
+            Set.of(1),
+            filter(
+                1,
+                call(
+                    "AND",
+                    call(
+                        "LESS_THAN",
+                        call("DATE", ref(LogicalTypeId.STRING, 0, 0)),
+                        ref(LogicalTypeId.DATE, 0, 2)),
+                    call(
+                        "LESS_THAN",
+                        call("DATE", ref(LogicalTypeId.STRING, 1, 0)),
+                        ref(LogicalTypeId.DATE, 0, 2))),
+                0));
+    for (SelectionForm form : SelectionForm.values()) {
+      assertSameFirstError(region, twoDateBatch(300, new int[0], new int[0], form, true));
+    }
+  }
+
+  @Test
+  void theEarlierFallibleNodeWinsOverAnEarlierRow() {
+    // TO_DATE(a) fails only at row 9, TO_DATE(b) only at row 2; the left node is evaluated and
+    // numbered first, so its row 9 error is the scalar first error.
+    ExpressionStageRegion region =
+        region(
+            Set.of(1),
+            filter(
+                1,
+                call(
+                    "AND",
+                    call(
+                        "LESS_THAN",
+                        call("DATE", ref(LogicalTypeId.STRING, 0, 0)),
+                        ref(LogicalTypeId.DATE, 0, 2)),
+                    call(
+                        "LESS_THAN",
+                        call("DATE", ref(LogicalTypeId.STRING, 0, 1)),
+                        ref(LogicalTypeId.DATE, 0, 2))),
+                0));
+    for (SelectionForm form : SelectionForm.values()) {
+      assertSameFirstError(region, twoDateBatch(300, new int[] {9}, new int[] {2}, form, false));
+    }
+  }
+
+  @Test
+  void aPredicateFailingAtOneRowRaisesEvenWhenItIsFalseEverywhereElse() {
+    ExpressionStageRegion region =
+        region(
+            Set.of(1),
+            filter(
+                1,
+                call(
+                    "GREATER_THAN",
+                    call("DATE", ref(LogicalTypeId.STRING, 0, 0)),
+                    literal(LogicalTypeId.DATE, 10_000)),
+                0));
+    for (SelectionForm form : SelectionForm.values()) {
+      assertSameFirstError(region, twoDateBatch(300, new int[] {5}, new int[0], form, false));
+    }
+  }
+
+  @Test
+  void aProjectionReportsItsLowestFailingRow() {
+    ExpressionStageRegion region =
+        region(
+            Set.of(1),
+            projection(1, computed(call("DATE", ref(LogicalTypeId.STRING, 0, 0)), 0, 3, false)));
+    for (SelectionForm form : SelectionForm.values()) {
+      assertSameFirstError(region, twoDateBatch(300, new int[] {4, 7}, new int[0], form, false));
     }
   }
 
@@ -210,7 +366,7 @@ class GeneratedRegionSemanticsTest {
                     ref(LogicalTypeId.DATE, 0, 2),
                     call("DATE", ref(LogicalTypeId.STRING, 0, 1))),
                 0));
-    RegionCompilation compiled = TestStages.compile(region, SpeciesPolicy.current());
+    RegionCompilation compiled = TestStages.compile(region);
     RegionHarness.Spec spec =
         new RegionHarness.Spec(
             region,
@@ -228,8 +384,7 @@ class GeneratedRegionSemanticsTest {
       assertInstanceOf(ExpressionEvaluationException.class, failure.getCause());
       assertEquals(3, failure.operatorId());
       SelectionVector after = bench.worker().chunk(0).state().selection();
-      assertEquals(
-          SelectionForm.BITMASK, after.form(), "the vector block's refinement is unpublished");
+      assertEquals(SelectionForm.BITMASK, after.form(), "the run's refinement is unpublished");
       assertEquals(selectedBefore, after.selectedCount());
       assertEquals(0, bench.worker().chunk(0).vector(6).count(), "no projected row is visible");
     }
@@ -238,7 +393,7 @@ class GeneratedRegionSemanticsTest {
   @Test
   void aCancelledExecutionEvaluatesNoFurtherBatchAndLeaksNothing() {
     ExpressionStageRegion region = GeneratedRegionStateTest.mixedRegion();
-    RegionCompilation compiled = TestStages.compile(region, SpeciesPolicy.current());
+    RegionCompilation compiled = TestStages.compile(region);
     RegionHarness.Spec spec =
         new RegionHarness.Spec(
             region,
@@ -277,21 +432,19 @@ class GeneratedRegionSemanticsTest {
     RegionHarness.Spec nulls =
         new RegionHarness.Spec(region, GeneratedRegionStateTest.CHUNKS, plain, watched);
     List<String> expected = RegionHarness.run(nulls, StageBindings.NONE, 1).snapshots();
-    for (SpeciesPolicy policy : List.of(SpeciesPolicy.current(), SpeciesPolicy.of(0))) {
-      StageBindings bindings = TestStages.bind(TestStages.compile(region, policy));
-      for (int variant = 0; variant < 2; variant++) {
-        RegionHarness.Spec garbage =
-            new RegionHarness.Spec(
-                region,
-                GeneratedRegionStateTest.CHUNKS,
-                withGarbage(plain, GeneratedRegionStateTest.CHUNKS, variant),
-                watched);
-        assertEquals(expected, RegionHarness.run(garbage, StageBindings.NONE, 1).snapshots());
-        assertEquals(
-            expected,
-            RegionHarness.run(garbage, bindings, 1).snapshots(),
-            "garbage variant " + variant + " under " + policy.render());
-      }
+    StageBindings bindings = TestStages.bind(TestStages.compile(region));
+    for (int variant = 0; variant < 2; variant++) {
+      RegionHarness.Spec garbage =
+          new RegionHarness.Spec(
+              region,
+              GeneratedRegionStateTest.CHUNKS,
+              withGarbage(plain, GeneratedRegionStateTest.CHUNKS, variant),
+              watched);
+      assertEquals(expected, RegionHarness.run(garbage, StageBindings.NONE, 1).snapshots());
+      assertEquals(
+          expected,
+          RegionHarness.run(garbage, bindings, 1).snapshots(),
+          "garbage variant " + variant);
     }
   }
 

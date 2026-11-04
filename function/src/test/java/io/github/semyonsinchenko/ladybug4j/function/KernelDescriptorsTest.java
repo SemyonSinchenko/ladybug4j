@@ -5,6 +5,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelBodies;
+import java.lang.foreign.MemorySegment;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -35,7 +41,7 @@ class KernelDescriptorsTest {
         assertEquals(overload.errorBehavior(), descriptor.errorBehavior(), overload.toString());
         assertEquals(overload.sideEffect(), descriptor.sideEffect(), overload.toString());
         assertEquals(overload.vectorCapability(), descriptor.capability(), overload.toString());
-        assertEquals(overload.codegenAbiVersion(), descriptor.templateAbiVersion());
+        assertEquals(overload.codegenAbiVersion(), descriptor.kernelAbiVersion());
         assertEquals(overload.returnType().physicalType(), descriptor.outputType());
         used.add(descriptor);
       }
@@ -132,6 +138,100 @@ class KernelDescriptorsTest {
         expected.append(minOrMax).append("[" + type + "] -> v1\n");
       }
     }
+    expected.append("bodies=8056f87122096550048f73832a8dd4098d920ff0aa786ff2ff9d6daf4235eeee\n");
+    actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
+  }
+
+  /** Every named definition exists with the D1 parameter list and the descriptor's return type. */
+  @Test
+  void everyDescriptorNamesAnExistingDefinition() throws Exception {
+    for (KernelDescriptor descriptor : KernelDescriptors.all()) {
+      if (descriptor.definition().isNone()) {
+        continue;
+      }
+      Class<?> owner =
+          Class.forName(
+              "io.github.semyonsinchenko.ladybug4j.function.kernel."
+                  + descriptor.definition().owner());
+      List<Class<?>> parameters = new ArrayList<>();
+      if (descriptor.nullRule() == NullRule.NEVER_NULL_INPUT_SENSITIVE) {
+        parameters.add(boolean.class);
+      } else {
+        for (PhysicalTypeId type : descriptor.inputTypes()) {
+          switch (type) {
+            case BOOL -> parameters.add(boolean.class);
+            case INT64 -> parameters.add(long.class);
+            case INT32 -> parameters.add(int.class);
+            case STRING -> {
+              parameters.add(MemorySegment.class);
+              parameters.add(long.class);
+              parameters.add(int.class);
+            }
+            case INTERNAL_ID -> {
+              parameters.add(long.class);
+              parameters.add(long.class);
+            }
+            case ANY -> throw new AssertionError("ANY input outside IS_NOT_NULL: " + descriptor);
+            case INT16,
+                INT8,
+                UINT64,
+                UINT32,
+                UINT16,
+                UINT8,
+                INT128,
+                DOUBLE,
+                FLOAT,
+                INTERVAL,
+                ALP_EXCEPTION_FLOAT,
+                ALP_EXCEPTION_DOUBLE,
+                UINT128,
+                JSON,
+                LIST,
+                ARRAY,
+                STRUCT,
+                POINTER ->
+                throw new AssertionError("unexpected definition input type " + type);
+          }
+        }
+      }
+      if (descriptor.errorBehavior() != ErrorBehavior.NEVER) {
+        parameters.add(ErrorSink.class);
+      }
+      Method method =
+          owner.getMethod(descriptor.definition().method(), parameters.toArray(Class<?>[]::new));
+      assertTrue(Modifier.isStatic(method.getModifiers()), descriptor.toString());
+      assertTrue(Modifier.isPublic(method.getModifiers()), descriptor.toString());
+      assertEquals(
+          switch (descriptor.outputType()) {
+            case BOOL -> boolean.class;
+            case INT32 -> int.class;
+            case INT64 -> long.class;
+            case ANY,
+                INT16,
+                INT8,
+                UINT64,
+                UINT32,
+                UINT16,
+                UINT8,
+                INT128,
+                DOUBLE,
+                FLOAT,
+                INTERVAL,
+                INTERNAL_ID,
+                STRING,
+                ALP_EXCEPTION_FLOAT,
+                ALP_EXCEPTION_DOUBLE,
+                UINT128,
+                JSON,
+                LIST,
+                ARRAY,
+                STRUCT,
+                POINTER ->
+                throw new AssertionError("unexpected definition output type");
+          },
+          method.getReturnType(),
+          descriptor.toString());
+    }
   }
 }

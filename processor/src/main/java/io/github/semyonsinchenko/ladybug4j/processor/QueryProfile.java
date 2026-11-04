@@ -17,9 +17,9 @@ import java.util.Locale;
  * NumOutputTuples}. Ladybug4j reports the full stage-19 metric set and exposes it as a Java API
  * value, not as a Cypher statement. A generated region keeps the per-operator scalar, selected, and
  * output rows of the operators it stands for, so profiles compare across backends, and adds its
- * vector, scalar-selected, island, and batch counters under its first operator. Every region's code
- * generation status and its statement's compile time are recorded under its first operator, so a
- * compile failure is visible in the profile as well as in the code generation report.
+ * generated-row and batch counters under its first operator. Every region's code generation status
+ * and its statement's compile time are recorded under its first operator, so a compile failure is
+ * visible in the profile as well as in the code generation report.
  *
  * <p>Lifetime: written by the coordinating thread only, after workers are joined; immutable once
  * the execution returns ({@code EXECUTION_GLOBAL}).
@@ -49,27 +49,12 @@ public final class QueryProfile {
     /** Bytes copied, by any reason. */
     BYTES_COPIED,
     /**
-     * Selected input rows of a row domain that a generated region evaluated on its vector path: the
-     * domain has a vector block and the selection was dense; under the first operator.
+     * Selected input rows a region's generated loops evaluated, summed over its row domains; under
+     * the first operator. A region that runs the scalar evaluators reports none.
      */
-    VECTOR_ROWS,
-    /**
-     * Selected input rows a generated region evaluated on its scalar selected path, because the
-     * selection was indexed or sparser than the density threshold, or because the row domain has no
-     * vector block; under the first operator.
-     */
-    SCALAR_SELECTED_ROWS,
-    /** Rows a generated region evaluated in scalar islands; under the first operator. */
-    ISLAND_ROWS,
+    GENERATED_ROWS,
     /** Batches a generated region evaluated; zero for a region running scalar evaluators. */
     GENERATED_BATCHES,
-    /**
-     * Rows a generated region's string equality and containment nodes compared on the stage-08
-     * vector byte path, summed over nodes; under the first operator.
-     */
-    STRING_VECTOR_ROWS,
-    /** Rows those string nodes compared on the scalar byte path; under the first operator. */
-    STRING_SCALAR_ROWS,
     /** Rows entering an operator's scalar evaluators, or the generated stage standing for it. */
     SCALAR_ROWS,
     /** Cancellation checks the operator performed. */

@@ -1,6 +1,5 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
-import io.github.semyonsinchenko.ladybug4j.function.string.StringKernelPolicy;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
@@ -24,22 +23,12 @@ import java.util.Optional;
 public final class CodegenBackend {
 
   private final CodegenOptions options;
-  private final SpeciesPolicy policy;
   private final StageCache cache;
-  private final StringKernelPolicy stringPolicy;
-  private final StringKernelPolicy.MachineFacts machine;
 
-  /** A backend with the running JVM's species policy. */
+  /** A backend over {@code options}. */
   public CodegenBackend(CodegenOptions options) {
-    this(options, SpeciesPolicy.current());
-  }
-
-  CodegenBackend(CodegenOptions options, SpeciesPolicy policy) {
     this.options = options;
-    this.policy = policy;
     this.cache = new StageCache(options.cacheCapacity());
-    this.stringPolicy = new StringKernelPolicy();
-    this.machine = StringKernelPolicy.currentMachineFacts();
   }
 
   /** The backend's options. */
@@ -55,7 +44,7 @@ public final class CodegenBackend {
     List<RegionCompilation> regions = new ArrayList<>();
     for (Pipeline pipeline : plan.pipelines()) {
       for (ExpressionStageRegion region : pipeline.expressionStages()) {
-        regions.add(RegionCompilation.analyze(pipeline, region, policy));
+        regions.add(RegionCompilation.analyze(pipeline, region));
       }
     }
     StatementStages stages = new StatementStages(this, plan, regions);
@@ -70,17 +59,13 @@ public final class CodegenBackend {
    * the region's constants, or empty when the region falls back to its scalar evaluators.
    */
   public Optional<RegionStage> compile(ExpressionStageRegion region) {
-    RegionCompilation compilation = RegionCompilation.analyze(null, region, policy);
+    RegionCompilation compilation = RegionCompilation.analyze(null, region);
     compile(compilation);
     return compilation.generated() ? Optional.of(compilation.stage) : Optional.empty();
   }
 
   void compile(RegionCompilation region) {
-    region.compile(cache, options, policy, stringPolicy, machine);
-  }
-
-  SpeciesPolicy policy() {
-    return policy;
+    region.compile(cache, options);
   }
 
   StageCache cache() {

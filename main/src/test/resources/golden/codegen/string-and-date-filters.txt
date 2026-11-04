@@ -1,16 +1,14 @@
-CODEGEN mode=eager verify=false denseThreshold=0.25 species N-bit LongVector/IntVector/ByteVector.SPECIES_N (machine)
+CODEGEN mode=eager verify=false
 PIPELINE 0
   REGION #4 FILTER
     barriers #3 SCAN_NODE_TABLE before, #5 FLATTEN after
     status GENERATED
     domains d0=chunk 0
-    run 0 scalar island d0
-      n2 CONTAINS[STRING, STRING] inputs [0, 1] SCALAR_LANE (string template: containment of a constant) span 86..106
+    run 0 rows d0 nodes 1
+      n2 CONTAINS[STRING, STRING] inputs [0, 1] SCALAR_LANE (inlined CONTAINS per selected row) span 86..106
       refine n2 step 0 #4
     materialized none
-    selection d0 no vector block; every form scalar selected per row
-    string n2 CONTAINS input i0 fact UNKNOWN: scalar byte path (no producer confirms ASCII)
-    class Stage_HASH cache MISS source 2620 chars
+    class Stage_HASH cache MISS source 3201 chars
   REGION #7 PROJECTION
     barriers #6 SCAN_REL_TABLE before, #8 SEMI_MASKER after
     status EMPTY: no expression is evaluated; the operators pass batches through
@@ -20,12 +18,11 @@ PIPELINE 1
     barriers #0 SCAN_NODE_TABLE before, #2 FLATTEN after
     status GENERATED
     domains d0=chunk 0
-    run 0 vector block d0 species IntVector.SPECIES_N
-      n2 GREATER_THAN[INT32, INT32] inputs [0, 1] VECTOR_MASKED (INT32 lanes, masked tail) span 50..81
+    run 0 rows d0 nodes 1
+      n2 GREATER_THAN[INT32, INT32] inputs [0, 1] SCALAR_LANE (inlined GREATER_THAN per selected row) span 50..81
       refine n2 step 0 #1
     materialized none
-    selection d0 ALL dense vector loop; BITMASK at or above 0.25 selected masked vector loop; INDEXED and sparser BITMASK scalar selected
-    class Stage_HASH cache MISS source 2911 chars
+    class Stage_HASH cache MISS source 2600 chars
   REGION #11 PROJECTION
     barriers #10 HASH_JOIN_PROBE before, #12 RESULT_COLLECTOR after
     status EMPTY: no expression is evaluated; the operators pass batches through

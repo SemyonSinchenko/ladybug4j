@@ -9,7 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
-import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
 import java.util.List;
 
 /**
@@ -28,6 +28,7 @@ final class FunctionExpressionEvaluator implements ExpressionEvaluator {
   private final List<ExpressionEvaluator> children;
   private final Operand[] operands;
   private final Kernel kernel;
+  private final ErrorSink errors = new ErrorSink();
   private final DataChunk flatChunk;
   private final ValueVector result;
   private final boolean flat;
@@ -60,7 +61,7 @@ final class FunctionExpressionEvaluator implements ExpressionEvaluator {
       List<ExpressionEvaluator> children,
       MemoryGovernor governor,
       MemoryScope scope) {
-    Kernel kernel = kernelOf(function.kernel());
+    Kernel kernel = GeneratedKernels.lookup(function.kernel());
     DataChunkState shared = null;
     for (ExpressionEvaluator child : children) {
       if (child.isResultFlat()) {
@@ -97,20 +98,6 @@ final class FunctionExpressionEvaluator implements ExpressionEvaluator {
       chunk.close();
       throw failure;
     }
-  }
-
-  private static Kernel kernelOf(KernelDescriptor descriptor) {
-    return switch (descriptor.implementation()) {
-      case EQUALS, NOT_EQUALS, LESS_THAN, LESS_THAN_EQUALS, GREATER_THAN, GREATER_THAN_EQUALS ->
-          new ComparisonKernels(descriptor.implementation(), descriptor.inputTypes().get(0));
-      case AND -> new BooleanKernels();
-      case IS_NOT_NULL -> new NullKernels();
-      case CONTAINS -> new StringContainsKernel();
-      case TO_DATE -> new DateCastKernel();
-      case COUNT, SUM, AVG, MIN, MAX, UNIMPLEMENTED ->
-          throw new IllegalArgumentException(
-              descriptor.implementation() + " has no scalar evaluation kernel");
-    };
   }
 
   private static VectorLayout resultLayout(PhysicalTypeId type) {
@@ -151,7 +138,7 @@ final class FunctionExpressionEvaluator implements ExpressionEvaluator {
     result.setBaseAndCount(0, lastPosition + 1);
     VectorView out = result.openWriteView(0, result.count());
     try {
-      kernel.execute(operands, selection, out, description.source());
+      kernel.execute(operands, selection, out, description.source(), errors);
     } catch (RuntimeException | Error failure) {
       result.setBaseAndCount(0, 0);
       throw failure;

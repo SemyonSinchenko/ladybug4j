@@ -275,9 +275,18 @@ public final class FunctionContracts {
           "KernelDescriptor",
           "LBJ-function-kernel-descriptor",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "physical input and output types, null rule, error behavior, side effect, vector"
-              + " capability, relative cost, kernel version, template ABI version, and native"
-              + " source");
+          "per-value definition method, physical input and output types, null rule, error"
+              + " behavior, side effect, vector capability, relative cost, kernel version, kernel"
+              + " ABI version, the reason against fusion (empty when fusable), and native source");
+
+  /** The per-value definition method a descriptor names. */
+  public static final SupportEntry KERNEL_METHOD =
+      implemented(
+          "function",
+          "KernelMethod",
+          "LBJ-function-kernel-method",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "definition owner and method names, with NONE for a descriptor without a definition");
 
   /** The fixed table of every implemented kernel's descriptor. */
   public static final SupportEntry KERNEL_DESCRIPTORS =
@@ -460,6 +469,7 @@ public final class FunctionContracts {
         DATE_PARSER,
         FUNCTION_CONVERSION_EXCEPTION,
         KERNEL_DESCRIPTOR,
+        KERNEL_METHOD,
         KERNEL_DESCRIPTORS,
         VECTOR_HASH_FUNCTIONS,
         VECTOR_KEY_EQUALITY,

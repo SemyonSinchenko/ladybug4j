@@ -13,8 +13,6 @@ import java.time.Duration;
  * @param cacheCapacity the bound of the database's stage cache, in compiled classes
  * @param maxSourceChars the source budget of one generated class
  * @param compileTimeout how long a statement waits for a concurrent compilation of its stage
- * @param denseThreshold the selected fraction of a bitmask at or above which a batch takes the
- *     dense vector path; sparser bitmasks and indexed selections take the scalar selected path
  * @param verify whether every batch also runs on the scalar evaluators and is compared
  * @param fault test and debug fault injection; {@link Fault#NONE} in normal operation
  */
@@ -24,15 +22,11 @@ public record CodegenOptions(
     int cacheCapacity,
     int maxSourceChars,
     Duration compileTimeout,
-    double denseThreshold,
     boolean verify,
     Fault fault) {
 
   /** Nodes per generated method; a longer run is split into the next method. */
   static final int MAX_NODES_PER_RUN = 64;
-
-  /** The initial dense-path threshold, before a measurement sets it (design D14). */
-  public static final double DEFAULT_DENSE_THRESHOLD = 0.25;
 
   /** When regions are compiled. */
   public enum Mode {
@@ -69,9 +63,6 @@ public record CodegenOptions(
     if (compileTimeout.isNegative() || compileTimeout.isZero()) {
       throw new IllegalArgumentException("the compile timeout must be positive: " + compileTimeout);
     }
-    if (!(denseThreshold >= 0 && denseThreshold <= 1)) {
-      throw new IllegalArgumentException("dense threshold outside [0, 1]: " + denseThreshold);
-    }
   }
 
   /**
@@ -86,7 +77,6 @@ public record CodegenOptions(
         256,
         200_000,
         Duration.ofMillis(Limits.CODEGEN_COMPILE_TIMEOUT_MILLIS),
-        DEFAULT_DENSE_THRESHOLD,
         false,
         Fault.NONE);
   }
@@ -94,39 +84,18 @@ public record CodegenOptions(
   /** These options in {@code mode}. */
   public CodegenOptions withMode(Mode mode) {
     return new CodegenOptions(
-        mode,
-        tieredThreshold,
-        cacheCapacity,
-        maxSourceChars,
-        compileTimeout,
-        denseThreshold,
-        verify,
-        fault);
+        mode, tieredThreshold, cacheCapacity, maxSourceChars, compileTimeout, verify, fault);
   }
 
   /** These options with verification on or off. */
   public CodegenOptions withVerify(boolean verify) {
     return new CodegenOptions(
-        mode,
-        tieredThreshold,
-        cacheCapacity,
-        maxSourceChars,
-        compileTimeout,
-        denseThreshold,
-        verify,
-        fault);
+        mode, tieredThreshold, cacheCapacity, maxSourceChars, compileTimeout, verify, fault);
   }
 
   /** These options with {@code fault} injected. */
   public CodegenOptions withFault(Fault fault) {
     return new CodegenOptions(
-        mode,
-        tieredThreshold,
-        cacheCapacity,
-        maxSourceChars,
-        compileTimeout,
-        denseThreshold,
-        verify,
-        fault);
+        mode, tieredThreshold, cacheCapacity, maxSourceChars, compileTimeout, verify, fault);
   }
 }

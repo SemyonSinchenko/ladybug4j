@@ -158,11 +158,10 @@ public final class StatementStages {
 
   /**
    * The code generation report (design D11): per pipeline and region, the covered operators, the
-   * barriers before and after it, row domains, every run with its nodes, classes, and species,
-   * materialized values, selection handling per row domain, the string path of each string node,
-   * and the status, cache status ({@code HIT}, {@code MISS}, {@code TIMEOUT}, {@code FAILED}, or
-   * {@code NOT_COMPILED}), source size, and this statement's render and compile times. Timing
-   * fields are on lines of their own starting with {@code time}.
+   * barriers before and after it, row domains, every run with its kind, domain, nodes, and
+   * materialized values, and the status, cache status ({@code HIT}, {@code MISS}, {@code TIMEOUT},
+   * {@code FAILED}, or {@code NOT_COMPILED}), source size, and this statement's render and compile
+   * times. Timing fields are on lines of their own starting with {@code time}.
    *
    * @throws IllegalStateException if a compilation of the statement holds its lock for longer than
    *     the compile timeout
@@ -183,10 +182,6 @@ public final class StatementStages {
         .append(options.mode().name().toLowerCase(Locale.ROOT))
         .append(" verify=")
         .append(options.verify())
-        .append(" denseThreshold=")
-        .append(options.denseThreshold())
-        .append(' ')
-        .append(backend.policy().render())
         .append('\n');
     for (Pipeline pipeline : plan.pipelines()) {
       out.append("PIPELINE ").append(pipeline.id()).append('\n');
@@ -236,12 +231,12 @@ public final class StatementStages {
             .append(' ')
             .append(
                 switch (run.kind()) {
-                  case VECTOR -> "vector block";
-                  case ISLAND -> run.fallible() ? "scalar island (fallible)" : "scalar island";
+                  case ROWS -> "rows";
                   case BATCH -> "batch";
                 })
             .append(run.domain() == StageIR.FLAT ? " flat" : " d" + ir.domainIndex(run.domain()))
-            .append(runSpecies(region, run))
+            .append(" nodes ")
+            .append(run.nodeCount())
             .append('\n');
         for (int node : run.prelude()) {
           node(region, ir.nodes().get(node), "      prelude ", out);
@@ -282,8 +277,6 @@ public final class StatementStages {
             .append(write.operatorId())
             .append('\n');
       }
-      selection(region, out);
-      strings(region, out);
     }
     if (region.key != null) {
       out.append("    class ")
@@ -328,89 +321,12 @@ public final class StatementStages {
     return "#" + operator.id() + ' ' + operator.type().name();
   }
 
-  /**
-   * The selection handling of each row domain: a domain with a vector block takes the dense or
-   * masked vector loop for {@code ALL} and dense bitmasks, and the scalar selected loop otherwise;
-   * a domain without one evaluates every node per selected row.
-   */
-  private void selection(RegionCompilation region, StringBuilder out) {
-    StageIR ir = region.ir;
-    for (int d = 0; d < ir.domains().size(); d++) {
-      boolean vector = false;
-      for (Partition.Run run : region.partition.runs()) {
-        vector |= run.kind() == Partition.Kind.VECTOR && run.domain() == ir.domains().get(d);
-      }
-      out.append("    selection d").append(d);
-      if (vector) {
-        out.append(" ALL dense vector loop; BITMASK at or above ")
-            .append(backend.options().denseThreshold())
-            .append(" selected masked vector loop; INDEXED and sparser BITMASK scalar selected\n");
-      } else {
-        out.append(" no vector block; every form scalar selected per row\n");
-      }
-    }
-    if (ir.domains().isEmpty()) {
-      out.append("    selection flat only; once per batch\n");
-    }
-  }
-
-  /** The string path of each string equality or containment node of the region. */
-  private static void strings(RegionCompilation region, StringBuilder out) {
-    StageIR ir = region.ir;
-    for (int node : CodegenTemplates.stringTemplateNodes(ir)) {
-      StageIR.Node call = ir.nodes().get(node);
-      StageIR.Node left = ir.nodes().get(call.inputs().get(0));
-      StageIR.Node column =
-          left.op() == StageIR.Op.LITERAL ? ir.nodes().get(call.inputs().get(1)) : left;
-      String fact =
-          region.stage != null ? region.stage.inputFact(column.column()).name() : "UNKNOWN";
-      out.append("    string n")
-          .append(node)
-          .append(' ')
-          .append(call.kernel().implementation())
-          .append(" input i")
-          .append(column.column())
-          .append(" fact ")
-          .append(fact)
-          .append(
-              fact.equals("UNKNOWN")
-                  ? ": scalar byte path (no producer confirms ASCII)\n"
-                  : ": StringKernelPolicy decides per batch\n");
-    }
-  }
-
   private static String cacheStatus(RegionCompilation region) {
     if (region.compileFailure == FallbackReason.COMPILE_FAILED
         || region.compileFailure == FallbackReason.SOURCE_BUDGET) {
       return "FAILED";
     }
     return region.cacheStatus == null ? "NOT_COMPILED" : region.cacheStatus.name();
-  }
-
-  private String runSpecies(RegionCompilation region, Partition.Run run) {
-    if (run.kind() != Partition.Kind.VECTOR) {
-      return "";
-    }
-    StringBuilder species = new StringBuilder();
-    for (StageIR.Event event : run.events()) {
-      if (event.action() != null) {
-        continue;
-      }
-      StageIR.Node node = region.ir.nodes().get(event.node());
-      if (region.classes.get(node.id()).nodeClass() != NodeClass.VECTOR_MASKED
-          || node.kernel().inputTypes().getFirst()
-              == io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId.BOOL) {
-        continue;
-      }
-      String name =
-          SpeciesPolicy.vectorClass(node.kernel().inputTypes().getFirst())
-              + ".SPECIES_"
-              + backend.policy().vectorBits();
-      if (species.indexOf(name) < 0) {
-        species.append(species.isEmpty() ? " species " : ", ").append(name);
-      }
-    }
-    return species.isEmpty() ? " species none (64-row words)" : species.toString();
   }
 
   private static void node(

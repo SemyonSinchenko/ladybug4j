@@ -50,8 +50,7 @@ class StatementStagesTest {
   }
 
   private static StatementStages prepare(CodegenOptions options, ExpressionStageRegion region) {
-    return new CodegenBackend(options, SpeciesPolicy.current())
-        .prepare(RegionHarness.plan(spec(region)));
+    return new CodegenBackend(options).prepare(RegionHarness.plan(spec(region)));
   }
 
   @Test
@@ -157,7 +156,6 @@ class StatementStagesTest {
             16,
             200_000,
             Duration.ofMillis(200),
-            CodegenOptions.DEFAULT_DENSE_THRESHOLD,
             false,
             CodegenOptions.Fault.NONE);
     StatementStages stages = prepare(options, INT64_FILTER);

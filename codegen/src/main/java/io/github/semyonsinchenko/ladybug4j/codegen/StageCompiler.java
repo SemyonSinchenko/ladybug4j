@@ -1,10 +1,11 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.runtime.StageConstants;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelBodies;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import jdk.incubator.vector.VectorSpecies;
 import org.codehaus.janino.SimpleCompiler;
 
 /**
@@ -15,11 +16,12 @@ import org.codehaus.janino.SimpleCompiler;
  *       methods of their own, bounded by the partition's node cap per run. A stage over budget
  *       falls back with {@link FallbackReason#SOURCE_BUDGET}.
  *   <li>Loading: each class gets its own Janino class loader whose parent exposes only {@code
- *       java.lang}, {@code java.lang.foreign}, {@code java.nio.ByteOrder}, {@code
- *       jdk.incubator.vector}, {@code codegen.runtime}, and {@link CompiledStage}. Any other
- *       reference fails compilation, which falls back with {@link FallbackReason#COMPILE_FAILED}.
- *   <li>Audit: the loaded class is reflected once. Static fields must be final vector species or
- *       primitives, and the only instance field is the final constants reference.
+ *       java.lang}, {@code java.lang.foreign}, {@code java.util}, {@code codegen.runtime}, {@link
+ *       CompiledStage}, {@link ErrorSink}, the {@code *Definitions} classes, and exactly the
+ *       classes in {@link KernelBodies#IMPORTS}. Any other reference fails compilation, which falls
+ *       back with {@link FallbackReason#COMPILE_FAILED}.
+ *   <li>Audit: the loaded class is reflected once. Static fields must be final primitives, and the
+ *       only instance field is the final constants reference.
  * </ul>
  */
 final class StageCompiler {
@@ -59,6 +61,57 @@ final class StageCompiler {
 
   private static final String RUNTIME = "io.github.semyonsinchenko.ladybug4j.codegen.runtime.";
 
+  /**
+   * The {@code function} types that appear only in the signatures of the permitted helper classes
+   * (for example {@code StringKernels.contains}'s optional metrics and {@code
+   * ScalarFunctions.compareStrings}'s UTF-8 constant). Janino resolves a method's parameter types
+   * when it checks a call, so the loader must expose them even though generated code never names
+   * them. The closure is limited to the function module's leaf helpers.
+   */
+  private static final java.util.Set<String> SIGNATURE_CLASSES = signatureClasses();
+
+  private static java.util.Set<String> signatureClasses() {
+    java.util.Set<String> types = new java.util.LinkedHashSet<>();
+    for (String name : KernelBodies.IMPORTS) {
+      addSignature(name, types, 0);
+    }
+    return java.util.Set.copyOf(types);
+  }
+
+  private static void addSignature(String name, java.util.Set<String> types, int depth) {
+    if (depth > 3) {
+      return;
+    }
+    Class<?> type;
+    try {
+      type = Class.forName(name, false, StageCompiler.class.getClassLoader());
+    } catch (ClassNotFoundException | LinkageError ignored) {
+      return;
+    }
+    for (java.lang.reflect.Method method : type.getMethods()) {
+      addSignature(method.getReturnType(), types, depth);
+      for (Class<?> parameter : method.getParameterTypes()) {
+        addSignature(parameter, types, depth);
+      }
+    }
+  }
+
+  private static void addSignature(Class<?> type, java.util.Set<String> types, int depth) {
+    while (type.isArray()) {
+      type = type.getComponentType();
+    }
+    if (type.isPrimitive()) {
+      return;
+    }
+    String name = type.getName();
+    if (!name.startsWith("io.github.semyonsinchenko.ladybug4j.function.")) {
+      return;
+    }
+    if (types.add(name)) {
+      addSignature(name, types, depth + 1);
+    }
+  }
+
   private StageCompiler() {}
 
   /** Compiles already rendered {@code source} into class {@code simpleName}. */
@@ -77,8 +130,7 @@ final class StageCompiler {
       compiler.setParentClassLoader(
           new GeneratedParentLoader(StageCompiler.class.getClassLoader()));
       compiler.cook(source);
-      Class<?> type =
-          compiler.getClassLoader().loadClass(CodegenTemplates.PACKAGE + "." + simpleName);
+      Class<?> type = compiler.getClassLoader().loadClass(StageEmitter.PACKAGE + "." + simpleName);
       audit(type);
       Constructor<?> constructor = type.getConstructor(StageConstants.class);
       return Outcome.compiled(
@@ -87,17 +139,30 @@ final class StageCompiler {
     } catch (Exception | LinkageError failure) {
       return Outcome.failed(
           FallbackReason.COMPILE_FAILED,
-          String.valueOf(failure),
+          describe(failure),
           source.length(),
           renderNanos,
           System.nanoTime() - start);
     }
   }
 
+  /** The failure and its causes, so the fallback detail names the actual compile problem. */
+  private static String describe(Throwable failure) {
+    StringBuilder out = new StringBuilder();
+    Throwable current = failure;
+    for (int depth = 0; current != null && depth < 4; depth++) {
+      if (depth > 0) {
+        out.append("; caused by ");
+      }
+      out.append(current.getClass().getName()).append(": ").append(current.getMessage());
+      current = current.getCause();
+    }
+    return out.toString();
+  }
+
   /**
-   * Rejects a generated class with state: a static field that is not a final species or primitive,
-   * an instance field other than the final constants, or a class that is not a {@link
-   * CompiledStage}.
+   * Rejects a generated class with state: a static field that is not a final primitive, an instance
+   * field other than the final constants, or a class that is not a {@link CompiledStage}.
    */
   static void audit(Class<?> type) {
     if (!CompiledStage.class.isAssignableFrom(type)) {
@@ -111,7 +176,7 @@ final class StageCompiler {
             "generated field " + field.getName() + " of " + type.getName() + " is not final");
       }
       if (Modifier.isStatic(modifiers)) {
-        if (!fieldType.isPrimitive() && fieldType != VectorSpecies.class) {
+        if (!fieldType.isPrimitive()) {
           throw new IllegalStateException(
               "generated static field " + field.getName() + " has type " + fieldType.getName());
         }
@@ -142,13 +207,24 @@ final class StageCompiler {
             || subpackage(rest, "annotation.")
             || subpackage(rest, "constant.");
       }
-      return name.equals("java.nio.ByteOrder")
-          || name.equals("java.io.Serializable")
+      return name.equals("java.io.Serializable")
           || javaUtil(name)
-          || name.startsWith("jdk.incubator.vector.")
-          || name.startsWith("jdk.internal.vm.vector.")
           || (name.startsWith(RUNTIME) && name.indexOf('.', RUNTIME.length()) < 0)
-          || name.equals(CompiledStage.class.getName());
+          || name.equals(CompiledStage.class.getName())
+          || name.equals(ErrorSink.class.getName())
+          || definitionClass(name)
+          || SIGNATURE_CLASSES.contains(name)
+          || KernelBodies.IMPORTS.contains(name);
+    }
+
+    /** A {@code function.kernel.*Definitions} class, for the inlined bodies and failure methods. */
+    private static boolean definitionClass(String name) {
+      String kernel = "io.github.semyonsinchenko.ladybug4j.function.kernel.";
+      if (!name.startsWith(kernel)) {
+        return false;
+      }
+      String simple = name.substring(kernel.length());
+      return simple.indexOf('.') < 0 && simple.endsWith("Definitions");
     }
 
     /** {@code java.util} and {@code java.util.function}: types in JDK method signatures. */

@@ -4,29 +4,18 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
-import java.nio.ByteOrder;
-import jdk.incubator.vector.VectorOperators;
 
 /**
- * Precompiled helpers generated templates call for what Janino source cannot or should not express
- * directly: the unsigned Vector API comparison constants, whose names differ between JDK releases,
- * and little-endian loads and stores of values and 64-row bit words. Every method is a small static
- * method the JIT inlines; none allocates.
+ * Precompiled helpers generated stages call for little-endian value and bit access and for checked
+ * UTF-8 start and length reads. Every method is a small static method the JIT inlines; none
+ * allocates.
  *
  * <p>Lifetime: stateless.
  */
 public final class VectorOps {
 
-  /** The helper ABI version; part of the template ABI and so of every cache key. */
-  public static final int VERSION = 2;
-
-  /** The byte order of every value and bit-word load and store; generated templates name it. */
-  public static final ByteOrder ORDER = NativeLayouts.ORDER;
-
-  public static final VectorOperators.Comparison UNSIGNED_LT = VectorOperators.ULT;
-  public static final VectorOperators.Comparison UNSIGNED_LE = VectorOperators.ULE;
-  public static final VectorOperators.Comparison UNSIGNED_GT = VectorOperators.UGT;
-  public static final VectorOperators.Comparison UNSIGNED_GE = VectorOperators.UGE;
+  /** The helper ABI version. */
+  public static final int VERSION = 3;
 
   private VectorOps() {}
 
@@ -89,6 +78,35 @@ public final class VectorOps {
   /** Stores the little-endian {@code INT32} at row {@code row}. */
   public static void setInt(MemorySegment data, long row, int value) {
     data.set(NativeLayouts.LE_INT, row << 2, value);
+  }
+
+  /**
+   * The start of the UTF-8 value at buffer row {@code base + row}, checked against its end, the
+   * data region, and the {@code int} length range, as the scalar operand checks it.
+   */
+  public static long utf8Start(MemorySegment data, MemorySegment offsets, int base, int row) {
+    long index = (long) base + row;
+    long start = offsets.get(NativeLayouts.LE_INT, index << 2) & 0xFFFFFFFFL;
+    long end = offsets.get(NativeLayouts.LE_INT, (index + 1) << 2) & 0xFFFFFFFFL;
+    if (start > end || end > data.byteSize() || end - start > Integer.MAX_VALUE) {
+      throw new IllegalStateException(
+          "UTF-8 offsets ["
+              + start
+              + ", "
+              + end
+              + ") of row "
+              + row
+              + " leave the "
+              + data.byteSize()
+              + "-byte data region");
+    }
+    return start;
+  }
+
+  /** The length of a UTF-8 value whose start {@link #utf8Start} has checked. */
+  public static int utf8Length(MemorySegment offsets, int base, int row, long start) {
+    long end = offsets.get(NativeLayouts.LE_INT, ((long) base + row + 1) << 2) & 0xFFFFFFFFL;
+    return (int) (end - start);
   }
 
   /** The low {@code bits} bits set, for {@code bits} in {@code [0, 64]}. */

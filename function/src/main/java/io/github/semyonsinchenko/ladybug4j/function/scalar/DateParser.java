@@ -24,6 +24,9 @@ public final class DateParser {
    */
   public static final int SEMANTICS_VERSION = 1;
 
+  /** The sentinel {@link #tryParse} returns for unparsable bytes; no valid date reaches it. */
+  public static final int INVALID = Integer.MIN_VALUE;
+
   /** Native {@code Date::MIN_YEAR}. */
   public static final int MIN_YEAR = -290307;
 
@@ -56,18 +59,15 @@ public final class DateParser {
    * @throws IndexOutOfBoundsException if the range leaves the segment
    */
   public static int parse(MemorySegment bytes, long offset, int length) {
-    if (offset < 0 || length < 0 || offset > bytes.byteSize() - length) {
-      throw new IndexOutOfBoundsException(
-          "byte range [" + offset + ", " + (offset + length) + ") outside " + bytes.byteSize());
-    }
     int days = tryParse(bytes, offset, length);
-    if (days == Integer.MIN_VALUE) {
+    if (days == INVALID) {
       throw conversionFailure(bytes, offset, length);
     }
     return days;
   }
 
-  private static FunctionConversionException conversionFailure(
+  /** The native conversion error of the {@code length} bytes of {@code bytes} at {@code offset}. */
+  public static FunctionConversionException conversionFailure(
       MemorySegment bytes, long offset, int length) {
     byte[] input = bytes.asSlice(offset, length).toArray(ValueLayout.JAVA_BYTE);
     return new FunctionConversionException(
@@ -78,18 +78,24 @@ public final class DateParser {
 
   /**
    * Native {@code Date::tryConvertDate} without trailing characters over a checked byte range, or
-   * {@link Integer#MIN_VALUE} when the bytes are not a date (no valid date reaches that day count).
+   * {@link #INVALID} when the bytes are not a date.
+   *
+   * @throws IndexOutOfBoundsException if the range leaves the segment
    */
-  private static int tryParse(MemorySegment buf, long offset, int len) {
+  public static int tryParse(MemorySegment buf, long offset, int len) {
+    if (offset < 0 || len < 0 || offset > buf.byteSize() - len) {
+      throw new IndexOutOfBoundsException(
+          "byte range [" + offset + ", " + (offset + len) + ") outside " + buf.byteSize());
+    }
     if (len == 0) {
-      return Integer.MIN_VALUE;
+      return INVALID;
     }
     int pos = 0;
     while (pos < len && isSpace(byteAt(buf, offset, pos))) {
       pos++;
     }
     if (pos >= len || !isDigit(byteAt(buf, offset, pos))) {
-      return Integer.MIN_VALUE;
+      return INVALID;
     }
     int year = 0;
     for (; pos < len && isDigit(byteAt(buf, offset, pos)); pos++) {
@@ -100,25 +106,25 @@ public final class DateParser {
       }
     }
     if (pos >= len) {
-      return Integer.MIN_VALUE;
+      return INVALID;
     }
     byte separator = byteAt(buf, offset, pos++);
     if (separator != ' ' && separator != '-' && separator != '/' && separator != '\\') {
-      return Integer.MIN_VALUE;
+      return INVALID;
     }
     // Native Date::parseDoubleDigit, inlined twice: one or two digits.
     if (pos >= len || !isDigit(byteAt(buf, offset, pos))) {
-      return Integer.MIN_VALUE;
+      return INVALID;
     }
     int month = byteAt(buf, offset, pos++) - '0';
     if (pos < len && isDigit(byteAt(buf, offset, pos))) {
       month = (byteAt(buf, offset, pos++) - '0') + month * 10;
     }
     if (pos + 1 >= len || byteAt(buf, offset, pos++) != separator) {
-      return Integer.MIN_VALUE;
+      return INVALID;
     }
     if (!isDigit(byteAt(buf, offset, pos))) {
-      return Integer.MIN_VALUE;
+      return INVALID;
     }
     int day = byteAt(buf, offset, pos++) - '0';
     if (pos < len && isDigit(byteAt(buf, offset, pos))) {
@@ -128,7 +134,7 @@ public final class DateParser {
       pos++;
     }
     if (pos < len || !isValid(year, month, day)) {
-      return Integer.MIN_VALUE;
+      return INVALID;
     }
     return epochDay(year, month, day);
   }

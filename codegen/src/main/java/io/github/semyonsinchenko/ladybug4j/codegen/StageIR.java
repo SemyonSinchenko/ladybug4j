@@ -569,7 +569,7 @@ public final class StageIR {
               .append(" v")
               .append(kernel.kernelVersion())
               .append(" abi")
-              .append(kernel.templateAbiVersion());
+              .append(kernel.kernelAbiVersion());
           if (node.fallible()) {
             out.append(" source=s").append(node.slot());
           }

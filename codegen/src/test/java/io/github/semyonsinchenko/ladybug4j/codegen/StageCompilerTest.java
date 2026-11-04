@@ -12,6 +12,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
@@ -31,13 +34,8 @@ class StageCompilerTest {
 
   private static String render(ExpressionStageRegion region, String name) {
     StageIR ir = StageIRBuilder.build(region);
-    var classes = Capabilities.classify(ir, SpeciesPolicy.of(256));
-    return CodegenTemplates.render(
-        ir,
-        Partition.of(ir, classes, CodegenOptions.MAX_NODES_PER_RUN),
-        classes,
-        SpeciesPolicy.of(256),
-        name);
+    return StageEmitter.render(
+        ir, Partition.of(ir, Capabilities.classify(ir), CodegenOptions.MAX_NODES_PER_RUN), name);
   }
 
   @Test
@@ -52,18 +50,10 @@ class StageCompilerTest {
             8,
             100,
             java.time.Duration.ofSeconds(5),
-            0.25,
             false,
             CodegenOptions.Fault.NONE);
-    RegionCompilation region =
-        RegionCompilation.analyze(null, simpleRegion(), SpeciesPolicy.of(256));
-    region.compile(
-        new StageCache(4),
-        tiny,
-        SpeciesPolicy.of(256),
-        new io.github.semyonsinchenko.ladybug4j.function.string.StringKernelPolicy(),
-        io.github.semyonsinchenko.ladybug4j.function.string.StringKernelPolicy
-            .currentMachineFacts());
+    RegionCompilation region = RegionCompilation.analyze(null, simpleRegion());
+    region.compile(new StageCache(4), tiny);
     assertEquals(FallbackReason.SOURCE_BUDGET, region.fallback());
   }
 
@@ -83,11 +73,10 @@ class StageCompilerTest {
     }
     ExpressionStageRegion region = region(filter(1, predicate, 0));
     StageIR ir = StageIRBuilder.build(region);
-    var classes = Capabilities.classify(ir, SpeciesPolicy.of(256));
-    Partition partition = Partition.of(ir, classes, CodegenOptions.MAX_NODES_PER_RUN);
+    Partition partition =
+        Partition.of(ir, Capabilities.classify(ir), CodegenOptions.MAX_NODES_PER_RUN);
     assertTrue(partition.runs().size() >= 3, partition.runs().size() + " runs");
-    String source =
-        CodegenTemplates.render(ir, partition, classes, SpeciesPolicy.of(256), "Stage_split");
+    String source = StageEmitter.render(ir, partition, "Stage_split");
     assertNotNull(StageCompiler.compile(source, "Stage_split", 1_000_000, 0).factory());
   }
 
@@ -127,7 +116,7 @@ class StageCompilerTest {
   }
 
   @Test
-  void aGeneratedClassHasOnlyFinalSpeciesAndTheConstants() throws Exception {
+  void aGeneratedClassHasOnlyFinalPrimitiveStaticsAndTheConstants() throws Exception {
     String source = render(simpleRegion(), "Stage_audit");
     StageCompiler.Outcome outcome = StageCompiler.compile(source, "Stage_audit", 1_000_000, 42);
     CompiledStageFactory factory = outcome.factory();
@@ -141,6 +130,11 @@ class StageCompilerTest {
     assertTrue(
         StageCompiler.GeneratedParentLoader.permitted(
             "io.github.semyonsinchenko.ladybug4j.codegen.runtime.StageFrame"));
+    assertTrue(StageCompiler.GeneratedParentLoader.permitted(ErrorSink.class.getName()));
+    assertTrue(
+        StageCompiler.GeneratedParentLoader.permitted(ComparisonDefinitions.class.getName()));
+    assertTrue(StageCompiler.GeneratedParentLoader.permitted(ScalarFunctions.class.getName()));
+    assertTrue(!StageCompiler.GeneratedParentLoader.permitted("jdk.incubator.vector.LongVector"));
     assertTrue(!StageCompiler.GeneratedParentLoader.permitted("java.io.File"));
     assertTrue(!StageCompiler.GeneratedParentLoader.permitted("java.lang.reflect.Field"));
   }
@@ -148,9 +142,9 @@ class StageCompilerTest {
   private static String inject(String source, String member) {
     Function<String, String> after =
         s ->
-            s.replaceFirst(
-                "(?m)^  private final StageConstants c;$",
-                "  private final StageConstants c;\n" + member);
+            s.replace(
+                "  private final StageConstants c$;",
+                "  private final StageConstants c$;\n" + member);
     return after.apply(source);
   }
 }

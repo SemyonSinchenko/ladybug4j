@@ -33,9 +33,8 @@ import org.openjdk.jmh.annotations.TearDown;
  * Stage-21 smoke case (design D14): one 2048-row batch of a benchmark filter region per operation,
  * on the region's scalar operators or its generated stage. {@code contains-and-length} is q20's
  * {@code c.content CONTAINS "World War II" AND c.length > 1000}; {@code date} is q08's {@code
- * p.birthday > DATE("1990-01-01")}, folded to a date literal by the optimizer. {@code dense} and
- * {@code sparse} force the generated stage's bitmask path through the density threshold. Each
- * operation reinstalls the input selection first. A smoke measurement, not a benchmark conclusion.
+ * p.birthday > DATE("1990-01-01")}, folded to a date literal by the optimizer. Each operation
+ * reinstalls the input selection first. A smoke measurement, not a benchmark conclusion.
  */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)
@@ -48,7 +47,7 @@ public class GeneratedFilterBenchmark {
   @Param({"ALL", "BITMASK-10", "BITMASK-25", "BITMASK-50"})
   public String selection;
 
-  @Param({"scalar", "dense", "sparse"})
+  @Param({"scalar", "generated"})
   public String backend;
 
   private static final FunctionRegistry REGISTRY = FunctionRegistry.builtIn();
@@ -105,7 +104,6 @@ public class GeneratedFilterBenchmark {
             8,
             200_000,
             java.time.Duration.ofSeconds(30),
-            backend.equals("dense") ? 0.0 : 1.0,
             false,
             CodegenOptions.Fault.NONE);
     state =
