@@ -10,6 +10,8 @@ import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.region;
 import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.string;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
@@ -17,6 +19,8 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
@@ -169,6 +173,101 @@ class GeneratedRegionStateTest {
     assertEquals(0, generated.outstandingLeases());
     assertEquals(0, generated.copiedBytes(), "no stage-boundary copy");
     assertEquals(0, generated.compactions(), "no compaction");
+  }
+
+  /** The adopt path writes into the vectors the scalar projection installed, not its own. */
+  @Test
+  void adoptModeWritesIntoInstalledVectors() {
+    ExpressionStageRegion region =
+        region(
+            projection(
+                1,
+                computed(
+                    call(
+                        "GREATER_THAN",
+                        ref(LogicalTypeId.DATE, 0, 2),
+                        literal(LogicalTypeId.DATE, 100)),
+                    0,
+                    6,
+                    false)));
+    RegionCompilation compiled = TestStages.compile(region);
+    RegionHarness.Spec spec =
+        new RegionHarness.Spec(region, CHUNKS, batches(31, 1), List.of(new DataPos(0, 6)));
+    try (RegionHarness.Bench installBench = RegionHarness.bench(spec, 0);
+        RegionHarness.Bench adoptBench = RegionHarness.bench(spec, 0)) {
+      OperatorLocalState scalar = adoptBench.scalarState();
+      try (GeneratedRegionState install =
+              new GeneratedRegionState(
+                  compiled.stage, installBench.worker(), installBench.input(4), true);
+          GeneratedRegionState adopt =
+              new GeneratedRegionState(
+                  compiled.stage, adoptBench.worker(), adoptBench.input(4), true, true)) {
+        assertTrue(install.getNextTuple());
+        assertTrue(adopt.getNextTuple());
+        assertSame(
+            adoptBench.worker().chunk(0).vector(6),
+            adopt.output(0),
+            "the adopted output is the installed vector");
+        DataChunk chunk = adoptBench.worker().chunk(0);
+        SelectionCursor cursor = new SelectionCursor();
+        cursor.reset(chunk.state().selection());
+        int rows = 0;
+        for (int row = cursor.next(); row >= 0; row = cursor.next()) {
+          assertEquals(install.output(0).isNull(row), adopt.output(0).isNull(row));
+          assertEquals(
+              install.output(0).getBoolean(row), adopt.output(0).getBoolean(row), "row " + row);
+          rows++;
+        }
+        assertTrue(rows > 0, "the batch has selected rows");
+        adopt.close();
+        // Closing the adopted state leaves the scalar projector's vector readable.
+        chunk.vector(6).getBoolean(chunk.state().selection().start());
+      } finally {
+        scalar.close();
+      }
+    }
+  }
+
+  /**
+   * A mismatched installed layout is rejected before the switch, leaving the worker interpreted.
+   */
+  @Test
+  void adoptModeRejectsAMismatchedLayout() {
+    ExpressionStageRegion region =
+        region(
+            projection(
+                1,
+                computed(
+                    call(
+                        "GREATER_THAN",
+                        ref(LogicalTypeId.DATE, 0, 2),
+                        literal(LogicalTypeId.DATE, 100)),
+                    0,
+                    6,
+                    false)));
+    RegionCompilation compiled = TestStages.compile(region);
+    RegionHarness.Spec spec =
+        new RegionHarness.Spec(region, CHUNKS, batches(33, 1), List.of(new DataPos(0, 6)));
+    try (RegionHarness.Bench bench = RegionHarness.bench(spec, 0)) {
+      DataChunk chunk = bench.worker().chunk(0);
+      ValueVector wrong =
+          ValueVector.allocate(
+              VectorLayout.fixedWidth(8, true),
+              chunk.capacity(),
+              chunk.state(),
+              bench.worker().governor(),
+              bench.worker().scope());
+      chunk.setVector(6, wrong);
+      try {
+        assertThrows(
+            GeneratedRegionState.LayoutMismatch.class,
+            () ->
+                new GeneratedRegionState(
+                    compiled.stage, bench.worker(), bench.input(4), true, true));
+      } finally {
+        wrong.close();
+      }
+    }
   }
 
   @Test

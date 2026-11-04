@@ -1,11 +1,18 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
+import io.github.semyonsinchenko.ladybug4j.codegen.generated.HiddenStageHost;
 import io.github.semyonsinchenko.ladybug4j.codegen.runtime.StageConstants;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelBodies;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.constantpool.ClassEntry;
+import java.lang.classfile.constantpool.PoolEntry;
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.util.Map;
 import org.codehaus.janino.SimpleCompiler;
 
 /**
@@ -15,11 +22,15 @@ import org.codehaus.janino.SimpleCompiler;
  *   <li>Budget: the source of one class may not exceed {@code maxSourceChars}; runs are already
  *       methods of their own, bounded by the partition's node cap per run. A stage over budget
  *       falls back with {@link FallbackReason#SOURCE_BUDGET}.
- *   <li>Loading: each class gets its own Janino class loader whose parent exposes only {@code
- *       java.lang}, {@code java.lang.foreign}, {@code java.util}, {@code codegen.runtime}, {@link
- *       CompiledStage}, {@link ErrorSink}, the {@code *Definitions} classes, and exactly the
- *       classes in {@link KernelBodies#IMPORTS}. Any other reference fails compilation, which falls
- *       back with {@link FallbackReason#COMPILE_FAILED}.
+ *   <li>Loading: a single generated class is defined as a hidden class in {@link
+ *       StageEmitter#PACKAGE} through {@link HiddenStageHost}, so it has no loader of its own and
+ *       is unloaded when unreachable. A compiler output with several classes keeps Janino's own
+ *       loader. Either way the parent exposes only {@code java.lang}, {@code java.lang.foreign},
+ *       {@code java.util}, {@code codegen.runtime}, {@link CompiledStage}, {@link ErrorSink}, the
+ *       {@code *Definitions} classes, and exactly the classes in {@link KernelBodies#IMPORTS}; any
+ *       other reference fails compilation, which falls back with {@link
+ *       FallbackReason#COMPILE_FAILED}. Because a hidden class resolves through the codegen
+ *       module's loader, its constant pool is checked against the same predicate before definition.
  *   <li>Audit: the loaded class is reflected once. Static fields must be final primitives, and the
  *       only instance field is the final constants reference.
  * </ul>
@@ -116,6 +127,15 @@ final class StageCompiler {
 
   /** Compiles already rendered {@code source} into class {@code simpleName}. */
   static Outcome compile(String source, String simpleName, int maxSourceChars, long renderNanos) {
+    return compile(source, simpleName, maxSourceChars, renderNanos, true);
+  }
+
+  /**
+   * Compiles {@code source} into class {@code simpleName}; {@code hiddenClass} false forces the
+   * loader-per-stage path, which tests use to exercise the fallback form.
+   */
+  static Outcome compile(
+      String source, String simpleName, int maxSourceChars, long renderNanos, boolean hiddenClass) {
     if (source.length() > maxSourceChars) {
       return Outcome.failed(
           FallbackReason.SOURCE_BUDGET,
@@ -125,17 +145,31 @@ final class StageCompiler {
           0);
     }
     long start = System.nanoTime();
+    String className = StageEmitter.PACKAGE + "." + simpleName;
     try {
       SimpleCompiler compiler = new SimpleCompiler();
       compiler.setParentClassLoader(
           new GeneratedParentLoader(StageCompiler.class.getClassLoader()));
       compiler.cook(source);
-      Class<?> type = compiler.getClassLoader().loadClass(StageEmitter.PACKAGE + "." + simpleName);
+      Map<String, byte[]> bytecodes = compiler.getBytecodes();
+      Class<?> type;
+      CompiledStageFactory.Form form;
+      if (hiddenClass && bytecodes.size() == 1 && bytecodes.containsKey(className)) {
+        byte[] bytes = bytecodes.get(className);
+        requireAdmittedConstantPool(bytes, className);
+        MethodHandles.Lookup host =
+            MethodHandles.privateLookupIn(HiddenStageHost.class, MethodHandles.lookup());
+        type = host.defineHiddenClass(bytes, true).lookupClass();
+        form = CompiledStageFactory.Form.HIDDEN;
+      } else {
+        type = compiler.getClassLoader().loadClass(className);
+        form = CompiledStageFactory.Form.LOADER;
+      }
       audit(type);
       Constructor<?> constructor = type.getConstructor(StageConstants.class);
       return Outcome.compiled(
           new CompiledStageFactory(
-              type, constructor, source.length(), renderNanos, System.nanoTime() - start));
+              type, constructor, source.length(), renderNanos, System.nanoTime() - start, form));
     } catch (Exception | LinkageError failure) {
       return Outcome.failed(
           FallbackReason.COMPILE_FAILED,
@@ -158,6 +192,53 @@ final class StageCompiler {
       current = current.getCause();
     }
     return out.toString();
+  }
+
+  /**
+   * Rejects a class constant the restricted loader would have hidden. A hidden class resolves its
+   * symbols through the codegen module's loader, so the allowlist is enforced here on the bytes.
+   * The generated class itself is admitted, as is a primitive array descriptor; every other class
+   * constant must pass {@link #permitted(String)}.
+   */
+  static void requireAdmittedConstantPool(byte[] bytes, String className) {
+    ClassModel model = ClassFile.of().parse(bytes);
+    String generatedInternal = className.replace('.', '/');
+    for (PoolEntry entry : model.constantPool()) {
+      if (!(entry instanceof ClassEntry classEntry)) {
+        continue;
+      }
+      String internal = classEntry.asInternalName();
+      if (internal.equals(generatedInternal)) {
+        continue;
+      }
+      if (internal.startsWith("[")) {
+        String element = binaryName(internal);
+        if (element == null || permitted(element)) {
+          continue;
+        }
+        throw new IllegalStateException(
+            "forbidden constant-pool class reference " + internal + " in " + className);
+      }
+      if (!permitted(binaryName(internal))) {
+        throw new IllegalStateException(
+            "forbidden constant-pool class reference " + internal + " in " + className);
+      }
+    }
+  }
+
+  /** The binary name of a class internal name, or {@code null} for an array of a primitive. */
+  private static String binaryName(String internal) {
+    if (!internal.startsWith("[")) {
+      return internal.replace('/', '.');
+    }
+    String rest = internal;
+    while (rest.startsWith("[")) {
+      rest = rest.substring(1);
+    }
+    if (rest.startsWith("L") && rest.endsWith(";")) {
+      return rest.substring(1, rest.length() - 1).replace('/', '.');
+    }
+    return null;
   }
 
   /**
@@ -187,6 +268,55 @@ final class StageCompiler {
     }
   }
 
+  /**
+   * Whether generated stages may reference the binary class {@code name}. One predicate serves the
+   * restricted compile-time loader and the constant-pool check of hidden classes.
+   */
+  static boolean permitted(String name) {
+    String javaLang = "java.lang.";
+    if (name.startsWith(javaLang)) {
+      String rest = name.substring(javaLang.length());
+      // Janino resolves the supertypes, annotations, and signature types of every class it loads,
+      // so these JDK packages are visible too; no application package is.
+      return rest.indexOf('.') < 0
+          || subpackage(rest, "foreign.")
+          || subpackage(rest, "annotation.")
+          || subpackage(rest, "constant.");
+    }
+    return name.equals("java.io.Serializable")
+        || javaUtil(name)
+        || (name.startsWith(RUNTIME) && name.indexOf('.', RUNTIME.length()) < 0)
+        || name.equals(CompiledStage.class.getName())
+        || name.equals(ErrorSink.class.getName())
+        || definitionClass(name)
+        || SIGNATURE_CLASSES.contains(name)
+        || KernelBodies.IMPORTS.contains(name);
+  }
+
+  /** A {@code function.kernel.*Definitions} class, for the inlined bodies and failure methods. */
+  private static boolean definitionClass(String name) {
+    String kernel = "io.github.semyonsinchenko.ladybug4j.function.kernel.";
+    if (!name.startsWith(kernel)) {
+      return false;
+    }
+    String simple = name.substring(kernel.length());
+    return simple.indexOf('.') < 0 && simple.endsWith("Definitions");
+  }
+
+  /** {@code java.util} and {@code java.util.function}: types in JDK method signatures. */
+  private static boolean javaUtil(String name) {
+    String util = "java.util.";
+    if (!name.startsWith(util)) {
+      return false;
+    }
+    String rest = name.substring(util.length());
+    return rest.indexOf('.') < 0 || subpackage(rest, "function.");
+  }
+
+  private static boolean subpackage(String rest, String prefix) {
+    return rest.startsWith(prefix) && rest.indexOf('.', prefix.length()) < 0;
+  }
+
   /** Exposes only the packages and types generated stages may reference. */
   static final class GeneratedParentLoader extends ClassLoader {
     private final ClassLoader delegate;
@@ -197,48 +327,7 @@ final class StageCompiler {
     }
 
     static boolean permitted(String name) {
-      String javaLang = "java.lang.";
-      if (name.startsWith(javaLang)) {
-        String rest = name.substring(javaLang.length());
-        // Janino resolves the supertypes, annotations, and signature types of every class it
-        // loads, so these JDK packages are visible too; no application package is.
-        return rest.indexOf('.') < 0
-            || subpackage(rest, "foreign.")
-            || subpackage(rest, "annotation.")
-            || subpackage(rest, "constant.");
-      }
-      return name.equals("java.io.Serializable")
-          || javaUtil(name)
-          || (name.startsWith(RUNTIME) && name.indexOf('.', RUNTIME.length()) < 0)
-          || name.equals(CompiledStage.class.getName())
-          || name.equals(ErrorSink.class.getName())
-          || definitionClass(name)
-          || SIGNATURE_CLASSES.contains(name)
-          || KernelBodies.IMPORTS.contains(name);
-    }
-
-    /** A {@code function.kernel.*Definitions} class, for the inlined bodies and failure methods. */
-    private static boolean definitionClass(String name) {
-      String kernel = "io.github.semyonsinchenko.ladybug4j.function.kernel.";
-      if (!name.startsWith(kernel)) {
-        return false;
-      }
-      String simple = name.substring(kernel.length());
-      return simple.indexOf('.') < 0 && simple.endsWith("Definitions");
-    }
-
-    /** {@code java.util} and {@code java.util.function}: types in JDK method signatures. */
-    private static boolean javaUtil(String name) {
-      String util = "java.util.";
-      if (!name.startsWith(util)) {
-        return false;
-      }
-      String rest = name.substring(util.length());
-      return rest.indexOf('.') < 0 || subpackage(rest, "function.");
-    }
-
-    private static boolean subpackage(String rest, String prefix) {
-      return rest.startsWith(prefix) && rest.indexOf('.', prefix.length()) < 0;
+      return StageCompiler.permitted(name);
     }
 
     @Override

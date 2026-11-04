@@ -4,7 +4,9 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongConsumer;
 
 /**
  * The state of one execution of a physical plan: the read-only transaction whose snapshot every
@@ -37,6 +39,7 @@ public final class ExecutionContext {
   // The error cancel() recorded; a cancellation reported where a worker observed it refines it.
   private volatile QueryExecutionException cancelRequest;
   private volatile Runnable cancelHook;
+  private volatile LongConsumer cancelListener;
   private volatile ResultHolder results;
   private ResultHandOff<?> handOff;
   private boolean timedResultWaits;
@@ -46,6 +49,7 @@ public final class ExecutionContext {
   private QueryProfile profile;
   private long deadlineNanos;
   private boolean started;
+  private boolean liveApplied;
 
   private ExecutionContext(
       Transaction transaction,
@@ -161,6 +165,23 @@ public final class ExecutionContext {
     cancelled = true;
     cancelWaits();
     runCancelHook();
+    notifyCancellation();
+  }
+
+  /**
+   * Installs the code generation backend's cleanup for a cancelled execution, called once per
+   * cancellation with this execution's ID. A backend that queued a compile can drop the request
+   * when this execution was its last waiter; the processor never depends on the backend.
+   */
+  public void onCancellation(LongConsumer listener) {
+    this.cancelListener = listener;
+  }
+
+  private void notifyCancellation() {
+    LongConsumer listener = cancelListener;
+    if (listener != null) {
+      listener.accept(executionId);
+    }
   }
 
   /** Pipeline {@code pipelineId} starts; a later cancellation names it. */
@@ -241,6 +262,23 @@ public final class ExecutionContext {
   /** The profile; complete once production ended. */
   public QueryProfile profile() {
     return profile;
+  }
+
+  /**
+   * Overwrites each adaptive region's execution-start report with the live status, compile time,
+   * and queue wait it reached when production ends; idempotent. Runs on the thread that ends
+   * production, after every worker was joined, so a volatile read of each live source is enough.
+   */
+  public void applyLiveRegions() {
+    if (liveApplied || profile == null) {
+      return;
+    }
+    liveApplied = true;
+    for (Map.Entry<Integer, RegionStatusSource> entry : stageBindings.live().entrySet()) {
+      RegionStatusSource source = entry.getValue();
+      profile.recordRegion(
+          entry.getKey(), source.status(), source.compileNanos(), source.queueWaitNanos(), true);
+    }
   }
 
   /** Starts an execution whose root is not streamed, such as a test plan rooted at a test sink. */

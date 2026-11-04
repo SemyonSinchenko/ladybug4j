@@ -1,18 +1,19 @@
 package io.github.semyonsinchenko.ladybug4j.function.hash;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
-import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 
 /**
  * Native key equality of Ladybug {@code v0.22.1} over position pairs, for every physical type
- * execution can hold, through the one scalar definition in {@link KeyEquality}. Whether two nulls
- * are equal is the caller's explicit choice; a null never equals a value.
+ * execution can hold, through the one scalar definition in {@link ComparisonDefinitions}. Whether
+ * two nulls are equal is the caller's explicit choice; a null never equals a value.
  *
  * <p>Pair {@code i} compares row {@code leftPositions[i]} of {@code left} with row {@code
  * rightPositions[i]} of {@code right}; positions are little-endian int32 entries of caller-owned
@@ -38,7 +39,7 @@ public final class VectorKeyEquality {
    *     outside its vector's rows
    */
   public static void equalsAt(
-      PhysicalTypeId keyType,
+      KeyType keyType,
       ValueVector left,
       MemorySegment leftPositions,
       ValueVector right,
@@ -89,18 +90,6 @@ public final class VectorKeyEquality {
               leftView, leftPositions, rightView, rightPositions, pairs, nullsEqual, boolOut);
       case INTERNAL_ID ->
           equalIds(leftView, leftPositions, rightView, rightPositions, pairs, nullsEqual, boolOut);
-      case ANY,
-          INT128,
-          INTERVAL,
-          ALP_EXCEPTION_FLOAT,
-          ALP_EXCEPTION_DOUBLE,
-          UINT128,
-          JSON,
-          LIST,
-          ARRAY,
-          STRUCT,
-          POINTER ->
-          throw new IllegalStateException("unreachable key type " + keyType);
     }
   }
 
@@ -160,7 +149,7 @@ public final class VectorKeyEquality {
       out.setBoolean(
           i,
           outcome < 0
-              ? KeyEquality.ofBool(
+              ? ComparisonDefinitions.equalsBool(
                   Validity.isValid(leftData, (long) leftBase + l),
                   Validity.isValid(rightData, (long) rightBase + r))
               : outcome == 1);
@@ -194,7 +183,7 @@ public final class VectorKeyEquality {
       out.setBoolean(
           i,
           outcome < 0
-              ? KeyEquality.ofInteger(
+              ? ComparisonDefinitions.equalsInt64(
                   leftData.get(NativeLayouts.LE_LONG, ((long) leftBase + l) << 3),
                   rightData.get(NativeLayouts.LE_LONG, ((long) rightBase + r) << 3))
               : outcome == 1);
@@ -228,7 +217,7 @@ public final class VectorKeyEquality {
       out.setBoolean(
           i,
           outcome < 0
-              ? KeyEquality.ofInteger(
+              ? ComparisonDefinitions.equalsInt64(
                   leftData.get(NativeLayouts.LE_INT, ((long) leftBase + l) << 2),
                   rightData.get(NativeLayouts.LE_INT, ((long) rightBase + r) << 2))
               : outcome == 1);
@@ -262,7 +251,7 @@ public final class VectorKeyEquality {
       out.setBoolean(
           i,
           outcome < 0
-              ? KeyEquality.ofInteger(
+              ? ComparisonDefinitions.equalsInt64(
                   leftData.get(NativeLayouts.LE_SHORT, ((long) leftBase + l) << 1),
                   rightData.get(NativeLayouts.LE_SHORT, ((long) rightBase + r) << 1))
               : outcome == 1);
@@ -296,7 +285,7 @@ public final class VectorKeyEquality {
       out.setBoolean(
           i,
           outcome < 0
-              ? KeyEquality.ofInteger(
+              ? ComparisonDefinitions.equalsInt64(
                   leftData.get(ValueLayout.JAVA_BYTE, (long) leftBase + l),
                   rightData.get(ValueLayout.JAVA_BYTE, (long) rightBase + r))
               : outcome == 1);
@@ -330,7 +319,7 @@ public final class VectorKeyEquality {
       out.setBoolean(
           i,
           outcome < 0
-              ? KeyEquality.ofDouble(
+              ? ComparisonDefinitions.equalsDouble(
                   leftData.get(NativeLayouts.LE_DOUBLE, ((long) leftBase + l) << 3),
                   rightData.get(NativeLayouts.LE_DOUBLE, ((long) rightBase + r) << 3))
               : outcome == 1);
@@ -364,7 +353,7 @@ public final class VectorKeyEquality {
       out.setBoolean(
           i,
           outcome < 0
-              ? KeyEquality.ofFloat(
+              ? ComparisonDefinitions.equalsFloat(
                   leftData.get(NativeLayouts.LE_FLOAT, ((long) leftBase + l) << 2),
                   rightData.get(NativeLayouts.LE_FLOAT, ((long) rightBase + r) << 2))
               : outcome == 1);
@@ -403,7 +392,7 @@ public final class VectorKeyEquality {
       long rightStart = right.utf8Start(r);
       out.setBoolean(
           i,
-          KeyEquality.ofString(
+          ComparisonDefinitions.equalsString(
               leftData,
               leftStart,
               length(leftStart, left.utf8End(l)),
@@ -451,7 +440,7 @@ public final class VectorKeyEquality {
       out.setBoolean(
           i,
           outcome < 0
-              ? KeyEquality.ofInternalId(
+              ? ComparisonDefinitions.equalsInternalId(
                   leftTables.get(NativeLayouts.LE_LONG, leftByte),
                   leftOffsets.get(NativeLayouts.LE_LONG, leftByte),
                   rightTables.get(NativeLayouts.LE_LONG, rightByte),

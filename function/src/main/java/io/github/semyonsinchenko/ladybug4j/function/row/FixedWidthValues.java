@@ -1,0 +1,332 @@
+package io.github.semyonsinchenko.ladybug4j.function.row;
+
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.OrderKeyDefinitions;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+
+/**
+ * The row-format owner of the fixed-width forms {@code FIXED_1} through {@code FIXED_16}: store,
+ * widened load, range copy, gather copy, single-value copy, and the order-key encoding of the
+ * signed 8- and 4-byte forms.
+ *
+ * <p>Every batch method has one counted loop per width, chosen by one switch before the loop. The
+ * store order and offsets are those of the row layout: little-endian values at {@code row * width},
+ * and for width 16 the low {@code long} then the high {@code long}. No method allocates.
+ *
+ * <p>Lifetime: stateless utility.
+ */
+public final class FixedWidthValues {
+
+  private static final ValueLayout.OfLong BE_LONG =
+      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(java.nio.ByteOrder.BIG_ENDIAN);
+  private static final ValueLayout.OfInt BE_INT =
+      ValueLayout.JAVA_INT_UNALIGNED.withOrder(java.nio.ByteOrder.BIG_ENDIAN);
+
+  private FixedWidthValues() {}
+
+  /** Appends {@code count} values of {@code view} at {@code positions} into {@code out}. */
+  public static void append(
+      ValueForm form,
+      VectorView view,
+      int[] positions,
+      int count,
+      MemorySegment out,
+      long startRow) {
+    switch (form) {
+      case FIXED_16 -> {
+        for (int i = 0; i < count; i++) {
+          long at = (startRow + i) << 4;
+          int position = positions[i];
+          out.set(NativeLayouts.LE_LONG, at, view.int128Low(position));
+          out.set(NativeLayouts.LE_LONG, at + 8, view.int128High(position));
+        }
+      }
+      case FIXED_8 -> {
+        for (int i = 0; i < count; i++) {
+          out.set(NativeLayouts.LE_LONG, (startRow + i) << 3, view.getLong(positions[i]));
+        }
+      }
+      case FIXED_4 -> {
+        for (int i = 0; i < count; i++) {
+          out.set(NativeLayouts.LE_INT, (startRow + i) << 2, view.getInt(positions[i]));
+        }
+      }
+      case FIXED_2 -> {
+        for (int i = 0; i < count; i++) {
+          out.set(NativeLayouts.LE_SHORT, (startRow + i) << 1, view.getShort(positions[i]));
+        }
+      }
+      case FIXED_1 -> {
+        for (int i = 0; i < count; i++) {
+          out.set(ValueLayout.JAVA_BYTE, startRow + i, view.getByte(positions[i]));
+        }
+      }
+      case BOOLEAN, UTF8, INTERNAL_ID ->
+          throw new IllegalArgumentException("not a fixed-width form: " + form);
+    }
+  }
+
+  /** Appends {@code count} rows of {@code in} selected by {@code rows} into {@code out}. */
+  public static void appendRows(
+      ValueForm form, MemorySegment in, long[] rows, int count, MemorySegment out, long startRow) {
+    int width = fixedWidth(form);
+    for (int i = 0; i < count; i++) {
+      MemorySegment.copy(in, rows[i] * width, out, (startRow + i) * width, width);
+    }
+  }
+
+  /**
+   * The widened value of a 1-, 2-, 4- or 8-byte fixed value: sign-extending, as the row-format
+   * reader always has.
+   */
+  public static long longAt(ValueForm form, MemorySegment in, long row) {
+    return switch (form) {
+      case FIXED_8 -> in.get(NativeLayouts.LE_LONG, row << 3);
+      case FIXED_4 -> in.get(NativeLayouts.LE_INT, row << 2);
+      case FIXED_2 -> in.get(NativeLayouts.LE_SHORT, row << 1);
+      case FIXED_1 -> in.get(ValueLayout.JAVA_BYTE, row);
+      case FIXED_16 -> throw new IllegalStateException("a 16-byte value has no widened long load");
+      case BOOLEAN, UTF8, INTERNAL_ID ->
+          throw new IllegalStateException("not a fixed-width form: " + form);
+    };
+  }
+
+  /** The one-byte value of {@code row}. */
+  public static byte byteAt(MemorySegment in, long row) {
+    return in.get(ValueLayout.JAVA_BYTE, row);
+  }
+
+  /** The two-byte, sign-extended value of {@code row}. */
+  public static long shortAt(MemorySegment in, long row) {
+    return in.get(NativeLayouts.LE_SHORT, row << 1);
+  }
+
+  /** The four-byte, sign-extended value of {@code row}. */
+  public static long intAt(MemorySegment in, long row) {
+    return in.get(NativeLayouts.LE_INT, row << 2);
+  }
+
+  /** The eight-byte value of {@code row}. */
+  public static long longValueAt(MemorySegment in, long row) {
+    return in.get(NativeLayouts.LE_LONG, row << 3);
+  }
+
+  /** The low 64 bits of a 16-byte {@code INT128} value. */
+  public static long int128LowAt(MemorySegment in, long row) {
+    return in.get(NativeLayouts.LE_LONG, row << 4);
+  }
+
+  /** The high 64 bits, sign included, of a 16-byte {@code INT128} value. */
+  public static long int128HighAt(MemorySegment in, long row) {
+    return in.get(NativeLayouts.LE_LONG, (row << 4) + 8);
+  }
+
+  /**
+   * Copies rows {@code [start, start + count)} of {@code in} into {@code out} rows {@code [0,
+   * count)}.
+   */
+  public static void copyRange(
+      ValueForm form,
+      MemorySegment in,
+      MemorySegment validity,
+      long start,
+      int count,
+      ValueVector out) {
+    VectorView view = out.openWriteView(0, count);
+    switch (form) {
+      case FIXED_16 -> {
+        for (int i = 0; i < count; i++) {
+          long row = start + i;
+          view.setInt128(i, int128LowAt(in, row), int128HighAt(in, row));
+        }
+      }
+      case FIXED_8 -> {
+        for (int i = 0; i < count; i++) {
+          view.setLong(i, in.get(NativeLayouts.LE_LONG, (start + i) << 3));
+        }
+      }
+      case FIXED_4 -> {
+        for (int i = 0; i < count; i++) {
+          view.setInt(i, in.get(NativeLayouts.LE_INT, (start + i) << 2));
+        }
+      }
+      case FIXED_2 -> {
+        for (int i = 0; i < count; i++) {
+          view.setShort(i, in.get(NativeLayouts.LE_SHORT, (start + i) << 1));
+        }
+      }
+      case FIXED_1 -> {
+        for (int i = 0; i < count; i++) {
+          view.setByte(i, in.get(ValueLayout.JAVA_BYTE, start + i));
+        }
+      }
+      case BOOLEAN, UTF8, INTERNAL_ID ->
+          throw new IllegalArgumentException("not a fixed-width form: " + form);
+    }
+    RowValidity.copyRange(validity, start, count, view);
+  }
+
+  /**
+   * Copies {@code rows[from..from + count)} of {@code in} into {@code out} rows {@code [0, count)}.
+   */
+  public static void gather(
+      ValueForm form,
+      MemorySegment in,
+      MemorySegment validity,
+      long[] rows,
+      int from,
+      int count,
+      ValueVector out,
+      int outRow) {
+    VectorView view = out.openWriteView(outRow, outRow + count);
+    switch (form) {
+      case FIXED_16 -> {
+        for (int i = 0; i < count; i++) {
+          long row = rows[from + i];
+          view.setInt128(i, int128LowAt(in, row), int128HighAt(in, row));
+        }
+      }
+      case FIXED_8 -> {
+        for (int i = 0; i < count; i++) {
+          view.setLong(i, in.get(NativeLayouts.LE_LONG, rows[from + i] << 3));
+        }
+      }
+      case FIXED_4 -> {
+        for (int i = 0; i < count; i++) {
+          view.setInt(i, in.get(NativeLayouts.LE_INT, rows[from + i] << 2));
+        }
+      }
+      case FIXED_2 -> {
+        for (int i = 0; i < count; i++) {
+          view.setShort(i, in.get(NativeLayouts.LE_SHORT, rows[from + i] << 1));
+        }
+      }
+      case FIXED_1 -> {
+        for (int i = 0; i < count; i++) {
+          view.setByte(i, in.get(ValueLayout.JAVA_BYTE, rows[from + i]));
+        }
+      }
+      case BOOLEAN, UTF8, INTERNAL_ID ->
+          throw new IllegalArgumentException("not a fixed-width form: " + form);
+    }
+    RowValidity.copyGather(validity, rows, from, count, view);
+  }
+
+  /** Copies the one-byte value of {@code row} to {@code out} at {@code position}. */
+  public static void copyByteValue(MemorySegment in, long row, VectorView out, int position) {
+    out.setByte(position, in.get(ValueLayout.JAVA_BYTE, row));
+  }
+
+  /** Copies the two-byte value of {@code row} to {@code out} at {@code position}. */
+  public static void copyShortValue(MemorySegment in, long row, VectorView out, int position) {
+    out.setShort(position, in.get(NativeLayouts.LE_SHORT, row << 1));
+  }
+
+  /** Copies the four-byte value of {@code row} to {@code out} at {@code position}. */
+  public static void copyIntValue(MemorySegment in, long row, VectorView out, int position) {
+    out.setInt(position, in.get(NativeLayouts.LE_INT, row << 2));
+  }
+
+  /** Copies the eight-byte value of {@code row} to {@code out} at {@code position}. */
+  public static void copyLongValue(MemorySegment in, long row, VectorView out, int position) {
+    out.setLong(position, in.get(NativeLayouts.LE_LONG, row << 3));
+  }
+
+  /** Copies the 16-byte value of {@code row} to {@code out} at {@code position}. */
+  public static void copyInt128Value(MemorySegment in, long row, VectorView out, int position) {
+    long at = row << 4;
+    out.setInt128(
+        position, in.get(NativeLayouts.LE_LONG, at), in.get(NativeLayouts.LE_LONG, at + 8));
+  }
+
+  /** Copies a one-byte value from another vector. */
+  public static void copyVectorByte(VectorView source, int row, VectorView out, int position) {
+    out.setByte(position, source.getByte(row));
+  }
+
+  /** Copies a two-byte value from another vector. */
+  public static void copyVectorShort(VectorView source, int row, VectorView out, int position) {
+    out.setShort(position, source.getShort(row));
+  }
+
+  /** Copies a four-byte value from another vector. */
+  public static void copyVectorInt(VectorView source, int row, VectorView out, int position) {
+    out.setInt(position, source.getInt(row));
+  }
+
+  /** Copies an eight-byte value from another vector. */
+  public static void copyVectorLong(VectorView source, int row, VectorView out, int position) {
+    out.setLong(position, source.getLong(row));
+  }
+
+  /** Copies a 16-byte value from another vector. */
+  public static void copyVectorInt128(VectorView source, int row, VectorView out, int position) {
+    out.setInt128(position, source.int128Low(row), source.int128High(row));
+  }
+
+  /**
+   * Encodes the signed 8- and 4-byte order keys of {@code positions} into {@code records}, each at
+   * {@code at + i * stride}: the null byte, then the sign-flipped big-endian value, all inverted
+   * when {@code desc}.
+   */
+  public static void encodeOrderKeys(
+      ValueForm form,
+      VectorView view,
+      int[] positions,
+      int count,
+      MemorySegment records,
+      long at,
+      long stride,
+      boolean desc) {
+    switch (form) {
+      case FIXED_8 -> {
+        byte flag = desc ? (byte) 0xFF : 0;
+        long mask = desc ? -1L : 0L;
+        for (int i = 0; i < count; i++, at += stride) {
+          int position = positions[i];
+          if (view.mayHaveNulls() && !view.isValid(position)) {
+            records.set(ValueLayout.JAVA_BYTE, at, (byte) ~flag);
+            records.set(BE_LONG, at + 1, ~mask);
+          } else {
+            records.set(ValueLayout.JAVA_BYTE, at, flag);
+            records.set(
+                BE_LONG, at + 1, OrderKeyDefinitions.normalizeInt64(view.getLong(position), mask));
+          }
+        }
+      }
+      case FIXED_4 -> {
+        byte flag = desc ? (byte) 0xFF : 0;
+        int mask = desc ? -1 : 0;
+        for (int i = 0; i < count; i++, at += stride) {
+          int position = positions[i];
+          if (view.mayHaveNulls() && !view.isValid(position)) {
+            records.set(ValueLayout.JAVA_BYTE, at, (byte) ~flag);
+            records.set(BE_INT, at + 1, ~mask);
+          } else {
+            records.set(ValueLayout.JAVA_BYTE, at, flag);
+            records.set(
+                BE_INT, at + 1, OrderKeyDefinitions.normalizeInt32(view.getInt(position), mask));
+          }
+        }
+      }
+      case FIXED_1, FIXED_2, FIXED_16, BOOLEAN, UTF8, INTERNAL_ID ->
+          throw new IllegalArgumentException("no order key for " + form);
+    }
+  }
+
+  /** The storage width of a fixed form. */
+  public static int fixedWidth(ValueForm form) {
+    return switch (form) {
+      case FIXED_1 -> 1;
+      case FIXED_2 -> 2;
+      case FIXED_4 -> 4;
+      case FIXED_8 -> 8;
+      case FIXED_16 -> 16;
+      case BOOLEAN, UTF8, INTERNAL_ID ->
+          throw new IllegalArgumentException("not a fixed-width form: " + form);
+    };
+  }
+}

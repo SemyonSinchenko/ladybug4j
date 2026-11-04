@@ -45,4 +45,9 @@ final class RegionCompileEvent extends jdk.jfr.Event {
   @Label("Compile Time")
   @Timespan(Timespan.NANOSECONDS)
   long compileNanos;
+
+  @Label("Queue Wait")
+  @Description("Time from the background request to the compile starting; zero when synchronous")
+  @Timespan(Timespan.NANOSECONDS)
+  long queueWaitNanos;
 }

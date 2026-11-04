@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
 import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
 import java.io.IOException;
@@ -121,7 +122,7 @@ public class OrderByBenchmark {
             source,
             "v",
             "v",
-            new OrderKeys(List.of(OrderKeys.KeyKind.INT64), List.of(false), new int[] {0}),
+            new OrderKeys(List.of(ValueForm.FIXED_8), List.of(false), new int[] {0}),
             List.of(new DataPos(0, 0)),
             new OrderBySink.Columns(
                 List.of(new DataPos(0, 0)), List.of(layout), List.of(), List.of(), 0),

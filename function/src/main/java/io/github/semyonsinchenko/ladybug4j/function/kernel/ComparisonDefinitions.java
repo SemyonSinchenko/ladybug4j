@@ -90,6 +90,16 @@ public final class ComparisonDefinitions {
     return Integer.compare(left, right) >= 0;
   }
 
+  /** IEEE {@code ==}, so {@code -0.0} equals {@code 0.0} and NaN equals nothing. */
+  public static boolean equalsFloat(float left, float right) {
+    return left == right;
+  }
+
+  /** IEEE {@code ==}, so {@code -0.0} equals {@code 0.0} and NaN equals nothing. */
+  public static boolean equalsDouble(double left, double right) {
+    return left == right;
+  }
+
   public static boolean equalsString(
       MemorySegment leftData,
       long leftOffset,

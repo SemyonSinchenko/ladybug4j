@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
 import io.github.semyonsinchenko.ladybug4j.processor.RegionStage;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -24,11 +25,14 @@ public final class CodegenBackend {
 
   private final CodegenOptions options;
   private final StageCache cache;
+  private final CompileService compileService;
 
   /** A backend over {@code options}. */
   public CodegenBackend(CodegenOptions options) {
     this.options = options;
     this.cache = new StageCache(options.cacheCapacity());
+    this.compileService =
+        options.mode() == CodegenOptions.Mode.ADAPTIVE ? new CompileService(cache, options) : null;
   }
 
   /** The backend's options. */
@@ -70,5 +74,41 @@ public final class CodegenBackend {
 
   StageCache cache() {
     return cache;
+  }
+
+  /** The adaptive compile service, or {@code null} outside adaptive mode. */
+  CompileService compileService() {
+    return compileService;
+  }
+
+  /**
+   * Test seam: delays every adaptive compile by {@code millis}, so a test can publish a stage while
+   * a long execution still has morsels. Production leaves it 0.
+   */
+  public void testCompileDelayMillis(long millis) {
+    if (compileService != null) {
+      compileService.testDelayMillis(millis);
+    }
+  }
+
+  /**
+   * Test seam: holds every adaptive compile until {@code gate} opens. Production leaves it null.
+   */
+  public void testCompileGate(java.util.concurrent.CountDownLatch gate) {
+    if (compileService != null) {
+      compileService.testGate(gate);
+    }
+  }
+
+  /**
+   * Stops the adaptive compile service within {@code timeout}: queued requests are cancelled and
+   * running compiles get the bounded join. Returns whether every compile thread stopped; a compile
+   * that outlives the timeout is reported like a worker that does not stop.
+   */
+  public boolean close(Duration timeout) {
+    if (compileService == null) {
+      return true;
+    }
+    return compileService.close(timeout);
   }
 }

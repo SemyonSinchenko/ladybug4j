@@ -169,6 +169,7 @@ final class HashAggregateScan implements PhysicalOperator {
     private final AggregateEntries source = new AggregateEntries(1);
     private final AggregateEntries output;
     private final long[] emitted;
+    private final int[] positions;
     private final X87 x87 = new X87();
 
     private int partition = -1;
@@ -189,6 +190,10 @@ final class HashAggregateScan implements PhysicalOperator {
       this.chunks = worker.chunks().toArray(DataChunk[]::new);
       this.output = new AggregateEntries(chunk.capacity());
       this.emitted = new long[chunk.capacity()];
+      this.positions = new int[chunk.capacity()];
+      for (int i = 0; i < positions.length; i++) {
+        positions[i] = i;
+      }
     }
 
     @Override
@@ -300,7 +305,18 @@ final class HashAggregateScan implements PhysicalOperator {
       chunk.reset(rows);
       long copied = 0;
       for (int k = 0; k < keySlots.length; k++) {
-        copied += writeKey(k, vectors[keySlots[k]], rows);
+        copied +=
+            TableColumnGather.write(
+                main,
+                TableColumnGather.Part.KEY,
+                main.keyForm(k),
+                k,
+                emitted,
+                positions,
+                rows,
+                vectors[keySlots[k]],
+                rows,
+                worker.governor().metrics());
       }
       for (int i = 0; i < rows; i++) {
         main.locate(emitted[i], output, i);
@@ -318,71 +334,6 @@ final class HashAggregateScan implements PhysicalOperator {
         }
       }
       profile.add(QueryProfile.Metric.BYTES_COPIED, operatorId, copied);
-    }
-
-    /** Copies key {@code k} of each emitted group into {@code vector}; returns the bytes copied. */
-    private long writeKey(int k, ValueVector vector, int rows) {
-      RowBuffer.Kind kind = main.keyKind(k);
-      if (kind == RowBuffer.Kind.STRING) {
-        long total = 0;
-        for (int i = 0; i < rows; i++) {
-          long entry = emitted[i];
-          MemorySegment ends = main.keys(entry).offsets(k);
-          long local = main.localRow(entry);
-          total +=
-              ends.get(NativeLayouts.LE_LONG, (local + 1) << 3)
-                  - ends.get(NativeLayouts.LE_LONG, local << 3);
-        }
-        long cursor = vector.reserveUtf8(0, total);
-        VectorView out = vector.openWriteView(0, rows);
-        MemorySegment data = out.data();
-        MemorySegment endOffsets = out.offsets();
-        long base = out.base();
-        out.fillAllValid();
-        for (int i = 0; i < rows; i++) {
-          long entry = emitted[i];
-          RowBuffer keys = main.keys(entry);
-          long local = main.localRow(entry);
-          MemorySegment ends = keys.offsets(k);
-          long start = ends.get(NativeLayouts.LE_LONG, local << 3);
-          long length = ends.get(NativeLayouts.LE_LONG, (local + 1) << 3) - start;
-          MemorySegment.copy(keys.bytes(k), start, data, cursor, length);
-          cursor += length;
-          endOffsets.set(NativeLayouts.LE_INT, (base + i + 1) << 2, (int) cursor);
-          if (keys.isNull(local, k)) {
-            out.setNull(i);
-          }
-        }
-        vector.commitUtf8(0, rows);
-        return total + 4L * rows;
-      }
-      VectorView out = vector.openWriteView(0, rows);
-      out.fillAllValid();
-      for (int i = 0; i < rows; i++) {
-        long entry = emitted[i];
-        RowBuffer keys = main.keys(entry);
-        long local = main.localRow(entry);
-        if (keys.isNull(local, k)) {
-          out.setNull(i);
-          continue;
-        }
-        switch (kind) {
-          case BOOLEAN -> out.setBoolean(i, keys.booleanAt(local, k));
-          case INTERNAL_ID -> out.setId(i, keys.tableIdAt(local, k), keys.offsetAt(local, k));
-          case FIXED -> {
-            long value = keys.getFixed(local, k);
-            switch (keys.width(k)) {
-              case 8 -> out.setLong(i, value);
-              case 4 -> out.setInt(i, (int) value);
-              case 2 -> out.setShort(i, (short) value);
-              case 1 -> out.setByte(i, (byte) value);
-              default -> throw new IllegalStateException("key width " + keys.width(k));
-            }
-          }
-          case STRING -> throw new AssertionError("handled above");
-        }
-      }
-      return (long) rows * (kind == RowBuffer.Kind.INTERNAL_ID ? 16 : 8);
     }
 
     /** Writes a {@code STRING} {@code MIN} or {@code MAX} result column; returns bytes copied. */

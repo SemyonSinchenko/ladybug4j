@@ -1,10 +1,13 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
+import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
 import io.github.semyonsinchenko.ladybug4j.processor.RegionStage;
+import io.github.semyonsinchenko.ladybug4j.processor.RegionStatusSource;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -36,6 +39,7 @@ public final class StatementStages {
   private final CodegenBackend backend;
   private final PhysicalPlan plan;
   private final List<RegionCompilation> regions;
+  private final List<AdaptiveRegion> adaptive;
   private final ReentrantLock lock = new ReentrantLock();
   private final AtomicLong executions = new AtomicLong();
   private volatile boolean compiled;
@@ -45,7 +49,44 @@ public final class StatementStages {
     this.backend = backend;
     this.plan = plan;
     this.regions = List.copyOf(regions);
-    this.bindings = new StageBindings(Map.of(), reports());
+    if (backend.options().mode() == CodegenOptions.Mode.ADAPTIVE) {
+      this.adaptive = new ArrayList<>();
+      Map<Integer, RegionStage> bound = new LinkedHashMap<>();
+      Map<Integer, RegionStatusSource> live = new LinkedHashMap<>();
+      for (RegionCompilation region : regions) {
+        if (!region.eligible()) {
+          continue;
+        }
+        region.key = StageCacheKey.of(region.ir, backend.options());
+        AdaptiveRegion adaptiveRegion = new AdaptiveRegion(region, backend.options());
+        StageCompiler.Outcome hit = backend.cache().peek(region.key);
+        if (hit != null) {
+          adaptiveRegion.finished(hit, 0, StageCache.Status.HIT);
+        }
+        this.adaptive.add(adaptiveRegion);
+        int first = region.region.operatorIds().getFirst();
+        bound.put(
+            first,
+            new AdaptiveRegionStage(
+                adaptiveRegion, plan, backend.options(), backend.compileService()));
+        live.put(first, adaptiveRegion);
+      }
+      this.bindings = new StageBindings(bound, reports(), live);
+    } else {
+      this.adaptive = List.of();
+      this.bindings = new StageBindings(Map.of(), reports(), Map.of());
+    }
+  }
+
+  /**
+   * Installs this statement's compile cancellation on {@code context}, so a cancelled execution
+   * leaves a queued compile when it was the only waiter. Does nothing outside adaptive mode.
+   */
+  public void attachExecutor(ExecutionContext context) {
+    CompileService service = backend.compileService();
+    if (service != null) {
+      context.onCancellation(service::executionCancelled);
+    }
   }
 
   /** Compiles every eligible region once and publishes the bindings. */
@@ -75,7 +116,7 @@ public final class StatementStages {
         bound.put(region.region.operatorIds().getFirst(), stage);
       }
     }
-    bindings = new StageBindings(bound, reports());
+    bindings = new StageBindings(bound, reports(), Map.of());
     compiled = true;
   }
 
@@ -106,7 +147,8 @@ public final class StatementStages {
     try {
       Map<Integer, String> status = new LinkedHashMap<>();
       for (RegionCompilation region : regions) {
-        status.put(region.region.operatorIds().getFirst(), status(region));
+        int first = region.region.operatorIds().getFirst();
+        status.put(first, statusFor(first, region));
       }
       return status;
     } finally {
@@ -117,11 +159,32 @@ public final class StatementStages {
   private Map<Integer, StageBindings.RegionReport> reports() {
     Map<Integer, StageBindings.RegionReport> reports = new LinkedHashMap<>();
     for (RegionCompilation region : regions) {
+      int first = region.region.operatorIds().getFirst();
       reports.put(
-          region.region.operatorIds().getFirst(),
-          new StageBindings.RegionReport(status(region), region.compileNanos));
+          first,
+          new StageBindings.RegionReport(statusFor(first, region), compileNanos(first, region)));
     }
     return reports;
+  }
+
+  /** The live adaptive region that starts at {@code firstOperatorId}, or {@code null}. */
+  private AdaptiveRegion adaptiveAt(int firstOperatorId) {
+    for (AdaptiveRegion region : adaptive) {
+      if (region.compilation.region.operatorIds().getFirst() == firstOperatorId) {
+        return region;
+      }
+    }
+    return null;
+  }
+
+  private String statusFor(int firstOperatorId, RegionCompilation region) {
+    AdaptiveRegion adaptiveRegion = adaptiveAt(firstOperatorId);
+    return adaptiveRegion != null ? adaptiveRegion.status() : status(region);
+  }
+
+  private long compileNanos(int firstOperatorId, RegionCompilation region) {
+    AdaptiveRegion adaptiveRegion = adaptiveAt(firstOperatorId);
+    return adaptiveRegion != null ? adaptiveRegion.compileNanos() : region.compileNanos;
   }
 
   private static String status(RegionCompilation region) {
@@ -204,7 +267,9 @@ public final class StatementStages {
     if (region.pipeline != null) {
       boundaries(region, out);
     }
-    out.append("    status ").append(status(region));
+    AdaptiveRegion adaptiveRegion = adaptiveAt(region.region.operatorIds().getFirst());
+    out.append("    status ")
+        .append(adaptiveRegion != null ? adaptiveRegion.status() : status(region));
     FallbackReason fallback = region.fallback();
     if (fallback != null) {
       out.append(": ")
@@ -285,7 +350,11 @@ public final class StatementStages {
           .append(cacheStatus(region))
           .append(" source ")
           .append(region.sourceChars)
-          .append(" chars\n");
+          .append(" chars");
+      if (region.form() != null) {
+        out.append(" class form ").append(region.form().name());
+      }
+      out.append('\n');
       boolean hit = region.cacheStatus == StageCache.Status.HIT;
       out.append("    time render ")
           .append(millis(region.renderNanos))
@@ -295,6 +364,15 @@ public final class StatementStages {
           .append(hit ? " ms (cache hit, not compiled)\n" : " ms\n");
     } else if (region.eligible()) {
       out.append("    cache NOT_COMPILED\n");
+    }
+    if (adaptiveRegion != null) {
+      out.append("    adaptive batches=")
+          .append(adaptiveRegion.batches())
+          .append(" threshold=")
+          .append(backend.options().adaptiveBatchThreshold())
+          .append(" state=")
+          .append(adaptiveRegion.state())
+          .append('\n');
     }
   }
 

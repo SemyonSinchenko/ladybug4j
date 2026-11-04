@@ -218,10 +218,10 @@ public final class ResultBatch implements AutoCloseable {
           offsets = publish(c, RowBuffer.Part.OFFSETS);
           bytes = publish(c, RowBuffer.Part.BYTES);
           form =
-              switch (rows.kind(c)) {
-                case FIXED -> ColumnForm.FIXED;
+              switch (rows.form(c)) {
+                case FIXED_1, FIXED_2, FIXED_4, FIXED_8, FIXED_16 -> ColumnForm.FIXED;
                 case BOOLEAN -> ColumnForm.BOOLEAN;
-                case STRING -> ColumnForm.STRING;
+                case UTF8 -> ColumnForm.STRING;
                 case INTERNAL_ID -> ColumnForm.INTERNAL_ID;
               };
         } catch (RuntimeException | Error failure) {

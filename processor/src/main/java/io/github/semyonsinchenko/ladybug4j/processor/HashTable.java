@@ -14,7 +14,12 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries;
-import io.github.semyonsinchenko.ladybug4j.function.hash.KeyEquality;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.row.FixedWidthValues;
+import io.github.semyonsinchenko.ladybug4j.function.row.InternalIdValues;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
+import io.github.semyonsinchenko.ladybug4j.function.row.Utf8Values;
+import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -28,9 +33,10 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  * src/processor/operator/hash_join/join_hash_table.cpp}).
  *
  * <p>Callers hash: append and lookup take precomputed {@link
- * io.github.semyonsinchenko.ladybug4j.function.hash.KeyHash} values, so a test forces collisions by
- * passing a constant hash. Hash bits 52 and up pick one of {@code 2^hashPartitionBits} partitions,
- * the low bits pick a directory slot, and bits 60-63 pick one of 16 tag-filter bits.
+ * io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions} values, so a test forces
+ * collisions by passing a constant hash. Hash bits 52 and up pick one of {@code
+ * 2^hashPartitionBits} partitions, the low bits pick a directory slot, and bits 60-63 pick one of
+ * 16 tag-filter bits.
  *
  * <p>Layout: each worker appends into its own lazily created partitions, each a list of chunks of
  * 256 rows doubling up to {@code min(2^joinChunkShift, 2^20)}. A chunk holds its key and flat
@@ -109,7 +115,7 @@ public final class HashTable implements OperatorSharedState {
 
   private final int operatorId;
   private final ExecutionContext context;
-  private final PhysicalTypeId[] keyTypes;
+  private final KeyType[] keyTypes;
   private final List<VectorLayout> keyLayouts;
   private final List<VectorLayout> payloadLayouts;
   private final List<List<VectorLayout>> listLayouts;
@@ -170,21 +176,23 @@ public final class HashTable implements OperatorSharedState {
       throw new IllegalArgumentException("stateBytes must not be negative: " + stateBytes);
     }
     List<VectorLayout> layouts = new ArrayList<>();
-    for (PhysicalTypeId type : keyTypes) {
-      VectorLayout layout = VectorLayout.forPhysicalType(type);
-      // INT128 has an execution layout but no key hash or equality kernel yet.
-      if (layout.form() == VectorLayout.Form.UNSUPPORTED || type == PhysicalTypeId.INT128) {
+    KeyType[] admitted = new KeyType[keyTypes.size()];
+    for (int k = 0; k < keyTypes.size(); k++) {
+      PhysicalTypeId type = keyTypes.get(k);
+      KeyType keyType = KeyType.ofOrNull(type);
+      if (keyType == null) {
         throw QueryExecutionException.rejected(
             ProcessorContracts.HASH_TABLE.diagnosticId(),
             "no hash-table key of physical type " + type,
             operatorId,
             -1);
       }
-      layouts.add(layout);
+      admitted[k] = keyType;
+      layouts.add(VectorLayout.forPhysicalType(type));
     }
     this.operatorId = operatorId;
     this.context = context;
-    this.keyTypes = keyTypes.toArray(PhysicalTypeId[]::new);
+    this.keyTypes = admitted;
     this.keyLayouts = List.copyOf(layouts);
     this.payloadLayouts = List.copyOf(payloadLayouts);
     this.listLayouts = List.copyOf(listLayouts);
@@ -308,7 +316,7 @@ public final class HashTable implements OperatorSharedState {
     if (rows == 0) {
       variant = Variant.EMPTY;
     } else if (keyTypes.length == 1
-        && keyTypes[0] == PhysicalTypeId.INTERNAL_ID
+        && keyTypes[0] == KeyType.INTERNAL_ID
         && nullKeys == NullKeys.SKIP
         && context.options().directJoinEnabled()
         && !mixedTables
@@ -709,9 +717,9 @@ public final class HashTable implements OperatorSharedState {
     return chunk(entry).strings;
   }
 
-  /** The storage kind of key column {@code key}. */
-  RowBuffer.Kind keyKind(int key) {
-    return RowBuffer.kindOf(keyLayouts.get(key));
+  /** The value form of key column {@code key}. */
+  ValueForm keyForm(int key) {
+    return keyTypes[key].form();
   }
 
   /** The replaced string bytes the stores of partition {@code p} of every worker hold. */
@@ -782,46 +790,44 @@ public final class HashTable implements OperatorSharedState {
       int key, RowBuffer keys, long local, VectorView probe, int position) {
     boolean storedNull = keys.isNull(local, key);
     boolean probeNull = probe.mayHaveNulls() && !probe.isValid(position);
-    if (storedNull || probeNull) {
-      return storedNull && probeNull && nullKeys == NullKeys.EQUAL;
+    int outcome = nullOutcome(storedNull, probeNull);
+    if (outcome >= 0) {
+      return outcome == 1;
     }
+    MemorySegment values = keys.values(key);
     return switch (keyTypes[key]) {
-      case BOOL -> KeyEquality.ofBool(keys.booleanAt(local, key), probe.getBoolean(position));
-      case INT8, UINT8 -> KeyEquality.ofInteger(keys.getFixed(local, key), probe.getByte(position));
+      case BOOL ->
+          ComparisonDefinitions.equalsBool(keys.booleanAt(local, key), probe.getBoolean(position));
+      case INT8, UINT8 ->
+          ComparisonDefinitions.equalsInt64(
+              FixedWidthValues.byteAt(values, local), probe.getByte(position));
       case INT16, UINT16 ->
-          KeyEquality.ofInteger(keys.getFixed(local, key), probe.getShort(position));
+          ComparisonDefinitions.equalsInt64(
+              FixedWidthValues.shortAt(values, local), probe.getShort(position));
       case INT32, UINT32 ->
-          KeyEquality.ofInteger(keys.getFixed(local, key), probe.getInt(position));
+          ComparisonDefinitions.equalsInt64(
+              FixedWidthValues.intAt(values, local), probe.getInt(position));
       case INT64, UINT64 ->
-          KeyEquality.ofInteger(keys.getFixed(local, key), probe.getLong(position));
+          ComparisonDefinitions.equalsInt64(
+              FixedWidthValues.longValueAt(values, local), probe.getLong(position));
       case FLOAT ->
-          KeyEquality.ofFloat(
-              Float.intBitsToFloat((int) keys.getFixed(local, key)), probe.getFloat(position));
+          ComparisonDefinitions.equalsFloat(
+              Float.intBitsToFloat((int) FixedWidthValues.intAt(values, local)),
+              probe.getFloat(position));
       case DOUBLE ->
-          KeyEquality.ofDouble(
-              Double.longBitsToDouble(keys.getFixed(local, key)), probe.getDouble(position));
+          ComparisonDefinitions.equalsDouble(
+              Double.longBitsToDouble(FixedWidthValues.longValueAt(values, local)),
+              probe.getDouble(position));
       case STRING -> {
         long start = probe.utf8Start(position);
         yield stringEquals(keys, key, local, probe.data(), start, probe.utf8End(position) - start);
       }
       case INTERNAL_ID ->
-          KeyEquality.ofInternalId(
-              keys.tableIdAt(local, key),
-              keys.offsetAt(local, key),
+          ComparisonDefinitions.equalsInternalId(
+              InternalIdValues.tableIdAt(values, local),
+              InternalIdValues.offsetAt(keys.offsets(key), local),
               probe.tableIdAt(position),
               probe.offsetAt(position));
-      case ANY,
-          INT128,
-          INTERVAL,
-          ALP_EXCEPTION_FLOAT,
-          ALP_EXCEPTION_DOUBLE,
-          UINT128,
-          JSON,
-          LIST,
-          ARRAY,
-          STRUCT,
-          POINTER ->
-          throw new IllegalStateException("unreachable key type " + keyTypes[key]);
     };
   }
 
@@ -829,26 +835,31 @@ public final class HashTable implements OperatorSharedState {
    * Whether key {@code key}'s values at probe rows {@code left} and {@code right} are equal under
    * native {@code Equals}; nulls follow the table's {@link NullKeys}.
    */
-  private boolean probeKeyEquals(int key, VectorView probe, int left, int right) {
-    if (probe.mayHaveNulls()) {
-      boolean leftNull = !probe.isValid(left);
-      boolean rightNull = !probe.isValid(right);
-      if (leftNull || rightNull) {
-        return leftNull && rightNull && nullKeys == NullKeys.EQUAL;
-      }
+  boolean probeKeyEquals(int key, VectorView probe, int left, int right) {
+    boolean leftNull = probe.mayHaveNulls() && !probe.isValid(left);
+    boolean rightNull = probe.mayHaveNulls() && !probe.isValid(right);
+    int outcome = nullOutcome(leftNull, rightNull);
+    if (outcome >= 0) {
+      return outcome == 1;
     }
     return switch (keyTypes[key]) {
-      case BOOL -> KeyEquality.ofBool(probe.getBoolean(left), probe.getBoolean(right));
-      case INT8, UINT8 -> KeyEquality.ofInteger(probe.getByte(left), probe.getByte(right));
-      case INT16, UINT16 -> KeyEquality.ofInteger(probe.getShort(left), probe.getShort(right));
-      case INT32, UINT32 -> KeyEquality.ofInteger(probe.getInt(left), probe.getInt(right));
-      case INT64, UINT64 -> KeyEquality.ofInteger(probe.getLong(left), probe.getLong(right));
-      case FLOAT -> KeyEquality.ofFloat(probe.getFloat(left), probe.getFloat(right));
-      case DOUBLE -> KeyEquality.ofDouble(probe.getDouble(left), probe.getDouble(right));
+      case BOOL ->
+          ComparisonDefinitions.equalsBool(probe.getBoolean(left), probe.getBoolean(right));
+      case INT8, UINT8 ->
+          ComparisonDefinitions.equalsInt64(probe.getByte(left), probe.getByte(right));
+      case INT16, UINT16 ->
+          ComparisonDefinitions.equalsInt64(probe.getShort(left), probe.getShort(right));
+      case INT32, UINT32 ->
+          ComparisonDefinitions.equalsInt64(probe.getInt(left), probe.getInt(right));
+      case INT64, UINT64 ->
+          ComparisonDefinitions.equalsInt64(probe.getLong(left), probe.getLong(right));
+      case FLOAT -> ComparisonDefinitions.equalsFloat(probe.getFloat(left), probe.getFloat(right));
+      case DOUBLE ->
+          ComparisonDefinitions.equalsDouble(probe.getDouble(left), probe.getDouble(right));
       case STRING -> {
         long leftStart = probe.utf8Start(left);
         long rightStart = probe.utf8Start(right);
-        yield KeyEquality.ofString(
+        yield ComparisonDefinitions.equalsString(
             probe.data(),
             leftStart,
             (int) (probe.utf8End(left) - leftStart),
@@ -857,23 +868,11 @@ public final class HashTable implements OperatorSharedState {
             (int) (probe.utf8End(right) - rightStart));
       }
       case INTERNAL_ID ->
-          KeyEquality.ofInternalId(
+          ComparisonDefinitions.equalsInternalId(
               probe.tableIdAt(left),
               probe.offsetAt(left),
               probe.tableIdAt(right),
               probe.offsetAt(right));
-      case ANY,
-          INT128,
-          INTERVAL,
-          ALP_EXCEPTION_FLOAT,
-          ALP_EXCEPTION_DOUBLE,
-          UINT128,
-          JSON,
-          LIST,
-          ARRAY,
-          STRUCT,
-          POINTER ->
-          throw new IllegalStateException("unreachable key type " + keyTypes[key]);
     };
   }
 
@@ -896,50 +895,62 @@ public final class HashTable implements OperatorSharedState {
     for (int key = 0; key < count; key++) {
       boolean leftNull = leftKeys.isNull(l, key);
       boolean rightNull = rightKeys.isNull(r, key);
-      if (leftNull || rightNull) {
-        if (leftNull && rightNull && nullKeys == NullKeys.EQUAL) {
-          continue;
+      int outcome = nullOutcome(leftNull, rightNull);
+      if (outcome >= 0) {
+        if (outcome == 0) {
+          return false;
         }
-        return false;
+        continue;
       }
+      MemorySegment leftValues = leftKeys.values(key);
+      MemorySegment rightValues = rightKeys.values(key);
       boolean equal =
           switch (keyTypes[key]) {
             case BOOL ->
-                KeyEquality.ofBool(leftKeys.booleanAt(l, key), rightKeys.booleanAt(r, key));
-            case INT8, UINT8, INT16, UINT16, INT32, UINT32, INT64, UINT64 ->
-                KeyEquality.ofInteger(leftKeys.getFixed(l, key), rightKeys.getFixed(r, key));
+                ComparisonDefinitions.equalsBool(
+                    leftKeys.booleanAt(l, key), rightKeys.booleanAt(r, key));
+            case INT8, UINT8 ->
+                ComparisonDefinitions.equalsInt64(
+                    FixedWidthValues.byteAt(leftValues, l),
+                    FixedWidthValues.byteAt(rightValues, r));
+            case INT16, UINT16 ->
+                ComparisonDefinitions.equalsInt64(
+                    FixedWidthValues.shortAt(leftValues, l),
+                    FixedWidthValues.shortAt(rightValues, r));
+            case INT32, UINT32 ->
+                ComparisonDefinitions.equalsInt64(
+                    FixedWidthValues.intAt(leftValues, l), FixedWidthValues.intAt(rightValues, r));
+            case INT64, UINT64 ->
+                ComparisonDefinitions.equalsInt64(
+                    FixedWidthValues.longValueAt(leftValues, l),
+                    FixedWidthValues.longValueAt(rightValues, r));
             case FLOAT ->
-                KeyEquality.ofFloat(
-                    Float.intBitsToFloat((int) leftKeys.getFixed(l, key)),
-                    Float.intBitsToFloat((int) rightKeys.getFixed(r, key)));
+                ComparisonDefinitions.equalsFloat(
+                    Float.intBitsToFloat((int) FixedWidthValues.intAt(leftValues, l)),
+                    Float.intBitsToFloat((int) FixedWidthValues.intAt(rightValues, r)));
             case DOUBLE ->
-                KeyEquality.ofDouble(
-                    Double.longBitsToDouble(leftKeys.getFixed(l, key)),
-                    Double.longBitsToDouble(rightKeys.getFixed(r, key)));
+                ComparisonDefinitions.equalsDouble(
+                    Double.longBitsToDouble(FixedWidthValues.longValueAt(leftValues, l)),
+                    Double.longBitsToDouble(FixedWidthValues.longValueAt(rightValues, r)));
             case STRING -> {
-              MemorySegment ends = rightKeys.offsets(key);
-              long start = ends.get(NativeLayouts.LE_LONG, r << 3);
-              long end = ends.get(NativeLayouts.LE_LONG, (r + 1) << 3);
-              yield stringEquals(leftKeys, key, l, rightKeys.bytes(key), start, end - start);
+              MemorySegment leftEnds = leftKeys.offsets(key);
+              MemorySegment rightEnds = rightKeys.offsets(key);
+              long leftStart = Utf8Values.start(leftEnds, l);
+              long rightStart = Utf8Values.start(rightEnds, r);
+              yield ComparisonDefinitions.equalsString(
+                  leftKeys.bytes(key),
+                  leftStart,
+                  Utf8Values.length(leftEnds, l),
+                  rightKeys.bytes(key),
+                  rightStart,
+                  Utf8Values.length(rightEnds, r));
             }
             case INTERNAL_ID ->
-                KeyEquality.ofInternalId(
-                    leftKeys.tableIdAt(l, key),
-                    leftKeys.offsetAt(l, key),
-                    rightKeys.tableIdAt(r, key),
-                    rightKeys.offsetAt(r, key));
-            case ANY,
-                INT128,
-                INTERVAL,
-                ALP_EXCEPTION_FLOAT,
-                ALP_EXCEPTION_DOUBLE,
-                UINT128,
-                JSON,
-                LIST,
-                ARRAY,
-                STRUCT,
-                POINTER ->
-                throw new IllegalStateException("unreachable key type " + keyTypes[key]);
+                ComparisonDefinitions.equalsInternalId(
+                    InternalIdValues.tableIdAt(leftValues, l),
+                    InternalIdValues.offsetAt(leftKeys.offsets(key), l),
+                    InternalIdValues.tableIdAt(rightValues, r),
+                    InternalIdValues.offsetAt(rightKeys.offsets(key), r));
           };
       if (!equal) {
         return false;
@@ -951,13 +962,25 @@ public final class HashTable implements OperatorSharedState {
   private static boolean stringEquals(
       RowBuffer keys, int key, long local, MemorySegment other, long otherStart, long otherLength) {
     MemorySegment ends = keys.offsets(key);
-    long start = ends.get(NativeLayouts.LE_LONG, local << 3);
-    long length = ends.get(NativeLayouts.LE_LONG, (local + 1) << 3) - start;
+    long start = Utf8Values.start(ends, local);
+    long length = Utf8Values.end(ends, local) - start;
     if (length > Integer.MAX_VALUE || otherLength < 0 || otherLength > Integer.MAX_VALUE) {
       throw new IllegalStateException("string key of " + otherLength + " bytes out of range");
     }
-    return KeyEquality.ofString(
+    return ComparisonDefinitions.equalsString(
         keys.bytes(key), start, (int) length, other, otherStart, (int) otherLength);
+  }
+
+  /**
+   * The shared null outcome of every key equality path: {@code 1} when both keys are null and nulls
+   * are equal, {@code 0} when exactly one is null or nulls are not equal, and {@code -1} when both
+   * are valid and their values decide.
+   */
+  private int nullOutcome(boolean leftNull, boolean rightNull) {
+    if (!leftNull && !rightNull) {
+      return -1;
+    }
+    return leftNull && rightNull && nullKeys == NullKeys.EQUAL ? 1 : 0;
   }
 
   /**
@@ -1844,7 +1867,7 @@ public final class HashTable implements OperatorSharedState {
         int[] payloadFlat,
         int[] listCounts,
         long[] handlesOut) {
-      boolean trackIds = table.keyTypes[0] == PhysicalTypeId.INTERNAL_ID;
+      boolean trackIds = table.keyTypes[0] == KeyType.INTERNAL_ID;
       int done = 0;
       while (done < count) {
         Chunk chunk = writableChunk(partition);

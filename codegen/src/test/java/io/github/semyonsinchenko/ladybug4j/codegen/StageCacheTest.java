@@ -7,6 +7,7 @@ import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.ref;
 import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.region;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -106,6 +107,41 @@ class StageCacheTest {
     assertSame(rightOutcome, cache.getOrCompile(right, () -> outcome("x"), WAIT).outcome());
     assertEquals(
         StageCache.Status.HIT, cache.getOrCompile(left, () -> outcome("x"), WAIT).status());
+  }
+
+  @Test
+  void aPeekMissNeitherCompilesNorInserts() {
+    StageCache cache = new StageCache(4);
+    StageCacheKey key = new StageCacheKey("cold", 1);
+    assertNull(cache.peek(key));
+    assertEquals(0, cache.size(), "a cold peek leaves the cache untouched");
+    assertTrue(!cache.contains(key));
+  }
+
+  @Test
+  void aPeekHitReturnsTheCachedStage() {
+    StageCache cache = new StageCache(4);
+    StageCacheKey key = new StageCacheKey("warm", 1);
+    StageCompiler.Outcome outcome = compiled();
+    cache.getOrCompile(key, () -> outcome, WAIT);
+    assertSame(outcome, cache.peek(key));
+    assertEquals(1, cache.size());
+  }
+
+  private static StageCompiler.Outcome compiled() {
+    RegionCompilation compilation = TestStages.compile(greaterThan(comparison()));
+    return new StageCompiler.Outcome(compilation.factory, null, null, 0, 0, 0);
+  }
+
+  @Test
+  void aPeekOfACompilationInFlightReturnsNothing() {
+    StageCache cache = new StageCache(4);
+    StageCacheKey key = new StageCacheKey("flying", 1);
+    java.util.concurrent.CompletableFuture<StageCompiler.Outcome> entry = cache.insert(key);
+    assertNotNull(entry);
+    assertNull(cache.peek(key));
+    entry.complete(compiled());
+    assertNotNull(cache.peek(key));
   }
 
   @Test
@@ -255,7 +291,10 @@ class StageCacheTest {
             200_000,
             Duration.ofMillis(50),
             false,
-            CodegenOptions.Fault.NONE);
+            CodegenOptions.Fault.NONE,
+            10_000,
+            1,
+            16);
     StageCache cache = new StageCache(8);
     StageCacheKey key = StageCacheKey.of(StageIRBuilder.build(region), options);
     CountDownLatch started = new CountDownLatch(1);
@@ -290,29 +329,64 @@ class StageCacheTest {
 
   @Test
   @Timeout(60)
-  void anEvictedUnusedStageLoaderIsReclaimed() throws Exception {
+  void anEvictedUnusedHiddenStageClassIsReclaimed() throws Exception {
     StageCache cache = new StageCache(2);
-    WeakReference<ClassLoader> loader = compileAndEvict(cache);
-    for (int i = 0; i < 50 && loader.get() != null; i++) {
+    WeakReference<Class<?>> type = compileAndEvict(cache);
+    awaitCleared(type);
+  }
+
+  @Test
+  @Timeout(60)
+  void anEvictedUnusedLoaderFormStageClassIsReclaimed() throws Exception {
+    StageCache cache = new StageCache(2);
+    WeakReference<ClassLoader> loader = compileAndEvictLoader(cache);
+    awaitCleared(loader);
+  }
+
+  private static void awaitCleared(WeakReference<?> reference) throws InterruptedException {
+    for (int i = 0; i < 50 && reference.get() != null; i++) {
       System.gc();
       Thread.sleep(50);
     }
-    assertNull(loader.get(), "the evicted stage's class loader is collectable");
+    assertNull(reference.get(), "the evicted stage is collectable");
   }
 
-  private static WeakReference<ClassLoader> compileAndEvict(StageCache cache) {
+  private static WeakReference<Class<?>> compileAndEvict(StageCache cache) {
     ExpressionStageRegion region = greaterThan(comparison());
+    RegionCompilation compilation = compileAndEvict(cache, region);
+    return new WeakReference<>(compilation.factory.type());
+  }
+
+  private static WeakReference<ClassLoader> compileAndEvictLoader(StageCache cache) {
+    ExpressionStageRegion region = greaterThan(comparison());
+    StageIR ir = StageIRBuilder.build(region);
+    Partition partition =
+        Partition.of(ir, Capabilities.classify(ir), CodegenOptions.MAX_NODES_PER_RUN);
+    String className = "Stage_loaderform";
+    String source = StageEmitter.render(ir, partition, className);
+    StageCompiler.Outcome outcome = StageCompiler.compile(source, className, 1_000_000, 0, false);
+    assertNotNull(outcome.factory(), outcome.detail());
+    assertEquals(CompiledStageFactory.Form.LOADER, outcome.factory().form());
+    StageCacheKey key = new StageCacheKey("loader-form", 1);
+    cache.getOrCompile(key, () -> outcome, WAIT);
+    for (int i = 0; i < 4; i++) {
+      String text = "filler-loader" + i;
+      cache.getOrCompile(new StageCacheKey(text, text.hashCode()), () -> outcome(text), WAIT);
+    }
+    assertTrue(!cache.contains(key));
+    return new WeakReference<>(outcome.factory().type().getClassLoader());
+  }
+
+  private static RegionCompilation compileAndEvict(StageCache cache, ExpressionStageRegion region) {
     CodegenOptions options = CodegenOptions.defaults();
     RegionCompilation compilation = RegionCompilation.analyze(null, region);
     compilation.compile(cache, options);
     assertTrue(compilation.generated());
-    WeakReference<ClassLoader> loader =
-        new WeakReference<>(compilation.factory.type().getClassLoader());
     for (int i = 0; i < 4; i++) {
       String text = "filler" + i;
       cache.getOrCompile(new StageCacheKey(text, i), () -> outcome(text), WAIT);
     }
     assertTrue(!cache.contains(compilation.key));
-    return loader;
+    return compilation;
   }
 }

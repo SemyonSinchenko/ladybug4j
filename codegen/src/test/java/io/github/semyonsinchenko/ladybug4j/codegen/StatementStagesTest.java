@@ -9,6 +9,7 @@ import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.region;
 import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.source;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -147,6 +148,36 @@ class StatementStagesTest {
   }
 
   @Test
+  void adaptivePrepareRendersAndCompilesNothing() {
+    CodegenOptions options = CodegenOptions.defaults().withMode(CodegenOptions.Mode.ADAPTIVE);
+    CodegenBackend backend = new CodegenBackend(options);
+    StatementStages stages = backend.prepare(RegionHarness.plan(spec(INT64_FILTER)));
+    assertEquals(0, backend.cache().size(), "a cold prepare inserts no cache entry");
+    assertEquals("NOT_COMPILED", stages.regionStatus().get(1));
+    String report = stages.explain();
+    assertTrue(report.contains("adaptive batches=0 threshold=10000 state=IDLE"), report);
+    assertTrue(report.contains("cache NOT_COMPILED"), report);
+  }
+
+  @Test
+  void adaptivePreparePublishesAnAlreadyCachedStage() {
+    CodegenOptions options = CodegenOptions.defaults().withMode(CodegenOptions.Mode.ADAPTIVE);
+    CodegenBackend backend = new CodegenBackend(options);
+    RegionCompilation region = RegionCompilation.analyze(null, INT64_FILTER);
+    StageCacheKey key = StageCacheKey.of(region.ir, options);
+    region.key = key;
+    StageCompiler.Outcome outcome = region.renderAndCompile(options);
+    assertNotNull(outcome.factory());
+    backend.cache().getOrCompile(key, () -> outcome, options.compileTimeout());
+    StatementStages stages = backend.prepare(RegionHarness.plan(spec(INT64_FILTER)));
+    assertEquals("GENERATED", stages.regionStatus().get(1));
+    StageBindings bindings = stages.bindingsForExecution();
+    assertTrue(bindings.stageAt(1) != null);
+    assertEquals("GENERATED", bindings.reports().get(1).status());
+    assertTrue(stages.explain().contains("state=GENERATED"), stages.explain());
+  }
+
+  @Test
   @Timeout(60)
   void waitsForAStatementCompilingElsewhereAreBounded() throws Exception {
     CodegenOptions options =
@@ -157,7 +188,10 @@ class StatementStagesTest {
             200_000,
             Duration.ofMillis(200),
             false,
-            CodegenOptions.Fault.NONE);
+            CodegenOptions.Fault.NONE,
+            10_000,
+            1,
+            16);
     StatementStages stages = prepare(options, INT64_FILTER);
     CountDownLatch held = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);

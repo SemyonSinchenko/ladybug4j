@@ -259,8 +259,8 @@ native counterpart to claim.
 | `LBJ-function-kernel-descriptors` | `function.KernelDescriptors` | JVM code-generation metadata | fixed descriptor table of every implemented kernel |
 | `LBJ-function-vector-hash-functions` | `function.hash.VectorHashFunctions` | `src/function/vector_hash_functions.cpp`, `src/include/function/hash/hash_functions.h` | native key hashing and combining |
 | `LBJ-function-vector-key-equality` | `function.hash.VectorKeyEquality` | key equality of `src/processor/operator/aggregate/aggregate_hash_table.cpp` and `src/processor/result/base_hash_table.cpp` | native key equality at position pairs |
-| `LBJ-function-key-hash` | `function.hash.KeyHash` | `Hash` and `CombineHash` in `src/include/function/hash/hash_functions.h` | the one scalar key hash, one method per native overload |
-| `LBJ-function-key-equality` | `function.hash.KeyEquality` | `Equals` in `src/include/function/comparison/comparison_functions.h` | the one scalar key equality on valid values |
+| `LBJ-function-key-hash` | `function.kernel.HashDefinitions` | `Hash` and `CombineHash` in `src/include/function/hash/hash_functions.h` | the one scalar key hash, one method per native overload |
+| `LBJ-function-key-equality` | `function.kernel.ComparisonDefinitions` | `Equals` in `src/include/function/comparison/comparison_functions.h` | the one scalar key equality on valid values |
 | `LBJ-function-count-inputs` | `function.aggregate.CountInputs` | `src/function/aggregate/count.cpp`, `count_star.cpp` | COUNT and COUNT_STAR batch inputs; state stays with the sink |
 | `LBJ-function-aggregate-kind` | `function.aggregate.AggregateKind` | `src/include/function/aggregate_function.h` | the implemented aggregate functions |
 | `LBJ-function-aggregate-function` | `function.aggregate.AggregateFunction` | `src/include/function/aggregate/count.h`, `count_star.h`, `sum.h`, `avg.h`, `min_max.h` | Arrow-layout state columns and the update, combine, and finalize kernels; native keeps one state struct per entry |
@@ -445,6 +445,7 @@ native counterpart to claim.
 | `LBJ-processor-pipeline` | `processor.Pipeline` | pipeline decomposition in `src/processor` | execution structure |
 | `LBJ-processor-region-stage` | `processor.RegionStage` | JVM-specific (no native counterpart) | replaces the operator instances of one bound expression-stage region |
 | `LBJ-processor-stage-bindings` | `processor.StageBindings` | JVM-specific (no native counterpart) | the region stages one execution uses |
+| `LBJ-processor-region-status-source` | `processor.RegionStatusSource` | JVM-specific (no native counterpart) | the live status, compile time, and queue wait of one adaptive region |
 | `LBJ-processor-pooled-result` | `processor.PooledResult` | JVM-specific (no native counterpart) | generation-guarded borrow handle of one pooled result slot; close discards published slots |
 | `LBJ-processor-primary-key-scan-node-table` | `processor.PrimaryKeyScanNodeTable` | `src/processor/operator/scan/primary_key_scan_node_table.cpp` | one-morsel primary-key lookup |
 | `LBJ-processor-projection` | `processor.Projection` | `src/processor/operator/projection.cpp` | scalar projection |

@@ -1,7 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function.hash;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
-import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -11,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
 import org.openjdk.jmh.annotations.Benchmark;
@@ -76,7 +76,7 @@ public class VectorIdHashBenchmark {
 
   @Benchmark
   public long hashBatch() {
-    VectorHashFunctions.computeHash(PhysicalTypeId.INTERNAL_ID, keys, all, out, vector);
+    VectorHashFunctions.computeHash(KeyType.INTERNAL_ID, keys, all, out, vector);
     return out.getLong(ROWS - 1);
   }
 }

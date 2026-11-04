@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Batch;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.ChunkSpec;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Source;
@@ -529,7 +530,7 @@ class OrderByOperatorTest {
     long fullBytes = full.profile().get(QueryProfile.Metric.ORDER_BY_STATE_BYTES, 1);
     assertTrue(topBytes < fullBytes, topBytes + " >= " + fullBytes);
     // Peak state: at most 10 240 rows plus one batch, in columns that double.
-    OrderKeys keys = new OrderKeys(List.of(OrderKeys.KeyKind.INT64), List.of(false), new int[] {0});
+    OrderKeys keys = new OrderKeys(List.of(ValueForm.FIXED_8), List.of(false), new int[] {0});
     long perRow = keys.recordBytes() + 8 + 8 + 8 + 2;
     assertTrue(
         topBytes <= 2 * (OrderBySink.MIN_REDUCE_ROWS + 2048) * perRow * 2,

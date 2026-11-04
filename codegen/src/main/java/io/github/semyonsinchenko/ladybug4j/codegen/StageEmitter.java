@@ -126,7 +126,7 @@ final class StageEmitter {
         rowsLoop();
       }
       StringBuilder method = new StringBuilder();
-      method.append("  private boolean run").append(run.index()).append("(StageFrame f$) {\n");
+      method.append("  boolean run").append(run.index()).append("(StageFrame f$) {\n");
       method.append(prelude).append(body).append(epilogue);
       method.append("    return true;\n  }\n");
       return method.toString();

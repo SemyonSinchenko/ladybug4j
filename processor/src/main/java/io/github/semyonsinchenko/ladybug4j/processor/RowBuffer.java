@@ -1,6 +1,5 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
-import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
@@ -15,6 +14,11 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.row.BooleanValues;
+import io.github.semyonsinchenko.ladybug4j.function.row.FixedWidthValues;
+import io.github.semyonsinchenko.ladybug4j.function.row.InternalIdValues;
+import io.github.semyonsinchenko.ladybug4j.function.row.Utf8Values;
+import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.Arrays;
@@ -54,13 +58,6 @@ final class RowBuffer implements AutoCloseable {
   /** The first string-byte allocation of a hash-table buffer, per row of its first allocation. */
   static final long HASH_TABLE_STRING_BYTES_PER_ROW = 8;
 
-  enum Kind {
-    FIXED,
-    BOOLEAN,
-    STRING,
-    INTERNAL_ID
-  }
-
   /**
    * One growable governed buffer and its lease, or a borrowed slice at {@code offset} of another
    * owner's allocation: then {@code owner} is {@code null}, {@code lease} is the lender's lease,
@@ -74,19 +71,17 @@ final class RowBuffer implements AutoCloseable {
     boolean borrowed;
   }
 
-  /** One column's buffers. */
+  /** One column's buffers and the one value form every per-form dispatch uses. */
   private static final class Column {
-    final Kind kind;
-    final int width;
+    final ValueForm form;
     final Buffer values = new Buffer();
     final Buffer offsets = new Buffer();
     final Buffer bytes = new Buffer();
     final Buffer validity = new Buffer();
     long bytesUsed;
 
-    Column(Kind kind, int width) {
-      this.kind = kind;
-      this.width = width;
+    Column(ValueForm form) {
+      this.form = form;
     }
   }
 
@@ -163,14 +158,15 @@ final class RowBuffer implements AutoCloseable {
     int n = 0;
     for (VectorLayout layout : layouts) {
       sizes[n++] = validityBytes;
-      switch (kindOf(layout)) {
-        case FIXED -> sizes[n++] = MemorySizes.checkedMultiply(rows, layout.byteWidth());
+      switch (ValueForm.of(layout)) {
+        case FIXED_1, FIXED_2, FIXED_4, FIXED_8, FIXED_16 ->
+            sizes[n++] = MemorySizes.checkedMultiply(rows, layout.byteWidth());
         case BOOLEAN -> sizes[n++] = validityBytes;
         case INTERNAL_ID -> {
           sizes[n++] = eightByteValues;
           sizes[n++] = eightByteValues;
         }
-        case STRING ->
+        case UTF8 ->
             sizes[n++] = MemorySizes.checkedMultiply(MemorySizes.checkedAdd(rows, 1), Long.BYTES);
       }
     }
@@ -207,10 +203,10 @@ final class RowBuffer implements AutoCloseable {
     int n = 0;
     for (Column column : buffer.columns) {
       borrow(column.validity, region, offsets[member++], sizes[n++]);
-      if (column.kind != Kind.STRING) {
+      if (column.form != ValueForm.UTF8) {
         borrow(column.values, region, offsets[member++], sizes[n++]);
       }
-      if (column.kind == Kind.INTERNAL_ID || column.kind == Kind.STRING) {
+      if (column.form == ValueForm.INTERNAL_ID || column.form == ValueForm.UTF8) {
         borrow(column.offsets, region, offsets[member++], sizes[n++]);
       }
     }
@@ -246,28 +242,8 @@ final class RowBuffer implements AutoCloseable {
     this.metrics = copies;
     this.columns = new Column[layouts.size()];
     for (int c = 0; c < columns.length; c++) {
-      VectorLayout layout = layouts.get(c);
-      columns[c] =
-          switch (layout.form()) {
-            case FIXED_WIDTH -> new Column(Kind.FIXED, layout.byteWidth());
-            case BOOLEAN -> new Column(Kind.BOOLEAN, 1);
-            case UTF8 -> new Column(Kind.STRING, 0);
-            case INTERNAL_ID -> new Column(Kind.INTERNAL_ID, 8);
-            case UNSUPPORTED ->
-                throw new IllegalArgumentException(
-                    "no materialized layout for " + layout.unsupportedKind());
-          };
+      columns[c] = new Column(ValueForm.of(layouts.get(c)));
     }
-  }
-
-  static Kind kindOf(VectorLayout layout) {
-    return switch (layout.form()) {
-      case FIXED_WIDTH -> Kind.FIXED;
-      case BOOLEAN -> Kind.BOOLEAN;
-      case UTF8 -> Kind.STRING;
-      case INTERNAL_ID -> Kind.INTERNAL_ID;
-      case UNSUPPORTED -> throw new IllegalArgumentException(layout.unsupportedKind());
-    };
   }
 
   long rows() {
@@ -283,7 +259,7 @@ final class RowBuffer implements AutoCloseable {
   long stringCapacity() {
     long largest = 0;
     for (Column column : columns) {
-      if (column.kind == Kind.STRING && column.bytes.segment != null) {
+      if (column.form == ValueForm.UTF8 && column.bytes.segment != null) {
         largest = Math.max(largest, column.bytes.segment.byteSize());
       }
     }
@@ -324,36 +300,21 @@ final class RowBuffer implements AutoCloseable {
       VectorView view = views[c];
       int[] rowsOf = positions[chunkOf[c]];
       appendValidity(column, view, rowsOf, count);
-      switch (column.kind) {
-        case FIXED -> appendFixed(column, view, rowsOf, count);
+      switch (column.form) {
+        case FIXED_1, FIXED_2, FIXED_4, FIXED_8, FIXED_16 -> {
+          FixedWidthValues.append(column.form, view, rowsOf, count, column.values.segment, rows);
+          copiedBytes += (long) column.form.byteWidth() * count;
+        }
         case BOOLEAN -> {
-          MemorySegment out = column.values.segment;
-          if (packedBooleans) {
-            // Fresh buffers are zeroed and rows are appended once, so only true bits are set.
-            for (int i = 0; i < count; i++) {
-              if (view.getBoolean(rowsOf[i])) {
-                Validity.setValid(out, rows + i);
-              }
-            }
-            copiedBytes += (count + 7) / 8;
-          } else {
-            for (int i = 0; i < count; i++) {
-              out.set(ValueLayout.JAVA_BYTE, rows + i, view.getBoolean(rowsOf[i]) ? (byte) 1 : 0);
-            }
-            copiedBytes += count;
-          }
+          BooleanValues.append(packedBooleans, view, rowsOf, count, column.values.segment, rows);
+          copiedBytes += packedBooleans ? (count + 7) / 8 : count;
         }
         case INTERNAL_ID -> {
-          MemorySegment tables = column.values.segment;
-          MemorySegment offsets = column.offsets.segment;
-          for (int i = 0; i < count; i++) {
-            long at = (rows + i) << 3;
-            tables.set(NativeLayouts.LE_LONG, at, view.tableIdAt(rowsOf[i]));
-            offsets.set(NativeLayouts.LE_LONG, at, view.offsetAt(rowsOf[i]));
-          }
+          InternalIdValues.append(
+              view, rowsOf, count, column.values.segment, column.offsets.segment, rows);
           copiedBytes += 16L * count;
         }
-        case STRING -> appendStrings(column, view, rowsOf, count);
+        case UTF8 -> appendStrings(column, view, rowsOf, count);
       }
     }
     rows += count;
@@ -370,60 +331,18 @@ final class RowBuffer implements AutoCloseable {
     }
   }
 
-  private void appendFixed(Column column, VectorView view, int[] rowsOf, int count) {
-    MemorySegment out = column.values.segment;
-    switch (column.width) {
-      case 16 -> {
-        for (int i = 0; i < count; i++) {
-          long at = (rows + i) << 4;
-          out.set(NativeLayouts.LE_LONG, at, view.int128Low(rowsOf[i]));
-          out.set(NativeLayouts.LE_LONG, at + 8, view.int128High(rowsOf[i]));
-        }
-      }
-      case 8 -> {
-        for (int i = 0; i < count; i++) {
-          out.set(NativeLayouts.LE_LONG, (rows + i) << 3, view.getLong(rowsOf[i]));
-        }
-      }
-      case 4 -> {
-        for (int i = 0; i < count; i++) {
-          out.set(NativeLayouts.LE_INT, (rows + i) << 2, view.getInt(rowsOf[i]));
-        }
-      }
-      case 2 -> {
-        for (int i = 0; i < count; i++) {
-          out.set(NativeLayouts.LE_SHORT, (rows + i) << 1, view.getShort(rowsOf[i]));
-        }
-      }
-      case 1 -> {
-        for (int i = 0; i < count; i++) {
-          out.set(ValueLayout.JAVA_BYTE, rows + i, view.getByte(rowsOf[i]));
-        }
-      }
-      default -> throw new IllegalStateException("unsupported fixed width " + column.width);
-    }
-    copiedBytes += (long) column.width * count;
-  }
-
   private void appendStrings(Column column, VectorView view, int[] rowsOf, int count) {
-    long total = 0;
-    for (int i = 0; i < count; i++) {
-      int row = rowsOf[i];
-      total += view.utf8End(row) - view.utf8Start(row);
-    }
+    long total = Utf8Values.byteCount(view, rowsOf, count);
     ensureBytes(column, MemorySizes.checkedAdd(column.bytesUsed, total));
-    MemorySegment source = view.data();
-    MemorySegment bytes = column.bytes.segment;
-    MemorySegment offsets = column.offsets.segment;
-    long cursor = column.bytesUsed;
-    for (int i = 0; i < count; i++) {
-      int row = rowsOf[i];
-      long start = view.utf8Start(row);
-      long length = view.utf8End(row) - start;
-      MemorySegment.copy(source, start, bytes, cursor, length);
-      cursor += length;
-      offsets.set(NativeLayouts.LE_LONG, (rows + i + 1) << 3, cursor);
-    }
+    long cursor =
+        Utf8Values.append(
+            view,
+            rowsOf,
+            count,
+            column.bytes.segment,
+            column.offsets.segment,
+            rows,
+            column.bytesUsed);
     copiedBytes += total + 8L * count;
     column.bytesUsed = cursor;
   }
@@ -436,51 +355,49 @@ final class RowBuffer implements AutoCloseable {
     long copied = 0;
     for (int c = 0; c < columns.length; c++) {
       Column column = columns[c];
-      ValueVector vector = vectors[c];
-      if (column.kind == Kind.STRING) {
-        copied += copyStrings(column, start, count, vector);
-        continue;
-      }
-      VectorView out = vector.openWriteView(0, count);
-      switch (column.kind) {
-        case FIXED -> {
-          MemorySegment in = column.values.segment;
-          for (int i = 0; i < count; i++) {
-            long row = start + i;
-            switch (column.width) {
-              case 16 ->
-                  out.setInt128(
-                      i,
-                      in.get(NativeLayouts.LE_LONG, row << 4),
-                      in.get(NativeLayouts.LE_LONG, (row << 4) + 8));
-              case 8 -> out.setLong(i, in.get(NativeLayouts.LE_LONG, row << 3));
-              case 4 -> out.setInt(i, in.get(NativeLayouts.LE_INT, row << 2));
-              case 2 -> out.setShort(i, in.get(NativeLayouts.LE_SHORT, row << 1));
-              case 1 -> out.setByte(i, in.get(ValueLayout.JAVA_BYTE, row));
-              default -> throw new IllegalStateException("unsupported fixed width " + column.width);
-            }
-          }
-          copied += (long) column.width * count;
+      switch (column.form) {
+        case FIXED_1, FIXED_2, FIXED_4, FIXED_8, FIXED_16 -> {
+          FixedWidthValues.copyRange(
+              column.form,
+              column.values.segment,
+              column.validity.segment,
+              start,
+              count,
+              vectors[c]);
+          copied += (long) column.form.byteWidth() * count;
         }
         case BOOLEAN -> {
-          for (int i = 0; i < count; i++) {
-            out.setBoolean(i, booleanAt(start + i, c));
-          }
+          BooleanValues.copyRange(
+              packedBooleans,
+              column.values.segment,
+              column.validity.segment,
+              start,
+              count,
+              vectors[c]);
           copied += packedBooleans ? (count + 7) / 8 : count;
         }
         case INTERNAL_ID -> {
-          MemorySegment tables = column.values.segment;
-          MemorySegment offsets = column.offsets.segment;
-          for (int i = 0; i < count; i++) {
-            long at = (start + i) << 3;
-            out.setId(
-                i, tables.get(NativeLayouts.LE_LONG, at), offsets.get(NativeLayouts.LE_LONG, at));
-          }
+          InternalIdValues.copyRange(
+              column.values.segment,
+              column.offsets.segment,
+              column.validity.segment,
+              start,
+              count,
+              vectors[c]);
           copied += 16L * count;
         }
-        case STRING -> throw new AssertionError("handled above");
+        case UTF8 -> {
+          Utf8Values.copyRange(
+              column.bytes.segment,
+              column.offsets.segment,
+              column.validity.segment,
+              start,
+              count,
+              vectors[c]);
+          copied += Utf8Values.storedRangeByteCount(column.offsets.segment, start, count);
+          copied += 4L * count;
+        }
       }
-      copyValidity(column, start, count, out);
     }
     copiedBytes += copied;
     metrics.recordCopy(CopyReason.RESULT, copied);
@@ -497,110 +414,61 @@ final class RowBuffer implements AutoCloseable {
     long copied = 0;
     for (int c = 0; c < columns.length; c++) {
       Column column = columns[c];
-      ValueVector vector = vectors[c];
-      if (column.kind == Kind.STRING) {
-        copied += gatherStrings(column, rows, from, count, vector, outRow);
-        continue;
-      }
-      VectorView out = vector.openWriteView(outRow, outRow + count);
-      MemorySegment in = column.values.segment;
-      switch (column.kind) {
-        case FIXED -> {
-          switch (column.width) {
-            case 16 -> {
-              for (int i = 0; i < count; i++) {
-                long at = rows[from + i] << 4;
-                out.setInt128(
-                    i, in.get(NativeLayouts.LE_LONG, at), in.get(NativeLayouts.LE_LONG, at + 8));
-              }
-            }
-            case 8 -> {
-              for (int i = 0; i < count; i++) {
-                out.setLong(i, in.get(NativeLayouts.LE_LONG, rows[from + i] << 3));
-              }
-            }
-            case 4 -> {
-              for (int i = 0; i < count; i++) {
-                out.setInt(i, in.get(NativeLayouts.LE_INT, rows[from + i] << 2));
-              }
-            }
-            case 2 -> {
-              for (int i = 0; i < count; i++) {
-                out.setShort(i, in.get(NativeLayouts.LE_SHORT, rows[from + i] << 1));
-              }
-            }
-            case 1 -> {
-              for (int i = 0; i < count; i++) {
-                out.setByte(i, in.get(ValueLayout.JAVA_BYTE, rows[from + i]));
-              }
-            }
-            default -> throw new IllegalStateException("unsupported fixed width " + column.width);
-          }
-          copied += (long) column.width * count;
+      switch (column.form) {
+        case FIXED_1, FIXED_2, FIXED_4, FIXED_8, FIXED_16 -> {
+          FixedWidthValues.gather(
+              column.form,
+              column.values.segment,
+              column.validity.segment,
+              rows,
+              from,
+              count,
+              vectors[c],
+              outRow);
+          copied += (long) column.form.byteWidth() * count;
         }
         case BOOLEAN -> {
-          for (int i = 0; i < count; i++) {
-            out.setBoolean(i, booleanAt(rows[from + i], c));
-          }
+          BooleanValues.gather(
+              packedBooleans,
+              column.values.segment,
+              column.validity.segment,
+              rows,
+              from,
+              count,
+              vectors[c],
+              outRow);
           copied += count;
         }
         case INTERNAL_ID -> {
-          MemorySegment offsets = column.offsets.segment;
-          for (int i = 0; i < count; i++) {
-            long at = rows[from + i] << 3;
-            out.setId(i, in.get(NativeLayouts.LE_LONG, at), offsets.get(NativeLayouts.LE_LONG, at));
-          }
+          InternalIdValues.gather(
+              column.values.segment,
+              column.offsets.segment,
+              column.validity.segment,
+              rows,
+              from,
+              count,
+              vectors[c],
+              outRow);
           copied += 16L * count;
         }
-        case STRING -> throw new AssertionError("handled above");
-      }
-      if (out.layout().nullable()) {
-        MemorySegment validity = column.validity.segment;
-        out.fillAllValid();
-        for (int i = 0; i < count; i++) {
-          if (!Validity.isValid(validity, rows[from + i])) {
-            out.setNull(i);
-          }
+        case UTF8 -> {
+          Utf8Values.gather(
+              column.bytes.segment,
+              column.offsets.segment,
+              column.validity.segment,
+              rows,
+              from,
+              count,
+              vectors[c],
+              outRow);
+          copied += Utf8Values.storedByteCount(column.offsets.segment, rows, from, count);
+          copied += 4L * count;
         }
       }
     }
     copiedBytes += copied;
     metrics.recordCopy(CopyReason.RESULT, copied);
     return copied;
-  }
-
-  private long gatherStrings(
-      Column column, long[] rows, int from, int count, ValueVector vector, int outRow) {
-    MemorySegment offsets = column.offsets.segment;
-    long total = 0;
-    for (int i = 0; i < count; i++) {
-      long at = rows[from + i] << 3;
-      total += offsets.get(NativeLayouts.LE_LONG, at + 8) - offsets.get(NativeLayouts.LE_LONG, at);
-    }
-    long cursor = vector.reserveUtf8(outRow, total);
-    VectorView out = vector.openWriteView(outRow, outRow + count);
-    MemorySegment data = out.data();
-    MemorySegment endOffsets = out.offsets();
-    long base = out.base();
-    MemorySegment bytes = column.bytes.segment;
-    MemorySegment validity = column.validity.segment;
-    boolean nullable = out.layout().nullable();
-    if (nullable) {
-      out.fillAllValid();
-    }
-    for (int i = 0; i < count; i++) {
-      long at = rows[from + i] << 3;
-      long start = offsets.get(NativeLayouts.LE_LONG, at);
-      long length = offsets.get(NativeLayouts.LE_LONG, at + 8) - start;
-      MemorySegment.copy(bytes, start, data, cursor, length);
-      cursor += length;
-      endOffsets.set(NativeLayouts.LE_INT, (base + i + 1) << 2, (int) cursor);
-      if (nullable && !Validity.isValid(validity, rows[from + i])) {
-        out.setNull(i);
-      }
-    }
-    vector.commitUtf8(outRow, count);
-    return total + 4L * count;
   }
 
   /**
@@ -616,7 +484,7 @@ final class RowBuffer implements AutoCloseable {
     for (int c = 0; c < columns.length; c++) {
       Column column = columns[c];
       Column in = source.columns[c];
-      if (in.kind != column.kind || in.width != column.width) {
+      if (in.form != column.form) {
         throw new IllegalArgumentException("row buffers differ in column " + c);
       }
       MemorySegment validityIn = in.validity.segment;
@@ -626,61 +494,45 @@ final class RowBuffer implements AutoCloseable {
           Validity.setValid(validityOut, this.rows + i);
         }
       }
-      switch (column.kind) {
-        case FIXED -> {
-          long width = column.width;
-          for (int i = 0; i < count; i++) {
-            MemorySegment.copy(
-                in.values.segment,
-                rows[i] * width,
-                column.values.segment,
-                (this.rows + i) * width,
-                width);
-          }
-          copied += width * count;
+      switch (column.form) {
+        case FIXED_1, FIXED_2, FIXED_4, FIXED_8, FIXED_16 -> {
+          FixedWidthValues.appendRows(
+              column.form, in.values.segment, rows, count, column.values.segment, this.rows);
+          copied += (long) column.form.byteWidth() * count;
         }
         case BOOLEAN -> {
-          for (int i = 0; i < count; i++) {
-            boolean value = source.booleanAt(rows[i], c);
-            if (packedBooleans) {
-              if (value) {
-                Validity.setValid(column.values.segment, this.rows + i);
-              }
-            } else {
-              column.values.segment.set(ValueLayout.JAVA_BYTE, this.rows + i, value ? (byte) 1 : 0);
-            }
-          }
+          BooleanValues.appendRows(
+              packedBooleans, in.values.segment, rows, count, column.values.segment, this.rows);
           copied += count;
         }
         case INTERNAL_ID -> {
-          for (int i = 0; i < count; i++) {
-            long from = rows[i] << 3;
-            long to = (this.rows + i) << 3;
-            column.values.segment.set(
-                NativeLayouts.LE_LONG, to, in.values.segment.get(NativeLayouts.LE_LONG, from));
-            column.offsets.segment.set(
-                NativeLayouts.LE_LONG, to, in.offsets.segment.get(NativeLayouts.LE_LONG, from));
-          }
+          InternalIdValues.appendRows(
+              in.values.segment,
+              in.offsets.segment,
+              rows,
+              count,
+              column.values.segment,
+              column.offsets.segment,
+              this.rows);
           copied += 16L * count;
         }
-        case STRING -> {
+        case UTF8 -> {
           MemorySegment ends = in.offsets.segment;
           long total = 0;
           for (int i = 0; i < count; i++) {
-            long at = rows[i] << 3;
-            total += ends.get(NativeLayouts.LE_LONG, at + 8) - ends.get(NativeLayouts.LE_LONG, at);
+            total += Utf8Values.end(ends, rows[i]) - Utf8Values.start(ends, rows[i]);
           }
           ensureBytes(column, MemorySizes.checkedAdd(column.bytesUsed, total));
-          long cursor = column.bytesUsed;
-          for (int i = 0; i < count; i++) {
-            long at = rows[i] << 3;
-            long start = ends.get(NativeLayouts.LE_LONG, at);
-            long length = ends.get(NativeLayouts.LE_LONG, at + 8) - start;
-            MemorySegment.copy(in.bytes.segment, start, column.bytes.segment, cursor, length);
-            cursor += length;
-            column.offsets.segment.set(NativeLayouts.LE_LONG, (this.rows + i + 1) << 3, cursor);
-          }
-          column.bytesUsed = cursor;
+          column.bytesUsed =
+              Utf8Values.appendRows(
+                  in.bytes.segment,
+                  ends,
+                  rows,
+                  count,
+                  column.bytes.segment,
+                  column.offsets.segment,
+                  this.rows,
+                  column.bytesUsed);
           copied += total + 8L * count;
         }
       }
@@ -690,46 +542,14 @@ final class RowBuffer implements AutoCloseable {
     metrics.recordCompaction(count, copied);
   }
 
-  private long copyStrings(Column column, long start, int count, ValueVector vector) {
-    MemorySegment offsets = column.offsets.segment;
-    long first = offsets.get(NativeLayouts.LE_LONG, start << 3);
-    long last = offsets.get(NativeLayouts.LE_LONG, (start + count) << 3);
-    long cursor = vector.reserveUtf8(0, last - first);
-    VectorView out = vector.openWriteView(0, count);
-    MemorySegment data = out.data();
-    MemorySegment endOffsets = out.offsets();
-    long base = out.base();
-    MemorySegment.copy(column.bytes.segment, first, data, cursor, last - first);
-    for (int i = 0; i < count; i++) {
-      long end = offsets.get(NativeLayouts.LE_LONG, (start + i + 1) << 3);
-      endOffsets.set(NativeLayouts.LE_INT, (base + i + 1) << 2, (int) (cursor + end - first));
-    }
-    copyValidity(column, start, count, out);
-    vector.commitUtf8(0, count);
-    return last - first + 4L * count;
+  /** The value form of column {@code column}. */
+  ValueForm form(int column) {
+    return columns[column].form;
   }
 
-  private static void copyValidity(Column column, long start, int count, VectorView out) {
-    if (!out.layout().nullable()) {
-      return;
-    }
-    MemorySegment validity = column.validity.segment;
-    out.fillAllValid();
-    for (int i = 0; i < count; i++) {
-      if (!Validity.isValid(validity, start + i)) {
-        out.setNull(i);
-      }
-    }
-  }
-
-  /** The storage kind of column {@code column}. */
-  Kind kind(int column) {
-    return columns[column].kind;
-  }
-
-  /** The value width in bytes of a fixed-width column. */
+  /** The storage width in bytes of a column; see {@link ValueForm#byteWidth()}. */
   int width(int column) {
-    return columns[column].width;
+    return columns[column].form.byteWidth();
   }
 
   /**
@@ -820,8 +640,7 @@ final class RowBuffer implements AutoCloseable {
 
   /** The Boolean value of a Boolean column's row, one byte or one bit per row. */
   boolean booleanAt(long row, int column) {
-    MemorySegment in = columns[column].values.segment;
-    return packedBooleans ? Validity.isValid(in, row) : in.get(ValueLayout.JAVA_BYTE, row) != 0;
+    return BooleanValues.at(packedBooleans, columns[column].values.segment, row);
   }
 
   boolean isNull(long row, int column) {
@@ -830,52 +649,45 @@ final class RowBuffer implements AutoCloseable {
 
   long getFixed(long row, int column) {
     Column c = columns[column];
-    MemorySegment in = c.values.segment;
-    return switch (c.kind) {
+    return switch (c.form) {
+      case FIXED_1, FIXED_2, FIXED_4, FIXED_8 ->
+          FixedWidthValues.longAt(c.form, c.values.segment, row);
       case BOOLEAN -> booleanAt(row, column) ? 1 : 0;
-      case FIXED ->
-          switch (c.width) {
-            case 8 -> in.get(NativeLayouts.LE_LONG, row << 3);
-            case 4 -> in.get(NativeLayouts.LE_INT, row << 2);
-            case 2 -> in.get(NativeLayouts.LE_SHORT, row << 1);
-            case 1 -> in.get(ValueLayout.JAVA_BYTE, row);
-            default -> throw new IllegalStateException("unsupported fixed width " + c.width);
-          };
-      case STRING, INTERNAL_ID ->
-          throw new IllegalStateException("column " + column + " is " + c.kind);
+      case FIXED_16, UTF8, INTERNAL_ID ->
+          throw new IllegalStateException("column " + column + " is " + c.form);
     };
   }
 
   /** The low 64 bits of a 16-byte {@code INT128} value. */
   long int128LowAt(long row, int column) {
-    return int128Values(column).get(NativeLayouts.LE_LONG, row << 4);
+    return FixedWidthValues.int128LowAt(int128Values(column), row);
   }
 
   /** The high 64 bits, sign included, of a 16-byte {@code INT128} value. */
   long int128HighAt(long row, int column) {
-    return int128Values(column).get(NativeLayouts.LE_LONG, (row << 4) + 8);
+    return FixedWidthValues.int128HighAt(int128Values(column), row);
   }
 
   private MemorySegment int128Values(int column) {
     Column c = columns[column];
-    if (c.kind != Kind.FIXED || c.width != 16) {
+    if (c.form != ValueForm.FIXED_16) {
       throw new IllegalStateException("column " + column + " has no 16-byte values");
     }
     return c.values.segment;
   }
 
   long tableIdAt(long row, int column) {
-    return columns[column].values.segment.get(NativeLayouts.LE_LONG, row << 3);
+    return InternalIdValues.tableIdAt(columns[column].values.segment, row);
   }
 
   long offsetAt(long row, int column) {
-    return columns[column].offsets.segment.get(NativeLayouts.LE_LONG, row << 3);
+    return InternalIdValues.offsetAt(columns[column].offsets.segment, row);
   }
 
   byte[] bytesAt(long row, int column) {
     Column c = columns[column];
-    long start = c.offsets.segment.get(NativeLayouts.LE_LONG, row << 3);
-    long end = c.offsets.segment.get(NativeLayouts.LE_LONG, (row + 1) << 3);
+    long start = Utf8Values.start(c.offsets.segment, row);
+    long end = Utf8Values.end(c.offsets.segment, row);
     return c.bytes.segment.asSlice(start, end - start).toArray(ValueLayout.JAVA_BYTE);
   }
 
@@ -899,12 +711,11 @@ final class RowBuffer implements AutoCloseable {
     long stringOffsets = MemorySizes.checkedMultiply(MemorySizes.checkedAdd(next, 1), Long.BYTES);
     for (Column column : columns) {
       grow(column.validity, validityBytes, (capacity + 63) / 64 * 8);
-      switch (column.kind) {
-        case FIXED ->
-            grow(
-                column.values,
-                MemorySizes.checkedMultiply(next, column.width),
-                capacity * column.width);
+      switch (column.form) {
+        case FIXED_1, FIXED_2, FIXED_4, FIXED_8, FIXED_16 -> {
+          int width = column.form.byteWidth();
+          grow(column.values, MemorySizes.checkedMultiply(next, width), capacity * width);
+        }
         case BOOLEAN ->
             grow(
                 column.values,
@@ -914,7 +725,7 @@ final class RowBuffer implements AutoCloseable {
           grow(column.values, eightByteValues, capacity * 8);
           grow(column.offsets, eightByteValues, capacity * 8);
         }
-        case STRING -> {
+        case UTF8 -> {
           grow(column.offsets, stringOffsets, capacity == 0 ? 0 : (capacity + 1) * 8);
           if (column.bytes.segment == null) {
             grow(column.bytes, Math.max(initialStringBytes, 64), 0);

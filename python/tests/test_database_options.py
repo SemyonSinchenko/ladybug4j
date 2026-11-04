@@ -45,7 +45,7 @@ def test_default_codegen_mode_compiles_nothing(jvm):
         assert generated_batches(profile(database, FILTERS)) == 0
 
 
-@pytest.mark.parametrize("codegen", ["tiered", "verify", "eager"])
+@pytest.mark.parametrize("codegen", ["tiered", "adaptive", "verify", "eager"])
 def test_every_mode_runs_the_query(jvm, codegen):
     with ladybug4j.Database(BENCHMARK_DB, codegen=codegen) as database:
         compiled = ladybug4j.Connection(database).execute(FILTERS).get_as_arrow()
@@ -70,5 +70,5 @@ def test_invalid_codegen_opens_nothing(codegen):
     with pytest.raises(ladybug4j.Ladybug4jError) as raised:
         ladybug4j.Database(BENCHMARK_DB, codegen=codegen)
     assert raised.value.code == "LBJ-python-invalid-argument"
-    assert "interpreted, eager, tiered, verify" in raised.value.message
+    assert "interpreted, eager, tiered, adaptive, verify" in raised.value.message
     assert len(_jvm._open_databases) == opened

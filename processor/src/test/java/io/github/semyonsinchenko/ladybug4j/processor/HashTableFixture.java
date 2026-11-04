@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctions;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -243,9 +244,9 @@ final class HashTableFixture implements AutoCloseable {
       SelectionVector all = SelectionVector.all(0, count);
       for (int k = 0; k < keyVectors.length; k++) {
         if (k == 0) {
-          VectorHashFunctions.computeHash(types.get(k), keyVectors[k], all, hashView);
+          VectorHashFunctions.computeHash(KeyType.of(types.get(k)), keyVectors[k], all, hashView);
         } else {
-          VectorHashFunctions.combineHash(types.get(k), keyVectors[k], all, hashView);
+          VectorHashFunctions.combineHash(KeyType.of(types.get(k)), keyVectors[k], all, hashView);
         }
       }
     }

@@ -16,6 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
@@ -173,7 +174,14 @@ class VectorKeyEqualityTest {
             IllegalArgumentException.class,
             () ->
                 VectorKeyEquality.equalsAt(
-                    keyType, longs, positions(0, 1), longs, positions(0, 1), 2, false, view));
+                    KeyType.of(keyType),
+                    longs,
+                    positions(0, 1),
+                    longs,
+                    positions(0, 1),
+                    2,
+                    false,
+                    view));
       }
     } finally {
       longs.close();
@@ -235,7 +243,14 @@ class VectorKeyEqualityTest {
       try (ValueVector out = output()) {
         VectorView view = out.openWriteView(0, pairs);
         VectorKeyEquality.equalsAt(
-            type, left, positions(leftRows), right, positions(rightRows), pairs, false, view);
+            KeyType.of(type),
+            left,
+            positions(leftRows),
+            right,
+            positions(rightRows),
+            pairs,
+            false,
+            view);
         VectorView l = left.view();
         VectorView r = right.view();
         int compared = 0;
@@ -281,7 +296,7 @@ class VectorKeyEqualityTest {
       try (ValueVector out = output()) {
         VectorView view = out.openWriteView(0, 3);
         VectorKeyEquality.equalsAt(
-            type, keys, positions(1, 2, 0), keys, positions(0, 2, 0), 3, true, view);
+            KeyType.of(type), keys, positions(1, 2, 0), keys, positions(0, 2, 0), 3, true, view);
         assertResults(view, true, false, true);
       } finally {
         keys.close();

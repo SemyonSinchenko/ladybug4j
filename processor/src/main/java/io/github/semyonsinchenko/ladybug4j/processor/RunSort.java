@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 
@@ -146,7 +147,7 @@ final class RunSort {
         return;
       }
       int key = keys.stringKey(stringIndex);
-      long end = keys.offset(key) + OrderKeys.KeyKind.STRING.width;
+      long end = keys.offset(key) + OrderKeys.orderKeyBytes(ValueForm.UTF8);
       int start = from;
       while (start < to) {
         int stop = start + 1;

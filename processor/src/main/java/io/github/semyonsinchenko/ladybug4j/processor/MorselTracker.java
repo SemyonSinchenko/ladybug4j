@@ -33,6 +33,7 @@ final class MorselTracker {
   private final boolean timed;
   private boolean awaitingFirstClaim;
   private long firstClaimNanos;
+  private long morselCount;
   private final long executionId;
   private final int pipelineId;
   private final int workerIndex;
@@ -97,6 +98,7 @@ final class MorselTracker {
    * that reads it, or null for a source without one; call this before the scan opens the range.
    */
   void morselClaimed(int sourceOperatorId, long start, long end, ScanMetrics scanMetrics) {
+    morselCount++;
     if (awaitingFirstClaim) {
       awaitingFirstClaim = false;
       firstClaimNanos = System.nanoTime();
@@ -120,6 +122,11 @@ final class MorselTracker {
       }
     }
     event.begin();
+  }
+
+  /** The morsels this worker claimed; worker-local, with no synchronization. */
+  long morselCount() {
+    return morselCount;
   }
 
   /**

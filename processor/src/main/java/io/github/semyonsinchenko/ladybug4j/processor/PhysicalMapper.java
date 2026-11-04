@@ -16,6 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
+import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.FactorizationGroup;
@@ -227,7 +228,7 @@ public final class PhysicalMapper {
   private static void requireOrderBy(LogicalOperator.OrderBy orderBy) {
     Schema input = orderBy.child().schema();
     for (BoundExpression key : orderBy.keys()) {
-      if (OrderKeys.KeyKind.of(key.type().id()) == null) {
+      if (OrderKeys.formOf(key.type().id()) == null) {
         throw new PlannerInvariantException(
             "ORDER_BY key " + key.render() + " of type " + key.type().id());
       }
@@ -1202,13 +1203,13 @@ public final class PhysicalMapper {
       listPositions.add(positions);
       listLayouts.add(layouts);
     }
-    List<OrderKeys.KeyKind> kinds = new ArrayList<>();
+    List<ValueForm> kinds = new ArrayList<>();
     List<Boolean> descending = new ArrayList<>();
     List<DataPos> keyPositions = new ArrayList<>();
     int[] keyColumns = new int[orderBy.keys().size()];
     for (int k = 0; k < keyColumns.length; k++) {
       BoundExpression key = orderBy.keys().get(k);
-      kinds.add(OrderKeys.KeyKind.of(key.type().id()));
+      kinds.add(OrderKeys.formOf(key.type().id()));
       descending.add(!orderBy.ascending().get(k));
       keyPositions.add(childLayout.position(key));
       keyColumns[k] = -1;

@@ -307,11 +307,11 @@ public final class FunctionContracts {
           "VectorHashFunctions",
           "LBJ-function-vector-hash-functions",
           Set.of(),
-          "v0.22.1 computeHash and left-to-right combineHash over selected BOOL, INT8-INT64, "
-              + "UINT8-UINT64, FLOAT, DOUBLE, STRING, and INTERNAL_ID keys through KeyHash; null "
-              + "keys hash to NULL_HASH; a Vector API path for "
-              + "null-free INTERNAL_ID keys over ALL or dense bitmask selections, enabled by "
-              + "default only on the measured machine");
+          "v0.22.1 computeHash and left-to-right combineHash over selected BOOL, INT8-INT64,"
+              + " UINT8-UINT64, FLOAT, DOUBLE, STRING, and INTERNAL_ID keys through"
+              + " HashDefinitions; null keys hash to NULL_HASH; a Vector API path for null-free"
+              + " INTERNAL_ID keys over ALL or dense bitmask selections, enabled by default only on"
+              + " the measured machine");
 
   /** Native key equality over position pairs. */
   public static final SupportEntry VECTOR_KEY_EQUALITY =
@@ -320,15 +320,15 @@ public final class FunctionContracts {
           "VectorKeyEquality",
           "LBJ-function-vector-key-equality",
           Set.of(),
-          "v0.22.1 equality of BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, and "
-              + "INTERNAL_ID keys at position pairs through KeyEquality, with an explicit "
-              + "nulls-equal choice");
+          "v0.22.1 equality of BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, and"
+              + " INTERNAL_ID keys at position pairs through ComparisonDefinitions, with an"
+              + " explicit nulls-equal choice");
 
   /** The one scalar native key hash. */
   public static final SupportEntry KEY_HASH =
       implemented(
           "function",
-          "KeyHash",
+          "HashDefinitions",
           "LBJ-function-key-hash",
           Set.of(),
           "v0.22.1 Hash and CombineHash per overload: murmurhash64 of Booleans and of integers"
@@ -341,7 +341,7 @@ public final class FunctionContracts {
   public static final SupportEntry KEY_EQUALITY =
       implemented(
           "function",
-          "KeyEquality",
+          "ComparisonDefinitions",
           "LBJ-function-key-equality",
           Set.of(),
           "v0.22.1 Equals on valid key values: integers and Booleans by value, FLOAT and DOUBLE "

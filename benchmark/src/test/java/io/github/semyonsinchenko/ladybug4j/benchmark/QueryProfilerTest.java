@@ -171,6 +171,16 @@ class QueryProfilerTest {
   }
 
   @Test
+  void adaptiveCodegenModeIsAccepted() throws IOException {
+    Path file = perfDir.resolve("query.cypher");
+    Files.writeString(file, SCAN_EXTEND);
+    QueryProfiler.Arguments arguments =
+        QueryProfiler.parse(
+            args("--db", database().toString(), "--query", "@" + file, "--codegen", "adaptive"));
+    assertEquals(CodegenOptions.Mode.ADAPTIVE, arguments.codegen());
+  }
+
+  @Test
   void missingDatabaseOrQueryFailsBeforeOpening() throws IOException {
     IllegalArgumentException noDatabase =
         assertThrows(

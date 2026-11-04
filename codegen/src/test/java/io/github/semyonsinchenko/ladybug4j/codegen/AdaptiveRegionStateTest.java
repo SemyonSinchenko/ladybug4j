@@ -1,0 +1,248 @@
+package io.github.semyonsinchenko.ladybug4j.codegen;
+
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.call;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.computed;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.filter;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.literal;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.projection;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.ref;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.region;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
+import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
+import io.github.semyonsinchenko.ladybug4j.processor.RegionHarness;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/** The adaptive hand-off, its counters, and its steady-state allocation (design D2/D8). */
+class AdaptiveRegionStateTest {
+
+  private static CodegenOptions adaptive(int threshold) {
+    return CodegenOptions.defaults()
+        .withMode(CodegenOptions.Mode.ADAPTIVE)
+        .withAdaptiveBatchThreshold(threshold);
+  }
+
+  private static StageCompiler.Outcome outcome(RegionCompilation compilation) {
+    return new StageCompiler.Outcome(compilation.factory, null, null, 0, 0, 0);
+  }
+
+  private static AdaptiveRegion adaptiveRegion(
+      ExpressionStageRegion region, CodegenOptions options) {
+    RegionCompilation compilation = RegionCompilation.analyze(null, region);
+    compilation.key = StageCacheKey.of(compilation.ir, options);
+    return new AdaptiveRegion(compilation, options);
+  }
+
+  /**
+   * The scalar filter drops the first morsel's only batch and pulls again; the tap hands the next
+   * morsel's first batch to the adopt-mode generated state, so no morsel has both paths.
+   */
+  @Test
+  void handOffAtAMorselBoundaryRunsTheNextMorselsFirstBatchGenerated() {
+    ExpressionStageRegion region =
+        region(
+            filter(
+                1,
+                call(
+                    "GREATER_THAN",
+                    ref(LogicalTypeId.INT64, 0, 0),
+                    literal(LogicalTypeId.INT64, 5L)),
+                0));
+    CodegenOptions options = adaptive(1_000_000);
+    RegionCompilation compiled = TestStages.compile(region, options);
+    RegionHarness.Spec spec =
+        new RegionHarness.Spec(
+            region,
+            GeneratedRegionStateTest.CHUNKS,
+            GeneratedRegionStateTest.batches(51, 1),
+            List.of());
+    try (RegionHarness.Bench bench = RegionHarness.bench(spec, 0)) {
+      AdaptiveRegion adaptive = adaptiveRegion(region, options);
+      AdaptiveRegionStage stage =
+          new AdaptiveRegionStage(adaptive, RegionHarness.plan(spec), options, null);
+      OperatorLocalState state =
+          stage.createLocalState(
+              bench.worker(),
+              new OperatorLocalState() {
+                private int pull;
+
+                @Override
+                public boolean getNextTuple() {
+                  if (pull == 2) {
+                    return false;
+                  }
+                  bench.claimMorsel();
+                  long value = pull == 0 ? 0L : 10L;
+                  ValueVector values = bench.worker().chunk(0).vector(0);
+                  for (int row = 0; row < 2048; row++) {
+                    values.setLong(row, value);
+                  }
+                  bench.reselect();
+                  pull++;
+                  if (pull == 2) {
+                    adaptive.finished(outcome(compiled), 0, StageCache.Status.HIT);
+                  }
+                  return true;
+                }
+
+                @Override
+                public void close() {}
+              });
+      try {
+        int produced = 0;
+        while (state.getNextTuple()) {
+          produced++;
+        }
+        assertEquals(1, produced, "one batch survives");
+        assertEquals(1, bench.worker().profile().get(QueryProfile.Metric.GENERATED_BATCHES, 1));
+        assertEquals(1, bench.worker().profile().get(QueryProfile.Metric.INTERPRETED_BATCHES, 1));
+        assertEquals(1, bench.worker().profile().get(QueryProfile.Metric.SWITCHED_WORKERS, 1));
+      } finally {
+        state.close();
+      }
+      assertEquals(2, bench.morselCount(), "each pull claimed one morsel");
+    }
+  }
+
+  /** A filter's and a projection's pull after the hand-off returns false without publishing. */
+  @Test
+  void aPullAfterTheHandOffPublishesAndFinalizesNothing() {
+    ExpressionStageRegion filterRegion =
+        region(
+            filter(
+                1,
+                call(
+                    "GREATER_THAN",
+                    ref(LogicalTypeId.INT64, 0, 0),
+                    literal(LogicalTypeId.INT64, 5L)),
+                0));
+    ExpressionStageRegion projectionRegion =
+        region(
+            projection(
+                1,
+                computed(
+                    call(
+                        "GREATER_THAN",
+                        ref(LogicalTypeId.DATE, 0, 2),
+                        literal(LogicalTypeId.DATE, 100)),
+                    0,
+                    6,
+                    false)));
+    for (ExpressionStageRegion region : List.of(filterRegion, projectionRegion)) {
+      RegionHarness.Spec spec =
+          new RegionHarness.Spec(
+              region,
+              GeneratedRegionStateTest.CHUNKS,
+              GeneratedRegionStateTest.batches(71, 1),
+              List.of());
+      try (RegionHarness.Bench bench = RegionHarness.bench(spec, 0)) {
+        OperatorLocalState scalar =
+            bench.scalarState(
+                new OperatorLocalState() {
+                  @Override
+                  public boolean getNextTuple() {
+                    return false;
+                  }
+
+                  @Override
+                  public void close() {}
+                });
+        try {
+          assertTrue(!scalar.getNextTuple(), "a false input ends the operator");
+          for (int operator : region.operatorIds()) {
+            assertEquals(
+                0,
+                bench.worker().profile().get(QueryProfile.Metric.BATCHES, operator),
+                "no batch was published");
+          }
+        } finally {
+          scalar.close();
+        }
+      }
+    }
+  }
+
+  /**
+   * The tap and the scalar chain add no shared write or native allocation per steady-state batch.
+   */
+  @Test
+  void theInterpretedAndGeneratedPathsStayWithinTheShellBudget() {
+    ExpressionStageRegion region =
+        region(
+            projection(
+                1,
+                computed(
+                    call(
+                        "GREATER_THAN",
+                        ref(LogicalTypeId.DATE, 0, 2),
+                        literal(LogicalTypeId.DATE, 100)),
+                    0,
+                    6,
+                    false)));
+    CodegenOptions options = adaptive(1_000_000);
+    RegionCompilation compiled = TestStages.compile(region, options);
+    RegionHarness.Spec spec =
+        new RegionHarness.Spec(
+            region,
+            GeneratedRegionStateTest.CHUNKS,
+            GeneratedRegionStateTest.batches(61, 1),
+            List.of(new DataPos(0, 6)));
+    try (RegionHarness.Bench bench = RegionHarness.bench(spec, 0)) {
+      AdaptiveRegion adaptive = adaptiveRegion(region, options);
+      AdaptiveRegionStage stage =
+          new AdaptiveRegionStage(adaptive, RegionHarness.plan(spec), options, null);
+      OperatorLocalState state = stage.createLocalState(bench.worker(), bench.input());
+      try {
+        bench.reselect();
+        state.getNextTuple();
+        bench.reselect();
+        state.getNextTuple();
+        long owners = bench.ownersAllocated();
+        long interpreted =
+            AllocationBudget.bytesPerIteration(
+                2_000,
+                10_000,
+                () -> {
+                  bench.reselect();
+                  if (!state.getNextTuple()) {
+                    throw new AssertionError("the batch survives");
+                  }
+                });
+        assertTrue(
+            interpreted <= OperatorLocalState.BATCH_SHELL_BUDGET_BYTES,
+            interpreted + " bytes per interpreted batch");
+        adaptive.finished(outcome(compiled), 0, StageCache.Status.HIT);
+        bench.claimMorsel();
+        bench.reselect();
+        state.getNextTuple();
+        bench.reselect();
+        state.getNextTuple();
+        long generated =
+            AllocationBudget.bytesPerIteration(
+                2_000,
+                10_000,
+                () -> {
+                  bench.claimMorsel();
+                  bench.reselect();
+                  if (!state.getNextTuple()) {
+                    throw new AssertionError("the batch survives");
+                  }
+                });
+        assertTrue(
+            generated <= OperatorLocalState.BATCH_SHELL_BUDGET_BYTES,
+            generated + " bytes per generated batch");
+        assertEquals(owners, bench.ownersAllocated(), "no native allocation after the first batch");
+      } finally {
+        state.close();
+      }
+    }
+  }
+}

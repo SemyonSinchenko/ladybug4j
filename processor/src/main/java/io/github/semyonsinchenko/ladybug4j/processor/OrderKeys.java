@@ -3,9 +3,12 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.row.BooleanValues;
+import io.github.semyonsinchenko.ladybug4j.function.row.FixedWidthValues;
+import io.github.semyonsinchenko.ladybug4j.function.row.Utf8Values;
+import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
-import java.nio.ByteOrder;
 import java.util.List;
 
 /**
@@ -29,8 +32,9 @@ import java.util.List;
  * 0x00}/{@code 0xFF} flag: it also orders short strings that differ only in trailing {@code \0}
  * bytes, which native leaves tied.
  *
- * <p>Encoding is one kernel per key and batch: one type dispatch, then a primitive loop over the
- * batch's positions with word-sized big-endian stores and no allocation.
+ * <p>Encoding is one owner call per key and batch: one value-form dispatch, then a primitive loop
+ * over the batch's positions that calls the {@code OrderKeyDefinitions} normalization, with
+ * word-sized big-endian stores and no allocation.
  *
  * <p>Lifetime: immutable plan configuration ({@code IMMUTABLE_PLAN}).
  */
@@ -39,50 +43,51 @@ final class OrderKeys {
   /** The row-number suffix of every record. */
   static final int ROW_NUMBER_BYTES = 8;
 
-  static final int STRING_PREFIX_BYTES = 12;
+  static final int STRING_PREFIX_BYTES = Utf8Values.ORDER_KEY_PREFIX_BYTES;
 
   /** The length byte of a string longer than its prefix. */
-  static final int LONG_STRING = STRING_PREFIX_BYTES + 1;
+  static final int LONG_STRING = Utf8Values.ORDER_KEY_LONG_STRING;
 
   private static final ValueLayout.OfLong BE_LONG =
-      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.BIG_ENDIAN);
-  private static final ValueLayout.OfInt BE_INT =
-      ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.BIG_ENDIAN);
-  private static final ValueLayout.OfShort BE_SHORT =
-      ValueLayout.JAVA_SHORT_UNALIGNED.withOrder(ByteOrder.BIG_ENDIAN);
+      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(java.nio.ByteOrder.BIG_ENDIAN);
 
-  /** The order-key types that binding lets reach the processor. */
-  enum KeyKind {
-    BOOL(2),
-    INT64(9),
-    DATE(5),
-    STRING(1 + STRING_PREFIX_BYTES + 1);
-
-    final int width;
-
-    KeyKind(int width) {
-      this.width = width;
+  /**
+   * The value form of the order-key type {@code type}, or {@code null} when it is not an order-key
+   * type. Admission stays exactly {@code BOOL}, {@code INT64}, {@code DATE} and {@code STRING}.
+   */
+  static ValueForm formOf(LogicalTypeId type) {
+    if (type == LogicalTypeId.BOOL) {
+      return ValueForm.BOOLEAN;
     }
-
-    /** The kind of {@code type}, or {@code null} when it is not an order-key type. */
-    static KeyKind of(LogicalTypeId type) {
-      if (type == LogicalTypeId.BOOL) {
-        return BOOL;
-      }
-      if (type == LogicalTypeId.INT64) {
-        return INT64;
-      }
-      if (type == LogicalTypeId.DATE) {
-        return DATE;
-      }
-      if (type == LogicalTypeId.STRING) {
-        return STRING;
-      }
-      return null;
+    if (type == LogicalTypeId.INT64) {
+      return ValueForm.FIXED_8;
     }
+    if (type == LogicalTypeId.DATE) {
+      return ValueForm.FIXED_4;
+    }
+    if (type == LogicalTypeId.STRING) {
+      return ValueForm.UTF8;
+    }
+    return null;
   }
 
-  private final KeyKind[] kinds;
+  /**
+   * The encoded bytes of one order key of {@code form}.
+   *
+   * @throws IllegalArgumentException for a value form with no order key
+   */
+  static int orderKeyBytes(ValueForm form) {
+    return switch (form) {
+      case BOOLEAN -> 2;
+      case FIXED_8 -> 9;
+      case FIXED_4 -> 5;
+      case UTF8 -> 1 + STRING_PREFIX_BYTES + 1;
+      case FIXED_1, FIXED_2, FIXED_16, INTERNAL_ID ->
+          throw new IllegalArgumentException("no order key for " + form);
+    };
+  }
+
+  private final ValueForm[] forms;
   private final boolean[] descending;
   private final int[] offsets;
   private final int[] payloadColumns;
@@ -94,29 +99,29 @@ final class OrderKeys {
    * @param payloadColumns each key's column in the run's payload buffer, where long strings are
    *     read for a full comparison
    */
-  OrderKeys(List<KeyKind> kinds, List<Boolean> descending, int[] payloadColumns) {
-    if (kinds.isEmpty() || kinds.size() != descending.size()) {
+  OrderKeys(List<ValueForm> forms, List<Boolean> descending, int[] payloadColumns) {
+    if (forms.isEmpty() || forms.size() != descending.size()) {
       throw new IllegalArgumentException("one direction per order key");
     }
-    if (payloadColumns.length != kinds.size()) {
+    if (payloadColumns.length != forms.size()) {
       throw new IllegalArgumentException("one payload column per order key");
     }
-    this.kinds = kinds.toArray(KeyKind[]::new);
-    this.descending = new boolean[kinds.size()];
-    this.offsets = new int[kinds.size()];
+    this.forms = forms.toArray(ValueForm[]::new);
+    this.descending = new boolean[forms.size()];
+    this.offsets = new int[forms.size()];
     this.payloadColumns = payloadColumns.clone();
     int bytes = 0;
     int strings = 0;
-    for (int k = 0; k < this.kinds.length; k++) {
+    for (int k = 0; k < this.forms.length; k++) {
       this.descending[k] = descending.get(k);
       offsets[k] = bytes;
-      bytes += this.kinds[k].width;
-      strings += this.kinds[k] == KeyKind.STRING ? 1 : 0;
+      bytes += orderKeyBytes(this.forms[k]);
+      strings += this.forms[k] == ValueForm.UTF8 ? 1 : 0;
     }
     this.stringKeys = new int[strings];
     int s = 0;
-    for (int k = 0; k < this.kinds.length; k++) {
-      if (this.kinds[k] == KeyKind.STRING) {
+    for (int k = 0; k < this.forms.length; k++) {
+      if (this.forms[k] == ValueForm.UTF8) {
         stringKeys[s++] = k;
       }
     }
@@ -173,98 +178,16 @@ final class OrderKeys {
       int key, VectorView view, int[] positions, int count, MemorySegment records, long first) {
     long stride = recordBytes;
     long at = first * stride + offsets[key];
-    boolean nullable = view.mayHaveNulls();
     boolean desc = descending[key];
-    switch (kinds[key]) {
-      case BOOL -> {
-        short value = desc ? (short) 0xFFFE : 0x0001;
-        short isFalse = desc ? (short) 0xFFFF : 0x0000;
-        short isNull = desc ? 0 : (short) 0xFFFF;
-        for (int i = 0; i < count; i++, at += stride) {
-          int position = positions[i];
-          short encoded =
-              nullable && !view.isValid(position)
-                  ? isNull
-                  : view.getBoolean(position) ? value : isFalse;
-          records.set(BE_SHORT, at, encoded);
-        }
-      }
-      case INT64 -> {
-        byte flag = desc ? (byte) 0xFF : 0;
-        long mask = desc ? -1L : 0L;
-        for (int i = 0; i < count; i++, at += stride) {
-          int position = positions[i];
-          if (nullable && !view.isValid(position)) {
-            records.set(ValueLayout.JAVA_BYTE, at, (byte) ~flag);
-            records.set(BE_LONG, at + 1, ~mask);
-          } else {
-            records.set(ValueLayout.JAVA_BYTE, at, flag);
-            records.set(BE_LONG, at + 1, (view.getLong(position) ^ Long.MIN_VALUE) ^ mask);
-          }
-        }
-      }
-      case DATE -> {
-        byte flag = desc ? (byte) 0xFF : 0;
-        int mask = desc ? -1 : 0;
-        for (int i = 0; i < count; i++, at += stride) {
-          int position = positions[i];
-          if (nullable && !view.isValid(position)) {
-            records.set(ValueLayout.JAVA_BYTE, at, (byte) ~flag);
-            records.set(BE_INT, at + 1, ~mask);
-          } else {
-            records.set(ValueLayout.JAVA_BYTE, at, flag);
-            records.set(BE_INT, at + 1, (view.getInt(position) ^ Integer.MIN_VALUE) ^ mask);
-          }
-        }
-      }
-      case STRING -> encodeStrings(view, positions, count, records, at, nullable, desc);
-    }
-  }
-
-  private void encodeStrings(
-      VectorView view,
-      int[] positions,
-      int count,
-      MemorySegment records,
-      long at,
-      boolean nullable,
-      boolean desc) {
-    long stride = recordBytes;
-    MemorySegment data = view.data();
-    byte flag = desc ? (byte) 0xFF : 0;
-    long mask = desc ? -1L : 0L;
-    for (int i = 0; i < count; i++, at += stride) {
-      int position = positions[i];
-      if (nullable && !view.isValid(position)) {
-        records.set(ValueLayout.JAVA_BYTE, at, (byte) ~flag);
-        records.set(BE_LONG, at + 1, ~mask);
-        records.set(BE_INT, at + 9, (int) ~mask);
-        records.set(ValueLayout.JAVA_BYTE, at + 13, (byte) ~flag);
-        continue;
-      }
-      long start = view.utf8Start(position);
-      long length = view.utf8End(position) - start;
-      long high;
-      int low;
-      if (length >= STRING_PREFIX_BYTES) {
-        high = data.get(BE_LONG, start);
-        low = data.get(BE_INT, start + 8);
-      } else {
-        high = 0;
-        low = 0;
-        for (int b = 0; b < length; b++) {
-          long value = Byte.toUnsignedLong(data.get(ValueLayout.JAVA_BYTE, start + b));
-          if (b < 8) {
-            high |= value << (56 - 8 * b);
-          } else {
-            low |= (int) (value << (24 - 8 * (b - 8)));
-          }
-        }
-      }
-      records.set(ValueLayout.JAVA_BYTE, at, flag);
-      records.set(BE_LONG, at + 1, high ^ mask);
-      records.set(BE_INT, at + 9, low ^ (int) mask);
-      records.set(ValueLayout.JAVA_BYTE, at + 13, (byte) (Math.min(length, LONG_STRING) ^ flag));
+    switch (forms[key]) {
+      case BOOLEAN ->
+          BooleanValues.encodeOrderKeys(view, positions, count, records, at, stride, desc);
+      case FIXED_8, FIXED_4 ->
+          FixedWidthValues.encodeOrderKeys(
+              forms[key], view, positions, count, records, at, stride, desc);
+      case UTF8 -> Utf8Values.encodeOrderKeys(view, positions, count, records, at, stride, desc);
+      case FIXED_1, FIXED_2, FIXED_16, INTERNAL_ID ->
+          throw new IllegalStateException("unreachable order-key form " + forms[key]);
     }
   }
 
@@ -286,7 +209,7 @@ final class OrderKeys {
     long mismatch =
         MemorySegment.mismatch(aRecords, aAt, aAt + keyBytes, bRecords, bAt, bAt + keyBytes);
     for (int key : stringKeys) {
-      if (mismatch >= 0 && offsets[key] + KeyKind.STRING.width > mismatch) {
+      if (mismatch >= 0 && offsets[key] + orderKeyBytes(ValueForm.UTF8) > mismatch) {
         break;
       }
       if (!isLongString(aRecords, a, key)) {
@@ -297,16 +220,16 @@ final class OrderKeys {
       long bRow = rowNumber(bRecords, b);
       MemorySegment aEnds = aStore.offsets(column);
       MemorySegment bEnds = bStore.offsets(column);
-      long aStart = aEnds.get(NativeLayouts.LE_LONG, aRow << 3);
-      long bStart = bEnds.get(NativeLayouts.LE_LONG, bRow << 3);
+      long aStart = Utf8Values.start(aEnds, aRow);
+      long bStart = Utf8Values.start(bEnds, bRow);
       int order =
           compareBytes(
               aStore.bytes(column),
               aStart,
-              aEnds.get(NativeLayouts.LE_LONG, (aRow + 1) << 3) - aStart,
+              Utf8Values.length(aEnds, aRow),
               bStore.bytes(column),
               bStart,
-              bEnds.get(NativeLayouts.LE_LONG, (bRow + 1) << 3) - bStart);
+              Utf8Values.length(bEnds, bRow));
       if (order != 0) {
         return descending[key] ? -order : order;
       }
@@ -338,7 +261,7 @@ final class OrderKeys {
     long mismatch =
         MemorySegment.mismatch(records, aAt, aAt + keyBytes, records, bAt, bAt + keyBytes);
     for (int key : stringKeys) {
-      if (mismatch >= 0 && offsets[key] + KeyKind.STRING.width > mismatch) {
+      if (mismatch >= 0 && offsets[key] + orderKeyBytes(ValueForm.UTF8) > mismatch) {
         break;
       }
       if (!isLongString(records, a, key)) {
@@ -350,7 +273,7 @@ final class OrderKeys {
       int column = payloadColumns[key];
       long bRow = rowNumber(records, b);
       MemorySegment ends = store.offsets(column);
-      long bStart = ends.get(NativeLayouts.LE_LONG, bRow << 3);
+      long bStart = Utf8Values.start(ends, bRow);
       int order =
           compareBytes(
               view.data(),
@@ -358,7 +281,7 @@ final class OrderKeys {
               view.utf8End(position) - aStart,
               store.bytes(column),
               bStart,
-              ends.get(NativeLayouts.LE_LONG, (bRow + 1) << 3) - bStart);
+              Utf8Values.length(ends, bRow));
       if (order != 0) {
         return descending[key] ? -order : order;
       }

@@ -338,11 +338,12 @@ record RunnerOptions(
             case "interpreted" -> CodegenOptions.Mode.INTERPRETED;
             case "eager" -> CodegenOptions.Mode.EAGER;
             case "tiered" -> CodegenOptions.Mode.TIERED;
+            case "adaptive" -> CodegenOptions.Mode.ADAPTIVE;
             default ->
                 throw new IllegalArgumentException(
                     "unknown mode '"
                         + part.strip()
-                        + "'; --modes accepts interpreted, eager and tiered");
+                        + "'; --modes accepts interpreted, eager, tiered and adaptive");
           };
       if (modes.contains(mode)) {
         throw new IllegalArgumentException("--modes lists " + part.strip() + " twice");

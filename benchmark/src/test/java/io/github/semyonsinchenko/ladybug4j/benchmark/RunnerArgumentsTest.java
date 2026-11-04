@@ -124,7 +124,7 @@ class RunnerArgumentsTest {
   void unknownModesAreRejectedWithTheAcceptedModes() throws IOException {
     for (String mode : List.of("verify", "fast", "interpreted,verify")) {
       rejected(
-          "--modes accepts interpreted, eager and tiered",
+          "--modes accepts interpreted, eager, tiered and adaptive",
           "--db",
           db(),
           "--queries",
@@ -132,6 +132,28 @@ class RunnerArgumentsTest {
           "--modes",
           mode);
     }
+  }
+
+  @Test
+  void adaptiveModeIsAccepted() throws IOException {
+    RunnerOptions options =
+        RunnerOptions.parse(
+            new String[] {
+              "--db",
+              db(),
+              "--queries",
+              validQueries().toString(),
+              "--modes",
+              "interpreted,eager,adaptive"
+            },
+            directory,
+            "stamp");
+    assertEquals(
+        List.of(
+            CodegenOptions.Mode.INTERPRETED,
+            CodegenOptions.Mode.EAGER,
+            CodegenOptions.Mode.ADAPTIVE),
+        options.modes());
   }
 
   @Test
@@ -287,7 +309,7 @@ class RunnerArgumentsTest {
     return switch (option) {
       case "--db" -> db();
       case "--queries" -> directory.resolve("queries.json").toString();
-      case "--modes" -> "interpreted,eager,tiered";
+      case "--modes" -> "interpreted,eager,tiered,adaptive";
       case "--warmup-min",
           "--warmup-max",
           "--measure-max",

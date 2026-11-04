@@ -67,6 +67,7 @@ final class GeneratedRegionState implements OperatorLocalState {
   private final OperatorProfile profile;
   private final ResultSet resultSet;
   private final boolean install;
+  private final boolean adopt;
   private final StageFrame frame;
   private final int firstOperator;
   private final int[] operatorIds;
@@ -82,6 +83,7 @@ final class GeneratedRegionState implements OperatorLocalState {
   private final SelectionForm[] inputForm;
   private final long[] inputSelected;
   private final ValueVector[] outputs;
+  private final boolean[] adoptedOutput;
   private final VectorView[] outputViews;
   private final int[] outputDomain;
   private final DataChunk[] ownedChunks;
@@ -115,6 +117,21 @@ final class GeneratedRegionState implements OperatorLocalState {
    */
   GeneratedRegionState(
       GeneratedRegionStage plan, WorkerContext worker, OperatorLocalState input, boolean install) {
+    this(plan, worker, input, install, false);
+  }
+
+  /**
+   * Creates the state over {@code input}. With {@code adopt} true the state writes into the vectors
+   * and operator-owned chunks the region's scalar operators already installed, allocates no output
+   * vectors, and closes only its own scratch; a layout or capacity mismatch fails with {@link
+   * LayoutMismatch} before any work.
+   */
+  GeneratedRegionState(
+      GeneratedRegionStage plan,
+      WorkerContext worker,
+      OperatorLocalState input,
+      boolean install,
+      boolean adopt) {
     this.plan = plan;
     this.ir = plan.ir;
     this.worker = worker;
@@ -122,6 +139,7 @@ final class GeneratedRegionState implements OperatorLocalState {
     this.profile = worker.profile();
     this.resultSet = worker.resultSet();
     this.install = install;
+    this.adopt = adopt;
     this.operatorIds = ir.region().operatorIds().stream().mapToInt(Integer::intValue).toArray();
     this.firstOperator = operatorIds[0];
     this.pipeline = worker.pipeline().id();
@@ -172,6 +190,7 @@ final class GeneratedRegionState implements OperatorLocalState {
     inputSelected = new long[domains];
     List<StageIR.WriteColumn> writes = ir.writes();
     outputs = new ValueVector[writes.size()];
+    adoptedOutput = new boolean[writes.size()];
     outputViews = new VectorView[writes.size()];
     outputDomain = new int[writes.size()];
     ownedChunks = new DataChunk[writes.size()];
@@ -304,6 +323,40 @@ final class GeneratedRegionState implements OperatorLocalState {
     var layout = GeneratedRegionStage.outputLayout(node.physicalType());
     int o = write.output();
     DataPos target = write.target();
+    if (adopt) {
+      DataChunk chunk = worker.chunk(target.chunkPosition());
+      ValueVector vector = write.flat() ? chunk.vector(0) : chunk.vector(target.vectorPosition());
+      if (vector == null) {
+        throw new LayoutMismatch(
+            "operator #" + write.operatorId() + " installed no vector at " + target);
+      }
+      if (!vector.layout().equals(layout)) {
+        throw new LayoutMismatch(
+            "operator #"
+                + write.operatorId()
+                + " installed "
+                + vector.layout()
+                + " at "
+                + target
+                + ", the generated output is "
+                + layout);
+      }
+      if (vector.capacity() < chunk.capacity()) {
+        throw new LayoutMismatch(
+            "operator #"
+                + write.operatorId()
+                + " installed capacity "
+                + vector.capacity()
+                + " at "
+                + target
+                + ", less than the chunk's "
+                + chunk.capacity());
+      }
+      outputs[o] = vector;
+      outputDomain[o] = write.flat() ? -1 : ir.domainIndex(node.domain());
+      adoptedOutput[o] = true;
+      return;
+    }
     if (!write.flat()) {
       DataChunk chunk = worker.chunk(target.chunkPosition());
       ValueVector vector =
@@ -443,6 +496,10 @@ final class GeneratedRegionState implements OperatorLocalState {
 
   StageFrame frame() {
     return frame;
+  }
+
+  StageIR ir() {
+    return ir;
   }
 
   ValueVector output(int output) {
@@ -662,6 +719,10 @@ final class GeneratedRegionState implements OperatorLocalState {
 
   private RuntimeException closeOutputs(RuntimeException failure) {
     for (int o = outputs.length - 1; o >= 0; o--) {
+      if (adoptedOutput[o]) {
+        // The scalar operators own the adopted vectors and close them.
+        continue;
+      }
       try {
         if (ownedChunks[o] != null) {
           ownedChunks[o].close();
@@ -673,5 +734,12 @@ final class GeneratedRegionState implements OperatorLocalState {
       }
     }
     return failure;
+  }
+
+  /** An adopt-mode output does not match the generated stage's output layout or capacity. */
+  static final class LayoutMismatch extends IllegalStateException {
+    LayoutMismatch(String detail) {
+      super(detail);
+    }
   }
 }

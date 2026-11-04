@@ -17,12 +17,15 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
 import java.lang.foreign.MemorySegment;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.SplittableRandom;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -413,5 +416,172 @@ class AggregateFunctionTest {
             + measured[1]
             + " for "
             + CAPACITY);
+  }
+
+  @Test
+  void minAndMaxAgreeWithTheComparisonDefinitionsForEveryValueType() {
+    SplittableRandom random = new SplittableRandom(11);
+    int[] all = range(64);
+
+    ValueVector bools = keep(TestVectors.bools(state, governor, scope, randomBools(random, 64)));
+    assertMinMax(bools, all, PhysicalTypeId.BOOL, VectorLayout.booleanLayout(true));
+
+    Long[] longs = new Long[64];
+    for (int i = 0; i < longs.length; i++) {
+      longs[i] =
+          i == 0
+              ? Long.valueOf(Long.MAX_VALUE)
+              : i == 1
+                  ? Long.valueOf(Long.MIN_VALUE)
+                  : i % 9 == 4 ? null : Long.valueOf(random.nextLong());
+    }
+    assertMinMax(int64(longs), all, PhysicalTypeId.INT64, INT64);
+
+    Integer[] dates = new Integer[64];
+    for (int i = 0; i < dates.length; i++) {
+      dates[i] =
+          i == 0
+              ? Integer.valueOf(Integer.MAX_VALUE)
+              : i == 1
+                  ? Integer.valueOf(Integer.MIN_VALUE)
+                  : i % 7 == 3 ? null : Integer.valueOf(random.nextInt());
+    }
+    assertMinMax(
+        keep(TestVectors.int32(state, governor, scope, dates)),
+        all,
+        PhysicalTypeId.INT32,
+        VectorLayout.fixedWidth(4, true));
+
+    String[] strings = new String[64];
+    for (int i = 0; i < strings.length; i++) {
+      strings[i] =
+          i == 0
+              ? ""
+              : i == 1
+                  ? "abcdefghijklmnop" // longer than the 12-byte prefix
+                  : i == 2
+                      ? "abcdefghijkl" // exactly the prefix
+                      : i == 3
+                          ? "abcdefghijklZ" // shares the prefix
+                          : i == 4 ? null : randomString(random);
+    }
+    assertMinMax(
+        keep(TestVectors.strings(state, governor, scope, strings)),
+        all,
+        PhysicalTypeId.STRING,
+        VectorLayout.utf8(true));
+  }
+
+  private void assertMinMax(
+      ValueVector values, int[] positions, PhysicalTypeId type, VectorLayout layout) {
+    Object expectedMin = expected(values, type, true);
+    Object expectedMax = expected(values, type, false);
+    assertEquals(
+        expectedMin, runMinMax(AggregateKind.MIN, type, values, positions, layout), type + " MIN");
+    assertEquals(
+        expectedMax, runMinMax(AggregateKind.MAX, type, values, positions, layout), type + " MAX");
+  }
+
+  private Object runMinMax(
+      AggregateKind kind,
+      PhysicalTypeId type,
+      ValueVector values,
+      int[] positions,
+      VectorLayout layout) {
+    Area area = new Area(kind, type, 4).at(0, 0);
+    int[] one = new int[1];
+    for (int position : positions) {
+      one[0] = position;
+      area.function.updateEach(area.entries, 1, values.view(), one, 1);
+    }
+    return result(area, 0, layout);
+  }
+
+  private static Object expected(ValueVector values, PhysicalTypeId type, boolean minimum) {
+    VectorView view = values.view();
+    Object best = null;
+    for (int row = 0; row < view.count(); row++) {
+      if (!view.isValid(row)) {
+        continue;
+      }
+      boolean replace;
+      Object candidate;
+      if (type == PhysicalTypeId.STRING) {
+        String text = utf8(view, row);
+        candidate = text;
+        replace =
+            best == null
+                || (minimum
+                    ? compareStrings(view, row, (String) best) < 0
+                    : compareStrings(view, row, (String) best) > 0);
+      } else {
+        candidate =
+            switch (type) {
+              case BOOL -> view.getBoolean(row);
+              case INT64 -> view.getLong(row);
+              case INT32 -> view.getInt(row);
+              default -> throw new AssertionError(type);
+            };
+        replace =
+            best == null
+                || switch (type) {
+                  case BOOL ->
+                      minimum
+                          ? ComparisonDefinitions.lessThanBool((Boolean) candidate, (Boolean) best)
+                          : ComparisonDefinitions.greaterThanBool(
+                              (Boolean) candidate, (Boolean) best);
+                  case INT64 ->
+                      minimum
+                          ? ComparisonDefinitions.lessThanInt64((Long) candidate, (Long) best)
+                          : ComparisonDefinitions.greaterThanInt64((Long) candidate, (Long) best);
+                  case INT32 ->
+                      minimum
+                          ? ComparisonDefinitions.lessThanInt32((Integer) candidate, (Integer) best)
+                          : ComparisonDefinitions.greaterThanInt32(
+                              (Integer) candidate, (Integer) best);
+                  default -> throw new AssertionError(type);
+                };
+      }
+      if (replace) {
+        best = candidate;
+      }
+    }
+    return best;
+  }
+
+  private static int compareStrings(VectorView view, int row, String stored) {
+    byte[] storedBytes = stored.getBytes(StandardCharsets.UTF_8);
+    return ScalarFunctions.compareBytes(
+        view.data(),
+        view.utf8Start(row),
+        (int) (view.utf8End(row) - view.utf8Start(row)),
+        MemorySegment.ofArray(storedBytes),
+        0,
+        storedBytes.length);
+  }
+
+  private static String utf8(VectorView view, int row) {
+    long start = view.utf8Start(row);
+    long length = view.utf8End(row) - start;
+    return new String(
+        view.data().asSlice(start, length).toArray(java.lang.foreign.ValueLayout.JAVA_BYTE),
+        StandardCharsets.UTF_8);
+  }
+
+  private static Boolean[] randomBools(SplittableRandom random, int count) {
+    Boolean[] out = new Boolean[count];
+    for (int i = 0; i < count; i++) {
+      out[i] = i % 9 == 4 ? null : random.nextInt(3) != 0;
+    }
+    return out;
+  }
+
+  private static String randomString(SplittableRandom random) {
+    int length = random.nextInt(0, 20);
+    StringBuilder text = new StringBuilder();
+    for (int i = 0; i < length; i++) {
+      text.append((char) ('a' + random.nextInt(4)));
+    }
+    return text.toString();
   }
 }

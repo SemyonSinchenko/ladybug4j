@@ -759,6 +759,120 @@ class HashJoinTest {
     }
   }
 
+  @Test
+  @Timeout(300)
+  void everyPayloadFormIsCopiedThroughTheUnflatAndFlatProbe() {
+    for (boolean flat : new boolean[] {false, true}) {
+      long[][] buildRows = dense(7, 0, 12);
+      JoinTestPlans.AllPayloadIdSource build =
+          new JoinTestPlans.AllPayloadIdSource(
+              0, new long[][][] {buildRows}, SelectionForm.ALL, true, 1);
+      JoinTestPlans.AllPayloadIdSource probe =
+          flat
+              ? new JoinTestPlans.AllPayloadIdSource(
+                  2, oneRowBatches(buildRows), SelectionForm.ALL, false, buildRows.length)
+              : new JoinTestPlans.AllPayloadIdSource(
+                  2, new long[][][] {buildRows}, SelectionForm.ALL, false, 1);
+      PhysicalPlan plan =
+          JoinTestPlans.singleKeyAllPayloads(
+              build, probe, flat, HashTable.NO_ROW_LIMIT, JoinTestPlans.collector());
+      long baseline = governor.outstandingBytes();
+      try (MemoryScope scope = MemoryScope.create("all-payload-join", ScopeRole.QUERY);
+          TaskScheduler scheduler = TaskScheduler.create(1)) {
+        ExecutionContext context = TestPlans.context(governor, scope, options(1, false));
+        ResultBatches.Drained table = ResultBatches.execute(scheduler, plan, context);
+        try (table) {
+          assertEquals(12, table.rowCount(), "flat=" + flat);
+          boolean[] seen = new boolean[12];
+          for (long row = 0; row < table.rowCount(); row++) {
+            long tableId = table.getInternalId(row, 0).tableId();
+            long offset = table.getInternalId(row, 0).offset();
+            assertEquals(7, tableId, "flat=" + flat);
+            int at = (int) offset;
+            assertFalse(seen[at], "duplicate match of offset " + at);
+            seen[at] = true;
+            assertPayload(table, row, at, "flat=" + flat);
+          }
+          for (int at = 0; at < seen.length; at++) {
+            assertTrue(seen[at], "missing match of offset " + at + " flat=" + flat);
+          }
+        }
+      }
+      assertEquals(baseline, governor.outstandingBytes(), "flat=" + flat);
+    }
+  }
+
+  private static void assertPayload(
+      ResultBatches.Drained table, long row, int offset, String what) {
+    boolean nullPayload = offset % 5 == 0;
+    if (nullPayload) {
+      // The internal-ID payload has no null representation (its layout is non-nullable).
+      for (int column = 1; column <= 7; column++) {
+        assertTrue(table.isNull(row, column), what + " column " + column + " offset " + offset);
+      }
+      assertEquals(7, table.getInternalId(row, 8).tableId(), what);
+      assertEquals(offset + 1000, table.getInternalId(row, 8).offset(), what);
+      return;
+    }
+    assertEquals((byte) (offset * 3), (byte) table.getLong(row, 1), what);
+    assertEquals((short) (offset * 257 - 300), (short) table.getLong(row, 2), what);
+    assertEquals((int) (offset * 100_003 - 5000), (int) table.getLong(row, 3), what);
+    assertEquals(offset * 1_000_000_007L - 7, table.getLong(row, 4), what);
+    long low = offset * 13L - 5;
+    long high = -offset * 17L + 3;
+    java.math.BigInteger expected =
+        java.math.BigInteger.valueOf(high)
+            .shiftLeft(64)
+            .or(new java.math.BigInteger(Long.toUnsignedString(low)));
+    assertEquals(expected, table.getBigInteger(row, 5), what);
+    assertEquals(offset % 2 == 0, table.getBoolean(row, 6), what);
+    assertEquals(offset % 3 == 0 ? "" : "v7:" + offset, table.getString(row, 7), what);
+    assertEquals(7, table.getInternalId(row, 8).tableId(), what);
+    assertEquals(offset + 1000, table.getInternalId(row, 8).offset(), what);
+  }
+
+  private static long[][][] oneRowBatches(long[][] rows) {
+    long[][][] batches = new long[rows.length][][];
+    for (int i = 0; i < rows.length; i++) {
+      batches[i] = new long[][] {rows[i]};
+    }
+    return batches;
+  }
+
+  private PhysicalPlan allPayloadBudgetPlan(boolean flat, int probeBatches) {
+    long[][] probe = new long[2048][];
+    for (int i = 0; i < probe.length; i++) {
+      probe[i] = JoinTestPlans.id(7, (i * 7L) % 2000);
+    }
+    JoinTestPlans.AllPayloadIdSource build =
+        new JoinTestPlans.AllPayloadIdSource(
+            0, new long[][][] {dense(7, 0, 2000)}, SelectionForm.ALL, true, 1);
+    JoinTestPlans.AllPayloadIdSource probeSource =
+        new JoinTestPlans.AllPayloadIdSource(
+            2, new long[][][] {probe}, SelectionForm.BITMASK, false, probeBatches);
+    return JoinTestPlans.singleKeyAllPayloads(
+        build, probeSource, flat, HashTable.NO_ROW_LIMIT, JoinTestPlans.counting());
+  }
+
+  @Test
+  @Timeout(300)
+  void theAllPayloadProbeStaysWithinTheShellBudgetPerBatch() {
+    for (boolean flat : new boolean[] {false, true}) {
+      ExecutionOptions options = options(1, false);
+      int join = flat ? 4 : 3;
+      long budget = 3 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
+      long owners =
+          perBatch(
+              allPayloadBudgetPlan(flat, 4),
+              allPayloadBudgetPlan(flat, 404),
+              options,
+              join,
+              "all payloads, flat=" + flat,
+              budget);
+      assertEquals(0, owners, "all payloads, flat=" + flat + ": no native allocation per batch");
+    }
+  }
+
   private PhysicalPlan budgetPlan(boolean flat, int probeBatches) {
     long[][] probe = new long[2048][];
     for (int i = 0; i < probe.length; i++) {

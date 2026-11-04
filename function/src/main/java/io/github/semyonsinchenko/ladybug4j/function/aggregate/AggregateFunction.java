@@ -5,6 +5,9 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 
@@ -44,7 +47,7 @@ public final class AggregateFunction {
   private final int first;
   private final int second;
   private final int valueWidth;
-  private final Value minMax;
+  private final KeyType minMax;
 
   /**
    * @param argument the argument's physical type, or {@code null} for {@code COUNT_STAR}
@@ -56,7 +59,7 @@ public final class AggregateFunction {
     this.argument = argument;
     this.valueWidth = valueWidth(kind, argument);
     this.minMax =
-        kind == AggregateKind.MIN || kind == AggregateKind.MAX ? Value.of(kind, argument) : null;
+        kind == AggregateKind.MIN || kind == AggregateKind.MAX ? minMaxType(kind, argument) : null;
     this.first = offset;
     this.second = offset + valueWidth;
   }
@@ -96,52 +99,37 @@ public final class AggregateFunction {
         if (argument == null) {
           throw new IllegalArgumentException(kind + " needs an argument");
         }
-        yield switch (Value.of(kind, argument)) {
+        yield switch (minMaxType(kind, argument)) {
           case BOOL -> 1;
           case INT64 -> Long.BYTES;
           case INT32 -> Integer.BYTES;
           case STRING -> 16;
+          case INT8, INT16, UINT8, UINT16, UINT32, UINT64, FLOAT, DOUBLE, INTERNAL_ID ->
+              throw new IllegalArgumentException(
+                  kind + " over " + argument + " is not implemented");
         };
       }
     };
   }
 
-  /** The value layouts {@code MIN} and {@code MAX} hold. */
-  private enum Value {
-    BOOL,
-    INT64,
-    INT32,
-    STRING;
-
-    static Value of(AggregateKind kind, PhysicalTypeId argument) {
-      return switch (argument) {
-        case BOOL -> BOOL;
-        case INT64 -> INT64;
-        case INT32 -> INT32;
-        case STRING -> STRING;
-        case ANY,
-            INT8,
-            INT16,
-            UINT8,
-            UINT16,
-            UINT32,
-            UINT64,
-            INT128,
-            DOUBLE,
-            FLOAT,
-            INTERVAL,
-            INTERNAL_ID,
-            ALP_EXCEPTION_FLOAT,
-            ALP_EXCEPTION_DOUBLE,
-            UINT128,
-            JSON,
-            LIST,
-            ARRAY,
-            STRUCT,
-            POINTER ->
-            throw new IllegalArgumentException(kind + " over " + argument + " is not implemented");
-      };
+  /**
+   * The value type {@code MIN} and {@code MAX} hold: {@code BOOL}, {@code INT64}, {@code INT32} or
+   * {@code STRING}. Every other key type, and every physical type a key cannot have, fails with the
+   * diagnostic the mapper has always reported.
+   */
+  private static KeyType minMaxType(AggregateKind kind, PhysicalTypeId argument) {
+    if (argument == null) {
+      throw new IllegalArgumentException(kind + " needs an argument");
     }
+    KeyType type = KeyType.ofOrNull(argument);
+    if (type == null) {
+      throw new IllegalArgumentException(kind + " over " + argument + " is not implemented");
+    }
+    return switch (type) {
+      case BOOL, INT64, INT32, STRING -> type;
+      case INT8, INT16, UINT8, UINT16, UINT32, UINT64, FLOAT, DOUBLE, INTERNAL_ID ->
+          throw new IllegalArgumentException(kind + " over " + argument + " is not implemented");
+    };
   }
 
   public AggregateKind kind() {
@@ -224,15 +212,7 @@ public final class AggregateFunction {
           }
         }
       }
-      case MIN, MAX -> {
-        boolean nullable = argument.mayHaveNulls();
-        for (int i = 0; i < count; i++) {
-          int position = positions[i];
-          if (!nullable || argument.isValid(position)) {
-            offer(entries, i, argument, position);
-          }
-        }
-      }
+      case MIN, MAX -> offerEach(entries, count, argument, positions);
     }
   }
 
@@ -285,16 +265,7 @@ public final class AggregateFunction {
           addCount(entries, index, second, timesValid(valid, multiplicity));
         }
       }
-      case MIN, MAX -> {
-        VectorView view = argument.view();
-        boolean nullable = view.mayHaveNulls();
-        for (int i = 0; i < count; i++) {
-          int position = positions[i];
-          if (!nullable || view.isValid(position)) {
-            offer(entries, index, view, position);
-          }
-        }
-      }
+      case MIN, MAX -> offerAll(entries, index, argument.view(), positions, count);
     }
   }
 
@@ -366,21 +337,23 @@ public final class AggregateFunction {
         switch (minMax) {
           case BOOL -> {
             boolean candidate = value != 0;
-            if (!seen || better(Boolean.compare(candidate, bit(entries, index, first)))) {
+            if (!seen || winsBool(candidate, bit(entries, index, first))) {
               assignBit(entries, index, first, candidate);
             }
           }
           case INT64 -> {
-            if (!seen || better(Long.compare(value, readLong(entries, index, first)))) {
+            if (!seen || winsLong(value, readLong(entries, index, first))) {
               writeLong(entries, index, first, value);
             }
           }
           case INT32 -> {
-            if (!seen || better(Integer.compare((int) value, readInt(entries, index, first)))) {
+            if (!seen || winsInt((int) value, readInt(entries, index, first))) {
               writeInt(entries, index, first, (int) value);
             }
           }
           case STRING -> throw new IllegalStateException("a STRING value is added with addString");
+          case INT8, INT16, UINT8, UINT16, UINT32, UINT64, FLOAT, DOUBLE, INTERNAL_ID ->
+              throw new IllegalStateException(kind + " over " + minMax);
         }
         setBit(entries, index, second);
       }
@@ -485,6 +458,8 @@ public final class AggregateFunction {
           case INT32 -> out.setInt(row, readInt(entries, index, first));
           case STRING ->
               throw new IllegalStateException("a STRING result is copied with copyString");
+          case INT8, INT16, UINT8, UINT16, UINT32, UINT64, FLOAT, DOUBLE, INTERNAL_ID ->
+              throw new IllegalStateException(kind + " over " + minMax);
         }
       }
     }
@@ -520,60 +495,150 @@ public final class AggregateFunction {
   /** The largest string an Arrow {@code Utf8View} view holds inline. */
   private static final int INLINE = 12;
 
-  private void offer(AggregateEntries entries, int index, VectorView argument, int position) {
-    boolean seen = bit(entries, index, second);
+  /** Offers each valid argument row to its entry; one value-type dispatch per call, then a loop. */
+  private void offerEach(
+      AggregateEntries entries, int count, VectorView argument, int[] positions) {
+    boolean nullable = argument.mayHaveNulls();
     switch (minMax) {
       case BOOL -> {
-        boolean value = argument.getBoolean(position);
-        if (!seen || better(Boolean.compare(value, bit(entries, index, first)))) {
-          assignBit(entries, index, first, value);
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            offerBool(entries, i, argument.getBoolean(position));
+          }
         }
       }
       case INT64 -> {
-        long value = argument.getLong(position);
-        if (!seen || better(Long.compare(value, readLong(entries, index, first)))) {
-          writeLong(entries, index, first, value);
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            offerLong(entries, i, argument.getLong(position));
+          }
         }
       }
       case INT32 -> {
-        int value = argument.getInt(position);
-        if (!seen || better(Integer.compare(value, readInt(entries, index, first)))) {
-          writeInt(entries, index, first, value);
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            offerInt(entries, i, argument.getInt(position));
+          }
         }
       }
       case STRING -> {
-        long start = argument.utf8Start(position);
-        int length = (int) (argument.utf8End(position) - start);
-        MemorySegment data = argument.data();
-        if (!seen || better(compareToStored(data, start, length, entries, index))) {
-          storeString(entries, index, data, start, length);
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            offerString(entries, i, argument, position);
+          }
         }
       }
+      case INT8, INT16, UINT8, UINT16, UINT32, UINT64, FLOAT, DOUBLE, INTERNAL_ID ->
+          throw new IllegalStateException(kind + " over " + minMax);
+    }
+  }
+
+  /** Offers every selected argument row to one entry; one value-type dispatch per call. */
+  private void offerAll(
+      AggregateEntries entries, int index, VectorView view, int[] positions, int count) {
+    boolean nullable = view.mayHaveNulls();
+    switch (minMax) {
+      case BOOL -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || view.isValid(position)) {
+            offerBool(entries, index, view.getBoolean(position));
+          }
+        }
+      }
+      case INT64 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || view.isValid(position)) {
+            offerLong(entries, index, view.getLong(position));
+          }
+        }
+      }
+      case INT32 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || view.isValid(position)) {
+            offerInt(entries, index, view.getInt(position));
+          }
+        }
+      }
+      case STRING -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || view.isValid(position)) {
+            offerString(entries, index, view, position);
+          }
+        }
+      }
+      case INT8, INT16, UINT8, UINT16, UINT32, UINT64, FLOAT, DOUBLE, INTERNAL_ID ->
+          throw new IllegalStateException(kind + " over " + minMax);
+    }
+  }
+
+  private void offerBool(AggregateEntries entries, int index, boolean value) {
+    if (!bit(entries, index, second) || winsBool(value, bit(entries, index, first))) {
+      assignBit(entries, index, first, value);
     }
     setBit(entries, index, second);
   }
 
-  /** {@link #offer} of another entry's stored value. */
+  private void offerLong(AggregateEntries entries, int index, long value) {
+    if (!bit(entries, index, second) || winsLong(value, readLong(entries, index, first))) {
+      writeLong(entries, index, first, value);
+    }
+    setBit(entries, index, second);
+  }
+
+  private void offerInt(AggregateEntries entries, int index, int value) {
+    if (!bit(entries, index, second) || winsInt(value, readInt(entries, index, first))) {
+      writeInt(entries, index, first, value);
+    }
+    setBit(entries, index, second);
+  }
+
+  private void offerString(AggregateEntries entries, int index, VectorView argument, int position) {
+    long start = argument.utf8Start(position);
+    int length = (int) (argument.utf8End(position) - start);
+    offerBytes(entries, index, argument.data(), start, length);
+  }
+
+  /** Offers one stored string range to an entry. */
+  private void offerBytes(
+      AggregateEntries entries, int index, MemorySegment data, long start, int length) {
+    if (!bit(entries, index, second)
+        || better(compareToStored(data, start, length, entries, index))) {
+      storeString(entries, index, data, start, length);
+    }
+    setBit(entries, index, second);
+  }
+
+  /** Offers another entry's stored value to an entry; one value-type dispatch per call. */
   private void offerStored(AggregateEntries target, int to, AggregateEntries source, int from) {
-    boolean seen = bit(target, to, second);
     switch (minMax) {
       case BOOL -> {
-        boolean value = bit(source, from, first);
-        if (!seen || better(Boolean.compare(value, bit(target, to, first)))) {
-          assignBit(target, to, first, value);
+        if (!bit(target, to, second)
+            || winsBool(bit(source, from, first), bit(target, to, first))) {
+          assignBit(target, to, first, bit(source, from, first));
         }
+        setBit(target, to, second);
       }
       case INT64 -> {
         long value = readLong(source, from, first);
-        if (!seen || better(Long.compare(value, readLong(target, to, first)))) {
+        if (!bit(target, to, second) || winsLong(value, readLong(target, to, first))) {
           writeLong(target, to, first, value);
         }
+        setBit(target, to, second);
       }
       case INT32 -> {
         int value = readInt(source, from, first);
-        if (!seen || better(Integer.compare(value, readInt(target, to, first)))) {
+        if (!bit(target, to, second) || winsInt(value, readInt(target, to, first))) {
           writeInt(target, to, first, value);
         }
+        setBit(target, to, second);
       }
       case STRING -> {
         MemorySegment region = source.regions[from];
@@ -588,12 +653,29 @@ public final class AggregateFunction {
           data = source.stores[from].buffer(region.get(NativeLayouts.LE_INT, view + 8));
           start = Integer.toUnsignedLong(region.get(NativeLayouts.LE_INT, view + 12));
         }
-        if (!seen || better(compareToStored(data, start, length, target, to))) {
-          storeString(target, to, data, start, length);
-        }
+        offerBytes(target, to, data, start, length);
       }
+      case INT8, INT16, UINT8, UINT16, UINT32, UINT64, FLOAT, DOUBLE, INTERNAL_ID ->
+          throw new IllegalStateException(kind + " over " + minMax);
     }
-    setBit(target, to, second);
+  }
+
+  private boolean winsBool(boolean candidate, boolean stored) {
+    return kind == AggregateKind.MIN
+        ? ComparisonDefinitions.lessThanBool(candidate, stored)
+        : ComparisonDefinitions.greaterThanBool(candidate, stored);
+  }
+
+  private boolean winsLong(long candidate, long stored) {
+    return kind == AggregateKind.MIN
+        ? ComparisonDefinitions.lessThanInt64(candidate, stored)
+        : ComparisonDefinitions.greaterThanInt64(candidate, stored);
+  }
+
+  private boolean winsInt(int candidate, int stored) {
+    return kind == AggregateKind.MIN
+        ? ComparisonDefinitions.lessThanInt32(candidate, stored)
+        : ComparisonDefinitions.greaterThanInt32(candidate, stored);
   }
 
   /** Whether a candidate comparing {@code compared} to the stored value replaces it. */
@@ -619,18 +701,7 @@ public final class AggregateFunction {
       stored = entries.stores[index].buffer(region.get(NativeLayouts.LE_INT, view + 8));
       storedStart = Integer.toUnsignedLong(region.get(NativeLayouts.LE_INT, view + 12));
     }
-    long mismatch =
-        MemorySegment.mismatch(
-            data, start, start + length, stored, storedStart, storedStart + storedLength);
-    if (mismatch < 0) {
-      return 0;
-    }
-    if (mismatch == length || mismatch == storedLength) {
-      return Integer.compare(length, storedLength);
-    }
-    return Integer.compare(
-        Byte.toUnsignedInt(data.get(ValueLayout.JAVA_BYTE, start + mismatch)),
-        Byte.toUnsignedInt(stored.get(ValueLayout.JAVA_BYTE, storedStart + mismatch)));
+    return ScalarFunctions.compareBytes(data, start, length, stored, storedStart, storedLength);
   }
 
   /**

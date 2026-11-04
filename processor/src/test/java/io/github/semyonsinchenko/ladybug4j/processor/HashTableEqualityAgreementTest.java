@@ -1,0 +1,161 @@
+package io.github.semyonsinchenko.ladybug4j.processor;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.hash.VectorKeyEquality;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+/**
+ * Every key equality path agrees with the comparison definitions for every key type (hash-table
+ * scenario "Every equality path agrees"): stored-against-probe, probe-against-probe,
+ * stored-against-stored, and the vector key-equality kernel, over equal pairs, boundary values,
+ * {@code -0.0}/{@code 0.0}, NaN and nulls.
+ */
+class HashTableEqualityAgreementTest {
+
+  private final MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+
+  @Test
+  @Timeout(300)
+  void allFourEqualityPathsAgreeWithTheDefinitions() {
+    for (KeyType type : KeyType.values()) {
+      try (HashTableFixture fixture = fixture(type.physicalType())) {
+        Object[][] rows = values(type);
+        HashTable.WorkerPartitions partitions =
+            fixture.table.openPartitions(governor, 0, 0, TestPlans.capacity());
+        partitions.openDirectory(1024);
+        long[] handles = fixture.findOrAppend(partitions, rows, 0);
+        fixture.table.publish(0, partitions);
+        fixture.table.finalizeState();
+        VectorView[] probe = fixture.load(rows, 0, rows.length);
+        ValueVector keys = fixture.keyVectors[0];
+        try (Arena arena = Arena.ofConfined();
+            ValueVector out =
+                ValueVector.allocate(
+                    VectorLayout.booleanLayout(false),
+                    TestPlans.capacity(),
+                    fixture.chunk.state(),
+                    governor,
+                    fixture.scope)) {
+          for (int left = 0; left < rows.length; left++) {
+            for (int right = 0; right < rows.length; right++) {
+              boolean expected = expected(type, rows[left][0], rows[right][0]);
+              String pair = type + " (" + left + ", " + right + ")";
+              assertEquals(
+                  expected,
+                  fixture.table.keyEquals(0, handles[left], probe[0], right),
+                  "stored-vector " + pair);
+              assertEquals(
+                  expected,
+                  fixture.table.probeKeyEquals(0, probe[0], left, right),
+                  "probe-probe " + pair);
+              assertEquals(
+                  expected,
+                  fixture.table.entryKeysEqual(handles[left], handles[right]),
+                  "stored-stored " + pair);
+              MemorySegment leftPositions = positions(arena, left);
+              MemorySegment rightPositions = positions(arena, right);
+              VectorView outView = out.openWriteView(0, 1);
+              VectorKeyEquality.equalsAt(
+                  type, keys, leftPositions, keys, rightPositions, 1, true, outView);
+              assertEquals(expected, outView.getBoolean(0), "vector kernel " + pair);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private HashTableFixture fixture(PhysicalTypeId type) {
+    return new HashTableFixture(
+        governor,
+        ExecutionOptions.withThreads(1),
+        List.of(type),
+        HashTable.NullKeys.EQUAL,
+        0,
+        false,
+        HashTable.NO_ROW_LIMIT,
+        false);
+  }
+
+  private static MemorySegment positions(Arena arena, int position) {
+    MemorySegment segment = arena.allocate(4, 4);
+    segment.set(ValueLayout.JAVA_INT_UNALIGNED, 0, position);
+    return segment;
+  }
+
+  /** The four probe values: a value, an equal value, a different value, and null. */
+  private static Object[][] values(KeyType type) {
+    return switch (type) {
+      case BOOL -> new Object[][] {{true}, {true}, {false}, {null}};
+      case INT8 -> new Object[][] {{(long) 5}, {(long) 5}, {(long) 6}, {null}};
+      case INT16 -> new Object[][] {{(long) -300}, {(long) -300}, {(long) 300}, {null}};
+      case INT32 -> new Object[][] {{(long) 70_000}, {(long) 70_000}, {(long) -70_000}, {null}};
+      case INT64 -> new Object[][] {{5_000_000_000L}, {5_000_000_000L}, {-5_000_000_000L}, {null}};
+      case UINT8 -> new Object[][] {{(long) 200}, {(long) 200}, {(long) 201}, {null}};
+      case UINT16 -> new Object[][] {{(long) 60_000}, {(long) 60_000}, {(long) 1}, {null}};
+      case UINT32 -> new Object[][] {{4_000_000_000L}, {4_000_000_000L}, {(long) 1}, {null}};
+      case UINT64 -> new Object[][] {{-1L}, {-1L}, {Long.MAX_VALUE}, {null}};
+      case FLOAT -> new Object[][] {{-0.0d}, {0.0d}, {1.5d}, {null}, {Double.NaN}, {Double.NaN}};
+      case DOUBLE -> new Object[][] {{-0.0d}, {0.0d}, {1.5d}, {null}, {Double.NaN}, {Double.NaN}};
+      case STRING -> new Object[][] {{"ab"}, {"ab"}, {"abc"}, {null}, {""}, {""}};
+      case INTERNAL_ID ->
+          new Object[][] {
+            {new long[] {1, 2}},
+            {new long[] {1, 2}},
+            {new long[] {2, 1}},
+            {null},
+            {new long[] {1, 2}},
+            {new long[] {1, 2}}
+          };
+    };
+  }
+
+  private static boolean expected(KeyType type, Object left, Object right) {
+    boolean leftNull = left == null;
+    boolean rightNull = right == null;
+    if (leftNull || rightNull) {
+      return leftNull && rightNull;
+    }
+    return switch (type) {
+      case BOOL -> ComparisonDefinitions.equalsBool((Boolean) left, (Boolean) right);
+      case INT8, UINT8 ->
+          ComparisonDefinitions.equalsInt64((byte) (long) (Long) left, (byte) (long) (Long) right);
+      case INT16, UINT16 ->
+          ComparisonDefinitions.equalsInt64(
+              (short) (long) (Long) left, (short) (long) (Long) right);
+      case INT32, UINT32 ->
+          ComparisonDefinitions.equalsInt64((int) (long) (Long) left, (int) (long) (Long) right);
+      case INT64, UINT64 -> ComparisonDefinitions.equalsInt64((Long) left, (Long) right);
+      case FLOAT ->
+          ComparisonDefinitions.equalsFloat(
+              (float) (double) (Double) left, (float) (double) (Double) right);
+      case DOUBLE -> ComparisonDefinitions.equalsDouble((Double) left, (Double) right);
+      case STRING ->
+          ComparisonDefinitions.equalsString(
+              MemorySegment.ofArray(((String) left).getBytes(StandardCharsets.UTF_8)),
+              0,
+              ((String) left).getBytes(StandardCharsets.UTF_8).length,
+              MemorySegment.ofArray(((String) right).getBytes(StandardCharsets.UTF_8)),
+              0,
+              ((String) right).getBytes(StandardCharsets.UTF_8).length);
+      case INTERNAL_ID ->
+          ComparisonDefinitions.equalsInternalId(
+              ((long[]) left)[0], ((long[]) left)[1], ((long[]) right)[0], ((long[]) right)[1]);
+    };
+  }
+}

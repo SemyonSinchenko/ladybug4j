@@ -19,6 +19,9 @@ class FunctionContractsTest {
         java.util.Set.of(
             FunctionContracts.class,
             io.github.semyonsinchenko.ladybug4j.function.string.TestStringPolicies.class),
+        // The key hash and key equality contracts are kernel definitions, inlined by generated
+        // stages; the kernel package holds definitions, not public support-contract types.
+        java.util.Set.of("HashDefinitions", "ComparisonDefinitions"),
         "io.github.semyonsinchenko.ladybug4j.function",
         "io.github.semyonsinchenko.ladybug4j.function.string",
         "io.github.semyonsinchenko.ladybug4j.function.scalar",

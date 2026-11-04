@@ -92,7 +92,8 @@ public final class QueryProfiler {
         codegen = CodegenOptions.Mode.valueOf(values.get("codegen").toUpperCase(Locale.ROOT));
       } catch (IllegalArgumentException unknown) {
         throw new IllegalArgumentException(
-            "codegen must be one of interpreted, eager, tiered; got " + values.get("codegen"));
+            "codegen must be one of interpreted, eager, tiered, adaptive; got "
+                + values.get("codegen"));
       }
     }
     int warmups = DEFAULT_WARMUPS;

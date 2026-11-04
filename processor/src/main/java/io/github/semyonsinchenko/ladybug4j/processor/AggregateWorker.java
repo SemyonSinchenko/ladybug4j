@@ -12,8 +12,10 @@ import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateOverflowException;
-import io.github.semyonsinchenko.ladybug4j.function.hash.KeyHash;
 import io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyHashing;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import java.util.List;
 
 /**
@@ -45,7 +47,7 @@ final class AggregateWorker implements AutoCloseable {
   private final int operatorId;
   private final WorkerContext worker;
   private final List<DataPos> keys;
-  private final PhysicalTypeId[] keyTypes;
+  private final KeyType[] keyTypes;
   private final AggregateSpec[] aggregates;
   private final int[] inputScope;
 
@@ -97,7 +99,10 @@ final class AggregateWorker implements AutoCloseable {
     this.operatorId = operatorId;
     this.worker = worker;
     this.keys = keys;
-    this.keyTypes = keyTypes;
+    this.keyTypes = new KeyType[keyTypes.length];
+    for (int k = 0; k < keyTypes.length; k++) {
+      this.keyTypes[k] = KeyType.of(keyTypes[k]);
+    }
     this.aggregates = aggregates;
     this.inputScope = inputScope;
     this.chunks = worker.chunks().toArray(DataChunk[]::new);
@@ -285,7 +290,7 @@ final class AggregateWorker implements AutoCloseable {
   /**
    * Writes the combined hash of tuple {@code t}'s keys at row {@code tuples[t]} of the group
    * hashes, keys combined left to right: an unflat key through the vector kernel over its
-   * selection, a flat key once through {@link KeyHash}.
+   * selection, a flat key once through {@link KeyHashing}.
    */
   private void hashKeys(int count) {
     VectorView hashView = groupHashes.view();
@@ -300,52 +305,13 @@ final class AggregateWorker implements AutoCloseable {
         }
         continue;
       }
-      long keyHash = scalarHash(keyTypes[k], keyViews[k], keyFlat[k]);
+      long keyHash = KeyHashing.hashAt(keyTypes[k], keyViews[k], keyFlat[k]);
       for (int t = 0; t < count; t++) {
         int tuple = tuples[t];
         hashView.setLong(
-            tuple, k == 0 ? keyHash : KeyHash.combine(hashView.getLong(tuple), keyHash));
+            tuple, k == 0 ? keyHash : HashDefinitions.combine(hashView.getLong(tuple), keyHash));
       }
     }
-  }
-
-  /**
-   * The native hash of {@code view}'s value at {@code position}; a null hashes to native's null.
-   */
-  static long scalarHash(PhysicalTypeId type, VectorView view, int position) {
-    if (view.mayHaveNulls() && !view.isValid(position)) {
-      return KeyHash.NULL;
-    }
-    return switch (type) {
-      case BOOL -> KeyHash.ofBool(view.getBoolean(position));
-      case INT8 -> KeyHash.ofSigned(view.getByte(position));
-      case INT16 -> KeyHash.ofSigned(view.getShort(position));
-      case INT32 -> KeyHash.ofSigned(view.getInt(position));
-      case INT64 -> KeyHash.ofSigned(view.getLong(position));
-      case UINT8 -> KeyHash.ofUnsigned(view.getByte(position) & 0xFFL);
-      case UINT16 -> KeyHash.ofUnsigned(view.getShort(position) & 0xFFFFL);
-      case UINT32 -> KeyHash.ofUnsigned(view.getInt(position) & 0xFFFF_FFFFL);
-      case UINT64 -> KeyHash.ofUnsigned(view.getLong(position));
-      case FLOAT -> KeyHash.ofFloat(view.getFloat(position));
-      case DOUBLE -> KeyHash.ofDouble(view.getDouble(position));
-      case STRING -> {
-        long start = view.utf8Start(position);
-        yield KeyHash.ofString(view.data(), start, (int) (view.utf8End(position) - start));
-      }
-      case INTERNAL_ID -> KeyHash.ofInternalId(view.tableIdAt(position), view.offsetAt(position));
-      case ANY,
-          INT128,
-          INTERVAL,
-          ALP_EXCEPTION_FLOAT,
-          ALP_EXCEPTION_DOUBLE,
-          UINT128,
-          JSON,
-          LIST,
-          ARRAY,
-          STRUCT,
-          POINTER ->
-          throw new IllegalStateException("no aggregate key hash for " + type);
-    };
   }
 
   /**
@@ -455,10 +421,11 @@ final class AggregateWorker implements AutoCloseable {
       long constantArgumentHash = 0;
       VectorView argumentHashView = argumentHashes.view();
       if (argumentFlatPosition >= 0) {
-        constantArgumentHash = scalarHash(argumentTypes[a], argument, argumentFlatPosition);
+        constantArgumentHash =
+            KeyHashing.hashAt(KeyType.of(argumentTypes[a]), argument, argumentFlatPosition);
       } else {
         VectorHashFunctions.computeHash(
-            argumentTypes[a], argumentVector, drivingSelection, argumentHashView);
+            KeyType.of(argumentTypes[a]), argumentVector, drivingSelection, argumentHashView);
       }
       VectorView groupHashView = groupHashes.view();
       VectorView hashView = distinctHashes.view();
@@ -472,7 +439,8 @@ final class AggregateWorker implements AutoCloseable {
         } else {
           long group = groupHashView.getLong(unflatKeyChunk != null ? position : 0);
           hash =
-              (KeyHash.combine(group, argumentHash) & ~PARTITION_FIELD) | (group & PARTITION_FIELD);
+              (HashDefinitions.combine(group, argumentHash) & ~PARTITION_FIELD)
+                  | (group & PARTITION_FIELD);
         }
         hashView.setLong(position, hash);
       }

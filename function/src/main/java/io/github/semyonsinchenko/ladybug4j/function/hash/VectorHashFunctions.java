@@ -2,12 +2,14 @@ package io.github.semyonsinchenko.ladybug4j.function.hash;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
-import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
+import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import io.github.semyonsinchenko.ladybug4j.function.string.StringKernelPolicy;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
@@ -20,8 +22,9 @@ import jdk.incubator.vector.VectorSpecies;
  * Native {@code VectorHashFunction::computeHash} and {@code combineHash} of Ladybug {@code v0.22.1}
  * for every physical type execution can hold: {@code BOOL}, {@code INT8}-{@code INT64}, {@code
  * UINT8}-{@code UINT64}, {@code FLOAT}, {@code DOUBLE}, {@code STRING}, and {@code INTERNAL_ID}.
- * Each row hashes through the one scalar definition in {@link KeyHash}; a null key hashes to {@link
- * KeyHash#NULL}. Several keys combine left to right as {@code combine(previous, keyHash)}.
+ * Each row hashes through the one scalar definition in {@link HashDefinitions}; a null key hashes
+ * to {@link NativeFormat#HASH_NULL}. Several keys combine left to right as {@code combine(previous,
+ * keyHash)}.
  *
  * <p>The key and the hash vector share one row domain: the hash of selected position {@code p} is
  * written at row {@code p} of the caller-owned non-nullable {@code fixedWidth(8)} hash view.
@@ -80,7 +83,7 @@ public final class VectorHashFunctions {
    *     fixedWidth(8)}, or a selection reaching past either vector's rows
    */
   public static void computeHash(
-      PhysicalTypeId keyType, ValueVector key, SelectionVector selection, VectorView hashOut) {
+      KeyType keyType, ValueVector key, SelectionVector selection, VectorView hashOut) {
     hash(keyType, key, selection, hashOut, false, false);
   }
 
@@ -89,7 +92,7 @@ public final class VectorHashFunctions {
    * vector internal-ID path when {@code vectorIds} is set and the key and selection allow it.
    */
   public static void computeHash(
-      PhysicalTypeId keyType,
+      KeyType keyType,
       ValueVector key,
       SelectionVector selection,
       VectorView hashOut,
@@ -103,12 +106,12 @@ public final class VectorHashFunctions {
    * @throws IllegalArgumentException as {@link #computeHash}
    */
   public static void combineHash(
-      PhysicalTypeId keyType, ValueVector key, SelectionVector selection, VectorView hashInOut) {
+      KeyType keyType, ValueVector key, SelectionVector selection, VectorView hashInOut) {
     hash(keyType, key, selection, hashInOut, true, false);
   }
 
   private static void hash(
-      PhysicalTypeId keyType,
+      KeyType keyType,
       ValueVector key,
       SelectionVector selection,
       VectorView hashes,
@@ -151,18 +154,6 @@ public final class VectorHashFunctions {
           hashInternalId(keys, selection, hashes, combine);
         }
       }
-      case ANY,
-          INT128,
-          INTERVAL,
-          ALP_EXCEPTION_FLOAT,
-          ALP_EXCEPTION_DOUBLE,
-          UINT128,
-          JSON,
-          LIST,
-          ARRAY,
-          STRUCT,
-          POINTER ->
-          throw new IllegalStateException("unreachable key type " + keyType);
     }
   }
 
@@ -170,42 +161,16 @@ public final class VectorHashFunctions {
    * Rejects a key type outside the supported overloads, and a layout that is not that type's
    * physical layout.
    */
-  static void requireKeyLayout(PhysicalTypeId keyType, VectorLayout layout) {
-    boolean matches =
-        switch (keyType) {
-          case BOOL -> layout.form() == VectorLayout.Form.BOOLEAN;
-          case INT64, UINT64, DOUBLE -> fixedWidth(layout, 8);
-          case INT32, UINT32, FLOAT -> fixedWidth(layout, 4);
-          case INT16, UINT16 -> fixedWidth(layout, 2);
-          case INT8, UINT8 -> fixedWidth(layout, 1);
-          case STRING -> layout.form() == VectorLayout.Form.UTF8;
-          case INTERNAL_ID -> layout.form() == VectorLayout.Form.INTERNAL_ID;
-          case ANY,
-              INT128,
-              INTERVAL,
-              ALP_EXCEPTION_FLOAT,
-              ALP_EXCEPTION_DOUBLE,
-              UINT128,
-              JSON,
-              LIST,
-              ARRAY,
-              STRUCT,
-              POINTER ->
-              throw new IllegalArgumentException("no native key kernel for type " + keyType);
-        };
-    if (!matches) {
+  static void requireKeyLayout(KeyType keyType, VectorLayout layout) {
+    if (ValueForm.of(layout) != keyType.form()) {
       throw new IllegalArgumentException(
-          "key layout " + layout + " is not the physical layout of " + keyType);
+          "key layout " + layout + " is not the physical layout of " + keyType.physicalType());
     }
-  }
-
-  private static boolean fixedWidth(VectorLayout layout, int byteWidth) {
-    return layout.form() == VectorLayout.Form.FIXED_WIDTH && layout.byteWidth() == byteWidth;
   }
 
   /** Stores {@code keyHash}, or combines it into the stored hash, at row {@code row}. */
   private static void store(VectorView hashes, int row, long keyHash, boolean combine) {
-    hashes.setLong(row, combine ? KeyHash.combine(hashes.getLong(row), keyHash) : keyHash);
+    hashes.setLong(row, combine ? HashDefinitions.combine(hashes.getLong(row), keyHash) : keyHash);
   }
 
   private static boolean isNull(boolean nullable, MemorySegment validity, int base, int row) {
@@ -251,9 +216,9 @@ public final class VectorHashFunctions {
   private static long boolHash(
       boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
     if (isNull(nullable, validity, base, row)) {
-      return KeyHash.NULL;
+      return NativeFormat.HASH_NULL;
     }
-    return KeyHash.ofBool(Validity.isValid(data, (long) base + row));
+    return HashDefinitions.hashBool(Validity.isValid(data, (long) base + row));
   }
 
   private static void hashInt64(
@@ -295,9 +260,9 @@ public final class VectorHashFunctions {
   private static long int64Hash(
       boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
     if (isNull(nullable, validity, base, row)) {
-      return KeyHash.NULL;
+      return NativeFormat.HASH_NULL;
     }
-    return KeyHash.ofSigned(data.get(NativeLayouts.LE_LONG, ((long) base + row) << 3));
+    return HashDefinitions.hashInteger(data.get(NativeLayouts.LE_LONG, ((long) base + row) << 3));
   }
 
   private static void hashInt32(
@@ -339,10 +304,10 @@ public final class VectorHashFunctions {
   private static long int32Hash(
       boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
     if (isNull(nullable, validity, base, row)) {
-      return KeyHash.NULL;
+      return NativeFormat.HASH_NULL;
     }
     // The int-to-long conversion is the native sign extension to uint64_t.
-    return KeyHash.ofSigned(data.get(NativeLayouts.LE_INT, ((long) base + row) << 2));
+    return HashDefinitions.hashInteger(data.get(NativeLayouts.LE_INT, ((long) base + row) << 2));
   }
 
   private static void hashInt16(
@@ -384,9 +349,9 @@ public final class VectorHashFunctions {
   private static long int16Hash(
       boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
     if (isNull(nullable, validity, base, row)) {
-      return KeyHash.NULL;
+      return NativeFormat.HASH_NULL;
     }
-    return KeyHash.ofSigned(data.get(NativeLayouts.LE_SHORT, ((long) base + row) << 1));
+    return HashDefinitions.hashInteger(data.get(NativeLayouts.LE_SHORT, ((long) base + row) << 1));
   }
 
   private static void hashInt8(
@@ -428,9 +393,9 @@ public final class VectorHashFunctions {
   private static long int8Hash(
       boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
     if (isNull(nullable, validity, base, row)) {
-      return KeyHash.NULL;
+      return NativeFormat.HASH_NULL;
     }
-    return KeyHash.ofSigned(data.get(ValueLayout.JAVA_BYTE, (long) base + row));
+    return HashDefinitions.hashInteger(data.get(ValueLayout.JAVA_BYTE, (long) base + row));
   }
 
   private static void hashUInt64(
@@ -472,9 +437,9 @@ public final class VectorHashFunctions {
   private static long uInt64Hash(
       boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
     if (isNull(nullable, validity, base, row)) {
-      return KeyHash.NULL;
+      return NativeFormat.HASH_NULL;
     }
-    return KeyHash.ofUnsigned(data.get(NativeLayouts.LE_LONG, ((long) base + row) << 3));
+    return HashDefinitions.hashInteger(data.get(NativeLayouts.LE_LONG, ((long) base + row) << 3));
   }
 
   private static void hashUInt32(
@@ -516,9 +481,9 @@ public final class VectorHashFunctions {
   private static long uInt32Hash(
       boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
     if (isNull(nullable, validity, base, row)) {
-      return KeyHash.NULL;
+      return NativeFormat.HASH_NULL;
     }
-    return KeyHash.ofUnsigned(
+    return HashDefinitions.hashInteger(
         Integer.toUnsignedLong(data.get(NativeLayouts.LE_INT, ((long) base + row) << 2)));
   }
 
@@ -561,9 +526,9 @@ public final class VectorHashFunctions {
   private static long uInt16Hash(
       boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
     if (isNull(nullable, validity, base, row)) {
-      return KeyHash.NULL;
+      return NativeFormat.HASH_NULL;
     }
-    return KeyHash.ofUnsigned(
+    return HashDefinitions.hashInteger(
         Short.toUnsignedLong(data.get(NativeLayouts.LE_SHORT, ((long) base + row) << 1)));
   }
 
@@ -606,9 +571,9 @@ public final class VectorHashFunctions {
   private static long uInt8Hash(
       boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
     if (isNull(nullable, validity, base, row)) {
-      return KeyHash.NULL;
+      return NativeFormat.HASH_NULL;
     }
-    return KeyHash.ofUnsigned(
+    return HashDefinitions.hashInteger(
         Byte.toUnsignedLong(data.get(ValueLayout.JAVA_BYTE, (long) base + row)));
   }
 
@@ -651,9 +616,9 @@ public final class VectorHashFunctions {
   private static long doubleHash(
       boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
     if (isNull(nullable, validity, base, row)) {
-      return KeyHash.NULL;
+      return NativeFormat.HASH_NULL;
     }
-    return KeyHash.ofDouble(data.get(NativeLayouts.LE_DOUBLE, ((long) base + row) << 3));
+    return HashDefinitions.hashDouble(data.get(NativeLayouts.LE_DOUBLE, ((long) base + row) << 3));
   }
 
   private static void hashFloat(
@@ -695,9 +660,9 @@ public final class VectorHashFunctions {
   private static long floatHash(
       boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
     if (isNull(nullable, validity, base, row)) {
-      return KeyHash.NULL;
+      return NativeFormat.HASH_NULL;
     }
-    return KeyHash.ofFloat(data.get(NativeLayouts.LE_FLOAT, ((long) base + row) << 2));
+    return HashDefinitions.hashFloat(data.get(NativeLayouts.LE_FLOAT, ((long) base + row) << 2));
   }
 
   private static void hashString(
@@ -739,7 +704,7 @@ public final class VectorHashFunctions {
   private static long stringHash(
       boolean nullable, MemorySegment validity, int base, VectorView keys, int row) {
     if (isNull(nullable, validity, base, row)) {
-      return KeyHash.NULL;
+      return NativeFormat.HASH_NULL;
     }
     long start = keys.utf8Start(row);
     long end = keys.utf8End(row);
@@ -747,7 +712,7 @@ public final class VectorHashFunctions {
       throw new IllegalStateException(
           "UTF-8 offsets [" + start + ", " + end + ") of row " + row + " are not ordered");
     }
-    return KeyHash.ofString(keys.data(), start, (int) (end - start));
+    return HashDefinitions.hashString(keys.data(), start, (int) (end - start));
   }
 
   private static void hashInternalId(
@@ -795,10 +760,10 @@ public final class VectorHashFunctions {
       int base,
       int row) {
     if (isNull(nullable, validity, base, row)) {
-      return KeyHash.NULL;
+      return NativeFormat.HASH_NULL;
     }
     long byteOffset = ((long) base + row) << 3;
-    return KeyHash.ofInternalId(
+    return HashDefinitions.hashInternalId(
         tableIds.get(NativeLayouts.LE_LONG, byteOffset),
         offsets.get(NativeLayouts.LE_LONG, byteOffset));
   }
@@ -843,7 +808,7 @@ public final class VectorHashFunctions {
     int first = words == null ? from : firstSelected(words);
     long table = tableIds.get(NativeLayouts.LE_LONG, keyBase + ((long) first << 3));
     if (sameTable(tableIds, keyBase, words, from, to, table)) {
-      long tableHash = KeyHash.murmur64(table);
+      long tableHash = HashDefinitions.hashInteger(table);
       if (words == null) {
         hashAllSingleTable(offsets, out, keyBase, outBase, from, to, tableHash);
       } else {
@@ -911,7 +876,8 @@ public final class VectorHashFunctions {
       out.set(
           NativeLayouts.LE_LONG,
           outBase + at,
-          KeyHash.murmur64(offsets.get(NativeLayouts.LE_LONG, keyBase + at)) ^ tableHash);
+          HashDefinitions.hashInteger(offsets.get(NativeLayouts.LE_LONG, keyBase + at))
+              ^ tableHash);
     }
   }
 
@@ -939,7 +905,7 @@ public final class VectorHashFunctions {
       out.set(
           NativeLayouts.LE_LONG,
           outBase + at,
-          KeyHash.ofInternalId(
+          HashDefinitions.hashInternalId(
               tableIds.get(NativeLayouts.LE_LONG, keyBase + at),
               offsets.get(NativeLayouts.LE_LONG, keyBase + at)));
     }
@@ -1007,7 +973,7 @@ public final class VectorHashFunctions {
     }
   }
 
-  /** {@link KeyHash#murmur64} lane-wise. */
+  /** {@link HashDefinitions#hashInteger} lane-wise. */
   private static LongVector murmur(LongVector value) {
     LongVector v = value.lanewise(VectorOperators.XOR, value.lanewise(VectorOperators.LSHR, 32));
     v = v.mul(NativeFormat.MURMUR64_MULTIPLIER);

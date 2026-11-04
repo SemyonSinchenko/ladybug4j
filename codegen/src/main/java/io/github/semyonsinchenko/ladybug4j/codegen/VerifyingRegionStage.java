@@ -97,10 +97,11 @@ final class VerifyingRegionStage implements RegionStage {
     void requireDropped() {
       pending = false;
       if (error != null) {
-        throw mismatch("the generated stage failed at row " + error.row() + ", scalar did not");
+        throw mismatch(
+            dry, "the generated stage failed at row " + error.row() + ", scalar did not");
       }
       if (passed) {
-        throw mismatch("the generated stage kept a batch the scalar filters dropped");
+        throw mismatch(dry, "the generated stage kept a batch the scalar filters dropped");
       }
     }
 
@@ -142,15 +143,16 @@ final class VerifyingRegionStage implements RegionStage {
       try {
         if (tap.error != null) {
           throw mismatch(
-              "the generated stage failed at row " + tap.error.row() + ", scalar did not");
+              dry, "the generated stage failed at row " + tap.error.row() + ", scalar did not");
         }
         if (!tap.passed) {
           throw mismatch(
+              dry,
               "the generated stage dropped a batch the scalar filters kept, first kept row "
                   + firstKeptRow());
         }
-        compareSelections();
-        compareOutputs();
+        compareSelections(dry, worker);
+        compareOutputs(dry, worker);
       } catch (CodegenVerificationException mismatch) {
         throw QueryExecutionException.failed(
             mismatch, generated.ir.region().operatorIds().getFirst(), worker.pipeline().id());
@@ -166,6 +168,7 @@ final class VerifyingRegionStage implements RegionStage {
           || !actual.source().equals(expected.source())) {
         throw QueryExecutionException.failed(
             mismatch(
+                dry,
                 "scalar failed at row "
                     + expected.row()
                     + " with \""
@@ -183,80 +186,6 @@ final class VerifyingRegionStage implements RegionStage {
       }
     }
 
-    private void compareSelections() {
-      StageIR ir = generated.ir;
-      StageFrame frame = dry.frame();
-      for (StageIR.Action action : ir.actions()) {
-        if (!(action instanceof StageIR.RefineSelection refine)
-            || refine.domain() == StageIR.FLAT) {
-          continue;
-        }
-        int d = ir.domainIndex(refine.domain());
-        SelectionVector selection = worker.chunk(refine.domain()).state().selection();
-        SelectionForm expectedForm =
-            dry.inputForm(d) == SelectionForm.BITMASK
-                ? SelectionForm.BITMASK
-                : SelectionForm.INDEXED;
-        if (selection.form() != expectedForm) {
-          throw mismatch(
-              "chunk "
-                  + refine.domain()
-                  + " selection is "
-                  + selection.form()
-                  + ", expected "
-                  + expectedForm);
-        }
-        long[] mask = frame.mask[d];
-        int words = (frame.end[d] + 63) >>> 6;
-        cursor.reset(selection);
-        int w = 0;
-        long word = words > 0 ? mask[0] : 0L;
-        for (int position = cursor.next(); position >= 0; position = cursor.next()) {
-          while (word == 0 && w + 1 < words) {
-            word = mask[++w];
-          }
-          int expected = word == 0 ? -1 : (w << 6) + Long.numberOfTrailingZeros(word);
-          if (expected != position) {
-            throw mismatch(
-                "chunk "
-                    + refine.domain()
-                    + " selects row "
-                    + position
-                    + ", the generated stage row "
-                    + expected);
-          }
-          word &= word - 1;
-        }
-        while (word == 0 && w + 1 < words) {
-          word = mask[++w];
-        }
-        if (word != 0) {
-          throw mismatch(
-              "the generated stage also selects row "
-                  + ((w << 6) + Long.numberOfTrailingZeros(word))
-                  + " of chunk "
-                  + refine.domain());
-        }
-      }
-    }
-
-    private void compareOutputs() {
-      for (StageIR.WriteColumn write : generated.ir.writes()) {
-        DataChunk chunk = worker.chunk(write.target().chunkPosition());
-        ValueVector expected =
-            write.flat() ? chunk.vector(0) : chunk.vector(write.target().vectorPosition());
-        ValueVector actual = dry.output(write.output());
-        if (write.flat()) {
-          compareRow(write, expected, actual, 0);
-          continue;
-        }
-        cursor.reset(chunk.state().selection());
-        for (int row = cursor.next(); row >= 0; row = cursor.next()) {
-          compareRow(write, expected, actual, row);
-        }
-      }
-    }
-
     /** The first row the scalar filters kept in the region's first row domain, or 0 if flat. */
     private int firstKeptRow() {
       if (generated.ir.domains().isEmpty()) {
@@ -264,52 +193,6 @@ final class VerifyingRegionStage implements RegionStage {
       }
       cursor.reset(worker.chunk(generated.ir.domains().getFirst()).state().selection());
       return cursor.next();
-    }
-
-    private void compareRow(
-        StageIR.WriteColumn write, ValueVector expected, ValueVector actual, int row) {
-      boolean expectedNull = expected.isNull(row);
-      boolean actualNull = actual.isNull(row);
-      PhysicalTypeId type = generated.ir.nodes().get(write.node()).physicalType();
-      boolean equal =
-          expectedNull == actualNull
-              && (expectedNull
-                  || switch (type) {
-                    case BOOL -> expected.getBoolean(row) == actual.getBoolean(row);
-                    case INT32 -> expected.getInt(row) == actual.getInt(row);
-                    case ANY,
-                        INT64,
-                        INT16,
-                        INT8,
-                        UINT64,
-                        UINT32,
-                        UINT16,
-                        UINT8,
-                        INT128,
-                        DOUBLE,
-                        FLOAT,
-                        INTERVAL,
-                        INTERNAL_ID,
-                        ALP_EXCEPTION_FLOAT,
-                        ALP_EXCEPTION_DOUBLE,
-                        UINT128,
-                        STRING,
-                        JSON,
-                        LIST,
-                        ARRAY,
-                        STRUCT,
-                        POINTER ->
-                        throw new IllegalStateException("no verification of " + type + " outputs");
-                  });
-      if (!equal) {
-        throw mismatch(
-            "projection #"
-                + write.operatorId()
-                + " output "
-                + write.target()
-                + " differs at row "
-                + row);
-      }
     }
 
     @Override
@@ -337,8 +220,137 @@ final class VerifyingRegionStage implements RegionStage {
     }
   }
 
-  private CodegenVerificationException mismatch(String detail) {
+  static void compareSelections(GeneratedRegionState generated, WorkerContext worker) {
+    StageIR ir = generated.ir();
+    StageFrame frame = generated.frame();
+    SelectionCursor cursor = new SelectionCursor();
+    for (StageIR.Action action : ir.actions()) {
+      if (!(action instanceof StageIR.RefineSelection refine) || refine.domain() == StageIR.FLAT) {
+        continue;
+      }
+      int d = ir.domainIndex(refine.domain());
+      SelectionVector selection = worker.chunk(refine.domain()).state().selection();
+      SelectionForm expectedForm =
+          generated.inputForm(d) == SelectionForm.BITMASK
+              ? SelectionForm.BITMASK
+              : SelectionForm.INDEXED;
+      if (selection.form() != expectedForm) {
+        throw mismatch(
+            generated,
+            "chunk "
+                + refine.domain()
+                + " selection is "
+                + selection.form()
+                + ", expected "
+                + expectedForm);
+      }
+      long[] mask = frame.mask[d];
+      int words = (frame.end[d] + 63) >>> 6;
+      cursor.reset(selection);
+      int w = 0;
+      long word = words > 0 ? mask[0] : 0L;
+      for (int position = cursor.next(); position >= 0; position = cursor.next()) {
+        while (word == 0 && w + 1 < words) {
+          word = mask[++w];
+        }
+        int expected = word == 0 ? -1 : (w << 6) + Long.numberOfTrailingZeros(word);
+        if (expected != position) {
+          throw mismatch(
+              generated,
+              "chunk "
+                  + refine.domain()
+                  + " selects row "
+                  + position
+                  + ", the generated stage row "
+                  + expected);
+        }
+        word &= word - 1;
+      }
+      while (word == 0 && w + 1 < words) {
+        word = mask[++w];
+      }
+      if (word != 0) {
+        throw mismatch(
+            generated,
+            "the generated stage also selects row "
+                + ((w << 6) + Long.numberOfTrailingZeros(word))
+                + " of chunk "
+                + refine.domain());
+      }
+    }
+  }
+
+  static void compareOutputs(GeneratedRegionState generated, WorkerContext worker) {
+    SelectionCursor cursor = new SelectionCursor();
+    for (StageIR.WriteColumn write : generated.ir().writes()) {
+      DataChunk chunk = worker.chunk(write.target().chunkPosition());
+      ValueVector expected =
+          write.flat() ? chunk.vector(0) : chunk.vector(write.target().vectorPosition());
+      ValueVector actual = generated.output(write.output());
+      if (write.flat()) {
+        compareRow(generated, write, expected, actual, 0);
+        continue;
+      }
+      cursor.reset(chunk.state().selection());
+      for (int row = cursor.next(); row >= 0; row = cursor.next()) {
+        compareRow(generated, write, expected, actual, row);
+      }
+    }
+  }
+
+  private static void compareRow(
+      GeneratedRegionState generated,
+      StageIR.WriteColumn write,
+      ValueVector expected,
+      ValueVector actual,
+      int row) {
+    boolean expectedNull = expected.isNull(row);
+    boolean actualNull = actual.isNull(row);
+    PhysicalTypeId type = generated.ir().nodes().get(write.node()).physicalType();
+    boolean equal =
+        expectedNull == actualNull
+            && (expectedNull
+                || switch (type) {
+                  case BOOL -> expected.getBoolean(row) == actual.getBoolean(row);
+                  case INT32 -> expected.getInt(row) == actual.getInt(row);
+                  case ANY,
+                      INT64,
+                      INT16,
+                      INT8,
+                      UINT64,
+                      UINT32,
+                      UINT16,
+                      UINT8,
+                      INT128,
+                      DOUBLE,
+                      FLOAT,
+                      INTERVAL,
+                      INTERNAL_ID,
+                      ALP_EXCEPTION_FLOAT,
+                      ALP_EXCEPTION_DOUBLE,
+                      UINT128,
+                      STRING,
+                      JSON,
+                      LIST,
+                      ARRAY,
+                      STRUCT,
+                      POINTER ->
+                      throw new IllegalStateException("no verification of " + type + " outputs");
+                });
+    if (!equal) {
+      throw mismatch(
+          generated,
+          "projection #"
+              + write.operatorId()
+              + " output "
+              + write.target()
+              + " differs at row "
+              + row);
+    }
+  }
+
+  static CodegenVerificationException mismatch(GeneratedRegionState generated, String detail) {
     return new CodegenVerificationException(
-        "region " + generated.ir.region().operatorIds() + ": " + detail);
+        "region " + generated.ir().region().operatorIds() + ": " + detail);
   }
 }

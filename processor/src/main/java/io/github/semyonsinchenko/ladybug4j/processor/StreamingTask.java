@@ -229,6 +229,7 @@ final class StreamingTask {
       }
       cpu += worker.cpuNanos;
     }
+    context.applyLiveRegions();
     if (!workers.isEmpty()) {
       context
           .profile()

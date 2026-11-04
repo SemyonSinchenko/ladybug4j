@@ -1,7 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
-import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
@@ -15,10 +14,12 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
-import io.github.semyonsinchenko.ladybug4j.function.hash.KeyEquality;
-import io.github.semyonsinchenko.ladybug4j.function.hash.KeyHash;
 import io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctions;
 import io.github.semyonsinchenko.ladybug4j.function.hash.VectorKeyEquality;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
+import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.List;
@@ -181,8 +182,7 @@ final class HashJoinProbe implements PhysicalOperator {
     final MemoryMetrics metrics;
     final ValueVector[] payloadVectors;
     final DataChunk[] payloadChunks;
-    final RowBuffer.Kind[] payloadKinds;
-    final int[] payloadWidths;
+    final ValueForm[] payloadForms;
 
     ProbeState(WorkerContext worker, OperatorLocalState input, HashTable table) {
       super(id, worker);
@@ -193,15 +193,12 @@ final class HashJoinProbe implements PhysicalOperator {
       List<VectorLayout> layouts = build.payloadLayouts();
       this.payloadVectors = new ValueVector[layouts.size()];
       this.payloadChunks = new DataChunk[layouts.size()];
-      this.payloadKinds = new RowBuffer.Kind[layouts.size()];
-      this.payloadWidths = new int[layouts.size()];
+      this.payloadForms = new ValueForm[layouts.size()];
       for (int c = 0; c < payloadVectors.length; c++) {
         DataPos position = payloadOutputs.get(c);
         payloadChunks[c] = worker.chunk(position.chunkPosition());
         payloadVectors[c] = install(payloadChunks[c], position.vectorPosition(), layouts.get(c));
-        payloadKinds[c] = RowBuffer.kindOf(layouts.get(c));
-        payloadWidths[c] =
-            layouts.get(c).form() == VectorLayout.Form.FIXED_WIDTH ? layouts.get(c).byteWidth() : 1;
+        payloadForms[c] = ValueForm.of(layouts.get(c));
       }
     }
 
@@ -223,10 +220,10 @@ final class HashJoinProbe implements PhysicalOperator {
     }
 
     final long writePayload(int column, long[] rows, int[] positions, int count, int window) {
-      return JoinPayloads.write(
+      return TableColumnGather.write(
           table,
-          payloadKinds[column],
-          payloadWidths[column],
+          TableColumnGather.Part.PAYLOAD,
+          payloadForms[column],
           column,
           rows,
           positions,
@@ -237,10 +234,10 @@ final class HashJoinProbe implements PhysicalOperator {
     }
 
     final long writeFlatPayload(int column, long row, int position, int window) {
-      return JoinPayloads.writeFlat(
+      return TableColumnGather.writeFlat(
           table,
-          payloadKinds[column],
-          payloadWidths[column],
+          TableColumnGather.Part.PAYLOAD,
+          payloadForms[column],
           column,
           row,
           position,
@@ -425,7 +422,7 @@ final class HashJoinProbe implements PhysicalOperator {
     private int probeChained(int selected, VectorView keyView, boolean nullable) {
       VectorView hashView = hashes.view();
       VectorHashFunctions.computeHash(
-          PhysicalTypeId.INTERNAL_ID,
+          KeyType.INTERNAL_ID,
           keyVector,
           keyChunk.state().selection(),
           hashView,
@@ -475,7 +472,7 @@ final class HashJoinProbe implements PhysicalOperator {
         }
         if (candidates > 0) {
           VectorKeyEquality.equalsAt(
-              PhysicalTypeId.INTERNAL_ID,
+              KeyType.INTERNAL_ID,
               keyVector,
               probePositions,
               buildKeys,
@@ -618,10 +615,11 @@ final class HashJoinProbe implements PhysicalOperator {
             }
           }
           case CHAINED -> {
-            probeHash = KeyHash.ofInternalId(keyTables[0], keyOffsets[0]);
+            probeHash = HashDefinitions.hashInternalId(keyTables[0], keyOffsets[0]);
             for (int k = 1; k < keyTables.length; k++) {
               probeHash =
-                  KeyHash.combine(probeHash, KeyHash.ofInternalId(keyTables[k], keyOffsets[k]));
+                  HashDefinitions.combine(
+                      probeHash, HashDefinitions.hashInternalId(keyTables[k], keyOffsets[k]));
             }
             cursor = table.first(probeHash);
           }
@@ -660,7 +658,7 @@ final class HashJoinProbe implements PhysicalOperator {
 
     private boolean keysEqual(long row) {
       for (int k = 0; k < keyTables.length; k++) {
-        if (!KeyEquality.ofInternalId(
+        if (!ComparisonDefinitions.equalsInternalId(
             table.keyTableId(k, row), table.keyOffset(k, row), keyTables[k], keyOffsets[k])) {
           return false;
         }

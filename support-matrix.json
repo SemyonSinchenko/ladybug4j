@@ -303,7 +303,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-codegen-backend",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "the kernel emitter's database backend: lowers mapped regions, renders plain Java fused stages from the inlined kernel definitions, compiles eligible ones with Janino through a bounded single-flight cache, and falls back to the build-time kernels with a recorded reason; interpreted execution is the default mode, and eager, tiered, and verified compilation are opt-in"
+      "supportedScope": "the kernel emitter's database backend: lowers mapped regions, renders plain Java fused stages from the inlined kernel definitions, compiles eligible ones with Janino through a bounded single-flight cache, and falls back to the build-time kernels with a recorded reason; interpreted execution is the default mode, and eager, tiered, adaptive, and verified compilation are opt-in. Adaptive mode owns one bounded background compile service per database and defines single-class stages as hidden classes without a loader of their own; the compiler falls back to a loader per stage when its output has several classes"
     },
     {
       "area": "codegen",
@@ -319,7 +319,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-codegen-options",
       "ownership": [],
-      "supportedScope": "interpreted (default), eager, and tiered modes, cache capacity, source budget, compile timeout, verification, and test fault injection"
+      "supportedScope": "interpreted (default), eager, tiered, and adaptive modes, cache capacity, source budget, compile timeout, the adaptive batch threshold, compile worker count and queue capacity, verification, and test fault injection"
     },
     {
       "area": "codegen",
@@ -351,7 +351,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-codegen-statement-stages",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "per-region stage IR, classification, partition, compilation, one binding per execution, and the code generation explain report"
+      "supportedScope": "per-region stage IR, classification, partition, compilation, one binding per execution (per worker and morsel in adaptive mode, where the binding is published through the shared compile service), and the code generation explain report"
     },
     {
       "area": "codegen",
@@ -1155,7 +1155,7 @@
     },
     {
       "area": "function",
-      "contract": "KeyEquality",
+      "contract": "ComparisonDefinitions",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-key-equality",
       "ownership": [],
@@ -1163,7 +1163,7 @@
     },
     {
       "area": "function",
-      "contract": "KeyHash",
+      "contract": "HashDefinitions",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-key-hash",
       "ownership": [],
@@ -1335,7 +1335,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-vector-hash-functions",
       "ownership": [],
-      "supportedScope": "v0.22.1 computeHash and left-to-right combineHash over selected BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, and INTERNAL_ID keys through KeyHash; null keys hash to NULL_HASH; a Vector API path for null-free INTERNAL_ID keys over ALL or dense bitmask selections, enabled by default only on the measured machine"
+      "supportedScope": "v0.22.1 computeHash and left-to-right combineHash over selected BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, and INTERNAL_ID keys through HashDefinitions; null keys hash to NULL_HASH; a Vector API path for null-free INTERNAL_ID keys over ALL or dense bitmask selections, enabled by default only on the measured machine"
     },
     {
       "area": "function",
@@ -1343,7 +1343,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-vector-key-equality",
       "ownership": [],
-      "supportedScope": "v0.22.1 equality of BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, and INTERNAL_ID keys at position pairs through KeyEquality, with an explicit nulls-equal choice"
+      "supportedScope": "v0.22.1 equality of BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, and INTERNAL_ID keys at position pairs through ComparisonDefinitions, with an explicit nulls-equal choice"
     },
     {
       "area": "function",
@@ -2659,6 +2659,14 @@
     },
     {
       "area": "processor",
+      "contract": "RegionStatusSource",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-region-status-source",
+      "ownership": [],
+      "supportedScope": "the live status, compile time, and queue wait of one adaptive region, read once when production ends to overwrite its execution-start report"
+    },
+    {
+      "area": "processor",
       "contract": "ResultBatch",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-result-batch",
@@ -2775,7 +2783,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-stage-bindings",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "the region stages of one execution by first operator ID, fixed for all workers, and every region's code generation status and compile time for the profile"
+      "supportedScope": "the region stages of one execution by first operator ID, fixed per execution or per worker and morsel in adaptive mode, and every region's code generation status, compile time, and queue wait for the profile"
     },
     {
       "area": "processor",
@@ -2807,7 +2815,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-worker-context",
       "ownership": ["WORKER_LOCAL"],
-      "supportedScope": "worker scope, reused per-task result set, and profile counters with per-batch cancellation checks"
+      "supportedScope": "worker scope, reused per-task result set, profile counters with per-batch cancellation checks, and a worker-local morsel count an operator above a source reads to detect a morsel boundary"
     },
     {
       "area": "python",

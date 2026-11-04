@@ -347,6 +347,16 @@ public final class RegionHarness {
       }
     }
 
+    /** Claims one morsel for the bench worker, advancing its morsel count. */
+    public void claimMorsel() {
+      worker.morsels().morselClaimed(0, 0, 0, null);
+    }
+
+    /** The bench worker's morsel count. */
+    public long morselCount() {
+      return worker.morselCount();
+    }
+
     /** The governor's native allocations so far. */
     public long ownersAllocated() {
       return governor.metrics().snapshot().ownersAllocated();

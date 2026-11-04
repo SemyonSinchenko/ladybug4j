@@ -33,6 +33,7 @@ final class RegionCompilation {
   GeneratedRegionStage stage;
   long renderNanos;
   long compileNanos;
+  long queueWaitNanos;
   int sourceChars;
 
   private RegionCompilation(
@@ -179,8 +180,48 @@ final class RegionCompilation {
     }
   }
 
+  /** The class form of the bound factory, or {@code null} before one is bound. */
+  CompiledStageFactory.Form form() {
+    return factory == null ? null : factory.form();
+  }
+
+  /**
+   * Binds an outcome a background compilation produced, as {@link #compile} does for a synchronous
+   * one. Returns whether a generated stage is bound; any failure is recorded and leaves the region
+   * on its scalar evaluators.
+   */
+  boolean bind(
+      StageCompiler.Outcome outcome,
+      CodegenOptions options,
+      StageCache.Status lookupStatus,
+      long queueWaitNanos) {
+    this.queueWaitNanos = queueWaitNanos;
+    this.cacheStatus = lookupStatus;
+    this.sourceChars = outcome.sourceChars();
+    this.renderNanos = outcome.renderNanos();
+    this.compileNanos = outcome.compileNanos();
+    if (outcome.factory() == null) {
+      compileFailure = outcome.failure();
+      compileDetail = outcome.detail();
+      return false;
+    }
+    try {
+      CompiledStage compiled = outcome.factory().create(constants(ir));
+      if (options.fault() == CodegenOptions.Fault.WRONG_RESULT) {
+        compiled = new DroppingStage(compiled);
+      }
+      stage = new GeneratedRegionStage(ir, partition, compiled);
+      factory = outcome.factory();
+      return true;
+    } catch (RuntimeException failure) {
+      compileFailure = FallbackReason.COMPILE_FAILED;
+      compileDetail = "binding the compiled class failed: " + failure;
+      return false;
+    }
+  }
+
   /** The cache-miss work: renders the source and compiles it, or injects a compile failure. */
-  private StageCompiler.Outcome renderAndCompile(CodegenOptions options) {
+  StageCompiler.Outcome renderAndCompile(CodegenOptions options) {
     String className = key.className();
     long renderStart = System.nanoTime();
     String source;

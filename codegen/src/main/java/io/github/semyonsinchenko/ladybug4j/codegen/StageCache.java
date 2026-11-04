@@ -100,6 +100,48 @@ final class StageCache {
     }
   }
 
+  /**
+   * The completed successful outcome cached for {@code key}, or {@code null}. Never compiles and
+   * never inserts, so a prepare-time peek of a cold cache leaves the cache untouched; a hit is
+   * moved to the most-recently-used position like any lookup.
+   */
+  synchronized StageCompiler.Outcome peek(StageCacheKey key) {
+    CompletableFuture<StageCompiler.Outcome> entry = entries.get(key);
+    if (entry == null || !entry.isDone() || entry.isCompletedExceptionally()) {
+      return null;
+    }
+    StageCompiler.Outcome outcome = entry.getNow(null);
+    return outcome != null && outcome.factory() != null ? outcome : null;
+  }
+
+  /** The entry cached or in flight for {@code key}, or {@code null}; never inserts. */
+  synchronized CompletableFuture<StageCompiler.Outcome> entry(StageCacheKey key) {
+    return entries.get(key);
+  }
+
+  /**
+   * Inserts a new incomplete entry for {@code key} and returns it, or returns {@code null} when an
+   * entry already exists. The least recently used entry is evicted when the bound is exceeded.
+   */
+  synchronized CompletableFuture<StageCompiler.Outcome> insert(StageCacheKey key) {
+    if (entries.containsKey(key)) {
+      return null;
+    }
+    CompletableFuture<StageCompiler.Outcome> entry = new CompletableFuture<>();
+    entries.put(key, entry);
+    while (entries.size() > capacity) {
+      Map.Entry<StageCacheKey, CompletableFuture<StageCompiler.Outcome>> eldest =
+          entries.entrySet().iterator().next();
+      entries.remove(eldest.getKey());
+    }
+    return entry;
+  }
+
+  /** Removes {@code key}'s entry when it is still {@code entry}. */
+  synchronized void remove(StageCacheKey key, CompletableFuture<StageCompiler.Outcome> entry) {
+    entries.remove(key, entry);
+  }
+
   /** The number of cached entries. */
   synchronized int size() {
     return entries.size();

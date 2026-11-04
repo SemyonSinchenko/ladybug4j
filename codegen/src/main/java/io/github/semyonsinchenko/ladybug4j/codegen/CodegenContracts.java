@@ -46,7 +46,10 @@ public final class CodegenContracts {
               + " stages from the inlined kernel definitions, compiles eligible ones with Janino"
               + " through a bounded single-flight cache, and falls back to the build-time kernels"
               + " with a recorded reason; interpreted execution is the default mode, and eager,"
-              + " tiered, and verified compilation are opt-in");
+              + " tiered, adaptive, and verified compilation are opt-in. Adaptive mode owns one"
+              + " bounded background compile service per database and defines single-class stages"
+              + " as hidden classes without a loader of their own; the compiler falls back to a"
+              + " loader per stage when its output has several classes");
 
   /** The code generation settings. */
   public static final SupportEntry CODEGEN_OPTIONS =
@@ -55,8 +58,9 @@ public final class CodegenContracts {
           "CodegenOptions",
           "LBJ-codegen-options",
           Set.of(),
-          "interpreted (default), eager, and tiered modes, cache capacity, source budget, compile"
-              + " timeout, verification, and test fault injection");
+          "interpreted (default), eager, tiered, and adaptive modes, cache capacity, source"
+              + " budget, compile timeout, the adaptive batch threshold, compile worker count and"
+              + " queue capacity, verification, and test fault injection");
 
   /** The code generation state of one prepared statement. */
   public static final SupportEntry STATEMENT_STAGES =
@@ -65,8 +69,9 @@ public final class CodegenContracts {
           "StatementStages",
           "LBJ-codegen-statement-stages",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "per-region stage IR, classification, partition, compilation, one binding per execution,"
-              + " and the code generation explain report");
+          "per-region stage IR, classification, partition, compilation, one binding per execution"
+              + " (per worker and morsel in adaptive mode, where the binding is published through"
+              + " the shared compile service), and the code generation explain report");
 
   /** A verification-mode mismatch. */
   public static final SupportEntry CODEGEN_VERIFICATION_EXCEPTION =

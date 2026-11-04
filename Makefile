@@ -49,7 +49,7 @@ help:
 	@echo "Performance (local smoke only; full runs are maintainer-run)"
 	@echo "  jmh-smoke [INCLUDE=<regex>] [JFR=true]"
 	@echo "  spike-smoke             check that the execution-model experiment runs (its numbers mean nothing)"
-	@echo "  profile-query DB=<file> QUERY=<text|@file> [CODEGEN=interpreted|eager|tiered] [WARMUPS=<n>]"
+	@echo "  profile-query DB=<file> QUERY=<text|@file> [CODEGEN=interpreted|eager|tiered|adaptive] [WARMUPS=<n>]"
 	@echo "  bench-jar               benchmark/build/libs/ladybug4j-<version>-bench.jar"
 	@echo "  bench-run DB=<file> QUERIES=<file> [MODES=interpreted,eager,tiered] [CPUS=0-3] [ARGS=\"...\"]"
 	@echo "                          measure queries warm and cold into one JSON result file"

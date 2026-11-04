@@ -10,6 +10,11 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.function.row.BooleanValues;
+import io.github.semyonsinchenko.ladybug4j.function.row.FixedWidthValues;
+import io.github.semyonsinchenko.ladybug4j.function.row.InternalIdValues;
+import io.github.semyonsinchenko.ladybug4j.function.row.Utf8Values;
+import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTableSource;
 import java.util.List;
@@ -298,14 +303,14 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
    * of the domain monotonic.
    */
   private static long copy(VectorView source, int row, ValueVector out, int position, int domain) {
-    VectorLayout layout = out.layout();
+    ValueForm form = ValueForm.of(out.layout());
     boolean isNull = source.mayHaveNulls() && !source.isValid(row);
-    if (layout.form() == VectorLayout.Form.UTF8) {
+    if (form == ValueForm.UTF8) {
       out.resetForReuse();
       out.setBaseAndCount(0, domain);
       long start = source.utf8Start(row);
       long length = source.utf8End(row) - start;
-      out.appendUtf8(position, source.data(), start, length);
+      Utf8Values.copyOne(out, position, source.data(), start, length);
       if (isNull) {
         out.setNull(position);
       }
@@ -316,27 +321,20 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
     if (isNull) {
       view.setNull(0);
     } else {
-      if (layout.nullable()) {
+      if (out.layout().nullable()) {
         view.setValid(0);
       }
-      switch (layout.form()) {
-        case BOOLEAN -> view.setBoolean(0, source.getBoolean(row));
-        case INTERNAL_ID -> view.setId(0, source.tableIdAt(row), source.offsetAt(row));
-        case FIXED_WIDTH -> {
-          switch (layout.byteWidth()) {
-            case 1 -> view.setByte(0, source.getByte(row));
-            case 2 -> view.setShort(0, source.getShort(row));
-            case 4 -> view.setInt(0, source.getInt(row));
-            case 8 -> view.setLong(0, source.getLong(row));
-            case 16 -> view.setInt128(0, source.int128Low(row), source.int128High(row));
-            default ->
-                throw new IllegalStateException("unsupported fixed width " + layout.byteWidth());
-          }
-        }
-        case UTF8, UNSUPPORTED ->
-            throw new IllegalStateException("no fixed-width copy for " + layout.form());
+      switch (form) {
+        case FIXED_1 -> FixedWidthValues.copyVectorByte(source, row, view, 0);
+        case FIXED_2 -> FixedWidthValues.copyVectorShort(source, row, view, 0);
+        case FIXED_4 -> FixedWidthValues.copyVectorInt(source, row, view, 0);
+        case FIXED_8 -> FixedWidthValues.copyVectorLong(source, row, view, 0);
+        case FIXED_16 -> FixedWidthValues.copyVectorInt128(source, row, view, 0);
+        case BOOLEAN -> BooleanValues.copyVectorValue(source, row, view, 0);
+        case INTERNAL_ID -> InternalIdValues.copyVectorValue(source, row, view, 0);
+        case UTF8 -> throw new IllegalStateException("a string value is not fixed-width");
       }
     }
-    return layout.form() == VectorLayout.Form.INTERNAL_ID ? 16 : Math.max(1, layout.byteWidth());
+    return form == ValueForm.INTERNAL_ID ? 16 : Math.max(1, form.byteWidth());
   }
 }

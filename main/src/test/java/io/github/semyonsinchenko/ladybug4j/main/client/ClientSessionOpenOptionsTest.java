@@ -93,6 +93,20 @@ class ClientSessionOpenOptionsTest {
   }
 
   @Test
+  void adaptiveModeOpensAdaptive() {
+    try (ClientSession session = ClientSession.open(benchmark(), 256 * MIB, 1, "ADAPTIVE")) {
+      CodegenOptions codegen = session.database().options().codegen();
+      assertEquals(CodegenOptions.Mode.ADAPTIVE, codegen.mode());
+      assertFalse(codegen.verify());
+      try (Connection connection = session.database().connect()) {
+        PreparedStatement statement = connection.prepare(FILTERS);
+        assertEquals("NOT_COMPILED", statement.codegenStatus().values().iterator().next());
+        assertTrue(statement.explainCodegen().startsWith("CODEGEN mode=adaptive "));
+      }
+    }
+  }
+
+  @Test
   void eagerAndTieredKeepVerificationOff() {
     for (String mode : List.of("EAGER", "TIERED")) {
       try (ClientSession session = ClientSession.open(benchmark(), 256 * MIB, 1, mode)) {
@@ -130,7 +144,7 @@ class ClientSessionOpenOptionsTest {
     for (String mode : new String[] {"eager", "FAST", "", null}) {
       ClientException failure = fails(() -> ClientSession.open(benchmark(), 256 * MIB, 1, mode));
       assertTrue(
-          failure.getMessage().contains("INTERPRETED, EAGER, TIERED, VERIFY"),
+          failure.getMessage().contains("INTERPRETED, EAGER, TIERED, ADAPTIVE, VERIFY"),
           failure.getMessage());
     }
   }

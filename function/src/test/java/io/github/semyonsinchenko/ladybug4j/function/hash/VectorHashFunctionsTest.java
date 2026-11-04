@@ -17,6 +17,8 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
+import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
 import io.github.semyonsinchenko.ladybug4j.function.testing.ExpressionCases;
 import java.nio.file.Files;
@@ -195,7 +197,9 @@ class VectorHashFunctionsTest {
           }) {
         assertThrows(
             IllegalArgumentException.class,
-            () -> VectorHashFunctions.computeHash(keyType, keys, SelectionVector.all(0, 2), out));
+            () ->
+                VectorHashFunctions.computeHash(
+                    KeyType.of(keyType), keys, SelectionVector.all(0, 2), out));
       }
     }
     keys.close();
@@ -320,15 +324,16 @@ class VectorHashFunctionsTest {
     return out;
   }
 
-  /** The physical type of a test key vector, from its layout; tests build only supported keys. */
-  static PhysicalTypeId typeOf(ValueVector keys) {
+  /** The key type of a test key vector, from its layout; tests build only supported keys. */
+  static KeyType typeOf(ValueVector keys) {
     VectorLayout layout = keys.layout();
-    return switch (layout.form()) {
-      case BOOLEAN -> PhysicalTypeId.BOOL;
-      case FIXED_WIDTH -> layout.byteWidth() == 8 ? PhysicalTypeId.INT64 : PhysicalTypeId.INT32;
-      case UTF8 -> PhysicalTypeId.STRING;
-      case INTERNAL_ID -> PhysicalTypeId.INTERNAL_ID;
-      case UNSUPPORTED -> throw new AssertionError(layout);
+    return switch (ValueForm.of(layout)) {
+      case BOOLEAN -> KeyType.BOOL;
+      case FIXED_8 -> KeyType.INT64;
+      case FIXED_4 -> KeyType.INT32;
+      case UTF8 -> KeyType.STRING;
+      case INTERNAL_ID -> KeyType.INTERNAL_ID;
+      case FIXED_1, FIXED_2, FIXED_16 -> throw new AssertionError(layout);
     };
   }
 }

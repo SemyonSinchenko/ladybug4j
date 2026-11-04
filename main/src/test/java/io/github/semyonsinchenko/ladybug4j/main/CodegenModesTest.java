@@ -3,24 +3,29 @@ package io.github.semyonsinchenko.ladybug4j.main;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenVerificationException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -40,6 +45,18 @@ class CodegenModesTest {
   static Path database() {
     return BinderFixtures.repositoryRoot()
         .resolve("fixtures/native-v49/optimizer/benchmark-small-db");
+  }
+
+  static Path midScale() {
+    return BinderFixtures.repositoryRoot().resolve("fixtures/native-v49/mid-scale/mid-scale-db");
+  }
+
+  static Database openMidScale(CodegenOptions codegen, int threads) {
+    return Database.open(
+        midScale(),
+        DatabaseOptions.defaults()
+            .withExecution(ExecutionOptions.withThreads(threads))
+            .withCodegen(codegen));
   }
 
   static Database open(CodegenOptions codegen) {
@@ -76,6 +93,17 @@ class CodegenModesTest {
     }
   }
 
+  private static final String MID_SCALE_FILTER =
+      "MATCH (a:Person)-[:knows]->(b:Person) WHERE a.firstName < \"M\" RETURN a.ID, b.ID";
+
+  static long interpretedBatches(QueryProfile profile, Map<Integer, String> status) {
+    long batches = 0;
+    for (int operator : status.keySet()) {
+      batches += profile.get(QueryProfile.Metric.INTERPRETED_BATCHES, operator);
+    }
+    return batches;
+  }
+
   static long generatedBatches(QueryProfile profile, Map<Integer, String> status) {
     long batches = 0;
     for (int operator : status.keySet()) {
@@ -88,6 +116,18 @@ class CodegenModesTest {
     try (Database database =
             open(CodegenOptions.defaults().withMode(CodegenOptions.Mode.INTERPRETED));
         Connection connection = database.connect()) {
+      return run(connection, connection.prepare(query)).rows();
+    }
+  }
+
+  static List<String> scalarRows(Path database, String query) {
+    try (Database opened =
+            Database.open(
+                database,
+                DatabaseOptions.defaults()
+                    .withCodegen(
+                        CodegenOptions.defaults().withMode(CodegenOptions.Mode.INTERPRETED)));
+        Connection connection = opened.connect()) {
       return run(connection, connection.prepare(query)).rows();
     }
   }
@@ -172,6 +212,364 @@ class CodegenModesTest {
             "the physical plan is identical with code generation on or off");
       }
     }
+  }
+
+  private static CodegenOptions adaptive(int threshold) {
+    return CodegenOptions.defaults()
+        .withMode(CodegenOptions.Mode.ADAPTIVE)
+        .withAdaptiveBatchThreshold(threshold);
+  }
+
+  private static void awaitStatus(
+      PreparedStatement statement, long timeoutMillis, Predicate<Map<Integer, String>> done) {
+    long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+    Map<Integer, String> status = statement.codegenStatus();
+    while (!done.test(status)) {
+      if (System.nanoTime() > deadline) {
+        throw new AssertionError("timeout waiting for the region status: " + status);
+      }
+      try {
+        Thread.sleep(10);
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+        throw new AssertionError("interrupted while waiting for the region status", interrupted);
+      }
+      status = statement.codegenStatus();
+    }
+  }
+
+  @Test
+  void adaptiveShortQueryNeverCompiles() throws Exception {
+    List<String> expected = scalarRows(FILTERS);
+    try (Database database = open(adaptive(10_000));
+        Connection connection = database.connect()) {
+      PreparedStatement statement = connection.prepare(FILTERS);
+      for (String status : statement.codegenStatus().values()) {
+        assertEquals("NOT_COMPILED", status);
+      }
+      String report = statement.explainCodegen();
+      assertTrue(report.startsWith("CODEGEN mode=adaptive "), report);
+      assertTrue(report.contains("adaptive batches=0 threshold=10000 state=IDLE"), report);
+      Outcome outcome = run(connection, statement);
+      assertEquals(expected, outcome.rows());
+      assertEquals(0, generatedBatches(outcome.profile(), statement.codegenStatus()));
+      assertTrue(interpretedBatches(outcome.profile(), statement.codegenStatus()) > 0, "scalar");
+      Thread.sleep(100);
+      for (String status : statement.codegenStatus().values()) {
+        assertEquals("NOT_COMPILED", status, "no compilation was requested");
+      }
+    }
+  }
+
+  @Test
+  @Timeout(120)
+  void adaptiveLongExecutionRequestsCompilationAndTheNextStartsGenerated() throws Exception {
+    List<String> expected = scalarRows(midScale(), MID_SCALE_FILTER);
+    try (Database database = openMidScale(adaptive(1), 1);
+        Connection connection = database.connect()) {
+      PreparedStatement statement = connection.prepare(MID_SCALE_FILTER);
+      database.codegen().testCompileDelayMillis(20);
+      Outcome first = run(connection, statement);
+      assertEquals(expected, first.rows());
+      assertTrue(
+          statement.codegenStatus().values().stream()
+              .anyMatch(status -> !status.equals("NOT_COMPILED")),
+          "the long execution requested a compilation: " + statement.codegenStatus());
+      awaitStatus(statement, 60_000, status -> status.containsValue("GENERATED"));
+      Outcome second = run(connection, statement);
+      assertEquals(expected, second.rows());
+      assertTrue(generatedBatches(second.profile(), statement.codegenStatus()) > 0, "generated");
+    }
+  }
+
+  @Test
+  @Timeout(120)
+  void adaptiveCountAccumulatesOverExecutions() throws Exception {
+    List<String> expected = scalarRows(FILTERS);
+    try (Database database = open(adaptive(3));
+        Connection connection = database.connect()) {
+      PreparedStatement statement = connection.prepare(FILTERS);
+      for (int execution = 1; execution <= 2; execution++) {
+        Outcome outcome = run(connection, statement);
+        assertEquals(expected, outcome.rows(), "execution " + execution);
+        assertEquals(
+            "NOT_COMPILED",
+            statement.codegenStatus().values().iterator().next(),
+            "execution " + execution + " is below the threshold");
+      }
+      Outcome third = run(connection, statement);
+      assertEquals(expected, third.rows());
+      assertTrue(
+          statement.codegenStatus().values().stream()
+              .anyMatch(status -> !status.equals("NOT_COMPILED")),
+          "the third execution reaches the threshold: " + statement.codegenStatus());
+      awaitStatus(statement, 60_000, status -> status.containsValue("GENERATED"));
+      Outcome fourth = run(connection, statement);
+      assertEquals(expected, fourth.rows());
+      assertTrue(generatedBatches(fourth.profile(), statement.codegenStatus()) > 0);
+    }
+  }
+
+  @Test
+  @Timeout(180)
+  void adaptiveSwitchesAtMorselBoundariesWithFourWorkers() throws Exception {
+    List<String> expected = scalarRows(midScale(), MID_SCALE_FILTER);
+    CodegenOptions options = adaptive(1);
+    long switches = 0;
+    for (int repetition = 0; repetition < 20; repetition++) {
+      try (Database database = openMidScale(options, 4);
+          Connection connection = database.connect()) {
+        PreparedStatement statement = connection.prepare(MID_SCALE_FILTER);
+        database.codegen().testCompileDelayMillis(50);
+        Outcome outcome = run(connection, statement);
+        assertEquals(expected, outcome.rows(), "repetition " + repetition);
+        awaitStatus(statement, 60_000, status -> status.containsValue("GENERATED"));
+        long switched = 0;
+        long interpreted = 0;
+        long generated = 0;
+        for (int operator : statement.codegenStatus().keySet()) {
+          switched += outcome.profile().get(QueryProfile.Metric.SWITCHED_WORKERS, operator);
+          interpreted += outcome.profile().get(QueryProfile.Metric.INTERPRETED_BATCHES, operator);
+          generated += outcome.profile().get(QueryProfile.Metric.GENERATED_BATCHES, operator);
+        }
+        switches += switched;
+        if (switched > 0) {
+          assertTrue(interpreted > 0 && generated > 0, interpreted + " + " + generated);
+        }
+        int first = statement.codegenStatus().keySet().iterator().next();
+        int input = statement.plan().operator(first).children().getFirst().id();
+        assertEquals(
+            outcome.profile().get(QueryProfile.Metric.BATCHES, input),
+            interpreted + generated,
+            "every input batch ran on exactly one path");
+      }
+    }
+    assertTrue(switches >= 1, "a worker switched during one of the executions");
+  }
+
+  @Test
+  @Timeout(120)
+  void adaptiveVerificationAcrossASwitchDetectsAWrongResult() throws Exception {
+    try (Database database =
+            openMidScale(
+                adaptive(1).withVerify(true).withFault(CodegenOptions.Fault.WRONG_RESULT), 4);
+        Connection connection = database.connect()) {
+      PreparedStatement statement = connection.prepare(MID_SCALE_FILTER);
+      database.codegen().testCompileDelayMillis(20);
+      Throwable failure = null;
+      for (int execution = 0; execution < 3 && failure == null; execution++) {
+        try {
+          run(connection, statement);
+          awaitStatus(statement, 60_000, status -> status.containsValue("GENERATED"));
+        } catch (QueryExecutionException mismatch) {
+          failure = mismatch;
+        }
+      }
+      assertNotNull(failure, "verification rejected the injected wrong result");
+      Throwable cause = failure;
+      while (cause != null && !(cause instanceof CodegenVerificationException)) {
+        cause = cause.getCause();
+      }
+      assertInstanceOf(CodegenVerificationException.class, cause, String.valueOf(cause));
+      assertTrue(String.valueOf(cause).contains("region"), String.valueOf(cause));
+    }
+  }
+
+  @Test
+  @Timeout(120)
+  void adaptiveSingleMorselPipelineSwitchesOnTheNextExecution() throws Exception {
+    List<String> expected = scalarRows(FILTERS);
+    try (Database database = open(adaptive(1));
+        Connection connection = database.connect()) {
+      PreparedStatement statement = connection.prepare(FILTERS);
+      Outcome first = run(connection, statement);
+      assertEquals(expected, first.rows());
+      assertEquals(0, generatedBatches(first.profile(), statement.codegenStatus()), "interpreted");
+      awaitStatus(statement, 60_000, status -> status.containsValue("GENERATED"));
+      Outcome second = run(connection, statement);
+      assertEquals(expected, second.rows());
+      assertTrue(generatedBatches(second.profile(), statement.codegenStatus()) > 0);
+      assertEquals(0, interpretedBatches(second.profile(), statement.codegenStatus()));
+    }
+  }
+
+  @Test
+  @Timeout(120)
+  void aCompileFinishingAfterTheQueryServesTheNextExecution() throws Exception {
+    List<String> expected = scalarRows(FILTERS);
+    try (Database database = open(adaptive(1));
+        Connection connection = database.connect()) {
+      PreparedStatement statement = connection.prepare(FILTERS);
+      CountDownLatch gate = new CountDownLatch(1);
+      database.codegen().testCompileGate(gate);
+      Outcome first = run(connection, statement);
+      assertEquals(expected, first.rows());
+      assertEquals(0, generatedBatches(first.profile(), statement.codegenStatus()));
+      assertTrue(
+          statement.codegenStatus().values().stream()
+              .anyMatch(status -> !status.equals("NOT_COMPILED")),
+          statement.codegenStatus().toString());
+      gate.countDown();
+      awaitStatus(statement, 60_000, status -> status.containsValue("GENERATED"));
+      Outcome second = run(connection, statement);
+      assertEquals(expected, second.rows());
+      assertTrue(generatedBatches(second.profile(), statement.codegenStatus()) > 0);
+    }
+  }
+
+  @Test
+  @Timeout(120)
+  void theProfileReportsCompilingWhenTheQueryEndsFirst() throws Exception {
+    try (Database database = open(adaptive(1));
+        Connection connection = database.connect()) {
+      PreparedStatement statement = connection.prepare(FILTERS);
+      CountDownLatch gate = new CountDownLatch(1);
+      database.codegen().testCompileGate(gate);
+      Outcome outcome = run(connection, statement);
+      int first = statement.codegenStatus().keySet().iterator().next();
+      String status = outcome.profile().codegenStatus(first);
+      assertTrue(
+          "REQUESTED".equals(status) || "COMPILING".equals(status), "profile status " + status);
+      assertEquals(0, outcome.profile().get(QueryProfile.Metric.GENERATED_BATCHES, first));
+      gate.countDown();
+    }
+  }
+
+  @Test
+  @Timeout(120)
+  void closingTheDatabaseStopsTheCompileThreads() throws Exception {
+    try (Database database = open(adaptive(1));
+        Connection connection = database.connect()) {
+      PreparedStatement statement = connection.prepare(FILTERS);
+      CountDownLatch gate = new CountDownLatch(1);
+      database.codegen().testCompileGate(gate);
+      run(connection, statement);
+      awaitStatus(
+          statement,
+          60_000,
+          status -> status.containsValue("COMPILING") || status.containsValue("REQUESTED"));
+      database.close();
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+      while (compileThreadAlive()) {
+        assertTrue(System.nanoTime() < deadline, "a compile thread is still alive");
+        Thread.sleep(10);
+      }
+    }
+  }
+
+  @Test
+  @Timeout(180)
+  void cancellingTheOnlyWaiterDropsTheQueuedCompile() throws Exception {
+    String containsQuery = "MATCH (p:Person) WHERE p.firstName CONTAINS \"a\" RETURN p.ID";
+    CodegenOptions options = adaptive(1).withCompileThreads(1).withCompileQueueCapacity(2);
+    try (Database database = openMidScale(options, 1);
+        Connection first = database.connect();
+        Connection second = database.connect()) {
+      PreparedStatement firstStatement = first.prepare(MID_SCALE_FILTER);
+      PreparedStatement secondStatement = second.prepare(containsQuery);
+      int leasesBefore = database.file().outstandingLeases();
+      long executionBefore = database.memoryStatus().pool(MemoryPool.EXECUTION).currentBytes();
+      long resultsBefore = database.memoryStatus().pool(MemoryPool.CLIENT_RESULTS).currentBytes();
+      CountDownLatch gate = new CountDownLatch(1);
+      database.codegen().testCompileGate(gate);
+      ExecutorService pool = Executors.newFixedThreadPool(2);
+      try {
+        Future<?> firstRun =
+            pool.submit(
+                () -> {
+                  try {
+                    run(first, firstStatement);
+                  } catch (RuntimeException ignored) {
+                    // The first execution keeps its request; only the second one is cancelled.
+                  }
+                });
+        awaitStatus(firstStatement, 60_000, status -> status.containsValue("COMPILING"));
+        Future<QueryExecutionException> secondRun =
+            pool.submit(
+                () -> {
+                  try {
+                    run(second, secondStatement);
+                    return null;
+                  } catch (QueryExecutionException failure) {
+                    return failure;
+                  }
+                });
+        awaitStatus(secondStatement, 60_000, status -> status.containsValue("REQUESTED"));
+        second.interrupt();
+        QueryExecutionException failure = secondRun.get(30, TimeUnit.SECONDS);
+        assertNotNull(failure, "the cancelled execution reports its cancellation");
+        assertEquals(QueryExecutionException.CANCELLED, failure.diagnosticId());
+        gate.countDown();
+        firstRun.get(30, TimeUnit.SECONDS);
+        awaitStatus(firstStatement, 60_000, status -> status.containsValue("GENERATED"));
+        awaitMemoryBaseline(database, leasesBefore, executionBefore, resultsBefore);
+        PreparedStatement fresh = second.prepare(containsQuery);
+        assertEquals(
+            "NOT_COMPILED",
+            fresh.codegenStatus().values().iterator().next(),
+            "the cancelled queued compile never ran");
+      } finally {
+        gate.countDown();
+        pool.shutdownNow();
+        assertTrue(pool.awaitTermination(30, TimeUnit.SECONDS));
+      }
+    }
+  }
+
+  /**
+   * Waits until a cancelled execution released its native bytes, leases, and query scope: the
+   * execution and client-result pools are back at the baseline, no query or result holder remains,
+   * and the file's outstanding leases are unchanged.
+   */
+  private static void awaitMemoryBaseline(
+      Database database, int leases, long execution, long results) {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+    while (true) {
+      boolean clean =
+          database.file().outstandingLeases() == leases
+              && database.memoryStatus().pool(MemoryPool.EXECUTION).currentBytes() == execution
+              && database.memoryStatus().pool(MemoryPool.CLIENT_RESULTS).currentBytes() == results
+              && database.memoryStatus().holders().stream()
+                  .noneMatch(
+                      holder ->
+                          holder.name().startsWith("query ")
+                              || holder.name().startsWith("result "));
+      if (clean) {
+        return;
+      }
+      if (System.nanoTime() > deadline) {
+        throw new AssertionError(
+            "native memory did not return to its baseline: leases "
+                + database.file().outstandingLeases()
+                + " (was "
+                + leases
+                + "), execution "
+                + database.memoryStatus().pool(MemoryPool.EXECUTION).currentBytes()
+                + " (was "
+                + execution
+                + "), results "
+                + database.memoryStatus().pool(MemoryPool.CLIENT_RESULTS).currentBytes()
+                + " (was "
+                + results
+                + "), holders "
+                + database.memoryStatus().holders());
+      }
+      try {
+        Thread.sleep(10);
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+        throw new AssertionError("interrupted while waiting for the memory baseline", interrupted);
+      }
+    }
+  }
+
+  private static boolean compileThreadAlive() {
+    for (Thread thread : Thread.getAllStackTraces().keySet()) {
+      if (thread.isAlive() && thread.getName().startsWith("ladybug4j-compile-")) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static String connectionFor(CodegenOptions.Mode mode, String query) {

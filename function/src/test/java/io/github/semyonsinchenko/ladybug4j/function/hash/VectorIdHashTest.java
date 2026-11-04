@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
-import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -18,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import io.github.semyonsinchenko.ladybug4j.function.string.StringKernelPolicy;
 import java.util.ArrayList;
 import java.util.List;
@@ -100,7 +100,7 @@ class VectorIdHashTest {
       for (int row = 0; row < rows; row++) {
         out.setLong(row, SENTINEL);
       }
-      VectorHashFunctions.computeHash(PhysicalTypeId.INTERNAL_ID, keys, selection, out, vector);
+      VectorHashFunctions.computeHash(KeyType.INTERNAL_ID, keys, selection, out, vector);
       long[] values = new long[rows];
       for (int row = 0; row < rows; row++) {
         values[row] = out.getLong(row);
@@ -190,7 +190,7 @@ class VectorIdHashTest {
       return AllocationBudget.bytesPerIteration(
           AllocationBudget.DEFAULT_WARMUP,
           500,
-          () -> VectorHashFunctions.computeHash(PhysicalTypeId.INTERNAL_ID, keys, all, out, true));
+          () -> VectorHashFunctions.computeHash(KeyType.INTERNAL_ID, keys, all, out, true));
     } finally {
       keys.close();
     }

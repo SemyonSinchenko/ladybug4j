@@ -158,8 +158,19 @@ public final class ProcessorContracts {
           "StageBindings",
           "LBJ-processor-stage-bindings",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "the region stages of one execution by first operator ID, fixed for all workers, and"
-              + " every region's code generation status and compile time for the profile");
+          "the region stages of one execution by first operator ID, fixed per execution or per"
+              + " worker and morsel in adaptive mode, and every region's code generation status,"
+              + " compile time, and queue wait for the profile");
+
+  /** RegionStatusSource. */
+  public static final SupportEntry REGION_STATUS_SOURCE =
+      implemented(
+          "processor",
+          "RegionStatusSource",
+          "LBJ-processor-region-status-source",
+          Set.of(),
+          "the live status, compile time, and queue wait of one adaptive region, read once when"
+              + " production ends to overwrite its execution-start report");
 
   /** Task. */
   public static final SupportEntry TASK =
@@ -222,8 +233,9 @@ public final class ProcessorContracts {
           "WorkerContext",
           "LBJ-processor-worker-context",
           Set.of(StateOwnership.WORKER_LOCAL),
-          "worker scope, reused per-task result set, and profile counters with per-batch"
-              + " cancellation checks");
+          "worker scope, reused per-task result set, profile counters with per-batch"
+              + " cancellation checks, and a worker-local morsel count an operator above a source"
+              + " reads to detect a morsel boundary");
 
   /** OperatorLocalState. */
   public static final SupportEntry OPERATOR_LOCAL_STATE =
@@ -662,6 +674,7 @@ public final class ProcessorContracts {
         EXPRESSION_STAGE_REGION,
         REGION_STAGE,
         STAGE_BINDINGS,
+        REGION_STATUS_SOURCE,
         TASK,
         TASK_SCHEDULER,
         QUERY_PROCESSOR,

@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -7,11 +8,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
-import io.github.semyonsinchenko.ladybug4j.function.hash.KeyHash;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -85,8 +88,13 @@ class HashTableTest {
     try (HashTableFixture fixture = fixture(options(4, 14, true), PhysicalTypeId.INT64)) {
       MemoryMetrics.Snapshot before = governor.metrics().snapshot();
       int children = fixture.scope.children().size();
-      for (PhysicalTypeId type :
-          new PhysicalTypeId[] {PhysicalTypeId.INT128, PhysicalTypeId.LIST, PhysicalTypeId.ANY}) {
+      int rejected = 0;
+      for (PhysicalTypeId type : PhysicalTypeId.values()) {
+        if (KeyType.ofOrNull(type) != null) {
+          continue;
+        }
+        rejected++;
+        assertThrows(IllegalArgumentException.class, () -> KeyType.of(type), type.name());
         QueryExecutionException failure =
             assertThrows(
                 QueryExecutionException.class,
@@ -105,6 +113,28 @@ class HashTableTest {
         assertEquals("LBJ-processor-hash-table", failure.diagnosticId());
         assertTrue(failure.getMessage().contains(type.name()), failure.getMessage());
       }
+      assertEquals(11, rejected, "every non-key physical type is rejected");
+      // The table accepts exactly the key types: every KeyType, and nothing else.
+      int admitted = 0;
+      for (KeyType key : KeyType.values()) {
+        admitted++;
+        PhysicalTypeId type = key.physicalType();
+        assertDoesNotThrow(
+            () ->
+                new HashTable(
+                    9,
+                    fixture.context,
+                    List.of(type),
+                    List.of(),
+                    List.of(),
+                    0,
+                    false,
+                    HashTable.NullKeys.SKIP,
+                    false,
+                    HashTable.NO_ROW_LIMIT),
+            type.name());
+      }
+      assertEquals(13, admitted, "every key type is admitted");
       MemoryMetrics.Snapshot after = governor.metrics().snapshot();
       assertEquals(before.ownersAllocated(), after.ownersAllocated());
       assertEquals(before.currentBytes(), after.currentBytes());
@@ -227,7 +257,8 @@ class HashTableTest {
         assertEquals(numbers(0), fixture.lookup(-0.0), type + " -0.0 matches 0.0");
         assertEquals(numbers(0), fixture.lookup(0.0), type.name());
         assertEquals(List.of(), fixture.lookup(Double.NaN), type + " NaN matches nothing");
-        assertEquals(KeyHash.murmur64(0), fixture.hashOf(-0.0), "signed zero hashes as 0");
+        assertEquals(
+            HashDefinitions.hashInteger(0), fixture.hashOf(-0.0), "signed zero hashes as 0");
       }
     }
   }
@@ -292,7 +323,7 @@ class HashTableTest {
       assertEquals(4, fixture.table.rows());
       assertEquals(numbers(0, 2), fixture.lookup((Object) null));
       assertEquals(numbers(1), fixture.lookup(0L), "a null never equals a value");
-      assertEquals(KeyHash.NULL, fixture.hashOf((Object) null));
+      assertEquals(NativeFormat.HASH_NULL, fixture.hashOf((Object) null));
     }
   }
 
@@ -688,7 +719,7 @@ class HashTableTest {
       fixture.table.finalizeState();
       int rejected = 0;
       for (long offset = 10_000; offset < 12_000; offset++) {
-        long hash = KeyHash.ofInternalId(4, offset);
+        long hash = HashDefinitions.hashInternalId(4, offset);
         if (fixture.table.slotWord(hash) != 0 && fixture.table.first(hash) < 0) {
           rejected++;
         }
@@ -808,21 +839,24 @@ class HashTableTest {
   }
 
   /**
-   * The table stores the shared key hash itself: a chained entry's hash is the {@link KeyHash} of
-   * its key, pinned by the function-module hash tests.
+   * The table stores the shared key hash itself: a chained entry's hash is the {@link
+   * HashDefinitions} of its key, pinned by the function-module hash tests.
    */
   @Test
-  void storedHashesAreTheSharedKeyHash() {
+  void storedHashesAreTheSharedHashDefinitions() {
     try (HashTableFixture fixture =
         fixture(options(4, 14, false), PhysicalTypeId.INTERNAL_ID, PhysicalTypeId.INTERNAL_ID)) {
       fixture.publish(0, new Object[][] {{id(3, 7), id(4, 9)}}, 0);
       fixture.table.finalizeState();
       long entry = fixture.entries(id(3, 7), id(4, 9)).getFirst();
       assertEquals(
-          KeyHash.combine(KeyHash.ofInternalId(3, 7), KeyHash.ofInternalId(4, 9)),
+          HashDefinitions.combine(
+              HashDefinitions.hashInternalId(3, 7), HashDefinitions.hashInternalId(4, 9)),
           fixture.table.hash(entry));
       assertEquals(
-          KeyHash.murmur64(7) ^ KeyHash.murmur64(3), KeyHash.ofInternalId(3, 7), "mm(o)^mm(t)");
+          HashDefinitions.hashInteger(7) ^ HashDefinitions.hashInteger(3),
+          HashDefinitions.hashInternalId(3, 7),
+          "mm(o)^mm(t)");
     }
   }
 }

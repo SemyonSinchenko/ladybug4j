@@ -52,6 +52,33 @@ class AggregateOperatorTest {
   // Task 4.2: grouping, every function, DISTINCT, nulls.
 
   @Test
+  void theScanCountsTheRealWidthOfEveryKeyFormItCopiesOut() {
+    Source source =
+        new Source(
+            0,
+            List.of(ChunkSpec.unflat(BOOL, INT64, DATE, STRING, ID)),
+            List.of(
+                Batch.of(
+                    new Object[][] {
+                      row(true, 1L, 5, "ab", new long[] {0, 3}),
+                      row(false, 2L, 6, "", new long[] {1, 4}),
+                      row((Object) null, (Object) null, (Object) null, (Object) null, (Object) null)
+                    })));
+    Outcome outcome =
+        run(
+            AggregateTestPlans.plan(
+                source,
+                List.of(at(0, 0), at(0, 1), at(0, 2), at(0, 3), at(0, 4)),
+                List.of(Agg.countStar())),
+            1);
+    assertEquals(3, outcome.rows().size(), "two values and one null group");
+    // Three emitted groups including the null one: BOOL 1 byte, INT64 8, DATE 4, STRING bytes + 4
+    // per row, internal ID 16.
+    long expected = 3L * 1 + 3L * 8 + 3L * 4 + (2 + 4L * 3) + 3L * 16;
+    assertEquals(expected, outcome.profile().get(QueryProfile.Metric.BYTES_COPIED, 2));
+  }
+
+  @Test
   void nullFormsOneGroup() {
     Source source =
         new Source(

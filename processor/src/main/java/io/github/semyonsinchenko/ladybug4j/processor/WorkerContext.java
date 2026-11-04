@@ -135,6 +135,14 @@ public final class WorkerContext {
   }
 
   /**
+   * How many morsels this worker claimed. A region state above a source reads it once per batch to
+   * tell whether the batch it pulled is the first batch of a new morsel; worker-local.
+   */
+  public long morselCount() {
+    return morsels.morselCount();
+  }
+
+  /**
    * Appends an operator-owned chunk at the next data-chunk position: the one-row flat result of a
    * projection computed only from flat inputs, whose vector carries its own single-value state.
    * Returns the assigned position. The result set does not take ownership away from the operator;

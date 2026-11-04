@@ -139,6 +139,38 @@ class FilterAcrossFlattenTest {
 
   @Test
   @Timeout(120)
+  void adaptiveModeKeepsTheSelectionRefinementCountAcrossASwitch() throws Exception {
+    CodegenOptions options =
+        CodegenOptions.defaults()
+            .withMode(CodegenOptions.Mode.ADAPTIVE)
+            .withAdaptiveBatchThreshold(1);
+    try (Database database =
+            Database.open(database(), DatabaseOptions.defaults().withCodegen(options));
+        Connection connection = database.connect()) {
+      PreparedStatement statement = connection.prepare(LESS);
+      assertEquals(17, count(connection, statement), "the first, interpreted execution");
+      long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(30);
+      while (statement.codegenStatus().values().stream()
+          .noneMatch(status -> status.equals("GENERATED"))) {
+        assertTrue(
+            System.nanoTime() < deadline,
+            "the adaptive compile finished: " + statement.codegenStatus());
+        Thread.sleep(10);
+      }
+      try (QueryResults.Rows rows = QueryResults.materialize(connection.execute(statement))) {
+        assertEquals(1, rows.rowCount());
+        assertEquals(17, rows.getLong(0, 0), "after the switch");
+        long generated = 0;
+        for (int operator : statement.codegenStatus().keySet()) {
+          generated += rows.profile().get(QueryProfile.Metric.GENERATED_BATCHES, operator);
+        }
+        assertTrue(generated > 0, "the compiled region ran");
+      }
+    }
+  }
+
+  @Test
+  @Timeout(120)
   void theInMemoryChainReturnsTheHandCounts() {
     InMemoryStorage storage = CsrDeletesInMemory.storage();
     assertEquals(

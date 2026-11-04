@@ -38,6 +38,8 @@ class CodegenExplainTest {
     return report
         .lines()
         .filter(line -> !line.trim().startsWith("time "))
+        // The adaptive batch count is run-dependent, like a timing field.
+        .filter(line -> !line.trim().startsWith("adaptive batches="))
         .map(line -> line.replaceAll("Stage_[0-9a-f]{16}", "Stage_HASH"))
         .collect(Collectors.joining("\n", "", "\n"));
   }

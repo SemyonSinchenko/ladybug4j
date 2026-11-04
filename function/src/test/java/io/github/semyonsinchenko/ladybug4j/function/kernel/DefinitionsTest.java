@@ -6,8 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionConversionException;
+import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
 import io.github.semyonsinchenko.ladybug4j.function.testing.ExpressionCases;
 import java.lang.foreign.MemorySegment;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -236,5 +238,56 @@ class DefinitionsTest {
           ComparisonDefinitions.greaterThanEqualsString(l, 0, left.length, r, 0, right.length);
       default -> throw new AssertionError(operator);
     };
+  }
+
+  @Test
+  void hashDefinitionsEqualThePinnedKeyHashValues() {
+    assertEquals(0, HashDefinitions.hashInteger(0));
+    assertEquals(0x4179b061e0c0e0d0L, HashDefinitions.hashBool(true));
+    assertEquals(0, HashDefinitions.hashBool(false));
+    long minusOne = 0x448e29ced4103459L;
+    assertEquals(minusOne, HashDefinitions.hashInteger((byte) -1));
+    assertEquals(minusOne, HashDefinitions.hashInteger((short) -1));
+    assertEquals(minusOne, HashDefinitions.hashInteger(-1));
+    assertEquals(minusOne, HashDefinitions.hashInteger(-1L));
+    assertEquals(0xb1f5682a49918b94L, HashDefinitions.hashInteger((byte) -128));
+    assertEquals(0, HashDefinitions.hashDouble(0.0));
+    assertEquals(0, HashDefinitions.hashDouble(-0.0));
+    assertEquals(0x17af14cfd2582833L, HashDefinitions.hashDouble(1.5));
+    assertEquals(0, HashDefinitions.hashFloat(0.0f));
+    assertEquals(0, HashDefinitions.hashFloat(-0.0f));
+    assertEquals(0x54e9ad955a18bd68L, HashDefinitions.hashFloat(-1.0f));
+    assertEquals(
+        StringKernels.murmurHash64(7) ^ StringKernels.murmurHash64(3),
+        HashDefinitions.hashInternalId(3, 7));
+    assertEquals(0xbf58476d1ce4e5b9L * 5 ^ 9, HashDefinitions.combine(5, 9));
+    byte[] bytes = "abc".getBytes(StandardCharsets.UTF_8);
+    MemorySegment segment = MemorySegment.ofArray(bytes);
+    assertEquals(
+        StringKernels.hash(segment, 0, 3, null), HashDefinitions.hashString(segment, 0, 3));
+  }
+
+  @Test
+  void floatAndDoubleEqualityIsIeee() {
+    assertTrue(ComparisonDefinitions.equalsFloat(-0.0f, 0.0f));
+    assertTrue(ComparisonDefinitions.equalsDouble(-0.0, 0.0));
+    assertFalse(ComparisonDefinitions.equalsFloat(Float.NaN, Float.NaN));
+    assertFalse(ComparisonDefinitions.equalsDouble(Double.NaN, Double.NaN));
+    assertTrue(ComparisonDefinitions.equalsDouble(1.5, 1.5));
+    assertFalse(ComparisonDefinitions.equalsFloat(1.5f, 1.0f));
+  }
+
+  @Test
+  void orderKeyNormalizationMatchesTheHandComputedPatterns() {
+    assertEquals(Long.MIN_VALUE, OrderKeyDefinitions.normalizeInt64(0, 0));
+    assertEquals(0, OrderKeyDefinitions.normalizeInt64(Long.MIN_VALUE, 0));
+    assertEquals(~Long.MIN_VALUE, OrderKeyDefinitions.normalizeInt64(0, -1L));
+    assertEquals(Integer.MIN_VALUE, OrderKeyDefinitions.normalizeInt32(0, 0));
+    assertEquals(0, OrderKeyDefinitions.normalizeInt32(Integer.MIN_VALUE, 0));
+    assertEquals(~Integer.MIN_VALUE, OrderKeyDefinitions.normalizeInt32(0, -1));
+    assertEquals((short) 0x0001, OrderKeyDefinitions.normalizeBool(true, 0));
+    assertEquals((short) 0x0000, OrderKeyDefinitions.normalizeBool(false, 0));
+    assertEquals((short) 0xFFFE, OrderKeyDefinitions.normalizeBool(true, 0xFFFF));
+    assertEquals((short) 0xFFFF, OrderKeyDefinitions.normalizeBool(false, 0xFFFF));
   }
 }

@@ -18,6 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Batch;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.ChunkSpec;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Source;
@@ -278,8 +279,7 @@ class OrderByMemoryTest {
     MemoryGovernor governor = new MemoryGovernor(1L << 32, new MemoryMetrics());
     MemoryScope scope = MemoryScope.create("run-objects", ScopeRole.QUERY);
     try {
-      OrderKeys keys =
-          new OrderKeys(List.of(OrderKeys.KeyKind.INT64), List.of(false), new int[] {0});
+      OrderKeys keys = new OrderKeys(List.of(ValueForm.FIXED_8), List.of(false), new int[] {0});
       List<VectorLayout> layouts =
           List.of(VectorLayout.fixedWidth(8, true), VectorLayout.utf8(true));
       int batch = 2048;

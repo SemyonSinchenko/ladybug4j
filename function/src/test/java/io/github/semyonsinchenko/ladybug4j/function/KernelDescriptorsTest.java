@@ -138,7 +138,7 @@ class KernelDescriptorsTest {
         expected.append(minOrMax).append("[" + type + "] -> v1\n");
       }
     }
-    expected.append("bodies=8056f87122096550048f73832a8dd4098d920ff0aa786ff2ff9d6daf4235eeee\n");
+    expected.append("bodies=0adc3e6bbf2f0467c1a9bc6b4c3f683677c7f14662cef5d21174cca3bd90e124\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }

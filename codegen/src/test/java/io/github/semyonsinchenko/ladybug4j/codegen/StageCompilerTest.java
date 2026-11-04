@@ -51,7 +51,10 @@ class StageCompilerTest {
             100,
             java.time.Duration.ofSeconds(5),
             false,
-            CodegenOptions.Fault.NONE);
+            CodegenOptions.Fault.NONE,
+            10_000,
+            1,
+            16);
     RegionCompilation region = RegionCompilation.analyze(null, simpleRegion());
     region.compile(new StageCache(4), tiny);
     assertEquals(FallbackReason.SOURCE_BUDGET, region.fallback());

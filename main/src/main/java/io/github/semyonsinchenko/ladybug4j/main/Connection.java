@@ -289,6 +289,7 @@ public final class Connection implements AutoCloseable {
               database.options().execution(),
               bindings,
               executionId);
+      statement.stages().attachExecutor(context);
       if (callerTiming != null) {
         context.timeResultWaits();
       }

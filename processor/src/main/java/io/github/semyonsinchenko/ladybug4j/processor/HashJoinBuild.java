@@ -10,8 +10,9 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
-import io.github.semyonsinchenko.ladybug4j.function.hash.KeyHash;
 import io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -23,8 +24,8 @@ import java.util.List;
  * group (one when every key is flat), {@code multiplicity} times; the table skips null keys ({@link
  * HashTable.NullKeys#SKIP}). Unflat key columns are hashed per batch through {@link
  * VectorHashFunctions} into a reused scratch vector; a flat key, one value per batch, is hashed
- * once through {@link KeyHash} and combined into every tuple. Flat payloads are stored per tuple;
- * each list payload group, an unflat non-key build group, is stored once per batch in every
+ * once through {@link HashDefinitions} and combined into every tuple. Flat payloads are stored per
+ * tuple; each list payload group, an unflat non-key build group, is stored once per batch in every
  * receiving partition and referenced by its tuples. {@code combine} hands the partitions to the
  * table; the table's {@code finalize} builds the probe structure once.
  *
@@ -379,19 +380,19 @@ final class HashJoinBuild implements PhysicalOperator {
           ValueVector key = unflatKeyChunk.vector(keys.get(k).vectorPosition());
           if (k == 0) {
             VectorHashFunctions.computeHash(
-                PhysicalTypeId.INTERNAL_ID,
+                KeyType.INTERNAL_ID,
                 key,
                 unflatKeyChunk.state().selection(),
                 hashView,
                 worker.execution().options().vectorIdHash());
           } else {
             VectorHashFunctions.combineHash(
-                PhysicalTypeId.INTERNAL_ID, key, unflatKeyChunk.state().selection(), hashView);
+                KeyType.INTERNAL_ID, key, unflatKeyChunk.state().selection(), hashView);
           }
           continue;
         }
         long keyHash =
-            KeyHash.ofInternalId(
+            HashDefinitions.hashInternalId(
                 keyViews[k].tableIdAt(keyFlat[k]), keyViews[k].offsetAt(keyFlat[k]));
         if (k == 0) {
           for (int t = 0; t < count; t++) {
@@ -400,7 +401,7 @@ final class HashJoinBuild implements PhysicalOperator {
         } else {
           for (int t = 0; t < count; t++) {
             int tuple = tuples[t];
-            hashView.setLong(tuple, KeyHash.combine(hashView.getLong(tuple), keyHash));
+            hashView.setLong(tuple, HashDefinitions.combine(hashView.getLong(tuple), keyHash));
           }
         }
       }

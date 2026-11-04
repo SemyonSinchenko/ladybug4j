@@ -33,6 +33,23 @@ public final class ContractCoverage {
       List<SupportEntry> entries,
       Set<Class<?>> excluded,
       String... packageNames) {
+    checkPackages(area, loader, entries, excluded, Set.of(), packageNames);
+  }
+
+  /**
+   * As {@link #checkPackages(String, ClassLoader, List, Set, String...)}, with {@code
+   * entriesWithoutPublicType} exempt from the reverse check: a registered diagnostic contract whose
+   * implementation lives in a package that holds definition classes rather than public support
+   * contracts. The forward check still requires an entry for every public type of the scanned
+   * packages.
+   */
+  public static void checkPackages(
+      String area,
+      ClassLoader loader,
+      List<SupportEntry> entries,
+      Set<Class<?>> excluded,
+      Set<String> entriesWithoutPublicType,
+      String... packageNames) {
     Set<String> expectedNames = new TreeSet<>();
     Set<String> diagnosticIds = new HashSet<>();
     for (SupportEntry entry : entries) {
@@ -65,6 +82,7 @@ public final class ContractCoverage {
     missingEntries.removeAll(expectedNames);
     Set<String> missingTypes = new TreeSet<>(expectedNames);
     missingTypes.removeAll(actualNames);
+    missingTypes.removeAll(entriesWithoutPublicType);
     if (!missingEntries.isEmpty() || !missingTypes.isEmpty()) {
       throw new AssertionError(
           "support catalog does not match public contracts of "

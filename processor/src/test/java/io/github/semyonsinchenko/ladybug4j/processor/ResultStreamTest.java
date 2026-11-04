@@ -283,6 +283,169 @@ class ResultStreamTest {
     }
   }
 
+  /**
+   * The pipeline-runtime scenario “Parked worker keeps its morsel”: a source that claims one morsel
+   * for the whole run hands 500 batches to a worker that parks for back-pressure and resumes
+   * several times; the worker-local count stays at that morsel until a source claims a new one.
+   */
+  @Test
+  @Timeout(60)
+  void aParkedWorkerKeepsItsMorsel() throws Exception {
+    List<Long> counts = java.util.Collections.synchronizedList(new ArrayList<>());
+    MorselSource source = new MorselSource(0, 500, 2048, 1_000);
+    MorselRecorder recorder = new MorselRecorder(1, source, counts);
+    ResultSetDescriptor descriptor = TestPlans.descriptor(1);
+    ResultCollector sink =
+        collector(2, recorder, List.of(new DataPos(0, 0)), new int[] {0}, descriptor);
+    PhysicalPlan plan = TestPlans.plan(descriptor, source, recorder, sink);
+    try (TaskScheduler scheduler = TaskScheduler.create(1);
+        MemoryScope scope = MemoryScope.create("parked-morsel", ScopeRole.QUERY)) {
+      ExecutionContext context = TestPlans.context(governor, scope, options(1));
+      try (ResultBatches.Stream started = ResultBatches.start(scheduler, plan, context)) {
+        ResultStream stream = started.stream();
+        ResultBatch first = stream.next();
+        assertNotNull(first);
+        await(() -> stream.parkedWorkers() == 1 || stream.productionEnded(), "the worker parks");
+        assertTrue(!stream.productionEnded(), "the worker parked before the scan ended");
+        int parked = counts.size();
+        assertTrue(parked > 0, "the worker pulled before it parked");
+        long morsel = counts.get(parked - 1);
+        Thread.sleep(50);
+        assertEquals(parked, counts.size(), "a parked worker does not pull");
+        assertEquals(morsel, counts.get(counts.size() - 1), "the count is unchanged while parked");
+        first.close();
+        for (ResultBatch batch = stream.next(); batch != null; batch = stream.next()) {
+          batch.close();
+        }
+        assertTrue(counts.size() > parked, "the worker resumed and pulled again");
+        for (int i = parked; i < counts.size(); i++) {
+          assertEquals(morsel, counts.get(i), "the resumed worker keeps its morsel");
+        }
+      }
+    }
+  }
+
+  /** Emits {@code rows}-row batches and claims a morsel every {@code batchesPerMorsel} batches. */
+  private static final class MorselSource implements PhysicalOperator {
+    private final int id;
+    private final int batches;
+    private final int rows;
+    private final int batchesPerMorsel;
+
+    MorselSource(int id, int batches, int rows, int batchesPerMorsel) {
+      this.id = id;
+      this.batches = batches;
+      this.rows = rows;
+      this.batchesPerMorsel = batchesPerMorsel;
+    }
+
+    @Override
+    public int id() {
+      return id;
+    }
+
+    @Override
+    public PhysicalOperatorType type() {
+      return PhysicalOperatorType.TABLE_FUNCTION_CALL;
+    }
+
+    @Override
+    public List<PhysicalOperator> children() {
+      return List.of();
+    }
+
+    @Override
+    public boolean isSource() {
+      return true;
+    }
+
+    @Override
+    public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState child) {
+      DataChunk chunk = worker.chunk(0);
+      ValueVector values =
+          ValueVector.allocate(
+              VectorLayout.fixedWidth(8, true),
+              chunk.capacity(),
+              chunk.state(),
+              worker.governor(),
+              worker.scope());
+      chunk.setVector(0, values);
+      return new StreamingState(id, worker) {
+        private int batch;
+
+        @Override
+        boolean next() {
+          if (batch == batches) {
+            return false;
+          }
+          if (batch % batchesPerMorsel == 0) {
+            worker.morsels().morselClaimed(id, batch, batch + batchesPerMorsel, null);
+          }
+          chunk.reset(rows);
+          var view = values.openWriteView(0, rows);
+          for (int row = 0; row < rows; row++) {
+            view.setLong(row, (long) batch * rows + row);
+          }
+          chunk.selectAll(rows);
+          batch++;
+          return true;
+        }
+      };
+    }
+
+    @Override
+    public String describe() {
+      return "morsel source";
+    }
+  }
+
+  /** Records the worker's morsel count after every successful pull. */
+  private static final class MorselRecorder implements PhysicalOperator {
+    private final int id;
+    private final PhysicalOperator child;
+    private final List<Long> counts;
+
+    MorselRecorder(int id, PhysicalOperator child, List<Long> counts) {
+      this.id = id;
+      this.child = child;
+      this.counts = counts;
+    }
+
+    @Override
+    public int id() {
+      return id;
+    }
+
+    @Override
+    public PhysicalOperatorType type() {
+      return PhysicalOperatorType.FILTER;
+    }
+
+    @Override
+    public List<PhysicalOperator> children() {
+      return List.of(child);
+    }
+
+    @Override
+    public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
+      return new StreamingState(id, worker) {
+        @Override
+        boolean next() {
+          if (!input.getNextTuple()) {
+            return false;
+          }
+          counts.add(worker.morselCount());
+          return true;
+        }
+      };
+    }
+
+    @Override
+    public String describe() {
+      return "morsel recorder";
+    }
+  }
+
   @Test
   @Timeout(120)
   void aHighDegreeExpansionParksMidTupleAndResumesExactlyOnceInOrder() {

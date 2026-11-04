@@ -432,6 +432,7 @@ public final class Database implements AutoCloseable {
     // Consumers of streamed results are never waited for.
     awaitGovernorsClosed(options.execution().joinTimeout());
     boolean stopped = scheduler.close(options.execution().joinTimeout());
+    boolean compileStopped = codegen.close(options.execution().joinTimeout());
     RuntimeException failure = null;
     failure = closeRecording(indexes, failure);
     failure = closeRecording(pageCache, failure);
@@ -453,6 +454,15 @@ public final class Database implements AutoCloseable {
       IllegalStateException timeout =
           new IllegalStateException(
               "worker threads did not stop within " + options.execution().joinTimeout());
+      if (failure != null) {
+        timeout.addSuppressed(failure);
+      }
+      throw timeout;
+    }
+    if (!compileStopped) {
+      IllegalStateException timeout =
+          new IllegalStateException(
+              "compile threads did not stop within " + options.execution().joinTimeout());
       if (failure != null) {
         timeout.addSuppressed(failure);
       }

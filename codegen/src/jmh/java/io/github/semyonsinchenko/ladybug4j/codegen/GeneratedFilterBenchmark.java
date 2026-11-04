@@ -105,7 +105,10 @@ public class GeneratedFilterBenchmark {
             200_000,
             java.time.Duration.ofSeconds(30),
             false,
-            CodegenOptions.Fault.NONE);
+            CodegenOptions.Fault.NONE,
+            10_000,
+            1,
+            16);
     state =
         new CodegenBackend(options)
             .compile(region)

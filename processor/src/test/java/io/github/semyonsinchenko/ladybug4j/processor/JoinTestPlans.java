@@ -242,6 +242,267 @@ final class JoinTestPlans {
     }
   }
 
+  /** The logical types of the eight payload columns, in value-form order. */
+  static final List<LogicalTypeId> ALL_PAYLOAD_TYPES =
+      List.of(
+          LogicalTypeId.INT8,
+          LogicalTypeId.INT16,
+          LogicalTypeId.INT32,
+          LogicalTypeId.INT64,
+          LogicalTypeId.INT128,
+          LogicalTypeId.BOOL,
+          LogicalTypeId.STRING,
+          LogicalTypeId.INTERNAL_ID);
+
+  /** The vector layouts of {@link #ALL_PAYLOAD_TYPES}. */
+  static List<VectorLayout> allPayloadLayouts() {
+    List<VectorLayout> layouts = new ArrayList<>();
+    for (LogicalTypeId type : ALL_PAYLOAD_TYPES) {
+      layouts.add(VectorLayouts.of(type));
+    }
+    return layouts;
+  }
+
+  /** The names of the eight payload columns. */
+  static List<String> allPayloadNames() {
+    List<String> names = new ArrayList<>();
+    for (int i = 0; i < ALL_PAYLOAD_TYPES.size(); i++) {
+      names.add("p" + i);
+    }
+    return names;
+  }
+
+  /**
+   * Emits internal-ID keys plus one payload column of every value form, derived from the row's
+   * offset: fixed widths from the offset, a Boolean by parity, a string {@code v<table>:<offset>}
+   * (empty every third offset, null every fifth, as are all payloads of that row), and an internal
+   * ID {@code (tableId, offset + 1000)}.
+   */
+  static final class AllPayloadIdSource implements PhysicalOperator {
+    final int id;
+    final long[][][] script;
+    final SelectionForm form;
+    final boolean payloads;
+    final int total;
+    private final List<VectorLayout> payloadLayouts = allPayloadLayouts();
+
+    AllPayloadIdSource(int id, long[][][] script, SelectionForm form, boolean payloads, int total) {
+      this.id = id;
+      this.script = script;
+      this.form = form;
+      this.payloads = payloads;
+      this.total = total;
+    }
+
+    @Override
+    public int id() {
+      return id;
+    }
+
+    @Override
+    public PhysicalOperatorType type() {
+      return PhysicalOperatorType.TABLE_FUNCTION_CALL;
+    }
+
+    @Override
+    public List<PhysicalOperator> children() {
+      return List.of();
+    }
+
+    @Override
+    public boolean isSource() {
+      return true;
+    }
+
+    @Override
+    public OperatorSharedState createSharedState(ExecutionContext context) {
+      return new TestPlans.NumberSource.Counter();
+    }
+
+    @Override
+    public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState child) {
+      AtomicInteger next =
+          ((TestPlans.NumberSource.Counter) worker.execution().sharedState(id)).next;
+      DataChunk chunk = worker.chunk(0);
+      ValueVector ids = install(worker, chunk, 0, ID);
+      ValueVector[] values =
+          this.payloads ? new ValueVector[ALL_PAYLOAD_TYPES.size()] : new ValueVector[0];
+      for (int c = 0; c < values.length; c++) {
+        values[c] = install(worker, chunk, c + 1, payloadLayouts.get(c));
+      }
+      return new StreamingState(id, worker) {
+        @Override
+        boolean next() {
+          worker.checkCancelled(operatorId);
+          int pull = next.getAndIncrement();
+          if (pull >= total) {
+            return false;
+          }
+          long[][] rows = script[pull % script.length];
+          chunk.reset(rows.length);
+          VectorView keyView = ids.openWriteView(0, rows.length);
+          for (int i = 0; i < rows.length; i++) {
+            keyView.setId(i, rows[i][0], rows[i][1]);
+          }
+          if (payloads) {
+            writePayloads(values, rows);
+          }
+          SelectionWriter writer = chunk.selectionWriter();
+          switch (form) {
+            case ALL -> chunk.selectAll(rows.length);
+            case INDEXED -> {
+              MemorySegment positions = writer.beginIndexed(rows.length, (rows.length + 1) / 2);
+              int count = 0;
+              for (int i = 0; i < rows.length; i += 2) {
+                positions.set(NativeLayouts.LE_INT, (long) count++ << 2, i);
+              }
+              writer.publishIndexed(count);
+            }
+            case BITMASK -> {
+              MemorySegment words = writer.beginBitmask(rows.length);
+              for (int i = 0; i < rows.length; i += 3) {
+                long at = (long) (i >>> 6) << 3;
+                words.set(
+                    NativeLayouts.LE_LONG,
+                    at,
+                    words.get(NativeLayouts.LE_LONG, at) | (1L << (i & 63)));
+              }
+              writer.publishBitmask();
+            }
+          }
+          return true;
+        }
+
+        private void writePayloads(ValueVector[] vectors, long[][] rows) {
+          VectorView int8 = vectors[0].openWriteView(0, rows.length);
+          VectorView int16 = vectors[1].openWriteView(0, rows.length);
+          VectorView int32 = vectors[2].openWriteView(0, rows.length);
+          VectorView int64 = vectors[3].openWriteView(0, rows.length);
+          VectorView int128 = vectors[4].openWriteView(0, rows.length);
+          VectorView bool = vectors[5].openWriteView(0, rows.length);
+          ValueVector strings = vectors[6];
+          VectorView internalId = vectors[7].openWriteView(0, rows.length);
+          for (int i = 0; i < rows.length; i++) {
+            long table = rows[i][0];
+            long offset = rows[i][1];
+            boolean nullPayload = offset % 5 == 0;
+            if (nullPayload) {
+              int8.setNull(i);
+              int16.setNull(i);
+              int32.setNull(i);
+              int64.setNull(i);
+              int128.setNull(i);
+              bool.setNull(i);
+              strings.appendUtf8(i, new byte[0]);
+              strings.setNull(i);
+              // An internal ID has no null representation: its layout is non-nullable.
+              internalId.setId(i, table, offset + 1000);
+              continue;
+            }
+            int8.setByte(i, (byte) (offset * 3));
+            int16.setShort(i, (short) (offset * 257 - 300));
+            int32.setInt(i, (int) (offset * 100_003 - 5000));
+            int64.setLong(i, offset * 1_000_000_007L - 7);
+            int128.setInt128(i, offset * 13 - 5, -offset * 17 + 3);
+            bool.setBoolean(i, offset % 2 == 0);
+            byte[] text =
+                (offset % 3 == 0 ? "" : "v" + table + ":" + offset)
+                    .getBytes(StandardCharsets.UTF_8);
+            strings.appendUtf8(i, text);
+            internalId.setId(i, table, offset + 1000);
+          }
+        }
+      };
+    }
+
+    @Override
+    public String describe() {
+      return "all-payload ids";
+    }
+  }
+
+  /**
+   * A single-key join whose build side carries one payload column of every value form. The build
+   * pipeline is {@code [build] -> HashJoinBuild(1)}; the probe pipeline is {@code probe (2) [->
+   * Flatten(3)] -> HashJoinProbe} under the operators {@code top} creates. Build slots 1..8 are the
+   * payloads and the probe writes them at the same slots of its output chunk.
+   */
+  static PhysicalPlan singleKeyAllPayloads(
+      AllPayloadIdSource build,
+      AllPayloadIdSource probe,
+      boolean flatProbe,
+      long rowLimit,
+      TopFactory top) {
+    int sinkId = build.id + 1;
+    if (probe.id != sinkId + 1) {
+      throw new IllegalArgumentException("the probe source must have ID " + (sinkId + 1));
+    }
+    List<LogicalTypeId> types = new ArrayList<>();
+    types.add(LogicalTypeId.INTERNAL_ID);
+    types.addAll(ALL_PAYLOAD_TYPES);
+    LogicalTypeId[] typeArray = types.toArray(LogicalTypeId[]::new);
+    ResultSetDescriptor buildDescriptor = new ResultSetDescriptor(List.of(chunk(false, typeArray)));
+    ResultSetDescriptor probeDescriptor =
+        new ResultSetDescriptor(List.of(chunk(flatProbe, typeArray)));
+    List<DataPos> payloadPositions = new ArrayList<>();
+    for (int c = 0; c < ALL_PAYLOAD_TYPES.size(); c++) {
+      payloadPositions.add(new DataPos(0, c + 1));
+    }
+    int joinId = probe.id + (flatProbe ? 2 : 1);
+    HashJoinBuild sink =
+        new HashJoinBuild(
+            sinkId,
+            joinId,
+            build,
+            List.of("k"),
+            List.of(new DataPos(0, 0)),
+            allPayloadNames(),
+            payloadPositions,
+            allPayloadLayouts(),
+            List.of(),
+            List.of(),
+            buildDescriptor,
+            !flatProbe,
+            rowLimit);
+    List<PhysicalOperator> probeChain = new ArrayList<>();
+    probeChain.add(probe);
+    PhysicalOperator input = probe;
+    int next = probe.id + 1;
+    if (flatProbe) {
+      input = new Flatten(next++, probe, 0, new int[] {0});
+      probeChain.add(input);
+    }
+    HashJoinProbe join =
+        new HashJoinProbe(
+            next++,
+            input,
+            sink,
+            List.of("k"),
+            List.of(new DataPos(0, 0)),
+            !flatProbe,
+            payloadPositions,
+            List.of(),
+            -1,
+            false,
+            "NONE",
+            new int[] {0});
+    List<DataPos> outputs = new ArrayList<>();
+    for (int i = 0; i < types.size(); i++) {
+      outputs.add(new DataPos(0, i));
+    }
+    PhysicalOperator end = top.create(join, next, types, outputs, probeDescriptor);
+    List<PhysicalOperator> above = new ArrayList<>();
+    for (PhysicalOperator operator = end;
+        operator != join;
+        operator = operator.children().getFirst()) {
+      above.addFirst(operator);
+    }
+    probeChain.add(join);
+    probeChain.addAll(above);
+    List<PhysicalOperator> buildChain = List.of(build, sink);
+    return twoPipelines(buildChain, buildDescriptor, probeChain, probeDescriptor);
+  }
+
   /** Passes every batch through after setting the result set's multiplicity. */
   static PhysicalOperator multiplicity(int id, PhysicalOperator child, long multiplicity) {
     return new PhysicalOperator() {

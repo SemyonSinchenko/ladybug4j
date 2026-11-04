@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -17,6 +18,10 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyHashing;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -29,8 +34,8 @@ import org.junit.jupiter.api.Timeout;
 
 /**
  * The one key hash: values derived by hand from the pinned {@code hash_functions.h} for the types
- * the native hash records lack, and the vector kernels agreeing with {@link KeyHash} row by row for
- * every execution type, selection form, and null pattern.
+ * the native hash records lack, and the vector kernels agreeing with {@link HashDefinitions} row by
+ * row for every execution type, selection form, and null pattern.
  */
 class KeyHashTest {
 
@@ -78,47 +83,53 @@ class KeyHashTest {
   @Test
   void hashesEqualValuesDerivedFromThePinnedHashFunctions() {
     long minusOne = 0x448e29ced4103459L;
-    assertEquals(0, KeyHash.murmur64(0));
-    assertEquals(0x4179b061e0c0e0d0L, KeyHash.ofBool(true));
-    assertEquals(0, KeyHash.ofBool(false));
+    assertEquals(0, HashDefinitions.hashInteger(0));
+    assertEquals(0x4179b061e0c0e0d0L, HashDefinitions.hashBool(true));
+    assertEquals(0, HashDefinitions.hashBool(false));
     // INT8 -1, INT16 -1, INT32 -1, and INT64 -1 all widen to 0xFFFF_FFFF_FFFF_FFFF.
-    assertEquals(minusOne, KeyHash.ofSigned((byte) -1));
-    assertEquals(minusOne, KeyHash.ofSigned((short) -1));
-    assertEquals(minusOne, KeyHash.ofSigned(-1));
-    assertEquals(minusOne, KeyHash.ofSigned(-1L));
-    assertEquals(0xb1f5682a49918b94L, KeyHash.ofSigned((byte) -128));
+    assertEquals(minusOne, HashDefinitions.hashInteger((byte) -1));
+    assertEquals(minusOne, HashDefinitions.hashInteger((short) -1));
+    assertEquals(minusOne, HashDefinitions.hashInteger(-1));
+    assertEquals(minusOne, HashDefinitions.hashInteger(-1L));
+    assertEquals(0xb1f5682a49918b94L, HashDefinitions.hashInteger((byte) -128));
     // UINT8 255, UINT16 65535, and UINT32 2^32 - 1 zero-extend.
-    assertEquals(0xb9b32f130d265d53L, KeyHash.ofUnsigned(Byte.toUnsignedLong((byte) -1)));
-    assertEquals(0xc241494e82d49587L, KeyHash.ofUnsigned(Byte.toUnsignedLong((byte) -128)));
-    assertEquals(0xbc359294703682b0L, KeyHash.ofUnsigned(Short.toUnsignedLong((short) -1)));
-    assertEquals(0x41c6aec41b1456d1L, KeyHash.ofUnsigned(Integer.toUnsignedLong(-1)));
-    assertEquals(minusOne, KeyHash.ofUnsigned(-1L), "UINT64 2^64 - 1 is all ones");
+    assertEquals(0xb9b32f130d265d53L, HashDefinitions.hashInteger(Byte.toUnsignedLong((byte) -1)));
+    assertEquals(
+        0xc241494e82d49587L, HashDefinitions.hashInteger(Byte.toUnsignedLong((byte) -128)));
+    assertEquals(
+        0xbc359294703682b0L, HashDefinitions.hashInteger(Short.toUnsignedLong((short) -1)));
+    assertEquals(0x41c6aec41b1456d1L, HashDefinitions.hashInteger(Integer.toUnsignedLong(-1)));
+    assertEquals(minusOne, HashDefinitions.hashInteger(-1L), "UINT64 2^64 - 1 is all ones");
     // DOUBLE and FLOAT: zero of either sign is murmurhash64(0), every other value its raw bits.
-    assertEquals(0, KeyHash.ofDouble(0.0));
-    assertEquals(0, KeyHash.ofDouble(-0.0));
-    assertEquals(0x17af14cfd2582833L, KeyHash.ofDouble(1.5));
-    assertEquals(0x7d351e8984c7f4e3L, KeyHash.ofDouble(-2.0));
+    assertEquals(0, HashDefinitions.hashDouble(0.0));
+    assertEquals(0, HashDefinitions.hashDouble(-0.0));
+    assertEquals(0x17af14cfd2582833L, HashDefinitions.hashDouble(1.5));
+    assertEquals(0x7d351e8984c7f4e3L, HashDefinitions.hashDouble(-2.0));
     assertEquals(
-        0x7f45b3e5de93871eL, KeyHash.ofDouble(Double.longBitsToDouble(0x7ff8000000000000L)));
-    assertEquals(0, KeyHash.ofFloat(0.0f));
-    assertEquals(0, KeyHash.ofFloat(-0.0f));
-    assertEquals(0x0c2ce0d716edeca8L, KeyHash.ofFloat(1.5f));
-    assertEquals(0x54e9ad955a18bd68L, KeyHash.ofFloat(-1.0f), "the sign bit is not extended");
-    assertEquals(0x81b9490e94094d70L, KeyHash.ofFloat(Float.intBitsToFloat(0x7fc00000)));
+        0x7f45b3e5de93871eL,
+        HashDefinitions.hashDouble(Double.longBitsToDouble(0x7ff8000000000000L)));
+    assertEquals(0, HashDefinitions.hashFloat(0.0f));
+    assertEquals(0, HashDefinitions.hashFloat(-0.0f));
+    assertEquals(0x0c2ce0d716edeca8L, HashDefinitions.hashFloat(1.5f));
     assertEquals(
-        KeyHash.murmur64(7) ^ KeyHash.murmur64(3), KeyHash.ofInternalId(3, 7), "mm(off)^mm(tab)");
-    assertEquals(-1L, KeyHash.NULL);
-    assertEquals(0xbf58476d1ce4e5b9L * 5 ^ 9, KeyHash.combine(5, 9));
+        0x54e9ad955a18bd68L, HashDefinitions.hashFloat(-1.0f), "the sign bit is not extended");
+    assertEquals(0x81b9490e94094d70L, HashDefinitions.hashFloat(Float.intBitsToFloat(0x7fc00000)));
+    assertEquals(
+        HashDefinitions.hashInteger(7) ^ HashDefinitions.hashInteger(3),
+        HashDefinitions.hashInternalId(3, 7),
+        "mm(off)^mm(tab)");
+    assertEquals(-1L, NativeFormat.HASH_NULL);
+    assertEquals(0xbf58476d1ce4e5b9L * 5 ^ 9, HashDefinitions.combine(5, 9));
   }
 
   @Test
   void signedZeroAndNaNFollowIeeeEquality() {
-    assertTrue(KeyEquality.ofDouble(-0.0, 0.0));
-    assertTrue(KeyEquality.ofFloat(-0.0f, 0.0f));
-    assertFalse(KeyEquality.ofDouble(Double.NaN, Double.NaN));
-    assertFalse(KeyEquality.ofFloat(Float.NaN, Float.NaN));
-    assertTrue(KeyEquality.ofInternalId(1, 2, 1, 2));
-    assertFalse(KeyEquality.ofInternalId(1, 2, 2, 1));
+    assertTrue(ComparisonDefinitions.equalsDouble(-0.0, 0.0));
+    assertTrue(ComparisonDefinitions.equalsFloat(-0.0f, 0.0f));
+    assertFalse(ComparisonDefinitions.equalsDouble(Double.NaN, Double.NaN));
+    assertFalse(ComparisonDefinitions.equalsFloat(Float.NaN, Float.NaN));
+    assertTrue(ComparisonDefinitions.equalsInternalId(1, 2, 1, 2));
+    assertFalse(ComparisonDefinitions.equalsInternalId(1, 2, 2, 1));
   }
 
   @Test
@@ -160,15 +171,19 @@ class KeyHashTest {
         SelectionVector selection =
             TestVectors.selection(form, rows, keys.count(), governor, scope)) {
       VectorView out = hashes.openWriteView(0, keys.count());
-      VectorHashFunctions.computeHash(type, keys, selection, out);
+      VectorHashFunctions.computeHash(KeyType.of(type), keys, selection, out);
       for (int row : rows) {
-        assertEquals(scalarHash(type, keys.view(), row), out.getLong(row), type + " " + form);
+        assertEquals(
+            KeyHashing.hashAt(KeyType.of(type), keys.view(), row),
+            out.getLong(row),
+            type + " " + form);
       }
-      VectorHashFunctions.combineHash(type, second, selection, out);
+      VectorHashFunctions.combineHash(KeyType.of(type), second, selection, out);
       for (int row : rows) {
         long expected =
-            KeyHash.combine(
-                scalarHash(type, keys.view(), row), scalarHash(type, second.view(), row));
+            HashDefinitions.combine(
+                KeyHashing.hashAt(KeyType.of(type), keys.view(), row),
+                KeyHashing.hashAt(KeyType.of(type), second.view(), row));
         assertEquals(expected, out.getLong(row), type + " combined " + form);
       }
     }
@@ -195,8 +210,8 @@ class KeyHashTest {
               type + " hash and combine " + selection.form(),
               128,
               () -> {
-                VectorHashFunctions.computeHash(type, keys, selection, out);
-                VectorHashFunctions.combineHash(type, keys, selection, out);
+                VectorHashFunctions.computeHash(KeyType.of(type), keys, selection, out);
+                VectorHashFunctions.combineHash(KeyType.of(type), keys, selection, out);
               });
         }
         assertEquals(owners, governor.metrics().snapshot().ownersAllocated());
@@ -204,32 +219,6 @@ class KeyHashTest {
         keys.close();
       }
     }
-  }
-
-  /** The scalar hash of one row, read through the view and hashed through {@link KeyHash}. */
-  static long scalarHash(PhysicalTypeId type, VectorView view, int row) {
-    if (view.mayHaveNulls() && !view.isValid(row)) {
-      return KeyHash.NULL;
-    }
-    return switch (type) {
-      case BOOL -> KeyHash.ofBool(view.getBoolean(row));
-      case INT8 -> KeyHash.ofSigned(view.getByte(row));
-      case INT16 -> KeyHash.ofSigned(view.getShort(row));
-      case INT32 -> KeyHash.ofSigned(view.getInt(row));
-      case INT64 -> KeyHash.ofSigned(view.getLong(row));
-      case UINT8 -> KeyHash.ofUnsigned(Byte.toUnsignedLong(view.getByte(row)));
-      case UINT16 -> KeyHash.ofUnsigned(Short.toUnsignedLong(view.getShort(row)));
-      case UINT32 -> KeyHash.ofUnsigned(Integer.toUnsignedLong(view.getInt(row)));
-      case UINT64 -> KeyHash.ofUnsigned(view.getLong(row));
-      case FLOAT -> KeyHash.ofFloat(view.getFloat(row));
-      case DOUBLE -> KeyHash.ofDouble(view.getDouble(row));
-      case STRING -> {
-        long start = view.utf8Start(row);
-        yield KeyHash.ofString(view.data(), start, (int) (view.utf8End(row) - start));
-      }
-      case INTERNAL_ID -> KeyHash.ofInternalId(view.tableIdAt(row), view.offsetAt(row));
-      default -> throw new AssertionError(type);
-    };
   }
 
   /**

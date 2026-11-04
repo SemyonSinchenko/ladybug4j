@@ -10,6 +10,8 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
+import io.github.semyonsinchenko.ladybug4j.function.row.FixedWidthValues;
+import io.github.semyonsinchenko.ladybug4j.function.row.Utf8Values;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 
@@ -124,38 +126,113 @@ final class AggregateMerge implements AutoCloseable {
       RowBuffer keys = distinct.chunkKeys(p, c);
       long rows = distinct.chunkRows(p, c);
       long chunkBits = (long) c << distinct.chunkShift;
-      for (long local = 0; local < rows; local++) {
-        long entry = partitionBits | chunkBits | local;
-        if (findOrInsert(distinct, entry) != HashTable.NO_ENTRY || keys.isNull(local, keyCount)) {
-          continue;
+      if (function.kind() == AggregateKind.COUNT) {
+        // COUNT ignores the value, so any argument form is accepted.
+        for (long local = 0; local < rows; local++) {
+          long entry = partitionBits | chunkBits | local;
+          if (locateGroup(
+              distinct, p, c, keyCount, groupTable, groups, target, entry, keys, local)) {
+            function.addValue(target, 0, 0);
+          }
         }
-        if (keyCount > 0) {
-          long groupHash = distinct.chunkPayloads(p, c).getFixed(local, 0);
-          groupTable.locate(
-              groups.find(groupTable, groupHash, distinct, entry, keyCount), target, 0);
+        continue;
+      }
+      // One value-form dispatch per DISTINCT column, then one loop per form.
+      switch (keys.form(keyCount)) {
+        case BOOLEAN -> {
+          for (long local = 0; local < rows; local++) {
+            long entry = partitionBits | chunkBits | local;
+            if (!locateGroup(
+                distinct, p, c, keyCount, groupTable, groups, target, entry, keys, local)) {
+              continue;
+            }
+            function.addValue(target, 0, keys.booleanAt(local, keyCount) ? 1 : 0);
+          }
         }
-        applyValue(function, target, keys, keyCount, local);
+        case FIXED_1 -> {
+          for (long local = 0; local < rows; local++) {
+            long entry = partitionBits | chunkBits | local;
+            if (!locateGroup(
+                distinct, p, c, keyCount, groupTable, groups, target, entry, keys, local)) {
+              continue;
+            }
+            function.addValue(target, 0, FixedWidthValues.byteAt(keys.values(keyCount), local));
+          }
+        }
+        case FIXED_2 -> {
+          for (long local = 0; local < rows; local++) {
+            long entry = partitionBits | chunkBits | local;
+            if (!locateGroup(
+                distinct, p, c, keyCount, groupTable, groups, target, entry, keys, local)) {
+              continue;
+            }
+            function.addValue(target, 0, FixedWidthValues.shortAt(keys.values(keyCount), local));
+          }
+        }
+        case FIXED_4 -> {
+          for (long local = 0; local < rows; local++) {
+            long entry = partitionBits | chunkBits | local;
+            if (!locateGroup(
+                distinct, p, c, keyCount, groupTable, groups, target, entry, keys, local)) {
+              continue;
+            }
+            function.addValue(target, 0, FixedWidthValues.intAt(keys.values(keyCount), local));
+          }
+        }
+        case FIXED_8 -> {
+          for (long local = 0; local < rows; local++) {
+            long entry = partitionBits | chunkBits | local;
+            if (!locateGroup(
+                distinct, p, c, keyCount, groupTable, groups, target, entry, keys, local)) {
+              continue;
+            }
+            function.addValue(
+                target, 0, FixedWidthValues.longValueAt(keys.values(keyCount), local));
+          }
+        }
+        case FIXED_16 -> throw new IllegalStateException(function.kind() + " over a 16-byte value");
+        case UTF8 -> {
+          MemorySegment bytes = keys.bytes(keyCount);
+          MemorySegment ends = keys.offsets(keyCount);
+          for (long local = 0; local < rows; local++) {
+            long entry = partitionBits | chunkBits | local;
+            if (!locateGroup(
+                distinct, p, c, keyCount, groupTable, groups, target, entry, keys, local)) {
+              continue;
+            }
+            long start = Utf8Values.start(ends, local);
+            function.addString(target, 0, bytes, start, Utf8Values.length(ends, local));
+          }
+        }
+        case INTERNAL_ID ->
+            throw new IllegalStateException(function.kind() + " over an internal ID");
       }
     }
   }
 
-  private static void applyValue(
-      AggregateFunction function, AggregateEntries target, RowBuffer keys, int column, long row) {
-    if (function.kind() == AggregateKind.COUNT) {
-      function.addValue(target, 0, 0);
-      return;
+  /**
+   * Finds the distinct entry's group and points {@code target} entry 0 at it; {@code false} when
+   * the entry was already seen or its argument value is null.
+   */
+  private boolean locateGroup(
+      HashTable distinct,
+      int p,
+      int c,
+      int keyCount,
+      HashTable groupTable,
+      AggregateMerge groups,
+      AggregateEntries target,
+      long entry,
+      RowBuffer keys,
+      long local) {
+    if (findOrInsert(distinct, entry) != HashTable.NO_ENTRY || keys.isNull(local, keyCount)) {
+      return false;
     }
-    switch (keys.kind(column)) {
-      case BOOLEAN -> function.addValue(target, 0, keys.booleanAt(row, column) ? 1 : 0);
-      case FIXED -> function.addValue(target, 0, keys.getFixed(row, column));
-      case STRING -> {
-        MemorySegment ends = keys.offsets(column);
-        long start = ends.get(NativeLayouts.LE_LONG, row << 3);
-        long end = ends.get(NativeLayouts.LE_LONG, (row + 1) << 3);
-        function.addString(target, 0, keys.bytes(column), start, (int) (end - start));
-      }
-      case INTERNAL_ID -> throw new IllegalStateException(function.kind() + " over an internal ID");
+    if (keyCount > 0) {
+      long groupHash = FixedWidthValues.longValueAt(distinct.chunkPayloads(p, c).values(0), local);
+      groupTable.locate(groups.find(groupTable, groupHash, distinct, entry, keyCount), target, 0);
     }
+    return true;
   }
 
   @Override

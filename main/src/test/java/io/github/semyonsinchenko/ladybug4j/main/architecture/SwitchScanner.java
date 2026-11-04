@@ -65,7 +65,16 @@ final class SwitchScanner {
   record DefaultSite(
       String source, long line, String member, String selectorType, SelectorKind kind) {}
 
-  record Report(int sourceCount, List<Violation> violations, List<DefaultSite> defaults) {}
+  record Report(
+      int sourceCount, List<Violation> violations, List<DefaultSite> defaults, List<Site> sites) {}
+
+  /** One switch, statement or expression, with the selector's qualified type and its member. */
+  record Site(String source, long line, String member, String selectorType) {
+    @Override
+    public String toString() {
+      return source + ":" + member + " [" + selectorType + "]";
+    }
+  }
 
   private SwitchScanner() {}
 
@@ -108,8 +117,9 @@ final class SwitchScanner {
     Trees trees = Trees.instance(task);
     List<Violation> violations = new ArrayList<>();
     List<DefaultSite> defaults = new ArrayList<>();
+    List<Site> sites = new ArrayList<>();
     for (CompilationUnitTree unit : units) {
-      new Visitor(trees, unit, sourceName.apply(unit.getSourceFile()), violations, defaults)
+      new Visitor(trees, unit, sourceName.apply(unit.getSourceFile()), violations, defaults, sites)
           .scan(unit, null);
     }
     violations.sort(
@@ -117,7 +127,12 @@ final class SwitchScanner {
             .thenComparingLong(Violation::line)
             .thenComparing(Violation::reason));
     defaults.sort(Comparator.comparing(DefaultSite::source).thenComparingLong(DefaultSite::line));
-    return new Report(sources.size(), List.copyOf(violations), List.copyOf(defaults));
+    sites.sort(
+        Comparator.comparing(Site::source)
+            .thenComparingLong(Site::line)
+            .thenComparing(Site::member));
+    return new Report(
+        sources.size(), List.copyOf(violations), List.copyOf(defaults), List.copyOf(sites));
   }
 
   private static final class Visitor extends TreePathScanner<Void, Void> {
@@ -127,19 +142,22 @@ final class SwitchScanner {
     private final String source;
     private final List<Violation> violations;
     private final List<DefaultSite> defaults;
+    private final List<Site> sites;
 
     Visitor(
         Trees trees,
         CompilationUnitTree unit,
         String source,
         List<Violation> violations,
-        List<DefaultSite> defaults) {
+        List<DefaultSite> defaults,
+        List<Site> sites) {
       this.trees = trees;
       this.unit = unit;
       this.positions = trees.getSourcePositions();
       this.source = source;
       this.violations = violations;
       this.defaults = defaults;
+      this.sites = sites;
     }
 
     @Override
@@ -163,6 +181,9 @@ final class SwitchScanner {
       TypeElement element = typeElement(type);
       SelectorKind kind = kindOf(element);
       String typeName = element == null ? String.valueOf(type) : element.getSimpleName().toString();
+      String qualifiedName =
+          element == null ? String.valueOf(type) : element.getQualifiedName().toString();
+      sites.add(new Site(source, line(switchTree), enclosingMember(), qualifiedName));
       for (CaseTree caseTree : cases) {
         for (CaseLabelTree label : caseTree.getLabels()) {
           if (label instanceof DefaultCaseLabelTree) {

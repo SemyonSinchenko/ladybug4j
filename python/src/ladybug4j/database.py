@@ -12,7 +12,7 @@ from . import _bridge, _jvm, _stream
 from .errors import Ladybug4jError
 
 
-CODEGEN_MODES = ("interpreted", "eager", "tiered", "verify")
+CODEGEN_MODES = ("interpreted", "eager", "tiered", "adaptive", "verify")
 
 
 class Database:
@@ -21,8 +21,9 @@ class Database:
     ``threads`` is the worker count of its queries, a positive int; by default the engine's,
     the number of available processors. ``codegen`` is when expression stages are compiled:
     ``"interpreted"`` (the default) never, ``"eager"`` when a query is prepared, ``"tiered"``
-    after a few scalar executions, and ``"verify"`` eagerly with every compiled batch checked
-    against the scalar evaluators. Invalid values raise ``LBJ-python-invalid-argument`` before
+    after a few scalar executions, ``"adaptive"`` in the background once a query part has run
+    long enough so it switches to the compiled form while the query runs, and ``"verify"``
+    eagerly with every compiled batch checked against the scalar evaluators. Invalid values raise ``LBJ-python-invalid-argument`` before
     anything starts or opens. The database's memory budget is the data budget of the process
     memory limit (see :func:`ladybug4j.start`); every database of the process gets all of it,
     and ``memory_status`` shows how much of it is in use.

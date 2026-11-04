@@ -19,11 +19,13 @@ public final class OperatorProfile {
   private final int operatorCount;
   private final long[] counters;
   private final String[] indexModes;
+  private final String[] switchFailures;
 
   OperatorProfile(int operatorCount) {
     this.operatorCount = operatorCount;
     this.counters = new long[METRICS * operatorCount];
     this.indexModes = new String[operatorCount];
+    this.switchFailures = new String[operatorCount];
   }
 
   /** Adds {@code value} to {@code metric} of operator {@code operatorId}. */
@@ -34,6 +36,21 @@ public final class OperatorProfile {
   /** The counter value of {@code metric} for operator {@code operatorId}. */
   public long get(QueryProfile.Metric metric, int operatorId) {
     return counters[metric.ordinal() * operatorCount + operatorId];
+  }
+
+  /**
+   * Records why this worker could not adopt an adaptive region's published stage and stayed on the
+   * build-time kernels; only the first reason of a region is kept.
+   */
+  public void recordSwitchFailure(int operatorId, String reason) {
+    if (switchFailures[operatorId] == null) {
+      switchFailures[operatorId] = reason;
+    }
+  }
+
+  /** The reason this worker did not adopt a region's stage, or {@code null}. */
+  String switchFailure(int operatorId) {
+    return switchFailures[operatorId];
   }
 
   /** Records the index access mode operator {@code operatorId} used. */

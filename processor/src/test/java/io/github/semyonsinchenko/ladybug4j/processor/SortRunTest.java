@@ -13,7 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
-import io.github.semyonsinchenko.ladybug4j.processor.OrderKeys.KeyKind;
+import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -127,7 +127,7 @@ class SortRunTest {
     return order;
   }
 
-  private static OrderKeys keys(List<KeyKind> kinds, Boolean... descending) {
+  private static OrderKeys keys(List<ValueForm> kinds, Boolean... descending) {
     return new OrderKeys(kinds, List.of(descending), new int[kinds.size()]);
   }
 
@@ -137,7 +137,7 @@ class SortRunTest {
     VectorView second = column(LogicalTypeId.STRING, "b", "a", "a", "b");
     assertEquals(
         List.of(0, 2, 3, 1),
-        encodedOrder(keys(List.of(KeyKind.INT64, KeyKind.STRING), false, true), first, second));
+        encodedOrder(keys(List.of(ValueForm.FIXED_8, ValueForm.UTF8), false, true), first, second));
   }
 
   @Test
@@ -149,7 +149,7 @@ class SortRunTest {
     VectorView strings = column(LogicalTypeId.STRING, "m", "l", "m", "m", "m");
     OrderKeys keys =
         keys(
-            List.of(KeyKind.BOOL, KeyKind.INT64, KeyKind.DATE, KeyKind.STRING),
+            List.of(ValueForm.BOOLEAN, ValueForm.FIXED_8, ValueForm.FIXED_4, ValueForm.UTF8),
             false,
             false,
             false,
@@ -163,20 +163,21 @@ class SortRunTest {
     VectorView second = column(LogicalTypeId.INT64, 2L, 1L, 0L);
     assertEquals(
         List.of(2, 1, 0),
-        encodedOrder(keys(List.of(KeyKind.INT64, KeyKind.INT64), false, false), first, second));
+        encodedOrder(
+            keys(List.of(ValueForm.FIXED_8, ValueForm.FIXED_8), false, false), first, second));
   }
 
   @Test
   void nullsLastAscendingAndFirstDescendingForEveryType() {
     Object[][] values = {
-      {LogicalTypeId.BOOL, KeyKind.BOOL, true, false},
-      {LogicalTypeId.INT64, KeyKind.INT64, Long.MAX_VALUE, Long.MIN_VALUE},
-      {LogicalTypeId.DATE, KeyKind.DATE, Integer.MAX_VALUE, Integer.MIN_VALUE},
-      {LogicalTypeId.STRING, KeyKind.STRING, "ÿÿ", ""},
+      {LogicalTypeId.BOOL, ValueForm.BOOLEAN, true, false},
+      {LogicalTypeId.INT64, ValueForm.FIXED_8, Long.MAX_VALUE, Long.MIN_VALUE},
+      {LogicalTypeId.DATE, ValueForm.FIXED_4, Integer.MAX_VALUE, Integer.MIN_VALUE},
+      {LogicalTypeId.STRING, ValueForm.UTF8, "ÿÿ", ""},
     };
     for (Object[] type : values) {
       VectorView column = column((LogicalTypeId) type[0], type[2], null, type[3]);
-      KeyKind kind = (KeyKind) type[1];
+      ValueForm kind = (ValueForm) type[1];
       assertEquals(List.of(2, 0, 1), encodedOrder(keys(List.of(kind), false), column), kind + "");
       assertEquals(List.of(1, 0, 2), encodedOrder(keys(List.of(kind), true), column), kind + "");
     }
@@ -188,10 +189,12 @@ class SortRunTest {
         column(
             LogicalTypeId.INT64, 0L, Long.MAX_VALUE, -1L, Long.MIN_VALUE, 1L, Long.MIN_VALUE + 1);
     assertEquals(
-        List.of(3, 5, 2, 0, 4, 1), encodedOrder(keys(List.of(KeyKind.INT64), false), longs));
+        List.of(3, 5, 2, 0, 4, 1), encodedOrder(keys(List.of(ValueForm.FIXED_8), false), longs));
     VectorView dates = column(LogicalTypeId.DATE, 0, Integer.MAX_VALUE, -1, Integer.MIN_VALUE, 1);
-    assertEquals(List.of(3, 2, 0, 4, 1), encodedOrder(keys(List.of(KeyKind.DATE), false), dates));
-    assertEquals(List.of(1, 4, 0, 2, 3), encodedOrder(keys(List.of(KeyKind.DATE), true), dates));
+    assertEquals(
+        List.of(3, 2, 0, 4, 1), encodedOrder(keys(List.of(ValueForm.FIXED_4), false), dates));
+    assertEquals(
+        List.of(1, 4, 0, 2, 3), encodedOrder(keys(List.of(ValueForm.FIXED_4), true), dates));
   }
 
   @Test
@@ -201,16 +204,16 @@ class SortRunTest {
         column(LogicalTypeId.STRING, "\0", "", "a\0", "a", twelve + "m", twelve, "abcdefghijk");
     // "" < "\0", "a" < "a\0", and the 12-byte string precedes its 13-byte extension.
     assertEquals(
-        List.of(1, 0, 3, 2, 6, 5, 4), encodedOrder(keys(List.of(KeyKind.STRING), false), strings));
+        List.of(1, 0, 3, 2, 6, 5, 4), encodedOrder(keys(List.of(ValueForm.UTF8), false), strings));
     assertEquals(
-        List.of(4, 5, 6, 2, 3, 0, 1), encodedOrder(keys(List.of(KeyKind.STRING), true), strings));
+        List.of(4, 5, 6, 2, 3, 0, 1), encodedOrder(keys(List.of(ValueForm.UTF8), true), strings));
   }
 
   @Test
   void longStringsWithEqualPrefixesNeedTheFullComparison() {
     String prefix = "abcdefghijklmno";
     VectorView strings = column(LogicalTypeId.STRING, prefix + "AAAAB", prefix + "AAAAA");
-    OrderKeys keys = keys(List.of(KeyKind.STRING), false);
+    OrderKeys keys = keys(List.of(ValueForm.UTF8), false);
     MemorySegment records = MemorySegment.ofArray(new byte[2 * keys.recordBytes()]);
     keys.encode(0, strings, identity(2), 2, records, 0);
     assertTrue(keys.isLongString(records, 0, 0));
@@ -235,7 +238,7 @@ class SortRunTest {
     Object[] names = {"thirty", "null", "ten", "twenty-and-more-than-twelve", null};
     VectorView keyColumn = column(LogicalTypeId.INT64, numbers);
     VectorView nameColumn = column(LogicalTypeId.STRING, names);
-    OrderKeys keys = new OrderKeys(List.of(KeyKind.INT64), List.of(false), new int[] {0});
+    OrderKeys keys = new OrderKeys(List.of(ValueForm.FIXED_8), List.of(false), new int[] {0});
     List<VectorLayout> layouts = List.of(VectorLayout.fixedWidth(8, true), VectorLayout.utf8(true));
     long copiedBefore;
     try (SortRun run =

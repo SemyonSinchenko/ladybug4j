@@ -55,6 +55,13 @@ public final class QueryProfile {
     GENERATED_ROWS,
     /** Batches a generated region evaluated; zero for a region running scalar evaluators. */
     GENERATED_BATCHES,
+    /**
+     * Batches an adaptive region evaluated on the build-time kernels; zero outside adaptive mode.
+     * With {@link #GENERATED_BATCHES} it adds up to the batches the region's input produced.
+     */
+    INTERPRETED_BATCHES,
+    /** Workers of an adaptive region that switched from the build-time kernels to a stage. */
+    SWITCHED_WORKERS,
     /** Rows entering an operator's scalar evaluators, or the generated stage standing for it. */
     SCALAR_ROWS,
     /** Cancellation checks the operator performed. */
@@ -144,6 +151,9 @@ public final class QueryProfile {
   private final String[] joinVariants;
   private final String[] codegenStatus;
   private final long[] codegenCompileNanos;
+  private final long[] codegenQueueWaitNanos;
+  private final boolean[] adaptiveRegion;
+  private final String[] codegenSwitchFailure;
   private final long[] pipelineWallNanos;
   private final long[] pipelineCpuNanos;
   private final int[] pipelineWorkers;
@@ -156,6 +166,9 @@ public final class QueryProfile {
     this.joinVariants = new String[operatorCount];
     this.codegenStatus = new String[operatorCount];
     this.codegenCompileNanos = new long[operatorCount];
+    this.codegenQueueWaitNanos = new long[operatorCount];
+    this.adaptiveRegion = new boolean[operatorCount];
+    this.codegenSwitchFailure = new String[operatorCount];
     this.pipelineWallNanos = new long[pipelineCount];
     this.pipelineCpuNanos = new long[pipelineCount];
     this.pipelineWorkers = new int[pipelineCount];
@@ -172,6 +185,10 @@ public final class QueryProfile {
       if (mode != null) {
         indexModes[id] = mode;
       }
+      String switchFailure = worker.switchFailure(id);
+      if (switchFailure != null && codegenSwitchFailure[id] == null) {
+        codegenSwitchFailure[id] = switchFailure;
+      }
     }
   }
 
@@ -187,8 +204,23 @@ public final class QueryProfile {
 
   /** Records the code generation status of the region starting at {@code firstOperatorId}. */
   void recordRegion(int firstOperatorId, String status, long compileNanos) {
+    recordRegion(firstOperatorId, status, compileNanos, 0, false);
+  }
+
+  /**
+   * Records the code generation status, compile time, queue wait, and whether the region is
+   * adaptive, so the rendering can report the adaptive-only fields.
+   */
+  void recordRegion(
+      int firstOperatorId,
+      String status,
+      long compileNanos,
+      long queueWaitNanos,
+      boolean adaptive) {
     codegenStatus[firstOperatorId] = status;
     codegenCompileNanos[firstOperatorId] = compileNanos;
+    codegenQueueWaitNanos[firstOperatorId] = queueWaitNanos;
+    adaptiveRegion[firstOperatorId] = adaptive;
   }
 
   void recordPipeline(int pipelineId, long wallNanos, long cpuNanos, int workers, long highWater) {
@@ -247,6 +279,34 @@ public final class QueryProfile {
    */
   public long codegenCompileNanos(int operatorId) {
     return codegenCompileNanos[operatorId];
+  }
+
+  /**
+   * The nanoseconds the region starting at {@code operatorId} spent queued for a background
+   * compilation; zero when it was not compiled in the background.
+   */
+  public long codegenQueueWaitNanos(int operatorId) {
+    return codegenQueueWaitNanos[operatorId];
+  }
+
+  /** Whether the region starting at {@code operatorId} runs in adaptive mode. */
+  public boolean adaptiveRegion(int operatorId) {
+    return adaptiveRegion[operatorId];
+  }
+
+  /**
+   * Records why a worker could not adopt the published generated stage and stayed on the build-time
+   * kernels; only the first reason of a region is kept.
+   */
+  void recordSwitchFailure(int firstOperatorId, String reason) {
+    if (codegenSwitchFailure[firstOperatorId] == null) {
+      codegenSwitchFailure[firstOperatorId] = reason;
+    }
+  }
+
+  /** The reason an adaptive region stayed interpreted after a switch attempt, or {@code null}. */
+  public String codegenSwitchFailure(int operatorId) {
+    return codegenSwitchFailure[operatorId];
   }
 
   /** A semi masker's set offsets over its mask domain, or 0 for an empty domain. */
@@ -317,6 +377,10 @@ public final class QueryProfile {
                 .append(operator.type().name())
                 .append(String.format(Locale.ROOT, " self=%.3fms", selfNanos(plan, op) / 1e6));
         for (Metric metric : Metric.values()) {
+          if (metric == Metric.INTERPRETED_BATCHES || metric == Metric.SWITCHED_WORKERS) {
+            // Adaptive-only fields, printed with the code generation status below.
+            continue;
+          }
           long value = get(metric, op);
           if (metric != Metric.TIME_NANOS && value != 0) {
             line.append(' ')
@@ -335,6 +399,18 @@ public final class QueryProfile {
           line.append(" codegen=")
               .append(codegenStatus[op])
               .append(String.format(Locale.ROOT, " compile=%.3fms", codegenCompileNanos[op] / 1e6));
+          if (adaptiveRegion[op]) {
+            line.append(
+                String.format(
+                    Locale.ROOT,
+                    " queue=%.3fms switched=%d interpreted=%d",
+                    codegenQueueWaitNanos[op] / 1e6,
+                    get(Metric.SWITCHED_WORKERS, op),
+                    get(Metric.INTERPRETED_BATCHES, op)));
+            if (codegenSwitchFailure[op] != null) {
+              line.append(" switchFailed=").append(codegenSwitchFailure[op]);
+            }
+          }
         }
         if (get(Metric.MASK_DOMAIN, op) != 0) {
           line.append(String.format(Locale.ROOT, " maskDensity=%.4f", maskDensity(op)));

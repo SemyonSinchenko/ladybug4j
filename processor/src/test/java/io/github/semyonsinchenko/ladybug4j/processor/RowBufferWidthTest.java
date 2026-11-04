@@ -10,12 +10,12 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
-import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * A fixed width other than 1, 2, 4, 8, or 16 bytes fails naming the width, never copies one byte.
+ * A fixed width other than 1, 2, 4, 8, or 16 bytes fails naming the width when the row buffer is
+ * built, never copies one byte.
  */
 class RowBufferWidthTest {
 
@@ -26,18 +26,13 @@ class RowBufferWidthTest {
     try (MemoryScope scope = MemoryScope.create("row-buffer-width", ScopeRole.QUERY)) {
       DataChunkState state = DataChunkState.create(4, governor, scope);
       ValueVector vector = ValueVector.allocate(layout, 4, state, governor, scope);
-      RowBuffer buffer = new RowBuffer(List.of(layout), governor, scope);
       try {
-        vector.setBaseAndCount(0, 2);
-        VectorView view = vector.view();
-        IllegalStateException failure =
+        IllegalArgumentException failure =
             assertThrows(
-                IllegalStateException.class,
-                () ->
-                    buffer.append(new VectorView[] {view}, new int[] {0}, new int[][] {{0, 1}}, 2));
+                IllegalArgumentException.class,
+                () -> new RowBuffer(List.of(layout), governor, scope));
         assertEquals("unsupported fixed width 12", failure.getMessage());
       } finally {
-        buffer.close();
         vector.close();
         state.close();
       }

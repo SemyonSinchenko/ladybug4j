@@ -93,9 +93,9 @@ public final class ClientSession implements AutoCloseable {
    * @param memoryBudgetBytes the database memory budget; at least {@link
    *     Limits#MIN_MEMORY_BUDGET_BYTES}
    * @param maxThreads the worker count; {@code 0} for the engine default, the available processors
-   * @param codegenMode exactly one of {@code INTERPRETED}, {@code EAGER}, {@code TIERED}, and
-   *     {@code VERIFY}, which is eager compilation with every batch verified against the scalar
-   *     evaluators; case-sensitive
+   * @param codegenMode exactly one of {@code INTERPRETED}, {@code EAGER}, {@code TIERED}, {@code
+   *     ADAPTIVE}, and {@code VERIFY}, which is eager compilation with every batch verified against
+   *     the scalar evaluators; case-sensitive
    * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a null or invalid path, a
    *     budget below the minimum, a negative worker count, or another mode name; {@link
    *     ClientErrorCodes#OPEN} for a pending WAL or shadow artifact or an unsupported or malformed
@@ -153,6 +153,7 @@ public final class ClientSession implements AutoCloseable {
           case INTERPRETED -> CodegenOptions.defaults().withMode(CodegenOptions.Mode.INTERPRETED);
           case EAGER -> CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER);
           case TIERED -> CodegenOptions.defaults().withMode(CodegenOptions.Mode.TIERED);
+          case ADAPTIVE -> CodegenOptions.defaults().withMode(CodegenOptions.Mode.ADAPTIVE);
           case VERIFY ->
               CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER).withVerify(true);
         };
@@ -169,6 +170,7 @@ public final class ClientSession implements AutoCloseable {
     INTERPRETED,
     EAGER,
     TIERED,
+    ADAPTIVE,
     VERIFY;
 
     static OpenMode named(String name) {
@@ -181,7 +183,7 @@ public final class ClientSession implements AutoCloseable {
           ClientErrorCodes.INVALID_ARGUMENT,
           "codegen mode "
               + (name == null ? "null" : "'" + name + "'")
-              + " is not one of INTERPRETED, EAGER, TIERED, VERIFY");
+              + " is not one of INTERPRETED, EAGER, TIERED, ADAPTIVE, VERIFY");
     }
   }
 
