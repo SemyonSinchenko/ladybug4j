@@ -8,12 +8,8 @@ import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 /**
  * The execution of one pipeline: native {@code ProcessorTask} with the waiting part of {@code
@@ -28,8 +24,8 @@ import java.util.concurrent.TimeoutException;
  * to source), its result set, and its {@code WORKER} scope in a {@code finally} block. The first
  * failure is kept and raises the cancellation flag. Failures of shared-state creation, job
  * submission, and finalize are wrapped with their operator and pipeline IDs like worker failures.
- * Workers that do not stop within one join timeout after cancellation are interrupted and
- * abandoned, and the execution fails with {@link ExecutionTimeoutException}, carrying any earlier
+ * Workers that do not stop within one join timeout after cancellation are abandoned without an
+ * interrupt, and the execution fails with {@link ExecutionTimeoutException}, carrying any earlier
  * first error as suppressed. Happens-before comes from the futures' completion.
  *
  * <p>Each task emits one JFR pipeline-task event and each worker one task-worker event; the
@@ -39,16 +35,12 @@ import java.util.concurrent.TimeoutException;
  */
 public final class Task {
 
-  private static final long POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(Limits.TASK_POLL_MILLIS);
   private static final com.sun.management.ThreadMXBean THREADS =
       (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
 
   private final Pipeline pipeline;
   private final ExecutionContext context;
   private final PhysicalPlan plan;
-  private boolean stopping;
-  private long stopDeadline;
-  private boolean interrupted;
 
   Task(PhysicalPlan plan, Pipeline pipeline, ExecutionContext context) {
     this.plan = plan;
@@ -78,8 +70,28 @@ public final class Task {
     int workers = pipeline.workerCount(context.options());
     boolean timed = new TaskWorkerEvent().isEnabled();
     long wallStart = System.nanoTime();
+    BoundedJobJoin join = new BoundedJobJoin(context, pipeline);
     List<Future<WorkerOutcome>> futures = new ArrayList<>(workers);
-    for (int worker = 0; worker < workers; worker++) {
+    long cpu = 0;
+    ExecutionTimeoutException stuck = null;
+    if (pipeline.sink() instanceof IterativeSink iterative) {
+      LevelRunner runner = null;
+      try {
+        runner = new LevelRunner(plan, pipeline, context, scheduler);
+        try (LevelRunner active = runner) {
+          iterative.iterate(active);
+        }
+      } catch (ExecutionTimeoutException timeout) {
+        stuck = timeout;
+      } catch (RuntimeException | Error failure) {
+        fail(failure, iterative.id());
+      } finally {
+        if (runner != null) cpu = runner.cpuNanos();
+      }
+    }
+    for (int worker = 0;
+        !(pipeline.sink() instanceof IterativeSink) && worker < workers;
+        worker++) {
       int index = worker;
       long submitted = TaskWorkerEvent.submissionTime(timed);
       try {
@@ -92,13 +104,11 @@ public final class Task {
         break;
       }
     }
-    long cpu = 0;
-    ExecutionTimeoutException stuck = null;
     try {
       for (int i = 0; i < futures.size() && stuck == null; i++) {
         WorkerOutcome outcome;
         try {
-          outcome = await(futures.get(i));
+          outcome = join.await(futures.get(i));
         } catch (ExecutionTimeoutException timeout) {
           // The remaining workers are abandoned, not waited for and never interrupted: an
           // interrupt must not reach a storage read. Queued ones never start; running ones stop at
@@ -116,9 +126,7 @@ public final class Task {
         }
       }
     } finally {
-      if (interrupted) {
-        Thread.currentThread().interrupt();
-      }
+      join.close();
     }
     context
         .profile()
@@ -163,60 +171,6 @@ public final class Task {
             : QueryExecutionException.failed(failure, operatorId, pipeline.id());
     context.recordFailure(wrapped);
     return wrapped;
-  }
-
-  /**
-   * Waits for one worker: with the query deadline while the execution runs, and with the task's
-   * single join window once it is cancelled, so the whole join after cancellation is bounded by one
-   * join timeout. Never waits indefinitely.
-   */
-  private WorkerOutcome await(Future<WorkerOutcome> future) {
-    while (true) {
-      long now = System.nanoTime();
-      long wait;
-      if (context.isCancelled()) {
-        if (!stopping) {
-          stopping = true;
-          stopDeadline = now + context.options().joinTimeout().toNanos();
-        }
-        wait = stopDeadline - now;
-        if (wait <= 0) {
-          throw new ExecutionTimeoutException(
-              "stopping the workers after cancellation",
-              context.options().joinTimeout(),
-              pipeline.id());
-        }
-      } else {
-        long remaining = context.remainingNanos();
-        if (remaining <= 0) {
-          context.recordFailure(
-              new ExecutionTimeoutException(
-                  "the query deadline", context.options().queryTimeout(), pipeline.id()));
-          continue;
-        }
-        wait = Math.min(remaining, POLL_NANOS);
-      }
-      try {
-        return future.get(wait, TimeUnit.NANOSECONDS);
-      } catch (TimeoutException stillRunning) {
-        // Re-evaluate the cancellation state and deadlines.
-      } catch (CancellationException cancelledByScheduler) {
-        context.recordFailure(
-            QueryExecutionException.cancelled(QueryExecutionException.NO_OPERATOR, pipeline.id()));
-        return null;
-      } catch (ExecutionException escaped) {
-        context.recordFailure(
-            QueryExecutionException.failed(
-                escaped.getCause(), QueryExecutionException.NO_OPERATOR, pipeline.id()));
-        return null;
-      } catch (InterruptedException interruptedWait) {
-        // The interrupt becomes a cancellation; the flag is restored when the task returns, not
-        // now, so the remaining waits inside the join window do not fail immediately and spin.
-        interrupted = true;
-        context.recordFailure(
-            QueryExecutionException.cancelled(QueryExecutionException.NO_OPERATOR, pipeline.id()));
-      }
-    }
   }
 
   /** The region of {@code pipeline} whose first operator is {@code operatorId}. */

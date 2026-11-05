@@ -7,6 +7,7 @@ plugins {
 
 dependencies {
     implementation(project(":common"))
+    implementation(project(":graph"))
     implementation(project(":binder"))
     implementation(project(":catalog"))
     implementation(project(":function"))

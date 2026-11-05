@@ -29,6 +29,11 @@ public final class Pipeline {
       List<Pipeline> dependencies,
       ResultSetDescriptor descriptor,
       List<ExpressionStageRegion> expressionStages) {
+    for (PhysicalOperator operator : operators) {
+      if (operator instanceof IterativeSink && operators.size() != 1)
+        throw new IllegalStateException(
+            "iterative operator " + operator.id() + " must be alone in its pipeline");
+    }
     this.id = id;
     this.operators = List.copyOf(operators);
     this.dependencies = List.copyOf(dependencies);

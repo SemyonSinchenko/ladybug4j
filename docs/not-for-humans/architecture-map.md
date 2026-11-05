@@ -289,6 +289,19 @@ native counterpart to claim.
 | `LBJ-function-utf8-constant` | `function.string.Utf8Constant` | JVM parser/plan constant | immutable encoded literal with native hash |
 | `LBJ-function-utf8-constant-pool` | `function.string.Utf8ConstantPool` | JVM parser/plan constant pool | one encoding per distinct literal |
 | `LBJ-graph-graph-entry` | `graph.GraphEntry` | `src/include/graph/graph_entry.h` | graph entry |
+| `LBJ-graph-recursive-graph` | `graph.RecursiveGraph` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
+| `LBJ-graph-recursive-run` | `graph.RecursiveRun` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
+| `LBJ-graph-activation` | `graph.Activation` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
+| `LBJ-graph-slot-source` | `graph.SlotSource` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
+| `LBJ-graph-slot-combine` | `graph.SlotCombine` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
+| `LBJ-graph-level-executor` | `graph.LevelExecutor` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
+| `LBJ-graph-level-job` | `graph.LevelJob` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
+| `LBJ-graph-iteration-control` | `graph.IterationControl` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
+| `LBJ-graph-edge-step` | `graph.EdgeStep` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
+| `LBJ-graph-level-sink` | `graph.LevelSink` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
+| `LBJ-graph-frontier-view` | `graph.FrontierView` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
+| `LBJ-graph-frontier-runtime` | `graph.FrontierRuntime` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
+| `LBJ-graph-multiplicity-overflow` | `graph.MultiplicityOverflow` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
 | `LBJ-graph-path` | `graph.GraphPath` | path surface of `src/include/graph` | graph path |
 | `LBJ-main-arrow-export` | `main.client.ArrowExport` | `ArrowConverter` in `src/include/common/arrow/arrow_converter.h`; `QueryResult::getArrowSchema`/`getNextArrowChunk` in `src/include/main/query_result.h` | A0 Arrow C stream export of results and session tables; views of result buffers, BOOL as one counted interop copy |
 | `LBJ-main-arrow-export-type` | `main.client.ArrowExportType` | `ArrowConverter` in `src/include/common/arrow/arrow_converter.h` | deferred: Arrow export of logical types without a mapping |

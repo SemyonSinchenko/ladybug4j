@@ -1,0 +1,1041 @@
+package io.github.semyonsinchenko.ladybug4j.graph;
+
+import static io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts.LE_INT;
+import static io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts.LE_LONG;
+
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.PackedChildSlices;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
+import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.RelTableScan;
+import java.lang.foreign.MemorySegment;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiFunction;
+
+/**
+ * Execution-global owner of reusable frontier, node-state, scan and contribution buffers. Close
+ * after all borrowed level jobs finish; close is idempotent. Sources and snapshots are borrowed. A
+ * runtime is driven by one coordinator and cannot execute concurrent runs.
+ *
+ * <p>Native counterpart: GDSFrontier and FrontierMorselDispatcher. Sparse levels execute inline;
+ * dense levels expand into exclusive slot outboxes and apply through exclusive target partitions.
+ * No target update needs a per-edge atomic. Steady-state runtime code allocates no heap per batch,
+ * entry or edge; dispatch has an allowance of 1024 heap bytes per submitted job for executor
+ * shells. One inline round counts as one job. Borrowed scans may additionally allocate up to {@code
+ * DataChunkPool.borrowShellBudgetBytes(neighbour vector count)} per neighbour batch. Callback and
+ * executor implementations must satisfy their own allocation budgets.
+ */
+public final class FrontierRuntime implements AutoCloseable {
+  public static final int DEFAULT_SPARSE_THRESHOLD = 1000;
+  private static final long STAMP_STRIDE = 1L << 31;
+  private final RecursiveGraph graph;
+  private final RecursiveRun policy;
+  private final MemoryGovernor governor;
+  private final MemoryScope scope;
+  private final Node[] nodes;
+  private final int[] nodeOrder;
+  private final long[] tableIds;
+  private boolean bitmapsDirty;
+  private boolean buildingDense;
+  private long buildingEntries;
+  private long bitmapWordsTouched;
+  private long neighbourBatches;
+  private final List<List<List<MemorySegment>>> stateViews = new ArrayList<>(2);
+  private final Slot[] slots;
+  private final int[] partitionTable;
+  private final long[] partitionStart;
+  private final long[] partitionEnd;
+  private final long[] morselBase;
+  private final long[] morselSize;
+  private final long morselCount;
+  private final ScratchBuffers.Allocation sparseAllocation;
+  private final MemorySegment[] sparseTable = new MemorySegment[2];
+  private final MemorySegment[] sparseOffset = new MemorySegment[2];
+  private final AtomicLong cursor = new AtomicLong();
+  private final LevelJob expandJob = this::expand;
+  private final LevelJob applyJob = this::apply;
+  private long epoch;
+  private long stamp;
+  private int level;
+  private int parity;
+  private long entries;
+  private boolean dense;
+  private boolean closed;
+  private boolean running;
+  private volatile boolean stopped;
+  private IterationControl control;
+  private long sourceRuns, levels, totalEntries, edgesScanned, stepCalls, rowsIn, rowsOut;
+  private long denseSwitches, inlineLevels, dispatchedLevels;
+  private final int stateCount;
+
+  /**
+   * Allocates reusable state for {@code slotCount} workers. The optional factory runs once for each
+   * slot's directional scan and receives that scan's neighbour chunk, including gathered state
+   * columns. An AutoCloseable step is closed with its scan. Passing null disables the hook.
+   */
+  public FrontierRuntime(
+      RecursiveGraph graph,
+      RecursiveRun policy,
+      ReadSnapshot snapshot,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      int slotCount,
+      BiFunction<Integer, DataChunk, EdgeStep> stepFactory) {
+    this.graph = Objects.requireNonNull(graph, "graph");
+    this.policy = Objects.requireNonNull(policy, "policy");
+    this.governor = Objects.requireNonNull(governor, "governor");
+    Objects.requireNonNull(scope, "scope");
+    this.scope =
+        scope.createChild(
+            "recursive-runtime",
+            io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole.WORKER);
+    Objects.requireNonNull(snapshot, "snapshot");
+    if (slotCount < 1) throw new IllegalArgumentException("slotCount");
+    stateCount = policy.stateSlots().size();
+    nodes = new Node[graph.nodes().size()];
+    nodeOrder = new int[nodes.length];
+    tableIds = new long[nodes.length];
+    for (int t = 0; t < nodes.length; t++) tableIds[t] = graph.nodes().get(t).tableId();
+    for (int t = 0; t < nodes.length; t++) {
+      int insert = t;
+      while (insert > 0
+          && graph.nodes().get(nodeOrder[insert - 1]).tableId() > graph.nodes().get(t).tableId()) {
+        nodeOrder[insert] = nodeOrder[insert - 1];
+        insert--;
+      }
+      nodeOrder[insert] = t;
+    }
+    slots = new Slot[slotCount];
+    morselBase = new long[nodes.length + 1];
+    morselSize = new long[nodes.length];
+    int partitions = 0;
+    long morsels = 0;
+    ScratchBuffers.Allocation sparse = null;
+    try {
+      for (int t = 0; t < nodes.length; t++) {
+        long n = graph.nodes().get(t).maxOffset() + 1;
+        long span = 4096;
+        while (ceil(n, span) > 4L * slotCount) span = Math.multiplyExact(span, 2);
+        int count = Math.toIntExact(ceil(n, span));
+        nodes[t] = new Node(n, span, partitions);
+        partitions = Math.addExact(partitions, count);
+        long size =
+            Math.max(512, Math.max(0, n - 1) / Math.max(128L, (long) slotCount * slotCount));
+        size = Math.addExact(size, 63) & ~63L;
+        morselBase[t] = morsels;
+        morselSize[t] = size;
+        morsels = Math.addExact(morsels, ceil(n, size));
+      }
+      morselBase[nodes.length] = morsels;
+      partitionTable = new int[partitions];
+      partitionStart = new long[partitions];
+      partitionEnd = new long[partitions];
+      for (int t = 0; t < nodes.length; t++) {
+        Node node = nodes[t];
+        for (long start = 0; start < node.size; start += node.span) {
+          int p = node.partitionBase + (int) (start / node.span);
+          partitionTable[p] = t;
+          partitionStart[p] = start;
+          partitionEnd[p] = Math.min(node.size, start + node.span);
+        }
+      }
+      for (int parity = 0; parity < 2; parity++) {
+        List<List<MemorySegment>> bySlot = new ArrayList<>(stateCount);
+        for (int k = 0; k < stateCount; k++) {
+          List<MemorySegment> byTable = new ArrayList<>(nodes.length);
+          for (Node node : nodes) byTable.add(node.states[parity][k].asReadOnly());
+          bySlot.add(List.copyOf(byTable));
+        }
+        stateViews.add(List.copyOf(bySlot));
+      }
+      long capacity = policy.sparseThreshold();
+      sparse = ScratchBuffers.allocate(Math.multiplyExact(capacity, 24), governor, this.scope);
+      for (int p = 0; p < 2; p++) {
+        sparseTable[p] = sparse.segment().asSlice(p * capacity * 12, capacity * 4);
+        sparseOffset[p] = sparse.segment().asSlice(p * capacity * 12 + capacity * 4, capacity * 8);
+      }
+      for (int s = 0; s < slots.length; s++)
+        slots[s] = new Slot(s, partitions, snapshot, stepFactory);
+    } catch (RuntimeException | Error failure) {
+      for (Slot slot : slots) if (slot != null) slot.close();
+      for (Node node : nodes) if (node != null) node.close();
+      release(sparse);
+      this.scope.close();
+      throw failure;
+    }
+    sparseAllocation = sparse;
+    morselCount = morsels;
+  }
+
+  private static long ceil(long n, long divisor) {
+    return n / divisor + (n % divisor == 0 ? 0 : 1);
+  }
+
+  /**
+   * Runs one search. Sources have IDs in column 0, optional multiplicity next, then one INT64
+   * column per state slot. Sources remain borrowed and unchanged. Only selected sources activate.
+   * Duplicate sources combine by the same rules as edges. Complete levels, including level 0, are
+   * reported in table-index/offset order; a view expires on return from the sink.
+   */
+  public void run(
+      DataChunk sources, LevelExecutor executor, IterationControl control, LevelSink sink) {
+    ensureOpen();
+    if (running) throw new IllegalStateException("runtime already running");
+    if (executor.slots() != slots.length) throw new IllegalArgumentException("executor.slots");
+    Objects.requireNonNull(control, "control");
+    Objects.requireNonNull(sink, "sink");
+    running = true;
+    this.control = control;
+    stopped = false;
+    try {
+      if (stop()) return;
+      sourceRuns++;
+      if (epoch == Long.MAX_VALUE / STAMP_STRIDE - 1) {
+        for (Node node : nodes) {
+          node.stamps.fill((byte) 0);
+          if (node.visited != null) node.visited.fill((byte) 0);
+        }
+        epoch = 0;
+      }
+      epoch++;
+      level = 0;
+      parity = 0;
+      stamp = epoch * STAMP_STRIDE;
+      entries = 0;
+      dense = false;
+      if (bitmapsDirty) {
+        for (Node node : nodes) {
+          node.bits[0].fill((byte) 0);
+          node.bits[1].fill((byte) 0);
+          bitmapWordsTouched += node.bits[0].byteSize() / 4;
+        }
+        bitmapsDirty = false;
+      }
+      buildingDense = false;
+      buildingEntries = 0;
+      initialize(sources);
+      entries = buildingEntries;
+      dense = buildingDense;
+      chooseRepresentation();
+      while (entries > 0 && !stop()) {
+        FrontierView view = new FrontierView(this, level, entries);
+        levels++;
+        totalEntries += entries;
+        boolean more;
+        try {
+          more = sink.level(level, view);
+        } finally {
+          view.expire();
+        }
+        if (!more || level == policy.maxLevel() || stop()) return;
+        for (Slot slot : slots) slot.reset();
+        cursor.set(0);
+        if (dense) {
+          dispatchedLevels++;
+          executor.run(slots.length, expandJob);
+        } else {
+          inlineLevels++;
+          expand(0);
+        }
+        if (stop()) return;
+        cursor.set(0);
+        stamp++;
+        if (dense) {
+          executor.run(slots.length, applyJob);
+          entries = 0;
+          for (Slot slot : slots) entries += slot.entries;
+        } else {
+          buildingDense = false;
+          buildingEntries = 0;
+          applySparse();
+          entries = buildingEntries;
+          dense = buildingDense;
+        }
+        if (stop()) return;
+        for (Slot slot : slots) {
+          edgesScanned += slot.edges;
+          stepCalls += slot.stepCalls;
+          rowsIn += slot.rowsIn;
+          rowsOut += slot.rowsOut;
+          neighbourBatches += slot.batches;
+          bitmapWordsTouched += slot.bitmapWords;
+        }
+        parity ^= 1;
+        level++;
+        chooseRepresentation();
+      }
+    } finally {
+      running = false;
+    }
+  }
+
+  private void initialize(DataChunk sources) {
+    int expected = 1 + (policy.trackMultiplicity() ? 1 : 0) + stateCount;
+    if (sources.vectorSlots() != expected) throw new IllegalArgumentException("sources columns");
+    SelectionCursor selected = slots[0].selection;
+    selected.reset(sources.state().selection());
+    ValueVector ids = sources.vector(0);
+    int row;
+    while ((row = selected.next()) >= 0) {
+      if (ids.isNull(row)) throw new IllegalArgumentException("sources: null ID");
+      int t = tableIndex(ids.tableIdAt(row));
+      long offset = ids.offsetAt(row);
+      Node node = nodes[t];
+      checkOffset(node, offset);
+      if (policy.trackMultiplicity() && sources.vector(1).isNull(row))
+        throw new IllegalArgumentException("sources multiplicity: null");
+      long value = policy.trackMultiplicity() ? sources.vector(1).getLong(row) : 1;
+      if (value < 1) throw new IllegalArgumentException("sources multiplicity");
+      boolean exists = get(node.stamps, offset) == stamp;
+      if (!exists) {
+        put(node.stamps, offset, stamp);
+        if (node.visited != null) put(node.visited, offset, epoch);
+        appendSparse(t, offset, 0);
+      }
+      if (node.multiplicity != null)
+        put(
+            node.multiplicity[0],
+            offset,
+            exists ? sum(get(node.multiplicity[0], offset), value) : value);
+      for (int k = 0; k < stateCount; k++) {
+        ValueVector source = sources.vector(1 + (policy.trackMultiplicity() ? 1 : 0) + k);
+        if (source.isNull(row)) throw new IllegalArgumentException("sources stateSlots: null");
+        value = source.getLong(row);
+        put(
+            node.states[0][k],
+            offset,
+            exists ? combine(k, get(node.states[0][k], offset), value) : value);
+      }
+    }
+  }
+
+  private void chooseRepresentation() {
+    if (!dense) sortSparse(parity, Math.toIntExact(entries));
+  }
+
+  /** Appends only newly activated entries; stamps already deduplicated them. */
+  private void appendSparse(int table, long offset, int targetParity) {
+    if (!buildingDense && buildingEntries == policy.sparseThreshold()) {
+      for (long i = 0; i < buildingEntries; i++) {
+        int t = sparseTable[targetParity].getAtIndex(LE_INT, i);
+        bit(nodes[t].bits[targetParity], get(sparseOffset[targetParity], i));
+        bitmapWordsTouched += 2;
+      }
+      buildingDense = true;
+      bitmapsDirty = true;
+      denseSwitches++;
+    }
+    if (buildingDense) {
+      bit(nodes[table].bits[targetParity], offset);
+      bitmapWordsTouched += 2;
+    } else {
+      sparseTable[targetParity].setAtIndex(LE_INT, buildingEntries, table);
+      put(sparseOffset[targetParity], buildingEntries, offset);
+    }
+    buildingEntries++;
+  }
+
+  private void sortSparse(int parity, int count) {
+    for (int root = count / 2 - 1; root >= 0; root--) siftSparse(parity, root, count);
+    for (int end = count - 1; end > 0; end--) {
+      swapSparse(parity, 0, end);
+      siftSparse(parity, 0, end);
+    }
+  }
+
+  private void siftSparse(int parity, int root, int count) {
+    while (root < count / 2) {
+      int child = root * 2 + 1;
+      if (child + 1 < count && compareSparse(parity, child, child + 1) < 0) child++;
+      if (compareSparse(parity, root, child) >= 0) return;
+      swapSparse(parity, root, child);
+      root = child;
+    }
+  }
+
+  private int compareSparse(int parity, int a, int b) {
+    int ta = sparseTable[parity].getAtIndex(LE_INT, a);
+    int tb = sparseTable[parity].getAtIndex(LE_INT, b);
+    int table = Long.compare(tableIds[ta], tableIds[tb]);
+    return table != 0
+        ? table
+        : Long.compare(get(sparseOffset[parity], a), get(sparseOffset[parity], b));
+  }
+
+  private void swapSparse(int parity, int a, int b) {
+    int table = sparseTable[parity].getAtIndex(LE_INT, a);
+    long offset = get(sparseOffset[parity], a);
+    sparseTable[parity].setAtIndex(LE_INT, a, sparseTable[parity].getAtIndex(LE_INT, b));
+    put(sparseOffset[parity], a, get(sparseOffset[parity], b));
+    sparseTable[parity].setAtIndex(LE_INT, b, table);
+    put(sparseOffset[parity], b, offset);
+  }
+
+  private boolean stop() {
+    return stop(control);
+  }
+
+  private boolean stop(IterationControl current) {
+    if (stopped) return true;
+    if (current.stopRequested()) {
+      stopped = true;
+      return true;
+    }
+    return false;
+  }
+
+  private void expand(int slotIndex) {
+    Slot slot = slots[slotIndex];
+    IterationControl current = control.forSlot(slotIndex);
+    long claim;
+    if (!dense) {
+      if (stop(current)) return;
+      // Sparse offsets are sorted by table then offset; batch only one table at a time.
+      int from = 0;
+      while (from < entries && !stop(current)) {
+        int table = sparseTable[parity].getAtIndex(LE_INT, from);
+        int count = 0;
+        while (from < entries
+            && count < Limits.DEFAULT_VECTOR_CAPACITY
+            && sparseTable[parity].getAtIndex(LE_INT, from) == table) {
+          put(slot.boundOffsets, count++, get(sparseOffset[parity], from++));
+        }
+        expandBound(slot, table, count, current);
+      }
+      return;
+    }
+    while (!stop(current) && (claim = cursor.getAndIncrement()) < morselCount) {
+      int t = 0;
+      while (claim >= morselBase[t + 1]) t++;
+      Node node = nodes[t];
+      long start = (claim - morselBase[t]) * morselSize[t];
+      long end = Math.min(node.size, start + morselSize[t]);
+      int count = 0;
+      for (long w = start >>> 6; w < ceil(end, 64); w++) {
+        long word = get(node.bits[parity], w);
+        slot.bitmapWords++;
+        while (word != 0) {
+          long offset = (w << 6) + Long.numberOfTrailingZeros(word);
+          word &= word - 1;
+          put(slot.boundOffsets, count++, offset);
+          if (count == Limits.DEFAULT_VECTOR_CAPACITY) {
+            expandBound(slot, t, count, current);
+            if (stop(current)) return;
+            count = 0;
+          }
+        }
+      }
+      if (count > 0) expandBound(slot, t, count, current);
+    }
+  }
+
+  private void expandBound(Slot slot, int table, int count, IterationControl current) {
+    slot.bound.selectAll(count);
+    slot.bound.vector(0).setBaseAndCount(0, count);
+    final long boundTableId = tableIds[table];
+    for (int i = 0; i < count; i++) put(slot.boundTables, i, boundTableId);
+    for (int s = 0; s < slot.scans.length; s++) {
+      Scan scan = slot.scans[s];
+      if (scan.source != table || stop(current)) continue;
+      scan.scan.init(slot.bound.vector(0));
+      int rows;
+      while (!stop(current) && (rows = scan.scan.next(scan.neighbours)) >= 0) {
+        if (stop(current)) return;
+        slot.edges += rows;
+        slot.batches++;
+        PackedChildSlices slices = scan.neighbours.state().packedSlices();
+        // parentByChild is bounded reusable scratch, not an array per batch.
+        MemorySegment parentRows = slot.parentRows;
+        for (int p = 0; p < slices.parentCount(); p++) {
+          int parent = slices.parentPosition(p);
+          long begin = slices.parentChildStart(p);
+          long end = begin + slices.parentChildCount(p);
+          for (long r = begin; r < end; r++) parentRows.setAtIndex(LE_INT, r, parent);
+        }
+        if (stateCount != 0) {
+          for (int k = 0; k < stateCount; k++) {
+            MemorySegment source = nodes[table].states[parity][k];
+            MemorySegment output = scan.neighbours.vector(scan.stateColumn + k).dataSnapshot();
+            for (int r = 0; r < rows; r++)
+              put(output, r, get(source, get(slot.boundOffsets, parentRows.getAtIndex(LE_INT, r))));
+          }
+        }
+        slot.rowsIn += rows;
+        if (scan.step != null) {
+          slot.stepCalls++;
+          if (!scan.step.refine(scan.neighbours)) continue;
+        }
+        slot.rowsOut += scan.neighbours.state().selection().selectedCount();
+        slot.selection.reset(scan.neighbours.state().selection());
+        MemorySegment targets = scan.neighbours.vector(0).idOffsetData();
+        MemorySegment targetTables = scan.neighbours.vector(0).tableIdData();
+        for (int k = 0; k < stateCount; k++) {
+          var spec = policy.stateSlots().get(k);
+          ValueVector vector =
+              scan.neighbours.vector(
+                  spec.source() == SlotSource.CARRY ? scan.stateColumn + k : spec.edgeColumn());
+          slot.edgeValues[k] = vector.dataSnapshot();
+          slot.edgeValidity[k] =
+              vector.layout().nullable() ? vector.validityForCopy() : MemorySegment.NULL;
+        }
+        int row;
+        Node target = nodes[scan.target];
+        final long targetTableId = tableIds[scan.target];
+        while ((row = slot.selection.next()) >= 0) {
+          if (get(targetTables, row) != targetTableId)
+            throw new IllegalArgumentException("neighbour tableId");
+          long offset = get(targets, row);
+          checkOffset(target, offset);
+          boolean valid = true;
+          for (int k = 0; k < stateCount; k++) {
+            MemorySegment validity = slot.edgeValidity[k];
+            if (validity.byteSize() != 0
+                && (validity.get(java.lang.foreign.ValueLayout.JAVA_BYTE, row >>> 3)
+                        & (1 << (row & 7)))
+                    == 0) {
+              valid = false;
+              break;
+            }
+          }
+          if (!valid) continue;
+          int partition = target.partitionBase + (int) (offset >>> target.partitionShift);
+          Bucket bucket = slot.buckets[partition];
+          if (bucket.size == 0) slot.touched[slot.touchedCount++] = partition;
+          bucket.ensure();
+          int index = bucket.size++;
+          bucket.peak = Math.max(bucket.peak, bucket.size);
+          put(bucket.data, index, offset);
+          if (policy.trackMultiplicity()) {
+            long parent = get(slot.boundOffsets, parentRows.getAtIndex(LE_INT, row));
+            put(
+                bucket.data,
+                bucket.capacity + (long) index,
+                get(nodes[table].multiplicity[parity], parent));
+          }
+          long base = (long) bucket.capacity * (1 + (policy.trackMultiplicity() ? 1 : 0));
+          for (int k = 0; k < stateCount; k++)
+            put(
+                bucket.data,
+                base + (long) bucket.capacity * k + index,
+                get(slot.edgeValues[k], row));
+        }
+      }
+    }
+  }
+
+  private void apply(int slotIndex) {
+    Slot slot = slots[slotIndex];
+    IterationControl current = control.forSlot(slotIndex);
+    long partition;
+    int next = parity ^ 1;
+    while (!stop(current) && (partition = cursor.getAndIncrement()) < partitionTable.length) {
+      int p = (int) partition;
+      Node node = nodes[partitionTable[p]];
+      long start = partitionStart[p], end = partitionEnd[p];
+      for (long w = start >>> 6; w < ceil(end, 64); w++) put(node.bits[next], w, 0);
+      slot.bitmapWords += ceil(end, 64) - (start >>> 6);
+      for (Slot producer : slots) {
+        if (!applyBucket(slot, producer.buckets[p], partitionTable[p], next, true, current)) return;
+      }
+    }
+  }
+
+  private void applySparse() {
+    Slot slot = slots[0];
+    IterationControl current = control.forSlot(0);
+    for (int i = 0; i < slot.touchedCount && !stop(current); i++) {
+      int p = slot.touched[i];
+      if (!applyBucket(slot, slot.buckets[p], partitionTable[p], parity ^ 1, false, current))
+        return;
+    }
+  }
+
+  /** Both representations share activation, deduplication and combination. */
+  private boolean applyBucket(
+      Slot writer,
+      Bucket bucket,
+      int table,
+      int next,
+      boolean denseRound,
+      IterationControl current) {
+    Node node = nodes[table];
+    MemorySegment data = bucket.data;
+    for (int i = 0; i < bucket.size; i++) {
+      if ((i & (Limits.DEFAULT_VECTOR_CAPACITY - 1)) == 0 && stop(current)) return false;
+      long offset = get(data, i);
+      boolean exists = get(node.stamps, offset) == stamp;
+      if (!exists && node.visited != null && get(node.visited, offset) == epoch) continue;
+      if (!exists) {
+        put(node.stamps, offset, stamp);
+        if (node.visited != null) put(node.visited, offset, epoch);
+        if (denseRound) {
+          bit(node.bits[next], offset);
+          writer.bitmapWords += 2;
+          writer.entries++;
+        } else appendSparse(table, offset, next);
+      }
+      if (node.multiplicity != null) {
+        long value = get(data, (long) bucket.capacity + i);
+        put(
+            node.multiplicity[next],
+            offset,
+            exists ? sum(get(node.multiplicity[next], offset), value) : value);
+      }
+      long base = (long) bucket.capacity * (1 + (policy.trackMultiplicity() ? 1 : 0));
+      for (int k = 0; k < stateCount; k++) {
+        long value = get(data, base + (long) bucket.capacity * k + i);
+        put(
+            node.states[next][k],
+            offset,
+            exists ? combine(k, get(node.states[next][k], offset), value) : value);
+      }
+    }
+    return true;
+  }
+
+  private long combine(int slot, long a, long b) {
+    return switch (policy.stateSlots().get(slot).combine()) {
+      case MIN -> Math.min(a, b);
+      case MAX -> Math.max(a, b);
+    };
+  }
+
+  private static long sum(long a, long b) {
+    try {
+      return Math.addExact(a, b);
+    } catch (ArithmeticException overflow) {
+      throw new MultiplicityOverflowException(overflow);
+    }
+  }
+
+  private static final class MultiplicityOverflowException extends ArithmeticException {
+    MultiplicityOverflowException(ArithmeticException cause) {
+      super("LBJ-graph-multiplicity-overflow: walk count exceeds signed 64-bit range");
+      initCause(cause);
+    }
+  }
+
+  private int tableIndex(long tableId) {
+    for (int t = 0; t < nodes.length; t++) if (graph.nodes().get(t).tableId() == tableId) return t;
+    throw new IllegalArgumentException("tableId outside recursive graph: " + tableId);
+  }
+
+  private static void checkOffset(Node node, long offset) {
+    if (offset < 0 || offset >= node.size)
+      throw new IllegalArgumentException("offset outside node extent: " + offset);
+  }
+
+  private static long get(MemorySegment data, long index) {
+    return data.getAtIndex(LE_LONG, index);
+  }
+
+  private static void put(MemorySegment data, long index, long value) {
+    data.setAtIndex(LE_LONG, index, value);
+  }
+
+  private static void bit(MemorySegment data, long offset) {
+    long w = offset >>> 6;
+    put(data, w, get(data, w) | (1L << (offset & 63)));
+  }
+
+  private static void release(ScratchBuffers.Allocation allocation) {
+    if (allocation != null) {
+      allocation.lease().close();
+      allocation.owner().close();
+    }
+  }
+
+  private void ensureOpen() {
+    if (closed) throw new IllegalStateException("frontier runtime closed");
+  }
+
+  /**
+   * Actual reserved bytes of per-node state and bitmap allocations, including allocator rounding.
+   */
+  public long nodeStateBytes() {
+    long bytes = 0;
+    for (Node node : nodes) bytes += node.allocation.owner().size();
+    return bytes;
+  }
+
+  /** Logical bytes of optional slot arrays, excluding the shared allocation rounding. */
+  public long stateBytes() {
+    long bytes = 0;
+    for (Node node : nodes) bytes += node.size * 16 * stateCount;
+    return bytes;
+  }
+
+  /** Neighbour batches delivered by borrowed scans, before edge refinement. */
+  public long neighbourBatches() {
+    return neighbourBatches;
+  }
+
+  long bitmapWordsTouched() {
+    return bitmapWordsTouched;
+  }
+
+  int partitionCount() {
+    return partitionTable.length;
+  }
+
+  int bucketCapacity(int slot, int partition) {
+    return slots[slot].buckets[partition].capacity;
+  }
+
+  int bucketPeak(int slot, int partition) {
+    return slots[slot].buckets[partition].peak;
+  }
+
+  public long sourceRuns() {
+    return sourceRuns;
+  }
+
+  public long levels() {
+    return levels;
+  }
+
+  public long frontierEntries() {
+    return totalEntries;
+  }
+
+  public long edgesScanned() {
+    return edgesScanned;
+  }
+
+  public long edgeStepCalls() {
+    return stepCalls;
+  }
+
+  public long edgeStepRowsIn() {
+    return rowsIn;
+  }
+
+  public long edgeStepRowsOut() {
+    return rowsOut;
+  }
+
+  public long denseSwitches() {
+    return denseSwitches;
+  }
+
+  public long inlineLevels() {
+    return inlineLevels;
+  }
+
+  public long dispatchedLevels() {
+    return dispatchedLevels;
+  }
+
+  List<MemorySegment> state(int slot) {
+    ensureOpen();
+    return stateViews.get(parity).get(slot);
+  }
+
+  int fill(long from, ValueVector ids, long[] multiplicities, long[][] states) {
+    ensureOpen();
+    if (from < 0 || from > entries) throw new IllegalArgumentException("from");
+    int count = (int) Math.min(ids.capacity(), entries - from);
+    if (multiplicities != null && multiplicities.length < count)
+      throw new IllegalArgumentException("multiplicities");
+    if (states != null) {
+      if (states.length != stateCount) throw new IllegalArgumentException("states");
+      for (long[] state : states)
+        if (state == null || state.length < count)
+          throw new IllegalArgumentException("states capacity");
+    }
+    if (ids.layout().nullable()) ids.openWriteView(0, count).fillAllValid();
+    MemorySegment tables = ids.tableIdData(), offsets = ids.idOffsetData();
+    if (!dense) {
+      for (int row = 0; row < count; row++) {
+        int t = sparseTable[parity].getAtIndex(LE_INT, from + row);
+        long offset = get(sparseOffset[parity], from + row);
+        Node node = nodes[t];
+        put(tables, row, tableIds[t]);
+        put(offsets, row, offset);
+        if (multiplicities != null)
+          multiplicities[row] =
+              node.multiplicity == null ? 1 : get(node.multiplicity[parity], offset);
+        if (states != null)
+          for (int k = 0; k < stateCount; k++) states[k][row] = get(node.states[parity][k], offset);
+      }
+      ids.setBaseAndCount(0, count);
+      return count;
+    }
+    long seen = 0;
+    int written = 0;
+    for (int order = 0; order < nodes.length && written < count; order++) {
+      int t = nodeOrder[order];
+      Node node = nodes[t];
+      for (long w = 0; w < node.bits[parity].byteSize() / 8 && written < count; w++) {
+        long word = get(node.bits[parity], w);
+        bitmapWordsTouched++;
+        while (word != 0 && written < count) {
+          long offset = (w << 6) + Long.numberOfTrailingZeros(word);
+          word &= word - 1;
+          if (seen++ < from) continue;
+          put(tables, written, tableIds[t]);
+          put(offsets, written, offset);
+          if (multiplicities != null)
+            multiplicities[written] =
+                node.multiplicity == null ? 1 : get(node.multiplicity[parity], offset);
+          if (states != null)
+            for (int k = 0; k < stateCount; k++)
+              states[k][written] = get(node.states[parity][k], offset);
+          written++;
+        }
+      }
+    }
+    ids.setBaseAndCount(0, written);
+    return written;
+  }
+
+  /** Releases every scan, callback and buffer after borrowed jobs have ended. */
+  @Override
+  public void close() {
+    if (closed) return;
+    closed = true;
+    RuntimeException failure = null;
+    for (Slot slot : slots) {
+      try {
+        slot.close();
+      } catch (RuntimeException e) {
+        if (failure == null) failure = e;
+        else failure.addSuppressed(e);
+      }
+    }
+    for (Node node : nodes) node.close();
+    release(sparseAllocation);
+    scope.close();
+    if (failure != null) throw failure;
+  }
+
+  private final class Node {
+    final long size, span;
+    final int partitionBase, partitionShift;
+    final ScratchBuffers.Allocation allocation;
+    final MemorySegment stamps, visited;
+    final MemorySegment[] bits = new MemorySegment[2];
+    final MemorySegment[] multiplicity;
+    final MemorySegment[][] states;
+
+    Node(long size, long span, int partitionBase) {
+      this.size = size;
+      this.span = span;
+      this.partitionBase = partitionBase;
+      this.partitionShift = Long.numberOfTrailingZeros(span);
+      long arrays =
+          1
+              + (policy.activation() == Activation.FIRST_VISIT ? 1 : 0)
+              + (policy.trackMultiplicity() ? 2 : 0)
+              + stateCount * 2L;
+      long nodeBytes = Math.multiplyExact(size, 8);
+      long bitmapBytes = Math.multiplyExact(ceil(size, 64), 8);
+      allocation =
+          ScratchBuffers.allocate(
+              Math.addExact(
+                  Math.multiplyExact(nodeBytes, arrays), Math.multiplyExact(bitmapBytes, 2)),
+              governor,
+              scope);
+      MemorySegment data = allocation.segment();
+      long position = 0;
+      stamps = data.asSlice(position, nodeBytes);
+      position += nodeBytes;
+      visited =
+          policy.activation() == Activation.FIRST_VISIT ? data.asSlice(position, nodeBytes) : null;
+      if (visited != null) position += nodeBytes;
+      multiplicity = policy.trackMultiplicity() ? new MemorySegment[2] : null;
+      if (multiplicity != null)
+        for (int p = 0; p < 2; p++) {
+          multiplicity[p] = data.asSlice(position, nodeBytes);
+          position += nodeBytes;
+        }
+      states = new MemorySegment[2][stateCount];
+      for (int p = 0; p < 2; p++)
+        for (int k = 0; k < stateCount; k++) {
+          states[p][k] = data.asSlice(position, nodeBytes);
+          position += nodeBytes;
+        }
+      for (int p = 0; p < 2; p++) {
+        bits[p] = data.asSlice(position, bitmapBytes);
+        position += bitmapBytes;
+      }
+    }
+
+    void close() {
+      release(allocation);
+    }
+  }
+
+  private final class Bucket {
+    ScratchBuffers.Allocation allocation;
+    MemorySegment data;
+    int size, capacity, peak;
+
+    void ensure() {
+      if (size == capacity) ensureCapacity(Math.addExact(size, 1));
+    }
+
+    void ensureCapacity(int required) {
+      if (required <= capacity) return;
+      int next = capacity == 0 ? 64 : capacity;
+      while (next < required) next = Math.multiplyExact(next, 2);
+      int columns = 1 + (policy.trackMultiplicity() ? 1 : 0) + stateCount;
+      ScratchBuffers.Allocation grown =
+          ScratchBuffers.allocate(
+              Math.multiplyExact(Math.multiplyExact((long) next, columns), 8), governor, scope);
+      MemorySegment target = grown.segment();
+      if (size > 0)
+        for (int c = 0; c < columns; c++)
+          MemorySegment.copy(
+              data, (long) c * capacity * 8, target, (long) c * next * 8, (long) size * 8);
+      release(allocation);
+      allocation = grown;
+      data = target;
+      capacity = next;
+    }
+
+    void close() {
+      release(allocation);
+    }
+  }
+
+  private final class Scan {
+    RelTableScan scan;
+    DataChunk neighbours;
+    EdgeStep step;
+    final int source, target, stateColumn;
+
+    Scan(
+        int slot,
+        RecursiveGraph.RelStep spec,
+        RelDirection direction,
+        ReadSnapshot snapshot,
+        BiFunction<Integer, DataChunk, EdgeStep> factory) {
+      source = direction == RelDirection.FWD ? spec.sourceTable() : spec.targetTable();
+      target = direction == RelDirection.FWD ? spec.targetTable() : spec.sourceTable();
+      stateColumn = spec.columns().size();
+      try {
+        scan = spec.table().scan(snapshot, direction, spec.columns(), null, governor, scope);
+        neighbours = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+        for (int c = 0; c < stateColumn; c++)
+          neighbours.setVector(
+              c,
+              ValueVector.allocate(
+                  scan.vectorLayouts().get(c),
+                  Limits.DEFAULT_VECTOR_CAPACITY,
+                  neighbours.state(),
+                  governor,
+                  scope));
+        for (int k = 0; k < stateCount; k++) {
+          RecursiveRun.StateSlot state = policy.stateSlots().get(k);
+          if (state.source() == SlotSource.EDGE_COLUMN
+              && (state.edgeColumn() >= stateColumn
+                  || scan.vectorLayouts().get(state.edgeColumn()).form()
+                      != VectorLayout.Form.FIXED_WIDTH
+                  || scan.vectorLayouts().get(state.edgeColumn()).byteWidth() != 8))
+            throw new IllegalArgumentException("edgeColumn: expected fixed-width 64-bit property");
+          neighbours.setVector(
+              stateColumn + k,
+              ValueVector.allocate(
+                  VectorLayout.fixedWidth(8, false),
+                  Limits.DEFAULT_VECTOR_CAPACITY,
+                  neighbours.state(),
+                  governor,
+                  scope));
+        }
+        neighbours
+            .packedSliceWriter()
+            .begin(Limits.DEFAULT_VECTOR_CAPACITY, Limits.DEFAULT_VECTOR_CAPACITY);
+        neighbours.reset(0);
+        if (factory != null) step = factory.apply(slot, neighbours);
+      } catch (RuntimeException | Error failure) {
+        close();
+        throw failure;
+      }
+    }
+
+    void close() {
+      try {
+        if (step instanceof AutoCloseable resource) resource.close();
+      } catch (Exception failure) {
+        throw new IllegalStateException("edge step close", failure);
+      } finally {
+        if (neighbours != null) neighbours.close();
+        if (scan != null) scan.close();
+      }
+    }
+  }
+
+  private final class Slot {
+    final SelectionCursor selection = new SelectionCursor();
+    final MemorySegment[] edgeValues = new MemorySegment[stateCount];
+    final MemorySegment[] edgeValidity = new MemorySegment[stateCount];
+    final Bucket[] buckets;
+    final Scan[] scans;
+    final int[] touched;
+    int touchedCount;
+    DataChunk bound;
+    ScratchBuffers.Allocation parents;
+    MemorySegment parentRows, boundOffsets, boundTables;
+    long entries, edges, stepCalls, rowsIn, rowsOut, batches, bitmapWords;
+
+    Slot(
+        int slot,
+        int partitions,
+        ReadSnapshot snapshot,
+        BiFunction<Integer, DataChunk, EdgeStep> factory) {
+      buckets = new Bucket[partitions];
+      touched = new int[partitions];
+      List<Scan> opened = new ArrayList<>();
+      try {
+        for (int i = 0; i < partitions; i++) buckets[i] = new Bucket();
+        bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+        bound.setVector(
+            0,
+            ValueVector.allocate(
+                VectorLayout.internalId(false),
+                Limits.DEFAULT_VECTOR_CAPACITY,
+                bound.state(),
+                governor,
+                scope));
+        boundOffsets = bound.vector(0).idOffsetData();
+        boundTables = bound.vector(0).tableIdData();
+        parents =
+            ScratchBuffers.allocate((long) Limits.DEFAULT_VECTOR_CAPACITY * 4, governor, scope);
+        parentRows = parents.segment();
+        for (RecursiveGraph.RelStep spec : graph.steps())
+          for (RelDirection direction : spec.directions())
+            opened.add(new Scan(slot, spec, direction, snapshot, factory));
+      } catch (RuntimeException | Error failure) {
+        for (Scan scan : opened) scan.close();
+        if (bound != null) bound.close();
+        release(parents);
+        throw failure;
+      }
+      scans = opened.toArray(Scan[]::new);
+    }
+
+    void reset() {
+      entries = edges = stepCalls = rowsIn = rowsOut = batches = bitmapWords = 0;
+      for (int i = 0; i < touchedCount; i++) buckets[touched[i]].size = 0;
+      touchedCount = 0;
+    }
+
+    void close() {
+      for (Scan scan : scans) scan.close();
+      for (Bucket bucket : buckets) bucket.close();
+      bound.close();
+      release(parents);
+    }
+  }
+}

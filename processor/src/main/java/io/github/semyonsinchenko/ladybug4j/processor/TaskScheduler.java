@@ -78,6 +78,11 @@ public final class TaskScheduler implements AutoCloseable {
     return total;
   }
 
+  /** Whether this thread belongs to this scheduler; checked once before iterative dispatch. */
+  public boolean isWorkerThread(Thread thread) {
+    return workers.contains(thread);
+  }
+
   /** The worker threads; for tests in this package. */
   List<Thread> workerThreads() {
     return List.copyOf(workers);

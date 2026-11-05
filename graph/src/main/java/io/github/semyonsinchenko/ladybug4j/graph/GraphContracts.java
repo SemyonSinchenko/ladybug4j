@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.graph;
 
+import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.implemented;
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.placeholder;
 
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
@@ -22,10 +23,142 @@ public final class GraphContracts {
   public static final SupportEntry GRAPH_PATH =
       placeholder("graph", "GraphPath", "LBJ-graph-path", Set.of(StateOwnership.BATCH_LOCAL));
 
+  /** RecursiveGraph runtime contract. */
+  public static final SupportEntry RECURSIVE_GRAPH =
+      implemented(
+          "graph",
+          "RecursiveGraph",
+          "LBJ-graph-recursive-graph",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "runtime only; no Cypher surface until change 111");
+
+  /** RecursiveRun runtime contract. */
+  public static final SupportEntry RECURSIVE_RUN =
+      implemented(
+          "graph",
+          "RecursiveRun",
+          "LBJ-graph-recursive-run",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "runtime only; no Cypher surface until change 111");
+
+  /** Activation runtime contract. */
+  public static final SupportEntry ACTIVATION =
+      implemented(
+          "graph",
+          "Activation",
+          "LBJ-graph-activation",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "runtime only; no Cypher surface until change 111");
+
+  /** SlotSource runtime contract. */
+  public static final SupportEntry SLOT_SOURCE =
+      implemented(
+          "graph",
+          "SlotSource",
+          "LBJ-graph-slot-source",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "runtime only; no Cypher surface until change 111");
+
+  /** SlotCombine runtime contract. */
+  public static final SupportEntry SLOT_COMBINE =
+      implemented(
+          "graph",
+          "SlotCombine",
+          "LBJ-graph-slot-combine",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "runtime only; no Cypher surface until change 111");
+
+  /** LevelExecutor runtime contract. */
+  public static final SupportEntry LEVEL_EXECUTOR =
+      implemented(
+          "graph",
+          "LevelExecutor",
+          "LBJ-graph-level-executor",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "runtime only; no Cypher surface until change 111");
+
+  /** LevelJob runtime contract. */
+  public static final SupportEntry LEVEL_JOB =
+      implemented(
+          "graph",
+          "LevelJob",
+          "LBJ-graph-level-job",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "runtime only; no Cypher surface until change 111");
+
+  /** IterationControl runtime contract. */
+  public static final SupportEntry ITERATION_CONTROL =
+      implemented(
+          "graph",
+          "IterationControl",
+          "LBJ-graph-iteration-control",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "runtime only; no Cypher surface until change 111");
+
+  /** EdgeStep runtime contract. */
+  public static final SupportEntry EDGE_STEP =
+      implemented(
+          "graph",
+          "EdgeStep",
+          "LBJ-graph-edge-step",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "runtime only; no Cypher surface until change 111");
+
+  /** LevelSink runtime contract. */
+  public static final SupportEntry LEVEL_SINK =
+      implemented(
+          "graph",
+          "LevelSink",
+          "LBJ-graph-level-sink",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "runtime only; no Cypher surface until change 111");
+
+  /** FrontierView runtime contract. */
+  public static final SupportEntry FRONTIER_VIEW =
+      implemented(
+          "graph",
+          "FrontierView",
+          "LBJ-graph-frontier-view",
+          Set.of(StateOwnership.BATCH_LOCAL),
+          "runtime only; no Cypher surface until change 111");
+
+  /** FrontierRuntime runtime contract. */
+  public static final SupportEntry FRONTIER_RUNTIME =
+      implemented(
+          "graph",
+          "FrontierRuntime",
+          "LBJ-graph-frontier-runtime",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "runtime only; no Cypher surface until change 111");
+
+  /** Checked walk-count diagnostic. */
+  public static final SupportEntry MULTIPLICITY_OVERFLOW =
+      implemented(
+          "graph",
+          "MultiplicityOverflow",
+          "LBJ-graph-multiplicity-overflow",
+          Set.of(),
+          "checked signed 64-bit recursive multiplicity");
+
   private GraphContracts() {}
 
   /** Every {@code graph} support entry in catalog order. */
   public static List<SupportEntry> all() {
-    return List.of(GRAPH_ENTRY, GRAPH_PATH);
+    return List.of(
+        GRAPH_ENTRY,
+        GRAPH_PATH,
+        RECURSIVE_GRAPH,
+        RECURSIVE_RUN,
+        ACTIVATION,
+        SLOT_SOURCE,
+        SLOT_COMBINE,
+        LEVEL_EXECUTOR,
+        LEVEL_JOB,
+        ITERATION_CONTROL,
+        EDGE_STEP,
+        LEVEL_SINK,
+        FRONTIER_VIEW,
+        FRONTIER_RUNTIME,
+        MULTIPLICITY_OVERFLOW);
   }
 }

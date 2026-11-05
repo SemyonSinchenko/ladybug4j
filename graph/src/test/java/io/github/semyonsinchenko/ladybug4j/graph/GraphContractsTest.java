@@ -15,6 +15,7 @@ class GraphContractsTest {
         getClass().getClassLoader(),
         GraphContracts.all(),
         java.util.Set.of(GraphContracts.class),
+        java.util.Set.of("MultiplicityOverflow"),
         "io.github.semyonsinchenko.ladybug4j.graph");
   }
 

@@ -1,0 +1,82 @@
+package io.github.semyonsinchenko.ladybug4j.processor;
+
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+
+/** One bounded join window shared by every job of a task, including iterative rounds. */
+final class BoundedJobJoin implements AutoCloseable {
+  private static final long POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(Limits.TASK_POLL_MILLIS);
+  private final ExecutionContext context;
+  private final Pipeline pipeline;
+  private boolean stopping;
+  private long stopDeadline;
+  private boolean interrupted;
+
+  BoundedJobJoin(ExecutionContext context, Pipeline pipeline) {
+    this.context = context;
+    this.pipeline = pipeline;
+  }
+
+  /**
+   * Waits for one worker: with the query deadline while the execution runs, and with the task's
+   * single join window once it is cancelled, so the whole join after cancellation is bounded by one
+   * join timeout. Never waits indefinitely.
+   */
+  <T> T await(Future<T> future) {
+    while (true) {
+      long now = System.nanoTime();
+      long wait;
+      if (context.isCancelled()) {
+        if (!stopping) {
+          stopping = true;
+          stopDeadline = now + context.options().joinTimeout().toNanos();
+        }
+        wait = stopDeadline - now;
+        if (wait <= 0) {
+          throw new ExecutionTimeoutException(
+              "stopping the workers after cancellation",
+              context.options().joinTimeout(),
+              pipeline.id());
+        }
+      } else {
+        long remaining = context.remainingNanos();
+        if (remaining <= 0) {
+          context.recordFailure(
+              new ExecutionTimeoutException(
+                  "the query deadline", context.options().queryTimeout(), pipeline.id()));
+          continue;
+        }
+        wait = Math.min(remaining, POLL_NANOS);
+      }
+      try {
+        return future.get(wait, TimeUnit.NANOSECONDS);
+      } catch (TimeoutException stillRunning) {
+        // Re-evaluate the cancellation state and deadlines.
+      } catch (CancellationException cancelledByScheduler) {
+        context.recordFailure(
+            QueryExecutionException.cancelled(QueryExecutionException.NO_OPERATOR, pipeline.id()));
+        return null;
+      } catch (ExecutionException escaped) {
+        context.recordFailure(
+            QueryExecutionException.failed(
+                escaped.getCause(), QueryExecutionException.NO_OPERATOR, pipeline.id()));
+        return null;
+      } catch (InterruptedException interruptedWait) {
+        // The interrupt becomes a cancellation; the flag is restored when the task returns, not
+        // now, so the remaining waits inside the join window do not fail immediately and spin.
+        interrupted = true;
+        context.recordFailure(
+            QueryExecutionException.cancelled(QueryExecutionException.NO_OPERATOR, pipeline.id()));
+      }
+    }
+  }
+
+  @Override
+  public void close() {
+    if (interrupted) Thread.currentThread().interrupt();
+  }
+}

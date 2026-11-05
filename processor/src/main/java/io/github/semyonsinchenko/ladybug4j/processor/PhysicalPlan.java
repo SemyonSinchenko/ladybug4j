@@ -33,6 +33,13 @@ public final class PhysicalPlan {
       List<Pipeline> pipelines,
       List<PhysicalOperator> operatorsById,
       List<String> columnNames) {
+    if (pipelines.isEmpty())
+      throw new IllegalArgumentException("physical plan requires at least one pipeline");
+    for (PhysicalOperator operator : pipelines.getLast().operators()) {
+      if (operator instanceof IterativeSink)
+        throw new IllegalStateException(
+            "iterative operator " + operator.id() + " cannot be in the root pipeline");
+    }
     this.root = root;
     this.pipelines = List.copyOf(pipelines);
     this.operatorsById = operatorsById.toArray(PhysicalOperator[]::new);

@@ -1727,6 +1727,46 @@
       },
       {
         "area": "graph",
+        "contract": "Activation",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-graph-activation",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "runtime only; no Cypher surface until change 111"
+      },
+      {
+        "area": "graph",
+        "contract": "EdgeStep",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-graph-edge-step",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "runtime only; no Cypher surface until change 111"
+      },
+      {
+        "area": "graph",
+        "contract": "FrontierRuntime",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-graph-frontier-runtime",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "runtime only; no Cypher surface until change 111"
+      },
+      {
+        "area": "graph",
+        "contract": "FrontierView",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-graph-frontier-view",
+        "ownership": [
+          "BATCH_LOCAL"
+        ],
+        "supportedScope": "runtime only; no Cypher surface until change 111"
+      },
+      {
+        "area": "graph",
         "contract": "GraphEntry",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-graph-graph-entry",
@@ -1737,6 +1777,54 @@
       },
       {
         "area": "graph",
+        "contract": "IterationControl",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-graph-iteration-control",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "runtime only; no Cypher surface until change 111"
+      },
+      {
+        "area": "graph",
+        "contract": "LevelExecutor",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-graph-level-executor",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "runtime only; no Cypher surface until change 111"
+      },
+      {
+        "area": "graph",
+        "contract": "LevelJob",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-graph-level-job",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "runtime only; no Cypher surface until change 111"
+      },
+      {
+        "area": "graph",
+        "contract": "LevelSink",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-graph-level-sink",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "runtime only; no Cypher surface until change 111"
+      },
+      {
+        "area": "graph",
+        "contract": "MultiplicityOverflow",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-graph-multiplicity-overflow",
+        "ownership": [],
+        "supportedScope": "checked signed 64-bit recursive multiplicity"
+      },
+      {
+        "area": "graph",
         "contract": "GraphPath",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-graph-path",
@@ -1744,6 +1832,46 @@
           "BATCH_LOCAL"
         ],
         "supportedScope": ""
+      },
+      {
+        "area": "graph",
+        "contract": "RecursiveGraph",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-graph-recursive-graph",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "runtime only; no Cypher surface until change 111"
+      },
+      {
+        "area": "graph",
+        "contract": "RecursiveRun",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-graph-recursive-run",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "runtime only; no Cypher surface until change 111"
+      },
+      {
+        "area": "graph",
+        "contract": "SlotCombine",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-graph-slot-combine",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "runtime only; no Cypher surface until change 111"
+      },
+      {
+        "area": "graph",
+        "contract": "SlotSource",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-graph-slot-source",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "runtime only; no Cypher surface until change 111"
       },
       {
         "area": "main",

@@ -140,7 +140,27 @@ public final class QueryProfile {
      * Worker stops caused by observing an early completion of the pipeline, under the operator that
      * observed it before pulling its input or claiming a morsel; at most one per worker.
      */
-    EARLY_COMPLETION_STOPS
+    EARLY_COMPLETION_STOPS,
+    /** Source searches started by a recursive operator. */
+    RECURSIVE_SOURCE_RUNS,
+    /** Complete reported frontiers, including each source's level zero. */
+    RECURSIVE_LEVELS,
+    /** Entries summed over complete reported frontiers. */
+    FRONTIER_ENTRIES,
+    /** Visible neighbour rows read by recursive scans. */
+    RECURSIVE_EDGES_SCANNED,
+    /** Neighbour rows before edge-step selection. */
+    EDGE_STEP_ROWS_IN,
+    /** Neighbour rows after edge-step selection. */
+    EDGE_STEP_ROWS_OUT,
+    /** Neighbour batches passed to an edge step. */
+    EDGE_STEP_CALLS,
+    /** One-way transitions from sparse to dense frontiers. */
+    FRONTIER_DENSE_SWITCHES,
+    /** Expansion rounds executed on the coordinator. */
+    LEVELS_INLINE,
+    /** Expansion rounds dispatched to scheduler jobs. */
+    LEVELS_DISPATCHED
   }
 
   private static final int METRICS = Metric.values().length;

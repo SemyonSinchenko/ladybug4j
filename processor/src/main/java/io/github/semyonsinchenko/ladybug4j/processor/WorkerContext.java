@@ -109,8 +109,13 @@ public final class WorkerContext {
     return execution.snapshot();
   }
 
-  /** The worker's result set, reused for every batch of the task. */
+  /**
+   * The worker's result set, reused for every batch of an ordinary task.
+   *
+   * @throws IllegalStateException for a level slot, whose graph runtime owns its chunks
+   */
   public ResultSet resultSet() {
+    if (resultSet == null) throw new IllegalStateException("level slots have no result set");
     return resultSet;
   }
 
