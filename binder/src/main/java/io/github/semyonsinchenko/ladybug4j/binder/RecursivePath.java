@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PathExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
 
 /**
@@ -17,5 +19,20 @@ public final class RecursivePath {
   public static void reject(String pattern) {
     Placeholder.fail(
         BinderContracts.RECURSIVE_PATH, "recursive path binding is deferred: " + pattern);
+  }
+
+  /**
+   * Rejects any surviving path value in a bound expression tree: a named path or a recursive
+   * relationship variable outside {@code length}. The walk runs after a projection item, {@code
+   * WHERE} or {@code ORDER BY} expression is bound, so an error inside its children wins.
+   */
+  public static void requireNoPathValue(BoundExpression expression) {
+    if (expression instanceof PathExpression
+        || expression instanceof RelExpression rel && rel.isRecursive()) {
+      reject(expression.render());
+    }
+    for (BoundExpression child : expression.children()) {
+      requireNoPathValue(child);
+    }
   }
 }

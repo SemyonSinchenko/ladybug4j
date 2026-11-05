@@ -99,7 +99,7 @@ final class QueryGraphPlanner {
         for (int pos : covered.connectedNodePositions(relGraph)) {
           keys.add(graph.nodes().get(pos).internalId());
         }
-        if (keys.size() == 2) {
+        if (keys.size() == 2 && !rel.isRecursive()) {
           NodeExpression lastBound = boundOrder.indexOf(src) > boundOrder.indexOf(dst) ? src : dst;
           plan = PlanBuilder.closingJoin(plan, build, keys, lastBound.internalId());
         } else {

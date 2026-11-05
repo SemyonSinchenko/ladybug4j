@@ -204,15 +204,12 @@ final class DependencyScanner {
           } else if (entry instanceof java.lang.classfile.constantpool.MethodHandleEntry handle) {
             addMethodReference(methodTargets, handle.reference());
           } else if (entry instanceof java.lang.classfile.constantpool.Utf8Entry utf8) {
-            // Signature-only references (method/field descriptors, generics) carry no ClassEntry;
-            // scanning descriptor strings keeps declaration-only edges visible too.
-            var names = DESCRIPTOR_CLASS.matcher(utf8.stringValue());
-            while (names.find()) {
-              String target = names.group(1);
-              if (!target.equals(self)) {
-                targets.add(target);
-              }
-            }
+            // Descriptors and signatures that carry no ClassEntry: NameAndType and MethodType
+            // descriptors, invokedynamic call sites, annotation type descriptors and local-variable
+            // type tables, plus generic Signature attributes. Only well-formed descriptor strings
+            // are read, so unrelated strings such as a record's component-name list are not
+            // misread as type references.
+            addDescriptorReferences(utf8.stringValue(), self, targets);
           }
         }
         refs.add(new ClassFileRef(self, targets, methodTargets, publicApiReferences(model)));
@@ -221,6 +218,42 @@ final class DependencyScanner {
       throw new IllegalStateException("cannot scan " + classDir, e);
     }
     return refs;
+  }
+
+  /** Characters that may appear in a type or method descriptor or a generic signature. */
+  private static final java.util.regex.Pattern DESCRIPTOR_ALPHABET =
+      java.util.regex.Pattern.compile("[A-Za-z0-9_$/().;<>\\[\\]+*^:-]+");
+
+  /**
+   * Whether {@code text} is a whole type or method descriptor or a generic signature. A record's
+   * component-name list starts with a name and has no trailing {@code ;}, so it is rejected; a
+   * string that merely embeds a descriptor is not a reference this scanner can trust.
+   */
+  static boolean looksLikeDescriptor(String text) {
+    if (text.isEmpty() || !DESCRIPTOR_ALPHABET.matcher(text).matches()) {
+      return false;
+    }
+    char first = text.charAt(0);
+    if (first == '(') {
+      return text.indexOf(')') > 0;
+    }
+    if (first == 'L' || first == '[' || first == '<') {
+      return text.endsWith(";");
+    }
+    return false;
+  }
+
+  private static void addDescriptorReferences(String signature, String self, Set<String> to) {
+    if (!looksLikeDescriptor(signature)) {
+      return;
+    }
+    var names = DESCRIPTOR_CLASS.matcher(signature);
+    while (names.find()) {
+      String target = names.group(1);
+      if (!target.equals(self)) {
+        to.add(target);
+      }
+    }
   }
 
   private static Set<String> publicApiReferences(java.lang.classfile.ClassModel model) {

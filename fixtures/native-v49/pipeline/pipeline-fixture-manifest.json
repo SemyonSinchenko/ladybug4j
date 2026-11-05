@@ -18485,6 +18485,150 @@
             "descending": false
           }
         ]
+      },
+      {
+        "name": "rec-walk-1-3",
+        "query": "MATCH (a:Person)-[:knows*1..3]->(b:Person) WHERE a.ID = 1000007 RETURN count(*);",
+        "rows": [
+          [
+            "1726"
+          ]
+        ]
+      },
+      {
+        "name": "rec-walk-2-2",
+        "query": "MATCH (a:Person)-[:knows*2..2]->(b:Person) WHERE a.ID = 1000007 RETURN count(*);",
+        "rows": [
+          [
+            "238"
+          ]
+        ]
+      },
+      {
+        "name": "rec-walk-0-2",
+        "query": "MATCH (a:Person)-[:knows*0..2]->(b:Person) WHERE a.ID = 1000007 RETURN count(*);",
+        "rows": [
+          [
+            "387"
+          ]
+        ]
+      },
+      {
+        "name": "rec-walk-star",
+        "query": "MATCH (a:Person)-[:knows* (r, n | WHERE n.ID = 1000007)]->(b:Person) WHERE a.ID = 1000009 RETURN count(*);",
+        "rows": [
+          [
+            "6"
+          ]
+        ]
+      },
+      {
+        "name": "rec-trail-1-3",
+        "query": "MATCH (a:Person)-[:knows* TRAIL 1..3]->(b:Person) WHERE a.ID = 1000007 RETURN count(*);",
+        "rows": [
+          [
+            "1720"
+          ]
+        ]
+      },
+      {
+        "name": "rec-acyclic-1-3",
+        "query": "MATCH (a:Person)-[:knows* ACYCLIC 1..3]->(b:Person) WHERE a.ID = 1000007 RETURN count(*);",
+        "rows": [
+          [
+            "1726"
+          ]
+        ]
+      },
+      {
+        "name": "rec-backward-1-3",
+        "query": "MATCH (a:Person)<-[:knows*1..3]-(b:Person) WHERE a.ID = 1000007 RETURN count(*);",
+        "rows": [
+          [
+            "186"
+          ]
+        ]
+      },
+      {
+        "name": "rec-undirected-1-2",
+        "query": "MATCH (a:Person)-[:knows*1..2]-(b:Person) WHERE a.ID = 1000007 RETURN count(*);",
+        "rows": [
+          [
+            "955"
+          ]
+        ]
+      },
+      {
+        "name": "rec-endpoint-length",
+        "query": "MATCH p = (a:Place)-[:isPartOf*1..3]->(b:Place) WHERE a.name = 'Place_7' RETURN b.name, length(p);",
+        "rows": [
+          [
+            "Place_0",
+            "2"
+          ],
+          [
+            "Place_3",
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "rec-two-rel-tables",
+        "query": "MATCH (c:Comment)-[:replyOfComment|replyOfPost*1..3]->(m) WHERE c.ID = 2000005 RETURN count(*);",
+        "rows": [
+          [
+            "2"
+          ]
+        ]
+      },
+      {
+        "name": "rec-rel-predicate",
+        "query": "MATCH (p:Person)-[e:studyAt*1..3 (r, n | WHERE r.classYear > 2000)]->(o:Organisation) WHERE p.ID = 1000007 RETURN count(*);",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "rec-node-predicate",
+        "query": "MATCH (p:Person)-[:knows*1..2 (r, n | WHERE n.ID > 1000000)]->(q:Person) WHERE p.ID = 1000007 RETURN count(*);",
+        "rows": [
+          [
+            "379"
+          ]
+        ]
+      },
+      {
+        "name": "rec-where-false",
+        "query": "MATCH (p:Person)-[e:knows*0..1 (r, n | WHERE false)]->(q) WHERE p.ID = 1000007 RETURN count(*);",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "rec-limit",
+        "query": "MATCH (p:Person)-[:knows*1..2]->(q:Person) WHERE p.ID = 1000007 RETURN q.ID LIMIT 5;",
+        "rows": [
+          [
+            "1000132"
+          ],
+          [
+            "1000154"
+          ],
+          [
+            "1000182"
+          ],
+          [
+            "1000188"
+          ],
+          [
+            "1000191"
+          ]
+        ],
+        "countOnly": true
       }
     ]
   },

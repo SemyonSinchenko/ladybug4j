@@ -130,6 +130,8 @@ native counterpart to claim.
 | `LBJ-binder-normalized-query-part` | `binder.NormalizedQueryPart` | `src/include/binder/query/normalized_query_part.h` | reading clauses, projection, and projection-body predicate |
 | `LBJ-binder-normalized-single-query` | `binder.NormalizedSingleQuery` | `src/include/binder/query/normalized_single_query.h` | query parts plus result |
 | `LBJ-binder-query-graph` | `binder.QueryGraph` | `src/include/binder/query/query_graph.h` | connected pattern graph |
+| `LBJ-binder-path-semantic` | `binder.PathSemantic` | `QueryRelTypeUtils::getPathSemantic` in `src/common/enums/query_rel_type.cpp` | walk, trail and acyclic as bound from the pattern keyword |
+| `LBJ-binder-recursive-info` | `binder.RecursiveInfo` | `RecursiveInfo` of `src/include/binder/expression/rel_expression.h` | bounds, semantic, comprehension node and relationship, split predicates, virtual length |
 | `LBJ-binder-query-graph-collection` | `binder.QueryGraphCollection` | `src/include/binder/query/query_graph.h` (`QueryGraphCollection`) | connected components in native merge order |
 | `LBJ-binder-recursive-path` | `binder.RecursivePath` | recursive pattern surface of `src/include/binder` | deferred: recursive path binding placeholder |
 | `LBJ-binder-stale-binding` | `binder.StaleBindingException` | JVM prepared-statement dependency check | stale catalog or registry rejection |
@@ -289,19 +291,22 @@ native counterpart to claim.
 | `LBJ-function-utf8-constant` | `function.string.Utf8Constant` | JVM parser/plan constant | immutable encoded literal with native hash |
 | `LBJ-function-utf8-constant-pool` | `function.string.Utf8ConstantPool` | JVM parser/plan constant pool | one encoding per distinct literal |
 | `LBJ-graph-graph-entry` | `graph.GraphEntry` | `src/include/graph/graph_entry.h` | graph entry |
-| `LBJ-graph-recursive-graph` | `graph.RecursiveGraph` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
-| `LBJ-graph-recursive-run` | `graph.RecursiveRun` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
-| `LBJ-graph-activation` | `graph.Activation` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
-| `LBJ-graph-slot-source` | `graph.SlotSource` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
-| `LBJ-graph-slot-combine` | `graph.SlotCombine` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
-| `LBJ-graph-level-executor` | `graph.LevelExecutor` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
-| `LBJ-graph-level-job` | `graph.LevelJob` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
-| `LBJ-graph-iteration-control` | `graph.IterationControl` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
-| `LBJ-graph-edge-step` | `graph.EdgeStep` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
-| `LBJ-graph-level-sink` | `graph.LevelSink` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
-| `LBJ-graph-frontier-view` | `graph.FrontierView` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
-| `LBJ-graph-frontier-runtime` | `graph.FrontierRuntime` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
-| `LBJ-graph-multiplicity-overflow` | `graph.MultiplicityOverflow` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | recursive runtime; no Cypher surface |
+| `LBJ-graph-recursive-graph` | `graph.RecursiveGraph` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
+| `LBJ-graph-recursive-run` | `graph.RecursiveRun` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
+| `LBJ-graph-activation` | `graph.Activation` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
+| `LBJ-graph-slot-source` | `graph.SlotSource` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
+| `LBJ-graph-slot-combine` | `graph.SlotCombine` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
+| `LBJ-graph-level-executor` | `graph.LevelExecutor` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
+| `LBJ-graph-level-job` | `graph.LevelJob` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
+| `LBJ-graph-iteration-control` | `graph.IterationControl` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
+| `LBJ-graph-edge-step` | `graph.EdgeStep` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
+| `LBJ-graph-level-sink` | `graph.LevelSink` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
+| `LBJ-graph-frontier-view` | `graph.FrontierView` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
+| `LBJ-graph-frontier-runtime` | `graph.FrontierRuntime` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
+| `LBJ-graph-path-semantic` | `graph.PathSemantic` | `PathSemantic` in `src/include/common/enums/path_semantic.h` | walk, trail and acyclic kinds used by variable-length patterns |
+| `LBJ-graph-path-enumerator` | `graph.PathEnumerator` | `PathsOutputWriter::dfsSlow` in `src/function/gds/output_writer.cpp`, parent records of `src/function/gds/bfs_graph.cpp` | path enumeration with native output checks and deterministic ACYCLIC self-loop handling |
+| `LBJ-graph-edge-step-factory` | `graph.EdgeStepFactory` | edge-compute hook of `src/function/gds/rec_joins.cpp` | one predicate edge step per relationship step |
+| `LBJ-graph-multiplicity-overflow` | `graph.MultiplicityOverflow` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
 | `LBJ-graph-path` | `graph.GraphPath` | path surface of `src/include/graph` | graph path |
 | `LBJ-main-arrow-export` | `main.client.ArrowExport` | `ArrowConverter` in `src/include/common/arrow/arrow_converter.h`; `QueryResult::getArrowSchema`/`getNextArrowChunk` in `src/include/main/query_result.h` | A0 Arrow C stream export of results and session tables; views of result buffers, BOOL as one counted interop copy |
 | `LBJ-main-arrow-export-type` | `main.client.ArrowExportType` | `ArrowConverter` in `src/include/common/arrow/arrow_converter.h` | deferred: Arrow export of logical types without a mapping |
@@ -377,8 +382,9 @@ native counterpart to claim.
 | `LBJ-parser-query-part` | `parser.query.QueryPart` | `src/include/parser/query/query_part.h` | native shape; WITH is rejected this stage |
 | `LBJ-parser-query-rel-type` | `parser.query.QueryRelType` | `src/include/common/enums/query_rel_type.h` | native codes |
 | `LBJ-parser-reading-clause` | `parser.query.ReadingClause` | `src/include/parser/query/reading_clause/reading_clause.h` | sealed; MATCH only |
+| `LBJ-parser-recursive-rel-pattern-info` | `parser.query.RecursiveRelPatternInfo` | `RecursiveRelPatternInfo` of `src/include/parser/query/graph_pattern/rel_pattern.h` | bound texts, comprehension variables and predicates, projection lists |
 | `LBJ-parser-regular-query` | `parser.query.RegularQuery` | `src/include/parser/query/regular_query.h` | QUERY statement |
-| `LBJ-parser-rel-pattern` | `parser.query.RelPattern` | `src/include/parser/query/graph_pattern/rel_pattern.h` | non-recursive relationship pattern |
+| `LBJ-parser-rel-pattern` | `parser.query.RelPattern` | `src/include/parser/query/graph_pattern/rel_pattern.h` | relationship pattern with its kind, direction, table names, inline properties and optional recursive info |
 | `LBJ-parser-return-clause` | `parser.query.ReturnClause` | `src/include/parser/query/return_with_clause/return_clause.h` | RETURN projection |
 | `LBJ-parser-single-query` | `parser.query.SingleQuery` | `src/include/parser/query/single_query.h` | reading clauses and return |
 | `LBJ-parser-sort-item` | `parser.query.SortItem` | ORDER BY entries of `src/include/parser/query/return_with_clause/projection_body.h` | key and direction |
@@ -479,6 +485,7 @@ native counterpart to claim.
 | `LBJ-processor-result-set-pool` | `processor.ResultSetPool` | result-set reuse surface of `src/include/processor/result/result_set.h` | bounded result slots on the common chunk-pool slot protocol; no second owning hierarchy |
 | `LBJ-processor-result-stream` | `processor.ResultStream` | `src/include/main/query_result.h` | the forward-only stream of a running query's result batches |
 | `LBJ-processor-saved-selection` | `processor.SavedSelection` | `SelVectorOverWriter` in `src/include/processor/operator/filtering_operator.h` | worker-local saved selection form, domain, and positions; `ALL` saves in O(1), restored before the next pull |
+| `LBJ-processor-recursive-extend` | `processor.RecursiveExtend` | `src/processor/operator/recursive_extend.cpp` and `src/include/processor/operator/recursive_extend.h`; `VarLenJoinsAlgorithm` in `src/function/gds/variable_length_path.cpp` | implemented: iterative recursive extend, its factorized-table-scan probe, masks and profile |
 | `LBJ-processor-scan-node-table` | `processor.ScanNodeTable` | `src/processor/operator/scan/scan_node_table.cpp` | node-group morsel scan with semi-mask skips |
 | `LBJ-processor-scan-rel-table` | `processor.ScanRelTable` | `src/processor/operator/scan/scan_rel_table.cpp` | CSR extend with semi-mask neighbor filter |
 | `LBJ-processor-secondary-index-scan` | `processor.SecondaryIndexScan` | `src/processor/operator/index_lookup.cpp` | deferred |

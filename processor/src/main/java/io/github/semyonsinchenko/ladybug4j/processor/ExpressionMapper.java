@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
@@ -84,6 +85,7 @@ public final class ExpressionMapper {
                   + " reached scalar expression mapping; aggregates are sink inputs");
       case BoundExpression.NodeExpression _,
           BoundExpression.RelExpression _,
+          BoundExpression.PathExpression _,
           BoundExpression.PropertyExpression _ ->
           throw new PlannerInvariantException(
               "expression " + expression.render() + " is not resolvable to an input position");
@@ -92,6 +94,50 @@ public final class ExpressionMapper {
 
   private static ExpressionDescription function(
       ScalarFunctionExpression function, Function<String, Optional<DataPos>> inputs) {
+    return function(function, inputs, ExpressionMapper::map);
+  }
+
+  /**
+   * {@link #map} for an operator that reads a chunk whose properties may be absent, such as a
+   * recursive extend's relationship step: a property the caller resolves to no input position
+   * becomes a typed null literal, and its kernels' null semantics apply (design D9).
+   */
+  static ExpressionDescription mapEdgePredicate(
+      BoundExpression expression, Function<String, Optional<DataPos>> inputs) {
+    Optional<DataPos> input = inputs.apply(expression.uniqueName());
+    if (input.isPresent()) {
+      return new ExpressionDescription.Reference(
+          expression.type(), input.get(), sourceOf(expression));
+    }
+    return switch (expression) {
+      case LiteralExpression literal -> literal(literal, literal.type());
+      case ScalarFunctionExpression function ->
+          function(function, inputs, ExpressionMapper::mapEdgePredicate);
+      case PropertyExpression property ->
+          new ExpressionDescription.Literal(property.type(), null, sourceOf(property));
+      case BoundExpression.VariableExpression variable ->
+          new ExpressionDescription.LambdaVariable(
+              variable.type(), variable.uniqueName(), sourceOf(variable));
+      case BoundExpression.LambdaExpression lambda ->
+          throw new PlannerInvariantException(
+              "lambda " + lambda.render() + " outside a list lambda function");
+      case AggregateFunctionExpression aggregate ->
+          throw new PlannerInvariantException(
+              "aggregate " + aggregate.render() + " reached a recursive edge predicate");
+      case BoundExpression.NodeExpression _,
+          BoundExpression.RelExpression _,
+          BoundExpression.PathExpression _ ->
+          throw new PlannerInvariantException(
+              "expression " + expression.render() + " is not a recursive edge predicate");
+    };
+  }
+
+  private static ExpressionDescription function(
+      ScalarFunctionExpression function,
+      Function<String, Optional<DataPos>> inputs,
+      java.util.function.BiFunction<
+              BoundExpression, Function<String, Optional<DataPos>>, ExpressionDescription>
+          mapper) {
     FunctionOverload overload = function.overload();
     List<BoundExpression> children = function.children();
     Optional<KernelDescriptor> kernel =
@@ -111,7 +157,7 @@ public final class ExpressionMapper {
           isUntypedNull(child)
               ? literal(
                   (LiteralExpression) child, LogicalType.of(parameterType(overload, i, child)))
-              : map(child, inputs));
+              : mapper.apply(child, inputs));
     }
     return new ExpressionDescription.Function(
         overload, kernel.get(), mapped, function.type(), sourceOf(function));

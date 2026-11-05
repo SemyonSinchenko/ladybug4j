@@ -26,6 +26,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilt
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import java.util.ArrayList;
@@ -324,6 +325,7 @@ public final class JoinOrderEnumerator {
             OrderBy _,
             MultiplicityReducer _,
             Limit _,
+            RecursiveExtend _,
             HashJoin _,
             Intersect _,
             CrossProduct _,
@@ -387,7 +389,7 @@ public final class JoinOrderEnumerator {
       return;
     }
     LogicalOperator join =
-        keys.size() == 2
+        keys.size() == 2 && !containsRecursiveExtend(probe) && !containsRecursiveExtend(build)
             ? PlanBuilder.closingJoin(probe, build, keys, keys.get(1))
             : PlanBuilder.hashJoin(probe, build, keys, List.of());
     add(next, PlanBuilder.filters(join, predicates));
@@ -532,7 +534,8 @@ public final class JoinOrderEnumerator {
           Limit _,
           CrossProduct _,
           NodeLabelFilter _ -> {}
-      case Aggregate _,
+      case RecursiveExtend _,
+          Aggregate _,
           Distinct _,
           MultiplicityReducer _,
           Intersect _,
@@ -550,6 +553,19 @@ public final class JoinOrderEnumerator {
     }
   }
 
+  /** Whether the subtree holds a recursive extend, which never joins an intersection or lookup. */
+  private static boolean containsRecursiveExtend(LogicalOperator operator) {
+    if (operator instanceof RecursiveExtend) {
+      return true;
+    }
+    for (LogicalOperator child : operator.children()) {
+      if (containsRecursiveExtend(child)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private boolean trivialNodeScan(SubqueryGraph subgraph) {
     return subgraph.isSingleNode() && context.trivial(Long.numberOfTrailingZeros(subgraph.nodes()));
   }
@@ -565,6 +581,10 @@ public final class JoinOrderEnumerator {
       long connected = right.allNodes();
       for (int relPos : relNeighbourPositions(right)) {
         RelExpression rel = graph.rels().get(relPos);
+        if (rel.isRecursive()) {
+          // A recursive relationship is only a relationship scan or an INL extension.
+          continue;
+        }
         int src = context.nodePos(rel.srcNodeName());
         int dst = context.nodePos(rel.dstNodeName());
         boolean srcConnected = (connected & (1L << src)) != 0;

@@ -225,8 +225,7 @@ public final class OptimizerContracts {
               "secondary index scan");
       case "ProjectionPushDownOptimizer" ->
           List.of("accumulate pruning", "order-by pruning", "intersect-build pruning");
-      case "HashJoinSIPOptimizer" ->
-          List.of("probe-to-build limit variant", "path masks", "recursive masks");
+      case "HashJoinSIPOptimizer" -> List.of("probe-to-build limit variant", "path masks");
       default -> List.of();
     };
   }

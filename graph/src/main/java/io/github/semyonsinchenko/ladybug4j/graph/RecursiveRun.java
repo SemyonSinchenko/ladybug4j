@@ -5,11 +5,14 @@ import java.util.Objects;
 
 /**
  * Immutable per-execution policy ({@code IMMUTABLE_PLAN}); owns no buffers. State slots are fixed
- * for a runtime's lifetime.
+ * for a runtime's lifetime. {@code recordParents} asks the runtime to keep one parent record per
+ * passing edge so a later path enumeration can follow them back; it is only defined for a {@link
+ * Activation#WALK} run, because a first-visit run discards the edges a walk needs.
  */
 public record RecursiveRun(
     Activation activation,
     boolean trackMultiplicity,
+    boolean recordParents,
     List<StateSlot> stateSlots,
     int maxLevel,
     int sparseThreshold) {
@@ -20,17 +23,46 @@ public record RecursiveRun(
     if (maxLevel < 0 || maxLevel == Integer.MAX_VALUE)
       throw new IllegalArgumentException("maxLevel");
     if (sparseThreshold < 0) throw new IllegalArgumentException("sparseThreshold");
+    if (recordParents && activation != Activation.WALK)
+      throw new IllegalArgumentException("recordParents: requires WALK activation");
   }
 
-  /** Uses the native sparse-frontier threshold. */
+  /** Uses the native sparse-frontier threshold and records no parents. */
   public RecursiveRun(
       Activation activation, boolean trackMultiplicity, List<StateSlot> stateSlots, int maxLevel) {
     this(
         activation,
         trackMultiplicity,
+        false,
         stateSlots,
         maxLevel,
         FrontierRuntime.DEFAULT_SPARSE_THRESHOLD);
+  }
+
+  /** Uses the native sparse-frontier threshold. */
+  public RecursiveRun(
+      Activation activation,
+      boolean trackMultiplicity,
+      boolean recordParents,
+      List<StateSlot> stateSlots,
+      int maxLevel) {
+    this(
+        activation,
+        trackMultiplicity,
+        recordParents,
+        stateSlots,
+        maxLevel,
+        FrontierRuntime.DEFAULT_SPARSE_THRESHOLD);
+  }
+
+  /** Records no parents; keeps the change-110 constructor shape. */
+  public RecursiveRun(
+      Activation activation,
+      boolean trackMultiplicity,
+      List<StateSlot> stateSlots,
+      int maxLevel,
+      int sparseThreshold) {
+    this(activation, trackMultiplicity, false, stateSlots, maxLevel, sparseThreshold);
   }
 
   /**

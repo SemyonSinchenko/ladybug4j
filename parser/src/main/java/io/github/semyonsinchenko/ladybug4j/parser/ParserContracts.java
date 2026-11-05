@@ -105,6 +105,7 @@ public final class ParserContracts {
           ast("PatternElementChain", "LBJ-parser-pattern-element-chain"),
           ast("NodePattern", "LBJ-parser-node-pattern"),
           ast("RelPattern", "LBJ-parser-rel-pattern"),
+          ast("RecursiveRelPatternInfo", "LBJ-parser-recursive-rel-pattern-info"),
           ast("PropertyEntry", "LBJ-parser-property-entry"),
           ast("ReturnClause", "LBJ-parser-return-clause"),
           ast("ProjectionBody", "LBJ-parser-projection-body"),

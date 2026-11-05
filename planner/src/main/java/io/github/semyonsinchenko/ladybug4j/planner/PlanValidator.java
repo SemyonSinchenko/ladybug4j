@@ -31,6 +31,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilt
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.PrimaryKeyLookupCandidate;
@@ -64,8 +65,8 @@ import java.util.TreeSet;
  *
  * <p>A violation throws {@link PlannerInvariantException} naming the checkpoint and, for an
  * operator rule, the operator ID. A representable but unsupported kind (a non-inner join, an
- * optional accumulate, a path or node-ID-list mask key, a recursive or GDS mask target, a forced
- * build-to-probe SIP, a secondary index scan) throws the stable unsupported-plan diagnostic first.
+ * optional accumulate, a path or node-ID-list mask key, a GDS mask target, a forced build-to-probe
+ * SIP, a secondary index scan) throws the stable unsupported-plan diagnostic first.
  */
 public final class PlanValidator {
 
@@ -117,7 +118,8 @@ public final class PlanValidator {
           LogicalOperatorType.SEMI_MASKER,
           LogicalOperatorType.ACCUMULATE,
           LogicalOperatorType.COUNT_REL_TABLE,
-          LogicalOperatorType.QUERY_PRIMARY_KEY_LOOKUP);
+          LogicalOperatorType.QUERY_PRIMARY_KEY_LOOKUP,
+          LogicalOperatorType.RECURSIVE_EXTEND);
 
   private static final BoundStatementResult NO_RESULT = new BoundStatementResult(List.of());
 
@@ -282,7 +284,10 @@ public final class PlanValidator {
           throw UnsupportedPlans.reject(masker.keyType() + " semi-mask key");
         }
         if (masker.targetType() != SemiMaskTargetType.SCAN_NODE
-            && masker.targetType() != SemiMaskTargetType.EXTEND_NBR_NODE) {
+            && masker.targetType() != SemiMaskTargetType.EXTEND_NBR_NODE
+            && masker.targetType() != SemiMaskTargetType.RECURSIVE_EXTEND_INPUT_NODE
+            && masker.targetType() != SemiMaskTargetType.RECURSIVE_EXTEND_OUTPUT_NODE
+            && masker.targetType() != SemiMaskTargetType.RECURSIVE_EXTEND_PATH_NODE) {
           throw UnsupportedPlans.reject(masker.targetType() + " semi-mask target");
         }
       }
@@ -292,6 +297,7 @@ public final class PlanValidator {
         }
       }
       case Extend _,
+          RecursiveExtend _,
           NodeLabelFilter _,
           Flatten _,
           Filter _,
@@ -333,6 +339,7 @@ public final class PlanValidator {
         requireInScope(extend.child().schema(), extend.boundNode().internalId());
         checkPushedPredicates(extend.pushedPredicates(), extend.properties(), filtered);
       }
+      case RecursiveExtend extend -> checkRecursiveExtend(extend);
       case NodeLabelFilter filter -> requireInScope(filter.child().schema(), filter.nodeId());
       case Flatten flatten -> {
         if (checkpoint == Checkpoint.FLATTEN_FREE) {
@@ -427,7 +434,10 @@ public final class PlanValidator {
   /** The fields and operators only a rewrite introduces (design D6). */
   private static boolean rewriteShape(LogicalOperator operator) {
     return switch (operator) {
-      case SemiMasker ignored -> true;
+      // The node-predicate masker is part of the planner's recursive-extend plan; every other
+      // masker is a rewrite.
+      case SemiMasker masker ->
+          masker.targetType() != SemiMaskTargetType.RECURSIVE_EXTEND_PATH_NODE;
       case Accumulate ignored -> true;
       case CountRelTable ignored -> true;
       case HashJoin join -> !plannerSip(join.sipInfo(), SemiMaskPosition.PROHIBIT_PROBE_TO_BUILD);
@@ -437,6 +447,8 @@ public final class PlanValidator {
       case Extend extend -> !extend.pushedPredicates().isEmpty();
       case OrderBy orderBy -> orderBy.skip().isPresent() || orderBy.limit().isPresent();
       case Distinct distinct -> distinct.skip().isPresent() || distinct.limit().isPresent();
+      case RecursiveExtend extend ->
+          extend.limit().isPresent() || extend.inputNodeMasked() || extend.outputNodeMasked();
       case NodeLabelFilter _,
           Flatten _,
           Filter _,
@@ -450,6 +462,28 @@ public final class PlanValidator {
           EmptyResult _ ->
           false;
     };
+  }
+
+  /**
+   * Native {@code LogicalRecursiveExtend}: its only child is the node-predicate semi-mask plan,
+   * rooted at the {@code RECURSIVE_EXTEND_PATH_NODE} masker over a scan and filter of the recursive
+   * node's tables.
+   */
+  private static void checkRecursiveExtend(RecursiveExtend extend) {
+    if (extend.nodePredicateChild().isEmpty() != extend.recursive().nodePredicate().isEmpty()) {
+      throw new PlannerInvariantException(
+          "RECURSIVE_EXTEND has a node-predicate child exactly when its pattern has one");
+    }
+    if (extend.nodePredicateChild().isEmpty()) {
+      return;
+    }
+    LogicalOperator child = extend.nodePredicateChild().get();
+    if (!(child instanceof SemiMasker masker)
+        || masker.targetType() != SemiMaskTargetType.RECURSIVE_EXTEND_PATH_NODE
+        || !masker.key().equals(extend.recursive().node().internalId())) {
+      throw new PlannerInvariantException(
+          "RECURSIVE_EXTEND's child is not its path-node semi masker");
+    }
   }
 
   /**
@@ -541,6 +575,7 @@ public final class PlanValidator {
           switch (plan.operator(target)) {
             case ScanNodeTable scan -> new TreeSet<>(scan.tableIds());
             case Extend extend -> new TreeSet<>(PlanBuilder.tableIds(extend.nbrNode().entries()));
+            case RecursiveExtend extend -> recursiveExtendTables(extend, masker.targetType());
             case NodeLabelFilter _,
                 Flatten _,
                 Filter _,
@@ -565,6 +600,50 @@ public final class PlanValidator {
         throw new PlannerInvariantException(
             "SEMI_MASKER tables " + maskTables + " differ from target tables " + targetTables);
       }
+      if (plan.operator(target) instanceof RecursiveExtend extend) {
+        checkRecursiveMaskFlag(masker, extend);
+      }
+    }
+  }
+
+  /** The tables a recursive-extend target contributes for the masker's target type. */
+  private static TreeSet<Long> recursiveExtendTables(
+      RecursiveExtend extend, SemiMaskTargetType targetType) {
+    return switch (targetType) {
+      case RECURSIVE_EXTEND_INPUT_NODE ->
+          new TreeSet<>(PlanBuilder.tableIds(extend.boundNode().entries()));
+      case RECURSIVE_EXTEND_OUTPUT_NODE ->
+          new TreeSet<>(PlanBuilder.tableIds(extend.nbrNode().entries()));
+      case RECURSIVE_EXTEND_PATH_NODE ->
+          new TreeSet<>(PlanBuilder.tableIds(extend.recursive().node().entries()));
+      case SCAN_NODE, EXTEND_NBR_NODE, GDS_GRAPH_NODE ->
+          throw new PlannerInvariantException("unexpected mask target");
+    };
+  }
+
+  /** Native sets the extend's mask flag exactly when a masker targets it. */
+  private static void checkRecursiveMaskFlag(SemiMasker masker, RecursiveExtend extend) {
+    switch (masker.targetType()) {
+      case RECURSIVE_EXTEND_INPUT_NODE -> {
+        if (!extend.inputNodeMasked()) {
+          throw new PlannerInvariantException(
+              "RECURSIVE_EXTEND bound node is masked but not marked input-masked");
+        }
+      }
+      case RECURSIVE_EXTEND_OUTPUT_NODE -> {
+        if (!extend.outputNodeMasked()) {
+          throw new PlannerInvariantException(
+              "RECURSIVE_EXTEND neighbour node is masked but not marked output-masked");
+        }
+      }
+      case RECURSIVE_EXTEND_PATH_NODE -> {
+        if (extend.nodePredicateChild().isEmpty()) {
+          throw new PlannerInvariantException(
+              "RECURSIVE_EXTEND path node is masked without a node-predicate child");
+        }
+      }
+      case SCAN_NODE, EXTEND_NBR_NODE, GDS_GRAPH_NODE ->
+          throw new PlannerInvariantException("unexpected mask target");
     }
   }
 
@@ -679,6 +758,14 @@ public final class PlanValidator {
       case Extend extend -> {
         Set<String> result = boundNodes(extend.child());
         addOnce(result, List.of(extend.nbrNode().uniqueName()));
+        yield result;
+      }
+      case RecursiveExtend extend -> {
+        // The extend is the probe side of a join keyed on its bound node, so it binds both
+        // endpoints; the bound node's binding comes from the join build side.
+        Set<String> result = new LinkedHashSet<>();
+        result.add(extend.boundNode().uniqueName());
+        result.add(extend.nbrNode().uniqueName());
         yield result;
       }
       case HashJoin join -> {
@@ -858,6 +945,7 @@ public final class PlanValidator {
           case Distinct distinct -> distinct.keys();
           case ScanNodeTable _,
               Extend _,
+              RecursiveExtend _,
               NodeLabelFilter _,
               Flatten _,
               Filter _,
@@ -892,6 +980,11 @@ public final class PlanValidator {
       LogicalOperator operator, Map<String, Integer> extendedRels, List<BoundExpression> filters) {
     switch (operator) {
       case Extend extend -> extendedRels.merge(extend.rel().uniqueName(), 1, Integer::sum);
+      case RecursiveExtend extend -> {
+        extendedRels.merge(extend.rel().uniqueName(), 1, Integer::sum);
+        // The only child is the comprehension's node-predicate plan, not a clause conjunct.
+        return;
+      }
       case CountRelTable count -> extendedRels.merge(count.rel().uniqueName(), 1, Integer::sum);
       case Filter filter -> filters.add(filter.predicate());
       case ScanNodeTable _,

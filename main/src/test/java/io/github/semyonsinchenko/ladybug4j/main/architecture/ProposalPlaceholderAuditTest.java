@@ -127,10 +127,17 @@ class ProposalPlaceholderAuditTest {
         () -> WalReplayer.replay(Path.of("unused"))),
     new Row("spilling", "storage", "LBJ-storage-spilling", () -> Spilling.spill(Path.of("unused"))),
     new Row(
-        "recursive paths",
+        "path values", "binder", "LBJ-binder-recursive-path", () -> RecursivePath.reject("()*")),
+    new Row(
+        "returned paths are a path-value placeholder",
         "binder",
         "LBJ-binder-recursive-path",
-        () -> RecursivePath.reject("()*")),
+        () ->
+            Binder.bind(
+                BinderFixtures.parse("MATCH p = (a:Person)-[:knows*1..2]->(b:Person) RETURN p"),
+                BinderFixtures.benchmarkSnapshot(),
+                FunctionRegistry.builtIn(),
+                TestConstants.evaluator())),
     new Row(
         "binder operators outside the benchmark subset",
         "binder",
@@ -210,17 +217,17 @@ class ProposalPlaceholderAuditTest {
         "unsupported patterns",
         "parser",
         "LBJ-parser-unsupported-patterns",
-        () -> Parser.parseQuery("MATCH (a)-[:knows*1..2]->(b) RETURN b")),
+        () -> Parser.parseQuery("MATCH (a)-[e* SHORTEST 1..2]->(b) RETURN b")),
     new Row(
         "unsupported expressions",
         "parser",
         "LBJ-parser-unsupported-expressions",
         () -> Parser.parseQuery("MATCH (a) RETURN a.x + 1")),
     new Row(
-        "planner recursive and shortest paths",
+        "planner shortest paths and path-property probes",
         "planner",
         "LBJ-planner-unsupported-plans",
-        () -> Planner.requireSupported(LogicalOperatorType.RECURSIVE_EXTEND)),
+        () -> Planner.requireSupported(LogicalOperatorType.PATH_PROPERTY_PROBE)),
     new Row(
         "planner subqueries",
         "planner",

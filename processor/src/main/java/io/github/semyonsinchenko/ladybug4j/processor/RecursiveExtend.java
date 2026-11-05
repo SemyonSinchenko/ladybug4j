@@ -1,0 +1,805 @@
+package io.github.semyonsinchenko.ladybug4j.processor;
+
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
+import io.github.semyonsinchenko.ladybug4j.graph.EdgeStepFactory;
+import io.github.semyonsinchenko.ladybug4j.graph.FrontierRuntime;
+import io.github.semyonsinchenko.ladybug4j.graph.FrontierView;
+import io.github.semyonsinchenko.ladybug4j.graph.LevelSink;
+import io.github.semyonsinchenko.ladybug4j.graph.PathEnumerator;
+import io.github.semyonsinchenko.ladybug4j.graph.PathSemantic;
+import io.github.semyonsinchenko.ladybug4j.graph.RecursiveGraph;
+import io.github.semyonsinchenko.ladybug4j.graph.RecursiveRun;
+import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargetType;
+import io.github.semyonsinchenko.ladybug4j.storage.NodeTableSource;
+import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The variable-length extend of a recursive relationship: native {@code RecursiveExtend} ({@code
+ * src/processor/operator/recursive_extend/recursive_extend.cpp}) without path tracking. It is an
+ * {@link IterativeSink}: one pipeline of its own runs one GDS search per source on the coordinator,
+ * and a {@link FactorizedTableScan} feeds its rows to the probe pipeline.
+ *
+ * <p>Two emission modes (design D6). A walk pattern without a node predicate counts walks: the run
+ * tracks multiplicity, and every level entry is emitted once per walk that reached it. A TRAIL or
+ * ACYCLIC pattern, or any pattern with a node predicate, records parents and drives the {@link
+ * PathEnumerator}; the path-node mask, the semantics and the output mask are applied there. The
+ * package-private {@code forceEnumeration} constructor flag runs a walk pattern through the
+ * enumerator for differential tests; its steps must then project the relationship {@code _ID}.
+ *
+ * <p>Rows are written on the coordinator into one leased {@link RowBuffer} of (bound node ID,
+ * neighbour node ID, INT64 length). The limit completes the pipeline early through {@link
+ * WorkerContext#completeAt}. An empty recursive pattern (the binder emptied the relationship
+ * entries) emits no row at all, not even a length-0 one, as the native capture requires.
+ *
+ * <p>Lifetime: immutable plan prototype ({@code IMMUTABLE_PLAN}); a {@link RecursiveExtendShared}
+ * holds every per-execution buffer.
+ */
+public final class RecursiveExtend implements IterativeSink, RowBufferSource {
+
+  private final int id;
+  private final RecursiveGraph graph;
+  private final NodeTableSource[] nodeTables;
+  private final long[] boundTableIds;
+  private final long[] outputTableIds;
+  private final int lowerBound;
+  private final int upperBound;
+  private final long limit;
+  private final boolean recording;
+  private final boolean forceEnumeration;
+  private final boolean inputNodeMasked;
+  private final boolean outputNodeMasked;
+  private final boolean emptyPattern;
+  private final PathSemantic semantic;
+  private final ExpressionDescription[] stepPredicates;
+  private final List<String> names;
+  private final List<VectorLayout> layouts;
+  private final String description;
+  private final int hash;
+
+  /**
+   * The mapper's constructor.
+   *
+   * @param graph the topology; one step per relationship table and direction
+   * @param nodeTables the node sources in {@code graph.nodes()} order
+   * @param boundTableIds the node tables of the bound node, the search sources
+   * @param outputTableIds the node tables a destination may belong to
+   * @param limit the pushed-down row limit, or {@link Long#MAX_VALUE}
+   * @param recording whether runs record parents and enumerate paths
+   * @param emptyPattern whether the binder emptied the relationship entries; no row is emitted
+   * @param stepPredicates one predicate per graph step, or {@code null} when the step has none
+   */
+  RecursiveExtend(
+      int id,
+      RecursiveGraph graph,
+      NodeTableSource[] nodeTables,
+      long[] boundTableIds,
+      long[] outputTableIds,
+      int lowerBound,
+      int upperBound,
+      long limit,
+      boolean recording,
+      boolean inputNodeMasked,
+      boolean outputNodeMasked,
+      boolean emptyPattern,
+      PathSemantic semantic,
+      ExpressionDescription[] stepPredicates,
+      List<String> names,
+      List<VectorLayout> layouts,
+      String description) {
+    this(
+        id,
+        graph,
+        nodeTables,
+        boundTableIds,
+        outputTableIds,
+        lowerBound,
+        upperBound,
+        limit,
+        recording,
+        false,
+        inputNodeMasked,
+        outputNodeMasked,
+        emptyPattern,
+        semantic,
+        stepPredicates,
+        names,
+        layouts,
+        description);
+  }
+
+  /** A walk-pattern operator forced through the path enumerator by a differential test. */
+  RecursiveExtend(
+      int id,
+      RecursiveGraph graph,
+      NodeTableSource[] nodeTables,
+      long[] boundTableIds,
+      long[] outputTableIds,
+      int lowerBound,
+      int upperBound,
+      long limit,
+      boolean recording,
+      boolean forceEnumeration,
+      boolean inputNodeMasked,
+      boolean outputNodeMasked,
+      boolean emptyPattern,
+      PathSemantic semantic,
+      ExpressionDescription[] stepPredicates,
+      List<String> names,
+      List<VectorLayout> layouts,
+      String description) {
+    if (lowerBound < 0 || upperBound < lowerBound) throw new IllegalArgumentException("bounds");
+    if (limit < 0) throw new IllegalArgumentException("limit");
+    if (nodeTables.length != graph.nodes().size())
+      throw new IllegalArgumentException("one node source per graph node table");
+    if (forceEnumeration && !recording)
+      throw new IllegalArgumentException("forceEnumeration requires recording steps");
+    if (!emptyPattern && graph.steps().isEmpty())
+      throw new IllegalArgumentException("graph has no relationship steps");
+    this.id = id;
+    this.graph = graph;
+    this.nodeTables = nodeTables.clone();
+    this.boundTableIds = boundTableIds.clone();
+    this.outputTableIds = outputTableIds.clone();
+    this.lowerBound = lowerBound;
+    this.upperBound = upperBound;
+    this.limit = limit;
+    this.recording = recording;
+    this.forceEnumeration = forceEnumeration;
+    this.inputNodeMasked = inputNodeMasked;
+    this.outputNodeMasked = outputNodeMasked;
+    this.emptyPattern = emptyPattern;
+    this.semantic = semantic;
+    this.stepPredicates = stepPredicates.clone();
+    this.names = List.copyOf(names);
+    this.layouts = List.copyOf(layouts);
+    this.description = description;
+    this.hash = 31 * id + PhysicalOperatorType.RECURSIVE_EXTEND.stableCode();
+  }
+
+  boolean enumerating() {
+    return recording || forceEnumeration;
+  }
+
+  boolean emptyPattern() {
+    return emptyPattern;
+  }
+
+  RecursiveGraph graph() {
+    return graph;
+  }
+
+  NodeTableSource[] nodeTables() {
+    return nodeTables;
+  }
+
+  long[] boundTableIds() {
+    return boundTableIds;
+  }
+
+  long[] outputTableIds() {
+    return outputTableIds;
+  }
+
+  int lowerBound() {
+    return lowerBound;
+  }
+
+  int upperBound() {
+    return upperBound;
+  }
+
+  long limit() {
+    return limit;
+  }
+
+  boolean inputNodeMasked() {
+    return inputNodeMasked;
+  }
+
+  boolean outputNodeMasked() {
+    return outputNodeMasked;
+  }
+
+  PathSemantic semantic() {
+    return semantic;
+  }
+
+  ExpressionDescription[] stepPredicates() {
+    return stepPredicates;
+  }
+
+  /** Whether at least one relationship step evaluates a predicate. */
+  public boolean hasEdgePredicate() {
+    for (ExpressionDescription predicate : stepPredicates) {
+      if (predicate != null) return true;
+    }
+    return false;
+  }
+
+  /** The code generation backend that runs a relationship step predicate. */
+  public String edgeStepKind() {
+    return "build-time kernels";
+  }
+
+  @Override
+  public int id() {
+    return id;
+  }
+
+  @Override
+  public PhysicalOperatorType type() {
+    return PhysicalOperatorType.RECURSIVE_EXTEND;
+  }
+
+  @Override
+  public String describe() {
+    return description;
+  }
+
+  @Override
+  public OperatorSharedState createSharedState(ExecutionContext context) {
+    return new RecursiveExtendShared(this, context);
+  }
+
+  @Override
+  public void iterate(LevelRunner runner) {
+    RecursiveExtendShared shared = (RecursiveExtendShared) runner.execution().sharedState(id);
+    shared.iterate(runner);
+  }
+
+  @Override
+  public PhysicalOperator producer() {
+    return this;
+  }
+
+  @Override
+  public List<VectorLayout> layouts() {
+    return layouts;
+  }
+
+  @Override
+  public List<String> names() {
+    return names;
+  }
+
+  @Override
+  public int hashCode() {
+    return hash;
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return this == other;
+  }
+
+  /** The per-execution state: the output rows, the runtime, the masks, and the profile counters. */
+  static final class RecursiveExtendShared implements OperatorSharedState, RowBufferSource {
+
+    private static final int CAPACITY = Limits.DEFAULT_VECTOR_CAPACITY;
+
+    private final RecursiveExtend operator;
+    private final ExecutionContext context;
+    private final long[] nodeTableIds;
+
+    /** Graph node-table index to "is one of the operator's output tables". */
+    private final boolean[] outputTables;
+
+    private final MaskBindings inputMasks;
+    private final MaskBindings outputMasks;
+    private final MaskBindings pathMasks;
+    private final RowBuffer rows;
+    private FrontierRuntime runtime;
+    private long enumerated;
+    private long emitted;
+    private boolean closed;
+
+    RecursiveExtendShared(RecursiveExtend operator, ExecutionContext context) {
+      this.operator = operator;
+      this.context = context;
+      this.nodeTableIds = new long[operator.graph().nodes().size()];
+      this.outputTables = new boolean[nodeTableIds.length];
+      for (int t = 0; t < nodeTableIds.length; t++) {
+        nodeTableIds[t] = operator.graph().nodes().get(t).tableId();
+        outputTables[t] = contains(operator.outputTableIds(), nodeTableIds[t]);
+      }
+      MaskBindings input = null;
+      MaskBindings output = null;
+      MaskBindings path = null;
+      RowBuffer buffer = null;
+      try {
+        if (operator.inputNodeMasked()) {
+          input = resolve(SemiMaskTargetType.RECURSIVE_EXTEND_INPUT_NODE);
+        }
+        if (operator.outputNodeMasked()) {
+          output = resolve(SemiMaskTargetType.RECURSIVE_EXTEND_OUTPUT_NODE);
+        }
+        path = resolve(SemiMaskTargetType.RECURSIVE_EXTEND_PATH_NODE);
+        if (!operator.emptyPattern()) {
+          buffer = new RowBuffer(operator.layouts(), context.governor(), context.queryScope());
+        }
+      } catch (RuntimeException | Error failure) {
+        closeMasks(path, output, input, failure);
+        throw failure;
+      }
+      this.inputMasks = input;
+      this.outputMasks = output;
+      this.pathMasks = path;
+      this.rows = buffer;
+    }
+
+    private static boolean contains(long[] ids, long id) {
+      for (long candidate : ids) {
+        if (candidate == id) return true;
+      }
+      return false;
+    }
+
+    private MaskBindings resolve(SemiMaskTargetType targetType) {
+      List<Integer> maskerIds = new ArrayList<>();
+      for (int maskerId : context.maskersOf(operator.id())) {
+        SemiMasker.Masks masks = (SemiMasker.Masks) context.sharedState(maskerId);
+        if (masks.targetType() == targetType) {
+          maskerIds.add(maskerId);
+        }
+      }
+      if (maskerIds.isEmpty()) return null;
+      int[] ids = new int[maskerIds.size()];
+      for (int i = 0; i < ids.length; i++) ids[i] = maskerIds.get(i);
+      return MaskBindings.resolve(context, ids, nodeTableIds);
+    }
+
+    private static void closeMasks(
+        MaskBindings path, MaskBindings output, MaskBindings input, Throwable failure) {
+      for (MaskBindings masks : new MaskBindings[] {path, output, input}) {
+        if (masks == null) continue;
+        try {
+          masks.close();
+        } catch (RuntimeException closeFailure) {
+          failure.addSuppressed(closeFailure);
+        }
+      }
+    }
+
+    void iterate(LevelRunner runner) {
+      if (operator.emptyPattern()) {
+        runner.recordPaths(0, 0);
+        return;
+      }
+      WorkerContext coordinator = runner.worker(0);
+      RecursiveRun policy =
+          new RecursiveRun(
+              io.github.semyonsinchenko.ladybug4j.graph.Activation.WALK,
+              !operator.enumerating(),
+              operator.enumerating(),
+              List.of(),
+              operator.upperBound());
+      try {
+        runtime =
+            new FrontierRuntime(
+                operator.graph(),
+                policy,
+                coordinator.snapshot(),
+                coordinator.governor(),
+                runner.execution().queryScope(),
+                runner.slots(),
+                stepFactory(runner));
+        if (operator.enumerating()) {
+          enumerate(runner, coordinator);
+        } else {
+          walk(runner, coordinator);
+        }
+      } catch (RuntimeException | Error failure) {
+        closeRuntime(failure);
+        throw failure;
+      } finally {
+        if (runtime != null) {
+          runner.record(runtime);
+          // The probe pipeline needs no per-node frontier arrays or parent buffers; release them
+          // now instead of holding them for the whole execution.
+          runtime.close();
+          runtime = null;
+        }
+        runner.recordPaths(enumerated, emitted);
+      }
+    }
+
+    private void closeRuntime(Throwable failure) {
+      if (runtime == null) return;
+      try {
+        runtime.close();
+      } catch (RuntimeException | Error closeFailure) {
+        failure.addSuppressed(closeFailure);
+      } finally {
+        runtime = null;
+      }
+    }
+
+    private EdgeStepFactory stepFactory(LevelRunner runner) {
+      return (slot, step, neighbours) -> {
+        ExpressionDescription predicate = operator.stepPredicates()[step];
+        if (predicate == null) return null;
+        // The runtime's per-slot scan owns and closes the step; registering it with the runner
+        // would close the same resource twice.
+        return new PredicateEdgeStep(predicate, neighbours, runner.worker(slot));
+      };
+    }
+
+    private void walk(LevelRunner runner, WorkerContext coordinator) {
+      MemoryGovernor governor = coordinator.governor();
+      MemoryScope scope = coordinator.scope();
+      try (DataChunk source = sourceChunk(governor, scope, false);
+          DataChunk frontier = idChunk(governor, scope);
+          Emitter emitter = new Emitter(governor, scope, runner)) {
+        long[] multiplicities = new long[CAPACITY];
+        LevelSink sink =
+            (level, view) -> {
+              runner.level(level, view);
+              if (level < operator.lowerBound()) return true;
+              return emitWalk(level, view, frontier, multiplicities, emitter, runner);
+            };
+        forEachSource(
+            runner,
+            source,
+            (table, offset) -> {
+              fillSource(source, table, offset, false);
+              runtime.run(source, runner, runner.control(), sink);
+            });
+        // A walk does not enumerate: each emitted row is one walk of the multiset.
+        enumerated = emitted;
+      }
+    }
+
+    private boolean emitWalk(
+        int level,
+        FrontierView view,
+        DataChunk frontier,
+        long[] multiplicities,
+        Emitter emitter,
+        LevelRunner runner) {
+      for (long from = 0; from < view.size(); ) {
+        int count = view.fill((int) from, frontier.vector(0), multiplicities);
+        if (count <= 0) break;
+        frontier.reset(count);
+        ValueVector ids = frontier.vector(0);
+        for (int i = 0; i < count; i++) {
+          long tableId = ids.tableIdAt(i);
+          long offset = ids.offsetAt(i);
+          if (!allows(tableId, offset)) continue;
+          long multiplicity = multiplicities[i];
+          for (long copy = 0; copy < multiplicity; copy++) {
+            if (!emitter.append(
+                runtime.sourceTableId(), runtime.sourceOffset(), tableId, offset, level)) {
+              return emitter.stopped ? false : complete(runner);
+            }
+          }
+        }
+        from += count;
+      }
+      emitter.flush();
+      return !emitter.stopped;
+    }
+
+    private void enumerate(LevelRunner runner, WorkerContext coordinator) {
+      MemoryGovernor governor = coordinator.governor();
+      MemoryScope scope = coordinator.scope();
+      PathEnumerator enumerator = runtime.pathEnumerator();
+      try (DataChunk source = sourceChunk(governor, scope, true);
+          DataChunk paths = pathChunk(governor, scope);
+          Emitter emitter = new Emitter(governor, scope, runner)) {
+        SemiMask[] pathMask = masks(pathMasks);
+        SemiMask[] outputMask = masks(outputMasks);
+        forEachSource(
+            runner,
+            source,
+            (table, offset) -> {
+              fillSource(source, table, offset, true);
+              runtime.run(
+                  source,
+                  runner,
+                  runner.control(),
+                  (level, view) -> {
+                    runner.level(level, view);
+                    return true;
+                  });
+              long remaining =
+                  operator.limit() == Long.MAX_VALUE ? Long.MAX_VALUE : operator.limit() - emitted;
+              if (remaining <= 0) return;
+              enumerator.reset(
+                  operator.lowerBound(),
+                  operator.semantic(),
+                  pathMask,
+                  outputMask,
+                  outputTables,
+                  remaining);
+              enumerateRun(runner, enumerator, emitter, paths, offset, nodeTableIds[table]);
+            });
+      }
+    }
+
+    private void enumerateRun(
+        LevelRunner runner,
+        PathEnumerator enumerator,
+        Emitter emitter,
+        DataChunk paths,
+        long sourceOffset,
+        long sourceTableId) {
+      ValueVector destinations = paths.vector(0);
+      ValueVector lengths = paths.vector(1);
+      while (true) {
+        int count = enumerator.fill(destinations, lengths, runner.control());
+        if (count <= 0) break;
+        emitter.begin();
+        for (int i = 0; i < count; i++) {
+          long tableId = destinations.tableIdAt(i);
+          long offset = destinations.offsetAt(i);
+          if (!allows(tableId, offset)) continue;
+          if (!emitter.append(sourceTableId, sourceOffset, tableId, offset, lengths.getLong(i))) {
+            if (!emitter.stopped) complete(runner);
+            break;
+          }
+        }
+        emitter.flush();
+        if (emitter.stopped) break;
+        if (enumerator.endedAtLimit()) {
+          complete(runner);
+          break;
+        }
+      }
+      enumerated += enumerator.enumeratedPaths();
+    }
+
+    /** Whether an output table and the output mask admit a destination or level entry. */
+    private boolean allows(long tableId, long offset) {
+      boolean table = false;
+      for (long id : operator.outputTableIds()) {
+        if (id == tableId) {
+          table = true;
+          break;
+        }
+      }
+      if (!table) return false;
+      if (outputMasks == null) return true;
+      int index = graphIndex(tableId);
+      SemiMask mask = index < 0 ? null : outputMasks.mask(index);
+      return mask == null || mask.isMasked(offset);
+    }
+
+    private int graphIndex(long tableId) {
+      for (int t = 0; t < nodeTableIds.length; t++) {
+        if (nodeTableIds[t] == tableId) return t;
+      }
+      return -1;
+    }
+
+    private static SemiMask[] masks(MaskBindings bindings) {
+      if (bindings == null) return null;
+      SemiMask[] masks = new SemiMask[bindings.maskCount()];
+      boolean any = false;
+      for (int t = 0; t < masks.length; t++) {
+        masks[t] = bindings.mask(t);
+        any |= masks[t] != null;
+      }
+      return any ? masks : null;
+    }
+
+    private interface SourceConsumer {
+      void accept(int table, long offset);
+    }
+
+    private void forEachSource(LevelRunner runner, DataChunk source, SourceConsumer consumer) {
+      if (operator.limit() == 0) {
+        complete(runner);
+        return;
+      }
+      SemiMask[] inputMask = masks(inputMasks);
+      for (int table = 0; table < nodeTableIds.length; table++) {
+        if (!isBoundTable(nodeTableIds[table])) continue;
+        long size = operator.graph().nodes().get(table).maxOffset() + 1;
+        SemiMask mask = inputMask == null ? null : inputMask[table];
+        NodeTableSource nodeTable = operator.nodeTables()[table];
+        for (long offset = 0; offset < size; offset++) {
+          if (mask != null && !mask.isMasked(offset)) continue;
+          if (!nodeTable.isVisible(offset)) continue;
+          if (runner.control().stopRequested()) return;
+          consumer.accept(table, offset);
+        }
+      }
+    }
+
+    private boolean isBoundTable(long tableId) {
+      for (long id : operator.boundTableIds()) {
+        if (id == tableId) return true;
+      }
+      return false;
+    }
+
+    private boolean complete(LevelRunner runner) {
+      if (runner.worker(0).completeAt(0)) {
+        runner.execution().profile().add(QueryProfile.Metric.EARLY_COMPLETIONS, operator.id(), 1);
+      }
+      return false;
+    }
+
+    /** The one-row source chunk: an ID, then the multiplicity when the run tracks it. */
+    private static DataChunk sourceChunk(
+        MemoryGovernor governor, MemoryScope scope, boolean recording) {
+      DataChunk chunk = DataChunk.create(1, governor, scope);
+      chunk.setVector(
+          0,
+          ValueVector.allocate(VectorLayout.internalId(false), 1, chunk.state(), governor, scope));
+      if (!recording) {
+        chunk.setVector(
+            1,
+            ValueVector.allocate(
+                VectorLayout.fixedWidth(8, false), 1, chunk.state(), governor, scope));
+      }
+      return chunk;
+    }
+
+    private void fillSource(DataChunk source, int table, long offset, boolean recording) {
+      source.reset(1);
+      source.vector(0).openWriteView(0, 1).setId(0, nodeTableIds[table], offset);
+      if (!recording) {
+        source.vector(1).openWriteView(0, 1).setLong(0, 1);
+      }
+    }
+
+    private static DataChunk idChunk(MemoryGovernor governor, MemoryScope scope) {
+      DataChunk chunk = DataChunk.create(CAPACITY, governor, scope);
+      chunk.setVector(
+          0,
+          ValueVector.allocate(
+              VectorLayout.internalId(false), CAPACITY, chunk.state(), governor, scope));
+      return chunk;
+    }
+
+    private static DataChunk pathChunk(MemoryGovernor governor, MemoryScope scope) {
+      DataChunk chunk = DataChunk.create(CAPACITY, governor, scope);
+      chunk.setVector(
+          0,
+          ValueVector.allocate(
+              VectorLayout.internalId(false), CAPACITY, chunk.state(), governor, scope));
+      chunk.setVector(
+          1,
+          ValueVector.allocate(
+              VectorLayout.fixedWidth(8, false), CAPACITY, chunk.state(), governor, scope));
+      return chunk;
+    }
+
+    @Override
+    public List<RowBuffer> finalized() {
+      return rows == null ? List.of() : List.of(rows);
+    }
+
+    @Override
+    public PhysicalOperator producer() {
+      return operator;
+    }
+
+    @Override
+    public List<VectorLayout> layouts() {
+      return operator.layouts();
+    }
+
+    @Override
+    public List<String> names() {
+      return operator.names();
+    }
+
+    @Override
+    public void close() {
+      if (closed) return;
+      closed = true;
+      RuntimeException failure = null;
+      if (runtime != null) {
+        try {
+          runtime.close();
+        } catch (RuntimeException closeFailure) {
+          failure = closeFailure;
+        }
+        runtime = null;
+      }
+      for (MaskBindings masks : new MaskBindings[] {pathMasks, outputMasks, inputMasks}) {
+        failure = Cleanup.close(masks, failure);
+      }
+      failure = Cleanup.close(rows, failure);
+      if (failure != null) throw failure;
+    }
+
+    /** The coordinator-side row writer: one chunk of (bound ID, neighbour ID, length) rows. */
+    private final class Emitter implements AutoCloseable {
+      private final DataChunk chunk;
+      private final LevelRunner runner;
+      private boolean stopped;
+      private final VectorView[] views;
+      private final int[] chunkOf = {0, 0, 0};
+      private final int[][] positions = {new int[CAPACITY]};
+      private final VectorView bound;
+      private final VectorView nbr;
+      private final VectorView length;
+      private int count;
+
+      Emitter(MemoryGovernor governor, MemoryScope scope, LevelRunner runner) {
+        this.runner = runner;
+        this.chunk = DataChunk.create(CAPACITY, governor, scope);
+        chunk.setVector(
+            0,
+            ValueVector.allocate(
+                VectorLayout.internalId(false), CAPACITY, chunk.state(), governor, scope));
+        chunk.setVector(
+            1,
+            ValueVector.allocate(
+                VectorLayout.internalId(false), CAPACITY, chunk.state(), governor, scope));
+        chunk.setVector(
+            2,
+            ValueVector.allocate(
+                VectorLayout.fixedWidth(8, false), CAPACITY, chunk.state(), governor, scope));
+        this.views =
+            new VectorView[] {
+              chunk.vector(0).view(), chunk.vector(1).view(), chunk.vector(2).view()
+            };
+        for (int i = 0; i < CAPACITY; i++) positions[0][i] = i;
+        chunk.reset(CAPACITY);
+        this.bound = chunk.vector(0).openWriteView(0, CAPACITY);
+        this.nbr = chunk.vector(1).openWriteView(0, CAPACITY);
+        this.length = chunk.vector(2).openWriteView(0, CAPACITY);
+      }
+
+      void begin() {
+        count = 0;
+      }
+
+      /** Appends one row; false at the limit or after the batch that observed a stop request. */
+      boolean append(
+          long boundTableId, long boundOffset, long nbrTableId, long nbrOffset, long lengthValue) {
+        if (emitted + count == operator.limit()) {
+          flush();
+          return false;
+        }
+        if (count == CAPACITY) {
+          flush();
+          if (stopped) return false;
+        }
+        bound.setId(count, boundTableId, boundOffset);
+        nbr.setId(count, nbrTableId, nbrOffset);
+        length.setLong(count, lengthValue);
+        count++;
+        return true;
+      }
+
+      void flush() {
+        if (count == 0) return;
+        // The coordinator emits millions of rows per level in the worst case; observing the stop
+        // signal once per output batch keeps cancellation and the deadline responsive.
+        if (runner.control().stopRequested()) {
+          stopped = true;
+          count = 0;
+          return;
+        }
+        chunk.reset(count);
+        long before = rows.copiedBytes();
+        rows.append(views, chunkOf, positions, count);
+        context
+            .profile()
+            .add(QueryProfile.Metric.BYTES_COPIED, operator.id(), rows.copiedBytes() - before);
+        context.profile().add(QueryProfile.Metric.OUTPUT_ROWS, operator.id(), count);
+        emitted += count;
+        count = 0;
+      }
+
+      @Override
+      public void close() {
+        chunk.close();
+      }
+    }
+  }
+}

@@ -12,8 +12,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * src/processor/operator/table_scan/ftable_scan_function.cpp}) over the finalized table of a
  * flat-column accumulate. Workers draw row ranges of up to {@value #MORSEL_ROWS} rows (native
  * {@code DEFAULT_VECTOR_CAPACITY} for a table without unflat columns) and write each range densely
- * into the output chunk. Its child is the accumulate's collector, the sink of the dependency
- * pipeline, which is finalized before this scan's pipeline starts.
+ * into the output chunk. Its child is the accumulate's collector or the recursive extend, the sink
+ * of the dependency pipeline, which is finalized before this scan's pipeline starts.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); the range dispenser is per execution.
  */
@@ -22,12 +22,12 @@ public final class FactorizedTableScan implements PhysicalOperator {
   static final int MORSEL_ROWS = Limits.DEFAULT_VECTOR_CAPACITY;
 
   private final int id;
-  private final ResultCollector child;
+  private final RowBufferSource child;
   private final int chunkPosition;
   private final int[] outputScope;
   private final int hash;
 
-  FactorizedTableScan(int id, ResultCollector child, int chunkPosition, int[] outputScope) {
+  FactorizedTableScan(int id, RowBufferSource child, int chunkPosition, int[] outputScope) {
     this.id = id;
     this.child = child;
     this.chunkPosition = chunkPosition;
@@ -47,7 +47,7 @@ public final class FactorizedTableScan implements PhysicalOperator {
 
   @Override
   public List<PhysicalOperator> children() {
-    return List.of(child);
+    return List.of(child.producer());
   }
 
   @Override
@@ -57,7 +57,7 @@ public final class FactorizedTableScan implements PhysicalOperator {
 
   @Override
   public OperatorSharedState createSharedState(ExecutionContext context) {
-    ResultCollector.Shared collected = (ResultCollector.Shared) context.sharedState(child.id());
+    RowBufferSource collected = (RowBufferSource) context.sharedState(child.producer().id());
     return new RowRanges(collected.finalized());
   }
 
@@ -145,7 +145,7 @@ public final class FactorizedTableScan implements PhysicalOperator {
   @Override
   public String describe() {
     return "accumulated table of #"
-        + child.id()
+        + child.producer().id()
         + " columns="
         + child.names()
         + " out=chunk "

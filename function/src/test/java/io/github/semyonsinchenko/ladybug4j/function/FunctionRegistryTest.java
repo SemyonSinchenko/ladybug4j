@@ -50,6 +50,7 @@ class FunctionRegistryTest {
             "GREATER_THAN",
             "GREATER_THAN_EQUALS",
             "IS_NOT_NULL",
+            "LENGTH",
             "LESS_THAN",
             "LESS_THAN_EQUALS",
             "LIST_APPEND",
@@ -103,8 +104,8 @@ class FunctionRegistryTest {
     String fingerprint = HexFormat.of().formatHex(digest.digest());
     assertEquals(
         List.of(
-            "ladybug4j-functions-v0.22.1-change109",
-            "b27eabb75ab9c828603f9f266b9f87f7ee0593e1d53e9d2ca4e2caf0fa51989b"),
+            "ladybug4j-functions-v0.22.1-change111",
+            "3db7921aebbd7bf84bf35187ff8a9218fbfb5b3e3de23aadf2439cef4198ced9"),
         List.of(FunctionRegistry.VERSION, fingerprint),
         "the registry changed: bump FunctionRegistry.VERSION and pin the new fingerprint");
   }

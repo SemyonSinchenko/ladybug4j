@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpres
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.RecursiveInfo;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
@@ -18,6 +19,8 @@ import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
+import io.github.semyonsinchenko.ladybug4j.graph.PathSemantic;
+import io.github.semyonsinchenko.ladybug4j.graph.RecursiveGraph;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.FactorizationGroup;
@@ -79,6 +82,10 @@ public final class PhysicalMapper {
   private final Map<LogicalOperator, String> maskerDirections = new IdentityHashMap<>();
   private final Map<LogicalOperator, PhysicalOperator> mappedTargets = new IdentityHashMap<>();
   private final Map<PhysicalOperator, Set<Integer>> inputFlatChunks = new IdentityHashMap<>();
+  private final Map<LogicalOperator, PreparedRecursive> preparedRecursive = new IdentityHashMap<>();
+  private final Map<PhysicalOperator, PhysicalOperator> iterativeDependencies =
+      new IdentityHashMap<>();
+  private final Map<Integer, Draft> drafts = new LinkedHashMap<>();
 
   private PhysicalMapper(StorageView storage) {
     this.storage = storage;
@@ -128,6 +135,7 @@ public final class PhysicalMapper {
 
   private void rejectDeferred(LogicalOperator operator) {
     switch (operator) {
+      case LogicalOperator.RecursiveExtend recursive -> prepareRecursive(recursive);
       case LogicalOperator.HashJoin join -> rejectHashJoin(join);
       case LogicalOperator.SemiMasker masker -> rejectSemiMasker(masker);
       case LogicalOperator.Intersect intersect ->
@@ -281,17 +289,18 @@ public final class PhysicalMapper {
       throw SemiMasker.reject(
           "SEMI_MASKER on " + masker.key().render() + " with key type " + masker.keyType());
     }
-    if (masker.targetType() != SemiMaskTargetType.SCAN_NODE
-        && masker.targetType() != SemiMaskTargetType.EXTEND_NBR_NODE) {
+    if (masker.targetType() == SemiMaskTargetType.GDS_GRAPH_NODE) {
       throw SemiMasker.reject(
           "SEMI_MASKER on " + masker.key().render() + " targeting " + masker.targetType());
     }
   }
 
   /**
-   * Resolves every semi masker's targets and SIP direction from plan structure. A masker whose join
-   * root or targets cannot be resolved inside the mapped tree fails with the semi-masker diagnostic
-   * naming it.
+   * Resolves every semi masker's targets and SIP direction from plan structure through the
+   * planner's {@link SemiMaskTargets} resolution: the same kind-specific, opposite-subtree rule the
+   * optimizer and the reference interpreter use, for node scans, extensions, recursive input,
+   * output and path-node masks alike. A masker whose join root or targets cannot be resolved inside
+   * the mapped tree fails with the semi-masker diagnostic naming it.
    */
   private void resolveMaskers(LogicalOperator root) {
     List<LogicalOperator> preorder = new ArrayList<>();
@@ -482,6 +491,259 @@ public final class PhysicalMapper {
   }
 
   /**
+   * One recursive extend's storage and predicate mapping, prepared before any operator is
+   * constructed (design D7, D9). {@link #nodeTables} is in {@link #graph} node order, and {@code
+   * stepPredicates} has one entry per graph step, {@code null} for a step without a predicate.
+   */
+  private record PreparedRecursive(
+      RecursiveGraph graph,
+      NodeTableSource[] nodeTables,
+      long[] boundTableIds,
+      long[] outputTableIds,
+      int lowerBound,
+      int upperBound,
+      PathSemantic semantic,
+      boolean recording,
+      boolean emptyPattern,
+      ExpressionDescription[] stepPredicates,
+      List<String> names,
+      List<VectorLayout> layouts,
+      String description) {}
+
+  /** One relationship table of the recursive graph with the directions the extend scans. */
+  private record StepDraft(RelTableSource table, List<RelDirection> directions) {}
+
+  /**
+   * Resolves a recursive extend's storage: the graph topology, its node extents, the relationship
+   * steps with their projected columns, and one {@link ExpressionDescription} per step for the
+   * relationship predicate. A property a step's table lacks becomes a typed null literal (design
+   * D9). An empty recursive pattern (the binder emptied the relationship entries) maps to an empty
+   * graph and emits no row.
+   */
+  private void prepareRecursive(LogicalOperator.RecursiveExtend recursive) {
+    if (preparedRecursive.containsKey(recursive)) {
+      return;
+    }
+    RecursiveInfo info = recursive.recursive();
+    if (recursive.rel().entries().isEmpty()) {
+      preparedRecursive.put(
+          recursive,
+          new PreparedRecursive(
+              new RecursiveGraph(List.of(), List.of()),
+              new NodeTableSource[0],
+              new long[0],
+              new long[0],
+              info.lowerBound(),
+              info.upperBound(),
+              semanticOf(info.semantic()),
+              false,
+              true,
+              new ExpressionDescription[0],
+              List.of(),
+              List.of(),
+              "rel=[] dir=" + recursive.direction() + " empty"));
+      return;
+    }
+    boolean recording =
+        info.semantic() != io.github.semyonsinchenko.ladybug4j.binder.PathSemantic.WALK
+            || info.nodePredicate().isPresent();
+    Set<Long> bound = tableIds(recursive.boundNode().entries());
+    Set<Long> neighbor = tableIds(recursive.nbrNode().entries());
+    List<StepDraft> steps = new ArrayList<>();
+    // The graph holds the source tables and every relationship endpoint; a neighbor table that no
+    // step reaches can hold no destination.
+    Set<Long> graphTables = new TreeSet<>(bound);
+    for (CatalogEntry entry : recursive.rel().entries()) {
+      List<RelTableSource> group = storage.relTables().get(entry.oid().value());
+      if (group == null) {
+        throw Placeholder.fail(
+            ProcessorContracts.RECURSIVE_EXTEND,
+            "no opened relationship group " + entry.name() + " of " + recursive.rel().render());
+      }
+      for (RelTableSource table : group) {
+        List<RelDirection> directions = new ArrayList<>(2);
+        if (recursive.direction() != ExtendDirection.BWD) {
+          addDirection(table, RelDirection.FWD, directions, recursive);
+        }
+        if (recursive.direction() != ExtendDirection.FWD) {
+          addDirection(table, RelDirection.BWD, directions, recursive);
+        }
+        if (directions.isEmpty()) {
+          continue;
+        }
+        steps.add(new StepDraft(table, List.copyOf(directions)));
+        graphTables.add(table.srcTableId());
+        graphTables.add(table.dstTableId());
+      }
+    }
+    if (steps.isEmpty()) {
+      throw Placeholder.fail(
+          ProcessorContracts.RECURSIVE_EXTEND,
+          "no relationship table of "
+              + recursive.rel().render()
+              + " connects the bound and neighbor tables in direction "
+              + recursive.direction());
+    }
+    List<Long> ordered = new ArrayList<>(graphTables);
+    java.util.Collections.sort(ordered);
+    long[] tableIds = new long[ordered.size()];
+    NodeTableSource[] nodeTables = new NodeTableSource[ordered.size()];
+    RecursiveGraph.NodeExtent[] extents = new RecursiveGraph.NodeExtent[ordered.size()];
+    for (int t = 0; t < ordered.size(); t++) {
+      tableIds[t] = ordered.get(t);
+      NodeTableSource table = storage.nodeTable(ordered.get(t));
+      nodeTables[t] = table;
+      extents[t] = new RecursiveGraph.NodeExtent(table.tableId(), table.cardinality() - 1);
+    }
+    Map<Long, Integer> index = new HashMap<>();
+    for (int t = 0; t < tableIds.length; t++) {
+      index.put(tableIds[t], t);
+    }
+    List<PropertyExpression> properties = new ArrayList<>();
+    info.relPredicate().ifPresent(predicate -> collectProperties(predicate, properties));
+    boolean needsId = recording;
+    for (PropertyExpression property : properties) {
+      needsId |= property.isInternalId();
+    }
+    ExpressionDescription[] predicates = new ExpressionDescription[steps.size()];
+    List<RecursiveGraph.RelStep> relSteps = new ArrayList<>(steps.size());
+    for (int step = 0; step < steps.size(); step++) {
+      StepDraft draft = steps.get(step);
+      RelTableSource table = draft.table();
+      List<Integer> columns = new ArrayList<>();
+      columns.add(0);
+      if (needsId) {
+        columns.add(1);
+      }
+      Map<String, Integer> slots = new HashMap<>();
+      if (needsId) {
+        slots.put(info.rel().internalId().uniqueName(), 1);
+      }
+      for (PropertyExpression property : properties) {
+        int column = relColumn(table, property);
+        if (column < 0) {
+          continue;
+        }
+        int slot = columns.indexOf(column);
+        if (slot < 0) {
+          slot = columns.size();
+          columns.add(column);
+        }
+        slots.put(property.uniqueName(), slot);
+      }
+      relSteps.add(
+          new RecursiveGraph.RelStep(
+              table,
+              draft.directions(),
+              index.get(table.srcTableId()),
+              index.get(table.dstTableId()),
+              columns));
+      int stepIndex = step;
+      info.relPredicate()
+          .ifPresent(
+              predicate ->
+                  predicates[stepIndex] =
+                      ExpressionMapper.mapEdgePredicate(
+                          predicate,
+                          name -> {
+                            Integer slot = slots.get(name);
+                            return slot == null
+                                ? Optional.empty()
+                                : Optional.of(new DataPos(0, slot));
+                          }));
+    }
+    StringBuilder description = new StringBuilder("rel=[");
+    for (int s = 0; s < steps.size(); s++) {
+      description.append(s == 0 ? "" : ",").append(steps.get(s).table().tableName());
+    }
+    description
+        .append("] dir=")
+        .append(recursive.direction())
+        .append(" bounds=")
+        .append(info.lowerBound())
+        .append("..")
+        .append(info.upperBound())
+        .append(" semantic=")
+        .append(info.semantic());
+    info.relPredicate()
+        .ifPresent(predicate -> description.append(" predicate=").append(predicate.render()));
+    description
+        .append(info.nodePredicate().isPresent() ? " nodePredicate" : "")
+        .append(recursive.inputNodeMasked() ? " inputMask" : "")
+        .append(recursive.outputNodeMasked() ? " outputMask" : "");
+    List<VectorLayout> layouts =
+        List.of(
+            VectorLayout.internalId(false),
+            VectorLayout.internalId(false),
+            VectorLayout.fixedWidth(8, false));
+    List<String> names =
+        List.of(
+            recursive.boundNode().internalId().uniqueName(),
+            recursive.nbrNode().internalId().uniqueName(),
+            info.length().uniqueName());
+    preparedRecursive.put(
+        recursive,
+        new PreparedRecursive(
+            new RecursiveGraph(java.util.Arrays.asList(extents), List.copyOf(relSteps)),
+            nodeTables,
+            bound.stream().mapToLong(Long::longValue).toArray(),
+            neighbor.stream().mapToLong(Long::longValue).toArray(),
+            info.lowerBound(),
+            info.upperBound(),
+            semanticOf(info.semantic()),
+            recording,
+            false,
+            predicates,
+            names,
+            layouts,
+            description.toString()));
+  }
+
+  private static void addDirection(
+      RelTableSource table,
+      RelDirection direction,
+      List<RelDirection> out,
+      LogicalOperator.RecursiveExtend recursive) {
+    if (!table.stores(direction)) {
+      throw Placeholder.fail(
+          ProcessorContracts.RECURSIVE_EXTEND,
+          table.tableName()
+              + " does not store the "
+              + direction.lowerName()
+              + " direction "
+              + recursive.rel().render()
+              + " needs");
+    }
+    out.add(direction);
+  }
+
+  private static PathSemantic semanticOf(
+      io.github.semyonsinchenko.ladybug4j.binder.PathSemantic semantic) {
+    return switch (semantic) {
+      case WALK -> PathSemantic.WALK;
+      case TRAIL -> PathSemantic.TRAIL;
+      case ACYCLIC -> PathSemantic.ACYCLIC;
+    };
+  }
+
+  /** The properties an expression reads, in first-use order. */
+  private static void collectProperties(
+      BoundExpression expression, List<PropertyExpression> properties) {
+    if (expression instanceof PropertyExpression property) {
+      for (PropertyExpression known : properties) {
+        if (known.uniqueName().equals(property.uniqueName())) {
+          return;
+        }
+      }
+      properties.add(property);
+      return;
+    }
+    for (BoundExpression child : expression.children()) {
+      collectProperties(child, properties);
+    }
+  }
+
+  /**
    * Checks what planning already guarantees for a primary-key lookup join: an internal-ID key in a
    * flat group of its input, and properties stored in the node's table.
    */
@@ -575,6 +837,7 @@ public final class PhysicalMapper {
       }
       case LogicalOperator.EmptyResult ignored -> register(new EmptyResult(nextId()));
       case LogicalOperator.Extend extend -> extend(extend, layout);
+      case LogicalOperator.RecursiveExtend recursive -> recursiveExtend(recursive, layout);
       case LogicalOperator.Filter filter -> {
         PhysicalOperator child = build(filter.child(), layout);
         ExpressionDescription predicate =
@@ -741,6 +1004,66 @@ public final class PhysicalMapper {
   }
 
   /**
+   * Native {@code mapRecursiveExtend}: the iterative sink alone in its pipeline, then a
+   * factorized-table scan as the probe pipeline's source. The node-predicate child is a pipeline of
+   * its own feeding the path-node mask; the sink's output group must be slots 0, 1, 2 of one chunk
+   * (bound ID, neighbor ID, length).
+   */
+  private PhysicalOperator recursiveExtend(
+      LogicalOperator.RecursiveExtend recursive, PipelineLayout layout) {
+    PreparedRecursive prepared = preparedRecursive.get(recursive);
+    if (prepared == null) {
+      throw new PlannerInvariantException(
+          "RECURSIVE_EXTEND " + recursive.printExpressions() + " was not prepared");
+    }
+    DataPos bound = layout.position(recursive.boundNode().internalId());
+    DataPos neighbor = layout.position(recursive.nbrNode().internalId());
+    DataPos length = layout.position(recursive.recursive().length());
+    if (bound.vectorPosition() != 0
+        || neighbor.vectorPosition() != 1
+        || length.vectorPosition() != 2
+        || bound.chunkPosition() != neighbor.chunkPosition()
+        || bound.chunkPosition() != length.chunkPosition()) {
+      throw new PlannerInvariantException(
+          "RECURSIVE_EXTEND output is not the first three slots of one chunk");
+    }
+    RecursiveExtend physical =
+        register(
+            new RecursiveExtend(
+                nextId(),
+                prepared.graph(),
+                prepared.nodeTables(),
+                prepared.boundTableIds(),
+                prepared.outputTableIds(),
+                prepared.lowerBound(),
+                prepared.upperBound(),
+                recursive.limit().isPresent() ? recursive.limit().getAsLong() : Long.MAX_VALUE,
+                prepared.recording(),
+                recursive.inputNodeMasked(),
+                recursive.outputNodeMasked(),
+                prepared.emptyPattern(),
+                prepared.semantic(),
+                prepared.stepPredicates(),
+                prepared.names(),
+                prepared.layouts(),
+                prepared.description()));
+    mappedTargets.put(recursive, physical);
+    sinkLayouts.put(physical, layout);
+    if (recursive.nodePredicateChild().isPresent()) {
+      LogicalOperator child = recursive.nodePredicateChild().get();
+      PipelineLayout childLayout = new PipelineLayout(child.schema());
+      PhysicalOperator childSink = build(child, childLayout);
+      iterativeDependencies.put(physical, childSink);
+    }
+    return register(
+        new FactorizedTableScan(
+            nextId(),
+            physical,
+            bound.chunkPosition(),
+            PipelineLayout.groupsInScope(recursive.schema())));
+  }
+
+  /**
    * Native {@code mapHashJoin}: the side receiving masks first, then the build sink over the build
    * side's own pipeline layout, then the probe operator in the current pipeline.
    */
@@ -872,17 +1195,22 @@ public final class PhysicalMapper {
       tableIds[t] = masker.nodeTableIds().get(t);
       cardinalities[t] = storage.nodeTable(tableIds[t]).cardinality();
     }
-    return register(
-        new SemiMasker(
-            nextId(),
-            child,
-            masker.key().render(),
-            layout.position(masker.key()),
-            tableIds,
-            cardinalities,
-            targetIds,
-            maskerDirections.get(masker),
-            PipelineLayout.groupsInScope(masker.schema())));
+    SemiMasker physical =
+        register(
+            new SemiMasker(
+                nextId(),
+                child,
+                masker.key().render(),
+                layout.position(masker.key()),
+                tableIds,
+                cardinalities,
+                targetIds,
+                maskerDirections.get(masker),
+                masker.targetType(),
+                PipelineLayout.groupsInScope(masker.schema())));
+    // A masker ending its own subtree, as the node-predicate child's does, is a pipeline sink.
+    sinkLayouts.put(physical, layout);
+    return physical;
   }
 
   private PhysicalOperator projection(
@@ -1388,14 +1716,23 @@ public final class PhysicalMapper {
    */
   private List<Pipeline> pipelines(PhysicalOperator rootSink) {
     Draft[] owner = new Draft[operators.size()];
+    drafts.clear();
     Draft root = draft(rootSink, owner);
     for (PhysicalOperator operator : operators) {
       if (!(operator instanceof SemiMasker masker)) {
         continue;
       }
       Draft producer = owner[masker.id()];
+      if (producer == null) {
+        throw new PlannerInvariantException(
+            "SEMI_MASKER #" + masker.id() + " is not part of any pipeline");
+      }
       for (int target : masker.targetIds()) {
         Draft consumer = owner[target];
+        if (consumer == null) {
+          throw new PlannerInvariantException(
+              "SEMI_MASKER #" + masker.id() + " targets operator #" + target + " outside the plan");
+        }
         if (consumer == producer) {
           throw new PlannerInvariantException(
               "SEMI_MASKER #"
@@ -1415,6 +1752,23 @@ public final class PhysicalMapper {
   }
 
   private Draft draft(PhysicalOperator sink, Draft[] owner) {
+    Draft existing = drafts.get(sink.id());
+    if (existing != null) {
+      return existing;
+    }
+    if (sink instanceof IterativeSink) {
+      Draft draft = new Draft(sink, List.of(sink));
+      claim(draft, List.of(sink), owner);
+      PhysicalOperator child = iterativeDependencies.get(sink);
+      if (child != null) {
+        draft.dependencies.add(draft(child, owner));
+      }
+      return draft;
+    }
+    if (sink.children().isEmpty()) {
+      throw new PlannerInvariantException(
+          "operator #" + sink.id() + " of type " + sink.type() + " has no pipeline input");
+    }
     List<PhysicalOperator> chain = new ArrayList<>();
     chain.add(sink);
     PhysicalOperator operator = sink.children().getFirst();
@@ -1423,12 +1777,18 @@ public final class PhysicalMapper {
       if (operator.isSource()) {
         break;
       }
+      if (operator.children().isEmpty()) {
+        throw new PlannerInvariantException(
+            "operator #"
+                + operator.id()
+                + " of type "
+                + operator.type()
+                + " has no pipeline input");
+      }
       operator = operator.children().getFirst();
     }
     Draft draft = new Draft(sink, chain.reversed());
-    for (PhysicalOperator member : chain) {
-      owner[member.id()] = draft;
-    }
+    claim(draft, chain, owner);
     // Native schedules the right-most child first: a probe's build before its probe chain.
     for (PhysicalOperator member : chain) {
       List<PhysicalOperator> children = member.children();
@@ -1438,6 +1798,22 @@ public final class PhysicalMapper {
       }
     }
     return draft;
+  }
+
+  /**
+   * Binds a chain to its draft. An operator already owned by another draft would mean a shared
+   * pipeline, which the mapper does not construct; it is reported as an invariant violation.
+   */
+  private void claim(Draft draft, List<PhysicalOperator> chain, Draft[] owner) {
+    for (PhysicalOperator member : chain) {
+      Draft current = owner[member.id()];
+      if (current != null && current != draft) {
+        throw new PlannerInvariantException(
+            "operator #" + member.id() + " belongs to two pipelines");
+      }
+      owner[member.id()] = draft;
+    }
+    drafts.put(draft.sink.id(), draft);
   }
 
   private void order(Draft draft, List<Pipeline> pipelines) {
@@ -1455,7 +1831,9 @@ public final class PhysicalMapper {
     List<Pipeline> dependencies = new ArrayList<>();
     for (Draft dependency : draft.dependencies) {
       order(dependency, pipelines);
-      dependencies.add(dependency.pipeline);
+      if (!dependencies.contains(dependency.pipeline)) {
+        dependencies.add(dependency.pipeline);
+      }
     }
     for (Draft producer : draft.maskProducers) {
       if (!dependencies.contains(producer.pipeline)) {

@@ -63,7 +63,8 @@ class NativeEstimateParityTest {
           "CROSS_PRODUCT",
           "AGGREGATE",
           "COUNT_REL_TABLE",
-          "LIMIT");
+          "LIMIT",
+          "RECURSIVE_EXTEND");
 
   /** One compared operator: type and, for a scan, its node variable. */
   private record Step(String operator, String variable, long cardinality) {}

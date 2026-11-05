@@ -20,7 +20,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.BiFunction;
 
 /**
  * Execution-global owner of reusable frontier, node-state, scan and contribution buffers. Close
@@ -38,8 +37,13 @@ import java.util.function.BiFunction;
 public final class FrontierRuntime implements AutoCloseable {
   public static final int DEFAULT_SPARSE_THRESHOLD = 1000;
   private static final long STAMP_STRIDE = 1L << 31;
+  private static final long RECORD_POSITION_MASK = (1L << 40) - 1;
+  private static final int MAX_RECORD_BUFFERS = 1 << 23;
   private final RecursiveGraph graph;
   private final RecursiveRun policy;
+  private final boolean recordParents;
+  private final long[] relTableIds;
+  private final PathEnumerator enumerator;
   private final MemoryGovernor governor;
   private final MemoryScope scope;
   private final Node[] nodes;
@@ -77,11 +81,20 @@ public final class FrontierRuntime implements AutoCloseable {
   private long sourceRuns, levels, totalEntries, edgesScanned, stepCalls, rowsIn, rowsOut;
   private long denseSwitches, inlineLevels, dispatchedLevels;
   private final int stateCount;
+  // Last recording run's single source, for the zero-length path of a zero lower bound.
+  private int sourceTable = -1;
+  private long sourceOffset;
+  private boolean sourceSelected;
 
   /**
    * Allocates reusable state for {@code slotCount} workers. The optional factory runs once for each
    * slot's directional scan and receives that scan's neighbour chunk, including gathered state
-   * columns. An AutoCloseable step is closed with its scan. Passing null disables the hook.
+   * columns; {@code step} is the index in {@link RecursiveGraph#steps()} the scan belongs to. An
+   * AutoCloseable step is closed with its scan. Passing null disables the hook.
+   *
+   * <p>A recording run requires every step to project relationship column 1 ({@code _ID}) and
+   * accepts exactly one selected source per {@link #run}; a non-recording run pays nothing for the
+   * parent buffers.
    */
   public FrontierRuntime(
       RecursiveGraph graph,
@@ -90,17 +103,21 @@ public final class FrontierRuntime implements AutoCloseable {
       MemoryGovernor governor,
       MemoryScope scope,
       int slotCount,
-      BiFunction<Integer, DataChunk, EdgeStep> stepFactory) {
+      EdgeStepFactory stepFactory) {
     this.graph = Objects.requireNonNull(graph, "graph");
     this.policy = Objects.requireNonNull(policy, "policy");
+    this.recordParents = policy.recordParents();
     this.governor = Objects.requireNonNull(governor, "governor");
     Objects.requireNonNull(scope, "scope");
+    Objects.requireNonNull(snapshot, "snapshot");
+    if (slotCount < 1) throw new IllegalArgumentException("slotCount");
+    if (recordParents && slotCount > MAX_RECORD_BUFFERS)
+      throw new IllegalArgumentException("slotCount: too large for parent records");
+    relTableIds = relTableIds(graph, recordParents);
     this.scope =
         scope.createChild(
             "recursive-runtime",
             io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole.WORKER);
-    Objects.requireNonNull(snapshot, "snapshot");
-    if (slotCount < 1) throw new IllegalArgumentException("slotCount");
     stateCount = policy.stateSlots().size();
     nodes = new Node[graph.nodes().size()];
     nodeOrder = new int[nodes.length];
@@ -175,10 +192,40 @@ public final class FrontierRuntime implements AutoCloseable {
     }
     sparseAllocation = sparse;
     morselCount = morsels;
+    enumerator = recordParents ? new PathEnumerator(this) : null;
   }
 
   private static long ceil(long n, long divisor) {
     return n / divisor + (n % divisor == 0 ? 0 : 1);
+  }
+
+  /**
+   * Distinct relationship-table ids in {@link RecursiveGraph#steps()} order. A record stores this
+   * index rather than the id, so the trail comparison stays a primitive int pair.
+   */
+  private static long[] relTableIds(RecursiveGraph graph, boolean recordParents) {
+    long[] ids = new long[graph.steps().size()];
+    int count = 0;
+    for (RecursiveGraph.RelStep step : graph.steps()) {
+      if (recordParents && !step.columns().contains(1))
+        throw new IllegalArgumentException(
+            "recordParents: step must project relationship column 1 (_ID)");
+      long tableId = step.table().relTableId();
+      boolean seen = false;
+      for (int i = 0; i < count; i++) {
+        if (ids[i] == tableId) {
+          seen = true;
+          break;
+        }
+      }
+      if (!seen) ids[count++] = tableId;
+    }
+    return java.util.Arrays.copyOf(ids, count);
+  }
+
+  private int relTableIndex(long tableId) {
+    for (int i = 0; i < relTableIds.length; i++) if (relTableIds[i] == tableId) return i;
+    throw new IllegalArgumentException("relationship table outside recursive graph: " + tableId);
   }
 
   /**
@@ -204,6 +251,7 @@ public final class FrontierRuntime implements AutoCloseable {
         for (Node node : nodes) {
           node.stamps.fill((byte) 0);
           if (node.visited != null) node.visited.fill((byte) 0);
+          if (node.headEpoch != null) node.headEpoch.fill((byte) 0);
         }
         epoch = 0;
       }
@@ -213,6 +261,10 @@ public final class FrontierRuntime implements AutoCloseable {
       stamp = epoch * STAMP_STRIDE;
       entries = 0;
       dense = false;
+      sourceTable = -1;
+      sourceOffset = 0;
+      sourceSelected = false;
+      if (recordParents) for (Slot slot : slots) slot.parentBuffer.size = 0;
       if (bitmapsDirty) {
         for (Node node : nodes) {
           node.bits[0].fill((byte) 0);
@@ -292,6 +344,13 @@ public final class FrontierRuntime implements AutoCloseable {
       long offset = ids.offsetAt(row);
       Node node = nodes[t];
       checkOffset(node, offset);
+      if (!sourceSelected) {
+        sourceSelected = true;
+        sourceTable = t;
+        sourceOffset = offset;
+      } else if (recordParents) {
+        throw new IllegalArgumentException("recordParents: exactly one source per run");
+      }
       if (policy.trackMultiplicity() && sources.vector(1).isNull(row))
         throw new IllegalArgumentException("sources multiplicity: null");
       long value = policy.trackMultiplicity() ? sources.vector(1).getLong(row) : 1;
@@ -491,6 +550,7 @@ public final class FrontierRuntime implements AutoCloseable {
         int row;
         Node target = nodes[scan.target];
         final long targetTableId = tableIds[scan.target];
+        final MemorySegment edgeOffsets = recordParents ? scan.edgeOffsets : null;
         while ((row = slot.selection.next()) >= 0) {
           if (get(targetTables, row) != targetTableId)
             throw new IllegalArgumentException("neighbour tableId");
@@ -508,6 +568,10 @@ public final class FrontierRuntime implements AutoCloseable {
             }
           }
           if (!valid) continue;
+          long parentOffset =
+              recordParents || policy.trackMultiplicity()
+                  ? get(slot.boundOffsets, parentRows.getAtIndex(LE_INT, row))
+                  : 0;
           int partition = target.partitionBase + (int) (offset >>> target.partitionShift);
           Bucket bucket = slot.buckets[partition];
           if (bucket.size == 0) slot.touched[slot.touchedCount++] = partition;
@@ -516,17 +580,24 @@ public final class FrontierRuntime implements AutoCloseable {
           bucket.peak = Math.max(bucket.peak, bucket.size);
           put(bucket.data, index, offset);
           if (policy.trackMultiplicity()) {
-            long parent = get(slot.boundOffsets, parentRows.getAtIndex(LE_INT, row));
             put(
                 bucket.data,
                 bucket.capacity + (long) index,
-                get(nodes[table].multiplicity[parity], parent));
+                get(nodes[table].multiplicity[parity], parentOffset));
           }
-          long base = (long) bucket.capacity * (1 + (policy.trackMultiplicity() ? 1 : 0));
+          long stateBase = (long) bucket.capacity * (1L + (policy.trackMultiplicity() ? 1 : 0));
+          long base =
+              (long) bucket.capacity * (1L + (policy.trackMultiplicity() ? 1 : 0) + stateCount);
+          if (recordParents) {
+            put(bucket.data, base + index, table);
+            put(bucket.data, base + bucket.capacity + index, parentOffset);
+            put(bucket.data, base + 2L * bucket.capacity + index, scan.edgeRelTable);
+            put(bucket.data, base + 3L * bucket.capacity + index, get(edgeOffsets, row));
+          }
           for (int k = 0; k < stateCount; k++)
             put(
                 bucket.data,
-                base + (long) bucket.capacity * k + index,
+                stateBase + (long) bucket.capacity * k + index,
                 get(slot.edgeValues[k], row));
         }
       }
@@ -591,13 +662,28 @@ public final class FrontierRuntime implements AutoCloseable {
             offset,
             exists ? sum(get(node.multiplicity[next], offset), value) : value);
       }
-      long base = (long) bucket.capacity * (1 + (policy.trackMultiplicity() ? 1 : 0));
+      long base = (long) bucket.capacity * (1L + (policy.trackMultiplicity() ? 1 : 0));
       for (int k = 0; k < stateCount; k++) {
         long value = get(data, base + (long) bucket.capacity * k + i);
         put(
             node.states[next][k],
             offset,
             exists ? combine(k, get(node.states[next][k], offset), value) : value);
+      }
+      if (recordParents) {
+        long recordBase =
+            (long) bucket.capacity * (1L + (policy.trackMultiplicity() ? 1 : 0) + stateCount);
+        long previous = get(node.headEpoch, offset) == epoch ? get(node.head, offset) : -1;
+        long record =
+            writer.parentBuffer.append(
+                previous,
+                level + 1,
+                (int) get(data, recordBase + i),
+                get(data, recordBase + bucket.capacity + i),
+                (int) get(data, recordBase + 2L * bucket.capacity + i),
+                get(data, recordBase + 3L * bucket.capacity + i));
+        put(node.head, offset, record);
+        put(node.headEpoch, offset, epoch);
       }
     }
     return true;
@@ -694,6 +780,109 @@ public final class FrontierRuntime implements AutoCloseable {
 
   int bucketPeak(int slot, int partition) {
     return slots[slot].buckets[partition].peak;
+  }
+
+  /**
+   * The enumerator of this runtime, valid after a recording run ends and until the next run starts.
+   * A runtime that does not record parents has none.
+   */
+  public PathEnumerator pathEnumerator() {
+    ensureOpen();
+    if (enumerator == null) throw new IllegalStateException("runtime does not record parents");
+    return enumerator;
+  }
+
+  boolean recordsParents() {
+    return recordParents;
+  }
+
+  int nodeTableCount() {
+    return nodes.length;
+  }
+
+  long nodeSize(int table) {
+    return nodes[table].size;
+  }
+
+  long nodeTableId(int table) {
+    return tableIds[table];
+  }
+
+  /** Head of one node's parent list for the current recording run, or -1 when unreached. */
+  long nodeHead(int table, long offset) {
+    Node node = nodes[table];
+    return get(node.headEpoch, offset) == epoch ? get(node.head, offset) : -1;
+  }
+
+  int sourceTableIndex() {
+    return sourceTable;
+  }
+
+  /**
+   * Catalog table id of the first source selected by the last run, or -1 when that run selected no
+   * source. An operator that runs one source per call reads it to fill the bound-ID column.
+   */
+  public long sourceTableId() {
+    return sourceTable < 0 ? -1 : tableIds[sourceTable];
+  }
+
+  /**
+   * Offset of the first source selected by the last run; defined only when {@link #sourceTableId()}
+   * is not -1.
+   */
+  public long sourceOffset() {
+    return sourceOffset;
+  }
+
+  private ParentBuffer recordBuffer(long record) {
+    return slots[(int) (record >>> 40)].parentBuffer;
+  }
+
+  private static int recordPosition(long record) {
+    return (int) (record & RECORD_POSITION_MASK);
+  }
+
+  long recordNext(long record) {
+    return recordBuffer(record).next(recordPosition(record));
+  }
+
+  int recordLevel(long record) {
+    return recordBuffer(record).level(recordPosition(record));
+  }
+
+  int recordParentTable(long record) {
+    return recordBuffer(record).parentTable(recordPosition(record));
+  }
+
+  long recordParentOffset(long record) {
+    return recordBuffer(record).parentOffset(recordPosition(record));
+  }
+
+  int recordEdgeRelTable(long record) {
+    return recordBuffer(record).edgeRelTable(recordPosition(record));
+  }
+
+  long recordEdgeOffset(long record) {
+    return recordBuffer(record).edgeOffset(recordPosition(record));
+  }
+
+  /** Number of parent records held by one slot's buffer, for tests and profiling. */
+  long parentRecordCount(int slot) {
+    return slots[slot].parentBuffer.size;
+  }
+
+  /**
+   * Parent records this runtime's recording runs appended, over every run; zero if none did. Each
+   * writer job counts into its own slot's buffer, so the sum is taken here after the round's join
+   * and no worker contends a shared field.
+   */
+  public long parentRecords() {
+    if (!recordParents) return 0;
+    long count = 0;
+    for (Slot slot : slots) {
+      count += slot.parentBuffer.records;
+    }
+    return count;
   }
 
   public long sourceRuns() {
@@ -824,6 +1013,8 @@ public final class FrontierRuntime implements AutoCloseable {
     final int partitionBase, partitionShift;
     final ScratchBuffers.Allocation allocation;
     final MemorySegment stamps, visited;
+    // Epoch-stamped parent list head and the epoch it belongs to; null for a non-recording run.
+    final MemorySegment head, headEpoch;
     final MemorySegment[] bits = new MemorySegment[2];
     final MemorySegment[] multiplicity;
     final MemorySegment[][] states;
@@ -837,6 +1028,7 @@ public final class FrontierRuntime implements AutoCloseable {
           1
               + (policy.activation() == Activation.FIRST_VISIT ? 1 : 0)
               + (policy.trackMultiplicity() ? 2 : 0)
+              + (recordParents ? 2 : 0)
               + stateCount * 2L;
       long nodeBytes = Math.multiplyExact(size, 8);
       long bitmapBytes = Math.multiplyExact(ceil(size, 64), 8);
@@ -865,6 +1057,10 @@ public final class FrontierRuntime implements AutoCloseable {
           states[p][k] = data.asSlice(position, nodeBytes);
           position += nodeBytes;
         }
+      head = recordParents ? data.asSlice(position, nodeBytes) : null;
+      if (head != null) position += nodeBytes;
+      headEpoch = recordParents ? data.asSlice(position, nodeBytes) : null;
+      if (headEpoch != null) position += nodeBytes;
       for (int p = 0; p < 2; p++) {
         bits[p] = data.asSlice(position, bitmapBytes);
         position += bitmapBytes;
@@ -889,7 +1085,7 @@ public final class FrontierRuntime implements AutoCloseable {
       if (required <= capacity) return;
       int next = capacity == 0 ? 64 : capacity;
       while (next < required) next = Math.multiplyExact(next, 2);
-      int columns = 1 + (policy.trackMultiplicity() ? 1 : 0) + stateCount;
+      int columns = 1 + (policy.trackMultiplicity() ? 1 : 0) + stateCount + (recordParents ? 4 : 0);
       ScratchBuffers.Allocation grown =
           ScratchBuffers.allocate(
               Math.multiplyExact(Math.multiplyExact((long) next, columns), 8), governor, scope);
@@ -909,18 +1105,144 @@ public final class FrontierRuntime implements AutoCloseable {
     }
   }
 
+  /**
+   * One geometrically grown off-heap struct-of-arrays record buffer owned by one writer. A record
+   * index is {@code (long) buffer << 40 | position}; the position is a record ordinal, not a byte
+   * offset, so growth keeps every live index valid. Columns are {@code next}, {@code level}, {@code
+   * parentTable}, {@code parentOffset}, {@code edgeRelTable}, {@code edgeOffset}.
+   */
+  private final class ParentBuffer {
+    final int buffer;
+    ScratchBuffers.Allocation allocation;
+    MemorySegment data;
+    int size, capacity;
+
+    /** Cumulative records this buffer appended; written only by its owning job. */
+    long records;
+
+    ParentBuffer(int buffer) {
+      this.buffer = buffer;
+    }
+
+    private long nextBase(int rows) {
+      return 0;
+    }
+
+    private long levelBase(int rows) {
+      return (long) rows * 8;
+    }
+
+    private long parentTableBase(int rows) {
+      return levelBase(rows) + (long) rows * 4;
+    }
+
+    private long parentOffsetBase(int rows) {
+      return parentTableBase(rows) + (long) rows * 4;
+    }
+
+    private long edgeRelTableBase(int rows) {
+      return parentOffsetBase(rows) + (long) rows * 8;
+    }
+
+    private long edgeOffsetBase(int rows) {
+      return edgeRelTableBase(rows) + (long) rows * 4;
+    }
+
+    private long recordBytes(int rows) {
+      return edgeOffsetBase(rows) + (long) rows * 8;
+    }
+
+    long append(
+        long next,
+        int level,
+        int parentTable,
+        long parentOffset,
+        int edgeRelTable,
+        long edgeOffset) {
+      if (size == capacity) grow();
+      int position = size;
+      data.set(LE_LONG, nextBase(capacity) + (long) position * 8, next);
+      data.set(LE_INT, levelBase(capacity) + (long) position * 4, level);
+      data.set(LE_INT, parentTableBase(capacity) + (long) position * 4, parentTable);
+      data.set(LE_LONG, parentOffsetBase(capacity) + (long) position * 8, parentOffset);
+      data.set(LE_INT, edgeRelTableBase(capacity) + (long) position * 4, edgeRelTable);
+      data.set(LE_LONG, edgeOffsetBase(capacity) + (long) position * 8, edgeOffset);
+      size++;
+      records++;
+      return ((long) buffer << 40) | position;
+    }
+
+    long next(int position) {
+      return data.get(LE_LONG, nextBase(capacity) + (long) position * 8);
+    }
+
+    int level(int position) {
+      return data.get(LE_INT, levelBase(capacity) + (long) position * 4);
+    }
+
+    int parentTable(int position) {
+      return data.get(LE_INT, parentTableBase(capacity) + (long) position * 4);
+    }
+
+    long parentOffset(int position) {
+      return data.get(LE_LONG, parentOffsetBase(capacity) + (long) position * 8);
+    }
+
+    int edgeRelTable(int position) {
+      return data.get(LE_INT, edgeRelTableBase(capacity) + (long) position * 4);
+    }
+
+    long edgeOffset(int position) {
+      return data.get(LE_LONG, edgeOffsetBase(capacity) + (long) position * 8);
+    }
+
+    private void grow() {
+      long grownRows = capacity == 0 ? 64L : Math.multiplyExact((long) capacity, 2L);
+      if (grownRows > Integer.MAX_VALUE) {
+        throw new io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException(
+            "memory limit denied: parent records exceed the addressable record index range");
+      }
+      int next = (int) grownRows;
+      ScratchBuffers.Allocation grown = ScratchBuffers.allocate(recordBytes(next), governor, scope);
+      MemorySegment target = grown.segment();
+      if (size > 0) {
+        copyColumn(target, data, nextBase(capacity), nextBase(next), 8);
+        copyColumn(target, data, levelBase(capacity), levelBase(next), 4);
+        copyColumn(target, data, parentTableBase(capacity), parentTableBase(next), 4);
+        copyColumn(target, data, parentOffsetBase(capacity), parentOffsetBase(next), 8);
+        copyColumn(target, data, edgeRelTableBase(capacity), edgeRelTableBase(next), 4);
+        copyColumn(target, data, edgeOffsetBase(capacity), edgeOffsetBase(next), 8);
+      }
+      release(allocation);
+      allocation = grown;
+      data = target;
+      capacity = next;
+    }
+
+    private void copyColumn(
+        MemorySegment target, MemorySegment source, long sourceBase, long targetBase, int width) {
+      MemorySegment.copy(source, sourceBase, target, targetBase, (long) size * width);
+    }
+
+    void close() {
+      release(allocation);
+    }
+  }
+
   private final class Scan {
     RelTableScan scan;
     DataChunk neighbours;
     EdgeStep step;
-    final int source, target, stateColumn;
+    final int source, target, stateColumn, edgeRelTable;
+    final MemorySegment edgeOffsets;
 
     Scan(
         int slot,
+        int stepIndex,
         RecursiveGraph.RelStep spec,
         RelDirection direction,
         ReadSnapshot snapshot,
-        BiFunction<Integer, DataChunk, EdgeStep> factory) {
+        EdgeStepFactory factory) {
       source = direction == RelDirection.FWD ? spec.sourceTable() : spec.targetTable();
       target = direction == RelDirection.FWD ? spec.targetTable() : spec.sourceTable();
       stateColumn = spec.columns().size();
@@ -957,7 +1279,18 @@ public final class FrontierRuntime implements AutoCloseable {
             .packedSliceWriter()
             .begin(Limits.DEFAULT_VECTOR_CAPACITY, Limits.DEFAULT_VECTOR_CAPACITY);
         neighbours.reset(0);
-        if (factory != null) step = factory.apply(slot, neighbours);
+        if (recordParents) {
+          int edgeVector = spec.columns().indexOf(1);
+          if (edgeVector < 0
+              || scan.vectorLayouts().get(edgeVector).form() != VectorLayout.Form.INTERNAL_ID)
+            throw new IllegalArgumentException("recordParents: relationship column 1 must be _ID");
+          edgeRelTable = relTableIndex(spec.table().relTableId());
+          edgeOffsets = neighbours.vector(edgeVector).idOffsetData();
+        } else {
+          edgeRelTable = -1;
+          edgeOffsets = null;
+        }
+        if (factory != null) step = factory.create(slot, stepIndex, neighbours);
       } catch (RuntimeException | Error failure) {
         close();
         throw failure;
@@ -983,22 +1316,22 @@ public final class FrontierRuntime implements AutoCloseable {
     final Bucket[] buckets;
     final Scan[] scans;
     final int[] touched;
+    ParentBuffer parentBuffer;
     int touchedCount;
     DataChunk bound;
     ScratchBuffers.Allocation parents;
     MemorySegment parentRows, boundOffsets, boundTables;
     long entries, edges, stepCalls, rowsIn, rowsOut, batches, bitmapWords;
 
-    Slot(
-        int slot,
-        int partitions,
-        ReadSnapshot snapshot,
-        BiFunction<Integer, DataChunk, EdgeStep> factory) {
+    Slot(int slot, int partitions, ReadSnapshot snapshot, EdgeStepFactory factory) {
       buckets = new Bucket[partitions];
       touched = new int[partitions];
       List<Scan> opened = new ArrayList<>();
+      ParentBuffer buffer = null;
       try {
         for (int i = 0; i < partitions; i++) buckets[i] = new Bucket();
+        if (recordParents) buffer = new ParentBuffer(slot);
+        parentBuffer = buffer;
         bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
         bound.setVector(
             0,
@@ -1013,13 +1346,14 @@ public final class FrontierRuntime implements AutoCloseable {
         parents =
             ScratchBuffers.allocate((long) Limits.DEFAULT_VECTOR_CAPACITY * 4, governor, scope);
         parentRows = parents.segment();
-        for (RecursiveGraph.RelStep spec : graph.steps())
-          for (RelDirection direction : spec.directions())
-            opened.add(new Scan(slot, spec, direction, snapshot, factory));
+        for (int step = 0; step < graph.steps().size(); step++)
+          for (RelDirection direction : graph.steps().get(step).directions())
+            opened.add(new Scan(slot, step, graph.steps().get(step), direction, snapshot, factory));
       } catch (RuntimeException | Error failure) {
         for (Scan scan : opened) scan.close();
         if (bound != null) bound.close();
         release(parents);
+        if (buffer != null) buffer.close();
         throw failure;
       }
       scans = opened.toArray(Scan[]::new);
@@ -1032,10 +1366,14 @@ public final class FrontierRuntime implements AutoCloseable {
     }
 
     void close() {
-      for (Scan scan : scans) scan.close();
-      for (Bucket bucket : buckets) bucket.close();
-      bound.close();
-      release(parents);
+      try {
+        for (Scan scan : scans) scan.close();
+        for (Bucket bucket : buckets) bucket.close();
+        bound.close();
+      } finally {
+        release(parents);
+        if (parentBuffer != null) parentBuffer.close();
+      }
     }
   }
 }

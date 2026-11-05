@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
+import io.github.semyonsinchenko.ladybug4j.processor.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.processor.RegionStage;
 import io.github.semyonsinchenko.ladybug4j.processor.RegionStatusSource;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
@@ -251,6 +252,17 @@ public final class StatementStages {
       for (RegionCompilation region : regions) {
         if (region.pipeline == pipeline) {
           region(region, out);
+        }
+      }
+      // A recursive extend has no fused region: its relationship step always runs the build-time
+      // kernels, whatever the mode (change 111 design D9).
+      for (PhysicalOperator operator : pipeline.operators()) {
+        if (operator instanceof RecursiveExtend recursive && recursive.hasEdgePredicate()) {
+          out.append("  EDGE STEP ")
+              .append(recursive.edgeStepKind())
+              .append(" #")
+              .append(operator.id())
+              .append('\n');
         }
       }
     }

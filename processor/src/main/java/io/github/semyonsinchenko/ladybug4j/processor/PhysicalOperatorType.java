@@ -37,7 +37,8 @@ public enum PhysicalOperatorType implements StableCode {
   TOP_K(51),
   COUNT_REL_TABLE(52),
   TOP_K_SCAN(53),
-  QUERY_PRIMARY_KEY_LOOKUP(54);
+  QUERY_PRIMARY_KEY_LOOKUP(54),
+  RECURSIVE_EXTEND(55);
 
   private final int stableCode;
 

@@ -1,0 +1,25 @@
+encodeJoin HJ(b._ID){HJ(a._ID){Filter()S(n)}{S(a)}}{S(b)}
+#0 PROJECTION[b.ID]
+  schema: g0{_2_b.ID} g1{} g2{}
+#1 HASH_JOIN[b._ID]
+  schema: g0{_0_a._ID,_2_b._ID,_9_._LENGTH,_2_b.ID} g1{} g2{}
+  alternatives: SemiMask(_2_b._ID)
+CHILD:
+    #2 HASH_JOIN[a._ID]
+      schema: g0{_0_a._ID,_2_b._ID,_9_._LENGTH} g1{}
+      alternatives: SemiMask(_0_a._ID)
+    CHILD:
+        #3 RECURSIVE_EXTEND[a-[:knows*2..3 TRAIL]->b PATH_NODE GREATER_THAN(n.ID,1)]
+          schema: g0{_0_a._ID,_2_b._ID,_9_._LENGTH}
+        #4 SEMI_MASKER[n._ID]
+          schema: g0{_4_n._ID,_4_n.ID}
+        #5 FILTER[GREATER_THAN(n.ID,1)]
+          schema: g0{_4_n._ID,_4_n.ID}
+        #6 SCAN_NODE_TABLE[n._ID n.ID]
+          schema: g0{_4_n._ID,_4_n.ID}
+    CHILD:
+        #7 SCAN_NODE_TABLE[a._ID ]
+          schema: g0{_0_a._ID}
+CHILD:
+    #8 SCAN_NODE_TABLE[b._ID b.ID]
+      schema: g0{_2_b._ID,_2_b.ID}

@@ -109,7 +109,7 @@ final class RecursiveTestOperator implements IterativeSink {
             coordinator.governor(),
             runner.execution().queryScope(),
             runner.slots(),
-            (slot, chunk) -> {
+            (slot, stepIndex, chunk) -> {
               EdgeStep actual = null;
               if (predicate != null) {
                 PredicateEdgeStep step =

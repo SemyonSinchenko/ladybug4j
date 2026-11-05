@@ -22,6 +22,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilt
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
@@ -98,6 +99,7 @@ final class RemoveUnnecessaryDistinctOptimizer extends NativePass {
         case Limit ignored -> current = current.children().getFirst();
         case NodeLabelFilter ignored -> current = current.children().getFirst();
         case Extend _,
+            RecursiveExtend _,
             Flatten _,
             Aggregate _,
             Distinct _,

@@ -23,6 +23,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilt
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
@@ -54,7 +55,13 @@ import java.util.TreeSet;
  *
  * <p>Mask targets are derived from plan structure ({@link
  * io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargets}): every plain scan of the key node
- * and every extension to it in the opposite subtree that the masker names by relationship.
+ * and every extension to it in the opposite subtree that the masker names by relationship. As
+ * native {@code tryApplySemiMask}, recursive extends whose bound node is the key node are targeted
+ * first as {@code RECURSIVE_EXTEND_INPUT_NODE}, then recursive extends whose neighbour is the key
+ * node as {@code RECURSIVE_EXTEND_OUTPUT_NODE}; each kind is exclusive, and the extend's matching
+ * mask flag is set. A recursive extend is never a probe-to-build target, and probe-to-build SIP is
+ * not applied to a join whose probe side contains one: the pass records the divergence, which only
+ * affects cost.
  */
 final class HashJoinSipOptimizer extends NativePass {
 
@@ -86,6 +93,7 @@ final class HashJoinSipOptimizer extends NativePass {
               case Intersect intersect -> intersect(intersect, context);
               case ScanNodeTable _,
                   Extend _,
+                  RecursiveExtend _,
                   NodeLabelFilter _,
                   Flatten _,
                   Filter _,
@@ -117,7 +125,7 @@ final class HashJoinSipOptimizer extends NativePass {
       return join;
     }
     CardinalityEstimator estimator = context.planningEstimator().orElse(null);
-    long probeCardinality = estimator == null ? -1 : estimator.planningCardinality(join.probe());
+    long probeCardinality = estimator == null ? -1 : estimator.probeCardinality(join);
     long buildCardinality = estimator == null ? -1 : estimator.planningCardinality(join.build());
 
     boolean buildQualified = containsFilterOrIndexScan(join.build());
@@ -125,10 +133,13 @@ final class HashJoinSipOptimizer extends NativePass {
         estimator != null && probeCardinality / CardinalityEstimator.SIP_RATIO > buildCardinality;
     if (buildQualified || buildSmall) {
       LogicalOperator build = join.build();
+      LogicalOperator probe = join.probe();
       for (PropertyExpression key : join.joinNodeIds()) {
-        build = masked(key, build, join.probe(), false, estimator);
+        Masked masked = masked(key, build, probe, false, estimator);
+        build = masked.from();
+        probe = masked.to();
       }
-      if (build != join.build()) {
+      if (build != join.build() || probe != join.probe()) {
         context.reason(
             what
                 + ": BUILD_TO_PROBE, "
@@ -137,7 +148,7 @@ final class HashJoinSipOptimizer extends NativePass {
             join.joinNodeIds(),
             join.joinType(),
             SipInfo.BUILD_TO_PROBE,
-            join.probe(),
+            probe,
             build,
             join.alternatives(),
             null);
@@ -167,10 +178,14 @@ final class HashJoinSipOptimizer extends NativePass {
     }
     LogicalOperator probe = join.probe();
     for (PropertyExpression key : join.joinNodeIds()) {
-      probe = masked(key, probe, join.build(), true, estimator);
+      probe = masked(key, probe, join.build(), true, estimator).from();
     }
     if (probe == join.probe()) {
       context.reason(what + ": probe-to-build SIP declined, no target on the build side");
+      return join;
+    }
+    if (containsRecursiveExtend(join.probe())) {
+      context.reason("probe-to-build into recursive extend not applied (equal results)");
       return join;
     }
     context.reason(
@@ -184,6 +199,31 @@ final class HashJoinSipOptimizer extends NativePass {
         join.alternatives(),
         null);
   }
+
+  /** Whether the build-to-probe rule applies, ignoring the target side. */
+  static boolean buildToProbeQualifies(HashJoin join, PassContext context) {
+    if (join.joinType() != JoinType.INNER) {
+      return false;
+    }
+    if (join.sipInfo().equals(SipInfo.BUILD_TO_PROBE)) {
+      return true;
+    }
+    // PROHIBIT_PROBE_TO_BUILD only rules out the other direction; PROHIBIT rules out SIP.
+    if (join.sipInfo().position() != SemiMaskPosition.NONE
+        && join.sipInfo().position() != SemiMaskPosition.PROHIBIT_PROBE_TO_BUILD) {
+      return false;
+    }
+    CardinalityEstimator estimator = context.planningEstimator().orElse(null);
+    if (containsFilterOrIndexScan(join.build())) {
+      return true;
+    }
+    return estimator != null
+        && estimator.probeCardinality(join) / CardinalityEstimator.SIP_RATIO
+            > estimator.planningCardinality(join.build());
+  }
+
+  /** A semi-mask attempt: the masked side and the target side, whose recursive flags may change. */
+  private record Masked(LogicalOperator from, LogicalOperator to) {}
 
   private static LogicalOperator intersect(Intersect intersect, PassContext context) {
     String what = Describe.operator(intersect);
@@ -368,17 +408,46 @@ final class HashJoinSipOptimizer extends NativePass {
   }
 
   /**
-   * Native {@code tryApplySemiMask}: {@code from} under one masker per target kind for {@code key},
-   * or {@code from} itself when {@code to} holds no target. For probe-to-build masks, extensions
-   * whose planner cardinality is below the native threshold are dropped from the targets, as native
-   * {@code tryApplySemiMask} erases them from its candidates.
+   * Native {@code tryApplySemiMask}: {@code from} under the masker for {@code key}'s highest
+   * priority target kind, or {@code from} itself when {@code to} holds no target. Recursive input
+   * nodes come first, then recursive output nodes, then plain scans and extensions. For
+   * probe-to-build masks, extensions whose planner cardinality is below the native threshold are
+   * dropped from the targets, as native {@code tryApplySemiMask} erases them from its candidates.
    */
-  private static LogicalOperator masked(
+  private static Masked masked(
       PropertyExpression key,
       LogicalOperator from,
       LogicalOperator to,
       boolean probeToBuild,
       CardinalityEstimator estimator) {
+    if (!probeToBuild) {
+      List<RecursiveExtend> inputs = new ArrayList<>();
+      collectRecursiveExtends(key, to, true, inputs);
+      List<Long> inputTables = recursiveTables(inputs, true);
+      if (inputTables != null) {
+        return new Masked(
+            new SemiMasker(
+                SemiMaskKeyType.NODE,
+                SemiMaskTargetType.RECURSIVE_EXTEND_INPUT_NODE,
+                key,
+                inputTables,
+                from),
+            markRecursive(to, key, true));
+      }
+      List<RecursiveExtend> outputs = new ArrayList<>();
+      collectRecursiveExtends(key, to, false, outputs);
+      List<Long> outputTables = recursiveTables(outputs, false);
+      if (outputTables != null) {
+        return new Masked(
+            new SemiMasker(
+                SemiMaskKeyType.NODE,
+                SemiMaskTargetType.RECURSIVE_EXTEND_OUTPUT_NODE,
+                key,
+                outputTables,
+                from),
+            markRecursive(to, key, false));
+      }
+    }
     LogicalOperator result = from;
     List<Long> scanTables = scanTables(key, to);
     if (scanTables != null) {
@@ -401,7 +470,90 @@ final class HashJoinSipOptimizer extends NativePass {
       }
       result = new SemiMasker(SemiMaskKeyType.NODE, key, extendTables, relNames, result);
     }
-    return result;
+    return new Masked(result, to);
+  }
+
+  /**
+   * The recursive extends under {@code root} whose bound (input) or neighbour node is {@code key}.
+   */
+  private static void collectRecursiveExtends(
+      PropertyExpression key, LogicalOperator root, boolean input, List<RecursiveExtend> out) {
+    if (root instanceof RecursiveExtend extend
+        && (input
+            ? extend.boundNode().internalId().equals(key)
+            : extend.nbrNode().internalId().equals(key))) {
+      out.add(extend);
+    }
+    for (LogicalOperator child : root.children()) {
+      collectRecursiveExtends(key, child, input, out);
+    }
+  }
+
+  /** Native {@code sanityCheckCandidates}: every candidate reads the same table IDs, or none. */
+  private static List<Long> recursiveTables(List<RecursiveExtend> extends_, boolean input) {
+    if (extends_.isEmpty()) {
+      return null;
+    }
+    TreeSet<Long> first = new TreeSet<>();
+    for (PropertyInfo info :
+        (input ? extends_.getFirst().boundNode() : extends_.getFirst().nbrNode())
+            .internalId()
+            .infos()) {
+      first.add(info.tableId());
+    }
+    for (RecursiveExtend extend : extends_) {
+      TreeSet<Long> tables = new TreeSet<>();
+      for (PropertyInfo info :
+          (input ? extend.boundNode() : extend.nbrNode()).internalId().infos()) {
+        tables.add(info.tableId());
+      }
+      if (!tables.equals(first)) {
+        return null;
+      }
+    }
+    return List.copyOf(first);
+  }
+
+  /** {@code root} with the recursive extends at {@code key} marked for the applied mask. */
+  private static LogicalOperator markRecursive(
+      LogicalOperator root, PropertyExpression key, boolean input) {
+    return PlanRewrites.transformUp(
+        root,
+        operator -> {
+          if (!(operator instanceof RecursiveExtend extend)) {
+            return operator;
+          }
+          boolean matches =
+              input
+                  ? extend.boundNode().internalId().equals(key)
+                  : extend.nbrNode().internalId().equals(key);
+          if (!matches || (input ? extend.inputNodeMasked() : extend.outputNodeMasked())) {
+            return operator;
+          }
+          return new RecursiveExtend(
+              extend.boundNode(),
+              extend.nbrNode(),
+              extend.rel(),
+              extend.direction(),
+              extend.nodePredicateChild(),
+              extend.limit(),
+              input || extend.inputNodeMasked(),
+              !input || extend.outputNodeMasked(),
+              null);
+        });
+  }
+
+  /** Whether the subtree holds a recursive extend. */
+  private static boolean containsRecursiveExtend(LogicalOperator root) {
+    if (root instanceof RecursiveExtend) {
+      return true;
+    }
+    for (LogicalOperator child : root.children()) {
+      if (containsRecursiveExtend(child)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** The table IDs of the first plain scan of {@code key}'s node in {@code root}, or null. */

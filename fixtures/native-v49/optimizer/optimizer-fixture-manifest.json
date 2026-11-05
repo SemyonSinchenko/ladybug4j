@@ -2203,6 +2203,51 @@
             "children": 0
           }
         ]
+      },
+      {
+        "name": "recursive-extend",
+        "query": "MATCH (a:Person)-[:knows*1..3]->(b:Person) RETURN b.firstName;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1,
+            "children": 2
+          },
+          {
+            "operator": "PATH_PROPERTY_PROBE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "RECURSIVE_EXTEND",
+            "details": [],
+            "cardinality": 1,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 250,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: b._ID",
+              "Properties :b.firstName"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
       }
     ],
     "benchmarkPlans": [

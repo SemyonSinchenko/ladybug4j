@@ -1,0 +1,28 @@
+encodeJoin HJ(a._ID){Filter()S(n)}{S(a)}
+#0 PROJECTION[a.firstName]
+  schema: g0{_0_a.firstName} g1{}
+  estimate: cardinality=1 cost=20002
+#1 HASH_JOIN[a._ID]
+  schema: g0{_0_a._ID,_2_b._ID,_9_._LENGTH,_0_a.firstName} g1{}
+  alternatives: SemiMask(_0_a._ID)
+  estimate: cardinality=1 cost=20002
+CHILD:
+    #2 RECURSIVE_EXTEND[a-[:knows*1..1]->b PATH_NODE GREATER_THAN(n.ID,1)]
+      schema: g0{_0_a._ID,_2_b._ID,_9_._LENGTH}
+      estimate: cardinality=1 cost=0
+    #3 SEMI_MASKER[n._ID]
+      schema: g0{_4_n._ID,_4_n.ID}
+      estimate: cardinality=1000 cost=0
+    #4 FILTER[GREATER_THAN(n.ID,1)]
+      schema: g0{_4_n._ID,_4_n.ID}
+      estimate: cardinality=1000 cost=0
+    #5 SCAN_NODE_TABLE[n._ID n.ID]
+      schema: g0{_4_n._ID,_4_n.ID}
+      predicates: _4_n.ID: GREATER_THAN(n.ID,1)
+      estimate: cardinality=10000 cost=0
+CHILD:
+    #6 SCAN_NODE_TABLE[a._ID a.firstName]
+      schema: g0{_0_a._ID,_0_a.firstName}
+      estimate: cardinality=10000 cost=0
+TRACE HashJoinSIPOptimizer
+  probe-to-build into recursive extend not applied (equal results)

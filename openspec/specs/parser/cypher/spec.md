@@ -217,7 +217,7 @@ Input the grammar accepts but whose construct is not yet transformed (a `PLACEHO
 - **THEN** parsing fails with a feature identifier for that expression kind and the expression's span
 
 #### Scenario: Unsupported query structure
-- **WHEN** a read query uses `OPTIONAL MATCH`, `WITH`, `UNION`, `UNWIND`, in-query `CALL`, a named path, or a variable-length relationship
+- **WHEN** a read query uses `OPTIONAL MATCH`, `WITH`, `UNION`, `UNWIND`, in-query `CALL`, or a `SHORTEST`, `ALL SHORTEST`, `WSHORTEST` or `ALL WSHORTEST` relationship
 - **THEN** parsing fails with a feature identifier for that construct and its span
 
 #### Scenario: Failure before later work
@@ -276,11 +276,15 @@ A `\u`/`\U` escape that is a surrogate, beyond U+10FFFF, or a `\U` with fewer th
 - **THEN** its raw name is `post.content  CONTAINS "Zulu"` with two spaces
 
 ### Requirement: Unsupported syntax categories
-`UnsupportedSyntaxException` SHALL report the first unsupported construct in source order, with the diagnostic ID of its category: statements (every non-`QUERY` statement type, `EXPLAIN`, `PROFILE`) → `LBJ-parser-unsupported-statements`; clauses → `LBJ-parser-unsupported-clauses`; `NAMED_PATH` and `RECURSIVE_RELATIONSHIP` → `LBJ-parser-unsupported-patterns`; expression identifiers including `INVALID_UNICODE_ESCAPE` → `LBJ-parser-unsupported-expressions`.
+`UnsupportedSyntaxException` SHALL report the first unsupported construct in source order, with the diagnostic ID of its category: statements (every non-`QUERY` statement type, `EXPLAIN`, `PROFILE`) → `LBJ-parser-unsupported-statements`; clauses → `LBJ-parser-unsupported-clauses`; `RECURSIVE_RELATIONSHIP` (shortest-path kinds only) → `LBJ-parser-unsupported-patterns`; expression identifiers including `INVALID_UNICODE_ESCAPE` → `LBJ-parser-unsupported-expressions`.
 
 #### Scenario: Category diagnostic
 - **WHEN** `BEGIN TRANSACTION` is parsed
 - **THEN** it fails with identifier `TRANSACTION`, diagnostic `LBJ-parser-unsupported-statements`, and the statement's span
+
+#### Scenario: Shortest path stays a pattern placeholder
+- **WHEN** `MATCH (a)-[e* SHORTEST 1..3]->(b) RETURN b` is parsed
+- **THEN** it fails with identifier `RECURSIVE_RELATIONSHIP`, diagnostic `LBJ-parser-unsupported-patterns`, and the span of the relationship pattern
 
 ### Requirement: Recorded parser divergences
 The projection alias SHALL live on `ProjectionItem`, not on the expression. Non-`QUERY` statements SHALL be rejected as unsupported before native transformer checks. `CREATE USER`/`CREATE ROLE` SHALL fail with the native message `Failed parse the statement. Do you forget to load the extension?`. A number literal followed by a property lookup SHALL fold to the literal as native does.
@@ -311,3 +315,25 @@ The parser SHALL transform list literals, extraction, colon and dot-dot slices, 
 #### Scenario: No invented comprehension syntax
 - **WHEN** `RETURN [x IN [1,2] | x]` is parsed
 - **THEN** it fails according to the pinned grammar rather than being accepted as a new syntax extension
+
+### Requirement: Variable-length relationship transformation
+The parser SHALL transform a relationship pattern with `*` into a recursive relationship pattern that records its kind, its lower and upper bound texts, and its optional recursive comprehension. No type keyword means walk; `TRAIL` and `ACYCLIC` set those kinds. Bound texts follow native defaults: lower `1` and upper empty when omitted, and `*k` sets both to `k`.
+
+#### Scenario: Range forms
+- **WHEN** `-[:R*]->`, `-[:R*2]->`, `-[:R*..3]->`, `-[:R*2..]->` and `-[:R*1..3]->` are parsed
+- **THEN** their bound texts are (`1`, empty), (`2`, `2`), (`1`, `3`), (`2`, empty) and (`1`, `3`), and each kind is walk
+
+#### Scenario: Path semantics keywords
+- **WHEN** `-[e:R* TRAIL 1..2]->` and `-[e:R* ACYCLIC 1..2]->` are parsed
+- **THEN** the first pattern has kind trail and the second kind acyclic, each with variable `e` and type `R`
+
+#### Scenario: Recursive comprehension
+- **WHEN** `-[:R*1..3 (r, n | WHERE r.w > 1 AND n.x = 2)]->` is parsed
+- **THEN** the pattern records relationship variable `r`, node variable `n`, the `WHERE` expression, and no projection lists
+
+### Requirement: Named path transformation
+The parser SHALL transform `p = <pattern element>` into a pattern element that carries the path variable `p` and its source span.
+
+#### Scenario: Named variable-length path
+- **WHEN** `MATCH p = (a:Person)-[:knows*1..2]->(b:Person) RETURN length(p)` is parsed
+- **THEN** the match clause holds one pattern element named `p`, with a recursive relationship pattern between `a` and `b`

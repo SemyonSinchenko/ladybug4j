@@ -254,6 +254,169 @@ public sealed interface LogicalOperator {
   }
 
   /**
+   * Native {@code LogicalRecursiveExtend}: the GDS variable-length search from {@code boundNode} to
+   * {@code nbrNode}. Its only child is the optional node-predicate semi-mask plan, which builds the
+   * path-node mask. Path tracking is off in this change, so the output group is the bound node's
+   * internal ID, the neighbour's internal ID and the relationship's INT64 length, as native's
+   * {@code getResultColumns} lists them.
+   */
+  record RecursiveExtend(
+      NodeExpression boundNode,
+      NodeExpression nbrNode,
+      RelExpression rel,
+      ExtendDirection direction,
+      Optional<LogicalOperator> nodePredicateChild,
+      OptionalLong limit,
+      boolean inputNodeMasked,
+      boolean outputNodeMasked,
+      Schema schema)
+      implements LogicalOperator {
+
+    public RecursiveExtend {
+      Objects.requireNonNull(boundNode, "boundNode");
+      Objects.requireNonNull(nbrNode, "nbrNode");
+      Objects.requireNonNull(rel, "rel");
+      Objects.requireNonNull(direction, "direction");
+      Objects.requireNonNull(nodePredicateChild, "nodePredicateChild");
+      Objects.requireNonNull(limit, "limit");
+      if (!rel.isRecursive()) {
+        throw new PlannerInvariantException(
+            "RECURSIVE_EXTEND over non-recursive " + rel.uniqueName());
+      }
+      boolean endpoints =
+          (rel.srcNodeName().equals(boundNode.uniqueName())
+                  && rel.dstNodeName().equals(nbrNode.uniqueName()))
+              || (rel.dstNodeName().equals(boundNode.uniqueName())
+                  && rel.srcNodeName().equals(nbrNode.uniqueName()));
+      if (!endpoints) {
+        throw new PlannerInvariantException(
+            "RECURSIVE_EXTEND endpoints do not match " + rel.uniqueName());
+      }
+      if (limit.isPresent() && limit.getAsLong() < 0) {
+        throw new PlannerInvariantException("RECURSIVE_EXTEND limit is negative");
+      }
+      schema =
+          checked(
+              schema,
+              OperatorSchemas.recursiveExtend(boundNode, nbrNode, rel),
+              LogicalOperatorType.RECURSIVE_EXTEND);
+    }
+
+    public RecursiveExtend(
+        NodeExpression boundNode,
+        NodeExpression nbrNode,
+        RelExpression rel,
+        ExtendDirection direction) {
+      this(
+          boundNode,
+          nbrNode,
+          rel,
+          direction,
+          Optional.empty(),
+          OptionalLong.empty(),
+          false,
+          false,
+          null);
+    }
+
+    public RecursiveExtend(
+        NodeExpression boundNode,
+        NodeExpression nbrNode,
+        RelExpression rel,
+        ExtendDirection direction,
+        Optional<LogicalOperator> nodePredicateChild,
+        OptionalLong limit,
+        boolean inputNodeMasked,
+        boolean outputNodeMasked) {
+      this(
+          boundNode,
+          nbrNode,
+          rel,
+          direction,
+          nodePredicateChild,
+          limit,
+          inputNodeMasked,
+          outputNodeMasked,
+          null);
+    }
+
+    @Override
+    public LogicalOperatorType type() {
+      return LogicalOperatorType.RECURSIVE_EXTEND;
+    }
+
+    @Override
+    public List<LogicalOperator> children() {
+      return nodePredicateChild.map(List::of).orElse(List.of());
+    }
+
+    @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      if (sameChildren(children(), children)) {
+        return this;
+      }
+      if (children.size() > 1) {
+        throw new PlannerInvariantException("RECURSIVE_EXTEND has at most one child");
+      }
+      return new RecursiveExtend(
+          boundNode,
+          nbrNode,
+          rel,
+          direction,
+          children.isEmpty() ? Optional.empty() : Optional.of(children.getFirst()),
+          limit,
+          inputNodeMasked,
+          outputNodeMasked,
+          null);
+    }
+
+    /** The recursive details, always present on this operator's relationship. */
+    public io.github.semyonsinchenko.ladybug4j.binder.RecursiveInfo recursive() {
+      return rel.recursive().orElseThrow();
+    }
+
+    /** The pattern text native's {@code getExpressionsForPrinting} stands for. */
+    @Override
+    public String printExpressions() {
+      StringBuilder out = new StringBuilder();
+      out.append(boundNode.render());
+      switch (direction) {
+        case FWD -> out.append("-[:");
+        case BWD, BOTH -> out.append("<-[:");
+      }
+      for (int i = 0; i < rel.entries().size(); i++) {
+        out.append(i == 0 ? "" : "|").append(rel.entries().get(i).name());
+      }
+      var info = recursive();
+      out.append('*').append(info.lowerBound()).append("..").append(info.upperBound());
+      if (info.semantic() != io.github.semyonsinchenko.ladybug4j.binder.PathSemantic.WALK) {
+        out.append(' ').append(info.semantic().name());
+      }
+      out.append("]-");
+      if (direction != ExtendDirection.BWD) {
+        out.append('>');
+      }
+      out.append(nbrNode.render());
+      if (info.relPredicate().isPresent()) {
+        out.append(" WHERE ").append(info.relPredicate().get().render());
+      }
+      if (info.nodePredicate().isPresent()) {
+        out.append(" PATH_NODE ").append(info.nodePredicate().get().render());
+      }
+      if (limit.isPresent()) {
+        out.append(" LIMIT ").append(limit.getAsLong());
+      }
+      if (inputNodeMasked) {
+        out.append(" INPUT_MASKED");
+      }
+      if (outputNodeMasked) {
+        out.append(" OUTPUT_MASKED");
+      }
+      return out.toString();
+    }
+  }
+
+  /**
    * Native {@code LogicalNodeLabelFilter}: keeps rows whose node belongs to one of {@code tableIds}
    * (sorted), emitted when a multi-table node binds tables a relationship cannot reach.
    */

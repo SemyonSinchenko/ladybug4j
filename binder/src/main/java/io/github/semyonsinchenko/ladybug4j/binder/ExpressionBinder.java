@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunct
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LambdaExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PathExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
@@ -266,6 +267,9 @@ final class ExpressionBinder {
     }
     Optional<String> kind = state.registry.nativeEntryKind(name);
     if (kind.isEmpty()) {
+      // Native resolves the name first, so an unknown function is reported unless an argument is
+      // already a path value; that placeholder wins over the missing-name diagnostic.
+      rejectPathValueArgument(parsed);
       if (state.catalog.macros().entryByName(name) != null) {
         bindChildren(parsed);
         UnsupportedBuiltin.reject("macro " + name);
@@ -302,6 +306,9 @@ final class ExpressionBinder {
   private BoundExpression bindRewriteFunction(
       ParsedFunctionExpression parsed, RewriteFunctionSet set) {
     List<BoundExpression> children = bindChildren(parsed);
+    if (!set.name().equals("LENGTH")) {
+      rejectPathValueArguments(children);
+    }
     try {
       // The match only validates the arguments; native passes the original children to the rewrite.
       set.match(types(children));
@@ -310,9 +317,82 @@ final class ExpressionBinder {
     }
     return switch (set.name()) {
       case "ID" -> bindIdRewrite(children.get(0), parsed);
+      case "LENGTH" -> bindLengthRewrite(children, parsed);
       // A registered set without a binder is a programming error, so fail deterministically.
       default -> throw new IllegalStateException("no rewrite binder for " + set.name());
     };
+  }
+
+  /**
+   * Native {@code LengthFunction::rewriteFunc}: a recursive relationship gives its INT64 length; a
+   * path gives its fixed relationship count plus every recursive relationship's length. Addition
+   * arrives with change 119, so only the cases whose value is one term are bound. Native names the
+   * single-term case through the addition it builds ({@code +(0, rel._LENGTH)}), so the returned
+   * expression keeps that rendering as its alias.
+   */
+  private BoundExpression bindLengthRewrite(
+      List<BoundExpression> children, ParsedFunctionExpression parsed) {
+    BoundExpression child = children.get(0);
+    if (child instanceof PathExpression path) {
+      int fixedRels = 0;
+      RelExpression recursive = null;
+      for (BoundExpression element : path.elements()) {
+        if (element instanceof RelExpression rel) {
+          if (rel.recursive().isPresent()) {
+            if (recursive != null) {
+              UnsupportedExpressions.reject("+ of several recursive relationship lengths");
+            }
+            recursive = rel;
+          } else {
+            fixedRels++;
+          }
+        }
+      }
+      if (recursive == null) {
+        return literal(new BoundValue.Int64Value(fixedRels), LogicalType.INT64, parsed.span());
+      }
+      PropertyExpression length = recursive.recursive().orElseThrow().length();
+      if (fixedRels != 0) {
+        UnsupportedExpressions.reject("+ of a fixed relationship count and a path length");
+      }
+      return length.withAlias("+(0," + length.render() + ")");
+    }
+    if (child instanceof RelExpression rel && rel.recursive().isPresent()) {
+      return rel.recursive().orElseThrow().length();
+    }
+    throw new BinderException(
+        BINDER
+            + "LENGTH() expects a path or recursive relationship as input. Use LENGTH(path) where"
+            + " path is a MATCH path variable, e.g. MATCH p = (a)-[]->(b) RETURN LENGTH(p).",
+        parsed.span());
+  }
+
+  /**
+   * A parsed argument that a path value already fills makes any other function call a path-value
+   * placeholder, before the registry is consulted. Only a bare variable can name a path value.
+   */
+  private void rejectPathValueArgument(ParsedFunctionExpression parsed) {
+    for (ParsedExpression argument : parsed.children()) {
+      if (argument instanceof ParsedVariableExpression variable
+          && state.scope.contains(variable.variableName())) {
+        BoundExpression bound = state.scope.get(variable.variableName());
+        if (bound.type().id() == LogicalTypeId.RECURSIVE_REL) {
+          RecursivePath.reject(bound.render());
+        }
+      }
+    }
+  }
+
+  /**
+   * Native binds a function's arguments before it resolves the overload, so a path value argument
+   * is the path-value placeholder rather than a type-mismatch or unknown-function error.
+   */
+  private static void rejectPathValueArguments(List<BoundExpression> children) {
+    for (BoundExpression child : children) {
+      if (child.type().id() == LogicalTypeId.RECURSIVE_REL) {
+        RecursivePath.reject(child.render());
+      }
+    }
   }
 
   /**
@@ -351,6 +431,7 @@ final class ExpressionBinder {
    */
   private BoundExpression bindScalarFunction(ParsedFunctionExpression parsed, String name) {
     List<BoundExpression> children = bindChildren(parsed);
+    rejectPathValueArguments(children);
     Optional<FunctionDescriptor> descriptor = state.registry.lookup(name);
     if (descriptor.isEmpty()) {
       UnsupportedBuiltin.reject(name);
@@ -511,6 +592,7 @@ final class ExpressionBinder {
   /** Native {@code bindAggregateFunctionExpression}: exact matching, then the COUNT rewrite. */
   private BoundExpression bindAggregateFunction(ParsedFunctionExpression parsed, String name) {
     List<BoundExpression> children = bindChildren(parsed);
+    rejectPathValueArguments(children);
     if (name.equals("COUNT")) {
       // Native rewrites while binding the children, so matching sees the internal ID's type.
       for (int i = 0; i < children.size(); i++) {
@@ -837,6 +919,7 @@ final class ExpressionBinder {
           function.children().stream().allMatch(ExpressionBinder::isConstant);
       case NodeExpression _,
           RelExpression _,
+          PathExpression _,
           PropertyExpression _,
           AggregateFunctionExpression _,
           VariableExpression _,

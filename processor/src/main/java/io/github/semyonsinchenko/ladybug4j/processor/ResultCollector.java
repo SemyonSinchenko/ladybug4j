@@ -48,7 +48,7 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); accumulate tables live in per-worker
  * {@code SINK} scopes under the query scope, result batches in the result's {@code RESULT} scope.
  */
-public final class ResultCollector implements PhysicalOperator {
+public final class ResultCollector implements PhysicalOperator, RowBufferSource {
 
   private static final int BLOCK = Limits.DEFAULT_VECTOR_CAPACITY;
 
@@ -194,13 +194,19 @@ public final class ResultCollector implements PhysicalOperator {
     return descriptor;
   }
 
-  List<String> names() {
+  @Override
+  public List<String> names() {
     return names;
   }
 
-  /** The result column type IDs. */
+  /** The output column type IDs. */
   List<LogicalTypeId> types() {
     return typeIds;
+  }
+
+  @Override
+  public PhysicalOperator producer() {
+    return this;
   }
 
   /** The complete result column types. */
@@ -208,7 +214,8 @@ public final class ResultCollector implements PhysicalOperator {
     return types;
   }
 
-  List<VectorLayout> layouts() {
+  @Override
+  public List<VectorLayout> layouts() {
     return layouts;
   }
 
@@ -256,7 +263,7 @@ public final class ResultCollector implements PhysicalOperator {
   }
 
   /** An accumulate's worker tables of one execution, by worker index, and their finalized order. */
-  final class Shared implements OperatorSharedState {
+  final class Shared implements OperatorSharedState, RowBufferSource {
 
     private final AtomicReferenceArray<RowBuffer> tables;
     private List<RowBuffer> finalized = List.of();
@@ -286,8 +293,24 @@ public final class ResultCollector implements PhysicalOperator {
     }
 
     /** The finalized worker tables in worker order. */
-    List<RowBuffer> finalized() {
+    @Override
+    public List<RowBuffer> finalized() {
       return finalized;
+    }
+
+    @Override
+    public PhysicalOperator producer() {
+      return ResultCollector.this;
+    }
+
+    @Override
+    public List<VectorLayout> layouts() {
+      return ResultCollector.this.layouts();
+    }
+
+    @Override
+    public List<String> names() {
+      return ResultCollector.this.names();
     }
 
     @Override

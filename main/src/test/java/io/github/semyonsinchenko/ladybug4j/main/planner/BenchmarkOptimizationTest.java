@@ -21,6 +21,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanEstimates;
@@ -97,6 +98,7 @@ class BenchmarkOptimizationTest {
           cost(plan, estimates, extend.child())
               + cardinality(plan, estimates, extend.child())
               + cardinality(plan, estimates, extend);
+      case RecursiveExtend ignored -> 0;
       case HashJoin join ->
           cost(plan, estimates, join.probe())
               + cost(plan, estimates, join.build())

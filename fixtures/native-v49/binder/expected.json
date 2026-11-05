@@ -6866,6 +6866,413 @@
         "columns": null,
         "rows": null
       }
+    },
+    {
+      "id": "var-length-bounds-default",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[:knows*]->(b:Person) RETURN a.ID, b.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          },
+          {
+            "name": "b.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "var-length-bounds-open-lower",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[e:knows*2..]->(b:Person) RETURN b.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "b.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "var-length-bounds-inverted",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person)-[e:knows*3..2]->(b:Person) RETURN count(*)",
+      "span": {
+        "text": "*3..2",
+        "startOffset": 25
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Lower bound of rel e is greater than upperBound.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "var-length-bounds-above-max",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person)-[e:knows*1..31]->(b:Person) RETURN count(*)",
+      "span": {
+        "text": "*1..31",
+        "startOffset": 25
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Upper bound of rel e exceeds maximum: 30.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "var-length-bounds-overflow",
+      "intent": "conversion-error",
+      "query": "MATCH (a:Person)-[e:knows*1..4294967296]->(b:Person) RETURN count(*)",
+      "span": {
+        "text": "*1..4294967296",
+        "startOffset": 25
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Cast failed. Could not convert \"4294967296\" to UINT32.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "var-length-bounds-anonymous-inverted",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person)-[:knows*3..2]->(b:Person) RETURN count(*)",
+      "span": {
+        "text": "*3..2",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Lower bound of rel  is greater than upperBound.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "var-length-trail",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[e:knows* TRAIL 1..2]->(b:Person) RETURN b.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "b.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "var-length-acyclic",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[e:knows* ACYCLIC 1..2]->(b:Person) RETURN b.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "b.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "var-length-two-tables",
+      "intent": "bound",
+      "query": "MATCH (c:Comment)-[:replyOfComment|replyOfPost*1..3]->(m) RETURN count(*)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "var-length-undirected-both",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[:knows*1..2]-(b:Person) RETURN count(*)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "var-length-comprehension-split",
+      "intent": "bound",
+      "query": "MATCH (p:Person)-[e:studyAt*1..2 (r, n | WHERE r.classYear > 2000 AND n.ID > 1)]->(o) RETURN count(*)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "var-length-comprehension-both",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person)-[e:studyAt*1..2 (r, n | WHERE r.classYear = n.ID)]->(o) RETURN count(*)",
+      "span": {
+        "text": "r.classYear = n.ID",
+        "startOffset": 47
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot evaluate EQUALS(r.classYear,n.ID) because it depends on both n and r.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "var-length-comprehension-outer-variable",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person)-[e:knows*1..2 (r, n | WHERE a.ID > 1)]->(b) RETURN count(*)",
+      "span": {
+        "text": "a",
+        "startOffset": 45
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Variable a is not in scope.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "var-length-length-path",
+      "intent": "bound",
+      "query": "MATCH p = (a:Person)-[:knows*1..3]->(b:Person) RETURN length(p)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(0,._LENGTH)",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "var-length-length-fixed-path",
+      "intent": "bound",
+      "query": "MATCH p = (a:Person)-[:knows]->(b:Person) RETURN length(p)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "1",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "var-length-length-other",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person) RETURN length(a.firstName)",
+      "span": {
+        "text": "length(a.firstName)",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function LENGTH did not receive correct arguments:\nActual:   (STRING)\nExpected: (RECURSIVE_REL)\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "var-length-length-needs-addition",
+      "intent": "unsupported",
+      "query": "MATCH p = (a:Person)-[:knows]->()-[e:knows*1..2]->(b:Person) RETURN length(p)",
+      "feature": "LBJ-binder-unsupported-expressions",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(1,e._LENGTH)",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "var-length-path-value",
+      "intent": "unsupported",
+      "query": "MATCH p = (a:Person)-[:knows*1..2]->(b:Person) RETURN p",
+      "feature": "LBJ-binder-recursive-path",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p",
+            "typeId": 12
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "var-length-rel-value",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person)-[e:knows*1..2]->(b:Person) RETURN e",
+      "feature": "LBJ-binder-recursive-path",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "e",
+            "typeId": 12
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "var-length-path-function",
+      "intent": "unsupported",
+      "query": "MATCH p = (a:Person)-[:knows*1..2]->(b:Person) RETURN nodes(p)",
+      "feature": "LBJ-binder-recursive-path",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "NODES(p)",
+            "typeId": 52
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "var-length-count-recursive-rel",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person)-[e:knows*1..2]->(b:Person) RETURN count(e)",
+      "feature": "LBJ-binder-recursive-path",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT(e)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "var-length-bounds-inverted-above-max",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person)-[e:knows*40..35]->(b:Person) RETURN count(*)",
+      "span": {
+        "text": "*40..35",
+        "startOffset": 25
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Lower bound of rel e is greater than upperBound.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "var-length-bounds-exact-above-max",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person)-[e:knows*31]->(b:Person) RETURN count(*)",
+      "span": {
+        "text": "*31",
+        "startOffset": 25
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Upper bound of rel e exceeds maximum: 30.",
+        "columns": null,
+        "rows": null
+      }
     }
   ]
 }

@@ -23,8 +23,13 @@ whose results do not materialize a path. Change 114 adds path values.
     `iC_RecursiveComprehension`, where the predicate tests each relationship or node
     on its own.
 - The native recursive-extend operator shape on the minimal recursive runtime of
-  change 110. The per-element predicate runs through the edge-step hook as a borrowed
-  kernel, so it is generated or interpreted under the change 107 modes.
+  change 110. The per-element relationship predicate runs through the edge-step hook as
+  a borrowed kernel: the build-time generated kernels of change 105, whatever the
+  change 107 mode. Fused edge-step stages are changes 134 and 136.
+- Path enumeration for `TRAIL`, `ACYCLIC` and node predicates: the runtime records
+  parents, as native `BFSGraph` does, and the operator enumerates paths from them with
+  native's output checks.
+- Named paths (`p = (a)-[*1..3]->(b)`) bind so that `length(p)` works.
 - Results may project endpoint nodes' properties, `length(p)`, and aggregates over
   them. A query that returns or otherwise materializes a path value fails with the
   path-value placeholder diagnostic until change 114.
@@ -49,9 +54,14 @@ Path values (change 114); shortest paths (change 144); pairwise path predicates
 None.
 
 ### Modified Capabilities
-- `binder/query-binding`, `planner/logical-query`, `processor/pipeline-runtime`.
+- `parser/cypher`, `binder/query-binding`, `planner/logical-query`,
+  `optimizer/graph-aware`, `graph/recursive-runtime`, `processor/pipeline-runtime`.
 
 ## Impact
 
-`binder`, `planner`, `processor`, `graph`. Support-matrix: variable-length patterns
-move to QUERY with the path-value limit stated in their scope text.
+`parser`, `binder`, `function`, `planner`, `optimizer`, `graph`, `processor`, `main`
+(tests and the support registry). Support-matrix: a new implemented
+recursive-extend operator entry, whose scope text states the path-value limit and the
+shortest-path limit; the binder, planner and graph scope texts change with it.
+`support-matrix.json` has no QUERY level for features (it exists only for types), so
+"moves to QUERY" means implemented contract entries.

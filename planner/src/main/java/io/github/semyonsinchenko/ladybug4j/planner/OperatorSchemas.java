@@ -136,6 +136,7 @@ final class OperatorSchemas {
           LogicalOperator.Accumulate _,
           LogicalOperator.CountRelTable _,
           LogicalOperator.QueryPrimaryKeyLookup _,
+          LogicalOperator.RecursiveExtend _,
           LogicalOperator.DummyScan _,
           LogicalOperator.EmptyResult _ ->
           false;
@@ -166,6 +167,20 @@ final class OperatorSchemas {
     if (scanType == ScanNodeTableType.PRIMARY_KEY_SCAN) {
       schema.setSingleState(pos);
     }
+    return schema.build();
+  }
+
+  /**
+   * Native {@code LogicalRecursiveExtend::computeFactorizedSchema}: one new group holding the bound
+   * node's internal ID, the neighbour's internal ID and the relationship's path length.
+   */
+  static Schema recursiveExtend(
+      NodeExpression boundNode, NodeExpression nbrNode, RelExpression rel) {
+    SchemaBuilder schema = new SchemaBuilder();
+    int pos = schema.createGroup();
+    schema.insertToGroupAndScope(boundNode.internalId(), pos);
+    schema.insertToGroupAndScope(nbrNode.internalId(), pos);
+    schema.insertToGroupAndScope(rel.recursive().orElseThrow().length(), pos);
     return schema.build();
   }
 

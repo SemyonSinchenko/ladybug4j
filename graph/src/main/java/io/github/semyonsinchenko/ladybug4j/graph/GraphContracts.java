@@ -23,6 +23,24 @@ public final class GraphContracts {
   public static final SupportEntry GRAPH_PATH =
       placeholder("graph", "GraphPath", "LBJ-graph-path", Set.of(StateOwnership.BATCH_LOCAL));
 
+  /** Path semantics at enumeration. */
+  public static final SupportEntry PATH_SEMANTIC =
+      implemented(
+          "graph",
+          "PathSemantic",
+          "LBJ-graph-path-semantic",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "used by variable-length patterns");
+
+  /** Path enumeration over recorded parents. */
+  public static final SupportEntry PATH_ENUMERATOR =
+      implemented(
+          "graph",
+          "PathEnumerator",
+          "LBJ-graph-path-enumerator",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "used by variable-length patterns");
+
   /** RecursiveGraph runtime contract. */
   public static final SupportEntry RECURSIVE_GRAPH =
       implemented(
@@ -30,7 +48,7 @@ public final class GraphContracts {
           "RecursiveGraph",
           "LBJ-graph-recursive-graph",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "runtime only; no Cypher surface until change 111");
+          "used by the variable-length patterns of MATCH");
 
   /** RecursiveRun runtime contract. */
   public static final SupportEntry RECURSIVE_RUN =
@@ -39,7 +57,7 @@ public final class GraphContracts {
           "RecursiveRun",
           "LBJ-graph-recursive-run",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "runtime only; no Cypher surface until change 111");
+          "used by the variable-length patterns of MATCH");
 
   /** Activation runtime contract. */
   public static final SupportEntry ACTIVATION =
@@ -48,7 +66,7 @@ public final class GraphContracts {
           "Activation",
           "LBJ-graph-activation",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "runtime only; no Cypher surface until change 111");
+          "used by the variable-length patterns of MATCH");
 
   /** SlotSource runtime contract. */
   public static final SupportEntry SLOT_SOURCE =
@@ -57,7 +75,7 @@ public final class GraphContracts {
           "SlotSource",
           "LBJ-graph-slot-source",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "runtime only; no Cypher surface until change 111");
+          "used by the variable-length patterns of MATCH");
 
   /** SlotCombine runtime contract. */
   public static final SupportEntry SLOT_COMBINE =
@@ -66,7 +84,7 @@ public final class GraphContracts {
           "SlotCombine",
           "LBJ-graph-slot-combine",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "runtime only; no Cypher surface until change 111");
+          "used by the variable-length patterns of MATCH");
 
   /** LevelExecutor runtime contract. */
   public static final SupportEntry LEVEL_EXECUTOR =
@@ -75,7 +93,7 @@ public final class GraphContracts {
           "LevelExecutor",
           "LBJ-graph-level-executor",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "runtime only; no Cypher surface until change 111");
+          "used by the variable-length patterns of MATCH");
 
   /** LevelJob runtime contract. */
   public static final SupportEntry LEVEL_JOB =
@@ -84,7 +102,7 @@ public final class GraphContracts {
           "LevelJob",
           "LBJ-graph-level-job",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "runtime only; no Cypher surface until change 111");
+          "used by the variable-length patterns of MATCH");
 
   /** IterationControl runtime contract. */
   public static final SupportEntry ITERATION_CONTROL =
@@ -93,7 +111,7 @@ public final class GraphContracts {
           "IterationControl",
           "LBJ-graph-iteration-control",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "runtime only; no Cypher surface until change 111");
+          "used by the variable-length patterns of MATCH");
 
   /** EdgeStep runtime contract. */
   public static final SupportEntry EDGE_STEP =
@@ -102,7 +120,16 @@ public final class GraphContracts {
           "EdgeStep",
           "LBJ-graph-edge-step",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "runtime only; no Cypher surface until change 111");
+          "used by the variable-length patterns of MATCH");
+
+  /** Edge step factory contract. */
+  public static final SupportEntry EDGE_STEP_FACTORY =
+      implemented(
+          "graph",
+          "EdgeStepFactory",
+          "LBJ-graph-edge-step-factory",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "used by variable-length patterns");
 
   /** LevelSink runtime contract. */
   public static final SupportEntry LEVEL_SINK =
@@ -111,7 +138,7 @@ public final class GraphContracts {
           "LevelSink",
           "LBJ-graph-level-sink",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "runtime only; no Cypher surface until change 111");
+          "used by the variable-length patterns of MATCH");
 
   /** FrontierView runtime contract. */
   public static final SupportEntry FRONTIER_VIEW =
@@ -120,7 +147,7 @@ public final class GraphContracts {
           "FrontierView",
           "LBJ-graph-frontier-view",
           Set.of(StateOwnership.BATCH_LOCAL),
-          "runtime only; no Cypher surface until change 111");
+          "used by the variable-length patterns of MATCH");
 
   /** FrontierRuntime runtime contract. */
   public static final SupportEntry FRONTIER_RUNTIME =
@@ -129,7 +156,7 @@ public final class GraphContracts {
           "FrontierRuntime",
           "LBJ-graph-frontier-runtime",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "runtime only; no Cypher surface until change 111");
+          "used by the variable-length patterns of MATCH");
 
   /** Checked walk-count diagnostic. */
   public static final SupportEntry MULTIPLICITY_OVERFLOW =
@@ -147,6 +174,8 @@ public final class GraphContracts {
     return List.of(
         GRAPH_ENTRY,
         GRAPH_PATH,
+        PATH_SEMANTIC,
+        PATH_ENUMERATOR,
         RECURSIVE_GRAPH,
         RECURSIVE_RUN,
         ACTIVATION,
@@ -156,6 +185,7 @@ public final class GraphContracts {
         LEVEL_JOB,
         ITERATION_CONTROL,
         EDGE_STEP,
+        EDGE_STEP_FACTORY,
         LEVEL_SINK,
         FRONTIER_VIEW,
         FRONTIER_RUNTIME,

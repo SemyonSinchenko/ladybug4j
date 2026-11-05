@@ -48,14 +48,31 @@ class UnsupportedSyntaxTest {
 
   @Test
   void theFirstConstructInSourceOrderWins() {
+    // A variable-length pattern is supported now, so the parameter is the first rejection.
     String query = "MATCH (a)-[e*2]->(b) WHERE a.x = $p RETURN *";
-    assertEquals(UnsupportedSyntax.RECURSIVE_RELATIONSHIP, reject(query).feature());
+    assertEquals(UnsupportedSyntax.PARAMETER, reject(query).feature());
     assertEquals(
         UnsupportedSyntax.PARAMETER, reject("MATCH (a) WHERE a.x = $p RETURN *").feature());
     assertEquals(UnsupportedSyntax.STAR_PROJECTION, reject("MATCH (a) RETURN *").feature());
     // WITH precedes its projection in source order.
     assertEquals(UnsupportedSyntax.WITH, reject("MATCH (a) WITH [1] AS x RETURN x").feature());
     assertEquals(UnsupportedSyntax.UNWIND, reject("UNWIND [1] AS x RETURN [x]").feature());
+  }
+
+  @Test
+  void everyShortestKindStaysAPatternPlaceholder() {
+    String[][] cases = {
+      {"MATCH (a)-[e* SHORTEST 1..3]->(b) RETURN b.ID", "-[e* SHORTEST 1..3]->"},
+      {"MATCH (a)-[e* ALL SHORTEST 1..3]->(b) RETURN b.ID", "-[e* ALL SHORTEST 1..3]->"},
+      {"MATCH (a)-[e* WSHORTEST(w) 1..3]->(b) RETURN b.ID", "-[e* WSHORTEST(w) 1..3]->"},
+      {"MATCH (a)-[e* ALL WSHORTEST(w) 1..3]->(b) RETURN b.ID", "-[e* ALL WSHORTEST(w) 1..3]->"},
+    };
+    for (String[] c : cases) {
+      UnsupportedSyntaxException failure = reject(c[0]);
+      assertEquals(UnsupportedSyntax.RECURSIVE_RELATIONSHIP, failure.feature());
+      assertEquals(c[1], failure.span().textOf(c[0]));
+      assertEquals("LBJ-parser-unsupported-patterns", failure.diagnosticId());
+    }
   }
 
   @Test

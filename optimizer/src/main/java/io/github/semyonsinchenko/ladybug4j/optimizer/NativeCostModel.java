@@ -22,6 +22,9 @@ import java.util.OptionalDouble;
  */
 public final class NativeCostModel implements PlanCostModel, LookupJoinEstimates {
 
+  /** Native {@code PlannerKnobs::RECURSIVE_EXTEND_SOURCE_COST}. */
+  public static final long RECURSIVE_EXTEND_SOURCE_COST = 1000;
+
   private final CardinalityEstimator estimator;
 
   public NativeCostModel(CardinalityEstimator estimator) {

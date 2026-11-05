@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.parser;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
@@ -11,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClauseType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.NodePattern;
 import io.github.semyonsinchenko.ladybug4j.parser.query.PatternElement;
 import io.github.semyonsinchenko.ladybug4j.parser.query.QueryRelType;
+import io.github.semyonsinchenko.ladybug4j.parser.query.RecursiveRelPatternInfo;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RelPattern;
 import java.util.List;
 import java.util.Optional;
@@ -122,5 +124,86 @@ class PatternTransformTest {
             .get(0)
             .firstNode();
     assertEquals(List.of("Person", "db.Place"), node.tableNames());
+  }
+
+  // Variable-length relationships and named paths (change 111).
+
+  private static RelPattern recursive(String query) {
+    PatternElement element = Parsed.match(Parsed.single(query)).patternElements().get(0);
+    RelPattern rel = element.chains().get(0).relationship();
+    assertTrue(rel.recursive().isPresent(), "expected recursive info");
+    return rel;
+  }
+
+  @Test
+  void rangeFormsFollowNativeBoundDefaults() {
+    record Case(String pattern, String lower, String upper) {}
+    List<Case> cases =
+        List.of(
+            new Case("-[e:R*]->", "1", ""),
+            new Case("-[e:R*2]->", "2", "2"),
+            new Case("-[e:R*..3]->", "1", "3"),
+            new Case("-[e:R*2..]->", "2", ""),
+            new Case("-[e:R*1..3]->", "1", "3"));
+    for (Case c : cases) {
+      RelPattern rel = recursive("MATCH (a)" + c.pattern() + "(b) RETURN b");
+      assertEquals(QueryRelType.VARIABLE_LENGTH_WALK, rel.relType(), c.pattern());
+      assertEquals(c.lower(), rel.recursive().orElseThrow().lowerBound(), c.pattern());
+      assertEquals(c.upper(), rel.recursive().orElseThrow().upperBound(), c.pattern());
+      assertEquals(Optional.of("e"), rel.variable());
+      assertEquals(List.of("R"), rel.tableNames());
+      assertEquals(Optional.empty(), rel.recursive().orElseThrow().relName());
+      assertTrue(rel.recursive().orElseThrow().comprehensionSpan().isEmpty());
+    }
+  }
+
+  @Test
+  void pathSemanticsComeFromTheKeyword() {
+    assertEquals(
+        QueryRelType.VARIABLE_LENGTH_TRAIL,
+        recursive("MATCH (a)-[e:R* TRAIL 1..2]->(b) RETURN b").relType());
+    assertEquals(
+        QueryRelType.VARIABLE_LENGTH_ACYCLIC,
+        recursive("MATCH (a)-[e:R* ACYCLIC 1..2]->(b) RETURN b").relType());
+  }
+
+  @Test
+  void recursiveComprehensionRecordsVariablesPredicateAndNoProjections() {
+    RecursiveRelPatternInfo info =
+        recursive("MATCH (a)-[:R*1..3 (r, n | WHERE r.w > 1 AND n.x = 2)]->(b) RETURN b")
+            .recursive()
+            .orElseThrow();
+    assertEquals(Optional.of("r"), info.relName());
+    assertEquals(Optional.of("n"), info.nodeName());
+    assertTrue(info.where().isPresent());
+    assertFalse(info.hasProjectionLists());
+    assertTrue(info.relProjections().isEmpty());
+    assertTrue(info.nodeProjections().isEmpty());
+    assertTrue(info.comprehensionSpan().isPresent());
+  }
+
+  @Test
+  void recursiveComprehensionKeepsProjectionListsForTheBinder() {
+    RecursiveRelPatternInfo info =
+        recursive("MATCH (a)-[:R*1..2 (r, n | WHERE r.w > 1 | {r.w}, {n.x})]->(b) RETURN b")
+            .recursive()
+            .orElseThrow();
+    assertTrue(info.hasProjectionLists());
+    assertEquals(1, info.relProjections().size());
+    assertEquals(1, info.nodeProjections().size());
+  }
+
+  @Test
+  void namedPathCarriesItsVariable() {
+    PatternElement element =
+        Parsed.match(
+                Parsed.single("MATCH p = (a:Person)-[:knows*1..2]->(b:Person) RETURN length(p)"))
+            .patternElements()
+            .get(0);
+    assertEquals(Optional.of("p"), element.pathName());
+    assertTrue(element.chains().get(0).relationship().recursive().isPresent());
+    PatternElement anonymous =
+        Parsed.match(Parsed.single("MATCH (a)-[:knows]->(b) RETURN b")).patternElements().get(0);
+    assertTrue(anonymous.pathName().isEmpty());
   }
 }

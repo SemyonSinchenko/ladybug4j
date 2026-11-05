@@ -35,7 +35,8 @@ class RewriteFunctionSetTest {
                     List.of(LogicalTypeId.STRUCT)))),
         set);
     assertEquals(
-        List.of("ID"), REGISTRY.rewriteSets().stream().map(RewriteFunctionSet::name).toList());
+        List.of("ID", "LENGTH"),
+        REGISTRY.rewriteSets().stream().map(RewriteFunctionSet::name).toList());
     assertEquals(Optional.empty(), REGISTRY.rewrite("label"));
   }
 

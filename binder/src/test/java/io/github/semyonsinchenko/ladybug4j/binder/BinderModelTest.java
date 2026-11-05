@@ -162,6 +162,7 @@ class BinderModelTest {
                 null,
                 List.of(),
                 property(null, A),
+                java.util.Optional.empty(),
                 null,
                 A));
   }

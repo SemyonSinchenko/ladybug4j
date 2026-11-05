@@ -7,7 +7,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-binder-binder",
       "ownership": [],
-      "supportedScope": "v0.22.1 binding of single-part MATCH ... [WHERE] RETURN queries over INTERNAL_ID, BOOL, INT64, STRING, and DATE, and LIST and ARRAY values whose every descendant is one of them, with the list functions, lambdas, native unique names, scoping, label pruning, constant folding (list constants through the caller's constant evaluator), and error text; other valid constructs fail with stable diagnostics"
+      "supportedScope": "v0.22.1 binding of single-part MATCH ... [WHERE] RETURN queries over INTERNAL_ID, BOOL, INT64, STRING, and DATE, and LIST and ARRAY values whose every descendant is one of them, with the list functions, lambdas, native unique names, scoping, label pruning, constant folding (list constants through the caller's constant evaluator), variable-length patterns with native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the length rewrite, and error text; path values fail with the stable recursive-path diagnostic; other valid constructs fail with stable diagnostics"
     },
     {
       "area": "binder",
@@ -115,6 +115,14 @@
     },
     {
       "area": "binder",
+      "contract": "PathSemantic",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-binder-path-semantic",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "native walk, trail and ACYCLIC kinds as bound from the pattern keyword"
+    },
+    {
+      "area": "binder",
       "contract": "QueryGraph",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-binder-query-graph",
@@ -128,6 +136,14 @@
       "diagnosticId": "LBJ-binder-query-graph-collection",
       "ownership": ["IMMUTABLE_PLAN"],
       "supportedScope": "connected components in native merge order"
+    },
+    {
+      "area": "binder",
+      "contract": "RecursiveInfo",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-binder-recursive-info",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "bounds, semantic, the comprehension's intermediate node and relationship, the split predicates, and the virtual INT64 path length"
     },
     {
       "area": "binder",
@@ -1391,7 +1407,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-graph-activation",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "runtime only; no Cypher surface until change 111"
+      "supportedScope": "used by the variable-length patterns of MATCH"
     },
     {
       "area": "graph",
@@ -1399,7 +1415,15 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-graph-edge-step",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "runtime only; no Cypher surface until change 111"
+      "supportedScope": "used by the variable-length patterns of MATCH"
+    },
+    {
+      "area": "graph",
+      "contract": "EdgeStepFactory",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-graph-edge-step-factory",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "used by variable-length patterns"
     },
     {
       "area": "graph",
@@ -1407,7 +1431,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-graph-frontier-runtime",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "runtime only; no Cypher surface until change 111"
+      "supportedScope": "used by the variable-length patterns of MATCH"
     },
     {
       "area": "graph",
@@ -1415,7 +1439,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-graph-frontier-view",
       "ownership": ["BATCH_LOCAL"],
-      "supportedScope": "runtime only; no Cypher surface until change 111"
+      "supportedScope": "used by the variable-length patterns of MATCH"
     },
     {
       "area": "graph",
@@ -1431,7 +1455,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-graph-iteration-control",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "runtime only; no Cypher surface until change 111"
+      "supportedScope": "used by the variable-length patterns of MATCH"
     },
     {
       "area": "graph",
@@ -1439,7 +1463,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-graph-level-executor",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "runtime only; no Cypher surface until change 111"
+      "supportedScope": "used by the variable-length patterns of MATCH"
     },
     {
       "area": "graph",
@@ -1447,7 +1471,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-graph-level-job",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "runtime only; no Cypher surface until change 111"
+      "supportedScope": "used by the variable-length patterns of MATCH"
     },
     {
       "area": "graph",
@@ -1455,7 +1479,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-graph-level-sink",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "runtime only; no Cypher surface until change 111"
+      "supportedScope": "used by the variable-length patterns of MATCH"
     },
     {
       "area": "graph",
@@ -1475,11 +1499,27 @@
     },
     {
       "area": "graph",
+      "contract": "PathEnumerator",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-graph-path-enumerator",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "used by variable-length patterns"
+    },
+    {
+      "area": "graph",
+      "contract": "PathSemantic",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-graph-path-semantic",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "used by variable-length patterns"
+    },
+    {
+      "area": "graph",
       "contract": "RecursiveGraph",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-graph-recursive-graph",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "runtime only; no Cypher surface until change 111"
+      "supportedScope": "used by the variable-length patterns of MATCH"
     },
     {
       "area": "graph",
@@ -1487,7 +1527,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-graph-recursive-run",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "runtime only; no Cypher surface until change 111"
+      "supportedScope": "used by the variable-length patterns of MATCH"
     },
     {
       "area": "graph",
@@ -1495,7 +1535,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-graph-slot-combine",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "runtime only; no Cypher surface until change 111"
+      "supportedScope": "used by the variable-length patterns of MATCH"
     },
     {
       "area": "graph",
@@ -1503,7 +1543,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-graph-slot-source",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "runtime only; no Cypher surface until change 111"
+      "supportedScope": "used by the variable-length patterns of MATCH"
     },
     {
       "area": "main",
@@ -1775,7 +1815,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-optimizer-pass-hash-join-sip-optimizer",
       "ownership": [],
-      "supportedScope": "build-to-probe and probe-to-build semi masks on node scans and neighbour extensions of inner hash joins and probe-to-build node-scan masks of intersections; placeholder sub-rules: probe-to-build limit variant, path masks, recursive masks"
+      "supportedScope": "build-to-probe and probe-to-build semi masks on node scans and neighbour extensions of inner hash joins and probe-to-build node-scan masks of intersections; placeholder sub-rules: probe-to-build limit variant, path masks"
     },
     {
       "area": "optimizer",
@@ -2075,6 +2115,14 @@
     },
     {
       "area": "parser",
+      "contract": "RecursiveRelPatternInfo",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-parser-recursive-rel-pattern-info",
+      "ownership": [],
+      "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+    },
+    {
+      "area": "parser",
       "contract": "RegularQuery",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-regular-query",
@@ -2367,7 +2415,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-planner-planner",
       "ownership": [],
-      "supportedScope": "deterministic statistics-free reference plans for single-part MATCH ... [WHERE] RETURN queries, and assembly of a complete plan from chosen query-graph plans; cost-based join order and access selection are optimizer scope"
+      "supportedScope": "deterministic statistics-free reference plans for single-part MATCH ... [WHERE] RETURN queries, including recursive extends planned as native's appendRecursiveExtend without a path-property probe, and assembly of a complete plan from chosen query-graph plans; cost-based join order and access selection are optimizer scope"
     },
     {
       "area": "planner",
@@ -2803,6 +2851,14 @@
     },
     {
       "area": "processor",
+      "contract": "RecursiveExtend",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-recursive-extend",
+      "ownership": ["EXECUTION_GLOBAL", "IMMUTABLE_PLAN"],
+      "supportedScope": "variable-length walk, TRAIL and ACYCLIC patterns without path values (path values: LBJ-binder-recursive-path until change 114); shortest paths unsupported until change 144"
+    },
+    {
+      "area": "processor",
       "contract": "RegionStage",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-region-stage",
@@ -2911,7 +2967,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-processor-semi-masker",
       "ownership": ["EXECUTION_GLOBAL", "IMMUTABLE_PLAN", "WORKER_LOCAL"],
-      "supportedScope": "node-key maskers of node-scan and extension targets: per-worker bitmaps merged by union at finalize, mask edges ordering every producer pipeline before its consumers; path and node-ID-list keys and recursive-extend or GDS targets are not mapped"
+      "supportedScope": "node-key maskers of node-scan, extension, and recursive-extend targets: per-worker bitmaps merged by union at finalize, mask edges ordering every producer pipeline before its consumers; path and node-ID-list keys and GDS targets are not mapped"
     },
     {
       "area": "processor",

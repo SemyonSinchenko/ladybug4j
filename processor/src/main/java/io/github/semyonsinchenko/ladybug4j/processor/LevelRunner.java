@@ -168,6 +168,15 @@ final class LevelRunner implements LevelExecutor, AutoCloseable {
     p.add(QueryProfile.Metric.FRONTIER_DENSE_SWITCHES, id, runtime.denseSwitches());
     p.add(QueryProfile.Metric.LEVELS_INLINE, id, runtime.inlineLevels());
     p.add(QueryProfile.Metric.LEVELS_DISPATCHED, id, runtime.dispatchedLevels());
+    p.add(QueryProfile.Metric.RECURSIVE_PARENT_RECORDS, id, runtime.parentRecords());
+  }
+
+  /** Copies the sink's path counters once, after its source runs and enumerations ended. */
+  void recordPaths(long enumerated, long emitted) {
+    int id = pipeline.sink().id();
+    QueryProfile p = execution.profile();
+    p.add(QueryProfile.Metric.RECURSIVE_PATHS_ENUMERATED, id, enumerated);
+    p.add(QueryProfile.Metric.RECURSIVE_PATHS_EMITTED, id, emitted);
   }
 
   void level(int level, FrontierView view) {

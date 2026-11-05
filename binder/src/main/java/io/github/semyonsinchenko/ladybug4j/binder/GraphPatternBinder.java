@@ -1,6 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PathExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyInfo;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
@@ -16,12 +18,16 @@ import io.github.semyonsinchenko.ladybug4j.parser.query.NodePattern;
 import io.github.semyonsinchenko.ladybug4j.parser.query.PatternElement;
 import io.github.semyonsinchenko.ladybug4j.parser.query.PatternElementChain;
 import io.github.semyonsinchenko.ladybug4j.parser.query.PropertyEntry;
+import io.github.semyonsinchenko.ladybug4j.parser.query.RecursiveRelPatternInfo;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RelPattern;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Port of native {@code bind_graph_pattern.cpp} at {@code v0.22.1}: node and relationship patterns,
@@ -35,6 +41,11 @@ import java.util.Map;
 final class GraphPatternBinder {
 
   private static final String BINDER = ExpressionBinder.BINDER;
+
+  /** Native {@code ClientConfig::var_length_extend_max_depth}. */
+  private static final int MAX_VARIABLE_LENGTH_DEPTH = 30;
+
+  private static final long UINT32_MAX = 4294967295L;
   private static final int STORAGE_FWD = 0;
   private static final int STORAGE_BWD = 1;
   private static final int STORAGE_BOTH = 2;
@@ -60,10 +71,21 @@ final class GraphPatternBinder {
   private QueryGraphState bindPatternElement(PatternElement element) {
     QueryGraphState graph = new QueryGraphState();
     NodeState left = bindQueryNode(element.firstNode(), graph);
+    List<BoundExpression> nodeAndRels = new ArrayList<>();
+    nodeAndRels.add(left.snapshot());
     for (PatternElementChain chain : element.chains()) {
       NodeState right = bindQueryNode(chain.node(), graph);
-      bindQueryRel(chain.relationship(), left, right, graph);
+      RelState rel = bindQueryRel(chain.relationship(), left, right, graph);
+      nodeAndRels.add(rel.snapshot());
+      nodeAndRels.add(right.snapshot());
       left = right;
+    }
+    if (element.pathName().isPresent()) {
+      String pathName = element.pathName().get();
+      BoundExpression path =
+          new PathExpression(
+              state.uniqueName(pathName), pathName, nodeAndRels, pathName, element.span());
+      state.scope.add(pathName, path);
     }
     return graph;
   }
@@ -144,7 +166,7 @@ final class GraphPatternBinder {
     return node;
   }
 
-  private void bindQueryRel(
+  private RelState bindQueryRel(
       RelPattern pattern, NodeState left, NodeState right, QueryGraphState graph) {
     String parsedName = pattern.variable().orElse("");
     if (!parsedName.isEmpty() && state.scope.contains(parsedName)) {
@@ -164,6 +186,9 @@ final class GraphPatternBinder {
               + parsedName
               + " to relationship with same name is not supported.",
           pattern.span());
+    }
+    if (pattern.recursive().isPresent()) {
+      return bindRecursiveQueryRel(pattern, left, right, graph);
     }
     List<CatalogEntry> entries = bindRelGroupEntries(pattern.tableNames(), pattern.span());
     NodeState src = pattern.direction() == ArrowDirection.LEFT ? right : left;
@@ -223,6 +248,306 @@ final class GraphPatternBinder {
     }
     graph.addRel(rel);
     checkStorageDirection(rel);
+    return rel;
+  }
+
+  /**
+   * Native {@code createRecursiveQueryRel}: bind the intermediate node and relationship in a
+   * cleared scope, split the comprehension predicate, then build the outer recursive relationship
+   * with the bounds, semantic and virtual length property.
+   */
+  private RelState bindRecursiveQueryRel(
+      RelPattern pattern, NodeState left, NodeState right, QueryGraphState graph) {
+    RecursiveRelPatternInfo details = pattern.recursive().orElseThrow();
+    if (details.hasProjectionLists()) {
+      // Native binds the projection lists into the path value's struct; path values are a
+      // placeholder here, so the comprehension's projection lists fail with the same diagnostic.
+      RecursivePath.reject("recursive comprehension projection lists");
+    }
+    List<CatalogEntry> entries = bindRelGroupEntries(pattern.tableNames(), pattern.span());
+    NodeState src = pattern.direction() == ArrowDirection.LEFT ? right : left;
+    NodeState dst = pattern.direction() == ArrowDirection.LEFT ? left : right;
+    boolean undirected = pattern.direction() == ArrowDirection.BOTH;
+    List<CatalogEntry> nodeEntries = recursiveNodeEntries(entries, pattern.span());
+
+    BinderScope saved = state.scope.copy();
+    NodeState node;
+    RelState comprehensionRel;
+    BoundExpression relPredicate = null;
+    BoundExpression nodePredicate = null;
+    boolean emptyRecursivePattern = false;
+    try {
+      state.scope.clear();
+      String nodeName = details.nodeName().orElse("");
+      node = createQueryNode(nodeName, nodeEntries, false, pattern.span());
+      state.scope.add(nodeName, node.snapshot());
+      comprehensionRel =
+          createComprehensionRel(details.relName().orElse(""), entries, undirected, pattern.span());
+      state.scope.add(comprehensionRel.variableName, comprehensionRel.snapshot());
+      for (PropertyEntry entry : pattern.properties()) {
+        PropertyExpression lhs =
+            expressions.nodeOrRelProperty(comprehensionRel.snapshot(), entry.key(), pattern.span());
+        BoundExpression rhs = expressions.bind(entry.value());
+        ExpressionBinder.requireNotResultOnly(rhs, "inline property map value");
+        expressions.requireBenchmarkType(lhs, "inline property map");
+        rhs = expressions.implicitCast(rhs, lhs.type());
+        if (relPredicate != null) {
+          UnsupportedPatterns.reject(
+              "several inline properties on recursive pattern " + pattern.span());
+        }
+        relPredicate =
+            expressions.combineAnd(relPredicate, expressions.equality(lhs, rhs, pattern.span()));
+      }
+      if (details.where().isPresent()) {
+        BoundExpression where = expressions.bindWhere(details.where().get());
+        for (BoundExpression conjunct : splitOnAnd(where)) {
+          Set<String> dependent = dependentVariables(conjunct);
+          boolean dependsOnNode = dependent.contains(node.uniqueName);
+          boolean dependsOnRel = dependent.contains(comprehensionRel.uniqueName);
+          if (dependsOnNode && dependsOnRel) {
+            throw new BinderException(
+                BINDER
+                    + "Cannot evaluate "
+                    + conjunct.render()
+                    + " because it depends on both "
+                    + node.variableName
+                    + " and "
+                    + comprehensionRel.variableName
+                    + ".",
+                conjunct.span());
+          } else if (dependsOnNode) {
+            nodePredicate = expressions.combineAnd(nodePredicate, conjunct);
+          } else if (dependsOnRel) {
+            relPredicate = expressions.combineAnd(relPredicate, conjunct);
+          } else if (conjunct instanceof LiteralExpression literal
+              && literal.value() instanceof BoundValue.BooleanValue value) {
+            if (!value.value()) emptyRecursivePattern = true;
+          } else {
+            throw new BinderException(
+                BINDER
+                    + "Cannot evaluate "
+                    + conjunct.render()
+                    + " because it does not depend on "
+                    + node.variableName
+                    + " or "
+                    + comprehensionRel.variableName
+                    + ". Treating it as a node or relationship predicate is ambiguous.",
+                conjunct.span());
+          }
+        }
+      }
+    } finally {
+      state.scope.restore(saved);
+    }
+
+    List<CatalogEntry> prunedEntries = emptyRecursivePattern ? List.of() : entries;
+    String parsedName = pattern.variable().orElse("");
+    String uniqueName = state.uniqueName(parsedName);
+    // Native builds no direction expression on the recursive relationship; the binder's pattern
+    // invariant still names it, so the unique-name counter advances exactly as for a fixed rel.
+    String directionVariable = undirected ? state.uniqueName(uniqueName + "_DIRECTION") : null;
+    RelState rel =
+        new RelState(
+            uniqueName,
+            parsedName,
+            prunedEntries,
+            src,
+            dst,
+            left,
+            right,
+            undirected,
+            directionVariable,
+            List.of(),
+            innerId(uniqueName, parsedName, pattern.span()),
+            pattern.span());
+    // Native bindVariableLengthRelBound converts both texts first, then checks lower > upper, then
+    // the maximum depth. An inverted pair that also exceeds the maximum reports the inversion.
+    int lowerBound = bound(details.lowerBound(), details.span());
+    int upperBound =
+        details.upperBound().isEmpty()
+            ? MAX_VARIABLE_LENGTH_DEPTH
+            : bound(details.upperBound(), details.span());
+    if (lowerBound > upperBound) {
+      throw new BinderException(
+          BINDER + "Lower bound of rel " + parsedName + " is greater than upperBound.",
+          details.span());
+    }
+    if (upperBound > MAX_VARIABLE_LENGTH_DEPTH) {
+      throw new BinderException(
+          BINDER
+              + "Upper bound of rel "
+              + parsedName
+              + " exceeds maximum: "
+              + MAX_VARIABLE_LENGTH_DEPTH
+              + ".",
+          details.span());
+    }
+    PropertyExpression length =
+        new PropertyExpression(
+            RecursiveInfo.LENGTH,
+            uniqueName,
+            parsedName,
+            LogicalType.INT64,
+            List.of(),
+            null,
+            pattern.span());
+    rel.recursive =
+        new RecursiveInfo(
+            lowerBound,
+            upperBound,
+            PathSemantic.of(pattern.relType()),
+            node.snapshot(),
+            comprehensionRel.snapshot(),
+            Optional.ofNullable(relPredicate),
+            Optional.ofNullable(nodePredicate),
+            length);
+    state.rels.put(uniqueName, rel);
+    if (!parsedName.isEmpty()) {
+      state.scope.add(parsedName, rel.snapshot());
+    }
+    graph.addRel(rel);
+    checkStorageDirection(rel);
+    return rel;
+  }
+
+  /** Native {@code createNonRecursiveQueryRel} with no endpoints, for the comprehension. */
+  private RelState createComprehensionRel(
+      String parsedName, List<CatalogEntry> entries, boolean undirected, SourceSpan span) {
+    String uniqueName = state.uniqueName(parsedName);
+    List<PropertyExpression> properties =
+        entries.isEmpty() ? List.of() : properties(uniqueName, parsedName, entries, span);
+    PropertyExpression internalId = null;
+    for (PropertyExpression property : properties) {
+      if (property.propertyName().equals(PropertyExpression.INTERNAL_ID)) internalId = property;
+    }
+    if (internalId == null) {
+      internalId = innerId(uniqueName, parsedName, span);
+      properties = List.of(internalId);
+    }
+    String directionVariable = undirected ? state.uniqueName(uniqueName + "_DIRECTION") : null;
+    state.uniqueName("");
+    return RelState.comprehension(
+        uniqueName,
+        parsedName,
+        entries,
+        undirected,
+        directionVariable,
+        properties,
+        internalId,
+        span);
+  }
+
+  private static PropertyExpression innerId(String uniqueName, String parsedName, SourceSpan span) {
+    return new PropertyExpression(
+        PropertyExpression.INTERNAL_ID,
+        uniqueName,
+        parsedName,
+        LogicalType.INTERNAL_ID,
+        List.of(),
+        null,
+        span);
+  }
+
+  /** Native {@code createRecursiveQueryRel}: every source and destination node table, by ID. */
+  private List<CatalogEntry> recursiveNodeEntries(List<CatalogEntry> relEntries, SourceSpan span) {
+    Set<Long> ids = new TreeSet<>();
+    for (CatalogEntry entry : relEntries) {
+      for (CatalogEntry.RelTableInfo info :
+          ((CatalogEntry.RelGroupPayload) entry.payload()).relTableInfos()) {
+        ids.add(info.srcTableId());
+        ids.add(info.dstTableId());
+      }
+    }
+    List<CatalogEntry> entries = new ArrayList<>(ids.size());
+    for (long id : ids) {
+      CatalogEntry found = null;
+      for (CatalogEntry entry : state.catalog.tables().entries()) {
+        if (entry.nativeTag() == CatalogEntryTags.NODE_TABLE && entry.oid().value() == id) {
+          found = entry;
+          break;
+        }
+      }
+      if (found == null) {
+        throw new BinderException(BINDER + "Node table " + id + " does not exist.", span);
+      }
+      entries.add(found);
+    }
+    return entries;
+  }
+
+  /**
+   * Native {@code CastString::operation} to {@code uint32}: the conversion message is the captured
+   * one. The range checks happen after both texts are converted, in {@code bindRecursiveQueryRel}.
+   */
+  private static int bound(String text, SourceSpan span) {
+    long value;
+    try {
+      value = Long.parseLong(text);
+    } catch (NumberFormatException notANumber) {
+      throw conversionFailure(text, span);
+    }
+    if (value < 0 || value > UINT32_MAX) {
+      throw conversionFailure(text, span);
+    }
+    return (int) value;
+  }
+
+  /**
+   * Native {@code CastString::operation} reports a failed bound conversion as a conversion
+   * exception during binding, which is the client's binder stage.
+   */
+  private static BinderException conversionFailure(String text, SourceSpan span) {
+    return new BinderException(
+        "Conversion exception: Cast failed. Could not convert \"" + text + "\" to UINT32.", span);
+  }
+
+  /** Native {@code Expression::splitOnAND}: the conjuncts in native order. */
+  private static List<BoundExpression> splitOnAnd(BoundExpression predicate) {
+    List<BoundExpression> out = new ArrayList<>();
+    splitOnAnd(predicate, out);
+    return out;
+  }
+
+  private static void splitOnAnd(BoundExpression expression, List<BoundExpression> out) {
+    if (expression.expressionType()
+        == io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType.AND) {
+      for (BoundExpression child : expression.children()) splitOnAnd(child, out);
+    } else {
+      out.add(expression);
+    }
+  }
+
+  /**
+   * Native {@code DependentVarNameCollector}: the unique names of the pattern variables an
+   * expression reads. A property reads its pattern's unique name.
+   */
+  private static Set<String> dependentVariables(BoundExpression expression) {
+    Set<String> names = new java.util.HashSet<>();
+    collectDependentVariables(expression, names);
+    return names;
+  }
+
+  private static void collectDependentVariables(BoundExpression expression, Set<String> out) {
+    switch (expression) {
+      case PropertyExpression property -> out.add(property.variableUniqueName());
+      case NodeExpression node -> out.add(node.uniqueName());
+      case RelExpression rel -> {
+        out.add(rel.uniqueName());
+        out.add(rel.srcNodeName());
+        out.add(rel.dstNodeName());
+      }
+      case PathExpression path -> out.add(path.uniqueName());
+      case LiteralExpression _,
+          io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression _,
+          io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression _,
+          io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LambdaExpression _,
+          io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.VariableExpression _ ->
+          collectChildren(expression, out);
+    }
+  }
+
+  private static void collectChildren(BoundExpression expression, Set<String> out) {
+    for (BoundExpression child : expression.children()) collectDependentVariables(child, out);
   }
 
   /**

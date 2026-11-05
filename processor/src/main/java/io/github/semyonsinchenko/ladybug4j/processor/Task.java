@@ -239,9 +239,16 @@ public final class Task {
         instances.add(instance);
       }
       creating = pipeline.sink().id();
-      Sink sink = (Sink) instance;
-      sink.execute();
-      sink.combine();
+      if (instance instanceof Sink sink) {
+        sink.execute();
+        sink.combine();
+      } else {
+        // A pipeline may end at a terminal streaming operator, as the node-predicate child's
+        // semi masker does: drain it so it consumes and masks every input batch.
+        while (instance.getNextTuple()) {
+          // The terminal operator consumed the batch.
+        }
+      }
       worker.morsels().workerFinished();
     } catch (QueryExecutionException failure) {
       context.recordFailure(failure);

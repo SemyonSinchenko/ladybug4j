@@ -4,6 +4,8 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
+import io.github.semyonsinchenko.ladybug4j.binder.PathSemantic;
+import io.github.semyonsinchenko.ladybug4j.binder.RecursiveInfo;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
@@ -29,6 +31,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilt
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
@@ -117,6 +120,9 @@ final class LogicalPlanInterpreter {
   private final int[] subtreeSize;
   private final long[] rowsPerOperator;
   private final Map<Integer, Set<Object>> masks = new HashMap<>();
+  private final Map<Integer, Set<Object>> inputMasks = new HashMap<>();
+  private final Map<Integer, Set<Object>> outputMasks = new HashMap<>();
+  private final Map<Integer, Set<Object>> pathMasks = new HashMap<>();
   private long propertyValuesRead;
   private long edgesExpanded;
   private long flattenedRows;
@@ -254,6 +260,7 @@ final class LogicalPlanInterpreter {
     return switch (operator) {
       case ScanNodeTable scan -> scan(id, scan);
       case Extend extend -> extend(id, extend);
+      case RecursiveExtend extend -> recursiveExtend(id, extend);
       case NodeLabelFilter filter ->
           filtered(
               pull(childId(id, 0)),
@@ -433,8 +440,15 @@ final class LogicalPlanInterpreter {
       @Override
       Map<String, Object> compute() {
         if (!input.hasNext()) {
+          Map<Integer, Set<Object>> destination =
+              switch (masker.targetType()) {
+                case RECURSIVE_EXTEND_INPUT_NODE -> inputMasks;
+                case RECURSIVE_EXTEND_OUTPUT_NODE -> outputMasks;
+                case RECURSIVE_EXTEND_PATH_NODE -> pathMasks;
+                case SCAN_NODE, EXTEND_NBR_NODE, GDS_GRAPH_NODE -> masks;
+              };
           for (int target : SemiMaskTargets.resolve(plan, id)) {
-            masks.merge(
+            destination.merge(
                 target,
                 keys,
                 (previous, next) -> {
@@ -603,6 +617,222 @@ final class LogicalPlanInterpreter {
           property.isInternalId() ? edge.id() : edge.properties().get(property.propertyName()));
     }
     return next;
+  }
+
+  /**
+   * The independent reference for native {@code LogicalRecursiveExtend}: a plain DFS over the
+   * in-memory edge lists that applies bounds, direction, path semantic, the relationship predicate,
+   * the input/output node masks and the intermediate-node mask, and emits one row per path as
+   * {@code (bound ID, neighbour ID, length)}. It shares no code with the runtime.
+   */
+  private Iterator<Map<String, Object>> recursiveExtend(int id, RecursiveExtend extend) {
+    if (extend.nodePredicateChild().isPresent()) {
+      // The path-node mask is a build dependency of the extend: run it to completion first.
+      drain(pull(childId(id, 0)));
+    }
+    if (extend.rel().entries().isEmpty()) {
+      // The binder emptied the pattern (a false comprehension conjunct): native's recursive
+      // extend plans no step and emits no row, not even the zero-length one.
+      return List.<Map<String, Object>>of().iterator();
+    }
+    RecursiveInfo info = extend.recursive();
+    Set<Object> inputMask = inputMasks.get(id);
+    Set<Object> outputMask = outputMasks.get(id);
+    Set<Object> pathMask = pathMasks.get(id);
+    List<Edge> edges = new ArrayList<>();
+    for (CatalogEntry entry : extend.rel().entries()) {
+      edges.addAll(graph.edges(entry.oid().value()));
+    }
+    List<Map<String, Object>> out = new ArrayList<>();
+    long cap = extend.limit().orElse(Long.MAX_VALUE);
+    String boundKey = extend.boundNode().internalId().uniqueName();
+    String nbrKey = extend.nbrNode().internalId().uniqueName();
+    String lengthKey = info.length().uniqueName();
+    boolean forward = extend.direction() != ExtendDirection.BWD;
+    boolean backward = extend.direction() != ExtendDirection.FWD;
+    for (CatalogEntry entry : extend.boundNode().entries()) {
+      long tableId = entry.oid().value();
+      List<Map<String, Object>> rows = graph.rows(tableId);
+      for (int offset = 0; offset < rows.size(); offset++) {
+        InternalId source = new InternalId(tableId, offset);
+        if (inputMask != null && !inputMask.contains(source)) {
+          continue;
+        }
+        List<InternalId> nodes = new ArrayList<>();
+        List<InternalId> pathEdges = new ArrayList<>();
+        nodes.add(source);
+        dfs(extend, edges, out, nodes, pathEdges, outputMask, pathMask, cap, forward, backward);
+        if (out.size() >= cap) {
+          return out.iterator();
+        }
+      }
+    }
+    return out.iterator();
+  }
+
+  private void dfs(
+      RecursiveExtend extend,
+      List<Edge> edges,
+      List<Map<String, Object>> out,
+      List<InternalId> nodes,
+      List<InternalId> pathEdges,
+      Set<Object> outputMask,
+      Set<Object> pathMask,
+      long cap,
+      boolean forward,
+      boolean backward) {
+    if (out.size() >= cap) {
+      return;
+    }
+    RecursiveInfo info = extend.recursive();
+    int depth = nodes.size() - 1;
+    if (depth >= info.lowerBound()) {
+      emit(extend, out, nodes, outputMask, pathMask);
+      if (out.size() >= cap) {
+        return;
+      }
+    }
+    if (depth >= info.upperBound()) {
+      return;
+    }
+    // Native's acyclic rule compares the node one position before the current one with the path
+    // before that position, so a node may repeat only at distance one until the path grows.
+    if (info.semantic() == PathSemantic.ACYCLIC && depth >= 3) {
+      InternalId checked = nodes.get(depth - 1);
+      for (int p = 0; p <= depth - 3; p++) {
+        if (nodes.get(p).equals(checked)) {
+          return;
+        }
+      }
+    }
+    InternalId current = nodes.get(depth);
+    for (Edge edge : edges) {
+      if (forward && edge.src().equals(current)) {
+        visit(
+            extend,
+            edges,
+            out,
+            nodes,
+            pathEdges,
+            outputMask,
+            pathMask,
+            cap,
+            forward,
+            backward,
+            edge,
+            edge.dst());
+        if (out.size() >= cap) {
+          return;
+        }
+      }
+      if (backward && edge.dst().equals(current)) {
+        visit(
+            extend,
+            edges,
+            out,
+            nodes,
+            pathEdges,
+            outputMask,
+            pathMask,
+            cap,
+            forward,
+            backward,
+            edge,
+            edge.src());
+        if (out.size() >= cap) {
+          return;
+        }
+      }
+    }
+  }
+
+  private void visit(
+      RecursiveExtend extend,
+      List<Edge> edges,
+      List<Map<String, Object>> out,
+      List<InternalId> nodes,
+      List<InternalId> pathEdges,
+      Set<Object> outputMask,
+      Set<Object> pathMask,
+      long cap,
+      boolean forward,
+      boolean backward,
+      Edge edge,
+      InternalId next) {
+    RecursiveInfo info = extend.recursive();
+    if (info.semantic() == PathSemantic.TRAIL && pathEdges.contains(edge.id())) {
+      return;
+    }
+    if (info.relPredicate().isPresent()
+        && !RowValues.keeps(
+            RowValues.evaluate(
+                info.relPredicate().get(), edgeRow(extend, edge, info.relPredicate().get())))) {
+      return;
+    }
+    nodes.add(next);
+    pathEdges.add(edge.id());
+    dfs(extend, edges, out, nodes, pathEdges, outputMask, pathMask, cap, forward, backward);
+    pathEdges.removeLast();
+    nodes.removeLast();
+  }
+
+  private static Map<String, Object> edgeRow(
+      RecursiveExtend extend, Edge edge, BoundExpression predicate) {
+    Map<String, Object> row = new HashMap<>();
+    row.put(extend.rel().internalId().uniqueName(), edge.id());
+    collectEdgeProperties(extend, edge, predicate, row);
+    return row;
+  }
+
+  private static void collectEdgeProperties(
+      RecursiveExtend extend, Edge edge, BoundExpression expression, Map<String, Object> row) {
+    if (expression instanceof PropertyExpression property
+        && property.variableUniqueName().equals(extend.rel().uniqueName())) {
+      row.put(property.uniqueName(), edge.properties().get(property.propertyName()));
+      return;
+    }
+    for (BoundExpression child : expression.children()) {
+      collectEdgeProperties(extend, edge, child, row);
+    }
+  }
+
+  private static void emit(
+      RecursiveExtend extend,
+      List<Map<String, Object>> out,
+      List<InternalId> nodes,
+      Set<Object> outputMask,
+      Set<Object> pathMask) {
+    InternalId nbr = nodes.getLast();
+    // Native restricts a destination to the neighbour node's tables before the output mask and
+    // the path-node mask are checked.
+    if (!neighbourTable(extend, nbr)) {
+      return;
+    }
+    if (outputMask != null && !outputMask.contains(nbr)) {
+      return;
+    }
+    if (pathMask != null) {
+      for (int i = 1; i < nodes.size() - 1; i++) {
+        if (!pathMask.contains(nodes.get(i))) {
+          return;
+        }
+      }
+    }
+    Map<String, Object> row = new HashMap<>();
+    row.put(extend.boundNode().internalId().uniqueName(), nodes.getFirst());
+    row.put(extend.nbrNode().internalId().uniqueName(), nbr);
+    row.put(extend.recursive().length().uniqueName(), (long) (nodes.size() - 1));
+    out.add(row);
+  }
+
+  /** Whether {@code nbr}'s table is one of the recursive extend's neighbour node tables. */
+  private static boolean neighbourTable(RecursiveExtend extend, InternalId nbr) {
+    for (CatalogEntry entry : extend.nbrNode().entries()) {
+      if (entry.oid().value() == nbr.tableId()) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

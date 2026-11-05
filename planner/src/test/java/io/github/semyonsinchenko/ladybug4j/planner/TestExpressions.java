@@ -9,6 +9,8 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyInfo;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.PathSemantic;
+import io.github.semyonsinchenko.ladybug4j.binder.RecursiveInfo;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryId;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryKind;
@@ -125,6 +127,65 @@ final class TestExpressions {
         null,
         List.of(internalId),
         internalId,
+        java.util.Optional.empty(),
+        null,
+        SPAN);
+  }
+
+  /**
+   * A variable-length relationship over the same rel table as {@link #rel}, with {@code node} as
+   * its intermediate recursive node and the virtual {@code _LENGTH} property.
+   */
+  static RelExpression recursiveRel(
+      String uniqueName,
+      NodeExpression src,
+      NodeExpression dst,
+      NodeExpression node,
+      long tableId,
+      int lowerBound,
+      int upperBound,
+      PathSemantic semantic) {
+    return recursiveRel(
+        uniqueName, src, dst, node, tableId, lowerBound, upperBound, semantic, null);
+  }
+
+  static RelExpression recursiveRel(
+      String uniqueName,
+      NodeExpression src,
+      NodeExpression dst,
+      NodeExpression node,
+      long tableId,
+      int lowerBound,
+      int upperBound,
+      PathSemantic semantic,
+      BoundExpression nodePredicate) {
+    RelExpression base = rel(uniqueName, src, dst, tableId);
+    PropertyExpression length =
+        new PropertyExpression(
+            RecursiveInfo.LENGTH, uniqueName, "", LogicalType.INT64, List.of(), null, SPAN);
+    RecursiveInfo info =
+        new RecursiveInfo(
+            lowerBound,
+            upperBound,
+            semantic,
+            node,
+            base,
+            java.util.Optional.empty(),
+            java.util.Optional.ofNullable(nodePredicate),
+            length);
+    return new RelExpression(
+        uniqueName,
+        base.variableName(),
+        base.entries(),
+        src.uniqueName(),
+        dst.uniqueName(),
+        src.uniqueName(),
+        dst.uniqueName(),
+        false,
+        null,
+        base.properties(),
+        base.internalId(),
+        java.util.Optional.of(info),
         null,
         SPAN);
   }

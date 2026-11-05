@@ -27,8 +27,10 @@ public final class PlannerContracts {
           "LBJ-planner-planner",
           Set.of(),
           "deterministic statistics-free reference plans for single-part MATCH ... [WHERE] "
-              + "RETURN queries, and assembly of a complete plan from chosen query-graph plans; "
-              + "cost-based join order and access selection are optimizer scope");
+              + "RETURN queries, including recursive extends planned as native's "
+              + "appendRecursiveExtend without a path-property probe, and assembly of a complete"
+              + " plan from chosen query-graph plans; cost-based join order and access selection"
+              + " are optimizer scope");
 
   /** Native planning errors. */
   public static final SupportEntry PLANNER_EXCEPTION =

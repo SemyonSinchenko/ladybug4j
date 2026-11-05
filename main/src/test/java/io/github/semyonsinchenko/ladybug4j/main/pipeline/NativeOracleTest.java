@@ -99,6 +99,11 @@ class NativeOracleTest {
       assertOrderedResult(entry, entries, actual, label);
       return;
     }
+    if (Boolean.TRUE.equals(entry.get("countOnly"))) {
+      // A limit over an unordered pattern may keep any rows; only the count is stable.
+      assertEquals(rows(entry).size(), actual.size(), label + ": row count");
+      return;
+    }
     String uncapped = (String) entry.get("uncapped");
     if (uncapped == null) {
       assertEquals(canonical(rows(entry)), canonical(actual), label);

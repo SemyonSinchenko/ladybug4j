@@ -35,7 +35,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.BiFunction;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -98,11 +97,7 @@ class FrontierRuntimeTest {
     }
 
     FrontierRuntime runtime(
-        InMemoryTables tables,
-        int n,
-        RecursiveRun policy,
-        int workers,
-        BiFunction<Integer, DataChunk, EdgeStep> step) {
+        InMemoryTables tables, int n, RecursiveRun policy, int workers, EdgeStepFactory step) {
       return new FrontierRuntime(
           new RecursiveGraph(
               List.of(new RecursiveGraph.NodeExtent(0, n - 1)),
@@ -391,8 +386,8 @@ class FrontierRuntimeTest {
         Environment env = new Environment();
         DataChunk source = env.sources(false, 1, 0);
         Executor executor = new Executor(2)) {
-      BiFunction<Integer, DataChunk, EdgeStep> factory =
-          (slot, chunk) ->
+      EdgeStepFactory factory =
+          (slot, step, chunk) ->
               batch -> {
                 assertEquals(3, batch.vectorSlots());
                 SelectionWriter writer = batch.selectionWriter();
@@ -445,7 +440,7 @@ class FrontierRuntimeTest {
                 5000,
                 policy(Activation.WALK, false, 20, 0),
                 2,
-                (slot, neighbours) -> {
+                (slot, step, neighbours) -> {
                   assertEquals(2, neighbours.vectorSlots());
                   return null;
                 })) {
@@ -481,7 +476,7 @@ class FrontierRuntimeTest {
               2,
               policy(Activation.WALK, false, 2, 0),
               2,
-              (s, c) ->
+              (s, step, c) ->
                   b -> {
                     throw new IllegalStateException("step failed");
                   });

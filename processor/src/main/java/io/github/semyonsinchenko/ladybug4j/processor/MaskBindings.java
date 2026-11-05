@@ -13,7 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
  * <p>Lifetime: one execution of the target's pipeline ({@code EXECUTION_GLOBAL}); scan states
  * borrow the masks read-only.
  */
-final class MaskBindings implements OperatorSharedState {
+final class MaskBindings implements OperatorSharedState, AutoCloseable {
 
   /** The bindings of a target without maskers. */
   static final MaskBindings NONE = new MaskBindings(new SemiMask[0], null, 0);
@@ -85,6 +85,11 @@ final class MaskBindings implements OperatorSharedState {
   /** The mask of the target's table at {@code tableIndex}, or null. */
   SemiMask mask(int tableIndex) {
     return tableIndex < masks.length ? masks[tableIndex] : null;
+  }
+
+  /** The number of tables this binding covers. */
+  int maskCount() {
+    return masks.length;
   }
 
   @Override

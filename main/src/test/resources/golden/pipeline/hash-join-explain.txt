@@ -2,7 +2,7 @@
 PHYSICAL PLAN: 12 operators, 2 pipelines, columns=[p.ID, p.firstName, pl.name]
 PIPELINE 0 source=#3 sink=#8 dependsOn=[]
   #8 HASH_JOIN_BUILD keys=[p._ID] at [1:0] payloads=[pl._ID, pl.name] at [0:0, 0:1] lists=[] probe=#9
-  #7 SEMI_MASKER key=p._ID at 1:0 tables=[3] targets=[0] sip=BUILD_TO_PROBE
+  #7 SEMI_MASKER key=p._ID at 1:0 tables=[3] targets=[0] targetType=SCAN_NODE sip=BUILD_TO_PROBE
   #6 SCAN_REL_TABLE rel= direction=BWD scans=[personIsLocatedIn:bwd[0]] bound=0:0 out=chunk 1
   #5 FLATTEN chunk 0
   #4 FILTER predicate=EQUALS(pl.name,Place_7)
@@ -51,7 +51,7 @@ PIPELINE 1 source=#0 sink=#14 dependsOn=[0]
 PHYSICAL PLAN: 21 operators, 3 pipelines, columns=[c.ID, p.ID]
 PIPELINE 0 source=#6 sink=#14 dependsOn=[]
   #14 HASH_JOIN_BUILD keys=[c._ID] at [2:0] payloads=[pl._ID, p._ID] at [0:0, 1:0] lists=[] probe=#15
-  #13 SEMI_MASKER key=c._ID at 2:0 tables=[0] targets=[3] sip=BUILD_TO_PROBE
+  #13 SEMI_MASKER key=c._ID at 2:0 tables=[0] targets=[3] targetType=SCAN_NODE sip=BUILD_TO_PROBE
   #12 PROJECTION expressions=[pl._ID, p._ID, c._ID] evaluated=[] discardedGroups=[]
   #11 SCAN_REL_TABLE rel= direction=BWD scans=[commentHasCreator:bwd[0]] bound=1:0 out=chunk 2
   #10 FLATTEN chunk 1
@@ -66,7 +66,7 @@ PIPELINE 0 source=#6 sink=#14 dependsOn=[]
   expression stage [12] in=[] out=[]
 PIPELINE 1 source=#3 sink=#17 dependsOn=[0]
   #17 HASH_JOIN_BUILD keys=[p._ID] at [1:1] payloads=[c._ID, c.ID, pl._ID] at [0:0, 0:1, 1:0] lists=[] probe=#18
-  #16 SEMI_MASKER key=p._ID at 1:1 tables=[3] targets=[0] sip=BUILD_TO_PROBE
+  #16 SEMI_MASKER key=p._ID at 1:1 tables=[3] targets=[0] targetType=SCAN_NODE sip=BUILD_TO_PROBE
   #15 HASH_JOIN_PROBE keys=[c._ID] at [0:0] key=flat build=#14 payloads->[1:0, 1:1] lists->[] flatGroup=chunk 1 sip=BUILD_TO_PROBE
   #5 FLATTEN chunk 0
   #4 FILTER predicate=GREATER_THAN(c.ID,0)
@@ -89,7 +89,7 @@ PIPELINE 2 source=#0 sink=#20 dependsOn=[1]
 PHYSICAL PLAN: 14 operators, 3 pipelines, columns=[_0_p._ID, _0_p.firstName, _0_p.ID, _2_pl._ID, _2_pl.name]
 PIPELINE 0 source=#2 sink=#8 dependsOn=[]
   #8 RESULT_COLLECTOR accumulate columns=[_0_p._ID, _0_p.firstName, _0_p.ID, _2_pl._ID] payloads=[0:0, 0:1, 0:2, 1:0] expand=[0, 1]
-  #7 SEMI_MASKER key=pl._ID at 1:0 tables=[4] targets=[0] sip=PROBE_TO_BUILD
+  #7 SEMI_MASKER key=pl._ID at 1:0 tables=[4] targets=[0] targetType=SCAN_NODE sip=PROBE_TO_BUILD
   #6 FLATTEN chunk 1
   #5 SCAN_REL_TABLE rel= direction=FWD scans=[personIsLocatedIn:fwd[0]] bound=0:0 out=chunk 1
   #4 FLATTEN chunk 0

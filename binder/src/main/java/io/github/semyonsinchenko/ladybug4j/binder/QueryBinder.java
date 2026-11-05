@@ -173,6 +173,11 @@ final class QueryBinder {
   private static void pruneLabels(QueryGraphState graph) {
     for (NodeState node : List.copyOf(graph.nodes)) {
       for (RelState rel : graph.rels) {
+        // Native pruneNode skips a recursive relationship: its endpoints are connected
+        // transitively through the intermediate node tables, not by a direct endpoint overlap.
+        if (rel.recursive != null) {
+          continue;
+        }
         boolean isSrc = rel.src.uniqueName.equals(node.uniqueName);
         boolean isDst = rel.dst.uniqueName.equals(node.uniqueName);
         Set<Long> candidates = new HashSet<>();
@@ -191,6 +196,10 @@ final class QueryBinder {
       }
     }
     for (RelState rel : graph.rels) {
+      // Native pruneRel leaves a recursive relationship's entries untouched, for the same reason.
+      if (rel.recursive != null) {
+        continue;
+      }
       Set<Long> srcTables = tableIds(rel.src.entries);
       Set<Long> dstTables = tableIds(rel.dst.entries);
       rel.entries.removeIf(
@@ -241,6 +250,8 @@ final class QueryBinder {
       case NodeExpression node ->
           state.nodes.get(node.uniqueName()).snapshot(node.alias(), node.span());
       case RelExpression rel -> state.rels.get(rel.uniqueName()).snapshot(rel.alias(), rel.span());
+      // A path's element snapshots are final once the patterns stop changing.
+      case BoundExpression.PathExpression path -> path;
       case ScalarFunctionExpression function ->
           new ScalarFunctionExpression(
               function.expressionType(),

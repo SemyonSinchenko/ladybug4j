@@ -65,7 +65,8 @@ public final class Planner {
           LogicalOperatorType.INTERSECT,
           LogicalOperatorType.CROSS_PRODUCT,
           LogicalOperatorType.DUMMY_SCAN,
-          LogicalOperatorType.EMPTY_RESULT);
+          LogicalOperatorType.EMPTY_RESULT,
+          LogicalOperatorType.RECURSIVE_EXTEND);
 
   /** The chosen plan of every query graph, consumed in planning order. */
   private final List<LogicalOperator> graphPlans;
@@ -350,8 +351,7 @@ public final class Planner {
 
   static String construct(LogicalOperatorType type) {
     return switch (type) {
-      case RECURSIVE_EXTEND, PATH_PROPERTY_PROBE, GROUPED_REACHABLE_COUNT ->
-          "recursive and shortest paths";
+      case PATH_PROPERTY_PROBE, GROUPED_REACHABLE_COUNT -> "shortest paths";
       case UNWIND, UNWIND_DEDUPLICATE -> "UNWIND";
       case UNION_ALL -> "UNION";
       case TABLE_FUNCTION_CALL -> "table functions";
@@ -399,6 +399,7 @@ public final class Planner {
           PROJECTION,
           QUERY_PRIMARY_KEY_LOOKUP,
           REACHABLE_COUNT,
+          RECURSIVE_EXTEND,
           REL_DEGREE_TABLE,
           SCAN_NODE_TABLE,
           STANDALONE_CALL,

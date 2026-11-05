@@ -579,7 +579,51 @@ QUERIES = [
     ("order-over-distinct",
      "MATCH (p:Person) RETURN DISTINCT p.lastName ORDER BY p.lastName DESC LIMIT 5;"),
     ("order-empty", "MATCH (p:Person) WHERE p.ID < 0 RETURN p.ID ORDER BY p.ID;"),
+    # Variable-length patterns (change 111): walk, trail and acyclic counts from one source,
+    # every bound form, both directions, two relationship tables, a relationship predicate, a
+    # node predicate, a false comprehension conjunct and a limit. `rec-limit` keeps only its row
+    # count (a limit over an unordered pattern may return any rows).
+    ("rec-walk-1-3",
+     "MATCH (a:Person)-[:knows*1..3]->(b:Person) WHERE a.ID = 1000007 RETURN count(*);"),
+    ("rec-walk-2-2",
+     "MATCH (a:Person)-[:knows*2..2]->(b:Person) WHERE a.ID = 1000007 RETURN count(*);"),
+    ("rec-walk-0-2",
+     "MATCH (a:Person)-[:knows*0..2]->(b:Person) WHERE a.ID = 1000007 RETURN count(*);"),
+    # `*` is the default upper bound 30. A bare 30-level walk from any fixture person exhausts the
+    # native buffer pool, so a comprehension node predicate prunes the search to the one node the
+    # default bound is checked against.
+    ("rec-walk-star",
+     "MATCH (a:Person)-[:knows* (r, n | WHERE n.ID = 1000007)]->(b:Person) "
+     "WHERE a.ID = 1000009 RETURN count(*);"),
+    ("rec-trail-1-3",
+     "MATCH (a:Person)-[:knows* TRAIL 1..3]->(b:Person) WHERE a.ID = 1000007 RETURN count(*);"),
+    ("rec-acyclic-1-3",
+     "MATCH (a:Person)-[:knows* ACYCLIC 1..3]->(b:Person) WHERE a.ID = 1000007 RETURN count(*);"),
+    ("rec-backward-1-3",
+     "MATCH (a:Person)<-[:knows*1..3]-(b:Person) WHERE a.ID = 1000007 RETURN count(*);"),
+    ("rec-undirected-1-2",
+     "MATCH (a:Person)-[:knows*1..2]-(b:Person) WHERE a.ID = 1000007 RETURN count(*);"),
+    ("rec-endpoint-length",
+     "MATCH p = (a:Place)-[:isPartOf*1..3]->(b:Place) WHERE a.name = 'Place_7' "
+     "RETURN b.name, length(p);"),
+    ("rec-two-rel-tables",
+     "MATCH (c:Comment)-[:replyOfComment|replyOfPost*1..3]->(m) WHERE c.ID = 2000005 "
+     "RETURN count(*);"),
+    ("rec-rel-predicate",
+     "MATCH (p:Person)-[e:studyAt*1..3 (r, n | WHERE r.classYear > 2000)]->(o:Organisation) "
+     "WHERE p.ID = 1000007 RETURN count(*);"),
+    ("rec-node-predicate",
+     "MATCH (p:Person)-[:knows*1..2 (r, n | WHERE n.ID > 1000000)]->(q:Person) "
+     "WHERE p.ID = 1000007 RETURN count(*);"),
+    ("rec-where-false",
+     "MATCH (p:Person)-[e:knows*0..1 (r, n | WHERE false)]->(q) WHERE p.ID = 1000007 "
+     "RETURN count(*);"),
+    ("rec-limit",
+     "MATCH (p:Person)-[:knows*1..2]->(q:Person) WHERE p.ID = 1000007 RETURN q.ID LIMIT 5;"),
 ]
+
+# Entries whose rows are unordered and limited: only their row count is comparable.
+COUNT_ONLY = {"rec-limit"}
 
 # Each ordered entry's keys: the result column and whether it is descending. Its rows keep native
 # order and are checked to be ordered by these keys, nulls last ascending and first descending.
@@ -845,6 +889,8 @@ def run_oracle(library: Path) -> list[dict]:
             entry = {"name": name, "query": query, "rows": canonical(rows)}
         if name in CAPPED:
             entry["uncapped"] = CAPPED[name]
+        if name in COUNT_ONLY:
+            entry["countOnly"] = True
         results.append(entry)
     return results
 
@@ -907,6 +953,8 @@ def coverage(document: dict) -> list[str]:
                 problems.append(f"{entry['name']}: full entry {entry['full']} is missing")
         if entry.get("uncapped") != CAPPED.get(entry["name"]):
             problems.append(f"{entry['name']}: uncapped entry differs from the generator's")
+        if bool(entry.get("countOnly", False)) != (entry["name"] in COUNT_ONLY):
+            problems.append(f"{entry['name']}: countOnly entry differs from the generator's")
         if "uncapped" in entry and entry["uncapped"] not in names:
             problems.append(f"{entry['name']}: uncapped entry {entry['uncapped']} is missing")
     edges = document["aggregateEdgeValues"]

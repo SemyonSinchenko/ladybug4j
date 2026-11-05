@@ -19,6 +19,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilt
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import java.util.ArrayList;
@@ -34,7 +35,11 @@ import java.util.List;
  * join are skipped: native {@code FactorizationRewriter} runs after SIP and appends the join's
  * flattens above the maskers or the accumulate. The targets lie in the opposite subtree: for {@code
  * SCAN_NODE}, every non-index scan of the key node; for {@code EXTEND_NBR_NODE}, every extension
- * whose neighbour is the key node and whose relationship the masker names.
+ * whose neighbour is the key node and whose relationship the masker names. The recursive target
+ * kinds resolve in native priority order: a recursive extend whose bound node is the key node
+ * first, then one whose neighbour is it. {@code RECURSIVE_EXTEND_PATH_NODE} is not found in an
+ * opposite subtree: its owner is the recursive extend directly above the masker, which is also the
+ * target.
  */
 public final class SemiMaskTargets {
 
@@ -88,6 +93,19 @@ public final class SemiMaskTargets {
     int[] size = new int[operators.size()];
     index(root, 0, -1, parent, size);
 
+    if (masker.targetType() == SemiMaskTargetType.RECURSIVE_EXTEND_PATH_NODE) {
+      int ownerId = parent[maskerId];
+      if (ownerId < 0
+          || !(operators.get(ownerId) instanceof RecursiveExtend extend)
+          || extend.nodePredicateChild().orElse(null) != masker) {
+        throw new PlannerInvariantException(
+            "SEMI_MASKER targeting "
+                + SemiMaskTargetType.RECURSIVE_EXTEND_PATH_NODE
+                + " is not the child of its recursive extend");
+      }
+      return new Resolution(ownerId, SipInfo.NONE, List.of(ownerId));
+    }
+
     int below = maskerId;
     int current = parent[maskerId];
     while (current >= 0 && operators.get(current) instanceof SemiMasker) {
@@ -119,6 +137,7 @@ public final class SemiMaskTargets {
       }
       case ScanNodeTable _,
           Extend _,
+          RecursiveExtend _,
           NodeLabelFilter _,
           Flatten _,
           Filter _,
@@ -187,11 +206,13 @@ public final class SemiMaskTargets {
           operator instanceof Extend extend
               && extend.nbrNode().internalId().equals(masker.key())
               && masker.targetRelNames().contains(extend.rel().uniqueName());
-      case RECURSIVE_EXTEND_INPUT_NODE,
-          RECURSIVE_EXTEND_OUTPUT_NODE,
-          RECURSIVE_EXTEND_PATH_NODE,
-          GDS_GRAPH_NODE ->
-          false;
+      case RECURSIVE_EXTEND_INPUT_NODE ->
+          operator instanceof RecursiveExtend extend
+              && extend.boundNode().internalId().equals(masker.key());
+      case RECURSIVE_EXTEND_OUTPUT_NODE ->
+          operator instanceof RecursiveExtend extend
+              && extend.nbrNode().internalId().equals(masker.key());
+      case RECURSIVE_EXTEND_PATH_NODE, GDS_GRAPH_NODE -> false;
     };
   }
 

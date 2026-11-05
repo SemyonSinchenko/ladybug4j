@@ -160,7 +160,13 @@ public final class QueryProfile {
     /** Expansion rounds executed on the coordinator. */
     LEVELS_INLINE,
     /** Expansion rounds dispatched to scheduler jobs. */
-    LEVELS_DISPATCHED
+    LEVELS_DISPATCHED,
+    /** Parent records a recursive extend's recording runs appended. */
+    RECURSIVE_PARENT_RECORDS,
+    /** Paths a recursive extend's enumerator considered, including those its semantic rejected. */
+    RECURSIVE_PATHS_ENUMERATED,
+    /** Paths a recursive extend wrote as result rows. */
+    RECURSIVE_PATHS_EMITTED
   }
 
   private static final int METRICS = Metric.values().length;

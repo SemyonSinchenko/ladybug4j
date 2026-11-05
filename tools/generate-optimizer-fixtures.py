@@ -918,6 +918,9 @@ ESTIMATE_QUERIES = [
                              " WHERE p.ID = 1000007 RETURN q.firstName;"),
     ("lookup-no-properties", "MATCH (c:Comment)-[:commentHasCreator]->(p:Person)"
                              " WHERE c.ID = 2000005 RETURN COUNT(*);"),
+    # A recursive extend (change 111): native's EXPLAIN LOGICAL records the extension estimate and
+    # the recursive probe plan's source cost term.
+    ("recursive-extend", "MATCH (a:Person)-[:knows*1..3]->(b:Person) RETURN b.firstName;"),
 ]
 
 # Range filters whose EXPLAIN LOGICAL cardinality cross-checks the recorded column range with the

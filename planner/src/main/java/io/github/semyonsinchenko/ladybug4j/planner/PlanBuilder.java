@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.RecursiveInfo;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
@@ -14,7 +15,9 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.IntersectCandidate;
 import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.PackedExtendCandidate;
 import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.PrimaryKeyLookupCandidate;
@@ -24,6 +27,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -94,6 +99,7 @@ final class PlanBuilder {
       case PropertyExpression property -> out.add(property.variableUniqueName());
       case NodeExpression node -> out.add(node.uniqueName());
       case RelExpression rel -> out.add(rel.uniqueName());
+      case BoundExpression.PathExpression path -> out.add(path.uniqueName());
       case LiteralExpression _,
           ScalarFunctionExpression _,
           AggregateFunctionExpression _,
@@ -230,6 +236,9 @@ final class PlanBuilder {
   LogicalOperator extend(
       LogicalOperator plan, RelExpression rel, NodeExpression bound, NodeExpression nbr) {
     ExtendDirection direction = extendDirection(rel, bound);
+    if (rel.isRecursive()) {
+      return recursiveExtend(plan, rel, bound, nbr, direction);
+    }
     LogicalOperator result = plan;
     Set<Long> boundTables = endpointTables(rel, direction, true);
     if (bound.entries().size() > boundTables.size()) {
@@ -252,6 +261,50 @@ final class PlanBuilder {
       result = new NodeLabelFilter(nbr.internalId(), tableIds(nbr.entries()), result);
     }
     return result;
+  }
+
+  /**
+   * Native {@code appendRecursiveExtend} without a path-property probe: the recursive extend is the
+   * probe side of an inner hash join keyed on the bound node's internal ID, and the plan built so
+   * far is the build side. A node predicate becomes the extend's only child.
+   */
+  private LogicalOperator recursiveExtend(
+      LogicalOperator plan,
+      RelExpression rel,
+      NodeExpression bound,
+      NodeExpression nbr,
+      ExtendDirection direction) {
+    RecursiveInfo info = rel.recursive().orElseThrow();
+    Optional<LogicalOperator> nodePredicateChild = Optional.empty();
+    if (info.nodePredicate().isPresent()) {
+      NodeExpression node = info.node();
+      List<PropertyExpression> properties = new ArrayList<>();
+      collectProperties(info.nodePredicate().get(), properties);
+      LogicalOperator child =
+          new ScanNodeTable(node, tableIds(node.entries()), properties, List.of());
+      child = new Filter(info.nodePredicate().get(), child);
+      child =
+          new SemiMasker(
+              SemiMaskKeyType.NODE,
+              SemiMaskTargetType.RECURSIVE_EXTEND_PATH_NODE,
+              node.internalId(),
+              tableIds(node.entries()),
+              child);
+      nodePredicateChild = Optional.of(child);
+    }
+    LogicalOperator probe =
+        new RecursiveExtend(
+            bound, nbr, rel, direction, nodePredicateChild, OptionalLong.empty(), false, false);
+    return hashJoin(probe, plan, List.of(bound.internalId()), List.of());
+  }
+
+  /** The properties a predicate reads, in first-use order. */
+  private static void collectProperties(BoundExpression expression, List<PropertyExpression> out) {
+    if (expression instanceof PropertyExpression property) {
+      if (!out.contains(property)) out.add(property);
+      return;
+    }
+    for (BoundExpression child : expression.children()) collectProperties(child, out);
   }
 
   /** Native {@code getBoundNodeTableIDSet} / {@code getNbrNodeTableIDSet}, sorted. */

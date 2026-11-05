@@ -16,6 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.query.ProjectionBody;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ProjectionItem;
 import io.github.semyonsinchenko.ladybug4j.parser.query.PropertyEntry;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ReadingClause;
+import io.github.semyonsinchenko.ladybug4j.parser.query.RecursiveRelPatternInfo;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RelPattern;
 import io.github.semyonsinchenko.ladybug4j.parser.query.SingleQuery;
@@ -103,6 +104,36 @@ final class AstRenderer {
             + rel.relType(),
         rel.span());
     properties(rel.properties());
+    rel.recursive().ifPresent(info -> recursive(info, rel.span()));
+    close();
+  }
+
+  private void recursive(RecursiveRelPatternInfo recursive, SourceSpan fallbackSpan) {
+    open(
+        "Recursive bounds="
+            + quote(recursive.lowerBound())
+            + ".."
+            + quote(recursive.upperBound())
+            + " rel="
+            + optional(recursive.relName())
+            + " node="
+            + optional(recursive.nodeName())
+            + " projections="
+            + recursive.hasProjectionLists(),
+        recursive.comprehensionSpan().orElse(fallbackSpan));
+    optionalChild("where", recursive.where());
+    for (var expression : recursive.relProjections()) {
+      line("relProjection:");
+      depth++;
+      expression(expression);
+      depth--;
+    }
+    for (var expression : recursive.nodeProjections()) {
+      line("nodeProjection:");
+      depth++;
+      expression(expression);
+      depth--;
+    }
     close();
   }
 

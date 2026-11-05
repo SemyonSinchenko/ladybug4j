@@ -68,6 +68,7 @@ UNSUPPORTED_FEATURES = {
     "LBJ-binder-unsupported-casts",
     "LBJ-binder-unsupported-types",
     "LBJ-binder-unsupported-patterns",
+    "LBJ-binder-recursive-path",
     "LBJ-function-unsupported-builtin",
 }
 # Coverage the corpus must keep (task 1.3); prefixes of entry ids.

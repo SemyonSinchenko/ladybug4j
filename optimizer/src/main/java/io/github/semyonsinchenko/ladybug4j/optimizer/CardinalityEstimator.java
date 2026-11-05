@@ -40,6 +40,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilt
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
@@ -48,6 +49,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms;
 import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms.OrderedComparison;
 import io.github.semyonsinchenko.ladybug4j.planner.Schema;
 import java.math.BigInteger;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -111,6 +113,9 @@ public final class CardinalityEstimator {
 
   /** Native {@code PlannerKnobs::SIP_RATIO}. */
   static final long SIP_RATIO = 5;
+
+  /** Native {@code ClientConfigDefault::RECURSIVE_PATTERN_FACTOR}. */
+  static final double RECURSIVE_PATTERN_FACTOR = 100;
 
   /**
    * One operator's estimate, with the group multipliers of its output keyed by the unique names of
@@ -209,10 +214,42 @@ public final class CardinalityEstimator {
     return cardinality;
   }
 
+  /**
+   * The {@link Mode#PLANNING} cardinality of a join's probe root. For a recursive extend the probe
+   * root is native's {@code PathPropertyProbe}, whose planning cardinality is the extension rate
+   * times the build plan's cardinality ({@code append_extend.cpp:215-220}), not the rate times the
+   * bound node's domain; SIP and limit pushdown read this value.
+   */
+  public long probeCardinality(LogicalOperator.HashJoin join) {
+    LogicalOperator probe = join.probe();
+    while (probe instanceof LogicalOperator.Flatten flatten) {
+      probe = flatten.child();
+    }
+    if (probe instanceof LogicalOperator.RecursiveExtend extend) {
+      return recursiveExtend(extend, planningCardinality(join.build())).cardinality();
+    }
+    return planningCardinality(join.probe());
+  }
+
   /** The estimate table of every position of {@code plan}. */
   public PlanEstimates estimates(LogicalPlan plan) {
     PlanEstimates.Builder builder = PlanEstimates.builder(plan);
     List<LogicalOperator> operators = plan.operators();
+    if (mode == Mode.PLANNING) {
+      // A recursive extend's probe-root cardinality depends on the build plan of the join above it;
+      // seed it so the operator's own estimate is the value native planning stores.
+      for (LogicalOperator operator : operators) {
+        if (operator instanceof LogicalOperator.HashJoin join) {
+          LogicalOperator probe = join.probe();
+          while (probe instanceof LogicalOperator.Flatten flatten) {
+            probe = flatten.child();
+          }
+          if (probe instanceof LogicalOperator.RecursiveExtend extend) {
+            cache.put(extend, recursiveExtend(extend, planningCardinality(join.build())));
+          }
+        }
+      }
+    }
     for (int id = 0; id < operators.size(); id++) {
       Estimate estimate = estimate(operators.get(id));
       builder.set(id, estimate.cardinality(), estimate.cost());
@@ -382,6 +419,50 @@ public final class CardinalityEstimator {
     return table.ranges().get(info.propertyId());
   }
 
+  /**
+   * Native {@code getExtensionRate} of a recursive extension: the one-hop rate times the upper
+   * bound (at least 1), capped at the relationship count, times the recursive pattern factor.
+   */
+  public double extensionRate(RecursiveExtend extend) {
+    // The outer recursive relationship's internal ID carries no table infos, so read its
+    // catalog table IDs through the recursive info.
+    List<PropertyInfo> rels = new ArrayList<>();
+    for (long tableId : extend.recursive().relTableIds()) {
+      rels.add(new PropertyInfo(tableId, false, false, -1));
+    }
+    List<PropertyInfo> bound = extend.boundNode().internalId().infos();
+    double oneHop =
+        switch (extend.direction()) {
+          case FWD -> oneHopRate(rels, bound, ExtendDirection.FWD);
+          case BWD -> oneHopRate(rels, bound, ExtendDirection.BWD);
+          case BOTH ->
+              oneHopRate(rels, bound, ExtendDirection.FWD)
+                  + oneHopRate(rels, bound, ExtendDirection.BWD);
+        };
+    double rate = oneHop * Math.max(extend.recursive().upperBound(), 1);
+    rate = Math.min(rate, relationshipCount(extend));
+    return rate * RECURSIVE_PATTERN_FACTOR;
+  }
+
+  /**
+   * Native {@code getNumRels}: the total rows of the relationship's inner tables. Statistics record
+   * one row count per stored direction; a relationship stored in both directions is counted once,
+   * so the larger direction count is the group's total.
+   */
+  private double relationshipCount(RecursiveExtend extend) {
+    long rows = 0;
+    for (long tableId : extend.recursive().relTableIds()) {
+      RelGroupStatistics group = statistics.relGroups().get(tableId);
+      if (group == null) {
+        continue;
+      }
+      long forward = group.forward().map(DirectionStatistics::numRows).orElse(0L);
+      long backward = group.backward().map(DirectionStatistics::numRows).orElse(0L);
+      rows = add(rows, Math.max(forward, backward));
+    }
+    return atLeastOne(rows);
+  }
+
   /** Native {@code getExtensionRate} of a non-recursive extension. */
   public double extensionRate(Extend extend) {
     List<PropertyInfo> rels = extend.rel().internalId().infos();
@@ -468,6 +549,7 @@ public final class CardinalityEstimator {
             yield new Estimate(cardinality, child.cost(), child.multipliers());
           }
           case Extend extend -> extend(extend);
+          case RecursiveExtend extend -> recursiveExtend(extend);
           case HashJoin join -> hashJoin(join);
           case Intersect intersect -> intersect(intersect);
           case CrossProduct crossProduct -> crossProduct(crossProduct);
@@ -555,10 +637,42 @@ public final class CardinalityEstimator {
     return new Estimate(probes, add(child.cost(), probes), carried(child, lookup));
   }
 
+  /**
+   * A recursive extension without the bound plan in hand: its source rows are the bound node's
+   * domain. The hash-join estimate below replaces that input with the join's build cardinality, as
+   * native {@code appendRecursiveExtend} does; this form keeps the operator's own estimate
+   * well-defined in the estimate table.
+   */
+  private Estimate recursiveExtend(RecursiveExtend extend) {
+    if (mode == Mode.FINAL) {
+      // Native CardinalityUpdater's default leaves an operator without one child unchanged, so
+      // the final estimate keeps the planner's initial 1. The extension-rate formula is the
+      // planning estimate and is tested through extensionRate and the planning join.
+      return new Estimate(1, 0, Map.of());
+    }
+    long input = domain(extend.boundNode().internalId());
+    return recursiveExtend(extend, input);
+  }
+
+  /**
+   * Native {@code appendRecursiveExtend}: the extension rate times the bound plan's cardinality.
+   * The source cost is charged by the join above it, where the bound plan's cardinality is known,
+   * exactly as native sets the probe plan's cost just before appending that join.
+   */
+  private Estimate recursiveExtend(RecursiveExtend extend, long input) {
+    double rate = extensionRate(extend);
+    long output = multiply(rate, input);
+    return new Estimate(output, 0, Map.of());
+  }
+
   /** Native {@code estimateHashJoin} for node-ID keys and {@code computeHashJoinCost}. */
   private Estimate hashJoin(HashJoin join) {
-    Estimate probe = estimate(join.probe());
     Estimate build = estimate(join.build());
+    boolean recursiveProbe = mode == Mode.PLANNING && join.probe() instanceof RecursiveExtend;
+    Estimate probe =
+        recursiveProbe
+            ? recursiveExtend((RecursiveExtend) join.probe(), build.cardinality())
+            : estimate(join.probe());
     List<PropertyExpression> keys = join.joinNodeIds();
     long flatBuild = flatKeyCardinality(build, join.build().schema(), keys);
     long denominator = 1;
@@ -567,15 +681,22 @@ public final class CardinalityEstimator {
     }
     long product = saturatingMultiply(probe.cardinality(), flatBuild);
     long output =
-        atLeastOne(
-            product != Long.MAX_VALUE && denominator != Long.MAX_VALUE
-                ? product / atLeastOne(denominator)
-                : exactQuotient(
-                    BigInteger.valueOf(probe.cardinality()).multiply(BigInteger.valueOf(flatBuild)),
-                    domainProduct(keys)));
+        recursiveProbe
+            ? probe.cardinality()
+            : atLeastOne(
+                product != Long.MAX_VALUE && denominator != Long.MAX_VALUE
+                    ? product / atLeastOne(denominator)
+                    : exactQuotient(
+                        BigInteger.valueOf(probe.cardinality())
+                            .multiply(BigInteger.valueOf(flatBuild)),
+                        domainProduct(keys)));
+    long probeCost =
+        recursiveProbe
+            ? saturatingMultiply(build.cardinality(), NativeCostModel.RECURSIVE_EXTEND_SOURCE_COST)
+            : probe.cost();
     long cost =
         add(
-            add(add(add(probe.cost(), build.cost()), probe.cardinality()), output),
+            add(add(add(probeCost, build.cost()), probe.cardinality()), output),
             saturatingMultiply(BUILD_PENALTY, flatBuild));
     Map<String, Double> multipliers = new HashMap<>();
     Schema probeSchema = join.probe().schema();

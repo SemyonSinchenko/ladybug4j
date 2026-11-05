@@ -6,8 +6,8 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Native {@code PatternElement}: a start node followed by relationship/node chains. This stage
- * rejects named paths, so {@code pathName} is always empty.
+ * Native {@code PatternElement}: a start node followed by relationship/node chains. {@code
+ * pathName} is the {@code p} of {@code p = <pattern>}, empty for an anonymous pattern.
  */
 public record PatternElement(
     Optional<String> pathName,

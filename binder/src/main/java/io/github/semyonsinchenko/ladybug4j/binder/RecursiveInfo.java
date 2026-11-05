@@ -1,0 +1,58 @@
+package io.github.semyonsinchenko.ladybug4j.binder;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
+/**
+ * Native {@code RecursiveInfo} of a recursive relationship: the bound bounds, path semantic, the
+ * comprehension's intermediate node and relationship, the predicates split out of the comprehension
+ * {@code WHERE}, and the virtual {@code _LENGTH} property the {@code length} rewrite returns.
+ *
+ * <p>The intermediate node's entries are the recursive node's tables, the union of every source and
+ * destination table of the relationship tables. The intermediate relationship's entries are the
+ * relationship tables. Both are bound in a cleared scope and are not part of the query graph.
+ *
+ * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
+ */
+public record RecursiveInfo(
+    int lowerBound,
+    int upperBound,
+    PathSemantic semantic,
+    NodeExpression node,
+    RelExpression rel,
+    Optional<BoundExpression> relPredicate,
+    Optional<BoundExpression> nodePredicate,
+    PropertyExpression length) {
+
+  public RecursiveInfo {
+    if (lowerBound < 0) throw new IllegalArgumentException("lowerBound");
+    if (upperBound < lowerBound) throw new IllegalArgumentException("upperBound");
+    Objects.requireNonNull(semantic, "semantic");
+    Objects.requireNonNull(node, "node");
+    Objects.requireNonNull(rel, "rel");
+    Objects.requireNonNull(relPredicate, "relPredicate");
+    Objects.requireNonNull(nodePredicate, "nodePredicate");
+    Objects.requireNonNull(length, "length");
+    if (!length.propertyName().equals(LENGTH)) {
+      throw new IllegalArgumentException("the length property is " + LENGTH);
+    }
+  }
+
+  /** Native {@code InternalKeyword::LENGTH}. */
+  public static final String LENGTH = "_LENGTH";
+
+  /** The catalog IDs of the recursive relationship's inner tables, in entry order. */
+  public List<Long> relTableIds() {
+    List<Long> ids = new ArrayList<>(rel.entries().size());
+    for (CatalogEntry entry : rel.entries()) {
+      ids.add(entry.oid().value());
+    }
+    return List.copyOf(ids);
+  }
+}

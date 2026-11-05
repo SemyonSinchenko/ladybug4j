@@ -19,6 +19,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilt
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import java.util.List;
@@ -93,6 +94,7 @@ final class PlanPrinter {
           case Intersect intersect -> intersect.sipInfo();
           case ScanNodeTable _,
               Extend _,
+              RecursiveExtend _,
               NodeLabelFilter _,
               Flatten _,
               Filter _,
@@ -138,6 +140,7 @@ final class PlanPrinter {
               OrderBy _,
               MultiplicityReducer _,
               Limit _,
+              RecursiveExtend _,
               HashJoin _,
               Intersect _,
               CrossProduct _,
@@ -238,6 +241,7 @@ final class PlanPrinter {
           OrderBy _,
           MultiplicityReducer _,
           Limit _,
+          RecursiveExtend _,
           SemiMasker _,
           Accumulate _,
           CountRelTable _,

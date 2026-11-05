@@ -1,0 +1,38 @@
+encodeJoin HJ(b._ID){HJ(a._ID){}{IndexScan(a)}}{S(b)}
+#0 LIMIT[LIMIT 5]
+  schema: g0{_2_b.ID} g1{} g2{}
+  estimate: cardinality=5 cost=206
+#1 MULTIPLICITY_REDUCER[]
+  schema: g0{_2_b.ID} g1{} g2{}
+  estimate: cardinality=1 cost=206
+#2 PROJECTION[b.ID]
+  schema: g0{_2_b.ID} g1{} g2{}
+  estimate: cardinality=1 cost=206
+#3 HASH_JOIN[b._ID]
+  schema: g0{_0_a._ID,_2_b._ID,_8_._LENGTH,_2_b.ID} g1{} g2{}
+  alternatives: SemiMask(_2_b._ID)
+  estimate: cardinality=1 cost=206
+CHILD:
+    #4 HASH_JOIN[a._ID]
+      schema: g0{_0_a._ID,_2_b._ID,_8_._LENGTH} g1{}
+      alternatives: SemiMask(_0_a._ID)
+      sip: position=ON_BUILD dependency=BUILD_DEPENDS_ON_PROBE direction=BUILD_TO_PROBE
+      estimate: cardinality=1 cost=4
+    CHILD:
+        #5 RECURSIVE_EXTEND[a-[:knows*1..2]->b LIMIT 5 INPUT_MASKED]
+          schema: g0{_0_a._ID,_2_b._ID,_8_._LENGTH}
+          estimate: cardinality=1 cost=0
+    CHILD:
+        #6 SEMI_MASKER[a._ID]
+          schema: g0(single){_0_a._ID}
+          estimate: cardinality=1 cost=0
+        #7 SCAN_NODE_TABLE[a._ID ]
+          schema: g0(single){_0_a._ID}
+          scan: PRIMARY_KEY_SCAN(_0_a.ID=1) mode=NATIVE
+          estimate: cardinality=1 cost=0
+CHILD:
+    #8 SCAN_NODE_TABLE[b._ID b.ID]
+      schema: g0{_2_b._ID,_2_b.ID}
+      estimate: cardinality=100 cost=0
+TRACE LimitPushDownOptimizer
+  RECURSIVE_EXTEND[a-[:knows*1..2]->b]: limit 5 pushed into the recursive extend

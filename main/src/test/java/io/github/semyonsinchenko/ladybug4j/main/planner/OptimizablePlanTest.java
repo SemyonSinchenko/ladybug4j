@@ -14,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
@@ -172,6 +173,10 @@ class OptimizablePlanTest {
                             assertTrue(scan.pushedPredicates().isEmpty());
                           }
                           case Extend extend -> assertTrue(extend.pushedPredicates().isEmpty());
+                          case RecursiveExtend extend -> {
+                            assertTrue(extend.limit().isEmpty());
+                            assertTrue(!extend.inputNodeMasked() && !extend.outputNodeMasked());
+                          }
                           case OrderBy orderBy -> {
                             assertTrue(orderBy.skip().isEmpty());
                             assertTrue(orderBy.limit().isEmpty());

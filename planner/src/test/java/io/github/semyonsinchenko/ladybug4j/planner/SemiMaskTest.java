@@ -12,17 +12,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
+import io.github.semyonsinchenko.ladybug4j.binder.PathSemantic;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator.Checkpoint;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
 
 /** SIP information, semi maskers, and accumulates (design D6). */
@@ -198,15 +202,12 @@ class SemiMaskTest {
                   key, SemiMaskTargetType.SCAN_NODE, b.internalId(), List.of(1L), extendAToB()));
       assertUnsupported(join, key.name());
     }
-    for (SemiMaskTargetType target :
-        List.of(
-            SemiMaskTargetType.RECURSIVE_EXTEND_INPUT_NODE,
-            SemiMaskTargetType.RECURSIVE_EXTEND_OUTPUT_NODE,
-            SemiMaskTargetType.RECURSIVE_EXTEND_PATH_NODE,
-            SemiMaskTargetType.GDS_GRAPH_NODE)) {
-      assertUnsupported(
-          join(SipInfo.BUILD_TO_PROBE, scanB(), masker(target, extendAToB())), target.name());
-    }
+    assertUnsupported(
+        join(
+            SipInfo.BUILD_TO_PROBE,
+            scanB(),
+            masker(SemiMaskTargetType.GDS_GRAPH_NODE, extendAToB())),
+        SemiMaskTargetType.GDS_GRAPH_NODE.name());
     SipInfo forced =
         new SipInfo(
             SemiMaskPosition.ON_BUILD,
@@ -356,6 +357,159 @@ class SemiMaskTest {
                 List.of(0L),
                 extendAToB()));
     assertRejectedEverywhere(join);
+  }
+
+  // Recursive targets (task 4.5).
+
+  private final NodeExpression n = node("_12_n", "n", 2);
+  private final io.github.semyonsinchenko.ladybug4j.binder.BoundExpression nodePredicate =
+      TestExpressions.comparison(
+          io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType.GREATER_THAN,
+          prop(n, "ID"),
+          int64("_14_", 1));
+  private final RelExpression recursive =
+      TestExpressions.recursiveRel("_4_", a, b, n, 10, 1, 2, PathSemantic.WALK);
+  private final RelExpression recursiveWithNodePredicate =
+      TestExpressions.recursiveRel("_4_", a, b, n, 10, 1, 2, PathSemantic.WALK, nodePredicate);
+
+  private LogicalOperator scanA() {
+    return new ScanNodeTable(a, List.of(0L), List.of(), List.of());
+  }
+
+  private RecursiveExtend recursiveExtend(boolean inputMasked, boolean outputMasked) {
+    return new RecursiveExtend(
+        a,
+        b,
+        recursive,
+        ExtendDirection.FWD,
+        Optional.empty(),
+        OptionalLong.empty(),
+        inputMasked,
+        outputMasked);
+  }
+
+  @Test
+  void recursiveInputNodeTargetsAreResolved() {
+    RecursiveExtend extend = recursiveExtend(true, false);
+    SemiMasker masker =
+        new SemiMasker(
+            SemiMaskKeyType.NODE,
+            SemiMaskTargetType.RECURSIVE_EXTEND_INPUT_NODE,
+            a.internalId(),
+            List.of(0L),
+            scanA());
+    HashJoin join =
+        new HashJoin(
+            List.of(a.internalId()),
+            JoinType.INNER,
+            SipInfo.BUILD_TO_PROBE,
+            extend,
+            masker,
+            List.of(),
+            null);
+    LogicalPlan plan = new LogicalPlan(join, NO_RESULT);
+    assertDoesNotThrow(() -> validate(join, Checkpoint.PHYSICAL_MAPPING));
+    assertEquals(List.of(1), SemiMaskTargets.resolve(plan, 2));
+    assertTrue(plan.explain().contains("INPUT_MASKED"), plan.explain());
+  }
+
+  @Test
+  void recursiveOutputNodeTargetsAreResolved() {
+    RecursiveExtend extend = recursiveExtend(false, true);
+    SemiMasker masker =
+        new SemiMasker(
+            SemiMaskKeyType.NODE,
+            SemiMaskTargetType.RECURSIVE_EXTEND_OUTPUT_NODE,
+            b.internalId(),
+            List.of(1L),
+            scanB());
+    HashJoin join =
+        new HashJoin(
+            List.of(b.internalId()),
+            JoinType.INNER,
+            SipInfo.BUILD_TO_PROBE,
+            extend,
+            masker,
+            List.of(),
+            null);
+    LogicalPlan plan = new LogicalPlan(join, NO_RESULT);
+    assertDoesNotThrow(() -> validate(join, Checkpoint.PHYSICAL_MAPPING));
+    assertEquals(List.of(1), SemiMaskTargets.resolve(plan, 2));
+    assertTrue(plan.explain().contains("OUTPUT_MASKED"), plan.explain());
+  }
+
+  @Test
+  void pathNodeMaskerTargetsItsOwningRecursiveExtend() {
+    ScanNodeTable scan = new ScanNodeTable(n, List.of(2L), List.of(prop(n, "ID")), List.of());
+    Filter filter = new Filter(nodePredicate, scan);
+    SemiMasker masker =
+        new SemiMasker(
+            SemiMaskKeyType.NODE,
+            SemiMaskTargetType.RECURSIVE_EXTEND_PATH_NODE,
+            n.internalId(),
+            List.of(2L),
+            filter);
+    RecursiveExtend extend =
+        new RecursiveExtend(
+            a,
+            b,
+            recursiveWithNodePredicate,
+            ExtendDirection.FWD,
+            Optional.of(masker),
+            OptionalLong.empty(),
+            false,
+            false);
+    LogicalPlan plan = new LogicalPlan(extend, NO_RESULT);
+    assertDoesNotThrow(() -> validate(extend, Checkpoint.PHYSICAL_MAPPING));
+    assertDoesNotThrow(() -> validate(extend, Checkpoint.PLANNER_OUTPUT));
+    assertEquals(List.of(0), SemiMaskTargets.resolve(plan, 1));
+    assertTrue(plan.explain().contains("PATH_NODE"), plan.explain());
+  }
+
+  @Test
+  void pathNodeMaskerOutsideAnExtendIsRejected() {
+    ScanNodeTable scan = new ScanNodeTable(n, List.of(2L), List.of(prop(n, "ID")), List.of());
+    SemiMasker masker =
+        new SemiMasker(
+            SemiMaskKeyType.NODE,
+            SemiMaskTargetType.RECURSIVE_EXTEND_PATH_NODE,
+            n.internalId(),
+            List.of(2L),
+            scan);
+    assertRejectedEverywhere(masker);
+  }
+
+  @Test
+  void recursiveMaskerWithoutATargetIsRejected() {
+    RecursiveExtend extend = recursiveExtend(false, false);
+    SemiMasker masker =
+        new SemiMasker(
+            SemiMaskKeyType.NODE,
+            SemiMaskTargetType.RECURSIVE_EXTEND_INPUT_NODE,
+            a.internalId(),
+            List.of(0L),
+            scanA());
+    HashJoin join =
+        new HashJoin(
+            List.of(a.internalId()),
+            JoinType.INNER,
+            SipInfo.BUILD_TO_PROBE,
+            new ScanNodeTable(b, List.of(1L), List.of(), List.of()),
+            masker,
+            List.of(),
+            null);
+    assertRejectedEverywhere(join);
+    // A masker that resolves to the extend but whose flag is not set is rejected too.
+    HashJoin wrongFlag =
+        new HashJoin(
+            List.of(a.internalId()),
+            JoinType.INNER,
+            SipInfo.BUILD_TO_PROBE,
+            extend,
+            masker,
+            List.of(),
+            null);
+    assertRejectedEverywhere(wrongFlag);
   }
 
   private static void assertUnsupported(LogicalOperator root, String detail) {

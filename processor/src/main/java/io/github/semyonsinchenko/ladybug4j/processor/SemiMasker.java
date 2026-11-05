@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargetType;
 import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -35,6 +36,7 @@ public final class SemiMasker implements PhysicalOperator {
   private final long[] cardinalities;
   private final List<Integer> targetIds;
   private final String direction;
+  private final SemiMaskTargetType targetType;
   private final int[] outputScope;
   private final int hash;
 
@@ -47,6 +49,7 @@ public final class SemiMasker implements PhysicalOperator {
       long[] cardinalities,
       List<Integer> targetIds,
       String direction,
+      SemiMaskTargetType targetType,
       int[] outputScope) {
     this.id = id;
     this.child = child;
@@ -56,6 +59,7 @@ public final class SemiMasker implements PhysicalOperator {
     this.cardinalities = cardinalities.clone();
     this.targetIds = List.copyOf(targetIds);
     this.direction = direction;
+    this.targetType = targetType;
     this.outputScope = outputScope.clone();
     this.hash = 31 * id + PhysicalOperatorType.SEMI_MASKER.stableCode();
   }
@@ -88,9 +92,14 @@ public final class SemiMasker implements PhysicalOperator {
     return targetIds;
   }
 
+  /** The native target kind of this masker. */
+  SemiMaskTargetType targetType() {
+    return targetType;
+  }
+
   @Override
   public OperatorSharedState createSharedState(ExecutionContext context) {
-    return new Masks(id, context, tableIds, cardinalities);
+    return new Masks(id, context, tableIds, cardinalities, targetType);
   }
 
   @Override
@@ -146,6 +155,8 @@ public final class SemiMasker implements PhysicalOperator {
         + Arrays.toString(tableIds)
         + " targets="
         + targetIds
+        + " targetType="
+        + targetType
         + " sip="
         + direction;
   }
@@ -172,17 +183,29 @@ public final class SemiMasker implements PhysicalOperator {
     private final MemoryGovernor governor;
     private final long[] tableIds;
     private final long[] cardinalities;
+    private final SemiMaskTargetType targetType;
     private final List<SemiMask[]> locals = new ArrayList<>();
     private SemiMask[] merged;
     private long accountedBytes;
     private boolean closed;
 
-    Masks(int operatorId, ExecutionContext context, long[] tableIds, long[] cardinalities) {
+    Masks(
+        int operatorId,
+        ExecutionContext context,
+        long[] tableIds,
+        long[] cardinalities,
+        SemiMaskTargetType targetType) {
       this.operatorId = operatorId;
       this.context = context;
       this.governor = context.governor();
       this.tableIds = tableIds;
       this.cardinalities = cardinalities;
+      this.targetType = targetType;
+    }
+
+    /** The native target kind of the masker that created this state. */
+    SemiMaskTargetType targetType() {
+      return targetType;
     }
 
     /** Creates and registers one worker's local masks, one per node table. */

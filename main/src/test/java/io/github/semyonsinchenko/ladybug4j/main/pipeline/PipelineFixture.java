@@ -216,7 +216,7 @@ public final class PipelineFixture implements AutoCloseable {
     return execute(plan, options, executionGovernor, scheduler, StageBindings.NONE);
   }
 
-  private Run execute(
+  Run execute(
       PhysicalPlan plan,
       ExecutionOptions options,
       MemoryGovernor executionGovernor,

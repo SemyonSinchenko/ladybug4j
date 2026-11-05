@@ -523,16 +523,38 @@
   query: "MATCH (a:Person) RETURN *"
   feature: STAR_PROJECTION
   span: "*"
-- id: unsupported-named-path
-  intent: unsupported
-  query: "MATCH p = (a:Person)-[:knows]->(b:Person) RETURN a.ID"
-  feature: NAMED_PATH
-  span: "p = (a:Person)-[:knows]->(b:Person)"
 - id: unsupported-recursive-relationship
   intent: unsupported
-  query: "MATCH (a:Person)-[e:knows*1..3]->(b:Person) RETURN b.ID"
+  query: "MATCH (a:Person)-[e:knows* SHORTEST 1..3]->(b:Person) RETURN b.ID"
   feature: RECURSIVE_RELATIONSHIP
-  span: "*1..3"
+  span: "-[e:knows* SHORTEST 1..3]->"
+- id: parsed-named-path
+  intent: parsed
+  query: "MATCH p = (a:Person)-[:knows*1..2]->(b:Person) RETURN length(p)"
+- id: parsed-recursive-range-default
+  intent: parsed
+  query: "MATCH (a:Person)-[e:knows*]->(b:Person) RETURN b.ID"
+- id: parsed-recursive-range-exact
+  intent: parsed
+  query: "MATCH (a:Person)-[e:knows*2]->(b:Person) RETURN b.ID"
+- id: parsed-recursive-range-open-lower
+  intent: parsed
+  query: "MATCH (a:Person)-[e:knows*..3]->(b:Person) RETURN b.ID"
+- id: parsed-recursive-range-open-upper
+  intent: parsed
+  query: "MATCH (a:Person)-[e:knows*2..]->(b:Person) RETURN b.ID"
+- id: parsed-recursive-range-bounded
+  intent: parsed
+  query: "MATCH (a:Person)-[e:knows*1..3]->(b:Person) RETURN b.ID"
+- id: parsed-recursive-trail
+  intent: parsed
+  query: "MATCH (a:Person)-[e:knows* TRAIL 1..2]->(b:Person) RETURN b.ID"
+- id: parsed-recursive-acyclic
+  intent: parsed
+  query: "MATCH (a:Person)-[e:knows* ACYCLIC 1..2]->(b:Person) RETURN b.ID"
+- id: parsed-recursive-comprehension
+  intent: parsed
+  query: "MATCH (a:Person)-[e:knows*1..2 (r, n | WHERE r.creationDate IS NOT NULL)]->(b:Person) RETURN b.ID"
 - id: unsupported-arithmetic-operator
   intent: unsupported
   query: "MATCH (a:Person) RETURN a.x + 2"

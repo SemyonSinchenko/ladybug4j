@@ -28,6 +28,9 @@ final class RelState {
   /** Replaced by the self-loop rewrite. */
   NodeState dst;
 
+  /** Set once a variable-length pattern's recursive details are bound; null otherwise. */
+  RecursiveInfo recursive;
+
   final Map<String, NodeState.PropertyData> propertyData = new LinkedHashMap<>();
 
   RelState(
@@ -57,6 +60,33 @@ final class RelState {
     this.span = span;
   }
 
+  /** The intermediate relationship of a recursive comprehension, which has no endpoints. */
+  static RelState comprehension(
+      String uniqueName,
+      String variableName,
+      List<CatalogEntry> entries,
+      boolean undirected,
+      String directionVariableName,
+      List<PropertyExpression> properties,
+      PropertyExpression internalId,
+      SourceSpan span) {
+    RelState rel =
+        new RelState(
+            uniqueName,
+            variableName,
+            entries,
+            null,
+            null,
+            null,
+            null,
+            undirected,
+            directionVariableName,
+            properties,
+            internalId,
+            span);
+    return rel;
+  }
+
   RelExpression snapshot() {
     return snapshot(null, span);
   }
@@ -67,19 +97,20 @@ final class RelState {
         uniqueName,
         variableName,
         entries,
-        src.uniqueName,
-        dst.uniqueName,
-        left.uniqueName,
-        right.uniqueName,
+        src == null ? "" : src.uniqueName,
+        dst == null ? "" : dst.uniqueName,
+        left == null ? "" : left.uniqueName,
+        right == null ? "" : right.uniqueName,
         undirected,
         directionVariableName,
         properties,
         internalId,
+        java.util.Optional.ofNullable(recursive),
         alias,
         referenceSpan);
   }
 
   boolean isSelfLoop() {
-    return src.uniqueName.equals(dst.uniqueName);
+    return src != null && dst != null && src.uniqueName.equals(dst.uniqueName);
   }
 }

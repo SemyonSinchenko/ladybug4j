@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.Determinism;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
@@ -10,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLambdaExpression;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * A bound, typed, catalog-resolved expression mirroring the native {@code binder::Expression}
@@ -26,6 +28,15 @@ import java.util.Objects;
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}); safe to share between threads.
  */
 public sealed interface BoundExpression {
+
+  /**
+   * The native {@code RECURSIVE_REL} type every path value carries. It is a bind-time marker only:
+   * path values are a placeholder until change 114, so no plan produces a vector of this type and
+   * its struct fields stay empty.
+   */
+  LogicalType RECURSIVE_REL =
+      LogicalType.withExtraTypeInfo(
+          LogicalTypeId.RECURSIVE_REL, new LogicalType.StructTypeInfo(List.of()));
 
   /** Native {@code Expression::getUniqueName}. */
   String uniqueName();
@@ -166,10 +177,11 @@ public sealed interface BoundExpression {
   }
 
   /**
-   * A non-recursive relationship pattern ({@code PATTERN} of type {@code REL}): rel-group entries
-   * sorted by table ID, source and destination node unique names after arrow normalization, the
-   * left and right node unique names as written, the direction type, the undirected {@code
-   * _DIRECTION} variable's unique name, and every property including {@code _ID}.
+   * A relationship pattern: rel-group entries sorted by table ID, source and destination node
+   * unique names after arrow normalization, the left and right node unique names as written, the
+   * direction type, the undirected {@code _DIRECTION} variable's unique name, and every property
+   * including {@code _ID}. A variable-length pattern additionally carries {@link RecursiveInfo} and
+   * has native type {@code RECURSIVE_REL}; it is a bind-time marker and never a vector type here.
    */
   record RelExpression(
       String uniqueName,
@@ -183,6 +195,7 @@ public sealed interface BoundExpression {
       String directionVariableName,
       List<PropertyExpression> properties,
       PropertyExpression internalId,
+      Optional<RecursiveInfo> recursive,
       String alias,
       SourceSpan span)
       implements BoundExpression {
@@ -200,6 +213,7 @@ public sealed interface BoundExpression {
       }
       properties = List.copyOf(properties);
       Objects.requireNonNull(internalId, "internalId");
+      Objects.requireNonNull(recursive, "recursive");
       Objects.requireNonNull(span, "span");
     }
 
@@ -210,7 +224,12 @@ public sealed interface BoundExpression {
 
     @Override
     public LogicalType type() {
-      return LogicalType.REL;
+      return recursive.isPresent() ? RECURSIVE_REL : LogicalType.REL;
+    }
+
+    /** Whether this is a variable-length pattern. */
+    public boolean isRecursive() {
+      return recursive.isPresent();
     }
 
     @Override
@@ -237,10 +256,73 @@ public sealed interface BoundExpression {
           directionVariableName,
           properties,
           internalId,
+          recursive,
           alias,
           span);
     }
 
+    @Override
+    public String renderInternal() {
+      return variableName;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof BoundExpression that && uniqueName.equals(that.uniqueName());
+    }
+
+    @Override
+    public int hashCode() {
+      return uniqueName.hashCode();
+    }
+  }
+
+  /**
+   * Native {@code PathExpression}: a named path over the pattern element's nodes and relationships,
+   * in pattern order. Type {@code RECURSIVE_REL}; a path value is a placeholder until change 114,
+   * so only {@code length} rewrites it.
+   */
+  record PathExpression(
+      String uniqueName,
+      String variableName,
+      List<BoundExpression> elements,
+      String alias,
+      SourceSpan span)
+      implements BoundExpression {
+
+    public PathExpression {
+      Objects.requireNonNull(uniqueName, "uniqueName");
+      Objects.requireNonNull(variableName, "variableName");
+      elements = List.copyOf(elements);
+      Objects.requireNonNull(span, "span");
+    }
+
+    @Override
+    public ExpressionType expressionType() {
+      return ExpressionType.PATH;
+    }
+
+    @Override
+    public LogicalType type() {
+      return RECURSIVE_REL;
+    }
+
+    @Override
+    public boolean nullable() {
+      return false;
+    }
+
+    @Override
+    public List<BoundExpression> children() {
+      return elements;
+    }
+
+    @Override
+    public PathExpression withAlias(String alias) {
+      return new PathExpression(uniqueName, variableName, elements, alias, span);
+    }
+
+    /** Native {@code PathExpression::toStringInternal}: the path variable name. */
     @Override
     public String renderInternal() {
       return variableName;

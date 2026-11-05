@@ -47,7 +47,6 @@ public enum UnsupportedSyntax implements StableCode {
   JOIN_HINT(50, Category.CLAUSE),
   STAR_PROJECTION(51, Category.CLAUSE),
 
-  NAMED_PATH(60, Category.PATTERN),
   RECURSIVE_RELATIONSHIP(61, Category.PATTERN),
 
   ARITHMETIC_OPERATOR(80, Category.EXPRESSION),

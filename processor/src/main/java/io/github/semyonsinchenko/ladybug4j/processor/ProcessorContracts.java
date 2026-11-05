@@ -574,9 +574,9 @@ public final class ProcessorContracts {
               StateOwnership.IMMUTABLE_PLAN,
               StateOwnership.EXECUTION_GLOBAL,
               StateOwnership.WORKER_LOCAL),
-          "node-key maskers of node-scan and extension targets: per-worker bitmaps merged by union"
-              + " at finalize, mask edges ordering every producer pipeline before its consumers;"
-              + " path and node-ID-list keys and recursive-extend or GDS targets are not mapped");
+          "node-key maskers of node-scan, extension, and recursive-extend targets: per-worker"
+              + " bitmaps merged by union at finalize, mask edges ordering every producer pipeline"
+              + " before its consumers; path and node-ID-list keys and GDS targets are not mapped");
 
   /** Deferred physical contract Intersect. */
   public static final SupportEntry INTERSECT =
@@ -660,6 +660,17 @@ public final class ProcessorContracts {
               + " filter; LIMIT 0 stores nothing; memory denial fails with"
               + " LBJ-processor-memory-limit; no spilling");
 
+  /** RecursiveExtend: the variable-length search of a recursive pattern (change 111). */
+  public static final SupportEntry RECURSIVE_EXTEND =
+      implemented(
+          "processor",
+          "RecursiveExtend",
+          "LBJ-processor-recursive-extend",
+          Set.of(StateOwnership.IMMUTABLE_PLAN, StateOwnership.EXECUTION_GLOBAL),
+          "variable-length walk, TRAIL and ACYCLIC patterns without path values (path values:"
+              + " LBJ-binder-recursive-path until change 114); shortest paths unsupported until"
+              + " change 144");
+
   /** Deferred physical contract CountRelTable. */
   public static final SupportEntry COUNT_REL_TABLE =
       placeholder("processor", "CountRelTable", "LBJ-processor-count-rel-table");
@@ -737,6 +748,7 @@ public final class ProcessorContracts {
         AGGREGATE,
         DISTINCT,
         ORDER_BY,
+        RECURSIVE_EXTEND,
         COUNT_REL_TABLE,
         PHYSICAL_OPERATOR_KIND);
   }

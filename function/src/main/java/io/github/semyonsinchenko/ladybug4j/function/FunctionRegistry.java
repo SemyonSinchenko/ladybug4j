@@ -30,9 +30,10 @@ import java.util.Optional;
  * {@code IS_NOT_NULL} are expression operators natively, not catalog functions, so they never
  * resolve by function-call name.
  *
- * <p>Registered rewrite function sets: {@code ID} with native's {@code (NODE)}, {@code (REL)}, and
- * {@code (STRUCT)} overloads, in that order. Native rewrite functions have no return type and no
- * kernel, so a {@link RewriteFunctionSet} carries only its parameter-type lists.
+ * <p>Registered rewrite function sets in native registration order: {@code ID} with {@code (NODE)},
+ * {@code (REL)}, and {@code (STRUCT)}, then {@code LENGTH} with {@code (RECURSIVE_REL)}. Native
+ * rewrite functions have no return type and no kernel, so a {@link RewriteFunctionSet} carries only
+ * its parameter-type lists.
  *
  * <p>Lifetime: immutable configuration built once ({@code IMMUTABLE_PLAN}); safe to share.
  */
@@ -44,7 +45,7 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change109";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change111";
 
   private static final String NATIVE_NAMES =
       "native-function-names-" + NativeFormat.NATIVE_TAG + ".txt";
@@ -238,8 +239,24 @@ public final class FunctionRegistry {
                 List.of(LogicalTypeId.NODE),
                 List.of(LogicalTypeId.REL),
                 List.of(LogicalTypeId.STRUCT))));
+    // Native function_collection.cpp registers ID before LENGTH; both are rewrites over their
+    // declared parameter types. LENGTH is a rewrite over RECURSIVE_REL.
+    FunctionOverload length =
+        scalar(
+            "LENGTH",
+            List.of(LogicalTypeId.RECURSIVE_REL),
+            LogicalTypeId.INT64,
+            NullRule.PROPAGATE,
+            ErrorBehavior.NEVER,
+            ScalarImplementation.UNIMPLEMENTED,
+            VectorCapability.SCALAR_ONLY);
+    register(descriptors, new FunctionDescriptor("LENGTH", FunctionKind.REWRITE, List.of(length)));
+    rewriteSets.put(
+        "LENGTH", new RewriteFunctionSet("LENGTH", List.of(List.of(LogicalTypeId.RECURSIVE_REL))));
     return new FunctionRegistry(
-        Map.copyOf(descriptors), Map.copyOf(rewriteSets), readNativeEntryKinds());
+        Map.copyOf(descriptors),
+        java.util.Collections.unmodifiableMap(new LinkedHashMap<>(rewriteSets)),
+        readNativeEntryKinds());
   }
 
   /** The registry version recorded by bound statements. */

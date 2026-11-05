@@ -138,6 +138,7 @@ class SemiMaskerTest {
         cardinalities,
         targetIds,
         "BUILD_TO_PROBE",
+        io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargetType.SCAN_NODE,
         new int[] {0, 1});
   }
 
@@ -261,7 +262,13 @@ class SemiMaskerTest {
   void masksCannotBeReadBeforeTheyAreMerged() {
     MemoryScope scope = MemoryScope.create("early", ScopeRole.QUERY);
     ExecutionContext context = TestPlans.context(governor, scope, ExecutionOptions.withThreads(1));
-    SemiMasker.Masks masks = new SemiMasker.Masks(0, context, new long[] {7}, new long[] {100});
+    SemiMasker.Masks masks =
+        new SemiMasker.Masks(
+            0,
+            context,
+            new long[] {7},
+            new long[] {100},
+            io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargetType.SCAN_NODE);
     masks.register();
     assertThrows(IllegalStateException.class, () -> masks.merged(7));
     masks.close();

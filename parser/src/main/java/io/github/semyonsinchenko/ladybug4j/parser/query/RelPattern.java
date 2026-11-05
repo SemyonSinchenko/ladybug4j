@@ -6,8 +6,9 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Native {@code RelPattern}. This stage rejects recursive relationships, so the rel type is always
- * {@link QueryRelType#NON_RECURSIVE} and native's recursive info is not modeled.
+ * Native {@code RelPattern}. A fixed-length pattern has no recursive details and type {@link
+ * QueryRelType#NON_RECURSIVE}; a variable-length one carries {@link RecursiveRelPatternInfo} and
+ * one of the {@code VARIABLE_LENGTH_*} kinds.
  */
 public record RelPattern(
     Optional<String> variable,
@@ -15,6 +16,7 @@ public record RelPattern(
     QueryRelType relType,
     ArrowDirection direction,
     List<PropertyEntry> properties,
+    Optional<RecursiveRelPatternInfo> recursive,
     SourceSpan span) {
 
   public RelPattern {
@@ -23,6 +25,27 @@ public record RelPattern(
     Objects.requireNonNull(relType, "relType");
     Objects.requireNonNull(direction, "direction");
     properties = List.copyOf(properties);
+    Objects.requireNonNull(recursive, "recursive");
     Objects.requireNonNull(span, "span");
+    boolean variableLength =
+        switch (relType) {
+          case NON_RECURSIVE -> false;
+          case VARIABLE_LENGTH_WALK, VARIABLE_LENGTH_TRAIL, VARIABLE_LENGTH_ACYCLIC -> true;
+          case SHORTEST, ALL_SHORTEST, WEIGHTED_SHORTEST, ALL_WEIGHTED_SHORTEST -> false;
+        };
+    if (variableLength != recursive.isPresent()) {
+      throw new IllegalArgumentException("only variable-length patterns carry recursive info");
+    }
+  }
+
+  /** A non-recursive pattern without native recursive info. */
+  public RelPattern(
+      Optional<String> variable,
+      List<String> tableNames,
+      QueryRelType relType,
+      ArrowDirection direction,
+      List<PropertyEntry> properties,
+      SourceSpan span) {
+    this(variable, tableNames, relType, direction, properties, Optional.empty(), span);
   }
 }

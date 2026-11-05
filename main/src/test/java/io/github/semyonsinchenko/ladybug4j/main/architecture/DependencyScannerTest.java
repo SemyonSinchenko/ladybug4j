@@ -144,6 +144,77 @@ class DependencyScannerTest {
     Files.write(file, bytes);
   }
 
+  /** A class whose static method calls a method whose descriptor names {@code parameterType}. */
+  private static byte[] classCallingWithParameter(
+      String internalName, String ownerInternalName, String parameterType) {
+    ClassDesc parameter = ClassDesc.ofInternalName(parameterType);
+    return ClassFile.of()
+        .build(
+            ClassDesc.ofInternalName(internalName),
+            builder ->
+                builder.withMethodBody(
+                    "fixtureCall",
+                    MethodTypeDesc.of(ConstantDescs.CD_void),
+                    0x0008,
+                    code -> {
+                      code.aconst_null();
+                      code.invokestatic(
+                          ClassDesc.ofInternalName(ownerInternalName),
+                          "fixtureMethod",
+                          MethodTypeDesc.of(ConstantDescs.CD_void, parameter));
+                      code.return_();
+                    }));
+  }
+
+  /** A record whose component-name list spells a sequence that a descriptor regex could misread. */
+  private static byte[] recordWithComponentNames(String internalName, String... components) {
+    List<java.lang.classfile.attribute.RecordComponentInfo> infos = new ArrayList<>();
+    for (String component : components) {
+      infos.add(
+          java.lang.classfile.attribute.RecordComponentInfo.of(component, ConstantDescs.CD_Object));
+    }
+    return ClassFile.of()
+        .build(
+            ClassDesc.ofInternalName(internalName),
+            builder ->
+                builder
+                    .withFlags(0x0001 | 0x0010 | 0x10000)
+                    .withSuperclass(ClassDesc.of("java.lang.Record"))
+                    .with(java.lang.classfile.attribute.RecordAttribute.of(infos)));
+  }
+
+  @Test
+  void recordComponentNamesAreNotMistakenForDescriptors() throws IOException {
+    Map<String, Path> dirs = fixtureDirs("parser");
+    String internalName = "io/github/semyonsinchenko/ladybug4j/parser/query/FixtureRecursiveRel";
+    write(
+        dirs,
+        internalName,
+        recordWithComponentNames(
+            internalName, "lowerBound", "hasProjectionLists", "comprehensionSpan", "span"));
+    assertEquals(List.of(), new DependencyScanner(allowedEdges()).scan(dirs));
+    assertTrue(
+        !DependencyScanner.looksLikeDescriptor(
+            "lowerBound;hasProjectionLists;comprehensionSpan;span"));
+    assertTrue(DependencyScanner.looksLikeDescriptor("(Ljava/lang/String;)V"));
+    assertTrue(DependencyScanner.looksLikeDescriptor("Ljava/util/List<Ljava/lang/String;>;"));
+  }
+
+  @Test
+  void detectsAForbiddenTypeReachedOnlyThroughACalledMethodDescriptor() throws IOException {
+    Map<String, Path> dirs = fixtureDirs("parser");
+    String internalName = "io/github/semyonsinchenko/ladybug4j/parser/stub/CallsWithArrow";
+    write(
+        dirs,
+        internalName,
+        classCallingWithParameter(
+            internalName, "java/util/Objects", "org/apache/arrow/memory/ArrowBuf"));
+    List<Violation> violations = new DependencyScanner(allowedEdges()).scan(dirs);
+    assertEquals(1, violations.size(), violations.toString());
+    assertEquals("parser-forbidden-reference", violations.get(0).rule());
+    assertTrue(violations.get(0).detail().contains("org/apache/arrow"), violations.toString());
+  }
+
   @Test
   void detectsStorageFormatReferenceToArrow() throws IOException {
     Map<String, Path> dirs = fixtureDirs("storage");

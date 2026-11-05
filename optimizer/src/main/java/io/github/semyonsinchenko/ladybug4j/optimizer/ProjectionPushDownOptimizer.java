@@ -26,6 +26,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilt
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.PushedPredicate;
@@ -126,6 +127,7 @@ final class ProjectionPushDownOptimizer extends NativePass {
           OrderBy _,
           MultiplicityReducer _,
           Limit _,
+          RecursiveExtend _,
           Intersect _,
           CrossProduct _,
           SemiMasker _,
@@ -189,6 +191,7 @@ final class ProjectionPushDownOptimizer extends NativePass {
       case QueryPrimaryKeyLookup lookup -> result.add(lookup.key());
       case ScanNodeTable _,
           Extend _,
+          RecursiveExtend _,
           Flatten _,
           Projection _,
           MultiplicityReducer _,
@@ -223,6 +226,7 @@ final class ProjectionPushDownOptimizer extends NativePass {
       case LiteralExpression _,
           ScalarFunctionExpression _,
           AggregateFunctionExpression _,
+          BoundExpression.PathExpression _,
           BoundExpression.LambdaExpression _,
           BoundExpression.VariableExpression _ -> {
         for (BoundExpression child : expression.children()) {

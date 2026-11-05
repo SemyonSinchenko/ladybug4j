@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Limit;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityReducer;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative;
 import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.ExistenceCandidate;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
@@ -50,6 +51,12 @@ final class ExistenceRewriter implements OptimizerPass {
           if (!(operator instanceof Aggregate aggregate) || !hasCandidate(aggregate)) {
             return operator;
           }
+          if (containsRecursiveExtend(aggregate.child())) {
+            context.reason(
+                Describe.operator(aggregate)
+                    + ": existence rewrite declined, the input contains a recursive extend");
+            return operator;
+          }
           AggregateFunctionExpression count = aggregate.aggregates().getFirst();
           if (!count.children().isEmpty() && !nonNull(count.children().getFirst())) {
             context.reason(
@@ -74,6 +81,19 @@ final class ExistenceRewriter implements OptimizerPass {
               Describe.operator(aggregate) + ": existence check reads LIMIT 1 of its input");
           return new Aggregate(aggregate.keys(), aggregate.aggregates(), limited, alternatives);
         });
+  }
+
+  /** Native's existence rewrite is a row-count shortcut; a recursive extend keeps its plan. */
+  private static boolean containsRecursiveExtend(LogicalOperator operator) {
+    if (operator instanceof RecursiveExtend) {
+      return true;
+    }
+    for (LogicalOperator child : operator.children()) {
+      if (containsRecursiveExtend(child)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static boolean hasCandidate(Aggregate aggregate) {

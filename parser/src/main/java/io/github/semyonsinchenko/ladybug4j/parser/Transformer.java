@@ -22,6 +22,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.query.ProjectionItem;
 import io.github.semyonsinchenko.ladybug4j.parser.query.PropertyEntry;
 import io.github.semyonsinchenko.ladybug4j.parser.query.QueryRelType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ReadingClause;
+import io.github.semyonsinchenko.ladybug4j.parser.query.RecursiveRelPatternInfo;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RelPattern;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ReturnClause;
@@ -217,21 +218,24 @@ final class Transformer {
   private List<PatternElement> transformPattern(CypherParser.OC_PatternContext ctx) {
     List<PatternElement> patternElements = new ArrayList<>();
     for (CypherParser.OC_PatternPartContext patternPart : ctx.oC_PatternPart()) {
-      if (patternPart.oC_Variable() != null) {
-        throw unsupported(UnsupportedSyntax.NAMED_PATH, patternPart);
-      }
+      Optional<String> pathName =
+          patternPart.oC_Variable() == null
+              ? Optional.empty()
+              : Optional.of(transformVariable(patternPart.oC_Variable()));
       patternElements.add(
           transformPatternElement(
-              patternPart.oC_AnonymousPatternPart().oC_PatternElement(), span(patternPart)));
+              patternPart.oC_AnonymousPatternPart().oC_PatternElement(),
+              pathName,
+              span(patternPart)));
     }
     return patternElements;
   }
 
   private PatternElement transformPatternElement(
-      CypherParser.OC_PatternElementContext ctx, SourceSpan span) {
+      CypherParser.OC_PatternElementContext ctx, Optional<String> pathName, SourceSpan span) {
     if (ctx.oC_PatternElement() != null) {
       // Parenthesized pattern element; native unwraps it.
-      return transformPatternElement(ctx.oC_PatternElement(), span);
+      return transformPatternElement(ctx.oC_PatternElement(), pathName, span);
     }
     NodePattern firstNode = transformNodePattern(ctx.oC_NodePattern());
     List<PatternElementChain> chains = new ArrayList<>();
@@ -240,7 +244,7 @@ final class Transformer {
       NodePattern node = transformNodePattern(chain.oC_NodePattern());
       chains.add(new PatternElementChain(relationship, node, span(chain)));
     }
-    return new PatternElement(Optional.empty(), firstNode, chains, span);
+    return new PatternElement(pathName, firstNode, chains, span);
   }
 
   private NodePattern transformNodePattern(CypherParser.OC_NodePatternContext ctx) {
@@ -264,18 +268,28 @@ final class Transformer {
     Optional<String> variable = Optional.empty();
     List<String> relTypes = new ArrayList<>();
     List<PropertyEntry> properties = List.of();
+    QueryRelType relType = QueryRelType.NON_RECURSIVE;
+    Optional<RecursiveRelPatternInfo> recursive = Optional.empty();
     if (detail != null) {
       if (detail.oC_Variable() != null) {
         variable = Optional.of(transformVariable(detail.oC_Variable()));
       }
       if (detail.oC_RelationshipTypes() != null) {
-        for (CypherParser.OC_RelTypeNameContext relType :
+        for (CypherParser.OC_RelTypeNameContext relTypeName :
             detail.oC_RelationshipTypes().oC_RelTypeName()) {
-          relTypes.add(transformSchemaName(relType.oC_SchemaName()));
+          relTypes.add(transformSchemaName(relTypeName.oC_SchemaName()));
         }
       }
       if (detail.iC_RecursiveDetail() != null) {
-        throw unsupported(UnsupportedSyntax.RECURSIVE_RELATIONSHIP, detail.iC_RecursiveDetail());
+        relType = recursiveRelType(detail.iC_RecursiveDetail());
+        if (relType == QueryRelType.SHORTEST
+            || relType == QueryRelType.ALL_SHORTEST
+            || relType == QueryRelType.WEIGHTED_SHORTEST
+            || relType == QueryRelType.ALL_WEIGHTED_SHORTEST) {
+          // Native parses the shortest kinds; this stage does not transform their plans yet.
+          throw unsupported(UnsupportedSyntax.RECURSIVE_RELATIONSHIP, ctx);
+        }
+        recursive = Optional.of(transformRecursiveDetail(detail.iC_RecursiveDetail()));
       }
       if (detail.iC_Properties() != null) {
         properties = transformProperties(detail.iC_Properties());
@@ -289,8 +303,86 @@ final class Transformer {
     } else {
       direction = ArrowDirection.BOTH;
     }
-    return new RelPattern(
-        variable, relTypes, QueryRelType.NON_RECURSIVE, direction, properties, span(ctx));
+    return new RelPattern(variable, relTypes, relType, direction, properties, recursive, span(ctx));
+  }
+
+  /** Native {@code transformRelationshipPattern}: the kind comes only from the type keyword. */
+  private static QueryRelType recursiveRelType(CypherParser.IC_RecursiveDetailContext detail) {
+    CypherParser.IC_RecursiveTypeContext type = detail.iC_RecursiveType();
+    if (type == null) return QueryRelType.VARIABLE_LENGTH_WALK;
+    if (type.WSHORTEST() != null) {
+      return type.ALL() != null
+          ? QueryRelType.ALL_WEIGHTED_SHORTEST
+          : QueryRelType.WEIGHTED_SHORTEST;
+    }
+    if (type.SHORTEST() != null) {
+      return type.ALL() != null ? QueryRelType.ALL_SHORTEST : QueryRelType.SHORTEST;
+    }
+    if (type.TRAIL() != null) return QueryRelType.VARIABLE_LENGTH_TRAIL;
+    if (type.ACYCLIC() != null) return QueryRelType.VARIABLE_LENGTH_ACYCLIC;
+    return QueryRelType.VARIABLE_LENGTH_WALK;
+  }
+
+  /**
+   * Native bounds defaults: no range is {@code ("1", "")}, {@code *k} sets both texts to {@code k},
+   * {@code *..u} leaves the lower bound at {@code 1}, and {@code *l..} leaves the upper bound
+   * empty.
+   */
+  private RecursiveRelPatternInfo transformRecursiveDetail(
+      CypherParser.IC_RecursiveDetailContext detail) {
+    String lowerBound = "1";
+    String upperBound = "";
+    CypherParser.OC_RangeLiteralContext range = detail.oC_RangeLiteral();
+    if (range != null) {
+      if (range.oC_IntegerLiteral() != null) {
+        lowerBound = range.oC_IntegerLiteral().getText();
+        upperBound = lowerBound;
+      }
+      if (range.oC_LowerBound() != null) lowerBound = range.oC_LowerBound().getText();
+      if (range.oC_UpperBound() != null) upperBound = range.oC_UpperBound().getText();
+    }
+    CypherParser.IC_RecursiveComprehensionContext comprehension =
+        detail.iC_RecursiveComprehension();
+    if (comprehension == null) {
+      return new RecursiveRelPatternInfo(lowerBound, upperBound, span(detail));
+    }
+    Optional<ParsedExpression> where =
+        comprehension.oC_Where() == null
+            ? Optional.empty()
+            : Optional.of(transformExpression(comprehension.oC_Where().oC_Expression()));
+    List<CypherParser.IC_RecursiveProjectionItemsContext> projectionLists =
+        comprehension.iC_RecursiveProjectionItems();
+    boolean hasProjectionLists = !projectionLists.isEmpty();
+    List<ParsedExpression> relProjections =
+        hasProjectionLists ? transformComprehensionProjections(projectionLists.get(0)) : List.of();
+    List<ParsedExpression> nodeProjections =
+        hasProjectionLists ? transformComprehensionProjections(projectionLists.get(1)) : List.of();
+    return new RecursiveRelPatternInfo(
+        lowerBound,
+        upperBound,
+        Optional.of(transformVariable(comprehension.oC_Variable(0))),
+        Optional.of(transformVariable(comprehension.oC_Variable(1))),
+        where,
+        relProjections,
+        nodeProjections,
+        hasProjectionLists,
+        Optional.of(span(comprehension)),
+        span(detail));
+  }
+
+  /**
+   * A comprehension projection list is transformed only because native keeps it; the binder rejects
+   * the list before its items are used, so a {@code *} item is not expanded here.
+   */
+  private List<ParsedExpression> transformComprehensionProjections(
+      CypherParser.IC_RecursiveProjectionItemsContext ctx) {
+    CypherParser.OC_ProjectionItemsContext items = ctx.oC_ProjectionItems();
+    if (items == null || items.STAR() != null) return List.of();
+    List<ParsedExpression> expressions = new ArrayList<>();
+    for (CypherParser.OC_ProjectionItemContext item : items.oC_ProjectionItem()) {
+      expressions.add(transformExpression(item.oC_Expression()));
+    }
+    return expressions;
   }
 
   private List<PropertyEntry> transformProperties(CypherParser.IC_PropertiesContext ctx) {

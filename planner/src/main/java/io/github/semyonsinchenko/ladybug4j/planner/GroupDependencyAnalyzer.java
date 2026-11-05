@@ -69,6 +69,8 @@ final class GroupDependencyAnalyzer {
         visitName(schema, rel.srcNodeName() + "." + PropertyExpression.INTERNAL_ID, out);
         visitName(schema, rel.dstNodeName() + "." + PropertyExpression.INTERNAL_ID, out);
       }
+      // A path value is a placeholder until change 114, so it contributes no group.
+      case BoundExpression.PathExpression path -> {}
       case PropertyExpression property -> {}
       case LiteralExpression literal -> {}
       // A lambda body reads its variables, which belong to no group, and its captured values.

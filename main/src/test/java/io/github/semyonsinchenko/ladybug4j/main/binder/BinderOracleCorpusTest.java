@@ -63,12 +63,13 @@ class BinderOracleCorpusTest {
 
   /**
    * Non-implemented binder contracts that never raise their own diagnostic while binding: the
-   * parser rejects recursive patterns first, and the partial {@code Binder} entry describes the
-   * module while its unsupported constructs fail through the specific entries. Every other
-   * non-implemented binder contract needs a corpus entry naming its feature.
+   * partial {@code Binder} entry describes the module while its unsupported constructs fail through
+   * the specific entries. Every other non-implemented binder contract needs a corpus entry naming
+   * its feature, including {@code RecursivePath}, which path values and comprehension projection
+   * lists reach.
    */
   private static final Set<String> NOT_REACHABLE_BY_BINDING =
-      Set.of(BinderContracts.RECURSIVE_PATH.diagnosticId(), BinderContracts.BINDER.diagnosticId());
+      Set.of(BinderContracts.BINDER.diagnosticId());
 
   /** The difference between the binder's outcome and the oracle record, or null when they agree. */
   static String mismatch(BinderFixtures.Entry entry) {

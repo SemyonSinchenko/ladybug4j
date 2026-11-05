@@ -174,7 +174,7 @@ The planner SHALL enumerate legal plans for each query graph. Each plan uses a s
 - **THEN** its alternatives include a primary-key lookup over the outer plan that binds the join node's remaining properties, encoded as native `LKP(...)`, and it passes the plan validator
 
 ### Requirement: Unsupported constructs fail before planning output
-The planner SHALL have one unsupported-plan support entry. The following constructs SHALL fail through it, naming the construct: optional match, recursive and shortest paths, subqueries, `UNWIND`, `UNION`, table functions, DDL, DML, and write plans. Planning a statement that contains one MUST throw `UnsupportedFeatureException` before a plan is produced.
+The planner SHALL have one unsupported-plan support entry. The following constructs SHALL fail through it, naming the construct: optional match, shortest paths, subqueries, `UNWIND`, `UNION`, table functions, DDL, DML, and write plans. Planning a statement that contains one MUST throw `UnsupportedFeatureException` before a plan is produced.
 
 #### Scenario: Optional match placeholder
 - **WHEN** the planner is given a bound statement whose match clause is optional
@@ -245,14 +245,18 @@ Hash joins and intersections SHALL carry native `SIPInfo`: a `SemiMaskPosition` 
 - **THEN** the plan passes every checkpoint
 
 ### Requirement: Semi masker operator
-The plan SHALL support native `SemiMasker` with key type `NODE`, a target type, a node internal-ID key, and its node table IDs. Its schema SHALL equal its child's. Its targets SHALL be derived from structure: for `SCAN_NODE`, the scans of the key node in the opposite subtree of the owning join; for `EXTEND_NBR_NODE`, the extensions binding that node there. Validation MUST reject a masker without a target.
+The plan SHALL support native `SemiMasker` with key type `NODE`, a target type, a node internal-ID key, and its node table IDs. Its schema SHALL equal its child's. Its targets SHALL be derived from structure: for `SCAN_NODE`, the scans of the key node in the opposite subtree of the owning join; for `EXTEND_NBR_NODE`, the extensions binding that node there; for `RECURSIVE_EXTEND_INPUT_NODE` and `RECURSIVE_EXTEND_OUTPUT_NODE`, the recursive extends there whose bound or neighbour node is the key node; for `RECURSIVE_EXTEND_PATH_NODE`, the recursive extend that owns the masker. Validation MUST reject a masker without a target.
 
 #### Scenario: Targets are resolved
 - **WHEN** a build-side semi masker keyed on `b._ID` targets `SCAN_NODE` and the probe side scans `b`
 - **THEN** target resolution returns exactly that scan
 
+#### Scenario: Recursive targets are resolved
+- **WHEN** a build-side semi masker keyed on `a._ID` targets `RECURSIVE_EXTEND_INPUT_NODE` and the probe side is a recursive extend from `a`
+- **THEN** target resolution returns exactly that recursive extend
+
 #### Scenario: Unsupported key kinds
-- **WHEN** a semi masker uses key type `PATH` or `NODE_ID_LIST`, or a recursive-extend or GDS target type
+- **WHEN** a semi masker uses key type `PATH` or `NODE_ID_LIST`, or a GDS target type
 - **THEN** validation fails through the unsupported-plan entry, naming the key or target kind
 
 #### Scenario: Masker without target
@@ -334,11 +338,15 @@ Each connected query graph SHALL be planned for the reference plan by: scanning 
 - **THEN** its join encoding is `Filter()CP(){S(a)}{S(t)}`
 
 ### Requirement: Recorded planner divergences
-Where native relies on hash-container order, the planner SHALL use conjunct order, ascending group positions, and first-use order. Every flat transition SHALL be an explicit `Flatten` operator. Nodes without collected properties MUST NOT be joined. Undirected extensions MUST NOT materialize `_DIRECTION`.
+Where native relies on hash-container order, the planner SHALL use conjunct order, ascending group positions, and first-use order. Every flat transition SHALL be an explicit `Flatten` operator. Nodes without collected properties MUST NOT be joined. Undirected extensions MUST NOT materialize `_DIRECTION`. A recursive extend MUST NOT have a `PATH_PROPERTY_PROBE` above it while no path value is materialized, because native maps that probe to nothing in exactly that case.
 
 #### Scenario: No empty node join
 - **WHEN** a pattern node has no collected properties
 - **THEN** the reference plan contains no scan or join for it beyond its binding extension
+
+#### Scenario: No path-property probe
+- **WHEN** any variable-length pattern of this change is planned
+- **THEN** the plan contains no `PATH_PROPERTY_PROBE`, and its results equal the reference interpreter's
 
 ### Requirement: Native enumeration limits
 Join-order enumeration SHALL plan levels up to 7 exactly and use left-deep approximation above; canonical retention SHALL keep at most 17 plans per root join kind (native `MAX_NUM_PLANS = 16` with a `>` check); a level SHALL stop accepting subgraphs above 128 (`MAX_NUM_SUBGRAPH`). Every rejected candidate SHALL be counted in the truncation counters.
@@ -404,3 +412,35 @@ The logical plan interpreter SHALL order an order-by's rows with the key orderin
 #### Scenario: Interpreter ties are stable
 - **WHEN** the interpreter runs an order-by over rows with equal keys
 - **THEN** the tied rows keep their input order
+
+### Requirement: Recursive extend plan shape
+A recursive relationship SHALL be planned as native `appendRecursiveExtend` plans it, without a path-property probe: an inner hash join on the bound node's internal ID whose probe side is a recursive extend and whose build side is the plan that binds the bound node. The recursive extend SHALL have no child except an optional node-predicate semi-mask plan.
+
+#### Scenario: Recursive plan
+- **WHEN** `MATCH (a:Person)-[:knows*1..2]->(b:Person) WHERE a.ID = 1 RETURN b.ID` is planned
+- **THEN** the plan holds a hash join keyed on `a._ID` whose probe side is a `RECURSIVE_EXTEND` from `a` to `b` and whose build side scans and filters `a`
+
+#### Scenario: Node predicate plan
+- **WHEN** a recursive comprehension has a node predicate
+- **THEN** the recursive extend's only child is a scan of the recursive node's tables, a filter on the node predicate, and a semi masker with target type `RECURSIVE_EXTEND_PATH_NODE`
+
+### Requirement: Recursive extend carries its bound pattern
+A recursive extend SHALL carry its bound and neighbour nodes, the relationship tables, the extend direction, the bounds, the path semantic, the relationship predicate, whether it has a node predicate, an optional row limit, and its output columns: the bound node ID, the neighbour node ID and the INT64 length. `EXPLAIN` SHALL show all of them.
+
+#### Scenario: Explain shows the pattern
+- **WHEN** `EXPLAIN` runs for a trail pattern `-[:knows* TRAIL 2..3 (r, n | WHERE r.w > 1)]->`
+- **THEN** the recursive extend's line names `knows`, the direction, the bounds 2..3, the trail semantic and the relationship predicate
+
+### Requirement: Recursive relationships in join enumeration
+The join-order enumerator SHALL place a recursive relationship only through relationship scans and index-nested-loop extensions, as native does. A recursive relationship MUST NOT become an intersection, a packed extension, a primary-key lookup join, or a direct relationship count.
+
+#### Scenario: Recursive relationship in a longer pattern
+- **WHEN** `MATCH (x:Person)-[:knows]->(a:Person)-[:knows*1..2]->(b:Person) RETURN count(*)` is planned
+- **THEN** every candidate plan places the recursive relationship as a recursive extend under a hash join, and none uses it in an intersection or packed extension
+
+### Requirement: Recursive extension rate
+The cardinality of a recursive extension SHALL follow native `getExtensionRate`: the one-hop rate times the upper bound (at least 1), capped at the relationship count, times the recursive pattern factor 100. The recursive probe plan's cost SHALL be the build-side cardinality times native `RECURSIVE_EXTEND_SOURCE_COST`, 1000.
+
+#### Scenario: Estimate of a recursive extension
+- **WHEN** a recursive pattern over `knows` with bounds 1..3 is estimated against the fixture database
+- **THEN** its estimate equals the native formula computed from the fixture statistics
