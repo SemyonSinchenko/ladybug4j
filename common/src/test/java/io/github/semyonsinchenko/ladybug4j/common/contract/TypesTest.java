@@ -108,7 +108,10 @@ class TypesTest {
           LogicalTypeId.STRING,
           LogicalTypeId.DATE,
           LogicalTypeId.LIST,
-          LogicalTypeId.ARRAY);
+          LogicalTypeId.ARRAY,
+          LogicalTypeId.STRUCT,
+          LogicalTypeId.MAP,
+          LogicalTypeId.UNION);
   private static final Set<LogicalTypeId> SCAN =
       EnumSet.of(
           LogicalTypeId.INT32,
@@ -138,13 +141,7 @@ class TypesTest {
           LogicalTypeId.UUID,
           LogicalTypeId.JSON);
   private static final Set<LogicalTypeId> NONE =
-      EnumSet.of(
-          LogicalTypeId.NODE,
-          LogicalTypeId.REL,
-          LogicalTypeId.RECURSIVE_REL,
-          LogicalTypeId.STRUCT,
-          LogicalTypeId.MAP,
-          LogicalTypeId.UNION);
+      EnumSet.of(LogicalTypeId.NODE, LogicalTypeId.REL, LogicalTypeId.RECURSIVE_REL);
 
   private static final Path CHANGES = Path.of("../openspec/changes");
 
@@ -272,7 +269,9 @@ class TypesTest {
     assertEquals("06", LogicalTypeId.TIMESTAMP.since());
     assertEquals("109", LogicalTypeId.LIST.since());
     assertEquals("109", LogicalTypeId.ARRAY.since());
-    assertEquals("02", LogicalTypeId.STRUCT.since());
+    assertEquals("112", LogicalTypeId.STRUCT.since());
+    assertEquals("112", LogicalTypeId.MAP.since());
+    assertEquals("112", LogicalTypeId.UNION.since());
     assertEquals("42.1", LogicalTypeId.INT128.since());
   }
 }

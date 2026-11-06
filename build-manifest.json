@@ -158,7 +158,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-binder-binder",
         "ownership": [],
-        "supportedScope": "v0.22.1 binding of single-part MATCH ... [WHERE] RETURN queries over INTERNAL_ID, BOOL, INT64, STRING, and DATE, and LIST and ARRAY values whose every descendant is one of them, with the list functions, lambdas, native unique names, scoping, label pruning, constant folding (list constants through the caller's constant evaluator), variable-length patterns with native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the length rewrite, and error text; path values fail with the stable recursive-path diagnostic; other valid constructs fail with stable diagnostics"
+        "supportedScope": "v0.22.1 binding of single-part MATCH ... [WHERE] RETURN queries over INTERNAL_ID, BOOL, INT64, STRING, and DATE, and LIST, ARRAY, STRUCT, MAP and UNION values whose every descendant is admitted, with struct literals, named arguments, struct field access and id() over structs, the list functions and lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native bind errors, the six comparisons over nested values (native's name-sensitive struct equality when two struct or union types differ only in their own names; names differing below the top level are unsupported), grouping, DISTINCT and COUNT keys, native unique names, scoping, label pruning, constant folding (nested constants through the caller's constant evaluator), variable-length patterns with native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the length rewrite, and error text; nested runtime casts and field-name relabeling fail with the unsupported-cast diagnostic, untyped NULL struct, map and union arguments native cannot bind with the unsupported-types diagnostic; path values fail with the stable recursive-path diagnostic; other valid constructs fail with stable diagnostics"
       },
       {
         "area": "binder",
@@ -455,7 +455,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "v0.22.1 version-49 type frames of every internal type, including the parameterized DECIMAL, LIST, ARRAY, STRUCT, MAP, and UNION declarations decoded recursively into common LogicalType with counts, name lengths, and a nesting depth of 32 bounded before use; declarations only, their columns stay unsupported for scanning and binding; UDT and extension frames reject through the stable placeholder"
+        "supportedScope": "v0.22.1 version-49 type frames of every internal type, including the parameterized DECIMAL, LIST, ARRAY, STRUCT, MAP, and UNION declarations decoded recursively into common LogicalType with counts, name lengths, and a nesting depth of 32 bounded before use; whether a column of such a type is scanned or bound is decided by the recursive type admission, not by the frame; UDT and extension frames reject through the stable placeholder"
       },
       {
         "area": "catalog",
@@ -757,7 +757,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "v0.22.1 logical types with native extra type info: decimal precision and scale, list and map children, array child and size, and struct, union, node, and rel fields, with maps and unions in native layout; structural identity with cached hashes, native type names, and physical types from the contract, decimals by precision; expression types INTERNAL_ID, INT64, STRING, DATE, and BOOL, and LIST and ARRAY types whose every descendant is one of them; other parameterized types are declarations only"
+        "supportedScope": "v0.22.1 logical types with native extra type info: decimal precision and scale, list and map children, array child and size, and struct, union, node, and rel fields, with maps and unions in native layout; structural identity with cached hashes, native type names, and physical types from the contract, decimals by precision; expression types INTERNAL_ID, INT64, STRING, DATE, and BOOL, and LIST, ARRAY, STRUCT, MAP and UNION types whose every descendant is one of them; other parameterized types are declarations only"
       },
       {
         "area": "common",
@@ -948,7 +948,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "structural execution layouts of complete LIST, ARRAY, STRUCT, MAP (as a list of KEY/VALUE structs), and UNION (as a dense union of its members) types, leaving native type declarations unchanged; NODE, REL, RECURSIVE_REL, extension and unsupported leaf layouts fail with the stable diagnostic; queries, native node scans, and the list functions use the LIST and ARRAY layouts of query-admitted shapes, while STRUCT, MAP, and UNION stay internal: no native decode, binding, or functions"
+        "supportedScope": "structural execution layouts of complete LIST, ARRAY, STRUCT, MAP (as a list of KEY/VALUE structs), and UNION (as a dense union of its members, with an execution-only parent validity bitmap) types, leaving native type declarations unchanged; NODE, REL, RECURSIVE_REL, extension and unsupported leaf layouts fail with the stable diagnostic; queries, the list functions and native node scans use every admitted shape's layout"
       },
       {
         "area": "common",
@@ -1137,7 +1137,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-type-admission",
         "ownership": [],
-        "supportedScope": "per-schema admission: LIST and ARRAY are queryable when every descendant is a LIST, an ARRAY, or a QUERY scalar, and storage-readable when every descendant is a LIST, an ARRAY, or a QUERY or SCAN scalar; STRUCT, MAP, UNION, graph, extension, decimal, and RESULT-only descendants are never admitted"
+        "supportedScope": "one recursive walk over LIST, ARRAY, STRUCT, MAP and UNION: queryable when every descendant is one of those containers or a QUERY scalar, storage-readable when every descendant is one of them or a QUERY or SCAN scalar; a union's tag field is skipped, and empty STRUCTs, unions with no member or more than 128 members, nesting deeper than the contract limit, graph, extension, decimal, and RESULT-only descendants are never admitted; a readable path names the first rejection"
       },
       {
         "area": "common",
@@ -1197,7 +1197,7 @@
         "ownership": [
           "BATCH_LOCAL"
         ],
-        "supportedScope": "fixed-width, bit-packed Boolean, UTF-8, and internal-ID layouts over Arrow-compatible buffers, and nested list, fixed-size list, struct, and dense-union vectors with ordered child vectors, independent list and union child domains, batch-validated offsets and union rows, zero-copy slices, recursive lifetime and pool reuse; extension layouts are rejected; native nested decode and nested SQL are not provided"
+        "supportedScope": "fixed-width, bit-packed Boolean, UTF-8, and internal-ID layouts over Arrow-compatible buffers, and nested list, fixed-size list, struct, and dense-union vectors with ordered child vectors, independent list and union child domains, an execution-only dense-union parent validity bitmap (a null union row references a null member-zero value), batch-validated offsets and union rows, zero-copy slices, recursive lifetime and pool reuse; extension layouts are rejected"
       },
       {
         "area": "common",
@@ -1283,7 +1283,7 @@
         "ownership": [
           "WORKER_LOCAL"
         ],
-        "supportedScope": "literal, reference, function, lambda parameter, and list lambda evaluators for the implemented overloads (the six comparisons over BOOL, INT64, DATE, STRING, INTERNAL_ID, and query-admitted LIST and ARRAY values, three-valued AND, IS NOT NULL, CONTAINS, string-to-date conversion, and the list functions of change 109) over all, indexed, and bitmask selections with v0.22.1 results, nulls, filter selections, and first errors"
+        "supportedScope": "literal, reference, function, lambda parameter, and list lambda evaluators for the implemented overloads (the six comparisons over BOOL, INT64, DATE, STRING, INTERNAL_ID, and query-admitted LIST, ARRAY, STRUCT, MAP and UNION values, three-valued AND, IS NOT NULL, CONTAINS, string-to-date conversion, the list functions of change 109, and the struct, map and union functions of change 112, where map keys and values keep fixed-width nulls, extracting an inactive union member is null, and a null map key never matches MAP_EXTRACT, three recorded divergences from native's lost information) over all, indexed, and bitmask selections with v0.22.1 results, nulls, filter selections, and first errors"
       },
       {
         "area": "expression",
@@ -1431,7 +1431,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-cast-rules",
         "ownership": [],
-        "supportedScope": "v0.22.1 getCastCost, tryGetMaxLogicalType, and hasImplicitCast for types without extra type information"
+        "supportedScope": "v0.22.1 getCastCost, tryGetMaxLogicalType, and hasImplicitCast for types without extra type information; tryGetMaxLogicalType over lists, arrays, structs (equal field names in order), maps, and native type equality, which ignores struct field names; differing unions fail with native's Union casting is not supported"
       },
       {
         "area": "function",
@@ -1563,6 +1563,14 @@
       },
       {
         "area": "function",
+        "contract": "NestedFields",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-nested-fields",
+        "ownership": [],
+        "supportedScope": "v0.22.1 StructTypeInfo::getStructFieldIdx: the first field whose utf8proc upper-cased name equals the upper-cased key; a union's tag is field 0"
+      },
+      {
+        "area": "function",
         "contract": "NullRule",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-null-rule",
@@ -1587,7 +1595,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "v0.22.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, DATE, and query-admitted LIST and ARRAY values; the list functions LIST_CREATION, ARRAY_VALUE, SIZE/CARDINALITY, LIST_EXTRACT/LIST_ELEMENT, LIST_SLICE/ARRAY_SLICE, LIST_CONTAINS/LIST_HAS/ARRAY_CONTAINS/ARRAY_HAS, LIST_POSITION/LIST_INDEXOF/ARRAY_POSITION/ARRAY_INDEXOF, LIST_CONCAT/LIST_CAT/ARRAY_CONCAT/ARRAY_CAT, LIST_APPEND/ARRAY_APPEND/ARRAY_PUSH_BACK, LIST_PREPEND/ARRAY_PREPEND/ARRAY_PUSH_FRONT, LIST_REVERSE, RANGE over INT64, LIST_TRANSFORM, and LIST_FILTER with native overload order (string and map overloads, and RANGE over other integers, unimplemented); three-valued AND, IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, DATE, and STRING, each aggregate with its DISTINCT form and native result type; other native overloads registered unimplemented; the ID rewrite over node and relationship patterns; native function name list"
+        "supportedScope": "v0.22.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, DATE, and query-admitted LIST, ARRAY, STRUCT, MAP and UNION values (struct or union names differing below the top level unsupported); the struct, map and union functions STRUCT_PACK, STRUCT_EXTRACT (STRUCT only; NODE and REL unimplemented), MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, and UNION_EXTRACT; the list functions LIST_CREATION, ARRAY_VALUE, SIZE/CARDINALITY, LIST_EXTRACT/LIST_ELEMENT, LIST_SLICE/ARRAY_SLICE, LIST_CONTAINS/LIST_HAS/ARRAY_CONTAINS/ARRAY_HAS, LIST_POSITION/LIST_INDEXOF/ARRAY_POSITION/ARRAY_INDEXOF, LIST_CONCAT/LIST_CAT/ARRAY_CONCAT/ARRAY_CAT, LIST_APPEND/ARRAY_APPEND/ARRAY_PUSH_BACK, LIST_PREPEND/ARRAY_PREPEND/ARRAY_PUSH_FRONT, LIST_REVERSE, RANGE over INT64, LIST_TRANSFORM, and LIST_FILTER with native overload order (string overloads, and RANGE over other integers, unimplemented); three-valued AND, IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, DATE, and STRING, each aggregate with its DISTINCT form and native result type; other native overloads registered unimplemented; the ID rewrite over node and relationship patterns; native function name list"
       },
       {
         "area": "function",
@@ -1931,7 +1939,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "A0 ArrowArrayStream export into a consumer-allocated struct, streamed from the running query with one array per result batch: INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT, DATE (date32), INTERNAL_ID (struct<offset, table>), and INT128 (decimal128(38, 0)) as whole-batch views of the batch's own buffers, STRING as zero-copy large_utf8 with per-batch offsets and bytes, BOOL bit-packed as one counted interop copy per batch; get_next has one consumer and reports query failures through get_last_error; bytes stay in CLIENT_RESULTS until each array's release, from any thread and after the database closed; a process-wide count of live exports. Query-admitted LIST and ARRAY columns export as list (+l) and fixed-size list (+w:<size>) with recursive complete child schemas, nested STRING children as utf8, and zero-copy descendant buffers of the one materialized result. Outside the A0 type set, a structural foundation exports internally constructed struct and dense-union fields; SQL queries cannot produce them"
+        "supportedScope": "A0 ArrowArrayStream export into a consumer-allocated struct, streamed from the running query with one array per result batch: INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT, DATE (date32), INTERNAL_ID (struct<offset, table>), and INT128 (decimal128(38, 0)) as whole-batch views of the batch's own buffers, STRING as zero-copy large_utf8 with per-batch offsets and bytes, BOOL bit-packed as one counted interop copy per batch; get_next has one consumer and reports query failures through get_last_error; bytes stay in CLIENT_RESULTS until each array's release, from any thread and after the database closed; a process-wide count of live exports. Query-admitted LIST, ARRAY, STRUCT, MAP and UNION columns export with recursive complete child schemas: list (+l), fixed-size list (+w:<size>), struct (+s), map (+m of a non-nullable entries struct of a non-nullable KEY and a nullable VALUE), and dense union (+ud:0..n-1, nullable field, no validity buffer, a null union as type 0 with a null member value, each row's stored tag as its type ID, a recorded divergence for same-typed members), nested STRING children as utf8, and zero-copy descendant buffers of the one materialized result; a map with a null key fails its batch with native's conversion text, earlier batches staying valid"
       },
       {
         "area": "main",
@@ -2454,7 +2462,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-parser-parser",
         "ownership": [],
-        "supportedScope": "Ladybug v0.22.1 grammar and diagnostics; transforms the read-only MATCH/WHERE/RETURN subset of the 30 benchmark queries plus list literals, IN, list indexing and slices, and lambda arguments; other accepted syntax fails as UnsupportedSyntax"
+        "supportedScope": "Ladybug v0.22.1 grammar and diagnostics; transforms the read-only MATCH/WHERE/RETURN subset of the 30 benchmark queries plus list literals, IN, list indexing and slices, lambda arguments, struct literals and named arguments; other accepted syntax fails as UnsupportedSyntax"
       },
       {
         "area": "parser",
@@ -3155,7 +3163,7 @@
           "EXECUTION_GLOBAL",
           "WORKER_LOCAL"
         ],
-        "supportedScope": "keys of one or more BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, or INTERNAL_ID columns hashed and compared natively, nulls skipped or equal; per-worker partitions chosen by hash bits merged per partition without copies; Arrow-layout key, payload, and list columns, 64-bit entry references, zeroed per-entry state as one column array per chunk, partitions released independently; insert-or-find through a fixed worker directory whose resets seal runs, published per partition without merging; internally constructed keys of complete LIST, ARRAY, STRUCT, structural MAP, and dense UNION types over those leaves (non-empty structs, no graph types) hash and compare with native nested semantics through the shared nested owner; another key type fails at construction"
+        "supportedScope": "keys of one or more BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, or INTERNAL_ID columns hashed and compared natively, nulls skipped or equal; per-worker partitions chosen by hash bits merged per partition without copies; Arrow-layout key, payload, and list columns, 64-bit entry references, zeroed per-entry state as one column array per chunk, partitions released independently; insert-or-find through a fixed worker directory whose resets seal runs, published per partition without merging; grouping, DISTINCT, and COUNT(DISTINCT) keys of complete LIST, ARRAY, STRUCT, MAP, and dense UNION types over those leaves (non-empty structs, no graph types) hash and compare with native nested semantics through the shared nested owner, a null union and a valid union with a null member being different keys; another key type fails at construction"
       },
       {
         "area": "processor",
@@ -3235,7 +3243,7 @@
           "IMMUTABLE_PLAN",
           "WORKER_LOCAL"
         ],
-        "supportedScope": "ORDER BY without a limit as a full sort (ORDER_BY, ORDER_BY_SCAN) and with one as a top-k (TOP_K, TOP_K_SCAN); keys of BOOL, INT64, DATE, and STRING, ascending or descending, in byte-comparable records with native null placement (last ascending, first descending) and full comparison of strings longer than 12 bytes; ties in any order, deterministic with one worker; SKIP and LIMIT count result rows after factorization and multiplicity, at the top-k or, when skip + limit overflows, at the full sort's scan; unflat payload groups stay factorized and multiplicity is a row weight; nested list, fixed-size list, struct, and dense-union payloads move through the shared nested storage while nested keys stay unsupported; per-worker sorted runs in Arrow-layout columns leased from EXECUTION, LSD radix sorted, merged by a single-threaded scan; top-k state bounded by max(10240, 2 x (skip + limit)) rows per worker with a boundary filter; LIMIT 0 stores nothing; memory denial fails with LBJ-processor-memory-limit; no spilling"
+        "supportedScope": "ORDER BY without a limit as a full sort (ORDER_BY, ORDER_BY_SCAN) and with one as a top-k (TOP_K, TOP_K_SCAN); keys of BOOL, INT64, DATE, and STRING, ascending or descending, in byte-comparable records with native null placement (last ascending, first descending) and full comparison of strings longer than 12 bytes; ties in any order, deterministic with one worker; SKIP and LIMIT count result rows after factorization and multiplicity, at the top-k or, when skip + limit overflows, at the full sort's scan; unflat payload groups stay factorized and multiplicity is a row weight; nested list, fixed-size list, struct, map, and dense-union payloads move through the shared nested storage while nested keys fail at bind with native's Cannot order by message; per-worker sorted runs in Arrow-layout columns leased from EXECUTION, LSD radix sorted, merged by a single-threaded scan; top-k state bounded by max(10240, 2 x (skip + limit)) rows per worker with a boundary filter; LIMIT 0 stores nothing; memory denial fails with LBJ-processor-memory-limit; no spilling"
       },
       {
         "area": "processor",
@@ -3933,7 +3941,7 @@
           "EXECUTION_GLOBAL",
           "WORKER_LOCAL"
         ],
-        "supportedScope": "projected, visibility-aware node-column scans of clean v0.22.1 files: INT64/DATE/BOOL/STRING plus other fixed-width bodies under uncompressed, constant, integer bit-packing, and boolean bit-packing codecs, STRING as dictionary chunks of one or more segments, each segment with its own dictionary; LIST and ARRAY columns whose every descendant is a list, an array, or a decodable scalar decode recursively from each segment's size, end-offset, null, and child chunks, with every referenced range validated before the morsel is copied, consecutive ranges decoded together, other ranges gathered, and canonical int32 offsets; STRUCT, MAP, and UNION columns, and lists of them, open with every nested child chunk validated against the declared type but refuse scans; no writes, local storage, transaction-local rows, CSR rows, or index page content; IndexStore provides lazy read-only index lookups over the same tables"
+        "supportedScope": "projected, visibility-aware node-column scans of clean v0.22.1 files: INT64/DATE/BOOL/STRING plus other fixed-width bodies under uncompressed, constant, integer bit-packing, and boolean bit-packing codecs, STRING as dictionary chunks of one or more segments, each segment with its own dictionary; LIST and ARRAY columns whose every descendant is a list, an array, or a decodable scalar decode recursively from each segment's size, end-offset, null, and child chunks, with every referenced range validated before the morsel is copied, consecutive ranges decoded together, other ranges gathered, and canonical int32 offsets; STRUCT, MAP and UNION columns, and lists or arrays of them, decode from each segment's row-aligned field chunks, clearing field validity under a null struct parent recursively; a union's UINT16 tag is validated against the member count before any payload write and only active member rows are gathered; a table column whose plan holds a union, list, or string validates its whole selection, across runs and segments, before it writes any row; every string leaf of a nested plan checks its own output domain plus the morsel's combined string-byte preflight against the int32 UTF-8 offset limit before any write (a conservative limit that can only fail earlier); nested scratch and descendant growth are governed and reused, a warmed nested batch allocates only a schema-sized shell constant, cancellation is checked between fields, members and child batches, and a denied growth or cancellation publishes no row and leaves no pin; no writes, local storage, transaction-local rows, CSR rows, or index page content; IndexStore provides lazy read-only index lookups over the same tables"
       },
       {
         "area": "storage",
@@ -4811,11 +4819,16 @@
         "width": "variable",
         "alignment": 1,
         "arrowFormat": "STRUCT",
-        "arrowExport": null,
-        "support": "NONE",
-        "status": "PLACEHOLDER",
-        "since": "02",
-        "scope": "vocabulary and diagnostics only"
+        "arrowExport": {
+          "level": "A0",
+          "format": "+s",
+          "copy": "ZERO_COPY",
+          "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed"
+        },
+        "support": "QUERY",
+        "status": "IMPLEMENTED",
+        "since": "112",
+        "scope": "bound, evaluated, and returned within the Q1 subset"
       },
       {
         "name": "MAP",
@@ -4824,11 +4837,16 @@
         "width": "variable",
         "alignment": 1,
         "arrowFormat": "MAP",
-        "arrowExport": null,
-        "support": "NONE",
-        "status": "PLACEHOLDER",
-        "since": "02",
-        "scope": "vocabulary and diagnostics only"
+        "arrowExport": {
+          "level": "A0",
+          "format": "+m",
+          "copy": "ZERO_COPY",
+          "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed; a non-nullable entries struct of a non-nullable KEY and a nullable VALUE over the list storage; a null key fails its batch"
+        },
+        "support": "QUERY",
+        "status": "IMPLEMENTED",
+        "since": "112",
+        "scope": "bound, evaluated, and returned within the Q1 subset"
       },
       {
         "name": "UNION",
@@ -4837,11 +4855,16 @@
         "width": "variable",
         "alignment": 1,
         "arrowFormat": "UNION",
-        "arrowExport": null,
-        "support": "NONE",
-        "status": "PLACEHOLDER",
-        "since": "02",
-        "scope": "vocabulary and diagnostics only"
+        "arrowExport": {
+          "level": "A0",
+          "format": "+ud:0..n-1",
+          "copy": "ZERO_COPY",
+          "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed; members without the tag and without a validity buffer, each row's stored tag as its type ID, a null union as type 0 over a null member value"
+        },
+        "support": "QUERY",
+        "status": "IMPLEMENTED",
+        "since": "112",
+        "scope": "bound, evaluated, and returned within the Q1 subset"
       },
       {
         "name": "POINTER",

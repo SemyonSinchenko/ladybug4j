@@ -74,6 +74,15 @@ final class Batch implements AutoCloseable {
     return governor.metrics().snapshot().ownersAllocated();
   }
 
+  long arenasCreated() {
+    return governor.metrics().snapshot().arenasCreated();
+  }
+
+  /** Owners and leases registered with this batch's scope. */
+  long scopeRegistrations() {
+    return (long) scope.registeredOwners() + scope.registeredLeases();
+  }
+
   @Override
   public void close() {
     for (int i = owned.size() - 1; i >= 0; i--) {

@@ -247,6 +247,7 @@ native counterpart to claim.
 | `LBJ-expression-list-lambda` | `expression.ListLambdaEvaluator` | `src/include/expression_evaluator/lambda_evaluator.h` | LIST_TRANSFORM and LIST_FILTER over bounded child batches |
 | `LBJ-function-arbitrary-user-functions` | `function.ArbitraryUserFunctions` | JVM-specific deferral (no native counterpart) | deferred: arbitrary UDF registration placeholder |
 | `LBJ-function-cast-rules` | `function.CastRules` | `src/function/built_in_function_utils.cpp` (`getCastCost`), `src/common/types/types.cpp` (`tryGetMaxLogicalType`), `src/function/vector_cast_functions.cpp` (`hasImplicitCast`) | native implicit-cast costs and type combination |
+| `LBJ-function-nested-fields` | `function.NestedFields` | `src/common/types/types.cpp` (`StructTypeInfo::getStructFieldIdx`) | native struct and union field lookup by case-insensitive name |
 | `LBJ-function-conversion-exception` | `function.scalar.FunctionConversionException` | `src/include/common/exception/conversion.h` | native conversion failure text |
 | `LBJ-function-date-parser` | `function.scalar.DateParser` | `src/common/types/date_t.cpp` (`Date::fromCString`, `toString`) | native date parsing and rendering |
 | `LBJ-function-descriptor` | `function.FunctionDescriptor` | `src/include/catalog/catalog_entry/function_catalog_entry.h` with its `function_set` | upper-cased name, kind, native-ordered overloads, matching |
@@ -366,7 +367,7 @@ native counterpart to claim.
 | `LBJ-parser-match-clause-type` | `parser.query.MatchClauseType` | `MatchClauseType` in `src/include/common/enums/clause_type.h` | native codes |
 | `LBJ-parser-node-pattern` | `parser.query.NodePattern` | `src/include/parser/query/graph_pattern/node_pattern.h` | variable, labels, inline properties |
 | `LBJ-parser-parsed-expression` | `parser.expression.ParsedExpression` | `src/include/parser/expression/parsed_expression.h` | sealed unbound expression root with native raw names |
-| `LBJ-parser-parsed-function-expression` | `parser.expression.ParsedFunctionExpression` | `src/include/parser/expression/parsed_function_expression.h` | function call, DISTINCT flag |
+| `LBJ-parser-parsed-function-expression` | `parser.expression.ParsedFunctionExpression` | `src/include/parser/expression/parsed_function_expression.h` | function call, DISTINCT flag, optional-argument names |
 | `LBJ-parser-parsed-lambda-expression` | `parser.expression.ParsedLambdaExpression` | `src/include/parser/expression/parsed_lambda_expression.h` | lambda argument: variable names and body |
 | `LBJ-parser-parsed-literal-expression` | `parser.expression.ParsedLiteralExpression` | `src/include/parser/expression/parsed_literal_expression.h` | typed literal |
 | `LBJ-parser-parsed-operator-expression` | `parser.expression.ParsedOperatorExpression` | base `ParsedExpression` of `src/include/parser/expression/parsed_expression.h` | boolean, comparison, and null-test operators |

@@ -30,7 +30,8 @@ public final class ParserContracts {
           Set.of(),
           "Ladybug v0.22.1 grammar and diagnostics; transforms the read-only MATCH/WHERE/RETURN"
               + " subset of the 30 benchmark queries plus list literals, IN, list indexing and"
-              + " slices, and lambda arguments; other accepted syntax fails as UnsupportedSyntax");
+              + " slices, lambda arguments, struct literals and named arguments; other accepted"
+              + " syntax fails as UnsupportedSyntax");
   public static final SupportEntry PARSER_EXCEPTION =
       implemented(
           AREA,

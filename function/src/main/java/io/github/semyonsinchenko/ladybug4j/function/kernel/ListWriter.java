@@ -150,6 +150,37 @@ public final class ListWriter implements AutoCloseable {
     return positions;
   }
 
+  /**
+   * Appends {@code count} valid {@code STRUCT(KEY, VALUE)} entries to a {@code MAP} output whose
+   * keys are element rows {@code [keyFrom, keyFrom + count)} of {@code keys} and whose values are
+   * element rows {@code [valueFrom, valueFrom + count)} of {@code values}, nulls included.
+   */
+  public void appendEntries(
+      ValueAccess keys, int keyFrom, ValueAccess values, int valueFrom, int count) {
+    if (count == 0) {
+      return;
+    }
+    if (fixedSize >= 0 || layout.child(0).form() != VectorLayout.Form.STRUCT) {
+      throw new IllegalStateException("map entries need a list of structs: " + layout);
+    }
+    reserve(count);
+    ValueVector entries = target.child(0);
+    int start = entries.count();
+    int end = start + count;
+    target.ensureChildCapacity(0, end);
+    entries.setBaseAndCount(0, end);
+    if (layout.child(0).nullable()) {
+      Validity.fillRange(entries.validityForCopy(), start, end, true);
+    }
+    int entry = copies.childNode(0, 0);
+    copiedBytes +=
+        copies.writeChildRange(entry, 0, keys.elements(), keyFrom, count, entries.child(0), start);
+    copiedBytes +=
+        copies.writeChildRange(
+            entry, 1, values.elements(), valueFrom, count, entries.child(1), start);
+    written += count;
+  }
+
   /** Appends row {@code row} of {@code value}'s view as one element, null included. */
   public void appendValue(ValueAccess value, int row) {
     appendElements(value.view(), row, 1);

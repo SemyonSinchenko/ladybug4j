@@ -58,6 +58,8 @@ final class Column {
     INTERNAL_ID,
     /** A native list or array: size, end-offset, and null chunks over a child column. */
     LIST,
+    /** A native struct or union: a null chunk over row-aligned field or member chunks. */
+    STRUCT,
   }
 
   private final String tableName;
@@ -79,6 +81,9 @@ final class Column {
 
   /** The list reader of a {@link ValueForm#LIST} column; else null. */
   private final ListColumn list;
+
+  /** The struct reader of a {@link ValueForm#STRUCT} column; else null. */
+  private final StructColumn struct;
 
   private int lastSegment;
 
@@ -116,6 +121,7 @@ final class Column {
         numRows,
         commonTableId,
         dictionaries,
+        null,
         null);
   }
 
@@ -133,8 +139,10 @@ final class Column {
       long numRows,
       long commonTableId,
       Dictionary[] dictionaries,
-      ListColumn list) {
+      ListColumn list,
+      StructColumn struct) {
     this.list = list;
+    this.struct = struct;
     this.tableName = tableName;
     this.columnId = columnId;
     this.columnName = columnName;
@@ -228,6 +236,40 @@ final class Column {
       SupportEntry support,
       int depth) {
     Pairing pairing = pairing(tableName, columnId, columnName, type, support);
+    if (pairing.form() == ValueForm.STRUCT) {
+      if (scratch == null) {
+        throw new IllegalArgumentException("struct columns need decode scratch");
+      }
+      StructColumn struct =
+          StructColumn.open(
+              tableName,
+              columnId,
+              columnName,
+              type,
+              chunk,
+              frames,
+              scratch,
+              expectedRows,
+              metrics,
+              support,
+              depth);
+      return new Column(
+          tableName,
+          columnId,
+          columnName,
+          ValueForm.STRUCT,
+          0,
+          false,
+          frames,
+          scratch,
+          metrics,
+          List.of(),
+          expectedRows,
+          -1L,
+          null,
+          null,
+          struct);
+    }
     if (pairing.form() == ValueForm.LIST) {
       if (scratch == null) {
         throw new IllegalArgumentException("list columns need decode scratch");
@@ -259,7 +301,8 @@ final class Column {
           expectedRows,
           -1L,
           null,
-          list);
+          list,
+          null);
     }
     List<Segment> segments =
         openSegments(tableName, columnId, columnName, pairing, chunk, frames, metrics);
@@ -520,7 +563,7 @@ final class Column {
       case BOOLEAN -> VectorLayout.booleanLayout(true);
       case STRING -> VectorLayout.utf8(true);
       case INTERNAL_ID -> VectorLayout.internalId();
-      case LIST -> NestedVectors.layoutOf(type.type());
+      case LIST, STRUCT -> NestedVectors.layoutOf(type.type());
       case BYTES -> throw new IllegalStateException("byte bodies have no execution layout");
     };
   }
@@ -536,14 +579,23 @@ final class Column {
       throw noDecodableBody(tableName, columnId, columnName, type, support);
     }
     int physical = type.physicalCode();
-    if (id == LogicalTypeId.LIST || id == LogicalTypeId.ARRAY) {
-      // Lists decode on node scans only, when every descendant is a list, an array, or a
-      // decodable scalar; a parent's support row never admits its children.
+    if (id == LogicalTypeId.LIST || id == LogicalTypeId.ARRAY || id == LogicalTypeId.MAP) {
+      // Lists and maps decode on node scans only, when every descendant is a list, an array, a
+      // struct, a union, or a decodable scalar; a parent's support row never admits its children.
       if (support != StorageContracts.NODE_TABLE || !TypeAdmission.isStorageReadable(type.type())) {
         throw noDecodableBody(tableName, columnId, columnName, type, support);
       }
       requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
       return new Pairing(ValueForm.LIST, 0, false);
+    }
+    if (id == LogicalTypeId.STRUCT || id == LogicalTypeId.UNION) {
+      // A struct is one null chunk over row-aligned field chunks; a union adds a leading UINT16
+      // tag child. Both decode on node scans only.
+      if (support != StorageContracts.NODE_TABLE || !TypeAdmission.isStorageReadable(type.type())) {
+        throw noDecodableBody(tableName, columnId, columnName, type, support);
+      }
+      requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
+      return new Pairing(ValueForm.STRUCT, 0, false);
     }
     return switch (id) {
       case INT64, INT32, INT16, INT8, DOUBLE, FLOAT, DATE -> {
@@ -585,8 +637,8 @@ final class Column {
           LIST,
           ARRAY,
           STRUCT,
-          MAP,
           UNION,
+          MAP,
           POINTER,
           UUID,
           JSON ->
@@ -682,6 +734,7 @@ final class Column {
       case STRING -> VectorLayout.utf8(true);
       case INTERNAL_ID -> VectorLayout.internalId();
       case LIST -> list.layout();
+      case STRUCT -> struct.layout();
       case BYTES -> throw new IllegalStateException("byte bodies have no execution layout");
     };
   }
@@ -812,6 +865,10 @@ final class Column {
       list.scan(positions, count, output);
       return;
     }
+    if (form == ValueForm.STRUCT) {
+      struct.scan(positions, count, output);
+      return;
+    }
     scanAt(positions, count, output, 0);
   }
 
@@ -825,7 +882,12 @@ final class Column {
       return;
     }
     if (form == ValueForm.LIST) {
-      throw new IllegalStateException("a list column scans whole rows at row zero");
+      list.scanAt(positions, count, output, outRow);
+      return;
+    }
+    if (form == ValueForm.STRUCT) {
+      struct.scanAt(positions, count, output, outRow);
+      return;
     }
     VectorView out = openOutput(output, outRow, count);
     int i = 0;
@@ -847,6 +909,9 @@ final class Column {
     }
     if (form == ValueForm.LIST) {
       throw new IllegalStateException("list columns are not read through CSR positions");
+    }
+    if (form == ValueForm.STRUCT) {
+      throw new IllegalStateException("struct columns are not read through CSR positions");
     }
     VectorView out = openOutput(output, 0, count);
     int i = 0;
@@ -872,6 +937,7 @@ final class Column {
     switch (form) {
       case STRING -> scanStrings(null, null, first, count, output, outRow);
       case LIST -> list.scanRange(first, count, output, outRow);
+      case STRUCT -> struct.scanRange(first, count, output, outRow);
       case INTEGER, BOOLEAN, INTERNAL_ID -> {
         VectorView out = openOutput(output, outRow, count);
         decodeRun(out, 0, first, count);
@@ -883,10 +949,13 @@ final class Column {
   /**
    * Whether a list parent must {@link #preflightRange preflight} this element column's ranges
    * before copying payload: list bodies, whose ranges, and string bodies, whose dictionary indexes
-   * and offsets, can be invalid. Fixed-width bodies carry nothing beyond the checks made at open.
+   * and offsets, can be invalid, and struct bodies that are unions, whose tags can be invalid, or
+   * hold such a field. Fixed-width bodies carry nothing beyond the checks made at open.
    */
   boolean preflights() {
-    return form == ValueForm.LIST || form == ValueForm.STRING;
+    return form == ValueForm.LIST
+        || form == ValueForm.STRING
+        || (form == ValueForm.STRUCT && struct.preflights());
   }
 
   /**
@@ -903,6 +972,7 @@ final class Column {
     }
     switch (form) {
       case LIST -> list.preflightRange(first, count, levelTotals);
+      case STRUCT -> struct.preflightRange(first, count, levelTotals);
       case STRING ->
           levelTotals[ListColumn.STRING_BYTES] =
               MemorySizes.checkedAdd(
@@ -959,6 +1029,10 @@ final class Column {
       return;
     }
     switch (form) {
+      case STRUCT -> {
+        struct.writeNulls(output, outRow, count);
+        return;
+      }
       case STRING -> {
         long cursor = output.reserveUtf8(outRow, 0);
         MemorySegment ends = output.offsetData();
@@ -1013,7 +1087,7 @@ final class Column {
           segment.decodeValues(inSegment, step, out.idOffsets(), bufferRow << 3, 8, false);
           fillTableIds(out.tableIds(), bufferRow, step);
         }
-        case STRING, BYTES, LIST ->
+        case STRING, BYTES, LIST, STRUCT ->
             throw new IllegalStateException(form + " bodies do not decode into vectors");
       }
       if (nullable && writeValidity(segment, out.validity(), bufferRow, inSegment, step)) {

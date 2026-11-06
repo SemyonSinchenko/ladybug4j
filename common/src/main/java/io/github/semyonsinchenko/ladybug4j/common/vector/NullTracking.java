@@ -12,20 +12,17 @@ package io.github.semyonsinchenko.ladybug4j.common.vector;
  * {@code allValidEnd} therefore sets the flag, unless the producer first extended the all-valid
  * prefix by writing those bits valid.
  *
- * <p>It also carries the vector's immutable layout and whether it is a dense union, so a {@link
- * VectorView} reads both through the state it already references and its scalar shell stays as
- * small as before nested forms existed.
+ * <p>It also carries the vector's immutable layout, so a {@link VectorView} reads it through the
+ * state it already references.
  */
 final class NullTracking {
 
   final VectorLayout layout;
-  final boolean union;
   boolean mayHaveNulls;
   long allValidEnd;
 
   NullTracking(VectorLayout layout, boolean mayHaveNulls) {
     this.layout = layout;
-    this.union = layout.form() == VectorLayout.Form.DENSE_UNION;
     this.mayHaveNulls = mayHaveNulls;
   }
 

@@ -44,6 +44,12 @@ public final class ClientErrorCodes {
    */
   public static final String STARTUP = "LBJ-client-startup";
 
+  /**
+   * A result value has no Arrow form, such as a map with a null key; the message is native's
+   * conversion text and the batch is not handed out.
+   */
+  public static final String ARROW_CONVERSION = "LBJ-client-arrow-conversion";
+
   /** An unexpected failure; the message names the original exception type. */
   public static final String INTERNAL = "LBJ-client-internal";
 

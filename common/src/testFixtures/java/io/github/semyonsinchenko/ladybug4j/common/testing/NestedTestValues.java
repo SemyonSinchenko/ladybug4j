@@ -143,7 +143,7 @@ public final class NestedTestValues {
 
   private static void writeValue(ValueVector vector, int row, Object value) {
     VectorLayout layout = vector.layout();
-    if (value == null && layout.form() != VectorLayout.Form.DENSE_UNION) {
+    if (value == null) {
       vector.setNull(row);
       writePlaceholder(vector, row);
       return;
@@ -197,7 +197,7 @@ public final class NestedTestValues {
         }
       }
       case DENSE_UNION -> {
-        Union union = value == null ? new Union(0, null) : (Union) value;
+        Union union = (Union) value;
         ValueVector member = vector.child(union.tag());
         int offset = member.count();
         vector.ensureChildCapacity(union.tag(), offset + 1);
@@ -229,7 +229,15 @@ public final class NestedTestValues {
           writePlaceholderLeaf(vector.child(k), row);
         }
       }
-      case BOOLEAN, FIXED_WIDTH, INTERNAL_ID, DENSE_UNION, UNSUPPORTED -> {}
+      case DENSE_UNION -> {
+        ValueVector member = vector.child(0);
+        int offset = member.count();
+        vector.ensureChildCapacity(0, offset + 1);
+        writeValue(member, offset, null);
+        member.setBaseAndCount(0, offset + 1);
+        vector.setNullUnionRow(row, offset);
+      }
+      case BOOLEAN, FIXED_WIDTH, INTERNAL_ID, UNSUPPORTED -> {}
     }
   }
 

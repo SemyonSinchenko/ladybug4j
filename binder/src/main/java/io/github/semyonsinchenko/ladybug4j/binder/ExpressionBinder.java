@@ -198,14 +198,22 @@ final class ExpressionBinder {
   }
 
   /**
-   * {@code bindComparisonExpression} over a list or array operand: the complete types combine by
-   * {@code tryCombineDataType}, and both sides are cast to the combined type. A combined type whose
-   * descendants queries do not take, or an ordering over leaves without native ordered comparison,
-   * is unsupported.
+   * {@code bindComparisonExpression} over a list, array, struct, map, or union operand: the
+   * complete types combine by {@code tryCombineDataType}, and a side whose type differs from the
+   * combined type under native type equality is cast to it. Native type equality ignores struct
+   * field names, so two structs or unions whose types differ only in their own field or member
+   * names bind uncast and compare unequal; names that differ below the top level, which native
+   * compares value by value, are unsupported. A combined type whose descendants queries do not
+   * take, or an ordering over leaves without native ordered comparison, is unsupported.
    */
   private BoundExpression bindNestedComparison(
       ExpressionType type, List<BoundExpression> children, SourceSpan span) {
-    LogicalType combined = ListFunctionBinder.tryCombineDataType(children);
+    LogicalType combined;
+    try {
+      combined = ListFunctionBinder.tryCombineDataType(children);
+    } catch (FunctionValueException e) {
+      throw new BinderException(e.nativeMessage(), span);
+    }
     if (combined == null) {
       throw new BinderException(
           BINDER
@@ -229,17 +237,72 @@ final class ExpressionBinder {
     List<BoundExpression> casted = new ArrayList<>();
     boolean nullable = false;
     for (BoundExpression child : children) {
-      BoundExpression cast = implicitCast(child, combined);
+      BoundExpression cast;
+      if (CastRules.nativeTypeEquals(child.type(), combined) && !isNullLiteral(child)) {
+        cast = child;
+      } else if (canCastStatically(child)
+          || ListFunctionBinder.allowsTypeChange(child)
+          || !containsStructural(combined)) {
+        cast = implicitCast(child, combined);
+      } else {
+        // Native force-casts a comparison operand; a struct, map, or union cast is a runtime cast.
+        cast = forceCast(child, combined);
+      }
       casted.add(cast);
       nullable |= cast.nullable();
+    }
+    LogicalType left = casted.get(0).type();
+    LogicalType right = casted.get(1).type();
+    if (!left.equals(right) && !namesDifferAtTopOnly(left, right)) {
+      UnsupportedTypes.reject(
+          type
+              + " of values whose field names differ below the top level: "
+              + renderCall(type, children));
     }
     return new ScalarFunctionExpression(
         type, overload, casted, LogicalType.BOOL, nullable, null, span);
   }
 
+  /**
+   * Whether two struct or union types differ only in their own field or member names, with equal
+   * child types including every nested name.
+   */
+  private static boolean namesDifferAtTopOnly(LogicalType left, LogicalType right) {
+    if (left.id() != right.id()
+        || (left.id() != LogicalTypeId.STRUCT && left.id() != LogicalTypeId.UNION)) {
+      return false;
+    }
+    List<LogicalType.StructField> leftFields = CastRules.fields(left);
+    List<LogicalType.StructField> rightFields = CastRules.fields(right);
+    if (leftFields.size() != rightFields.size()) {
+      return false;
+    }
+    for (int i = 0; i < leftFields.size(); i++) {
+      if (!leftFields.get(i).type().equals(rightFields.get(i).type())) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** Whether {@code type} is or contains a struct, map, or union. */
+  private static boolean containsStructural(LogicalType type) {
+    LogicalTypeId id = type.id();
+    if (id == LogicalTypeId.STRUCT || id == LogicalTypeId.MAP || id == LogicalTypeId.UNION) {
+      return true;
+    }
+    return (id == LogicalTypeId.LIST || id == LogicalTypeId.ARRAY)
+        && containsStructural(CastRules.elementType(type));
+  }
+
+  /** Whether {@code type} is a list, array, struct, map, or union. */
   private static boolean isNested(LogicalType type) {
-    return type.extraTypeInfo() instanceof LogicalType.ListTypeInfo
-        || type.extraTypeInfo() instanceof LogicalType.ArrayTypeInfo;
+    LogicalTypeId id = type.id();
+    return id == LogicalTypeId.LIST
+        || id == LogicalTypeId.ARRAY
+        || id == LogicalTypeId.STRUCT
+        || id == LogicalTypeId.MAP
+        || id == LogicalTypeId.UNION;
   }
 
   /** Native {@code bindNullOperatorExpression(IS_NOT_NULL, ...)}. */
@@ -403,24 +466,101 @@ final class ExpressionBinder {
     if (isPattern(child) && !state.bindOrderByAfterAggregate) {
       return internalId(child);
     }
-    return bindStructExtract(child, PropertyExpression.INTERNAL_ID, parsed.rawName());
+    return bindStructExtract(
+        child, PropertyExpression.INTERNAL_ID, parsed.rawName(), parsed.span());
   }
 
   /**
-   * Native {@code struct_extract}: a field read from a value that is not a bound pattern. While
-   * {@code STRUCT_EXTRACT} is unsupported, every call fails with the stable diagnostic.
+   * Native {@code bindStructPropertyExpression}: a field read from a value that is not a bound
+   * pattern binds as {@code STRUCT_EXTRACT(value, '<field>')}, whose key literal takes an
+   * expression ID. Field reads from node or relationship values, and from an untyped {@code NULL},
+   * are unsupported.
    */
-  private BoundExpression bindStructExtract(BoundExpression child, String field, String rawName) {
-    // Native binds STRUCT_EXTRACT here; nested values and unbound fields are unsupported.
-    throw UnsupportedBuiltin.reject("STRUCT_EXTRACT over " + child.type() + ": " + rawName);
+  private BoundExpression bindStructExtract(
+      BoundExpression child, String field, String rawName, SourceSpan span) {
+    if (child.type().id() != LogicalTypeId.STRUCT) {
+      throw UnsupportedBuiltin.reject("STRUCT_EXTRACT over " + child.type() + ": " + rawName);
+    }
+    BoundExpression key =
+        literal(
+            new BoundValue.StringValue(state.constants.encode(field)), LogicalType.STRING, span);
+    List<BoundExpression> children = List.of(child, key);
+    FunctionOverload overload =
+        matchScalar(state.registry.lookup("STRUCT_EXTRACT").orElseThrow(), children, span);
+    return bindNestedFunction(overload, children, null, rawName, span);
   }
 
+  /**
+   * A struct, map or union function after matching: the native bind rule gives the complete
+   * parameter and result types, every argument is cast to its parameter, and every operand and the
+   * result must be query-admitted.
+   */
+  private BoundExpression bindNestedFunction(
+      FunctionOverload overload,
+      List<BoundExpression> children,
+      ParsedFunctionExpression parsed,
+      String rawName,
+      SourceSpan span) {
+    NestedFunctionBinder.Binding binding;
+    try {
+      binding = NestedFunctionBinder.bind(overload, children, parsed, rawName, span);
+    } catch (FunctionValueException e) {
+      throw new BinderException(e.nativeMessage(), span);
+    }
+    List<BoundExpression> casted = new ArrayList<>();
+    for (int i = 0; i < children.size(); i++) {
+      BoundExpression child = children.get(i);
+      BoundExpression cast = implicitCast(child, binding.parameters().get(i));
+      if (child.alias() != null && cast != child) {
+        cast = cast.withAlias(child.alias());
+      }
+      LogicalType childType = cast.type();
+      if (childType.id() != LogicalTypeId.ANY && !TypeAdmission.isQueryAdmitted(childType)) {
+        UnsupportedTypes.reject(overload.name() + " over " + childType + ": " + rawName);
+      }
+      casted.add(cast);
+    }
+    if (!TypeAdmission.isQueryAdmitted(binding.result())) {
+      UnsupportedTypes.reject(overload.name() + " returning " + binding.result() + ": " + rawName);
+    }
+    return new ScalarFunctionExpression(
+        ExpressionType.FUNCTION,
+        overload,
+        casted,
+        binding.result(),
+        nestedNullable(overload, casted),
+        null,
+        span);
+  }
+
+  /**
+   * Struct, map and union function nullability: construction is never null, extraction may read a
+   * null field or an inactive member, and every other function is null exactly when an argument is.
+   */
+  private static boolean nestedNullable(FunctionOverload overload, List<BoundExpression> children) {
+    return switch (overload.nullRule()) {
+      case NEVER_NULL -> false;
+      case PROPAGATE ->
+          overload.scalarImplementation() == ScalarImplementation.STRUCT_EXTRACT
+              || overload.scalarImplementation() == ScalarImplementation.UNION_EXTRACT
+              || children.stream().anyMatch(BoundExpression::nullable);
+      case THREE_VALUED_AND, NEVER_NULL_INPUT_SENSITIVE, IGNORE_NULLS ->
+          throw new IllegalStateException(
+              "no nested function has null rule " + overload.nullRule());
+    };
+  }
+
+  /**
+   * Binds a call's arguments in order. A named argument ({@code name := expr}) keeps its name as
+   * the bound child's alias, as native's transformer sets it, so it renders by that name.
+   */
   private List<BoundExpression> bindChildren(ParsedFunctionExpression parsed) {
     List<BoundExpression> children = new ArrayList<>();
-    for (ParsedExpression child : parsed.children()) {
-      BoundExpression bound = bind(child);
+    for (int i = 0; i < parsed.children().size(); i++) {
+      BoundExpression bound = bind(parsed.children().get(i));
       requireNotResultOnly(bound, upper(parsed.functionName()) + " argument");
-      children.add(bound);
+      String alias = parsed.childAlias(i);
+      children.add(alias == null ? bound : bound.withAlias(alias));
     }
     return children;
   }
@@ -453,6 +593,9 @@ final class ExpressionBinder {
     }
     if (overload.scalarImplementation().isList()) {
       return bindListFunction(parsed, overload, children);
+    }
+    if (overload.scalarImplementation().isNested()) {
+      return bindNestedFunction(overload, children, parsed, parsed.rawName(), parsed.span());
     }
     List<BoundExpression> casted = new ArrayList<>();
     for (int i = 0; i < children.size(); i++) {
@@ -487,7 +630,12 @@ final class ExpressionBinder {
       UnsupportedTypes.reject(
           overload.name() + " over an untyped NULL element: " + parsed.rawName());
     }
-    ListFunctionBinder.Binding binding = ListFunctionBinder.bind(overload, children, parsed.span());
+    ListFunctionBinder.Binding binding;
+    try {
+      binding = ListFunctionBinder.bind(overload, children, parsed.span());
+    } catch (FunctionValueException e) {
+      throw new BinderException(e.nativeMessage(), parsed.span());
+    }
     List<BoundExpression> casted = new ArrayList<>();
     for (int i = 0; i < children.size(); i++) {
       BoundExpression child = children.get(i);
@@ -688,7 +836,7 @@ final class ExpressionBinder {
           parsed.span());
     }
     if (state.bindOrderByAfterAggregate || !isPattern(child)) {
-      return bindStructExtract(child, parsed.propertyName(), parsed.rawName());
+      return bindStructExtract(child, parsed.propertyName(), parsed.rawName(), parsed.span());
     }
     if (upper(parsed.propertyName()).equals(PropertyExpression.INTERNAL_ID)) {
       throw new BinderException(
@@ -724,7 +872,13 @@ final class ExpressionBinder {
         if (type.id() == LogicalTypeId.ANY
             || (type.extraTypeInfo() != LogicalType.None.NONE
                 && !TypeAdmission.isQueryAdmitted(type))) {
-          UnsupportedTypes.reject("property " + property.renderInternal() + " of nested type");
+          String rejected =
+              type.id() == LogicalTypeId.ANY ? null : TypeAdmission.firstRejectionPath(type);
+          UnsupportedTypes.reject(
+              "property "
+                  + property.renderInternal()
+                  + " of nested type"
+                  + (rejected == null ? "" : ": " + rejected));
         }
         return property.at(span);
       }
@@ -798,6 +952,12 @@ final class ExpressionBinder {
     }
     if (canCastStatically(expression)) {
       return ((LiteralExpression) expression).withType(target);
+    }
+    if (CastRules.nativeTypeEquals(expression.type(), target)) {
+      // Native type equality ignores struct field names, so native passes the value on under the
+      // target's names; Ladybug4j keeps one complete type per value and does not relabel.
+      throw UnsupportedCasts.reject(
+          "relabeling of " + expression.render() + " from " + expression.type() + " to " + target);
     }
     if (ListFunctionBinder.allowsTypeChange(expression)
         && ListFunctionBinder.compatible(expression, target)) {
@@ -928,11 +1088,15 @@ final class ExpressionBinder {
     };
   }
 
-  /** Whether a constant involves a list value: a list function or a nested-typed node. */
+  /**
+   * Whether a constant involves a nested value: a list, struct, map, or union function or a
+   * nested-typed node.
+   */
   private static boolean involvesLists(BoundExpression expression) {
     if (isNested(expression.type())
         || (expression instanceof ScalarFunctionExpression function
-            && function.overload().scalarImplementation().isList())) {
+            && (function.overload().scalarImplementation().isList()
+                || function.overload().scalarImplementation().isNested()))) {
       return true;
     }
     for (BoundExpression child : expression.children()) {

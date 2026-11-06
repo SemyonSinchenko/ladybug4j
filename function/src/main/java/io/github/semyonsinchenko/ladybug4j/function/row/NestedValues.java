@@ -44,13 +44,16 @@ import java.util.List;
  *       element)}. A struct starts from its first field's hash and folds each later field with
  *       {@code combine(field, previous)}, native's argument order. A dense union hashes as native's
  *       {@code STRUCT(tag UINT16, members)}: the tag's integer hash, then every member in order
- *       with the inactive members as {@code HASH_NULL}; a union whose active value is null is null.
+ *       with the inactive members as {@code HASH_NULL}. Union nullness comes from the parent
+ *       validity bitmap, so a valid union whose active value is null hashes as a non-null struct
+ *       with one null field.
  *   <li>Equality: two nulls are equal and a null never equals a value; lists need equal lengths and
- *       equal elements; structs equal fields in order; unions equal tags and equal active values.
+ *       equal elements; structs equal fields in order; unions equal parent validity, tags and
+ *       active values, so a valid union with a null active value is not equal to a null union.
  *       Floating leaves use IEEE equality, never comparator zero.
  *   <li>Comparison: lexicographic by first difference; a null orders after every value and equal to
  *       another null; on an equal common prefix the shorter list orders first; a union orders by
- *       tag, then by its active value.
+ *       parent validity, tag, then its active value.
  * </ul>
  *
  * <p>Copies produce canonical Arrow storage: a target writes rows in order, list children and union
@@ -75,6 +78,8 @@ public final class NestedValues implements AutoCloseable {
   private final VectorLayout[] layouts;
   private final VectorLayout.Form[] forms;
   private final int[][] childNodes;
+  // The preorder node after each node's subtree.
+  private final int[] subtreeEnds;
   private final ValueForm[] leafForms;
   private final KeyType[] leafKeys;
   private final LogicalTypeId[] leafLogical;
@@ -131,6 +136,14 @@ public final class NestedValues implements AutoCloseable {
     this.layouts = nodeLayouts.toArray(new VectorLayout[0]);
     this.forms = new VectorLayout.Form[nodes];
     this.childNodes = children.toArray(new int[0][]);
+    this.subtreeEnds = new int[nodes];
+    for (int node = nodes - 1; node >= 0; node--) {
+      int end = node + 1;
+      for (int child : childNodes[node]) {
+        end = Math.max(end, subtreeEnds[child]);
+      }
+      subtreeEnds[node] = end;
+    }
     this.leafForms = new ValueForm[nodes];
     this.leafKeys = new KeyType[nodes];
     this.leafLogical = new LogicalTypeId[nodes];
@@ -320,6 +333,67 @@ public final class NestedValues implements AutoCloseable {
     return copied;
   }
 
+  /** The preorder schema node of child {@code child} of schema node {@code node}; 0 is the root. */
+  public int childNode(int node, int child) {
+    return childNodes[node][child];
+  }
+
+  /**
+   * Writes the rows {@code [from, from + count)} of {@code source}, a view of the shape of child
+   * {@code child} of the {@code STRUCT} or {@code DENSE_UNION} schema node {@code node}, with every
+   * descendant, to rows {@code [targetRow, targetRow + count)} of {@code target}, that child's
+   * vector: a struct field from a separate source, such as a packed argument or a map's key list,
+   * or a union member. The caller has given {@code target} room for the rows and writes the
+   * parent's own validity, offsets, and type IDs.
+   *
+   * @return the descendant bytes copied
+   * @throws IllegalArgumentException if the layouts differ or the rows do not fit {@code target}
+   * @throws IllegalStateException if {@code node} is not a struct or dense union
+   */
+  public long writeChildRange(
+      int node,
+      int child,
+      VectorView source,
+      int from,
+      int count,
+      ValueVector target,
+      int targetRow) {
+    if (forms[node] != VectorLayout.Form.STRUCT && forms[node] != VectorLayout.Form.DENSE_UNION) {
+      throw new IllegalStateException("child copy under " + layouts[node]);
+    }
+    int first = childNodes[node][child];
+    if (!source.layout().sameShape(layouts[first]) || !target.layout().equals(layouts[first])) {
+      throw new IllegalArgumentException(
+          "child copy of "
+              + source.layout()
+              + " into "
+              + target.layout()
+              + " for "
+              + layouts[first]);
+    }
+    if (count < 0 || targetRow < 0 || (long) targetRow + count > target.capacity()) {
+      throw new IllegalArgumentException(
+          "child rows [" + targetRow + ", +" + count + ") outside " + target.capacity());
+    }
+    int end = subtreeEnds[first];
+    int[] rows = ensure(left, first, count);
+    for (int i = 0; i < count; i++) {
+      rows[i] = from + i;
+    }
+    leftViews[first] = source;
+    counts[first] = count;
+    expandRange(first, end);
+    targets[first] = target;
+    targetRows[first] = targetRow;
+    long copied = 0;
+    for (int at = first; at < end; at++) {
+      copied += copyNode(at);
+    }
+    Arrays.fill(targets, null);
+    Arrays.fill(leftViews, null);
+    return copied;
+  }
+
   /** The element node of this {@code form} layout after checking {@code target}'s layout. */
   private int elementNode(VectorLayout.Form form, ValueVector target) {
     if (layout.form() != form) {
@@ -391,7 +465,7 @@ public final class NestedValues implements AutoCloseable {
         }
         continue;
       }
-      if (layouts[node].nullable()) {
+      if (layouts[node].nullable() && forms[node] != VectorLayout.Form.DENSE_UNION) {
         Validity.fillRange(out.validityForCopy(), row, (long) row + n, false);
         out.declareMayHaveNulls();
       }
@@ -437,12 +511,8 @@ public final class NestedValues implements AutoCloseable {
           for (int k = 1; k < own.length; k++) {
             counts[own[k]] = 0;
           }
-          MemorySegment typeIds = out.dataSnapshot();
-          MemorySegment offsets = out.offsetData();
           for (int i = 0; i < n; i++) {
-            long at = (long) row + i;
-            typeIds.set(ValueLayout.JAVA_BYTE, at, (byte) 0);
-            offsets.set(NativeLayouts.LE_INT, at << 2, start + i);
+            out.setNullUnionRow(row + i, start + i);
           }
         }
         case UNSUPPORTED -> throw new AssertionError("unsupported layouts are never constructed");
@@ -602,7 +672,12 @@ public final class NestedValues implements AutoCloseable {
    * preorder node belongs to its subtree when {@code from} is the root's only child.
    */
   private void expandFrom(int from) {
-    for (int node = from; node < nodes; node++) {
+    expandRange(from, nodes);
+  }
+
+  /** The top-down expansion of nodes {@code [from, end)}, one subtree in preorder. */
+  private void expandRange(int from, int end) {
+    for (int node = from; node < end; node++) {
       VectorView view = leftViews[node];
       int n = counts[node];
       int[] positions = left[node];
@@ -834,14 +909,14 @@ public final class NestedValues implements AutoCloseable {
       case DENSE_UNION -> {
         int[] segment = segments[node];
         int[] tag = tags[node];
+        boolean unionNulls = view.mayHaveNulls();
         for (int i = 0; i < n; i++) {
-          int t = tag[i];
-          int member = own[t];
-          VectorView memberView = leftViews[member];
-          if (!memberView.isValid(left[member][segment[i]])) {
+          if (unionNulls && !view.isValid(positions[i])) {
             out[i] = NativeFormat.HASH_NULL;
             continue;
           }
+          int t = tag[i];
+          int member = own[t];
           long hash = HashDefinitions.hashInteger(t);
           for (int k = 0; k < own.length; k++) {
             long memberHash = k == t ? hashes[member][segment[i]] : NativeFormat.HASH_NULL;

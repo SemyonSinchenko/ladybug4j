@@ -14,6 +14,8 @@ import io.github.semyonsinchenko.ladybug4j.common.types.TypeAdmission;
 import io.github.semyonsinchenko.ladybug4j.common.vector.NestedPublication;
 import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.CastRules;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.MainContracts;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
@@ -50,16 +52,19 @@ import org.apache.arrow.vector.types.pojo.Schema;
  * Types.ArrowFormat} keeps recording native's format. Every logical type that can reach a result
  * column has a mapping; {@link #requireExportable} enforces that at prepare.
  *
- * <p>Internally constructed results may also carry nested columns, which SQL binding still rejects:
- * {@code LIST} exports as {@code +l} and {@code ARRAY} as {@code +w:<size>}, both with one child
- * {@code l} as native {@code ArrowConverter}; {@code STRUCT} as {@code +s} with its fields; {@code
- * UNION} as {@code +ud:0,1,...} with its members and no tag child. A {@code MAP} exports
- * structurally as its storage, a {@code +l} of {@code entries} structs of {@code KEY} and {@code
- * VALUE}; the semantic {@code +m} mapping is not provided. Leaves inside a nested value use the
- * nested storage directly: {@code BOOL} is bit-packed {@code b} and {@code STRING} is {@code utf8}
- * ({@code int32} offsets), so a nested column crosses with no copy; other leaves use their scalar
- * mapping. The schema needs every child type, so it is built from complete {@link LogicalType}s; a
- * bare nested type ID has no mapping.
+ * <p>Query-admitted nested columns export recursively: {@code LIST} as {@code +l} and {@code ARRAY}
+ * as {@code +w:<size>}, both with one child {@code l} as native {@code ArrowConverter}; {@code
+ * STRUCT} as {@code +s} with its fields; {@code MAP} as {@code +m} over its list storage, with a
+ * non-nullable {@code entries} struct of a non-nullable {@code KEY} and a nullable {@code VALUE};
+ * {@code UNION} as {@code +ud:0,1,...} with its members, no tag child, and no validity buffer, each
+ * row's type ID being its stored tag (native picks the first member of the value's type, so
+ * same-typed members diverge) and a null union referencing a null member-zero value. A map with a
+ * null key has no Arrow form: the batch holding it fails with native's {@code Cannot convert map
+ * with null key to Arrow: <map>} text, the map rendered only on that failure path. Leaves inside a
+ * nested value use the nested storage directly: {@code BOOL} is bit-packed {@code b} and {@code
+ * STRING} is {@code utf8} ({@code int32} offsets), so a nested column crosses with no copy; other
+ * leaves use their scalar mapping. The schema needs every child type, so it is built from complete
+ * {@link LogicalType}s; a bare nested type ID has no mapping.
  *
  * <p>Native counterpart: {@code ArrowConverter} in {@code src/include/common/arrow/
  * arrow_converter.h}.
@@ -144,8 +149,9 @@ public final class ArrowExport {
 
   /**
    * Checks that every column of {@code names} and the complete {@code types} has an export mapping:
-   * a scalar mapping, or a query-admitted {@code LIST} ({@code +l}) or {@code ARRAY} ({@code
-   * +w:<size>}) whose descendants all have mappings.
+   * a scalar mapping, or a query-admitted nested type - {@code LIST} ({@code +l}), {@code ARRAY}
+   * ({@code +w:<size>}), {@code STRUCT} ({@code +s}), {@code MAP} ({@code +m}) or {@code UNION}
+   * ({@code +ud:i,...}) - whose descendants all have mappings.
    *
    * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException {@code
    *     LBJ-main-arrow-export-type} naming the first column without one
@@ -153,8 +159,9 @@ public final class ArrowExport {
   public static void requireExportable(List<String> names, List<LogicalType> types) {
     for (int c = 0; c < names.size(); c++) {
       LogicalType type = types.get(c);
-      boolean list = type.id() == LogicalTypeId.LIST || type.id() == LogicalTypeId.ARRAY;
-      boolean exportable = list ? TypeAdmission.isQueryAdmitted(type) : mapping(type.id()) != null;
+      boolean nested = isNested(type);
+      boolean exportable =
+          nested ? TypeAdmission.isQueryAdmitted(type) : mapping(type.id()) != null;
       if (!exportable) {
         throw Placeholder.fail(
             MainContracts.ARROW_EXPORT_TYPE,
@@ -209,15 +216,12 @@ public final class ArrowExport {
   private static Field field(String column, String name, LogicalType type, boolean inside) {
     return switch (type.extraTypeInfo()) {
       case LogicalType.ListTypeInfo list ->
-          new Field(
-              name,
-              FieldType.nullable(ArrowType.List.INSTANCE),
-              List.of(
-                  field(
-                      column,
-                      type.id() == LogicalTypeId.MAP ? "entries" : "l",
-                      list.child(),
-                      true)));
+          type.id() == LogicalTypeId.MAP
+              ? mapField(column, name, list.child())
+              : new Field(
+                  name,
+                  FieldType.nullable(ArrowType.List.INSTANCE),
+                  List.of(field(column, "l", list.child(), true)));
       case LogicalType.ArrayTypeInfo array ->
           new Field(
               name,
@@ -247,6 +251,29 @@ public final class ArrowExport {
       case LogicalType.DecimalTypeInfo decimal -> throw unmapped(column, type);
       case LogicalType.None none -> leaf(column, name, type.id(), inside);
     };
+  }
+
+  /**
+   * Native {@code ArrowConverter}'s map: {@code +m} of a non-nullable {@code entries} struct of a
+   * non-nullable {@code KEY} and a nullable {@code VALUE}, over the map's list storage.
+   */
+  private static Field mapField(String column, String name, LogicalType entry) {
+    List<LogicalType.StructField> fields = CastRules.fields(entry);
+    Field key = field(column, fields.get(0).name(), fields.get(0).type(), true);
+    Field value = field(column, fields.get(1).name(), fields.get(1).type(), true);
+    Field entries =
+        new Field(
+            "entries",
+            FieldType.notNullable(ArrowType.Struct.INSTANCE),
+            List.of(notNullable(key), value));
+    return new Field(name, FieldType.nullable(new ArrowType.Map(false)), List.of(entries));
+  }
+
+  private static Field notNullable(Field field) {
+    return new Field(
+        field.getName(),
+        new FieldType(false, field.getType(), field.getDictionary(), field.getMetadata()),
+        field.getChildren());
   }
 
   private static Field leaf(String column, String name, LogicalTypeId type, boolean inside) {
@@ -377,11 +404,20 @@ public final class ArrowExport {
     private final Supplier<ResultBatch> next;
     private final Runnable release;
     private final List<LogicalType> types;
+    // Per column, the schema-preorder paths of its map key nodes; empty for a column without maps.
+    private final List<List<int[]>> mapKeyPaths;
 
     LiveSource(Supplier<ResultBatch> next, Runnable release, List<LogicalType> types) {
       this.next = next;
       this.release = release;
       this.types = List.copyOf(types);
+      List<List<int[]>> paths = new ArrayList<>(types.size());
+      for (LogicalType type : this.types) {
+        List<int[]> column = new ArrayList<>();
+        collectMapKeys(type, new ArrayList<>(), new int[] {0}, column);
+        paths.add(List.copyOf(column));
+      }
+      this.mapKeyPaths = List.copyOf(paths);
     }
 
     @Override
@@ -391,13 +427,21 @@ public final class ArrowExport {
         return null;
       }
       ResultBatch.Published published;
+      String nullKeyMap;
       try {
         published = batch.publish();
+        into.addRetains(published.retains());
+        nullKeyMap = nullKeyMap(batch, published);
       } finally {
         // The retains keep the bytes; the batch's own buffers and token go now.
         batch.close();
       }
-      into.addRetains(published.retains());
+      if (nullKeyMap != null) {
+        // The failed batch's retains roll back with it; earlier batches stay valid.
+        throw new ClientException(
+            ClientErrorCodes.ARROW_CONVERSION,
+            "Cannot convert map with null key to Arrow: " + nullKeyMap);
+      }
       try {
         return table(published, types, into);
       } catch (RuntimeException failure) {
@@ -405,10 +449,114 @@ public final class ArrowExport {
       }
     }
 
+    /**
+     * The native text of the first map with a null key in a map-typed descendant of {@code batch},
+     * or {@code null}: a published key node's null count, counted word at a time at publication, is
+     * the per-batch check, and only a failing batch reads and renders values.
+     */
+    private String nullKeyMap(ResultBatch batch, ResultBatch.Published published) {
+      for (int c = 0; c < mapKeyPaths.size(); c++) {
+        List<int[]> paths = mapKeyPaths.get(c);
+        if (paths.isEmpty()) {
+          continue;
+        }
+        List<NestedPublication.Node> nodes = published.columns().get(c).nodes();
+        for (int[] path : paths) {
+          if (nodes.get(path[0]).nullCount() > 0) {
+            return renderNullKeyMap(batch.nestedView(c), types.get(c), path);
+          }
+        }
+      }
+      return null;
+    }
+
+    /**
+     * The first map holding a null key at the map node {@code path} leads to: {@code path[0]} is
+     * the key node's preorder index and the rest the child indices from the column root to the map.
+     */
+    private static String renderNullKeyMap(VectorView root, LogicalType type, int[] path) {
+      VectorView map = root;
+      LogicalType mapType = type;
+      for (int i = 1; i < path.length; i++) {
+        map = map.child(path[i]);
+        mapType = childType(mapType, path[i]);
+      }
+      VectorView keys = map.child(0).child(0);
+      for (int row = 0; row < map.count(); row++) {
+        if (!map.isValid(row)) {
+          continue;
+        }
+        for (int e = map.listStart(row); e < map.listEnd(row); e++) {
+          if (!keys.isValid(e)) {
+            return NativeValueText.render(map, row, mapType);
+          }
+        }
+      }
+      throw new IllegalStateException("a published null map key has no owning map row");
+    }
+
     @Override
     public void release() {
       release.run();
     }
+  }
+
+  /**
+   * Collects the map key nodes of {@code type}, a node at schema preorder index {@code next[0]}
+   * reached by the child indices {@code path}: each as its key node's preorder index followed by
+   * the child path to its map. Preorder follows the published nodes: a list or array, its element;
+   * a map, its entries struct, then key and value; a struct, its fields; a union, its members.
+   */
+  private static void collectMapKeys(
+      LogicalType type, List<Integer> path, int[] next, List<int[]> out) {
+    next[0]++;
+    switch (type.extraTypeInfo()) {
+      case LogicalType.ListTypeInfo list -> {
+        if (type.id() == LogicalTypeId.MAP) {
+          // The entries struct, then the key node.
+          int key = next[0] + 1;
+          int[] keyPath = new int[path.size() + 1];
+          keyPath[0] = key;
+          for (int i = 0; i < path.size(); i++) {
+            keyPath[i + 1] = path.get(i);
+          }
+          out.add(keyPath);
+        }
+        path.add(0);
+        collectMapKeys(list.child(), path, next, out);
+        path.removeLast();
+      }
+      case LogicalType.ArrayTypeInfo array -> {
+        path.add(0);
+        collectMapKeys(array.child(), path, next, out);
+        path.removeLast();
+      }
+      case LogicalType.StructTypeInfo struct -> {
+        int first = type.id() == LogicalTypeId.UNION ? 1 : 0;
+        for (int i = first; i < struct.fields().size(); i++) {
+          path.add(i - first);
+          collectMapKeys(struct.fields().get(i).type(), path, next, out);
+          path.removeLast();
+        }
+      }
+      case LogicalType.DecimalTypeInfo decimal -> {}
+      case LogicalType.None none -> {
+        // An internal-ID leaf publishes one node; its exported children are synthesized.
+      }
+    }
+  }
+
+  /** The complete type of execution child {@code child} of a nested {@code type}. */
+  private static LogicalType childType(LogicalType type, int child) {
+    return switch (type.extraTypeInfo()) {
+      case LogicalType.ListTypeInfo list -> list.child();
+      case LogicalType.ArrayTypeInfo array -> array.child();
+      case LogicalType.StructTypeInfo struct ->
+          struct.fields().get(type.id() == LogicalTypeId.UNION ? child + 1 : child).type();
+      case LogicalType.DecimalTypeInfo decimal ->
+          throw new IllegalArgumentException(type + " has no children");
+      case LogicalType.None none -> throw new IllegalArgumentException(type + " has no children");
+    };
   }
 
   private static ResultStreamReader.Table table(

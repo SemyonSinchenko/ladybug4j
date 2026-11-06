@@ -205,6 +205,11 @@ final class ListColumn {
     scan(positions, 0, count, output, 0);
   }
 
+  /** Scans ascending selected positions into output rows from {@code outRow}. */
+  void scanAt(int[] positions, int count, ValueVector output, int outRow) {
+    scan(positions, 0, count, output, outRow);
+  }
+
   /**
    * Scans the contiguous positions {@code [first, first + count)} into rows from {@code outRow}.
    */
@@ -368,29 +373,40 @@ final class ListColumn {
 
   /**
    * Rejects a morsel whose string elements, appended after the output string domain's current
-   * bytes, would pass the UTF-8 offset limit, before any payload is written.
+   * bytes, would pass the UTF-8 offset limit, before any payload is written. Every string leaf of
+   * the output tree is checked against its own current domain, so a non-first leaf near the int32
+   * limit fails deterministically. The preflight total is combined across leaves (a conservative
+   * upper bound: a leaf can only hold fewer of those bytes than the whole morsel).
    */
   private void requireUtf8Representable(ValueVector output, long bytes) {
+    verifyUtf8Domains(output, bytes, metrics.utf8OffsetLimit(), location);
+  }
+
+  /** {@link #requireUtf8Representable} over every {@code UTF8} node of {@code output}. */
+  static void verifyUtf8Domains(ValueVector output, long bytes, long limit, String location) {
     if (bytes == 0) {
       return;
     }
-    ValueVector strings = output;
-    while (strings.layout().form() == VectorLayout.Form.LIST
-        || strings.layout().form() == VectorLayout.Form.FIXED_LIST) {
-      strings = strings.child(0);
+    requireUtf8Domain(output, bytes, limit, location);
+  }
+
+  private static void requireUtf8Domain(ValueVector node, long bytes, long limit, String location) {
+    if (node.layout().form() == VectorLayout.Form.UTF8) {
+      long existing = node.count() == 0 ? 0 : node.utf8Offset(node.count());
+      if (MemorySizes.checkedAdd(existing, bytes) > limit) {
+        throw new UnsupportedFeatureException(
+            StorageContracts.NODE_TABLE,
+            location
+                + ": one morsel holds "
+                + bytes
+                + " string element bytes after "
+                + existing
+                + " already in a leaf's output, more than the UTF-8 offset limit "
+                + limit);
+      }
     }
-    long existing = strings.count() == 0 ? 0 : strings.utf8Offset(strings.count());
-    long limit = metrics.utf8OffsetLimit();
-    if (MemorySizes.checkedAdd(existing, bytes) > limit) {
-      throw new UnsupportedFeatureException(
-          StorageContracts.NODE_TABLE,
-          location
-              + ": one morsel holds "
-              + bytes
-              + " string element bytes after "
-              + existing
-              + " already in the output, more than the UTF-8 offset limit "
-              + limit);
+    for (int child = 0; child < node.childCount(); child++) {
+      requireUtf8Domain(node.child(child), bytes, limit, location);
     }
   }
 

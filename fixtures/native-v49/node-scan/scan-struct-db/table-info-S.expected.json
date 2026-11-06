@@ -1,0 +1,88 @@
+{
+ "columns": [
+  "property id",
+  "name",
+  "type",
+  "default expression",
+  "primary key"
+ ],
+ "rows": [
+  [
+   "0",
+   "id",
+   "INT64",
+   "NULL",
+   "True"
+  ],
+  [
+   "1",
+   "st",
+   "STRUCT(a INT64, b STRING, c INT64[])",
+   "NULL",
+   "False"
+  ],
+  [
+   "2",
+   "ns",
+   "STRUCT(x STRUCT(y INT64, z STRING), arr INT64[2], l INT64[])",
+   "NULL",
+   "False"
+  ],
+  [
+   "3",
+   "los",
+   "STRUCT(k INT64, v STRING)[]",
+   "NULL",
+   "False"
+  ],
+  [
+   "4",
+   "aos",
+   "STRUCT(k INT64, v STRING)[2]",
+   "NULL",
+   "False"
+  ],
+  [
+   "5",
+   "mp",
+   "MAP(STRING, INT64)",
+   "NULL",
+   "False"
+  ],
+  [
+   "6",
+   "mpl",
+   "MAP(INT64, STRING[])",
+   "NULL",
+   "False"
+  ],
+  [
+   "7",
+   "u",
+   "UNION(x INT64, y STRING)",
+   "NULL",
+   "False"
+  ],
+  [
+   "8",
+   "u2",
+   "UNION(a INT64, b INT64)",
+   "NULL",
+   "False"
+  ],
+  [
+   "9",
+   "strs",
+   "STRUCT(s1 STRING, s2 STRING, s3 STRING)",
+   "NULL",
+   "False"
+  ],
+  [
+   "10",
+   "u3",
+   "UNION(a INT64, b INT64, c INT64)",
+   "NULL",
+   "False"
+  ]
+ ]
+}

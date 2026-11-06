@@ -1,0 +1,8 @@
+Opening the database at path: /tmp/lbug-node-scan-struct-o9k6lnwv/struct-build/scan-struct-db in read-only mode.
+Enter ":help" for usage hints.
+mode set as csv
+COUNT(n._ID)
+3000
+(1 tuple)
+(1 column)
+Time: 6.18ms (compiling), 1.17ms (executing)

@@ -593,11 +593,6 @@
   feature: BITWISE_OPERATOR
   span: "x IN [1,2] | x"
   note: "the pinned grammar has no comprehension; this is a list holding (x IN [1,2]) | x"
-- id: unsupported-struct-literal
-  intent: unsupported
-  query: "RETURN {a: 1}"
-  feature: STRUCT_LITERAL
-  span: "{a: 1}"
 - id: unsupported-case-expression
   intent: unsupported
   query: "RETURN CASE WHEN true THEN 1 END"
@@ -634,11 +629,6 @@
 - id: list-lambda-multiple-variables
   intent: parsed
   query: "RETURN list_filter([1,2], (x, y) -> x > 1)"
-- id: unsupported-named-argument
-  intent: unsupported
-  query: "MATCH (a:Person) RETURN f(a.x, y := 1)"
-  feature: NAMED_ARGUMENT
-  span: "y := 1"
 - id: unsupported-star-property-lookup
   intent: unsupported
   query: "MATCH (a:Person) RETURN a.*"

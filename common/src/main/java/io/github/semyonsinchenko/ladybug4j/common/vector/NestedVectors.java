@@ -17,7 +17,8 @@ import java.util.List;
  * metadata stays unchanged: a {@code MAP} keeps its native {@code LIST} of {@code STRUCT(KEY,
  * VALUE)} declaration and maps structurally to that list of struct; a {@code UNION} keeps its
  * native {@code STRUCT(tag UINT16, members)} declaration and maps to a dense union of the members
- * in declaration order, with type ID {@code i} for member {@code i} and no member for the tag.
+ * in declaration order, with type ID {@code i} for member {@code i}, no member for the tag, and an
+ * execution-only parent validity bitmap.
  */
 public final class NestedVectors {
 

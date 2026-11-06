@@ -58,7 +58,25 @@ public enum ScalarImplementation implements StableCode {
   /** {@code LIST_TRANSFORM}: the lambda body evaluated per element. */
   LIST_TRANSFORM(82),
   /** {@code LIST_FILTER}: the elements whose lambda body is a valid {@code true}. */
-  LIST_FILTER(83);
+  LIST_FILTER(83),
+
+  // Struct, map and union functions (change 112), over complete STRUCT/MAP/UNION operand types.
+  /** {@code STRUCT_PACK} and struct literals: a valid struct of its arguments, nulls kept. */
+  STRUCT_PACK(90),
+  /** {@code STRUCT_EXTRACT} and field access: the field named by the bound literal key. */
+  STRUCT_EXTRACT(91),
+  /** {@code MAP}: the entries of equal-length key and value lists, in order. */
+  MAP_CREATION(92),
+  /** {@code MAP_EXTRACT} and {@code ELEMENT_AT}: the values of every entry whose key equals. */
+  MAP_EXTRACT(93),
+  MAP_KEYS(94),
+  MAP_VALUES(95),
+  /** {@code UNION_VALUE}: a valid one-member union, even over a null argument. */
+  UNION_VALUE(96),
+  /** {@code UNION_TAG}: the active member's name. */
+  UNION_TAG(97),
+  /** {@code UNION_EXTRACT}: the named member's value when it is active, else null. */
+  UNION_EXTRACT(98);
 
   private final int stableCode;
 
@@ -94,7 +112,16 @@ public enum ScalarImplementation implements StableCode {
           LIST_REVERSE,
           RANGE,
           LIST_TRANSFORM,
-          LIST_FILTER ->
+          LIST_FILTER,
+          STRUCT_PACK,
+          STRUCT_EXTRACT,
+          MAP_CREATION,
+          MAP_EXTRACT,
+          MAP_KEYS,
+          MAP_VALUES,
+          UNION_VALUE,
+          UNION_TAG,
+          UNION_EXTRACT ->
           false;
     };
   }
@@ -132,14 +159,70 @@ public enum ScalarImplementation implements StableCode {
           SUM,
           AVG,
           MIN,
-          MAX ->
+          MAX,
+          STRUCT_PACK,
+          STRUCT_EXTRACT,
+          MAP_CREATION,
+          MAP_EXTRACT,
+          MAP_KEYS,
+          MAP_VALUES,
+          UNION_VALUE,
+          UNION_TAG,
+          UNION_EXTRACT ->
+          false;
+    };
+  }
+
+  /** Whether this is a struct, map or union function of change 112. */
+  public boolean isNested() {
+    return switch (this) {
+      case STRUCT_PACK,
+          STRUCT_EXTRACT,
+          MAP_CREATION,
+          MAP_EXTRACT,
+          MAP_KEYS,
+          MAP_VALUES,
+          UNION_VALUE,
+          UNION_TAG,
+          UNION_EXTRACT ->
+          true;
+      case UNIMPLEMENTED,
+          EQUALS,
+          NOT_EQUALS,
+          LESS_THAN,
+          LESS_THAN_EQUALS,
+          GREATER_THAN,
+          GREATER_THAN_EQUALS,
+          AND,
+          IS_NOT_NULL,
+          CONTAINS,
+          TO_DATE,
+          COUNT,
+          SUM,
+          AVG,
+          MIN,
+          MAX,
+          LIST_CREATION,
+          ARRAY_VALUE,
+          LIST_SIZE,
+          LIST_EXTRACT,
+          LIST_SLICE,
+          LIST_CONTAINS,
+          LIST_POSITION,
+          LIST_CONCAT,
+          LIST_APPEND,
+          LIST_PREPEND,
+          LIST_REVERSE,
+          RANGE,
+          LIST_TRANSFORM,
+          LIST_FILTER ->
           false;
     };
   }
 
   /** Whether the function takes any number of arguments, as native {@code isVarLength}. */
   public boolean isVarLength() {
-    return this == LIST_CREATION || this == ARRAY_VALUE;
+    return this == LIST_CREATION || this == ARRAY_VALUE || this == STRUCT_PACK;
   }
 
   /** Whether the function's second argument is a lambda, as native {@code isListLambda}. */

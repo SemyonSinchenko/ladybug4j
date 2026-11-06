@@ -160,13 +160,18 @@ public final class FunctionContracts {
           "LBJ-function-registry",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "v0.22.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, DATE, and query-admitted"
-              + " LIST and ARRAY values; the list functions LIST_CREATION, ARRAY_VALUE,"
+              + " LIST, ARRAY, STRUCT, MAP and UNION values (struct or union names differing below"
+              + " the top level unsupported); the struct, map and union functions"
+              + " STRUCT_PACK, STRUCT_EXTRACT (STRUCT only; NODE and REL unimplemented), MAP,"
+              + " MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP,"
+              + " UNION_VALUE, UNION_TAG, and UNION_EXTRACT; the list functions LIST_CREATION,"
+              + " ARRAY_VALUE,"
               + " SIZE/CARDINALITY, LIST_EXTRACT/LIST_ELEMENT, LIST_SLICE/ARRAY_SLICE,"
               + " LIST_CONTAINS/LIST_HAS/ARRAY_CONTAINS/ARRAY_HAS, LIST_POSITION/LIST_INDEXOF/"
               + "ARRAY_POSITION/ARRAY_INDEXOF, LIST_CONCAT/LIST_CAT/ARRAY_CONCAT/ARRAY_CAT,"
               + " LIST_APPEND/ARRAY_APPEND/ARRAY_PUSH_BACK, LIST_PREPEND/ARRAY_PREPEND/"
               + "ARRAY_PUSH_FRONT, LIST_REVERSE, RANGE over INT64, LIST_TRANSFORM, and LIST_FILTER"
-              + " with native overload order (string and map overloads, and RANGE over other"
+              + " with native overload order (string overloads, and RANGE over other"
               + " integers, unimplemented); three-valued AND,"
               + " IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM and"
               + " AVG over INT64, and MIN and MAX over BOOL, INT64, DATE, and STRING, each"
@@ -182,7 +187,19 @@ public final class FunctionContracts {
           "LBJ-function-cast-rules",
           Set.of(),
           "v0.22.1 getCastCost, tryGetMaxLogicalType, and hasImplicitCast for types without "
-              + "extra type information");
+              + "extra type information; tryGetMaxLogicalType over lists, arrays, structs (equal "
+              + "field names in order), maps, and native type equality, which ignores struct field "
+              + "names; differing unions fail with native's Union casting is not supported");
+
+  /** Native struct and union field lookup by name. */
+  public static final SupportEntry NESTED_FIELDS =
+      implemented(
+          "function",
+          "NestedFields",
+          "LBJ-function-nested-fields",
+          Set.of(),
+          "v0.22.1 StructTypeInfo::getStructFieldIdx: the first field whose utf8proc upper-cased "
+              + "name equals the upper-cased key; a union's tag is field 0");
 
   /** Native argument-mismatch failure. */
   public static final SupportEntry FUNCTION_MISMATCH_EXCEPTION =
@@ -467,6 +484,7 @@ public final class FunctionContracts {
         FUNCTION_OVERLOAD,
         FUNCTION_REGISTRY,
         CAST_RULES,
+        NESTED_FIELDS,
         FUNCTION_MISMATCH_EXCEPTION,
         NULL_RULE,
         DETERMINISM,

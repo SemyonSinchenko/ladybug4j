@@ -111,19 +111,8 @@ public final class ValueWriter implements AutoCloseable {
         out.setValid(position);
       }
       case UTF8 -> {
-        if (strings == null) {
-          strings = source.data();
-        } else if (strings != source.data()) {
-          throw new IllegalStateException("one batch copies strings from one source view");
-        }
         long start = source.utf8Start(row);
-        long length = source.utf8End(row) - start;
-        clearRangesTo(position);
-        next = position + 1;
-        starts[position] = start;
-        lengths[position] = (int) length;
-        pendingBytes += length;
-        out.setValid(position);
+        copyUtf8(source.data(), start, (int) (source.utf8End(row) - start), position);
       }
       case LIST, FIXED_LIST, STRUCT, DENSE_UNION -> {
         fillTo(position);
@@ -132,6 +121,25 @@ public final class ValueWriter implements AutoCloseable {
       }
       case UNSUPPORTED -> throw new AssertionError("unsupported layouts are never constructed");
     }
+  }
+
+  /**
+   * Writes the UTF-8 bytes {@code [start, start + length)} of {@code bytes} as the valid string at
+   * {@code position} of a {@code STRING} output. Every string of one batch comes from one segment,
+   * such as one source view's data or a union operand's constant member names.
+   */
+  public void copyUtf8(MemorySegment bytes, long start, int length, int position) {
+    if (strings == null) {
+      strings = bytes;
+    } else if (strings != bytes) {
+      throw new IllegalStateException("one batch copies strings from one source segment");
+    }
+    clearRangesTo(position);
+    next = position + 1;
+    starts[position] = start;
+    lengths[position] = length;
+    pendingBytes += length;
+    out.setValid(position);
   }
 
   /** Writes a null at {@code position}. */

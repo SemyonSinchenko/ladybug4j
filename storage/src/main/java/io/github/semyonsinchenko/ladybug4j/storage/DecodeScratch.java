@@ -46,7 +46,9 @@ final class DecodeScratch implements AutoCloseable {
    */
   private static final int LIST_SLOTS = 7;
 
-  private static final int SLOTS = LIST_SLOTS + 3 * (Limits.MAX_NESTING_DEPTH + 1);
+  private static final int UNION_SLOTS = LIST_SLOTS + 3 * (Limits.MAX_NESTING_DEPTH + 1);
+
+  private static final int SLOTS = UNION_SLOTS + (Limits.MAX_NESTING_DEPTH + 1);
 
   /** The native sizes of one list morsel's rows at nesting depth {@code depth}. */
   static int listSizes(int depth) {
@@ -61,6 +63,11 @@ final class DecodeScratch implements AutoCloseable {
   /** The validity of one preflighted child batch of list rows at nesting depth {@code depth}. */
   static int listValidity(int depth) {
     return LIST_SLOTS + 3 * depth + 2;
+  }
+
+  /** The {@code UINT16} tags of one union morsel at nesting depth {@code depth}. */
+  static int unionTags(int depth) {
+    return UNION_SLOTS + depth;
   }
 
   private static final long MIN_BYTES = 4096;

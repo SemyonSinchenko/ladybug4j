@@ -53,9 +53,9 @@ public final class Types {
     BLOB(             51,  PhysicalTypeId.STRING,        ArrowFormat.BINARY,                   TypeSupport.CATALOG,  "06"),
     LIST(             52,  PhysicalTypeId.LIST,          ArrowFormat.LIST,                     TypeSupport.QUERY,    "109"),
     ARRAY(            53,  PhysicalTypeId.ARRAY,         ArrowFormat.FIXED_SIZE_LIST,          TypeSupport.QUERY,    "109"),
-    STRUCT(           54,  PhysicalTypeId.STRUCT,        ArrowFormat.STRUCT,                   TypeSupport.NONE,     "02"),
-    MAP(              55,  PhysicalTypeId.LIST,          ArrowFormat.MAP,                      TypeSupport.NONE,     "02"),
-    UNION(            56,  PhysicalTypeId.STRUCT,        ArrowFormat.UNION,                    TypeSupport.NONE,     "02"),
+    STRUCT(           54,  PhysicalTypeId.STRUCT,        ArrowFormat.STRUCT,                   TypeSupport.QUERY,     "112"),
+    MAP(              55,  PhysicalTypeId.LIST,          ArrowFormat.MAP,                      TypeSupport.QUERY,     "112"),
+    UNION(            56,  PhysicalTypeId.STRUCT,        ArrowFormat.UNION,                    TypeSupport.QUERY,     "112"),
     POINTER(          58,  PhysicalTypeId.POINTER,       ArrowFormat.NOT_EXPORTABLE,           TypeSupport.CATALOG,  "06"),
     // Arrow: carries the "arrow.uuid" extension name metadata.
     UUID(             59,  PhysicalTypeId.INT128,        ArrowFormat.UUID,                     TypeSupport.CATALOG,  "06"),

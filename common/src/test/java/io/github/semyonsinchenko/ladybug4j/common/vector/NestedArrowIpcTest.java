@@ -111,7 +111,10 @@ class NestedArrowIpcTest {
           union(2, list((short) 7, null)),
           null);
 
-  /** A union whose active member value is null reads back as null. */
+  /**
+   * Export publishes no union validity buffer, so a valid union with a null active member value and
+   * a null union both read back as a null member value: native loses the parent bit the same way.
+   */
   private static final List<Object> UNION_EXPECTED =
       list(
           union(0, 5L),
@@ -631,7 +634,7 @@ class NestedArrowIpcTest {
     Field union =
         new Field(
             "u",
-            FieldType.notNullable(new ArrowType.Union(UnionMode.Dense, new int[] {0, 1, 2})),
+            FieldType.nullable(new ArrowType.Union(UnionMode.Dense, new int[] {0, 1, 2})),
             List.of(
                 leaf("i", new ArrowType.Int(64, true)),
                 leaf("s", ArrowType.Utf8.INSTANCE),

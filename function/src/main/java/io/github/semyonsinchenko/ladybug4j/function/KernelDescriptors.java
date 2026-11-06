@@ -152,11 +152,18 @@ public final class KernelDescriptors {
             16,
             "src/common/types/date_t.cpp"));
     listDescriptors(table, comparisons);
+    nestedDescriptors(table, comparisons);
     for (PhysicalTypeId type : comparedTypes) {
       table.add(
           aggregate(ScalarImplementation.COUNT, List.of(type), PhysicalTypeId.INT64, "count"));
     }
-    for (PhysicalTypeId type : List.of(PhysicalTypeId.LIST, PhysicalTypeId.ARRAY)) {
+    for (PhysicalTypeId type :
+        List.of(
+            PhysicalTypeId.LIST,
+            PhysicalTypeId.ARRAY,
+            // A STRUCT value counts rows like any other; a UNION's physical type is STRUCT and a
+            // MAP's is LIST.
+            PhysicalTypeId.STRUCT)) {
       table.add(
           aggregate(ScalarImplementation.COUNT, List.of(type), PhysicalTypeId.INT64, "count"));
     }
@@ -259,7 +266,8 @@ public final class KernelDescriptors {
             PhysicalTypeId.STRING,
             PhysicalTypeId.INTERNAL_ID,
             list,
-            array);
+            array,
+            PhysicalTypeId.STRUCT);
     for (PhysicalTypeId element : elements) {
       String suffix = elementSuffix(element);
       table.add(
@@ -369,6 +377,165 @@ public final class KernelDescriptors {
     }
   }
 
+  private static final String WRITES_STRUCT =
+      "produces a struct from per-field sources, and the fused stage ABI has no structural output"
+          + " cursor";
+  private static final String WRITES_UNION =
+      "produces a dense union, and the fused stage ABI has no member-domain output cursor";
+  private static final String READS_CHILDREN =
+      "reads a struct or union operand's child views, and the fused stage ABI has no borrowed"
+          + " structural operand";
+  private static final String COPIES_CHILD =
+      "copies a struct field or union member of any type, and the fused stage ABI has no"
+          + " structural operand or nested output";
+  private static final String WRITES_MAP =
+      "produces a map's entry list, and the fused stage ABI has no child-domain output cursor";
+  private static final String READS_MAP =
+      "reads a map operand's entry domain into a list, and the fused stage ABI has neither a"
+          + " borrowed structural operand nor a child-domain output cursor";
+
+  /**
+   * The struct, map and union kernels of change 112 ({@code src/function/struct}, {@code
+   * src/function/map}, {@code src/function/union}): one descriptor per overload and physical key
+   * type, each naming one {@code NestedDefinitions} method and the reason the fused stage ABI
+   * cannot inline it. A {@code UNION}'s physical type is {@code STRUCT} and a {@code MAP}'s is
+   * {@code LIST}, so map size and map comparisons are the list kernels; struct and union
+   * comparisons compose native {@code Equals} and {@code GreaterThan}.
+   */
+  private static void nestedDescriptors(
+      List<KernelDescriptor> table, List<ScalarImplementation> comparisons) {
+    PhysicalTypeId struct = PhysicalTypeId.STRUCT;
+    PhysicalTypeId list = PhysicalTypeId.LIST;
+    PhysicalTypeId any = PhysicalTypeId.ANY;
+    PhysicalTypeId string = PhysicalTypeId.STRING;
+    table.add(
+        nestedDescriptor(
+            ScalarImplementation.STRUCT_PACK,
+            "structPack",
+            List.of(any),
+            struct,
+            WRITES_STRUCT,
+            "src/function/struct/struct_pack_function.cpp"));
+    table.add(
+        nestedDescriptor(
+            ScalarImplementation.STRUCT_EXTRACT,
+            "structExtract",
+            List.of(struct, string),
+            any,
+            COPIES_CHILD,
+            "src/function/struct/struct_extract_function.cpp"));
+    table.add(
+        nestedDescriptor(
+            ScalarImplementation.MAP_CREATION,
+            "mapCreate",
+            List.of(list, list),
+            list,
+            WRITES_MAP,
+            "src/function/map/map_creation_function.cpp"));
+    table.add(
+        nestedDescriptor(
+            ScalarImplementation.MAP_KEYS,
+            "mapKeys",
+            List.of(list),
+            list,
+            READS_MAP,
+            "src/function/map/map_keys_function.cpp"));
+    table.add(
+        nestedDescriptor(
+            ScalarImplementation.MAP_VALUES,
+            "mapValues",
+            List.of(list),
+            list,
+            READS_MAP,
+            "src/function/map/map_values_function.cpp"));
+    for (PhysicalTypeId key :
+        List.of(
+            PhysicalTypeId.BOOL,
+            PhysicalTypeId.INT64,
+            PhysicalTypeId.INT32,
+            string,
+            PhysicalTypeId.INTERNAL_ID,
+            list,
+            PhysicalTypeId.ARRAY,
+            struct)) {
+      table.add(
+          nestedDescriptor(
+              ScalarImplementation.MAP_EXTRACT,
+              "mapExtract" + elementSuffix(key),
+              List.of(list, key),
+              list,
+              READS_MAP,
+              "src/include/function/map/functions/map_extract_function.h"));
+    }
+    table.add(
+        nestedDescriptor(
+            ScalarImplementation.UNION_VALUE,
+            "unionValue",
+            List.of(any),
+            struct,
+            WRITES_UNION,
+            "src/function/union/union_value_function.cpp"));
+    table.add(
+        nestedDescriptor(
+            ScalarImplementation.UNION_TAG,
+            "unionTag",
+            List.of(struct),
+            string,
+            READS_CHILDREN,
+            "src/include/function/union/functions/union_tag.h"));
+    table.add(
+        nestedDescriptor(
+            ScalarImplementation.UNION_EXTRACT,
+            "unionExtract",
+            List.of(struct, string),
+            any,
+            COPIES_CHILD,
+            "src/function/union/union_extract_function.cpp"));
+    for (ScalarImplementation comparison : comparisons) {
+      table.add(
+          nestedDescriptor(
+              comparison,
+              comparisonMethod(comparison),
+              List.of(struct, struct),
+              PhysicalTypeId.BOOL,
+              READS_CHILDREN,
+              "src/function/comparison_functions.cpp"));
+    }
+  }
+
+  /**
+   * A struct, map or union kernel: structural capability; {@code STRUCT_PACK} and {@code
+   * UNION_VALUE} never return null and read their arguments' nulls themselves, every other one
+   * propagates a null operand; map creation can fail on a value.
+   */
+  private static KernelDescriptor nestedDescriptor(
+      ScalarImplementation implementation,
+      String method,
+      List<PhysicalTypeId> inputTypes,
+      PhysicalTypeId outputType,
+      String unfusableReason,
+      String nativeSource) {
+    boolean construction =
+        implementation == ScalarImplementation.STRUCT_PACK
+            || implementation == ScalarImplementation.UNION_VALUE;
+    return new KernelDescriptor(
+        implementation,
+        new KernelMethod("NestedDefinitions", method),
+        inputTypes,
+        outputType,
+        construction ? NullRule.NEVER_NULL : NullRule.PROPAGATE,
+        implementation == ScalarImplementation.MAP_CREATION
+            ? ErrorBehavior.RUNTIME
+            : ErrorBehavior.NEVER,
+        SideEffect.NONE,
+        VectorCapability.STRUCTURAL,
+        8,
+        1,
+        FunctionOverload.CODEGEN_ABI_VERSION,
+        unfusableReason,
+        nativeSource);
+  }
+
   private static String elementSuffix(PhysicalTypeId element) {
     return switch (element) {
       case BOOL -> "Bool";
@@ -376,7 +543,7 @@ public final class KernelDescriptors {
       case INT32 -> "Int32";
       case STRING -> "String";
       case INTERNAL_ID -> "InternalId";
-      case LIST, ARRAY -> "Nested";
+      case LIST, ARRAY, STRUCT -> "Nested";
       case ANY,
           INT16,
           INT8,
@@ -392,7 +559,6 @@ public final class KernelDescriptors {
           ALP_EXCEPTION_DOUBLE,
           UINT128,
           JSON,
-          STRUCT,
           POINTER ->
           throw new IllegalArgumentException("no list element definition for " + element);
     };
@@ -517,7 +683,16 @@ public final class KernelDescriptors {
               LIST_REVERSE,
               RANGE,
               LIST_TRANSFORM,
-              LIST_FILTER ->
+              LIST_FILTER,
+              STRUCT_PACK,
+              STRUCT_EXTRACT,
+              MAP_CREATION,
+              MAP_EXTRACT,
+              MAP_KEYS,
+              MAP_VALUES,
+              UNION_VALUE,
+              UNION_TAG,
+              UNION_EXTRACT ->
               throw new IllegalArgumentException(comparison + " is not a comparison");
         };
     String suffix =

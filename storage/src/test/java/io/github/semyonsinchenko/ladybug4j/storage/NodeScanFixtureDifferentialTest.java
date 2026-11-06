@@ -322,10 +322,10 @@ class NodeScanFixtureDifferentialTest {
     assertEquals(
         ((Number) ((Map<?, ?>) multiSegment.get("valuesChecksum")).get("rows")).longValue(), start);
     // Negative fixtures: segment count, codec code, dictionary offset, version status, the
-    // later-segment dictionary offset, and the five scan-list-db range corruptions, the last six
-    // patched into a copy at test time.
+    // later-segment dictionary offset, the five scan-list-db range corruptions, and the three
+    // scan-struct-db mutations, the last of each group patched into a copy at test time.
     List<?> negatives = (List<?>) manifest.get("negatives");
-    assertEquals(10, negatives.size());
+    assertEquals(13, negatives.size());
     Map<String, Map<?, ?>> seen = new HashMap<>();
     for (Object negativeObject : negatives) {
       Map<?, ?> negative = (Map<?, ?>) negativeObject;

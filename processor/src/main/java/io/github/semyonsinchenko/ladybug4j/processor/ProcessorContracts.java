@@ -556,13 +556,13 @@ public final class ProcessorContracts {
               + " INTERNAL_ID columns hashed and compared natively, nulls skipped or equal;"
               + " per-worker partitions chosen by hash bits merged per partition without copies;"
               + " Arrow-layout key, payload, and list columns, 64-bit entry references, zeroed"
-              + " per-entry state as one column array per chunk, partitions released"
-              + " independently; insert-or-find through a fixed worker directory whose resets"
-              + " seal runs, published per partition without merging; internally constructed keys"
-              + " of complete LIST, ARRAY, STRUCT, structural MAP, and dense UNION types over those"
-              + " leaves (non-empty structs, no graph types) hash and compare with native nested"
-              + " semantics through the shared nested owner; another key type fails at"
-              + " construction");
+              + " per-entry state as one column array per chunk, partitions released independently;"
+              + " insert-or-find through a fixed worker directory whose resets seal runs, published"
+              + " per partition without merging; grouping, DISTINCT, and COUNT(DISTINCT) keys of"
+              + " complete LIST, ARRAY, STRUCT, MAP, and dense UNION types over those leaves"
+              + " (non-empty structs, no graph types) hash and compare with native nested semantics"
+              + " through the shared nested owner, a null union and a valid union with a null"
+              + " member being different keys; another key type fails at construction");
 
   /** SemiMasker: the node-key semi masker of sideways information passing. */
   public static final SupportEntry SEMI_MASKER =
@@ -652,9 +652,10 @@ public final class ProcessorContracts {
               + " ties in any order, deterministic with one worker; SKIP and LIMIT count result"
               + " rows after factorization and multiplicity, at the top-k or, when skip + limit"
               + " overflows, at the full sort's scan; unflat payload groups stay factorized and"
-              + " multiplicity is a row weight; nested list, fixed-size list, struct, and"
+              + " multiplicity is a row weight; nested list, fixed-size list, struct, map, and"
               + " dense-union payloads move through the shared nested storage while nested keys"
-              + " stay unsupported; per-worker sorted runs in Arrow-layout columns"
+              + " fail at bind with native's Cannot order by message; per-worker sorted runs in"
+              + " Arrow-layout columns"
               + " leased from EXECUTION, LSD radix sorted, merged by a single-threaded scan; top-k"
               + " state bounded by max(10240, 2 x (skip + limit)) rows per worker with a boundary"
               + " filter; LIMIT 0 stores nothing; memory denial fails with"

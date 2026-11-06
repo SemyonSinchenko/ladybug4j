@@ -215,7 +215,7 @@ public final class InterpreterKernelGenerator {
         String type = body.parameterTypes().get(p);
         String context = contextArgument(type, descriptor);
         arguments.add(context);
-        if (type.equals("ListWriter") || type.equals("ValueWriter")) {
+        if (type.endsWith("Writer")) {
           writer = context;
         }
       }
@@ -256,17 +256,26 @@ public final class InterpreterKernelGenerator {
     return out.toString();
   }
 
-  /** The borrowed structural types a list definition takes, imported by structural kernels. */
+  /** The borrowed structural types a structural definition takes, imported by its kernel. */
   private static final List<String> STRUCTURAL_TYPES =
-      List.of("ArgumentAccess", "ListWriter", "NestedComparator", "ValueAccess", "ValueWriter");
+      List.of(
+          "ArgumentAccess",
+          "ListWriter",
+          "NestedComparator",
+          "StructWriter",
+          "UnionWriter",
+          "ValueAccess",
+          "ValueWriter");
 
   /**
    * Whether a structural kernel receives the operand of {@code type} as its borrowed access and
-   * row: a list or array, or an element a list receives whole.
+   * row: a list, array, struct, map, or union, or an argument a list, struct, or union receives
+   * whole.
    */
   private static boolean structuralOperand(PhysicalTypeId type) {
     return type == PhysicalTypeId.LIST
         || type == PhysicalTypeId.ARRAY
+        || type == PhysicalTypeId.STRUCT
         || type == PhysicalTypeId.ANY;
   }
 
@@ -276,6 +285,8 @@ public final class InterpreterKernelGenerator {
       case "ArgumentAccess" -> "context.arguments";
       case "ListWriter" -> "context.lists";
       case "ValueWriter" -> "context.values";
+      case "StructWriter" -> "context.structs";
+      case "UnionWriter" -> "context.unions";
       case "NestedComparator" -> "context.comparator";
       case "int" -> "position";
       default ->
@@ -341,10 +352,12 @@ public final class InterpreterKernelGenerator {
   private static String className(KernelDescriptor descriptor) {
     StringBuilder name = new StringBuilder();
     if (descriptor.capability() == VectorCapability.STRUCTURAL) {
-      // Several list kernels share an implementation and input types, such as the two RANGE
-      // arities; the definition and every input type keep their class names apart.
+      // Several structural kernels share an implementation and input types, such as the two RANGE
+      // arities; the definition owner, the definition, and every input type keep their class
+      // names apart.
+      String owner = descriptor.definition().owner();
       String method = descriptor.definition().method();
-      name.append("List")
+      name.append(owner, 0, owner.length() - "Definitions".length())
           .append(Character.toUpperCase(method.charAt(0)))
           .append(method.substring(1));
       for (PhysicalTypeId type : descriptor.inputTypes()) {
@@ -376,6 +389,7 @@ public final class InterpreterKernelGenerator {
       case ANY -> "Any";
       case LIST -> "List";
       case ARRAY -> "Array";
+      case STRUCT -> "Struct";
       case INT16,
           INT8,
           UINT64,
@@ -390,7 +404,6 @@ public final class InterpreterKernelGenerator {
           ALP_EXCEPTION_DOUBLE,
           UINT128,
           JSON,
-          STRUCT,
           POINTER ->
           throw new IllegalArgumentException("no interpreter kernel type name for " + type);
     };

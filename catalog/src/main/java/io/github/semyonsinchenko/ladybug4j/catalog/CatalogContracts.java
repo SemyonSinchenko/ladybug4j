@@ -133,9 +133,9 @@ public final class CatalogContracts {
           "v0.22.1 version-49 type frames of every internal type, including the parameterized "
               + "DECIMAL, LIST, ARRAY, STRUCT, MAP, and UNION declarations decoded recursively "
               + "into common LogicalType with counts, name lengths, and a nesting depth of 32 "
-              + "bounded before use; declarations only, their columns stay unsupported for "
-              + "scanning and binding; UDT and extension frames reject through the stable "
-              + "placeholder");
+              + "bounded before use; whether a column of such a type is scanned or bound is "
+              + "decided by the recursive type admission, not by the frame; UDT and extension "
+              + "frames reject through the stable placeholder");
 
   /** One decoded unevaluated parsed-expression frame. */
   public static final SupportEntry PARSED_EXPRESSION =

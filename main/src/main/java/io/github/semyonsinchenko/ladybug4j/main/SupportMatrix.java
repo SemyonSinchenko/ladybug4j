@@ -97,21 +97,18 @@ public final class SupportMatrix {
     json.append("      \"arrowFormat\": ").append(quote(type.arrowFormat().name())).append(",\n");
     ArrowExport.Mapping export = ArrowExport.mapping(type);
     json.append("      \"arrowExport\": ");
-    if (type == LogicalTypeId.LIST || type == LogicalTypeId.ARRAY) {
+    String nestedFormat = nestedFormat(type);
+    if (nestedFormat != null) {
       // Query-admitted shapes export recursively; the format names the container, the children
       // map as their own types, with STRING children as utf8.
       json.append("{ \"level\": ")
           .append(quote(CapabilityLevel.A0.publishedName()))
           .append(", \"format\": ")
-          .append(quote(type == LogicalTypeId.LIST ? "+l" : "+w:<size>"))
+          .append(quote(nestedFormat))
           .append(", \"copy\": ")
           .append(quote(ArrowExport.Copy.ZERO_COPY.name()))
           .append(", \"children\": ")
-          .append(
-              quote(
-                  "query-admitted shapes only: recursive complete child mappings with zero-copy"
-                      + " offsets, validity, and child buffers; STRING children as utf8 (u), BOOL"
-                      + " children bit-packed"))
+          .append(quote(nestedChildren(type)))
           .append(" },\n");
     } else if (export == null) {
       json.append("null,\n");
@@ -129,6 +126,43 @@ public final class SupportMatrix {
     json.append("      \"since\": ").append(quote(type.since())).append(",\n");
     json.append("      \"scope\": ").append(quote(type.support().scope())).append("\n");
     json.append("    }").append(last ? "\n" : ",\n");
+  }
+
+  /** The Arrow container format of a query-admitted nested type, or {@code null}. */
+  private static String nestedFormat(LogicalTypeId type) {
+    if (type == LogicalTypeId.LIST) {
+      return "+l";
+    }
+    if (type == LogicalTypeId.ARRAY) {
+      return "+w:<size>";
+    }
+    if (type == LogicalTypeId.STRUCT) {
+      return "+s";
+    }
+    if (type == LogicalTypeId.MAP) {
+      return "+m";
+    }
+    if (type == LogicalTypeId.UNION) {
+      return "+ud:0..n-1";
+    }
+    return null;
+  }
+
+  private static String nestedChildren(LogicalTypeId type) {
+    String common =
+        "query-admitted shapes only: recursive complete child mappings with zero-copy offsets,"
+            + " validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed";
+    if (type == LogicalTypeId.MAP) {
+      return common
+          + "; a non-nullable entries struct of a non-nullable KEY and a nullable VALUE over the"
+          + " list storage; a null key fails its batch";
+    }
+    if (type == LogicalTypeId.UNION) {
+      return common
+          + "; members without the tag and without a validity buffer, each row's stored tag as"
+          + " its type ID, a null union as type 0 over a null member value";
+    }
+    return common;
   }
 
   private static void appendCodec(StringBuilder json, CompressionType codec, boolean last) {

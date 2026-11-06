@@ -29,8 +29,10 @@ class KernelDescriptorsTest {
           continue;
         }
         overloads++;
-        if (overload.scalarImplementation().isList()) {
-          // List kernels are chosen by complete operand types: one per element or operand form.
+        if (overload.scalarImplementation().isList()
+            || overload.scalarImplementation().isNested()) {
+          // List, struct, map and union kernels are chosen by complete operand types: one per
+          // element, key, or operand form.
           List<KernelDescriptor> list =
               KernelDescriptors.all().stream()
                   .filter(d -> d.implementation() == overload.scalarImplementation())
@@ -157,7 +159,7 @@ class KernelDescriptorsTest {
           .append("LIST_SLICE[" + operand + ", INT64, INT64] -> v1\n");
     }
     for (String element :
-        List.of("BOOL", "INT64", "INT32", "STRING", "INTERNAL_ID", "LIST", "ARRAY")) {
+        List.of("BOOL", "INT64", "INT32", "STRING", "INTERNAL_ID", "LIST", "ARRAY", "STRUCT")) {
       expected
           .append("LIST_CONTAINS[LIST, " + element + "] -> v1\n")
           .append("LIST_POSITION[LIST, " + element + "] -> v1\n");
@@ -185,6 +187,30 @@ class KernelDescriptorsTest {
       }
     }
     expected
+        .append("STRUCT_PACK[ANY] -> v1\n")
+        .append("STRUCT_EXTRACT[STRUCT, STRING] -> v1\n")
+        .append("MAP_CREATION[LIST, LIST] -> v1\n")
+        .append("MAP_KEYS[LIST] -> v1\n")
+        .append("MAP_VALUES[LIST] -> v1\n");
+    for (String key :
+        List.of("BOOL", "INT64", "INT32", "STRING", "INTERNAL_ID", "LIST", "ARRAY", "STRUCT")) {
+      expected.append("MAP_EXTRACT[LIST, " + key + "] -> v1\n");
+    }
+    expected
+        .append("UNION_VALUE[ANY] -> v1\n")
+        .append("UNION_TAG[STRUCT] -> v1\n")
+        .append("UNION_EXTRACT[STRUCT, STRING] -> v1\n");
+    for (String comparison :
+        List.of(
+            "EQUALS",
+            "NOT_EQUALS",
+            "LESS_THAN",
+            "LESS_THAN_EQUALS",
+            "GREATER_THAN",
+            "GREATER_THAN_EQUALS")) {
+      expected.append(comparison).append("[STRUCT, STRUCT] -> v1\n");
+    }
+    expected
         .append("COUNT[BOOL] -> v1\n")
         .append("COUNT[INT64] -> v1\n")
         .append("COUNT[INT32] -> v1\n")
@@ -192,6 +218,7 @@ class KernelDescriptorsTest {
         .append("COUNT[INTERNAL_ID] -> v1\n")
         .append("COUNT[LIST] -> v1\n")
         .append("COUNT[ARRAY] -> v1\n")
+        .append("COUNT[STRUCT] -> v1\n")
         .append("COUNT[] -> v1\n")
         .append("SUM[INT64] -> v1\n")
         .append("AVG[INT64] -> v1\n");
@@ -200,7 +227,7 @@ class KernelDescriptorsTest {
         expected.append(minOrMax).append("[" + type + "] -> v1\n");
       }
     }
-    expected.append("bodies=638b6b3ad62078749a852e480b45eb08843234fd49a2c0f93fcf5136715eaee7\n");
+    expected.append("bodies=dd9092f2ad1162f1032ea954ebd0502526fc904ea25fdc242dc15715426d725f\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }

@@ -59,7 +59,7 @@ public final class QueryResults {
       return null;
     }
     return switch (batch.columnType(column)) {
-      case LIST, ARRAY -> NestedTestValues.read(batch.nestedView(column), row);
+      case LIST, ARRAY, STRUCT, MAP, UNION -> NestedTestValues.read(batch.nestedView(column), row);
       case BOOL -> batch.getBoolean(row, column);
       case STRING -> batch.getString(row, column);
       case INTERNAL_ID -> batch.getInternalId(row, column);

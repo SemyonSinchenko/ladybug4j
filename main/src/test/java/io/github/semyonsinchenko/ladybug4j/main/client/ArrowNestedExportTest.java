@@ -241,6 +241,14 @@ class ArrowNestedExportTest {
     return rows;
   }
 
+  /**
+   * The expected value after a round trip: export publishes no union validity buffer, so a valid
+   * union whose active member value is null (and a null union) both arrive as a null member value.
+   */
+  private static Object imported(Object value) {
+    return value instanceof NestedTestValues.Union union && union.value() == null ? null : value;
+  }
+
   /** The Java value of an imported Arrow value, in the {@link NestedTestValues} representation. */
   static Object arrow(FieldVector vector, int index) {
     if (vector instanceof DenseUnionVector union) {
@@ -304,7 +312,8 @@ class ArrowNestedExportTest {
                 + " words: FixedSizeList(2)<l: Utf8>,"
                 + " pair: Struct<a: Bool, b: List<l: Int(64, true)>>,"
                 + " choice: Union(Dense, [0, 1])<i: Int(64, true), s: Utf8>,"
-                + " entries: List<entries: Struct<KEY: Utf8, VALUE: Int(64, true)>>,"
+                + " entries: Map(false)<entries: Struct<KEY: Utf8 not null, VALUE: Int(64, true)>"
+                + " not null>,"
                 + " ids: List<l: Struct<offset: Int(64, true) not null,"
                 + " table: Int(64, true) not null>>",
             String.join(", ", imported.getFields().stream().map(Field::toString).toList()));
@@ -345,8 +354,8 @@ class ArrowNestedExportTest {
             unsupported.diagnosticId());
       }
     }
-    // A bare nested type ID still has no mapping; prepare-time checks admit only query-admitted
-    // list and array shapes.
+    // A bare nested type ID still has no mapping; prepare-time checks admit query-admitted
+    // complete nested shapes.
     for (LogicalTypeId id :
         List.of(LogicalTypeId.LIST, LogicalTypeId.STRUCT, LogicalTypeId.UNION)) {
       assertEquals(null, ArrowExport.mapping(id));
@@ -354,18 +363,26 @@ class ArrowNestedExportTest {
     for (LogicalType type :
         List.of(
             LogicalType.list(LogicalType.of(LogicalTypeId.INT32)),
-            LogicalType.list(
-                LogicalType.struct(List.of(new LogicalType.StructField("a", LogicalType.INT64)))),
-            LogicalType.struct(List.of(new LogicalType.StructField("a", LogicalType.INT64))))) {
+            LogicalType.list(LogicalType.list(LogicalType.of(LogicalTypeId.INT32))),
+            LogicalType.struct(
+                List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.INT32)))),
+            LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.DOUBLE)),
+            LogicalType.union(
+                List.of(
+                    new LogicalType.StructField("a", LogicalType.INT64),
+                    new LogicalType.StructField("b", LogicalType.of(LogicalTypeId.TIMESTAMP)))))) {
       assertThrows(
           UnsupportedFeatureException.class,
           () -> ArrowExport.requireExportable(List.of("v"), List.of(type)));
     }
     ArrowExport.requireExportable(
-        List.of("l", "a"),
+        List.of("l", "a", "s", "m", "u"),
         List.of(
             LogicalType.list(LogicalType.list(LogicalType.INT64)),
-            LogicalType.array(LogicalType.STRING, 2)));
+            LogicalType.array(LogicalType.STRING, 2),
+            LogicalType.struct(List.of(new LogicalType.StructField("a", LogicalType.INT64))),
+            LogicalType.map(LogicalType.STRING, LogicalType.INT64),
+            LogicalType.union(List.of(new LogicalType.StructField("a", LogicalType.INT64)))));
     assertEquals(reserved, holder.governor().outstandingBytes(), "nothing was reserved");
     assertEquals(List.of("nested test"), holderNames());
   }
@@ -397,7 +414,9 @@ class ArrowNestedExportTest {
           for (int i = 0; i < root.getRowCount(); i++, row++) {
             for (int c = 0; c < NAMES.size(); c++) {
               assertEquals(
-                  expected.get(row)[c], arrow(root.getVector(c), i), NAMES.get(c) + " row " + row);
+                  imported(expected.get(row)[c]),
+                  arrow(root.getVector(c), i),
+                  NAMES.get(c) + " row " + row);
             }
           }
         }

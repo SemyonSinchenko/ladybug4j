@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.common.vector;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -50,7 +51,7 @@ class NestedVectorLayoutTest {
 
     VectorLayout union = VectorLayout.denseUnion(List.of("i", "s"), List.of(INT64, STRING));
     assertEquals(2, union.childCount());
-    assertTrue(!union.nullable(), "dense unions have no parent validity");
+    assertTrue(union.nullable(), "dense unions carry an execution-only parent validity bitmap");
     assertThrows(IllegalStateException.class, struct::listSize);
     assertTrue(!INT64.isNested());
     assertEquals(0, INT64.depth());
@@ -80,9 +81,8 @@ class NestedVectorLayoutTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> VectorLayout.struct(List.of("a"), List.of(INT64, STRING), true));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> VectorLayout.struct(List.of(""), List.of(INT64), true));
+    // An empty name is a name: native names union_value(5)'s only member "".
+    assertDoesNotThrow(() -> VectorLayout.denseUnion(List.of(""), List.of(INT64)));
     assertThrows(IllegalArgumentException.class, () -> VectorLayout.list(null, true));
     List<VectorLayout> withNull = new ArrayList<>();
     withNull.add(null);
@@ -147,7 +147,7 @@ class NestedVectorLayoutTest {
     VectorLayout union = VectorLayout.denseUnion(List.of("i"), List.of(INT64));
     assertEquals(10, union.dataBytes(10));
     assertEquals(40, union.offsetBytes(10));
-    assertEquals(0, union.validityBytes(10));
+    assertEquals(2, union.validityBytes(10), "execution-only parent validity bitmap");
     VectorLayout array = VectorLayout.fixedList(INT64, 1000, true);
     assertEquals(10_000, array.childCapacity(0, 10, 0));
     assertThrows(IllegalArgumentException.class, () -> array.childCapacity(0, 2_000_000, 0));

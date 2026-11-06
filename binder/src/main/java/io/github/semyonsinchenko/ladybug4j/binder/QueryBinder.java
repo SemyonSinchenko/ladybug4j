@@ -389,7 +389,12 @@ final class QueryBinder {
     for (BoundExpression expression : keyed) {
       ExpressionBinder.requireNotResultOnly(expression, "ordering, grouping, or DISTINCT key");
       LogicalTypeId type = expression.type().id();
-      boolean nested = type == LogicalTypeId.LIST || type == LogicalTypeId.ARRAY;
+      boolean nested =
+          type == LogicalTypeId.LIST
+              || type == LogicalTypeId.ARRAY
+              || type == LogicalTypeId.STRUCT
+              || type == LogicalTypeId.MAP
+              || type == LogicalTypeId.UNION;
       if (nested
           ? !TypeAdmission.isQueryAdmitted(expression.type())
               || KeyShape.ofOrNull(expression.type()) == null

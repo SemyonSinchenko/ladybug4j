@@ -7273,6 +7273,789 @@
         "columns": null,
         "rows": null
       }
+    },
+    {
+      "id": "struct-constructors",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN {a: p.ID, b: p.firstName}, struct_pack(x := p.ID), map([p.firstName], [p.ID]), union_value(n := p.ID), [{a: p.ID}, {a: 2}]",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "STRUCT_PACK(p.ID,p.firstName)",
+            "typeId": 54
+          },
+          {
+            "name": "STRUCT_PACK(x)",
+            "typeId": 54
+          },
+          {
+            "name": "MAP(LIST_CREATION(p.firstName),LIST_CREATION(p.ID))",
+            "typeId": 55
+          },
+          {
+            "name": "UNION_VALUE(n)",
+            "typeId": 56
+          },
+          {
+            "name": "LIST_CREATION(STRUCT_PACK(p.ID),STRUCT_PACK(2))",
+            "typeId": 52
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "struct-field-access",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN {a: p.ID}.A, struct_extract({a: [p.ID], b: {c: p.ID}}, 'b').c, id({_ID: p.ID})",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "STRUCT_EXTRACT(STRUCT_PACK(p.ID),A)",
+            "typeId": 23
+          },
+          {
+            "name": "STRUCT_EXTRACT(STRUCT_EXTRACT(STRUCT_PACK(LIST_CREATION(p.ID),STRUCT_PACK(p.ID)),b),c)",
+            "typeId": 23
+          },
+          {
+            "name": "STRUCT_EXTRACT(STRUCT_PACK(p.ID),_ID)",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "struct-null-arguments",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN union_value(NULL), union_value(a := NULL), struct_pack(a := NULL), {a: NULL, b: p.ID}",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "UNION_VALUE()",
+            "typeId": 56
+          },
+          {
+            "name": "UNION_VALUE(a)",
+            "typeId": 56
+          },
+          {
+            "name": "STRUCT_PACK(a)",
+            "typeId": 54
+          },
+          {
+            "name": "STRUCT_PACK(,p.ID)",
+            "typeId": 54
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "struct-named-argument-size",
+      "intent": "bound",
+      "query": "RETURN size(x := [1])",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "SIZE(x)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "map-functions",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN map_extract(map([p.firstName], [p.ID]), 'a'), element_at(map([p.ID], [p.firstName]), 1), map_keys(map([p.ID], [p.ID])), map_values(map([p.ID], [p.firstName])), size(map([p.ID], [1])), cardinality(map([1], [p.ID]))",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "MAP_EXTRACT(MAP(LIST_CREATION(p.firstName),LIST_CREATION(p.ID)),a)",
+            "typeId": 52
+          },
+          {
+            "name": "MAP_EXTRACT(MAP(LIST_CREATION(p.ID),LIST_CREATION(p.firstName)),1)",
+            "typeId": 52
+          },
+          {
+            "name": "MAP_KEYS(MAP(LIST_CREATION(p.ID),LIST_CREATION(p.ID)))",
+            "typeId": 52
+          },
+          {
+            "name": "MAP_VALUES(MAP(LIST_CREATION(p.ID),LIST_CREATION(p.firstName)))",
+            "typeId": 52
+          },
+          {
+            "name": "SIZE(MAP(LIST_CREATION(p.ID),LIST_CREATION(1)))",
+            "typeId": 23
+          },
+          {
+            "name": "SIZE(MAP(LIST_CREATION(1),LIST_CREATION(p.ID)))",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "union-functions",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN union_value(p.ID), union_value(k := p.firstName), union_tag(union_value(x := p.ID)), union_extract(union_value(y := p.firstName), 'y')",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "UNION_VALUE(p.ID)",
+            "typeId": 56
+          },
+          {
+            "name": "UNION_VALUE(k)",
+            "typeId": 56
+          },
+          {
+            "name": "UNION_TAG(UNION_VALUE(x))",
+            "typeId": 50
+          },
+          {
+            "name": "UNION_EXTRACT(UNION_VALUE(y),y)",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "struct-comparisons",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE {a: p.ID} = {a: 1} RETURN {a: p.ID} < {a: 2}, {a: p.ID} <> {b: p.ID}, map([p.ID], [1]) = map([1], [1]), union_value(a := p.ID) >= union_value(b := 1)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LESS_THAN(STRUCT_PACK(p.ID),STRUCT_PACK(2))",
+            "typeId": 22
+          },
+          {
+            "name": "NOT_EQUALS(STRUCT_PACK(p.ID),STRUCT_PACK(p.ID))",
+            "typeId": 22
+          },
+          {
+            "name": "EQUALS(MAP(LIST_CREATION(p.ID),LIST_CREATION(1)),MAP(LIST_CREATION(1),LIST_CREATION(1)))",
+            "typeId": 22
+          },
+          {
+            "name": "GREATER_THAN_EQUALS(UNION_VALUE(a),UNION_VALUE(b))",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "struct-renamed-ordering",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN {a: p.ID} < {b: p.ID}, {a: p.ID} > {b: 0}, {a: p.ID} <= {b: p.ID}, {a: p.ID} >= {b: p.ID}",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LESS_THAN(STRUCT_PACK(p.ID),STRUCT_PACK(p.ID))",
+            "typeId": 22
+          },
+          {
+            "name": "GREATER_THAN(STRUCT_PACK(p.ID),STRUCT_PACK(0))",
+            "typeId": 22
+          },
+          {
+            "name": "LESS_THAN_EQUALS(STRUCT_PACK(p.ID),STRUCT_PACK(p.ID))",
+            "typeId": 22
+          },
+          {
+            "name": "GREATER_THAN_EQUALS(STRUCT_PACK(p.ID),STRUCT_PACK(p.ID))",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "struct-group-distinct-count",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN {a: p.firstName} AS s, COUNT(*), COUNT(DISTINCT map([p.ID], [1])), COUNT(union_value(p.ID))",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "s",
+            "typeId": 54
+          },
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          },
+          {
+            "name": "COUNT(DISTINCT MAP(LIST_CREATION(p.ID),LIST_CREATION(1)))",
+            "typeId": 23
+          },
+          {
+            "name": "COUNT(UNION_VALUE(p.ID))",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "struct-distinct",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN DISTINCT {a: p.ID}, union_value(u := p.firstName)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "STRUCT_PACK(p.ID)",
+            "typeId": 54
+          },
+          {
+            "name": "UNION_VALUE(u)",
+            "typeId": 56
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "struct-list-functions",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN list_contains([{a: p.ID}], {a: 1}), list_transform([{a: p.ID}], x -> x.a)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_CONTAINS(LIST_CREATION(STRUCT_PACK(p.ID)),STRUCT_PACK(1))",
+            "typeId": 22
+          },
+          {
+            "name": "LIST_TRANSFORM(LIST_CREATION(STRUCT_PACK(p.ID)),x -> x.a)",
+            "typeId": 52
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "struct-field-missing",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN {a: p.ID}.z",
+      "span": {
+        "text": "{a: p.ID}.z",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Invalid struct field name: z.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "struct-extract-non-string-key",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN struct_extract({a: p.ID}, 1)",
+      "span": {
+        "text": "struct_extract({a: p.ID}, 1)",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Invalid struct field name: .",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "struct-extract-non-literal-key",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN struct_extract({a: p.ID}, p.firstName)",
+      "span": {
+        "text": "struct_extract({a: p.ID}, p.firstName)",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Key name for struct/union extract must be STRING literal.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "union-extract-missing",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN union_extract(union_value(a := p.ID), 'z')",
+      "span": {
+        "text": "union_extract(union_value(a := p.ID), 'z')",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Invalid struct field name: z.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "map-property-access",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN map([p.ID], [1]).a",
+      "span": {
+        "text": "map([p.ID], [1]).a",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: MAP(LIST_CREATION(p.ID),LIST_CREATION(1)) has data type MAP(INT64, INT64) but (NODE,REL,STRUCT,ANY) was expected.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "struct-pack-unnamed",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN struct_pack(p.ID)",
+      "span": {
+        "text": "struct_pack(p.ID)",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot infer field name for p.ID.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "struct-duplicate-field",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN {a: p.ID, a: 2}",
+      "span": {
+        "text": "{a: p.ID, a: 2}",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Found duplicate field a in STRUCT.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "map-extract-key-type",
+      "intent": "runtime-error",
+      "query": "MATCH (p:Person) RETURN map_extract(map([p.ID], [2]), 'x')",
+      "span": {
+        "text": "map_extract(map([p.ID], [2]), 'x')",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "prepare",
+        "message": "Runtime exception: Unmatched map key type and extract key type",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "map-extract-null-key",
+      "intent": "runtime-error",
+      "query": "MATCH (p:Person) RETURN map_extract(map([p.ID], [2]), NULL)",
+      "span": {
+        "text": "map_extract(map([p.ID], [2]), NULL)",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "prepare",
+        "message": "Runtime exception: Unmatched map key type and extract key type",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "union-value-two-arguments",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN union_value(a := p.ID, b := 2)",
+      "span": {
+        "text": "union_value(a := p.ID, b := 2)",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function UNION_VALUE did not receive correct arguments:\nActual:   (INT64,INT64)\nExpected: (ANY) -> UNION\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "struct-id-missing",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN id({a: p.ID})",
+      "span": {
+        "text": "id({a: p.ID})",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Invalid struct field name: _ID.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "struct-compare-type-mismatch",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN [p.ID] = map([1], [2])",
+      "span": {
+        "text": "[p.ID] = map([1], [2])",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Type Mismatch: Cannot compare types INT64[] and MAP(INT64, INT64)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "struct-order-by",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN p.ID ORDER BY {a: p.ID}",
+      "span": {
+        "text": "{a: p.ID}",
+        "startOffset": 38
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot order by STRUCT_PACK(p.ID). Order by STRUCT(a INT64) is not supported.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "struct-min",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN min({a: p.ID})",
+      "span": {
+        "text": "min({a: p.ID})",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function MIN did not receive correct arguments:\nActual:   (STRUCT(a INT64))\nExpected: DISTINCT (BOOL) -> BOOL\n          (BOOL) -> BOOL\n          DISTINCT (INT64) -> INT64\n          (INT64) -> INT64\n          DISTINCT (INT32) -> INT32\n          (INT32) -> INT32\n          DISTINCT (INT16) -> INT16\n          (INT16) -> INT16\n          DISTINCT (INT8) -> INT8\n          (INT8) -> INT8\n          DISTINCT (UINT64) -> UINT64\n          (UINT64) -> UINT64\n          DISTINCT (UINT32) -> UINT32\n          (UINT32) -> UINT32\n          DISTINCT (UINT16) -> UINT16\n          (UINT16) -> UINT16\n          DISTINCT (UINT8) -> UINT8\n          (UINT8) -> UINT8\n          DISTINCT (INT128) -> INT128\n          (INT128) -> INT128\n          DISTINCT (UINT128) -> UINT128\n          (UINT128) -> UINT128\n          DISTINCT (DOUBLE) -> DOUBLE\n          (DOUBLE) -> DOUBLE\n          DISTINCT (FLOAT) -> FLOAT\n          (FLOAT) -> FLOAT\n          DISTINCT (DATE) -> DATE\n          (DATE) -> DATE\n          DISTINCT (TIMESTAMP) -> TIMESTAMP\n          (TIMESTAMP) -> TIMESTAMP\n          DISTINCT (TIMESTAMP_NS) -> TIMESTAMP_NS\n          (TIMESTAMP_NS) -> TIMESTAMP_NS\n          DISTINCT (TIMESTAMP_MS) -> TIMESTAMP_MS\n          (TIMESTAMP_MS) -> TIMESTAMP_MS\n          DISTINCT (TIMESTAMP_SEC) -> TIMESTAMP_SEC\n          (TIMESTAMP_SEC) -> TIMESTAMP_SEC\n          DISTINCT (TIMESTAMP_TZ) -> TIMESTAMP_TZ\n          (TIMESTAMP_TZ) -> TIMESTAMP_TZ\n          DISTINCT (INTERVAL) -> INTERVAL\n          (INTERVAL) -> INTERVAL\n          DISTINCT (BLOB) -> BLOB\n          (BLOB) -> BLOB\n          DISTINCT (UUID) -> UUID\n          (UUID) -> UUID\n          DISTINCT (STRING) -> STRING\n          (STRING) -> STRING\n          DISTINCT (SERIAL) -> SERIAL\n          (SERIAL) -> SERIAL\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "union-compare-different-unions",
+      "intent": "conversion-error",
+      "query": "MATCH (p:Person) RETURN union_value(a := p.ID) = union_value(a := 'x')",
+      "span": {
+        "text": "union_value(a := p.ID) = union_value(a := 'x')",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Union casting is not supported",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "map-unaligned-constant",
+      "intent": "runtime-error",
+      "query": "RETURN map([1], [2, 3])",
+      "span": {
+        "text": "map([1], [2, 3])",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "prepare",
+        "message": "Runtime exception: Unaligned key list and value list.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "struct-list-relabel",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN [{a: p.ID}, {b: 2}]",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_CREATION(STRUCT_PACK(p.ID),STRUCT_PACK(2))",
+            "typeId": 52
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "struct-null-field-compare",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN {a: NULL} = {a: p.ID}",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "EQUALS(CAST(STRUCT_PACK(), STRUCT(a INT64)),STRUCT_PACK(p.ID))",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "struct-field-type-compare",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN {a: p.ID} = {a: 'x'}",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "EQUALS(STRUCT_PACK(p.ID),CAST(STRUCT_PACK(x), STRUCT(a INT64)))",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "struct-nested-renamed-compare",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN [{a: p.ID}] = [{b: p.ID}]",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "EQUALS(LIST_CREATION(STRUCT_PACK(p.ID)),LIST_CREATION(STRUCT_PACK(p.ID)))",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "union-extract-tag",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN union_extract(union_value(a := p.ID), 'tag')",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "UNION_EXTRACT(UNION_VALUE(a),tag)",
+            "typeId": 29
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "struct-extract-untyped-null",
+      "intent": "unsupported",
+      "query": "RETURN struct_extract(NULL, 'a')",
+      "feature": "LBJ-binder-unsupported-types",
+      "nativeFailure": "crash",
+      "oracle": {
+        "outcome": "crash",
+        "signal": 11,
+        "phase": null,
+        "message": null,
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "map-untyped-null-keys",
+      "intent": "unsupported",
+      "query": "RETURN map(NULL, [1])",
+      "feature": "LBJ-binder-unsupported-types",
+      "nativeFailure": "crash",
+      "oracle": {
+        "outcome": "crash",
+        "signal": 11,
+        "phase": null,
+        "message": null,
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "map-untyped-null-values",
+      "intent": "unsupported",
+      "query": "RETURN map([1], NULL)",
+      "feature": "LBJ-binder-unsupported-types",
+      "nativeFailure": "crash",
+      "oracle": {
+        "outcome": "crash",
+        "signal": 11,
+        "phase": null,
+        "message": null,
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "map-extract-untyped-null",
+      "intent": "unsupported",
+      "query": "RETURN map_extract(NULL, 1)",
+      "feature": "LBJ-binder-unsupported-types",
+      "nativeFailure": "crash",
+      "oracle": {
+        "outcome": "crash",
+        "signal": 11,
+        "phase": null,
+        "message": null,
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "element-at-untyped-null",
+      "intent": "unsupported",
+      "query": "RETURN element_at(NULL, 1)",
+      "feature": "LBJ-binder-unsupported-types",
+      "nativeFailure": "crash",
+      "oracle": {
+        "outcome": "crash",
+        "signal": 11,
+        "phase": null,
+        "message": null,
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "map-keys-untyped-null",
+      "intent": "unsupported",
+      "query": "RETURN map_keys(NULL)",
+      "feature": "LBJ-binder-unsupported-types",
+      "nativeFailure": "crash",
+      "oracle": {
+        "outcome": "crash",
+        "signal": 11,
+        "phase": null,
+        "message": null,
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "map-values-untyped-null",
+      "intent": "unsupported",
+      "query": "RETURN map_values(NULL)",
+      "feature": "LBJ-binder-unsupported-types",
+      "nativeFailure": "crash",
+      "oracle": {
+        "outcome": "crash",
+        "signal": 11,
+        "phase": null,
+        "message": null,
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "union-tag-untyped-null",
+      "intent": "unsupported",
+      "query": "RETURN union_tag(NULL)",
+      "feature": "LBJ-binder-unsupported-types",
+      "nativeFailure": "internal-error",
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "prepare",
+        "message": "Runtime exception: Trying to a create a vector with ANY type. This should not happen. Data type is expected to be resolved during binding.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "union-extract-untyped-null",
+      "intent": "unsupported",
+      "query": "RETURN union_extract(NULL, 'a')",
+      "feature": "LBJ-binder-unsupported-types",
+      "nativeFailure": "crash",
+      "oracle": {
+        "outcome": "crash",
+        "signal": 11,
+        "phase": null,
+        "message": null,
+        "columns": null,
+        "rows": null
+      }
     }
   ]
 }

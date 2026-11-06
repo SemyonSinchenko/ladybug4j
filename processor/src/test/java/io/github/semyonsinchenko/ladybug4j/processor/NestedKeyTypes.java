@@ -84,6 +84,8 @@ final class NestedKeyTypes {
       values.add(union(1, 5L));
       values.add(union(0, 6L));
       values.add(union(1, -1L));
+      // A valid union whose active member value is null: distinct from a null union.
+      values.add(union(0, null));
     } else if (type.equals(LIST_OF_STRUCT)) {
       values.add(list());
       values.add(list(struct(true, list())));
@@ -98,14 +100,15 @@ final class NestedKeyTypes {
     return values;
   }
 
-  /** Native nested key equality: a union whose active value is null is null, at every level. */
+  /**
+   * Native nested key equality: nested nulls compare equal and a union's nullness is its parent
+   * bit, so a valid union with a null active member value stays a non-null union.
+   */
   static Object normalized(Object value) {
     return switch (value) {
       case null -> null;
       case NestedTestValues.Union union ->
-          union.value() == null
-              ? null
-              : new NestedTestValues.Union(union.tag(), normalized(union.value()));
+          new NestedTestValues.Union(union.tag(), normalized(union.value()));
       case NestedTestValues.Struct struct -> {
         List<Object> fields = new ArrayList<>();
         for (Object field : struct.fields()) {

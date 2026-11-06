@@ -5,6 +5,9 @@ import static io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalT
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Native implicit-cast rules of Ladybug {@code v0.22.1} over type identities without extra type
@@ -475,11 +478,16 @@ public final class CastRules {
    */
   /**
    * Native {@code LogicalTypeUtils::tryGetMaxLogicalType} over complete types, or {@code null} when
-   * the types have no common type: a list combines its child types, an array of equal size its
-   * child types, an array with an array of another size or with a list combines to a list of the
-   * combined child type, and scalars combine by type ID, keeping a complete operand type when the
-   * result is its ID. Struct, map, union, and decimal combinations are outside the supported types
-   * and have no common type here.
+   * the types have no common type: types equal under native type equality ({@link
+   * #nativeTypeEquals}, which ignores struct field names) combine to the right type; a list
+   * combines its child types, an array of equal size its child types, an array with an array of
+   * another size or with a list combines to a list of the combined child type; a struct combines
+   * field by field when both have the same field names in order; a map combines its key and value
+   * types; and scalars combine by type ID, keeping a complete operand type when the result is its
+   * ID. Decimal combinations are outside the supported types and have no common type here.
+   *
+   * @throws FunctionValueException with native's {@code Union casting is not supported} when two
+   *     unions differ, as native throws its {@code ConversionException} at bind
    */
   public static LogicalType tryGetMaxLogicalType(LogicalType left, LogicalType right) {
     LogicalTypeId leftId = left.id();
@@ -487,7 +495,7 @@ public final class CastRules {
     if (canAlwaysCast(leftId) && canAlwaysCast(rightId)) {
       return alwaysCastOrder(leftId) > alwaysCastOrder(rightId) ? left : right;
     }
-    if (left.equals(right) || canAlwaysCast(leftId)) {
+    if (nativeTypeEquals(left, right) || canAlwaysCast(leftId)) {
       return right;
     }
     if (canAlwaysCast(rightId)) {
@@ -510,18 +518,117 @@ public final class CastRules {
       }
       return LogicalType.list(child);
     }
+    if (leftId != rightId) {
+      return left.extraTypeInfo() != LogicalType.None.NONE
+              || right.extraTypeInfo() != LogicalType.None.NONE
+          ? null
+          : scalarMax(left, right);
+    }
+    if (leftId == STRUCT) {
+      return combineStructs(left, right);
+    }
+    if (leftId == MAP) {
+      LogicalType key = tryGetMaxLogicalType(mapKeyType(left), mapKeyType(right));
+      LogicalType value = tryGetMaxLogicalType(mapValueType(left), mapValueType(right));
+      return key == null || value == null ? null : LogicalType.map(key, value);
+    }
+    if (leftId == UNION) {
+      throw new FunctionValueException("Union casting is not supported");
+    }
     if (left.extraTypeInfo() != LogicalType.None.NONE
         || right.extraTypeInfo() != LogicalType.None.NONE) {
       return null;
     }
-    LogicalTypeId result = tryGetMaxLogicalType(leftId, rightId);
+    return scalarMax(left, right);
+  }
+
+  private static LogicalType scalarMax(LogicalType left, LogicalType right) {
+    LogicalTypeId result = tryGetMaxLogicalType(left.id(), right.id());
     if (result == null) {
       return null;
     }
-    return result == leftId ? left : result == rightId ? right : LogicalType.of(result);
+    return result == left.id() ? left : result == right.id() ? right : LogicalType.of(result);
   }
 
-  /** The child type of a complete list or array type. */
+  /**
+   * Native {@code tryCombineStructTypes}: equal field counts and names in order, each field type
+   * combined; the result keeps the left names.
+   */
+  private static LogicalType combineStructs(LogicalType left, LogicalType right) {
+    List<LogicalType.StructField> leftFields = fields(left);
+    List<LogicalType.StructField> rightFields = fields(right);
+    if (leftFields.size() != rightFields.size()) {
+      return null;
+    }
+    List<LogicalType.StructField> combined = new ArrayList<>(leftFields.size());
+    for (int i = 0; i < leftFields.size(); i++) {
+      LogicalType.StructField l = leftFields.get(i);
+      LogicalType.StructField r = rightFields.get(i);
+      if (!l.name().equals(r.name())) {
+        return null;
+      }
+      LogicalType type = tryGetMaxLogicalType(l.type(), r.type());
+      if (type == null) {
+        return null;
+      }
+      combined.add(new LogicalType.StructField(l.name(), type));
+    }
+    return LogicalType.struct(combined);
+  }
+
+  /**
+   * Native {@code LogicalType::operator==}: the same ID and extra information, where struct, union,
+   * and map entry fields compare by type only, so {@code STRUCT(a INT64)} equals {@code STRUCT(b
+   * INT64)}. Ladybug4j's {@link LogicalType#equals} also compares field names.
+   */
+  public static boolean nativeTypeEquals(LogicalType left, LogicalType right) {
+    if (left.id() != right.id()) {
+      return false;
+    }
+    return switch (left.extraTypeInfo()) {
+      case LogicalType.ListTypeInfo list ->
+          right.extraTypeInfo() instanceof LogicalType.ListTypeInfo other
+              && nativeTypeEquals(list.child(), other.child());
+      case LogicalType.ArrayTypeInfo array ->
+          right.extraTypeInfo() instanceof LogicalType.ArrayTypeInfo other
+              && array.numElements() == other.numElements()
+              && nativeTypeEquals(array.child(), other.child());
+      case LogicalType.StructTypeInfo struct -> {
+        if (!(right.extraTypeInfo() instanceof LogicalType.StructTypeInfo other)
+            || struct.fields().size() != other.fields().size()) {
+          yield false;
+        }
+        for (int i = 0; i < struct.fields().size(); i++) {
+          if (!nativeTypeEquals(struct.fields().get(i).type(), other.fields().get(i).type())) {
+            yield false;
+          }
+        }
+        yield true;
+      }
+      case LogicalType.DecimalTypeInfo decimal -> decimal.equals(right.extraTypeInfo());
+      case LogicalType.None none -> right.extraTypeInfo() == LogicalType.None.NONE;
+    };
+  }
+
+  /** The fields of a complete {@code STRUCT} or {@code UNION} type, a union's tag included. */
+  public static List<LogicalType.StructField> fields(LogicalType type) {
+    if (!(type.extraTypeInfo() instanceof LogicalType.StructTypeInfo struct)) {
+      throw new IllegalArgumentException(type + " has no fields");
+    }
+    return struct.fields();
+  }
+
+  /** The key type of a complete {@code MAP} type. */
+  public static LogicalType mapKeyType(LogicalType map) {
+    return fields(elementType(map)).get(0).type();
+  }
+
+  /** The value type of a complete {@code MAP} type. */
+  public static LogicalType mapValueType(LogicalType map) {
+    return fields(elementType(map)).get(1).type();
+  }
+
+  /** The child type of a complete list, array, or map type; a map's is its entry struct. */
   public static LogicalType elementType(LogicalType type) {
     return switch (type.extraTypeInfo()) {
       case LogicalType.ListTypeInfo list -> list.child();

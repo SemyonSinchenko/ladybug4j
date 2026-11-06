@@ -104,7 +104,8 @@ class BinderOracleCorpusTest {
       if (!entry.intent().equals("unsupported")) {
         return "unexpected unsupported feature: " + e.getMessage();
       }
-      if (!entry.outcome().equals("bound")) {
+      // A native crash or internal error is reported as the stable unsupported diagnostic.
+      if (!entry.outcome().equals("bound") && entry.nativeFailure() == null) {
         return "unsupported, but native does not bind it: " + entry.outcome();
       }
       return e.diagnosticId().equals(entry.feature())
@@ -170,6 +171,7 @@ class BinderOracleCorpusTest {
             q1.intent(),
             q1.query(),
             q1.feature(),
+            q1.nativeFailure(),
             q1.spanText(),
             q1.spanStart(),
             q1.outcome(),
@@ -184,6 +186,7 @@ class BinderOracleCorpusTest {
             error.intent(),
             error.query(),
             error.feature(),
+            error.nativeFailure(),
             error.spanText(),
             error.spanStart(),
             error.outcome(),

@@ -189,7 +189,16 @@ class KernelCoverageTest {
           LIST_REVERSE,
           RANGE,
           LIST_TRANSFORM,
-          LIST_FILTER ->
+          LIST_FILTER,
+          STRUCT_PACK,
+          STRUCT_EXTRACT,
+          MAP_CREATION,
+          MAP_EXTRACT,
+          MAP_KEYS,
+          MAP_VALUES,
+          UNION_VALUE,
+          UNION_TAG,
+          UNION_EXTRACT ->
           throw new IllegalArgumentException(implementation + " is not fusable");
     };
   }

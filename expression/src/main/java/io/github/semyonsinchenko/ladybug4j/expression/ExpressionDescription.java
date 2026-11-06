@@ -57,8 +57,9 @@ public sealed interface ExpressionDescription {
     }
 
     /**
-     * A constant of a complete type; a {@code LIST} or {@code ARRAY} literal is always the typed
-     * null an implicit cast gives an untyped {@code NULL}.
+     * A constant of a complete type; a {@code LIST}, {@code ARRAY}, {@code STRUCT}, {@code MAP}, or
+     * {@code UNION} literal is always the typed null an implicit cast gives an untyped {@code
+     * NULL}.
      */
     public Literal(LogicalType logicalType, Object value, SourceRef source) {
       this.logicalType = Objects.requireNonNull(logicalType, "logicalType");
@@ -72,7 +73,7 @@ public sealed interface ExpressionDescription {
             case DATE -> value == null || value instanceof Integer;
             case STRING -> value == null || value instanceof Utf8Constant;
             // An INTERNAL_ID literal is only the typed null a cast gives a list's NULL element.
-            case ANY, LIST, ARRAY, INTERNAL_ID -> value == null;
+            case ANY, LIST, ARRAY, STRUCT, MAP, UNION, INTERNAL_ID -> value == null;
             case NODE,
                 REL,
                 RECURSIVE_REL,
@@ -95,9 +96,6 @@ public sealed interface ExpressionDescription {
                 DECIMAL,
                 UINT128,
                 BLOB,
-                STRUCT,
-                MAP,
-                UNION,
                 POINTER,
                 UUID,
                 JSON ->

@@ -61,7 +61,22 @@ PREFIXES = {
 # A native exception without a class prefix (plain `common::Exception`).
 PLAIN_ERROR = "plain-error"
 INTENTS = {"bound", "unsupported", PLAIN_ERROR, *PREFIXES.values()}
-FIELDS = {"id", "intent", "query", "query-file", "feature", "span", "span-occurrence", "note"}
+FIELDS = {
+    "id",
+    "intent",
+    "query",
+    "query-file",
+    "feature",
+    "native-failure",
+    "span",
+    "span-occurrence",
+    "note",
+}
+# An `unsupported` entry whose native oracle crashes the process, or reports an internal error
+# (a message native's own text marks as unreachable), names that failure: Ladybug4j then fails
+# with the entry's stable feature instead of reproducing the defect.
+CRASH = "crash"
+NATIVE_FAILURES = {CRASH: CRASH, "internal-error": "runtime-error"}
 UNSUPPORTED_FEATURES = {
     "LBJ-binder-unsupported-expressions",
     "LBJ-binder-unsupported-literals",
@@ -111,6 +126,9 @@ REQUIRED_ID_PREFIXES = [
     "shared-constant",
     "function-unknown",
     "unsupported-",
+    "struct-",
+    "map-",
+    "union-",
 ]
 
 # Task 1.1: the v0.22.1 source lines the binder port relies on, as (fact, path, text[, occurrence]);
@@ -238,6 +256,10 @@ def resolve(entry: dict) -> dict:
         raise SystemExit(f"{ident}: feature is required exactly for unsupported entries")
     if "feature" in entry and entry["feature"] not in UNSUPPORTED_FEATURES:
         raise SystemExit(f"{ident}: unknown unsupported feature {entry['feature']}")
+    if "native-failure" in entry and (
+        intent != "unsupported" or entry["native-failure"] not in NATIVE_FAILURES
+    ):
+        raise SystemExit(f"{ident}: native-failure needs intent unsupported and one of {sorted(NATIVE_FAILURES)}")
     is_error = intent not in {"bound", "unsupported"}
     if is_error != ("span" in entry):
         raise SystemExit(f"{ident}: span is required exactly for error entries")
@@ -246,6 +268,8 @@ def resolve(entry: dict) -> dict:
         result["queryFile"] = entry["query-file"]
     if "feature" in entry:
         result["feature"] = entry["feature"]
+    if "native-failure" in entry:
+        result["nativeFailure"] = entry["native-failure"]
     if is_error:
         occurrence = int(entry.get("span-occurrence", "0"))
         offset = span_offset(query, entry["span"], occurrence)
@@ -259,7 +283,23 @@ def resolve(entry: dict) -> dict:
     return result
 
 
+def wanted_outcome(entry: dict) -> str:
+    """The oracle outcome an entry's intent requires."""
+    if entry["intent"] != "unsupported":
+        return entry["intent"]
+    return NATIVE_FAILURES.get(entry.get("nativeFailure"), "bound")
+
+
 def classify(answer: dict) -> dict:
+    if "crash" in answer:
+        return {
+            "outcome": CRASH,
+            "signal": answer["crash"],
+            "phase": None,
+            "message": None,
+            "columns": None,
+            "rows": None,
+        }
     message = answer["message"]
     if message is None:
         return {
@@ -375,6 +415,9 @@ def run_oracle(library: Path, query: str) -> dict:
             cwd=scratch,
             timeout=60,
         )
+    if result.returncode < 0:
+        # The worker process was killed by a signal inside native code.
+        return {"crash": -result.returncode}
     if result.returncode:
         raise SystemExit(f"oracle worker failed ({result.returncode}): {result.stderr}")
     answer = json.loads(result.stdout)
@@ -428,21 +471,23 @@ def check_entries(corpus: list[dict], expected: list[dict]) -> None:
         oracle = entry.get("oracle")
         if {key: value for key, value in entry.items() if key != "oracle"} != skeleton:
             raise SystemExit(f"{entry['id']}: expected.json disagrees with corpus.yaml")
-        wanted = "bound" if entry["intent"] == "unsupported" else entry["intent"]
-        if not oracle or oracle["outcome"] != wanted:
+        if not oracle or oracle["outcome"] != wanted_outcome(entry):
             raise SystemExit(f"{entry['id']}: oracle outcome disagrees with intent {entry['intent']}")
         if (oracle["columns"] is None) != (oracle["outcome"] != "bound"):
             raise SystemExit(f"{entry['id']}: exactly the bound entries record columns")
         if oracle["rows"] is not None and len(oracle["rows"]) > MAX_ROWS:
             raise SystemExit(f"{entry['id']}: more than {MAX_ROWS} recorded rows")
-        recomputed = classify(
-            {
+        answer = (
+            {"crash": oracle.get("signal")}
+            if oracle["outcome"] == CRASH
+            else {
                 "message": oracle["message"],
                 "phase": oracle["phase"],
                 "columns": oracle["columns"],
                 "rows": oracle["rows"],
             }
         )
+        recomputed = classify(answer)
         if oracle != recomputed or (oracle["message"] is not None) != (oracle["phase"] is not None):
             raise SystemExit(f"{entry['id']}: oracle record is inconsistent with its message")
     for prefix in REQUIRED_ID_PREFIXES:
@@ -464,8 +509,7 @@ def generate() -> None:
     for entry in corpus:
         skeleton = resolve(entry)
         skeleton["oracle"] = classify(run_oracle(library, skeleton["query"]))
-        wanted = "bound" if skeleton["intent"] == "unsupported" else skeleton["intent"]
-        if skeleton["oracle"]["outcome"] != wanted:
+        if skeleton["oracle"]["outcome"] != wanted_outcome(skeleton):
             raise SystemExit(
                 f"{skeleton['id']}: oracle says {skeleton['oracle']} but intent is "
                 f"{skeleton['intent']}; fix the corpus entry"

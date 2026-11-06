@@ -224,18 +224,37 @@ class BinderScenarioTest {
           type,
           property);
     }
-    UnsupportedFeatureException projected =
-        assertThrows(
-            UnsupportedFeatureException.class,
-            () ->
-                Binder.bind(
-                    BinderFixtures.parse("MATCH (t:T) RETURN t.n"),
-                    snapshot,
-                    REGISTRY,
-                    TestConstants.evaluator()));
-    assertEquals("LBJ-binder-unsupported-types", projected.diagnosticId());
-    assertTrue(
-        projected.getMessage().contains("property t.n of nested type"), projected.getMessage());
+    // Change 112: STRUCT, MAP and UNION, and lists holding them, bind with their complete types.
+    for (String property : new String[] {"s", "m", "u", "n"}) {
+      BoundStatement bound =
+          Binder.bind(
+              BinderFixtures.parse("MATCH (t:T) RETURN t." + property),
+              snapshot,
+              REGISTRY,
+              TestConstants.evaluator());
+      LogicalType type = bound.statementResult().columns().getFirst().type();
+      LogicalType expected =
+          switch (property) {
+            case "s" ->
+                LogicalType.struct(
+                    List.of(
+                        new LogicalType.StructField("a", LogicalType.INT64),
+                        new LogicalType.StructField("b", LogicalType.STRING)));
+            case "m" -> LogicalType.map(LogicalType.STRING, LogicalType.INT64);
+            case "u" ->
+                LogicalType.union(
+                    List.of(
+                        new LogicalType.StructField("x", LogicalType.INT64),
+                        new LogicalType.StructField("y", LogicalType.STRING)));
+            default ->
+                LogicalType.list(
+                    LogicalType.struct(
+                        List.of(
+                            new LogicalType.StructField(
+                                "a", LogicalType.list(LogicalType.INT64)))));
+          };
+      assertEquals(expected, type, property);
+    }
     UnsupportedFeatureException filtered =
         assertThrows(
             UnsupportedFeatureException.class,
@@ -248,7 +267,7 @@ class BinderScenarioTest {
     assertEquals("LBJ-binder-unsupported-types", filtered.diagnosticId());
     assertTrue(
         filtered.getMessage().contains("property t.d of nested type"), filtered.getMessage());
-    for (String property : new String[] {"d38", "s", "m", "u", "n"}) {
+    for (String property : new String[] {"d38"}) {
       UnsupportedFeatureException failure =
           assertThrows(
               UnsupportedFeatureException.class,

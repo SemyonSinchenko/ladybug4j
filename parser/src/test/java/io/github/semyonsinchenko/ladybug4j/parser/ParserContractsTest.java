@@ -69,6 +69,6 @@ class ParserContractsTest {
     assertEquals(61, UnsupportedSyntax.RECURSIVE_RELATIONSHIP.stableCode());
     assertEquals(95, UnsupportedSyntax.STAR_PROPERTY_LOOKUP.stableCode());
     assertEquals(96, UnsupportedSyntax.INVALID_UNICODE_ESCAPE.stableCode());
-    assertEquals(50, UnsupportedSyntax.values().length);
+    assertEquals(48, UnsupportedSyntax.values().length);
   }
 }

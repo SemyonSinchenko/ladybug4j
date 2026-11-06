@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 
 /**
@@ -36,7 +37,15 @@ final class LiteralExpressionEvaluator implements ExpressionEvaluator {
       ValueVector vector =
           ValueVector.allocate(layoutOf(literal), 1, chunk.state(), governor, scope);
       try {
-        fill(vector, literal.value());
+        if (vector.layout().isNested()) {
+          // A nested literal is a typed null: the shared placeholder row, which for a union is
+          // the null row referencing a null member-zero value.
+          try (NestedValues nulls = new NestedValues(vector.layout(), governor)) {
+            nulls.appendPlaceholders(vector, 0, 1);
+          }
+        } else {
+          fill(vector, literal.value());
+        }
         vector.setBaseAndCount(0, 1);
         chunk.setVector(0, vector);
       } catch (RuntimeException | Error failure) {
@@ -56,8 +65,12 @@ final class LiteralExpressionEvaluator implements ExpressionEvaluator {
     if (type == LogicalTypeId.ANY) {
       return VectorLayout.booleanLayout(true);
     }
-    // A list or array literal is the typed null of an implicit cast; its layout is complete.
-    if (type == LogicalTypeId.LIST || type == LogicalTypeId.ARRAY) {
+    // A nested literal is the typed null of an implicit cast; its layout is complete.
+    if (type == LogicalTypeId.LIST
+        || type == LogicalTypeId.ARRAY
+        || type == LogicalTypeId.STRUCT
+        || type == LogicalTypeId.MAP
+        || type == LogicalTypeId.UNION) {
       return NestedVectors.layoutOf(literal.logicalType());
     }
     // An ID literal is a typed null, so its layout needs validity.

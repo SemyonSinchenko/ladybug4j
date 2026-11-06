@@ -69,12 +69,20 @@ public final class KernelBodyExtractor {
       Set.of("boolean", "byte", "short", "char", "int", "long", "float", "double");
 
   /**
-   * The borrowed structural-access types of list and array definitions: an operand's bounded view
-   * access, the arguments of a variable-arity kernel, the batch's output cursors, and the nested
-   * comparator. They live in the definitions' own package, so they appear unqualified.
+   * The borrowed structural-access types of list, array, struct, map, and union definitions: an
+   * operand's bounded view access, the arguments of a variable-arity kernel, the batch's output
+   * cursors, and the nested comparator. They live in the definitions' own package, so they appear
+   * unqualified.
    */
   private static final Set<String> STRUCTURAL =
-      Set.of("ValueAccess", "ArgumentAccess", "ListWriter", "ValueWriter", "NestedComparator");
+      Set.of(
+          "ValueAccess",
+          "ArgumentAccess",
+          "ListWriter",
+          "ValueWriter",
+          "StructWriter",
+          "UnionWriter",
+          "NestedComparator");
 
   private KernelBodyExtractor() {}
 

@@ -68,13 +68,16 @@ class ColumnTypeSupportTest {
             LogicalTypeId.DOUBLE,
             LogicalTypeId.FLOAT,
             LogicalTypeId.LIST,
-            LogicalTypeId.ARRAY),
+            LogicalTypeId.ARRAY,
+            LogicalTypeId.STRUCT,
+            LogicalTypeId.MAP,
+            LogicalTypeId.UNION),
         decoded);
   }
 
   /**
-   * A list or array decodes when every descendant does: a scan-only leaf stays decodable inside a
-   * list, and a struct, map, union, catalog-only, or result-only descendant refuses the column.
+   * A list, array, struct, map or union decodes when every descendant does: a scan-only leaf stays
+   * decodable inside it, and a catalog-only or result-only descendant refuses the column.
    */
   @Test
   void listsDecodeExactlyOverDecodableDescendants() {
@@ -94,12 +97,22 @@ class ColumnTypeSupportTest {
           layout.form(),
           readable.toString());
     }
-    for (LogicalType refused :
+    for (LogicalType readable :
         List.of(
             LogicalType.list(struct),
+            LogicalType.array(LogicalType.map(LogicalType.STRING, LogicalType.INT64), 2))) {
+      Column.layoutOf(nested(readable), "T", 0, "c");
+    }
+    for (LogicalType refused :
+        List.of(
             LogicalType.list(LogicalType.TIMESTAMP),
             LogicalType.list(LogicalType.of(LogicalTypeId.INT128)),
-            LogicalType.array(LogicalType.map(LogicalType.STRING, LogicalType.INT64), 2))) {
+            LogicalType.struct(List.of(new LogicalType.StructField("a", LogicalType.TIMESTAMP))),
+            LogicalType.map(LogicalType.STRING, LogicalType.TIMESTAMP),
+            LogicalType.union(
+                List.of(
+                    new LogicalType.StructField("a", LogicalType.INT64),
+                    new LogicalType.StructField("b", LogicalType.TIMESTAMP))))) {
       UnsupportedFeatureException e =
           assertThrows(
               UnsupportedFeatureException.class,

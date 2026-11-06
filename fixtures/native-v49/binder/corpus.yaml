@@ -1374,3 +1374,170 @@
   intent: binder-error
   query: "MATCH (a:Person)-[e:knows*31]->(b:Person) RETURN count(*)"
   span: "*31"
+
+# Change 112: struct, map and union functions over the benchmark schema. MATCH keeps the
+# projections unfolded on the empty tables, so names and type IDs are compared; values are
+# execution tests. Untyped NULL struct, map and union arguments crash or fail internally in native
+# v0.22.1 (native-failure); Ladybug4j reports the stable unsupported-types diagnostic for them.
+- id: struct-constructors
+  intent: bound
+  query: "MATCH (p:Person) RETURN {a: p.ID, b: p.firstName}, struct_pack(x := p.ID), map([p.firstName], [p.ID]), union_value(n := p.ID), [{a: p.ID}, {a: 2}]"
+- id: struct-field-access
+  intent: bound
+  query: "MATCH (p:Person) RETURN {a: p.ID}.A, struct_extract({a: [p.ID], b: {c: p.ID}}, 'b').c, id({_ID: p.ID})"
+- id: struct-null-arguments
+  intent: bound
+  query: "MATCH (p:Person) RETURN union_value(NULL), union_value(a := NULL), struct_pack(a := NULL), {a: NULL, b: p.ID}"
+- id: struct-named-argument-size
+  intent: bound
+  query: "RETURN size(x := [1])"
+- id: map-functions
+  intent: bound
+  query: "MATCH (p:Person) RETURN map_extract(map([p.firstName], [p.ID]), 'a'), element_at(map([p.ID], [p.firstName]), 1), map_keys(map([p.ID], [p.ID])), map_values(map([p.ID], [p.firstName])), size(map([p.ID], [1])), cardinality(map([1], [p.ID]))"
+- id: union-functions
+  intent: bound
+  query: "MATCH (p:Person) RETURN union_value(p.ID), union_value(k := p.firstName), union_tag(union_value(x := p.ID)), union_extract(union_value(y := p.firstName), 'y')"
+- id: struct-comparisons
+  intent: bound
+  query: "MATCH (p:Person) WHERE {a: p.ID} = {a: 1} RETURN {a: p.ID} < {a: 2}, {a: p.ID} <> {b: p.ID}, map([p.ID], [1]) = map([1], [1]), union_value(a := p.ID) >= union_value(b := 1)"
+- id: struct-renamed-ordering
+  intent: bound
+  query: "MATCH (p:Person) RETURN {a: p.ID} < {b: p.ID}, {a: p.ID} > {b: 0}, {a: p.ID} <= {b: p.ID}, {a: p.ID} >= {b: p.ID}"
+- id: struct-group-distinct-count
+  intent: bound
+  query: "MATCH (p:Person) RETURN {a: p.firstName} AS s, COUNT(*), COUNT(DISTINCT map([p.ID], [1])), COUNT(union_value(p.ID))"
+- id: struct-distinct
+  intent: bound
+  query: "MATCH (p:Person) RETURN DISTINCT {a: p.ID}, union_value(u := p.firstName)"
+- id: struct-list-functions
+  intent: bound
+  query: "MATCH (p:Person) RETURN list_contains([{a: p.ID}], {a: 1}), list_transform([{a: p.ID}], x -> x.a)"
+- id: struct-field-missing
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN {a: p.ID}.z"
+  span: "{a: p.ID}.z"
+- id: struct-extract-non-string-key
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN struct_extract({a: p.ID}, 1)"
+  span: "struct_extract({a: p.ID}, 1)"
+- id: struct-extract-non-literal-key
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN struct_extract({a: p.ID}, p.firstName)"
+  span: "struct_extract({a: p.ID}, p.firstName)"
+- id: union-extract-missing
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN union_extract(union_value(a := p.ID), 'z')"
+  span: "union_extract(union_value(a := p.ID), 'z')"
+- id: map-property-access
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN map([p.ID], [1]).a"
+  span: "map([p.ID], [1]).a"
+- id: struct-pack-unnamed
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN struct_pack(p.ID)"
+  span: "struct_pack(p.ID)"
+- id: struct-duplicate-field
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN {a: p.ID, a: 2}"
+  span: "{a: p.ID, a: 2}"
+- id: map-extract-key-type
+  intent: runtime-error
+  query: "MATCH (p:Person) RETURN map_extract(map([p.ID], [2]), 'x')"
+  span: "map_extract(map([p.ID], [2]), 'x')"
+- id: map-extract-null-key
+  intent: runtime-error
+  query: "MATCH (p:Person) RETURN map_extract(map([p.ID], [2]), NULL)"
+  span: "map_extract(map([p.ID], [2]), NULL)"
+- id: union-value-two-arguments
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN union_value(a := p.ID, b := 2)"
+  span: "union_value(a := p.ID, b := 2)"
+- id: struct-id-missing
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN id({a: p.ID})"
+  span: "id({a: p.ID})"
+- id: struct-compare-type-mismatch
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN [p.ID] = map([1], [2])"
+  span: "[p.ID] = map([1], [2])"
+- id: struct-order-by
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN p.ID ORDER BY {a: p.ID}"
+  span: "{a: p.ID}"
+- id: struct-min
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN min({a: p.ID})"
+  span: "min({a: p.ID})"
+- id: union-compare-different-unions
+  intent: conversion-error
+  query: "MATCH (p:Person) RETURN union_value(a := p.ID) = union_value(a := 'x')"
+  span: "union_value(a := p.ID) = union_value(a := 'x')"
+- id: map-unaligned-constant
+  intent: runtime-error
+  query: "RETURN map([1], [2, 3])"
+  span: "map([1], [2, 3])"
+- id: struct-list-relabel
+  intent: unsupported
+  feature: LBJ-binder-unsupported-casts
+  query: "MATCH (p:Person) RETURN [{a: p.ID}, {b: 2}]"
+- id: struct-null-field-compare
+  intent: unsupported
+  feature: LBJ-binder-unsupported-casts
+  query: "MATCH (p:Person) RETURN {a: NULL} = {a: p.ID}"
+- id: struct-field-type-compare
+  intent: unsupported
+  feature: LBJ-binder-unsupported-casts
+  query: "MATCH (p:Person) RETURN {a: p.ID} = {a: 'x'}"
+- id: struct-nested-renamed-compare
+  intent: unsupported
+  feature: LBJ-binder-unsupported-types
+  query: "MATCH (p:Person) RETURN [{a: p.ID}] = [{b: p.ID}]"
+- id: union-extract-tag
+  intent: unsupported
+  feature: LBJ-binder-unsupported-types
+  query: "MATCH (p:Person) RETURN union_extract(union_value(a := p.ID), 'tag')"
+- id: struct-extract-untyped-null
+  intent: unsupported
+  feature: LBJ-binder-unsupported-types
+  native-failure: crash
+  query: "RETURN struct_extract(NULL, 'a')"
+- id: map-untyped-null-keys
+  intent: unsupported
+  feature: LBJ-binder-unsupported-types
+  native-failure: crash
+  query: "RETURN map(NULL, [1])"
+- id: map-untyped-null-values
+  intent: unsupported
+  feature: LBJ-binder-unsupported-types
+  native-failure: crash
+  query: "RETURN map([1], NULL)"
+- id: map-extract-untyped-null
+  intent: unsupported
+  feature: LBJ-binder-unsupported-types
+  native-failure: crash
+  query: "RETURN map_extract(NULL, 1)"
+- id: element-at-untyped-null
+  intent: unsupported
+  feature: LBJ-binder-unsupported-types
+  native-failure: crash
+  query: "RETURN element_at(NULL, 1)"
+- id: map-keys-untyped-null
+  intent: unsupported
+  feature: LBJ-binder-unsupported-types
+  native-failure: crash
+  query: "RETURN map_keys(NULL)"
+- id: map-values-untyped-null
+  intent: unsupported
+  feature: LBJ-binder-unsupported-types
+  native-failure: crash
+  query: "RETURN map_values(NULL)"
+- id: union-tag-untyped-null
+  intent: unsupported
+  feature: LBJ-binder-unsupported-types
+  native-failure: internal-error
+  query: "RETURN union_tag(NULL)"
+- id: union-extract-untyped-null
+  intent: unsupported
+  feature: LBJ-binder-unsupported-types
+  native-failure: crash
+  query: "RETURN union_extract(NULL, 'a')"

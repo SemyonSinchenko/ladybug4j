@@ -164,9 +164,9 @@ public final class CommonContracts {
               + "and map children, array child and size, and struct, union, node, and rel fields, "
               + "with maps and unions in native layout; structural identity with cached hashes, "
               + "native type names, and physical types from the contract, decimals by precision; "
-              + "expression types INTERNAL_ID, INT64, STRING, DATE, and BOOL, and LIST and ARRAY "
-              + "types whose every descendant is one of them; other parameterized types are "
-              + "declarations only");
+              + "expression types INTERNAL_ID, INT64, STRING, DATE, and BOOL, and LIST, ARRAY, "
+              + "STRUCT, MAP and UNION types whose every descendant is one of them; other "
+              + "parameterized types are declarations only");
 
   /** The one shared serialized native logical-type vocabulary. */
   public static final SupportEntry SERIALIZED_LOGICAL_TYPE =
@@ -333,10 +333,10 @@ public final class CommonContracts {
           Set.of(StateOwnership.BATCH_LOCAL),
           "fixed-width, bit-packed Boolean, UTF-8, and internal-ID layouts over Arrow-compatible "
               + "buffers, and nested list, fixed-size list, struct, and dense-union vectors with "
-              + "ordered child vectors, independent list and union child domains, batch-validated "
-              + "offsets and union rows, zero-copy slices, recursive lifetime and pool reuse; "
-              + "extension layouts are rejected; native nested decode and nested SQL are not "
-              + "provided");
+              + "ordered child vectors, independent list and union child domains, an "
+              + "execution-only dense-union parent validity bitmap (a null union row references a "
+              + "null member-zero value), batch-validated offsets and union rows, zero-copy "
+              + "slices, recursive lifetime and pool reuse; extension layouts are rejected");
 
   /** Checked writable-region token enforcing one writer per vector unless ranges are disjoint. */
   public static final SupportEntry WRITABLE_REGION =
@@ -351,8 +351,8 @@ public final class CommonContracts {
 
   /**
    * The structural mapping from complete logical types to nested execution layouts and the stable
-   * rejection path for layouts execution cannot hold. Partial because graph value types, extension
-   * layouts, native nested decode, and nested SQL binding and functions are not provided.
+   * rejection path for layouts execution cannot hold. Partial because graph value types and
+   * extension layouts have no execution layout.
    */
   public static final SupportEntry NESTED_VECTORS =
       partial(
@@ -361,12 +361,11 @@ public final class CommonContracts {
           "LBJ-common-nested-vectors",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "structural execution layouts of complete LIST, ARRAY, STRUCT, MAP (as a list of"
-              + " KEY/VALUE structs), and UNION (as a dense union of its members) types, leaving"
-              + " native type declarations unchanged; NODE, REL, RECURSIVE_REL, extension and"
-              + " unsupported leaf layouts fail with the stable diagnostic; queries, native node"
-              + " scans, and the list functions use the LIST and ARRAY layouts of query-admitted"
-              + " shapes, while STRUCT, MAP, and UNION stay internal: no native decode, binding,"
-              + " or functions");
+              + " KEY/VALUE structs), and UNION (as a dense union of its members, with an"
+              + " execution-only parent validity bitmap) types, leaving native type declarations"
+              + " unchanged; NODE, REL, RECURSIVE_REL, extension and unsupported leaf layouts fail"
+              + " with the stable diagnostic; queries, the list functions and native node scans"
+              + " use every admitted shape's layout");
 
   /** Recursive support admission of complete types for queries and native storage. */
   public static final SupportEntry TYPE_ADMISSION =
@@ -375,10 +374,13 @@ public final class CommonContracts {
           "TypeAdmission",
           "LBJ-common-type-admission",
           Set.of(),
-          "per-schema admission: LIST and ARRAY are queryable when every descendant is a LIST,"
-              + " an ARRAY, or a QUERY scalar, and storage-readable when every descendant is a"
-              + " LIST, an ARRAY, or a QUERY or SCAN scalar; STRUCT, MAP, UNION, graph, extension,"
-              + " decimal, and RESULT-only descendants are never admitted");
+          "one recursive walk over LIST, ARRAY, STRUCT, MAP and UNION: queryable when every"
+              + " descendant is one of those containers or a QUERY scalar, storage-readable when"
+              + " every descendant is one of them or a QUERY or SCAN scalar; a union's tag field is"
+              + " skipped, and empty STRUCTs, unions with no member or more than 128 members,"
+              + " nesting deeper than the contract limit, graph, extension, decimal, and"
+              + " RESULT-only descendants are never admitted; a readable path names the first"
+              + " rejection");
 
   /** The recursive zero-copy publication boundary of a canonical vector tree. */
   public static final SupportEntry NESTED_PUBLICATION =

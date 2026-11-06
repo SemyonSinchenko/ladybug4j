@@ -31,10 +31,11 @@ import java.lang.foreign.ValueLayout;
  * and union offsets address rows of the child view, whose own base locates them in the child
  * buffers. A struct child view covers the parent's rows and a fixed-list child view {@code size}
  * rows per parent row. Parent nulls mask children without rewriting them. A dense-union row is
- * valid exactly when its active member value is valid, resolved iteratively through nested unions.
- * One view allocates one shell per schema node and nothing proportional to rows; a nested parent's
- * child-view array belongs to its vector and is refilled by the vector's next view, so the child
- * views of a nested view stay valid only until another view of the same vector is taken.
+ * valid exactly when its parent validity bit is set, so a valid union with a null active member
+ * value stays valid. One view allocates one shell per schema node and nothing proportional to rows;
+ * a nested parent's child-view array belongs to its vector and is refilled by the vector's next
+ * view, so the child views of a nested view stay valid only until another view of the same vector
+ * is taken.
  *
  * <p>Lifetime: borrow-only, for one batch. A view must not be stored beyond the batch, published to
  * another thread, or kept in generated or global state; the segments it carries are valid only
@@ -80,6 +81,39 @@ public final class VectorView {
   /** The vector's physical layout. */
   public VectorLayout layout() {
     return nulls.layout;
+  }
+
+  /**
+   * A read view of the same rows, buffers and child views under {@code renamed}, a {@code STRUCT}
+   * or {@code DENSE_UNION} layout that differs from this view's only in its own field or member
+   * names: the native comparison of two structs whose types differ only in top-level field names
+   * reads both operands through one shape. Two shell objects per call; nothing is copied.
+   *
+   * @throws IllegalArgumentException if {@code renamed} differs in anything but top-level names
+   */
+  public VectorView renamed(VectorLayout renamed) {
+    VectorLayout own = nulls.layout;
+    if ((own.form() != VectorLayout.Form.STRUCT && own.form() != VectorLayout.Form.DENSE_UNION)
+        || renamed.form() != own.form()
+        || renamed.nullable() != own.nullable()
+        || renamed.childCount() != own.childCount()) {
+      throw new IllegalArgumentException("a view of " + own + " cannot be renamed to " + renamed);
+    }
+    for (int i = 0; i < own.childCount(); i++) {
+      if (!renamed.child(i).equals(own.child(i))) {
+        throw new IllegalArgumentException("a view of " + own + " cannot be renamed to " + renamed);
+      }
+    }
+    return new VectorView(
+        base,
+        count,
+        data,
+        validity,
+        offsets,
+        tableIds,
+        idOffsets,
+        new NullTracking(renamed, nulls.mayHaveNulls),
+        children);
   }
 
   /** The buffer row of view row zero. */
@@ -130,14 +164,6 @@ public final class VectorView {
    * {@code false} guarantees all validity bits of the view's rows are one.
    */
   public boolean mayHaveNulls() {
-    if (nulls.union) {
-      for (VectorView member : children) {
-        if (member.mayHaveNulls()) {
-          return true;
-        }
-      }
-      return false;
-    }
     return nulls.mayHaveNulls;
   }
 
@@ -151,21 +177,11 @@ public final class VectorView {
 
   /**
    * Whether view row {@code row} is valid; reads no bit when the view has no nulls. A dense-union
-   * row is valid exactly when its active member value is valid.
+   * row is valid exactly when its parent validity bit is set, so a valid union with a null active
+   * member value is valid.
    */
   public boolean isValid(int row) {
-    if (!nulls.union) {
-      return !nulls.mayHaveNulls || Validity.isValid(validity, (long) base + row);
-    }
-    // Union of unions: follow active members iteratively, at most the nesting depth.
-    VectorView view = this;
-    int at = row;
-    while (view.nulls.union) {
-      int member = view.typeId(at);
-      at = view.unionOffset(at);
-      view = view.children[member];
-    }
-    return !view.nulls.mayHaveNulls || Validity.isValid(view.validity, (long) view.base + at);
+    return !nulls.mayHaveNulls || Validity.isValid(validity, (long) base + row);
   }
 
   /**
@@ -213,6 +229,16 @@ public final class VectorView {
     long position = (long) base + row;
     data.set(ValueLayout.JAVA_BYTE, position, (byte) typeId);
     offsets.set(NativeLayouts.LE_INT, position << 2, memberOffset);
+  }
+
+  /**
+   * Writes a null dense-union row: clears the parent validity bit, writes type ID zero and points
+   * the offset at {@code memberZeroOffset}, a null value of member zero the writer appended first.
+   * See {@link ValueVector#setNullUnionRow}.
+   */
+  public void setNullUnionRow(int row, int memberZeroOffset) {
+    setUnionRow(row, 0, memberZeroOffset);
+    setNull(row);
   }
 
   /** Marks view row {@code row} null and sets the may-have-nulls flag. */

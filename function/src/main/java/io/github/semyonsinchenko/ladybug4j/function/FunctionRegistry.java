@@ -24,7 +24,8 @@ import java.util.Optional;
  *
  * <p>Registered descriptors: the six comparisons, {@code AND}, {@code IS_NOT_NULL}, {@code
  * CONTAINS}, {@code TO_DATE} and its alias {@code DATE}, {@code COUNT}, {@code COUNT_STAR}, {@code
- * SUM}, {@code AVG}, {@code MIN}, and {@code MAX}. Comparisons and aggregates register every native
+ * SUM}, {@code AVG}, {@code MIN}, {@code MAX}, the list and array functions of change 109, and the
+ * struct, map and union functions of change 112. Comparisons and aggregates register every native
  * overload in native order so matching and mismatch messages agree with native; overloads over
  * types outside the benchmark set carry {@link ScalarImplementation#UNIMPLEMENTED}. {@code AND} and
  * {@code IS_NOT_NULL} are expression operators natively, not catalog functions, so they never
@@ -45,7 +46,7 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change111";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change112";
 
   private static final String NATIVE_NAMES =
       "native-function-names-" + NativeFormat.NATIVE_TAG + ".txt";
@@ -230,6 +231,7 @@ public final class FunctionRegistry {
     minOrMax(descriptors, "MIN", ScalarImplementation.MIN);
     minOrMax(descriptors, "MAX", ScalarImplementation.MAX);
     listFunctions(descriptors);
+    nestedFunctions(descriptors);
     // Native src/function/pattern/id_function.cpp: (NODE), (REL), (STRUCT) in that order.
     rewriteSets.put(
         "ID",
@@ -321,7 +323,7 @@ public final class FunctionRegistry {
               ? VectorCapability.SCALAR_ONLY
               : type == LogicalTypeId.STRING
                   ? VectorCapability.BYTE_STRING_KERNEL
-                  : type == LogicalTypeId.LIST || type == LogicalTypeId.ARRAY
+                  : LogicalTypeUtils.isNested(type)
                       ? VectorCapability.STRUCTURAL
                       : VectorCapability.PRIMITIVE_LANES;
       overloads.add(
@@ -381,8 +383,8 @@ public final class FunctionRegistry {
         List.of(
             listOverload("SIZE", List.of(list), int64, ScalarImplementation.LIST_SIZE),
             listOverload("SIZE", List.of(array), int64, ScalarImplementation.LIST_SIZE),
-            listOverload(
-                "SIZE", List.of(LogicalTypeId.MAP), int64, ScalarImplementation.UNIMPLEMENTED),
+            // A MAP is physically a LIST of entries, so its size is the list size kernel.
+            listOverload("SIZE", List.of(LogicalTypeId.MAP), int64, ScalarImplementation.LIST_SIZE),
             listOverload("SIZE", List.of(string), int64, ScalarImplementation.UNIMPLEMENTED));
     registerAll(descriptors, size, "SIZE", "CARDINALITY");
     List<FunctionOverload> extract =
@@ -487,6 +489,131 @@ public final class FunctionRegistry {
             List.of(
                 listOverload(
                     "LIST_FILTER", List.of(list, any), list, ScalarImplementation.LIST_FILTER))));
+  }
+
+  /**
+   * The struct, map and union functions of change 112, from {@code src/function/struct}, {@code
+   * src/function/map} and {@code src/function/union} at {@code v0.22.1}, in native overload order
+   * with native aliases ({@code ELEMENT_AT} reuses {@code MAP_EXTRACT}'s set). {@code
+   * STRUCT_EXTRACT} over {@code NODE} and {@code REL} values is registered unimplemented; node and
+   * relationship properties bind as properties. The complete result and parameter types come from
+   * the binder's native bind rules; the IDs here drive matching.
+   */
+  private static void nestedFunctions(Map<String, FunctionDescriptor> descriptors) {
+    LogicalTypeId any = LogicalTypeId.ANY;
+    LogicalTypeId string = LogicalTypeId.STRING;
+    LogicalTypeId map = LogicalTypeId.MAP;
+    LogicalTypeId union = LogicalTypeId.UNION;
+    LogicalTypeId list = LogicalTypeId.LIST;
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "STRUCT_PACK",
+            FunctionKind.SCALAR,
+            List.of(
+                nestedOverload(
+                    "STRUCT_PACK",
+                    List.of(any),
+                    LogicalTypeId.STRUCT,
+                    ScalarImplementation.STRUCT_PACK))));
+    List<FunctionOverload> structExtract = new ArrayList<>();
+    for (LogicalTypeId input :
+        List.of(LogicalTypeId.STRUCT, LogicalTypeId.NODE, LogicalTypeId.REL)) {
+      structExtract.add(
+          nestedOverload(
+              "STRUCT_EXTRACT",
+              List.of(input, string),
+              any,
+              input == LogicalTypeId.STRUCT
+                  ? ScalarImplementation.STRUCT_EXTRACT
+                  : ScalarImplementation.UNIMPLEMENTED));
+    }
+    register(
+        descriptors, new FunctionDescriptor("STRUCT_EXTRACT", FunctionKind.SCALAR, structExtract));
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "MAP",
+            FunctionKind.SCALAR,
+            List.of(
+                nestedOverload(
+                    "MAP", List.of(list, list), map, ScalarImplementation.MAP_CREATION))));
+    registerAll(
+        descriptors,
+        List.of(
+            nestedOverload(
+                "MAP_EXTRACT", List.of(map, any), list, ScalarImplementation.MAP_EXTRACT)),
+        "MAP_EXTRACT",
+        "ELEMENT_AT");
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "MAP_KEYS",
+            FunctionKind.SCALAR,
+            List.of(
+                nestedOverload("MAP_KEYS", List.of(map), list, ScalarImplementation.MAP_KEYS))));
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "MAP_VALUES",
+            FunctionKind.SCALAR,
+            List.of(
+                nestedOverload(
+                    "MAP_VALUES", List.of(map), list, ScalarImplementation.MAP_VALUES))));
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "UNION_VALUE",
+            FunctionKind.SCALAR,
+            List.of(
+                nestedOverload(
+                    "UNION_VALUE", List.of(any), union, ScalarImplementation.UNION_VALUE))));
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "UNION_TAG",
+            FunctionKind.SCALAR,
+            List.of(
+                nestedOverload(
+                    "UNION_TAG", List.of(union), string, ScalarImplementation.UNION_TAG))));
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "UNION_EXTRACT",
+            FunctionKind.SCALAR,
+            List.of(
+                nestedOverload(
+                    "UNION_EXTRACT",
+                    List.of(union, string),
+                    any,
+                    ScalarImplementation.UNION_EXTRACT))));
+  }
+
+  /**
+   * A struct, map or union function overload: {@code STRUCT_PACK} and {@code UNION_VALUE} never
+   * return null and keep null arguments as null fields or members, every other one propagates a
+   * null operand; map creation can fail on unaligned lists.
+   */
+  private static FunctionOverload nestedOverload(
+      String name,
+      List<LogicalTypeId> parameters,
+      LogicalTypeId returnType,
+      ScalarImplementation implementation) {
+    NullRule nullRule =
+        implementation == ScalarImplementation.STRUCT_PACK
+                || implementation == ScalarImplementation.UNION_VALUE
+            ? NullRule.NEVER_NULL
+            : NullRule.PROPAGATE;
+    return scalar(
+        name,
+        parameters,
+        returnType,
+        nullRule,
+        implementation == ScalarImplementation.MAP_CREATION
+            ? ErrorBehavior.RUNTIME
+            : ErrorBehavior.NEVER,
+        implementation,
+        implementation.isNested() ? VectorCapability.STRUCTURAL : VectorCapability.SCALAR_ONLY);
   }
 
   /**

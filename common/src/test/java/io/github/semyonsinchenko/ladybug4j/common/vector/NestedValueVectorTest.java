@@ -84,7 +84,7 @@ class NestedValueVectorTest {
       assertEquals(8, record.child(1).child(0).capacity());
       assertTrue(union.dataSnapshot().byteSize() >= 8, "int8 type IDs");
       assertTrue(union.offsetData().byteSize() >= 32, "int32 offsets");
-      assertThrows(IllegalStateException.class, union::validitySegment);
+      assertTrue(union.validitySegment().byteSize() >= 1, "execution-only parent validity");
       assertEquals(0, union.child(0).capacity());
       assertEquals(2, union.childCount());
       assertThrows(IndexOutOfBoundsException.class, () -> union.child(2));
@@ -175,32 +175,36 @@ class NestedValueVectorTest {
   }
 
   @Test
-  void unionNullsComeFromTheActiveMember() {
+  void unionNullComesFromParentValidityNotTheActiveMember() {
     try (DataChunk chunk = DataChunk.create(3, governor, scope)) {
-      ValueVector union = ValueVector.allocate(UNION, 3, chunk.state(), governor, scope, 2);
+      ValueVector union = ValueVector.allocate(UNION, 3, chunk.state(), governor, scope, 3);
       chunk.setVector(0, union);
       ValueVector ints = union.child(0);
       ValueVector strings = union.child(1);
-      ints.setLong(0, 11);
+      // Row 0 is a null union, row 1 a valid union with a null active INT64 member, row 2 a valid
+      // union with a value.
+      ints.setNull(0);
       ints.setNull(1);
-      ints.setBaseAndCount(0, 2);
-      strings.appendUtf8(0, "s".getBytes(StandardCharsets.UTF_8));
-      strings.setBaseAndCount(0, 1);
-      union.setUnionRow(0, (byte) 0, 0);
-      union.setUnionRow(1, (byte) 1, 0);
-      union.setUnionRow(2, (byte) 0, 1);
+      ints.setLong(2, 42);
+      ints.setBaseAndCount(0, 3);
+      strings.setBaseAndCount(0, 0);
+      union.setNullUnionRow(0, 0);
+      union.setUnionRow(1, (byte) 0, 1);
+      union.setUnionRow(2, (byte) 0, 2);
       union.setBaseAndCount(0, 3);
 
-      assertFalse(union.isNull(0));
-      assertFalse(union.isNull(1));
-      assertTrue(union.isNull(2), "null through its active INT64 member");
-      assertFalse(union.layout().nullable(), "no union validity buffer");
+      assertTrue(union.isNull(0), "a null union row");
+      assertFalse(union.isNull(1), "a valid union with a null active member value");
+      assertFalse(union.isNull(2));
+      assertTrue(union.layout().nullable(), "execution-only union validity bitmap");
       VectorView view = union.view();
-      assertTrue(view.isValid(0));
+      assertFalse(view.isValid(0));
       assertTrue(view.isValid(1));
-      assertFalse(view.isValid(2));
+      assertTrue(view.isValid(2));
       assertTrue(view.mayHaveNulls());
-      assertEquals(11, view.child(view.typeId(0)).getLong(view.unionOffset(0)));
+      assertEquals(0, view.typeId(0), "a null union references member zero");
+      assertFalse(view.child(0).isValid(view.unionOffset(1)), "null active member stays null");
+      assertEquals(42, view.child(0).getLong(view.unionOffset(2)));
     }
   }
 
@@ -596,6 +600,62 @@ class NestedValueVectorTest {
         assertEquals(0b0001_1111, validity.get(ValueLayout.JAVA_BYTE, 0) & 0xFF);
       }
       assertEquals(0b0000_0111, elements.validitySegment().get(ValueLayout.JAVA_BYTE, 0) & 0xFF);
+    }
+  }
+
+  @Test
+  void unionPublicationTailIsClearedLikeAnyNullableNode() {
+    try (DataChunk chunk = DataChunk.create(16, governor, scope)) {
+      ValueVector union = ValueVector.allocate(UNION, 16, chunk.state(), governor, scope, 16);
+      chunk.setVector(0, union);
+      union.child(0).setBaseAndCount(0, 3);
+      for (int row = 0; row < 3; row++) {
+        union.child(0).setLong(row, row);
+      }
+      union.setUnionRow(0, (byte) 0, 0);
+      union.setUnionRow(1, (byte) 1, 0);
+      union.setUnionRow(2, (byte) 0, 1);
+      union.setNullUnionRow(3, 2);
+      union.setBaseAndCount(0, 5);
+      union.clearPublicationTails();
+      assertEquals(
+          0b0001_0111,
+          union.validitySegment().get(ValueLayout.JAVA_BYTE, 0) & 0xFF,
+          "the null union bit at row 3 and the valid rows stay, every tail bit is cleared");
+    }
+  }
+
+  @Test
+  void unionSlicesAtANonzeroBaseReadTheSameRows() {
+    try (DataChunk chunk = DataChunk.create(6, governor, scope)) {
+      ValueVector union = ValueVector.allocate(UNION, 6, chunk.state(), governor, scope, 6);
+      chunk.setVector(0, union);
+      ValueVector ints = union.child(0);
+      ints.setLong(0, 10);
+      ints.setNull(1);
+      ints.setLong(2, 30);
+      ints.setLong(3, 40);
+      ints.setLong(4, 50);
+      ints.setBaseAndCount(0, 5);
+      union.setUnionRow(0, (byte) 0, 0);
+      union.setUnionRow(1, (byte) 0, 1);
+      union.setUnionRow(2, (byte) 0, 2);
+      union.setNullUnionRow(3, 1);
+      union.setUnionRow(4, (byte) 0, 3);
+      union.setUnionRow(5, (byte) 0, 4);
+      union.setBaseAndCount(0, 6);
+      ValueVector slice = union.slice(2, 2);
+      try {
+        VectorView view = slice.view();
+        assertEquals(2, view.count());
+        assertTrue(view.isValid(0));
+        assertFalse(view.isValid(1), "the sliced null union row stays null");
+        assertEquals(30, view.child(0).getLong(view.unionOffset(0)));
+        assertEquals(0, view.typeId(1), "a null union names member zero");
+        assertEquals(1, view.unionOffset(1), "and its appended null");
+      } finally {
+        slice.close();
+      }
     }
   }
 

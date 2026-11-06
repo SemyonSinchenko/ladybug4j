@@ -9,23 +9,31 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
+import io.github.semyonsinchenko.ladybug4j.function.NestedFields;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.VectorCapability;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ArgumentAccess;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ListWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.NestedComparator;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.StructWriter;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.UnionWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ValueAccess;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ValueWriter;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
+import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
  * The worker-local structural state one function evaluator's generated kernel borrows: a {@link
  * ValueAccess} per operand, the {@link ArgumentAccess} of a variable-arity kernel, the output
- * cursor of a list-producing or element-producing kernel, and the nested comparator of a list
- * comparison or nested element search. Everything is resolved once from the complete operand and
- * result types when the evaluator is created and rebound per batch; generated classes receive it as
- * an argument and never store it.
+ * cursor of a list-, struct-, union-, or value-producing kernel, and the nested comparator of a
+ * nested comparison, nested element search, or nested map key. Everything is resolved once from the
+ * complete operand and result types when the evaluator is created and rebound per batch: the
+ * extracted child of {@code STRUCT_EXTRACT} and {@code UNION_EXTRACT} comes from the bound literal
+ * key through {@link NestedFields}, and a comparison of two structs or unions whose types differ
+ * only in their own names reads the right operand under the left's layout. Generated classes
+ * receive the context as an argument and never store it.
  *
  * <p>Lifetime: worker-local ({@code WORKER_LOCAL}), owned and closed by its evaluator. Not
  * thread-safe.
@@ -33,12 +41,15 @@ import java.util.List;
 final class StructuralContext implements AutoCloseable {
 
   /** The context of a kernel without structural operands. */
-  static final StructuralContext NONE = new StructuralContext(null, null, null, null, null, null);
+  static final StructuralContext NONE =
+      new StructuralContext(null, null, null, null, null, null, null, null);
 
   final ValueAccess[] accesses;
   final ArgumentAccess arguments;
   final ListWriter lists;
   final ValueWriter values;
+  final StructWriter structs;
+  final UnionWriter unions;
   final NestedComparator comparator;
   private final MemoryMetrics metrics;
 
@@ -47,6 +58,8 @@ final class StructuralContext implements AutoCloseable {
       ArgumentAccess arguments,
       ListWriter lists,
       ValueWriter values,
+      StructWriter structs,
+      UnionWriter unions,
       NestedComparator comparator,
       MemoryMetrics metrics) {
     this.metrics = metrics;
@@ -54,6 +67,8 @@ final class StructuralContext implements AutoCloseable {
     this.arguments = arguments;
     this.lists = lists;
     this.values = values;
+    this.structs = structs;
+    this.unions = unions;
     this.comparator = comparator;
   }
 
@@ -82,19 +97,48 @@ final class StructuralContext implements AutoCloseable {
     }
     ScalarImplementation implementation = function.kernel().implementation();
     ArgumentAccess arguments = implementation.isVarLength() ? new ArgumentAccess(accesses) : null;
+    if (implementation == ScalarImplementation.STRUCT_EXTRACT
+        || implementation == ScalarImplementation.UNION_EXTRACT) {
+      LogicalType parent = childTypes.get(0);
+      int field = NestedFields.fieldIndex(parent, literalKey(function));
+      accesses[0].selectChild(NestedFields.childIndex(parent, field));
+    }
     ListWriter lists = null;
     ValueWriter values = null;
+    StructWriter structs = null;
+    UnionWriter unions = null;
     NestedComparator comparator = null;
     try {
-      if (implementation == ScalarImplementation.LIST_EXTRACT) {
+      switch (resultLayout.form()) {
+        case LIST, FIXED_LIST ->
+            lists =
+                implementation == ScalarImplementation.LIST_EXTRACT
+                        || implementation == ScalarImplementation.STRUCT_EXTRACT
+                        || implementation == ScalarImplementation.UNION_EXTRACT
+                    ? null
+                    : new ListWriter(resultLayout, governor);
+        case STRUCT ->
+            structs =
+                implementation == ScalarImplementation.STRUCT_PACK
+                    ? new StructWriter(resultLayout, governor)
+                    : null;
+        case DENSE_UNION ->
+            unions =
+                implementation == ScalarImplementation.UNION_VALUE
+                    ? new UnionWriter(resultLayout, governor)
+                    : null;
+        case BOOLEAN, FIXED_WIDTH, UTF8, INTERNAL_ID, UNSUPPORTED -> {}
+      }
+      if (lists == null && structs == null && unions == null && writesValue(implementation)) {
         values = new ValueWriter(resultLayout, capacity, governor);
-      } else if (resultLayout.form() == VectorLayout.Form.LIST
-          || resultLayout.form() == VectorLayout.Form.FIXED_LIST) {
-        lists = new ListWriter(resultLayout, governor);
       }
       LogicalType compared = comparedType(implementation, childTypes);
       if (compared != null) {
-        comparator = new NestedComparator(KeyShape.of(compared), governor);
+        boolean namesDiffer = isComparison(implementation) && !childTypes.get(1).equals(compared);
+        if (namesDiffer) {
+          accesses[1].compareAs(NestedVectors.layoutOf(compared));
+        }
+        comparator = new NestedComparator(KeyShape.of(compared), namesDiffer, governor);
       }
     } catch (RuntimeException | Error failure) {
       if (lists != null) {
@@ -103,10 +147,43 @@ final class StructuralContext implements AutoCloseable {
       if (values != null) {
         values.close();
       }
+      if (structs != null) {
+        structs.close();
+      }
+      if (unions != null) {
+        unions.close();
+      }
       throw failure;
     }
     return new StructuralContext(
-        accesses, arguments, lists, values, comparator, governor.metrics());
+        accesses, arguments, lists, values, structs, unions, comparator, governor.metrics());
+  }
+
+  /** Whether the kernel writes one value of any layout per row through a {@link ValueWriter}. */
+  private static boolean writesValue(ScalarImplementation implementation) {
+    return implementation == ScalarImplementation.LIST_EXTRACT
+        || implementation == ScalarImplementation.STRUCT_EXTRACT
+        || implementation == ScalarImplementation.UNION_EXTRACT
+        || implementation == ScalarImplementation.UNION_TAG;
+  }
+
+  private static boolean isComparison(ScalarImplementation implementation) {
+    return implementation == ScalarImplementation.EQUALS
+        || implementation == ScalarImplementation.NOT_EQUALS
+        || implementation == ScalarImplementation.LESS_THAN
+        || implementation == ScalarImplementation.LESS_THAN_EQUALS
+        || implementation == ScalarImplementation.GREATER_THAN
+        || implementation == ScalarImplementation.GREATER_THAN_EQUALS;
+  }
+
+  /** The bound literal key of an extraction, as its UTF-8 text. */
+  private static String literalKey(ExpressionDescription.Function function) {
+    if (!(function.children().get(1) instanceof ExpressionDescription.Literal literal)
+        || !(literal.value() instanceof Utf8Constant key)) {
+      throw new IllegalArgumentException(
+          function.kernel().implementation() + " needs a bound STRING literal key");
+    }
+    return new String(key.copyBytes(), StandardCharsets.UTF_8);
   }
 
   /**
@@ -120,8 +197,13 @@ final class StructuralContext implements AutoCloseable {
           childTypes.get(0);
       case LIST_CONTAINS, LIST_POSITION -> {
         LogicalType element = childTypes.get(1);
-        boolean nested = element.id() == LogicalTypeId.LIST || element.id() == LogicalTypeId.ARRAY;
-        yield nested && element.equals(CastRules.elementType(childTypes.get(0))) ? element : null;
+        yield isNested(element) && element.equals(CastRules.elementType(childTypes.get(0)))
+            ? element
+            : null;
+      }
+      case MAP_EXTRACT -> {
+        LogicalType key = childTypes.get(1);
+        yield isNested(key) ? key : null;
       }
       case UNIMPLEMENTED,
           AND,
@@ -144,9 +226,26 @@ final class StructuralContext implements AutoCloseable {
           LIST_REVERSE,
           RANGE,
           LIST_TRANSFORM,
-          LIST_FILTER ->
+          LIST_FILTER,
+          STRUCT_PACK,
+          STRUCT_EXTRACT,
+          MAP_CREATION,
+          MAP_KEYS,
+          MAP_VALUES,
+          UNION_VALUE,
+          UNION_TAG,
+          UNION_EXTRACT ->
           null;
     };
+  }
+
+  private static boolean isNested(LogicalType type) {
+    LogicalTypeId id = type.id();
+    return id == LogicalTypeId.LIST
+        || id == LogicalTypeId.ARRAY
+        || id == LogicalTypeId.STRUCT
+        || id == LogicalTypeId.MAP
+        || id == LogicalTypeId.UNION;
   }
 
   /** Binds the batch's result vector to the output cursor. */
@@ -155,6 +254,10 @@ final class StructuralContext implements AutoCloseable {
       lists.bind(result);
     } else if (values != null) {
       values.bind(result);
+    } else if (structs != null) {
+      structs.bind(result);
+    } else if (unions != null) {
+      unions.bind(result);
     }
   }
 
@@ -170,6 +273,12 @@ final class StructuralContext implements AutoCloseable {
     } else if (values != null) {
       values.finish();
       copied = values.takeCopiedBytes();
+    } else if (structs != null) {
+      structs.finish();
+      copied = structs.takeCopiedBytes();
+    } else if (unions != null) {
+      unions.finish();
+      copied = unions.takeCopiedBytes();
     }
     if (copied > 0) {
       metrics.recordCopy(CopyReason.RESULT, copied);
@@ -183,6 +292,12 @@ final class StructuralContext implements AutoCloseable {
     }
     if (values != null) {
       values.close();
+    }
+    if (structs != null) {
+      structs.close();
+    }
+    if (unions != null) {
+      unions.close();
     }
     if (comparator != null) {
       comparator.close();

@@ -19,17 +19,19 @@ import java.util.List;
  *   <li>UTF-8: validity, int32 offsets, data;
  *   <li>internal ID: validity, table IDs, ID offsets (two uint64 arrays; the consumer maps them);
  *   <li>list: validity, int32 offsets; fixed-size list and struct: validity;
- *   <li>dense union: int8 type IDs, int32 offsets, with no validity slot.
+ *   <li>dense union: int8 type IDs, int32 offsets, with no validity slot: engine nullness stays an
+ *       execution detail, and a null row references a null member-zero value;
  * </ul>
  *
  * <p>Before any retain, the whole tree is validated as a read view: list offsets nonnegative,
  * monotonic and inside their child's published rows, every union row naming a declared member at an
- * offset inside it, increasing within the member. A malformed tree fails deterministically with
- * nothing retained. A validity slot of a non-nullable node has no retain. Every range is bounded by
- * the node's published row count: validity and Boolean bits, {@code (count + 1)} offsets, and UTF-8
- * data up to the terminal offset. Only canonical storage publishes: every node must start at base
- * zero, so a slice or selection must have been gathered into result storage first; export never
- * repairs one. Validity tails above each nullable node's count are cleared before the retains.
+ * offset inside it, and every non-null union row increasing within its member. A malformed tree
+ * fails deterministically with nothing retained. A validity slot of a non-nullable node has no
+ * retain. Every range is bounded by the node's published row count: validity and Boolean bits,
+ * {@code (count + 1)} offsets, and UTF-8 data up to the terminal offset. Only canonical storage
+ * publishes: every node must start at base zero, so a slice or selection must have been gathered
+ * into result storage first; export never repairs one. Validity tails above each nullable node's
+ * count are cleared before the retains.
  *
  * <p>Ownership: on any failure every retain taken so far closes and the failure propagates, so no
  * partial publication escapes. On success the instance owns every retain until {@link #close()} or

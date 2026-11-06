@@ -14,12 +14,16 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
+import io.github.semyonsinchenko.ladybug4j.function.NestedFields;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ArgumentAccess;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ListDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ListWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.NestedComparator;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.NestedDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.StructWriter;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.UnionWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ValueAccess;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ValueWriter;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
@@ -29,26 +33,38 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The row reference evaluator's list functions: each call wraps its argument values in one-row
- * vectors and calls the same per-value {@link ListDefinitions} method the generated batch kernels
- * call, at row 0, with its own null and row handling, then reads the one-row result back. It is
- * test infrastructure; it allocates freely and is never an execution path.
+ * The row reference evaluator's list, struct, map and union functions: each call wraps its argument
+ * values in one-row vectors and calls the same per-value {@link ListDefinitions} or {@link
+ * NestedDefinitions} method the generated batch kernels call, at row 0, with its own null and row
+ * handling, then reads the one-row result back. A struct value is a {@link
+ * NestedTestValues.Struct}, a union a {@link NestedTestValues.Union}, and a map a list of key-value
+ * structs. It is test infrastructure; it allocates freely and is never an execution path.
  */
 final class ListReference {
 
   private ListReference() {}
 
-  /** Whether {@code function} is evaluated here: a list function or a list comparison. */
+  /** Whether {@code function} is evaluated here: a nested function or a nested comparison. */
   static boolean handles(ScalarFunctionExpression function) {
     ScalarImplementation implementation = function.overload().scalarImplementation();
-    if (implementation.isList()) {
+    if (implementation.isList() || implementation.isNested()) {
       return true;
     }
     return !function.children().isEmpty() && isNested(function.children().getFirst().type());
   }
 
   private static boolean isNested(LogicalType type) {
-    return type.id() == LogicalTypeId.LIST || type.id() == LogicalTypeId.ARRAY;
+    LogicalTypeId id = type.id();
+    return id == LogicalTypeId.LIST
+        || id == LogicalTypeId.ARRAY
+        || id == LogicalTypeId.STRUCT
+        || id == LogicalTypeId.MAP
+        || id == LogicalTypeId.UNION;
+  }
+
+  /** Whether a comparison's operands are structs or unions, compared by the nested definitions. */
+  private static boolean isStructLike(LogicalType type) {
+    return type.id() == LogicalTypeId.STRUCT || type.id() == LogicalTypeId.UNION;
   }
 
   /** The value of {@code function} over its children's {@code arguments}, in reference form. */
@@ -56,6 +72,8 @@ final class ListReference {
     ScalarImplementation implementation = function.overload().scalarImplementation();
     if (implementation != ScalarImplementation.LIST_CREATION
         && implementation != ScalarImplementation.ARRAY_VALUE
+        && implementation != ScalarImplementation.STRUCT_PACK
+        && implementation != ScalarImplementation.UNION_VALUE
         && arguments.contains(null)) {
       return null;
     }
@@ -70,14 +88,19 @@ final class ListReference {
         LogicalType type = function.children().get(i).type();
         ValueVector vector =
             NestedTestValues.vector(
-                type,
+                type.id() == LogicalTypeId.ANY ? LogicalType.BOOL : type,
                 java.util.Collections.singletonList(toVector(arguments.get(i))),
                 chunk.state(),
                 governor,
                 scope);
         vector.setBaseAndCount(0, 1);
         owned.add(vector);
-        ValueAccess access = new ValueAccess(NestedVectors.layoutOf(type));
+        // An untyped NULL argument is a Boolean-layout null, as the literal evaluator builds it.
+        ValueAccess access =
+            new ValueAccess(
+                type.id() == LogicalTypeId.ANY
+                    ? VectorLayout.booleanLayout(true)
+                    : NestedVectors.layoutOf(type));
         access.bind(vector.view());
         accesses.add(access);
       }
@@ -228,14 +251,48 @@ final class ListReference {
                   owned.add(comparator);
                   yield ListDefinitions.positionNested(a.get(0), 0, a.get(1), 0, comparator);
                 }
+                case NestedTestValues.Struct ignored -> {
+                  NestedComparator comparator =
+                      new NestedComparator(KeyShape.of(elementType), governor);
+                  owned.add(comparator);
+                  yield ListDefinitions.positionNested(a.get(0), 0, a.get(1), 0, comparator);
+                }
+                case NestedTestValues.Union ignored -> {
+                  NestedComparator comparator =
+                      new NestedComparator(KeyShape.of(elementType), governor);
+                  owned.add(comparator);
+                  yield ListDefinitions.positionNested(a.get(0), 0, a.get(1), 0, comparator);
+                }
                 default -> throw new AssertionError("element " + value);
               };
         }
         return contains ? (Object) (position != 0) : (Object) position;
       }
       case EQUALS, NOT_EQUALS, LESS_THAN, LESS_THAN_EQUALS, GREATER_THAN, GREATER_THAN_EQUALS -> {
-        NestedComparator comparator =
-            new NestedComparator(KeyShape.of(function.children().get(0).type()), governor);
+        LogicalType leftType = function.children().get(0).type();
+        LogicalType rightType = function.children().get(1).type();
+        if (isStructLike(leftType)) {
+          boolean namesDiffer = !leftType.equals(rightType);
+          if (namesDiffer) {
+            a.get(1).compareAs(NestedVectors.layoutOf(leftType));
+            a.get(1).bind(a.get(1).view());
+          }
+          NestedComparator comparator =
+              new NestedComparator(KeyShape.of(leftType), namesDiffer, governor);
+          owned.add(comparator);
+          ValueAccess left = a.get(0);
+          ValueAccess right = a.get(1);
+          return switch (implementation) {
+            case EQUALS -> NestedDefinitions.equals(left, 0, right, 0, comparator);
+            case NOT_EQUALS -> NestedDefinitions.notEquals(left, 0, right, 0, comparator);
+            case LESS_THAN -> NestedDefinitions.lessThan(left, 0, right, 0, comparator);
+            case LESS_THAN_EQUALS ->
+                NestedDefinitions.lessThanEquals(left, 0, right, 0, comparator);
+            case GREATER_THAN -> NestedDefinitions.greaterThan(left, 0, right, 0, comparator);
+            default -> NestedDefinitions.greaterThanEquals(left, 0, right, 0, comparator);
+          };
+        }
+        NestedComparator comparator = new NestedComparator(KeyShape.of(leftType), governor);
         owned.add(comparator);
         ValueAccess left = a.get(0);
         ValueAccess right = a.get(1);
@@ -247,6 +304,98 @@ final class ListReference {
           case GREATER_THAN -> ListDefinitions.greaterThan(left, 0, right, 0, comparator);
           default -> ListDefinitions.greaterThanEquals(left, 0, right, 0, comparator);
         };
+      }
+      case STRUCT_PACK -> {
+        ArgumentAccess access = new ArgumentAccess(a.toArray(new ValueAccess[0]));
+        for (int i = 0; i < a.size(); i++) {
+          access.mapRows(i, -1, 0);
+        }
+        StructWriter writer = new StructWriter(out.layout(), governor);
+        owned.add(writer);
+        writer.bind(out);
+        NestedDefinitions.structPack(access, writer, 0);
+        writer.finish();
+        return OUTPUT;
+      }
+      case STRUCT_EXTRACT, UNION_EXTRACT -> {
+        LogicalType parent = function.children().get(0).type();
+        byte[] key = ((RowReferenceEvaluator.Str) arguments.get(1)).bytes();
+        int field = NestedFields.fieldIndex(parent, new String(key, StandardCharsets.UTF_8));
+        a.get(0).selectChild(NestedFields.childIndex(parent, field));
+        ValueWriter writer = new ValueWriter(out.layout(), 1, governor);
+        owned.add(writer);
+        writer.bind(out);
+        MemorySegment bytes = MemorySegment.ofArray(key);
+        boolean valid =
+            implementation == ScalarImplementation.STRUCT_EXTRACT
+                ? NestedDefinitions.structExtract(a.get(0), 0, bytes, 0, key.length, writer, 0)
+                : NestedDefinitions.unionExtract(a.get(0), 0, bytes, 0, key.length, writer, 0);
+        if (!valid) {
+          writer.setNull(0);
+        }
+        writer.finish();
+        return OUTPUT;
+      }
+      case UNION_VALUE -> {
+        UnionWriter writer = new UnionWriter(out.layout(), governor);
+        owned.add(writer);
+        writer.bind(out);
+        NestedDefinitions.unionValue(a.get(0), 0, writer, 0);
+        writer.finish();
+        return OUTPUT;
+      }
+      case UNION_TAG -> {
+        ValueWriter writer = new ValueWriter(out.layout(), 1, governor);
+        owned.add(writer);
+        writer.bind(out);
+        NestedDefinitions.unionTag(a.get(0), 0, writer, 0);
+        writer.finish();
+        return OUTPUT;
+      }
+      case MAP_CREATION -> {
+        ListWriter writer = writer(out, governor, owned);
+        NestedDefinitions.mapCreate(a.get(0), 0, a.get(1), 0, writer, 0, errors);
+        if (errors.takeFailure()) {
+          return NestedDefinitions.mapCreateFailure(a.get(0), 0, a.get(1), 0, writer, 0);
+        }
+        writer.finish();
+        return OUTPUT;
+      }
+      case MAP_KEYS, MAP_VALUES -> {
+        ListWriter writer = writer(out, governor, owned);
+        if (implementation == ScalarImplementation.MAP_KEYS) {
+          NestedDefinitions.mapKeys(a.get(0), 0, writer, 0);
+        } else {
+          NestedDefinitions.mapValues(a.get(0), 0, writer, 0);
+        }
+        writer.finish();
+        return OUTPUT;
+      }
+      case MAP_EXTRACT -> {
+        ListWriter writer = writer(out, governor, owned);
+        Object key = arguments.get(1);
+        switch (key) {
+          case Boolean b -> NestedDefinitions.mapExtractBool(a.get(0), 0, b, writer, 0);
+          case Long l -> NestedDefinitions.mapExtractInt64(a.get(0), 0, l, writer, 0);
+          case RowReferenceEvaluator.Date d ->
+              NestedDefinitions.mapExtractInt32(a.get(0), 0, d.days(), writer, 0);
+          case RowReferenceEvaluator.Str str -> {
+            byte[] bytes = str.bytes();
+            NestedDefinitions.mapExtractString(
+                a.get(0), 0, MemorySegment.ofArray(bytes), 0, bytes.length, writer, 0);
+          }
+          case InternalId id ->
+              NestedDefinitions.mapExtractInternalId(
+                  a.get(0), 0, id.tableId(), id.offset(), writer, 0);
+          default -> {
+            NestedComparator comparator =
+                new NestedComparator(KeyShape.of(function.children().get(1).type()), governor);
+            owned.add(comparator);
+            NestedDefinitions.mapExtractNested(a.get(0), 0, a.get(1), 0, comparator, writer, 0);
+          }
+        }
+        writer.finish();
+        return OUTPUT;
       }
       default -> throw new AssertionError("no list reference for " + implementation);
     }
@@ -273,6 +422,15 @@ final class ListReference {
         }
         yield out;
       }
+      case NestedTestValues.Struct struct -> {
+        List<Object> fields = new ArrayList<>(struct.fields().size());
+        for (Object field : struct.fields()) {
+          fields.add(toVector(field));
+        }
+        yield new NestedTestValues.Struct(fields);
+      }
+      case NestedTestValues.Union union ->
+          new NestedTestValues.Union(union.tag(), toVector(union.value()));
       default -> value;
     };
   }
@@ -285,13 +443,28 @@ final class ListReference {
     return switch (type.id()) {
       case STRING -> RowReferenceEvaluator.of(value);
       case DATE -> new RowReferenceEvaluator.Date((Integer) value);
-      case LIST, ARRAY -> {
+      case LIST, ARRAY, MAP -> {
         LogicalType child = CastRules.elementType(type);
         List<Object> out = new ArrayList<>();
         for (Object element : (List<?>) value) {
           out.add(fromVector(element, child));
         }
         yield out;
+      }
+      case STRUCT -> {
+        List<LogicalType.StructField> fields = CastRules.fields(type);
+        List<Object> out = new ArrayList<>();
+        List<Object> values = ((NestedTestValues.Struct) value).fields();
+        for (int i = 0; i < values.size(); i++) {
+          out.add(fromVector(values.get(i), fields.get(i).type()));
+        }
+        yield new NestedTestValues.Struct(out);
+      }
+      case UNION -> {
+        NestedTestValues.Union union = (NestedTestValues.Union) value;
+        // A union's member i is native field i + 1, after the tag.
+        LogicalType member = CastRules.fields(type).get(union.tag() + 1).type();
+        yield new NestedTestValues.Union(union.tag(), fromVector(union.value(), member));
       }
       default -> value;
     };

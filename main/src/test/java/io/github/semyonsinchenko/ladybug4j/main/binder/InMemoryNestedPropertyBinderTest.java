@@ -95,4 +95,185 @@ class InMemoryNestedPropertyBinderTest {
     assertEquals("LBJ-binder-unsupported-types", failure.diagnosticId());
     assertTrue(failure.getMessage().contains("property t.s of nested type"), failure.getMessage());
   }
+
+  @Test
+  void structAndMapProjectionsFollowTheCompleteSchema() {
+    LogicalType structInt64 =
+        LogicalType.struct(List.of(new LogicalType.StructField("a", LogicalType.INT64)));
+    LogicalType structInt32 =
+        LogicalType.struct(
+            List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.INT32))));
+    CatalogSnapshot catalog =
+        InMemoryTables.withPropertyType(
+            new TestCatalog()
+                .node(
+                    "T",
+                    "id",
+                    property("id", LogicalTypeId.INT64),
+                    property("s", LogicalTypeId.STRING))
+                .build(),
+            "T",
+            "s",
+            structInt64);
+    // A query-admitted STRUCT binds with its complete type, also as an implicit grouping key.
+    for (String query :
+        List.of(
+            "MATCH (t:T) RETURN t.s",
+            "MATCH (t:T) RETURN count(*), t.s",
+            "MATCH (t:T) RETURN DISTINCT t.s")) {
+      Binder.bind(BinderFixtures.parse(query), catalog, REGISTRY, TestConstants.evaluator());
+    }
+
+    // A STRUCT with a scan-only leaf fails at its first use, before planning.
+    CatalogSnapshot unsupported =
+        InMemoryTables.withPropertyType(
+            new TestCatalog()
+                .node(
+                    "T",
+                    "id",
+                    property("id", LogicalTypeId.INT64),
+                    property("s", LogicalTypeId.STRING))
+                .build(),
+            "T",
+            "s",
+            structInt32);
+    UnsupportedFeatureException failure =
+        assertThrows(
+            UnsupportedFeatureException.class,
+            () ->
+                Binder.bind(
+                    BinderFixtures.parse("MATCH (t:T) RETURN t.s"),
+                    unsupported,
+                    REGISTRY,
+                    TestConstants.evaluator()));
+    assertEquals("LBJ-binder-unsupported-types", failure.diagnosticId());
+    assertTrue(failure.getMessage().contains("property t.s of nested type"), failure.getMessage());
+
+    // The same shape as a MAP value is rejected identically.
+    CatalogSnapshot mapDouble =
+        InMemoryTables.withPropertyType(
+            new TestCatalog()
+                .node(
+                    "T",
+                    "id",
+                    property("id", LogicalTypeId.INT64),
+                    property("s", LogicalTypeId.STRING))
+                .build(),
+            "T",
+            "s",
+            LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.DOUBLE)));
+    assertEquals(
+        "LBJ-binder-unsupported-types",
+        assertThrows(
+                UnsupportedFeatureException.class,
+                () ->
+                    Binder.bind(
+                        BinderFixtures.parse("MATCH (t:T) RETURN t.s"),
+                        mapDouble,
+                        REGISTRY,
+                        TestConstants.evaluator()))
+            .diagnosticId());
+  }
+
+  /**
+   * A stored UNION column of 129 members: the table's catalog declaration opens and its properties
+   * resolve, but projecting the column fails at binding with the stable diagnostic naming the
+   * member count, before anything is planned or allocated.
+   */
+  @Test
+  void aStoredUnionOverTheMemberLimitFailsAtBindingNamingTheCount() {
+    List<LogicalType.StructField> members = new java.util.ArrayList<>();
+    for (int i = 0; i < 129; i++) {
+      members.add(new LogicalType.StructField("m" + i, LogicalType.INT64));
+    }
+    LogicalType wide = LogicalType.union(members);
+    CatalogSnapshot catalog =
+        InMemoryTables.withPropertyType(
+            new TestCatalog()
+                .node(
+                    "T",
+                    "id",
+                    property("id", LogicalTypeId.INT64),
+                    property("u", LogicalTypeId.STRING))
+                .build(),
+            "T",
+            "u",
+            wide);
+    Binder.bind(
+        BinderFixtures.parse("MATCH (t:T) RETURN t.id"),
+        catalog,
+        REGISTRY,
+        TestConstants.evaluator());
+    UnsupportedFeatureException failure =
+        assertThrows(
+            UnsupportedFeatureException.class,
+            () ->
+                Binder.bind(
+                    BinderFixtures.parse("MATCH (t:T) RETURN t.u"),
+                    catalog,
+                    REGISTRY,
+                    TestConstants.evaluator()));
+    assertEquals("LBJ-binder-unsupported-types", failure.diagnosticId());
+    assertTrue(failure.getMessage().contains("129"), failure.getMessage());
+  }
+
+  @Test
+  void aStructOverAnUnsupportedUnionMemberFailsAsAGroupingKey() {
+    LogicalType union =
+        LogicalType.union(
+            List.of(
+                new LogicalType.StructField("a", LogicalType.INT64),
+                new LogicalType.StructField("b", LogicalType.of(LogicalTypeId.TIMESTAMP))));
+    CatalogSnapshot catalog =
+        InMemoryTables.withPropertyType(
+            new TestCatalog()
+                .node(
+                    "T",
+                    "id",
+                    property("id", LogicalTypeId.INT64),
+                    property("u", LogicalTypeId.STRING))
+                .build(),
+            "T",
+            "u",
+            union);
+    UnsupportedFeatureException failure =
+        assertThrows(
+            UnsupportedFeatureException.class,
+            () ->
+                Binder.bind(
+                    BinderFixtures.parse("MATCH (t:T) RETURN count(*), t.u"),
+                    catalog,
+                    REGISTRY,
+                    TestConstants.evaluator()));
+    assertEquals("LBJ-binder-unsupported-types", failure.diagnosticId());
+  }
+
+  @Test
+  void orderByOverAQueryAdmittedStructKeepsNativesMessage() {
+    LogicalType struct =
+        LogicalType.struct(List.of(new LogicalType.StructField("a", LogicalType.INT64)));
+    CatalogSnapshot catalog =
+        InMemoryTables.withPropertyType(
+            new TestCatalog()
+                .node(
+                    "T",
+                    "id",
+                    property("id", LogicalTypeId.INT64),
+                    property("s", LogicalTypeId.STRING))
+                .build(),
+            "T",
+            "s",
+            struct);
+    BinderException failure =
+        assertThrows(
+            BinderException.class,
+            () ->
+                Binder.bind(
+                    BinderFixtures.parse("MATCH (t:T) RETURN t.id ORDER BY t.s"),
+                    catalog,
+                    REGISTRY,
+                    TestConstants.evaluator()));
+    assertTrue(failure.getMessage().contains("Cannot order by t.s"), failure.getMessage());
+    assertTrue(failure.getMessage().contains("Order by STRUCT"), failure.getMessage());
+  }
 }

@@ -17,8 +17,12 @@ public enum VectorCapability implements StableCode {
   PRIMITIVE_LANES(30),
 
   /**
-   * Reads or writes {@code LIST}/{@code ARRAY} values through borrowed structural access: the batch
-   * loop is generated, and the fused stage ABI has no form for it yet.
+   * Reads or writes {@code LIST}, {@code ARRAY}, {@code STRUCT}, {@code MAP}, or {@code UNION}
+   * values through borrowed structural access: the batch loop is generated, and the fused stage ABI
+   * has no form for it yet, so a fused region lowers it to an unsupported node with its
+   * descriptor's reason. The evaluator resolves every type-dependent fact (child types, array
+   * sizes, field names, union members, the extracted child) from the complete operand types per
+   * evaluator, so no generated class or stage cache entry depends on them.
    */
   STRUCTURAL(40);
 

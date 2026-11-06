@@ -187,7 +187,7 @@ class NestedValuesTest {
     assertNotEquals(hashAt(structOps, structs.view(), 0), hashAt(structOps, structs.view(), 1));
     assertEquals(NULL, hashAt(structOps, structs.view(), 2));
 
-    ValueVector unions = batch(UNION_IS, list(union(1, "s"), union(0, 9L), union(0, null)));
+    ValueVector unions = batch(UNION_IS, list(union(1, "s"), union(0, 9L), union(0, null), null));
     NestedValues unionOps = track(new NestedValues(KeyShape.of(UNION_IS), governor));
     // STRUCT(tag UINT16, i, s) with the inactive member null.
     long tagged =
@@ -201,7 +201,14 @@ class NestedValuesTest {
             HashDefinitions.combine(
                 HashDefinitions.hashInteger(9), HashDefinitions.hashInteger(0)));
     assertEquals(first, hashAt(unionOps, unions.view(), 1));
-    assertEquals(NULL, hashAt(unionOps, unions.view(), 2), "null active member");
+    // A valid union with a null active value hashes as a struct with one null field; a null union
+    // is HASH_NULL.
+    long nullMember =
+        HashDefinitions.combine(
+            NULL, HashDefinitions.combine(NULL, HashDefinitions.hashInteger(0)));
+    assertEquals(nullMember, hashAt(unionOps, unions.view(), 2), "valid union, null member");
+    assertEquals(NULL, hashAt(unionOps, unions.view(), 3), "null union");
+    assertNotEquals(nullMember, hashAt(unionOps, unions.view(), 3));
   }
 
   @Test
@@ -421,17 +428,21 @@ class NestedValuesTest {
       value = union(0, value);
       nullValue = depth == 0 ? null : union(0, nullValue);
     }
-    ValueVector vector = batch(type, list(value, value, union(0, nullValue)));
+    ValueVector vector = batch(type, list(value, value, union(0, nullValue), null));
     assertEquals(32, vector.layout().depth());
     VectorView view = vector.view();
     assertTrue(view.isValid(0));
-    assertFalse(view.isValid(2), "null through 32 active members");
-    assertTrue(vector.isNull(2));
+    // Union nullness is the parent validity bit at every level; a null member at the innermost
+    // level does not null any union above it.
+    assertTrue(view.isValid(2), "a valid union whose active chain ends in a null member");
+    assertFalse(view.isValid(3), "a null outer union");
+    assertTrue(vector.isNull(3));
+    assertFalse(vector.isNull(2));
     NestedValues ops = track(new NestedValues(KeyShape.of(type), governor));
     assertTrue(equalAt(ops, view, 0, view, 1));
     assertFalse(equalAt(ops, view, 0, view, 2));
     assertEquals(hashAt(ops, view, 0), hashAt(ops, view, 1));
-    assertEquals(NULL, hashAt(ops, view, 2));
+    assertEquals(NULL, hashAt(ops, view, 3));
   }
 
   @Test

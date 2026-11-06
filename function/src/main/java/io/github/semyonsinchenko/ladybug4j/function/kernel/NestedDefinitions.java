@@ -1,0 +1,159 @@
+package io.github.semyonsinchenko.ladybug4j.function.kernel;
+
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
+import java.lang.foreign.MemorySegment;
+
+/**
+ * The per-value definitions of the struct, map and union functions of change 112: one per overload,
+ * over the overload's physical inputs. A struct, map, or union operand, and an argument a struct or
+ * union receives whole, is a borrowed {@link ValueAccess} plus its primitive row; scalar operands
+ * are primitives or byte ranges, as in every other definition. The literal key of {@code
+ * STRUCT_EXTRACT} and {@code UNION_EXTRACT} is bound once into its operand's access ({@link
+ * ValueAccess#selectChild}), so its bytes are passed but not read per row. A definition producing a
+ * value writes it at the primitive {@code position} through the batch's borrowed writer and returns
+ * whether the written value is valid. Definitions hold no state and own nothing; the structural
+ * work is in {@link NestedKernels}.
+ *
+ * <p>Shape rule: as for every {@code *Definitions} class, checked by the kernel body extractor.
+ */
+public final class NestedDefinitions {
+
+  private NestedDefinitions() {}
+
+  public static boolean structPack(ArgumentAccess arguments, StructWriter out, int position) {
+    return NestedKernels.structPack(arguments, out, position);
+  }
+
+  public static boolean structExtract(
+      ValueAccess struct,
+      int row,
+      MemorySegment key,
+      long keyOffset,
+      int keyLength,
+      ValueWriter out,
+      int position) {
+    return NestedKernels.structExtract(struct, row, out, position);
+  }
+
+  public static boolean unionValue(ValueAccess value, int row, UnionWriter out, int position) {
+    return NestedKernels.unionValue(value, row, out, position);
+  }
+
+  public static boolean unionTag(ValueAccess union, int row, ValueWriter out, int position) {
+    return NestedKernels.unionTag(union, row, out, position);
+  }
+
+  public static boolean unionExtract(
+      ValueAccess union,
+      int row,
+      MemorySegment key,
+      long keyOffset,
+      int keyLength,
+      ValueWriter out,
+      int position) {
+    return NestedKernels.unionExtract(union, row, out, position);
+  }
+
+  public static boolean mapCreate(
+      ValueAccess keys,
+      int keyRow,
+      ValueAccess values,
+      int valueRow,
+      ListWriter out,
+      int position,
+      ErrorSink errors) {
+    return NestedKernels.mapCreate(keys, keyRow, values, valueRow, out, position, errors);
+  }
+
+  public static FunctionValueException mapCreateFailure(
+      ValueAccess keys,
+      int keyRow,
+      ValueAccess values,
+      int valueRow,
+      ListWriter out,
+      int position) {
+    return NestedKernels.mapCreateFailure();
+  }
+
+  public static boolean mapKeys(ValueAccess map, int row, ListWriter out, int position) {
+    return NestedKernels.mapKeys(map, row, out, position);
+  }
+
+  public static boolean mapValues(ValueAccess map, int row, ListWriter out, int position) {
+    return NestedKernels.mapValues(map, row, out, position);
+  }
+
+  public static boolean mapExtractBool(
+      ValueAccess map, int row, boolean key, ListWriter out, int position) {
+    return NestedKernels.mapExtractBool(map, row, key, out, position);
+  }
+
+  public static boolean mapExtractInt64(
+      ValueAccess map, int row, long key, ListWriter out, int position) {
+    return NestedKernels.mapExtractInt64(map, row, key, out, position);
+  }
+
+  public static boolean mapExtractInt32(
+      ValueAccess map, int row, int key, ListWriter out, int position) {
+    return NestedKernels.mapExtractInt32(map, row, key, out, position);
+  }
+
+  public static boolean mapExtractString(
+      ValueAccess map,
+      int row,
+      MemorySegment data,
+      long offset,
+      int length,
+      ListWriter out,
+      int position) {
+    return NestedKernels.mapExtractString(map, row, data, offset, length, out, position);
+  }
+
+  public static boolean mapExtractInternalId(
+      ValueAccess map, int row, long tableId, long offset, ListWriter out, int position) {
+    return NestedKernels.mapExtractInternalId(map, row, tableId, offset, out, position);
+  }
+
+  public static boolean mapExtractNested(
+      ValueAccess map,
+      int row,
+      ValueAccess key,
+      int keyRow,
+      NestedComparator comparator,
+      ListWriter out,
+      int position) {
+    return NestedKernels.mapExtractNested(map, row, key, keyRow, comparator, out, position);
+  }
+
+  public static boolean equals(
+      ValueAccess left, int leftRow, ValueAccess right, int rightRow, NestedComparator comparator) {
+    return NestedKernels.equal(left, leftRow, right, rightRow, comparator);
+  }
+
+  public static boolean notEquals(
+      ValueAccess left, int leftRow, ValueAccess right, int rightRow, NestedComparator comparator) {
+    return !NestedKernels.equal(left, leftRow, right, rightRow, comparator);
+  }
+
+  public static boolean lessThan(
+      ValueAccess left, int leftRow, ValueAccess right, int rightRow, NestedComparator comparator) {
+    return !(NestedKernels.greater(left, leftRow, right, rightRow, comparator)
+        || NestedKernels.equal(left, leftRow, right, rightRow, comparator));
+  }
+
+  public static boolean lessThanEquals(
+      ValueAccess left, int leftRow, ValueAccess right, int rightRow, NestedComparator comparator) {
+    return !NestedKernels.greater(left, leftRow, right, rightRow, comparator);
+  }
+
+  public static boolean greaterThan(
+      ValueAccess left, int leftRow, ValueAccess right, int rightRow, NestedComparator comparator) {
+    return NestedKernels.greater(left, leftRow, right, rightRow, comparator);
+  }
+
+  public static boolean greaterThanEquals(
+      ValueAccess left, int leftRow, ValueAccess right, int rightRow, NestedComparator comparator) {
+    return NestedKernels.greater(left, leftRow, right, rightRow, comparator)
+        || NestedKernels.equal(left, leftRow, right, rightRow, comparator);
+  }
+}

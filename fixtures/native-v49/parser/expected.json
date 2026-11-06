@@ -2183,20 +2183,6 @@
       }
     },
     {
-      "id": "unsupported-struct-literal",
-      "intent": "unsupported",
-      "query": "RETURN {a: 1}",
-      "feature": "STRUCT_LITERAL",
-      "span": "{a: 1}",
-      "oracle": {
-        "outcome": "parsed",
-        "message": null,
-        "line": 0,
-        "offset": 0,
-        "columns": null
-      }
-    },
-    {
       "id": "unsupported-case-expression",
       "intent": "unsupported",
       "query": "RETURN CASE WHEN true THEN 1 END",
@@ -2304,20 +2290,6 @@
         "columns": [
           "LIST_FILTER(LIST_CREATION(1,2),(x, y) -> x > 1)"
         ]
-      }
-    },
-    {
-      "id": "unsupported-named-argument",
-      "intent": "unsupported",
-      "query": "MATCH (a:Person) RETURN f(a.x, y := 1)",
-      "feature": "NAMED_ARGUMENT",
-      "span": "y := 1",
-      "oracle": {
-        "outcome": "parsed",
-        "message": "Catalog exception: function F does not exist.",
-        "line": 0,
-        "offset": 0,
-        "columns": null
       }
     },
     {

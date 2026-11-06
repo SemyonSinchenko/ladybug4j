@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -79,19 +80,25 @@ class ParameterizedTypeFixtureTest {
   }
 
   @Test
-  void parameterizedColumnsOpenAndRefuseScansBeforeAnyPageRead(@TempDir Path tempDir) {
+  void parameterizedColumnsOpenAndValidateDecodedLayouts(@TempDir Path tempDir) {
     try (NodeScanFixtures.Opened opened = NodeScanFixtures.openPath(rebuild(tempDir), "T")) {
       NodeTable table = opened.table();
       assertEquals(9, table.columnCount());
       for (int columnId = 1; columnId < table.columnCount(); columnId++) {
         String name = table.columnName(columnId);
-        if (name.equals("l") || name.equals("a")) {
-          // Change 109: INT64[] and STRING[3] decode; this rebuilt catalog fixture has no value
-          // pages, so only their layouts are checked here and the list-scan fixture scans values.
+        if (Set.of("l", "a", "s", "m", "u", "n").contains(name)) {
+          // Changes 109/112: the nested columns decode; this rebuilt catalog fixture has no value
+          // pages, so only their layouts are checked here and the list/struct scan fixtures scan
+          // real values.
+          VectorLayout.Form expected =
+              switch (name) {
+                case "l", "m", "n" -> VectorLayout.Form.LIST;
+                case "a" -> VectorLayout.Form.FIXED_LIST;
+                case "s" -> VectorLayout.Form.STRUCT;
+                default -> VectorLayout.Form.DENSE_UNION;
+              };
           assertEquals(
-              name.equals("l") ? VectorLayout.Form.LIST : VectorLayout.Form.FIXED_LIST,
-              table.scanVectorLayouts(new int[] {columnId}).getFirst().form(),
-              name);
+              expected, table.scanVectorLayouts(new int[] {columnId}).getFirst().form(), name);
           continue;
         }
         long loadsBefore = opened.cache().status().loads();

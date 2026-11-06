@@ -17,18 +17,15 @@ final class VectorLayouts {
   private VectorLayouts() {}
 
   /**
-   * The layout of a complete type: the structural layout of a query-admitted {@code LIST} or {@code
-   * ARRAY}, the scalar layout otherwise, or an unsupported layout naming the type when queries
-   * cannot hold it.
+   * The layout of a complete type: the structural layout of a query-admitted {@code LIST}, {@code
+   * ARRAY}, {@code STRUCT}, {@code MAP} or {@code UNION}, the scalar layout of a bare scalar, or an
+   * unsupported layout naming the type when queries cannot hold it.
    */
   static VectorLayout of(LogicalType type) {
-    if (type.id() == LogicalTypeId.LIST || type.id() == LogicalTypeId.ARRAY) {
+    if (type.extraTypeInfo() != LogicalType.None.NONE) {
       return TypeAdmission.isQueryAdmitted(type)
           ? NestedVectors.layoutOf(type)
           : VectorLayout.unsupported(type.toString());
-    }
-    if (type.extraTypeInfo() != LogicalType.None.NONE) {
-      return VectorLayout.unsupported(type.toString());
     }
     return of(type.id());
   }

@@ -30,9 +30,10 @@ import java.util.List;
  * List and dense-union children are independent child domains: their capacity and count are their
  * own, may be zero, and grow geometrically through {@link #ensureChildCapacity}, and parent int32
  * offsets address child window rows. A parent selection never compacts a child. List, fixed-list,
- * and struct parents have a nullable parent validity that masks, but never rewrites, the children;
- * a dense union has no validity and is null exactly when its active member value is null. Child
- * vectors have no {@link DataChunkState}: only the root belongs to a batch.
+ * struct, and dense-union parents have a parent validity that masks, but never rewrites, the
+ * children; a null union row references a null member-zero value, so a valid union may still have a
+ * null active member. Child vectors have no {@link DataChunkState}: only the root belongs to a
+ * batch.
  *
  * <p>Native counterpart: {@code src/include/common/vector/value_vector.h}. The vector borrows its
  * buffers through retained {@link BufferLease}s; fixed-width paths allocate no object per row, and
@@ -565,15 +566,15 @@ public final class ValueVector implements AutoCloseable {
    * Adopts a root vector of any supported layout: its own {@code buffers} as for {@link
    * #adoptBuffers(VectorLayout, int, DataChunkState, List, MemoryGovernor, MemoryScope)}, plus the
    * ordered {@code children} built with {@link #adoptChild} or {@link #allocateChild}. Nested
-   * buffer order: list offsets then validity when nullable; fixed-list and struct validity when
-   * nullable; dense-union int8 type IDs then int32 offsets. The parent takes the children over and
-   * closes them with itself; on failure they stay the caller's.
+   * buffer order: list offsets then validity when nullable; fixed-list, struct and dense-union
+   * validity when nullable, after a dense union's int8 type IDs and int32 offsets. The parent takes
+   * the children over and closes them with itself; on failure they stay the caller's.
    *
    * <p>Validation before the vector is exposed: every child layout and capacity matches the shape
    * (struct children cover {@code capacity} rows, a fixed-list child {@code capacity * size} rows),
    * list offsets of all {@code capacity + 1} entries are nonnegative, monotonic, and at most the
    * child's count, and every union row names a declared member through an offset inside the
-   * member's count that increases within the member.
+   * member's count, increasing within the member for non-null rows.
    */
   public static ValueVector adoptBuffers(
       VectorLayout layout,
@@ -790,6 +791,7 @@ public final class ValueVector implements AutoCloseable {
       case DENSE_UNION -> {
         valueBuffer = whole(buffers.get(0));
         offsetBuffer = whole(buffers.get(1));
+        validityBuffer = whole(buffers.get(2));
       }
       case UNSUPPORTED -> throw new AssertionError("unsupported layouts are rejected earlier");
     }
@@ -958,9 +960,11 @@ public final class ValueVector implements AutoCloseable {
 
   /**
    * Validates dense-union rows {@code [fromRow, toRow)}: every int8 type ID names a declared
-   * member, and every offset lies inside that member's count and strictly increases within the
-   * member; offsets need not be globally monotonic. Member counts come from {@code memberViews}
-   * when given, otherwise from the member vectors.
+   * member, and every offset lies inside that member's count. Offsets of non-null rows strictly
+   * increase within the member; offsets need not be globally monotonic. Null rows reference the
+   * null value of member zero and are not ordered, so a null row between two member-zero values
+   * does not break the sequence. Member counts come from {@code memberViews} when given, otherwise
+   * from the member vectors.
    */
   private void validateUnionRows(long fromRow, long toRow, VectorView[] memberViews) {
     long typeBytes = toRow;
@@ -972,6 +976,7 @@ public final class ValueVector implements AutoCloseable {
     int[] last = unionScratch;
     Arrays.fill(last, -1);
     int members = children.length;
+    boolean nullable = layout.nullable();
     for (long row = fromRow; row < toRow; row++) {
       int typeId = value.get(ValueLayout.JAVA_BYTE, row);
       if (typeId < 0 || typeId >= members) {
@@ -980,7 +985,7 @@ public final class ValueVector implements AutoCloseable {
       }
       int offset = offsets.get(NativeLayouts.LE_INT, row << 2);
       int memberCount = memberViews != null ? memberViews[typeId].count() : children[typeId].count;
-      if (offset < 0 || offset >= memberCount || offset <= last[typeId]) {
+      if (offset < 0 || offset >= memberCount) {
         throw new IllegalArgumentException(
             "union offset "
                 + offset
@@ -990,7 +995,21 @@ public final class ValueVector implements AutoCloseable {
                 + typeId
                 + " is outside [0, "
                 + memberCount
-                + ") or does not increase from "
+                + ")");
+      }
+      boolean nullRow = nullable && !Validity.isValid(validity, row);
+      if (nullRow) {
+        continue;
+      }
+      if (offset <= last[typeId]) {
+        throw new IllegalArgumentException(
+            "union offset "
+                + offset
+                + " at row "
+                + row
+                + " of member "
+                + typeId
+                + " does not increase from "
                 + last[typeId]);
       }
       last[typeId] = offset;
@@ -1194,14 +1213,6 @@ public final class ValueVector implements AutoCloseable {
    */
   public boolean mayHaveNulls() {
     ensureOpen();
-    if (layout.form() == VectorLayout.Form.DENSE_UNION) {
-      for (ValueVector member : children) {
-        if (member.mayHaveNulls()) {
-          return true;
-        }
-      }
-      return false;
-    }
     return nulls.mayHaveNulls;
   }
 
@@ -1430,7 +1441,7 @@ public final class ValueVector implements AutoCloseable {
   /**
    * Clears the publication tail of every published nullable node of this vector tree: this vector's
    * own tail as {@link #clearPublicationTail()} when it is nullable, then each child's tail over
-   * the child's own window. Non-nullable nodes, such as dense unions, are skipped.
+   * the child's own window. Non-nullable nodes are skipped.
    */
   public void clearPublicationTails() {
     ensureOpen();
@@ -1589,6 +1600,18 @@ public final class ValueVector implements AutoCloseable {
     long row = (long) base + checkRowIndex(index);
     value.set(ValueLayout.JAVA_BYTE, row, typeId);
     offsets.set(NativeLayouts.LE_INT, row << 2, memberOffset);
+  }
+
+  /**
+   * Writes dense-union row {@code index} as a null union: clears the parent validity bit, writes
+   * type ID zero and points the offset at {@code memberZeroOffset}, a null value of member zero.
+   * The writer appends that member-zero null first. This is the one writer of a null union row, so
+   * the invariant export relies on (a null union references a null member-zero value, and the union
+   * publishes no validity buffer) cannot be skipped.
+   */
+  public void setNullUnionRow(int index, int memberZeroOffset) {
+    setUnionRow(index, (byte) 0, memberZeroOffset);
+    setNull(index);
   }
 
   private void requireForm(VectorLayout.Form expected) {
@@ -1807,18 +1830,8 @@ public final class ValueVector implements AutoCloseable {
   public boolean isNull(int index) {
     ensureOpen();
     checkRowIndex(index);
-    // Unions of unions resolve iteratively through their active members.
-    ValueVector vector = this;
-    long row = (long) base + index;
-    while (vector.layout.form() == VectorLayout.Form.DENSE_UNION) {
-      ValueVector member = vector.children[vector.value.get(ValueLayout.JAVA_BYTE, row)];
-      int offset = vector.offsets.get(NativeLayouts.LE_INT, row << 2);
-      member.ensureOpen();
-      member.checkRowIndex(offset);
-      vector = member;
-      row = (long) member.base + offset;
-    }
-    return vector.layout.nullable() && !Validity.isValid(vector.validity, row);
+    // A union's nullness is its parent validity bit; a valid union may reference a null member.
+    return layout.nullable() && !Validity.isValid(validity, (long) base + index);
   }
 
   /**

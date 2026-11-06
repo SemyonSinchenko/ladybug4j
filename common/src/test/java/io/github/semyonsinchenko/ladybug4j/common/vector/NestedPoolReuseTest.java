@@ -269,16 +269,20 @@ class NestedPoolReuseTest {
     }
     ValueVector union = chunk.vector(1);
     ValueVector arrays = union.child(1);
+    ValueVector ints = union.child(0);
     for (int row = 0; row < rows; row++) {
       if (nullRows) {
         list.setNull(row);
         arrays.setNull(row);
+        ints.setNull(row);
+        union.setNullUnionRow(row, row);
       } else {
         arrays.child(0).setLong(2 * row, round);
         arrays.child(0).setLong(2 * row + 1, -round);
+        union.setUnionRow(row, (byte) 1, row);
       }
-      union.setUnionRow(row, (byte) 1, row);
     }
+    ints.setBaseAndCount(0, nullRows ? rows : 0);
     arrays.setBaseAndCount(0, rows);
     list.setBaseAndCount(0, rows);
     union.setBaseAndCount(0, rows);
@@ -291,7 +295,8 @@ class NestedPoolReuseTest {
     VectorView union = chunk.vector(1).view();
     assertEquals(rows, list.count());
     assertEquals(rows * perRow, list.child(0).count(), "child count of this batch only");
-    assertEquals(0, union.child(0).count(), "unused member reset");
+    assertEquals(
+        nullRows ? rows : 0, union.child(0).count(), "member zero holds only null-union rows");
     for (int row = 0; row < rows; row++) {
       assertEquals(!nullRows, list.isValid(row));
       assertEquals(!nullRows, union.isValid(row));

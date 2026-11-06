@@ -180,20 +180,22 @@ public final class MainContracts {
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           CapabilityLevel.A0.publishedName()
               + " ArrowArrayStream export into a consumer-allocated struct, streamed from the"
-              + " running query with one array per result batch: INT64, INT32, INT16, INT8,"
-              + " UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT, DATE (date32), INTERNAL_ID"
-              + " (struct<offset, table>), and INT128 (decimal128(38, 0)) as whole-batch views of"
-              + " the batch's own buffers,"
-              + " STRING as zero-copy large_utf8 with per-batch offsets and bytes, BOOL"
-              + " bit-packed as one counted interop copy per batch; get_next has one consumer"
-              + " and reports query failures through get_last_error; bytes stay in"
-              + " CLIENT_RESULTS until each array's release, from any thread and after the"
-              + " database closed; a process-wide count of live exports. Query-admitted LIST and"
-              + " ARRAY columns export as list (+l) and fixed-size list (+w:<size>) with recursive"
-              + " complete child schemas, nested STRING children as utf8, and zero-copy descendant"
-              + " buffers of the one materialized result. Outside the A0 type set, a structural"
-              + " foundation exports internally constructed struct and dense-union fields; SQL"
-              + " queries cannot produce them");
+              + " running query with one array per result batch: INT64, INT32, INT16, INT8, UINT64,"
+              + " UINT32, UINT16, UINT8, DOUBLE, FLOAT, DATE (date32), INTERNAL_ID (struct<offset,"
+              + " table>), and INT128 (decimal128(38, 0)) as whole-batch views of the batch's own"
+              + " buffers, STRING as zero-copy large_utf8 with per-batch offsets and bytes, BOOL"
+              + " bit-packed as one counted interop copy per batch; get_next has one consumer and"
+              + " reports query failures through get_last_error; bytes stay in CLIENT_RESULTS until"
+              + " each array's release, from any thread and after the database closed; a"
+              + " process-wide count of live exports. Query-admitted LIST, ARRAY, STRUCT, MAP and"
+              + " UNION columns export with recursive complete child schemas: list (+l), fixed-size"
+              + " list (+w:<size>), struct (+s), map (+m of a non-nullable entries struct of a"
+              + " non-nullable KEY and a nullable VALUE), and dense union (+ud:0..n-1, nullable"
+              + " field, no validity buffer, a null union as type 0 with a null member value, each"
+              + " row's stored tag as its type ID, a recorded divergence for same-typed members),"
+              + " nested STRING children as utf8, and zero-copy descendant buffers of the one"
+              + " materialized result; a map with a null key fails its batch with native's"
+              + " conversion text, earlier batches staying valid");
 
   /**
    * The stable diagnostic of an Arrow C Data JNI library that could not be extracted or loaded, for

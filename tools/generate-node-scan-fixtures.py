@@ -701,7 +701,8 @@ def packing_info(comp: dict, physical: str) -> dict:
     signed = physical.startswith("INT")
     mn = decode_storage_value(comp["min"], physical, signed=signed)
     mx = decode_storage_value(comp["max"], physical, signed=signed)
-    full = {"INT64": 64, "INT32": 32, "UINT64": 64, "UINT32": 32}.get(physical)
+    full = {"INT64": 64, "INT32": 32, "INT16": 16, "INT8": 8,
+            "UINT64": 64, "UINT32": 32, "UINT16": 16, "UINT8": 8}.get(physical)
     if full is None:
         raise AssertionError(f"bitpacking not implemented here for {physical}")
     has_negative = False
@@ -733,6 +734,14 @@ def decode_storage_value(raw16: bytes, physical: str, signed: bool = True):
         return struct.unpack_from("<Q", raw16, 0)[0]
     if physical == "UINT32":
         return struct.unpack_from("<I", raw16, 0)[0]
+    if physical == "UINT16":
+        return struct.unpack_from("<H", raw16, 0)[0]
+    if physical == "UINT8":
+        return raw16[0]
+    if physical == "INT16":
+        return struct.unpack_from("<h", raw16, 0)[0]
+    if physical == "INT8":
+        return struct.unpack_from("<b", raw16, 0)[0]
     if physical == "BOOL":
         return raw16[0]
     return None
@@ -744,8 +753,9 @@ def values_per_page(alg: int, physical: str, bit_width: int) -> int:
     if alg == 2:  # BOOLEAN_BITPACKING
         return PAGE_SIZE * 8
     if alg == 0:  # UNCOMPRESSED
-        width = {"INT64": 64, "INT32": 32, "UINT64": 64, "UINT32": 32,
-                 "BOOL": 8, "UINT8": 8}[physical]
+        width = {"INT64": 64, "INT32": 32, "INT16": 16, "INT8": 8,
+                 "UINT64": 64, "UINT32": 32, "UINT16": 16, "UINT8": 8,
+                 "BOOL": 8}[physical]
         return PAGE_SIZE // (width // 8)
     if alg == 1:  # INTEGER_BITPACKING
         if bit_width == 0:
@@ -769,8 +779,11 @@ def decode_segment(seg: dict, db_bytes: bytes, physical: str):
             return []
         raise AssertionError(f"segment declares {num_values} values but no pages")
     if alg == 0:
-        width = {"INT64": 8, "INT32": 4, "UINT64": 8, "UINT32": 4, "BOOL": 1}[physical]
-        fmt = {"INT64": "q", "INT32": "i", "UINT64": "Q", "UINT32": "I", "BOOL": "B"}[physical]
+        width = {"INT64": 8, "INT32": 4, "INT16": 2, "INT8": 1,
+                 "UINT64": 8, "UINT32": 4, "UINT16": 2, "UINT8": 1, "BOOL": 1}[physical]
+        fmt = {"INT64": "q", "INT32": "i", "INT16": "h", "INT8": "b",
+               "UINT64": "Q", "UINT32": "I", "UINT16": "H", "UINT8": "B",
+               "BOOL": "B"}[physical]
         per_page = values_per_page(0, physical, 0)
         out = []
         for p in range(meta["numPages"]):
@@ -789,6 +802,16 @@ def decode_segment(seg: dict, db_bytes: bytes, physical: str):
             for i in range(take):
                 out.append((page[i >> 3] >> (i & 7)) & 1)
         return out
+    if alg == 2 and width == 1:
+        # BOOLEAN_BITPACKING: one bit per value, LSB first within each page.
+        per_page = PAGE_SIZE * 8
+        page = meta["startPageIdx"] + index // per_page
+        bit = index % per_page
+        off = page * PAGE_SIZE + (bit >> 3)
+        mask = 1 << (bit & 7)
+        orig = db_bytes[off:off + 1]
+        new = (orig[0] | mask) if new_value else (orig[0] & ~mask)
+        return off, orig, bytes([new])
     if alg == 1:
         info = packing_info(comp, physical)
         bw = info["bitWidth"]
@@ -814,8 +837,8 @@ def decode_segment(seg: dict, db_bytes: bytes, physical: str):
                     if info["hasNegative"]:
                         v = sign_extend(v, bw)
                     out.append(v + info["offset"])
-        if physical in ("INT64", "INT32"):
-            bits = {"INT64": 64, "INT32": 32}[physical]
+        if physical in ("INT64", "INT32", "INT16", "INT8"):
+            bits = {"INT64": 64, "INT32": 32, "INT16": 16, "INT8": 8}[physical]
             half = 1 << (bits - 1)
             out = [(v - (1 << bits) if v >= half else v) for v in out]
         return out
@@ -1313,6 +1336,9 @@ def table_facts(decoded: dict, db_bytes: bytes, verify_values: bool = True) -> d
                         seg["listSubChunks"] = {"size": meta_summary(size_s["meta"]),
                                                 "offset": meta_summary(off_s["meta"]),
                                                 "data": meta_summary(data_s["meta"])}
+                    elif wseg["sub"] is not None and wseg["sub"][0] == "struct":
+                        seg["structSubChunks"] = [meta_summary(c["meta"])
+                                                  for c in wseg["sub"][1]]
                     elif wseg["sub"] is not None:
                         kind, idx_s, off_s, data_s = wseg["sub"]
                         seg["stringSubChunks"] = {
@@ -1331,7 +1357,7 @@ def table_facts(decoded: dict, db_bytes: bytes, verify_values: bool = True) -> d
                         }
                     segs.append(seg)
                     if verify_values:
-                        if prop["physicalType"] in ("LIST", "ARRAY"):
+                        if prop["physicalType"] in ("LIST", "ARRAY", "STRUCT"):
                             try:
                                 seg_values = decode_chunk_values(wseg, db_bytes)
                             except AssertionError as e:
@@ -2958,6 +2984,25 @@ def decode_chunk_values(seg: dict, db_bytes: bytes) -> list:
     logical, physical = t[0], t[1]
     n = seg["meta"]["numValues"]
     nulls = segment_nulls(seg, db_bytes)
+    if physical == "STRUCT":
+        _, children = seg["sub"]
+        child_values = [decode_chunk_values(c, db_bytes) for c in children]
+        names = t[3][1] if t[3] is not None else []
+        union = logical == "UNION"
+        out = []
+        for i in range(n):
+            if nulls[i]:
+                out.append(None)
+                continue
+            if union:
+                tag = child_values[0][i]
+                members = [name for name, _ in names[1:]]
+                if tag is None or not 0 <= tag < len(members):
+                    raise AssertionError(f"union row {i}: tag {tag} names no member")
+                out.append({"tag": members[tag], "value": child_values[tag + 1][i]})
+            else:
+                out.append([child_values[k][i] for k in range(len(children))])
+        return out
     if physical in ("LIST", "ARRAY"):
         ranges = list_ranges(seg, db_bytes)
         _, _, data_s, _ = seg["sub"]
@@ -2986,7 +3031,7 @@ def decode_chunk_values(seg: dict, db_bytes: bytes) -> list:
         raise AssertionError(f"{logical} chunk decodes {len(values)} of {n} values")
     if physical == "BOOL":
         return [None if nl else bool(v) for v, nl in zip(values, nulls)]
-    if physical in ("INT64", "INT32"):
+    if physical in ("INT64", "INT32", "INT16", "UINT16", "UINT32", "UINT8"):
         return [None if nl else v for v, nl in zip(values, nulls)]
     raise AssertionError(f"leaf type {logical}/{physical} is not decoded here")
 
@@ -3154,7 +3199,7 @@ def encode_value_patch(db_bytes: bytes, meta: dict, physical: str, index: int, n
     codec cannot represent the value in place."""
     comp = meta["comp"]
     alg = comp["alg"]
-    width = {"UINT32": 4, "UINT64": 8}[physical]
+    width = {"BOOL": 1, "UINT8": 1, "UINT16": 2, "UINT32": 4, "UINT64": 8}[physical]
     if alg == 0:
         per_page = PAGE_SIZE // width
         page = meta["startPageIdx"] + index // per_page
@@ -3162,6 +3207,16 @@ def encode_value_patch(db_bytes: bytes, meta: dict, physical: str, index: int, n
         if not 0 <= new_value < (1 << (8 * width)):
             return None
         return off, db_bytes[off:off + width], new_value.to_bytes(width, "little")
+    if alg == 2 and width == 1:
+        # BOOLEAN_BITPACKING: one bit per value, LSB first within each page.
+        per_page = PAGE_SIZE * 8
+        page = meta["startPageIdx"] + index // per_page
+        bit = index % per_page
+        off = page * PAGE_SIZE + (bit >> 3)
+        mask = 1 << (bit & 7)
+        orig = db_bytes[off:off + 1]
+        new = (orig[0] | mask) if new_value else (orig[0] & ~mask)
+        return off, orig, bytes([new])
     if alg == 1:
         info = packing_info(comp, physical)
         bw = info["bitWidth"]
@@ -3624,6 +3679,731 @@ def generate_list_only() -> int:
     return 0
 
 
+
+# ---------------------------------------------------------------------------
+# STRUCT/MAP/UNION scan database (change 112, D9): scan-struct-db
+# ---------------------------------------------------------------------------
+# Native v0.22.1 stores a STRUCT chunk as the parent null side-chunk followed by
+# row-aligned child chunks in field order (struct_chunk_data.cpp). A UNION is a
+# struct whose child 0 is the UINT16 tag (union tag = member index); a MAP is a
+# list of the KEY/VALUE struct. A null struct parent masks every field on read
+# (setNullFieldsOfNullStructs); unions are excluded, so a null union row is
+# distinguished only by the parent null chunk and its active member may be null.
+
+STRUCT_DB = "scan-struct-db"
+STRUCT_TABLE = "S"
+STRUCT_ROWS = 3000
+STRUCT_SEED = 11201
+STRUCT_UPDATE_SEED = 11202
+STRUCT_NULL_P = 0.05
+STRUCT_STRING_ALPHABET = "abcxyzé☃ü字Z9-_"
+STRUCT_FIXED_STRINGS = ("", "héllo wörld ☃", "字字字", "Z")
+STRUCT_VALUES_FILE = f"{STRUCT_DB}/expected-values.json"
+STRUCT_VALUES_SCHEMA = "ladybug4j.struct-scan-expected-values/1"
+
+STRUCT_COLUMNS = [
+    ("st", ("STRUCT", [("a", "INT64"), ("b", "STRING"), ("c", ("LIST", "INT64"))])),
+    ("ns", ("STRUCT", [
+        ("x", ("STRUCT", [("y", "INT64"), ("z", "STRING")])),
+        ("arr", ("ARRAY", "INT64", 2)),
+        ("l", ("LIST", "INT64"))])),
+    ("los", ("LIST", ("STRUCT", [("k", "INT64"), ("v", "STRING")]))),
+    ("aos", ("ARRAY", ("STRUCT", [("k", "INT64"), ("v", "STRING")]), 2)),
+    ("mp", ("MAP", "STRING", "INT64")),
+    ("mpl", ("MAP", "INT64", ("LIST", "STRING"))),
+    ("u", ("UNION", [("x", "INT64"), ("y", "STRING")])),
+    ("u2", ("UNION", [("a", "INT64"), ("b", "INT64")])),
+    ("strs", ("STRUCT", [("s1", "STRING"), ("s2", "STRING"), ("s3", "STRING")])),
+    ("u3", ("UNION", [("a", "INT64"), ("b", "INT64"), ("c", "INT64")])),
+]
+
+
+def struct_type_string(t) -> str:
+    if isinstance(t, str):
+        return t
+    if t[0] == "LIST":
+        return struct_type_string(t[1]) + "[]"
+    if t[0] == "ARRAY":
+        return struct_type_string(t[1]) + f"[{t[2]}]"
+    if t[0] == "MAP":
+        return f"MAP({struct_type_string(t[1])}, {struct_type_string(t[2])})"
+    fields = ", ".join(f"{n} {struct_type_string(ft)}" for n, ft in t[1])
+    return f"{t[0]}({fields})"
+
+
+def struct_ddl() -> str:
+    cols = ", ".join(f"{n} {struct_type_string(t)}" for n, t in STRUCT_COLUMNS)
+    return f"CREATE NODE TABLE {STRUCT_TABLE}(id INT64, {cols}, PRIMARY KEY(id));"
+
+
+class StructValueGenerator:
+    """Seeded value generator over LIST, ARRAY, STRUCT, MAP and UNION types."""
+
+    def __init__(self, seed: int):
+        self.rng = random.Random(seed)
+
+    def leaf(self, t):
+        if t == "INT64":
+            return self.rng.randint(-1000, 1000)
+        if t == "INT32":
+            return self.rng.randint(-50, 50)
+        if t == "BOOL":
+            return self.rng.random() < 0.5
+        if t == "DATE":
+            return self.rng.randint(-20000, 20000)
+        if t == "STRING":
+            if self.rng.random() < 0.15:
+                return self.rng.choice(STRUCT_FIXED_STRINGS)
+            return "".join(self.rng.choice(STRUCT_STRING_ALPHABET)
+                           for _ in range(self.rng.randint(0, 12)))
+        raise AssertionError(f"leaf {t}")
+
+    def maybe_null(self, make, p=0.05):
+        return None if self.rng.random() < p else make()
+
+    def value(self, t, depth=0):
+        if isinstance(t, str):
+            return self.maybe_null(lambda: self.leaf(t))
+        kind = t[0]
+        if kind == "LIST":
+            if self.rng.random() < 0.05:
+                return []
+            return [self.maybe_null(lambda: self.value(t[1], depth + 1))
+                    for _ in range(self.rng.randint(1, 4))]
+        if kind == "ARRAY":
+            out = [self.maybe_null(lambda: self.value(t[1], depth + 1)) for _ in range(t[2])]
+            if not isinstance(t[1], str) and all(e is None for e in out):
+                out[0] = self.value(t[1], depth + 1)
+            return out
+        if kind == "STRUCT":
+            return [self.maybe_null(lambda: self.value(ft, depth + 1), 0.1)
+                    for _, ft in t[1]]
+        if kind == "MAP":
+            if self.rng.random() < 0.1:
+                return []
+            keys = [self.maybe_null(lambda: self.value(t[1], depth + 1), 0.1)
+                    for _ in range(self.rng.randint(1, 3))]
+            values = [self.maybe_null(lambda: self.value(t[2], depth + 1), 0.15)
+                      for _ in range(len(keys))]
+            return [[k, v] for k, v in zip(keys, values)]
+        if kind == "UNION":
+            name, ft = t[1][self.rng.randrange(len(t[1]))]
+            return {"tag": name, "value": self.maybe_null(
+                lambda: self.value(ft, depth + 1), 0.15)}
+        raise AssertionError(f"type {t}")
+
+    def top(self, t):
+        return self.maybe_null(lambda: self.value(t), STRUCT_NULL_P)
+
+
+def struct_slit(v, t, cast_nulls=True) -> str:
+    """Cypher literal for a recipe value. A null map value or union member needs
+    an explicit CAST because native infers STRING for a bare NULL there."""
+    if v is None:
+        return f"CAST(NULL AS {struct_type_string(t)})" if cast_nulls else "NULL"
+    if isinstance(t, str):
+        if t in ("INT64", "INT32"):
+            return str(v)
+        if t == "BOOL":
+            return "true" if v else "false"
+        if t == "DATE":
+            return f"date('{date.fromordinal(v + EPOCH_ORDINAL).isoformat()}')"
+        if any(c in v for c in "'\\,[]{}\"\n"):
+            raise AssertionError(f"recipe string {v!r} needs escaping")
+        return "'" + v + "'"
+    if t[0] in ("LIST", "ARRAY"):
+        return "[" + ",".join(struct_slit(e, t[1]) for e in v) + "]"
+    if t[0] == "STRUCT":
+        parts = [f"{name}: {struct_slit(fv, ft)}" for (name, ft), fv in zip(t[1], v)]
+        return "{" + ", ".join(parts) + "}"
+    if t[0] == "MAP":
+        keys = ",".join(struct_slit(k, t[1], cast_nulls=True) for k, _ in v)
+        vals = ",".join(struct_slit(val, t[2], cast_nulls=True) for _, val in v)
+        return f"map([{keys}], [{vals}])"
+    if t[0] == "UNION":
+        name, ft = next(f for f in t[1] if f[0] == v["tag"])
+        return f"union_value({name} := {struct_slit(v['value'], ft, cast_nulls=True)})"
+    raise AssertionError(f"type {t}")
+
+
+def struct_mpl_value(rid: int):
+    """A MAP(INT64, STRING[]) value without null members: native v0.22.1's MAP
+    bind mis-casts a type-changeable nested value list against the key type."""
+    if rid % 11 == 0:
+        return None
+    if rid % 7 == 0:
+        return []
+    if rid % 5 == 0:
+        return [[rid % 4, ["a", "b"]], [rid % 4, ["c"]]]
+    return [[rid % 4, ["v" + str(rid % 3), "w" + str(rid % 2)]]]
+
+
+def struct_base_rows() -> list:
+    gen = StructValueGenerator(STRUCT_SEED)
+    rows = []
+    for rid in range(STRUCT_ROWS):
+        row = [rid]
+        for name, t in STRUCT_COLUMNS:
+            row.append(struct_mpl_value(rid) if name == "mpl" else gen.top(t))
+        rows.append(row)
+    # Deterministic shapes the random draws do not guarantee.
+    rows[1][1] = None
+    rows[1][5] = []
+    rows[1][6] = []
+    rows[1][7] = None
+    rows[1][9] = None
+    rows[2][1] = [None, None, None]
+    rows[2][7] = {"tag": "x", "value": None}
+    rows[2][8] = {"tag": "b", "value": None}
+    rows[2][5] = [["k", 1], ["k", 2]]
+    rows[2][6] = [[7, ["a", "b"]]]
+    rows[3][1] = [4, None, [None]]
+    rows[3][7] = {"tag": "y", "value": "why"}
+    rows[3][8] = {"tag": "a", "value": 9}
+    rows[4][3] = [[None, None]]
+    rows[4][4] = [[1, None], [2, "x"]]
+    rows[5][6] = []
+    for rid in range(STRUCT_ROWS):
+        row = rows[rid]
+        if row[7] is not None and rid not in (1, 2, 3):
+            row[7] = {"tag": "x" if rid % 2 == 0 else "y",
+                      "value": 3 * rid if rid % 2 == 0 else f"u{rid}"}
+        if row[8] is not None and rid not in (1, 2, 3):
+            row[8] = {"tag": "b" if rid % 3 == 0 else "a", "value": rid}
+        if row[10] is not None:
+            row[10] = {"tag": ("a", "b", "c")[rid % 3], "value": rid}
+    return rows
+
+
+def struct_updates() -> list:
+    """The native SET statements of the second session, as (id, column, value)."""
+    return [
+        (1, "st", None),
+        (1, "u", {"tag": "y", "value": "later"}),
+        (2050, "mp", [["a", 5], ["a", 6]]),
+        (2050, "los", [[8, "upd"]]),
+        (3, "ns", None),
+        (2, "aos", [[0, "q"], [0, "q"]]),
+    ]
+
+
+def struct_update_statements(updates=None) -> list:
+    if updates is None:
+        updates = struct_updates()
+    types = dict(STRUCT_COLUMNS)
+    return [f"MATCH (n:{STRUCT_TABLE}) WHERE n.id = {rid} SET n.{name} = "
+            f"{'NULL' if v is None else struct_slit(v, types[name])};"
+            for rid, name, v in updates]
+
+
+def struct_rows() -> list:
+    rows = struct_base_rows()
+    col = {name: i + 1 for i, (name, _) in enumerate(STRUCT_COLUMNS)}
+    for rid, name, v in struct_updates():
+        rows[rid][col[name]] = v
+    return rows
+
+
+# The lbug v0.22.1 shell truncates an input line at 4096 bytes, and a multi-row
+# CREATE holding several MAP literals mis-binds their type-changeable list
+# arguments in this release, so each node is its own single-line CREATE. The
+# batching is part of the recipe.
+STRUCT_LINE_BUDGET = 3800
+
+
+def struct_create_statements(rows: list) -> list:
+    statements = []
+    for row in rows:
+        props = [f"id: {row[0]}"] + [
+            f"{name}: " + ("NULL" if v is None else struct_slit(v, t))
+            for (name, t), v in zip(STRUCT_COLUMNS, row[1:])]
+        statement = f"CREATE (:{STRUCT_TABLE} {{{', '.join(props)}}});"
+        if len(statement) > STRUCT_LINE_BUDGET:
+            die(f"{STRUCT_DB}: row {row[0]} does not fit one shell input line")
+        statements.append(statement)
+    return statements
+
+
+def struct_value_coverage(rows: list) -> dict:
+    out = {}
+    for ci, (name, t) in enumerate(STRUCT_COLUMNS, start=1):
+        vals = [r[ci] for r in rows]
+        out[name] = {
+            "nullParents": sum(v is None for v in vals),
+            "type": struct_type_string(t),
+        }
+    return out
+
+
+def struct_column_segments(decoded: dict, column: str) -> list:
+    tid = tables_by_name(decoded)[STRUCT_TABLE]
+    groups = decoded["walker"][tid]["groups"]
+    if len(groups) != 1:
+        die(f"{STRUCT_DB}: expected one node group, got {len(groups)}")
+    cid = 1 + [n for n, _ in STRUCT_COLUMNS].index(column)
+    return groups[0]["body"]["chunks"][cid]["segments"]
+
+
+def struct_decoded_rows(decoded: dict, db_bytes: bytes) -> list:
+    tid = tables_by_name(decoded)[STRUCT_TABLE]
+    chunks = decoded["walker"][tid]["groups"][0]["body"]["chunks"]
+    ids = []
+    for seg in chunks[0]["segments"]:
+        ids.extend(decode_chunk_values(seg, db_bytes))
+    if ids != list(range(STRUCT_ROWS)):
+        die(f"{STRUCT_DB}: decoded ids are not 0..{STRUCT_ROWS - 1} in offset order")
+    columns = []
+    for name, _ in STRUCT_COLUMNS:
+        vals = []
+        for seg in struct_column_segments(decoded, name):
+            vals.extend(decode_chunk_values(seg, db_bytes))
+        columns.append(vals)
+    return [[rid] + [c[rid] for c in columns] for rid in ids]
+
+
+def struct_script(rows: list) -> tuple:
+    create = "\n".join([struct_ddl()] + struct_create_statements(rows)) + "\nCHECKPOINT;\n"
+    updates = "\n".join(struct_update_statements()) + "\nCHECKPOINT;\n"
+    return create, updates
+
+
+def build_struct_db(binary: Path, db_path: Path, history_dir: Path, tmp_dir: Path) -> None:
+    create, updates = struct_script(struct_base_rows())
+    tag = f"{db_path.parent.name}-{db_path.name}"
+    run_lbug_script(binary, db_path, create + ":quit\n", history_dir, tmp_dir, f"{tag}-create")
+    assert_clean_close(db_path)
+    run_lbug_script(binary, db_path, updates + ":quit\n", history_dir, tmp_dir, f"{tag}-update")
+    assert_clean_close(db_path)
+
+
+def struct_non_reproducible_ranges(decoded: dict, data: bytes) -> list:
+    """scan-struct-db exclusions. Besides the database ID and the free-page list,
+    the whole catalog and metadata page ranges are excluded: compression
+    metadata stores min/max in 16-byte buffers and native leaves the unused bytes
+    of a UINT16/UINT8 field uninitialized, so those pages differ between builds.
+    The decoded catalog and every table fact are compared across builds instead."""
+    header = decoded["header"]
+    out = [
+        {"range": [28, 44], "reason": "header databaseID UUID"},
+        # Page zero bytes 49.. are stale uninitialized bytes in this release; only the u32
+        # dataFileNumPages at offset 45 is authoritative.
+        {"range": [49, PAGE_SIZE], "reason": "stale uninitialized bytes of header page zero"},
+        {"range": [header["catalogStart"] * PAGE_SIZE,
+                   (header["catalogStart"] + header["catalogNumPages"]) * PAGE_SIZE],
+         "reason": "catalog pages: uninitialized compression-metadata padding for 16-bit fields"},
+        {"range": [header["metadataStart"] * PAGE_SIZE,
+                   (header["metadataStart"] + header["metadataNumPages"]) * PAGE_SIZE],
+         "reason": "metadata pages: the same compression-metadata padding"},
+    ]
+    for record in list_non_reproducible_ranges(decoded, data):
+        if "free page range" in record["reason"]:
+            out.append(record)
+    return sorted(out, key=lambda record: record["range"][0])
+
+
+def struct_render_value(v, t) -> str:
+    """Native CSV rendering of one nested value (empty for null)."""
+    if v is None:
+        return ""
+    if isinstance(t, str):
+        if t in ("INT64", "INT32"):
+            return str(v)
+        if t == "BOOL":
+            return "true" if v else "false"
+        return v
+    if t[0] in ("LIST", "ARRAY"):
+        return "[" + ",".join(struct_render_value(e, t[1]) for e in v) + "]"
+    if t[0] == "STRUCT":
+        return "{" + ", ".join(
+            f"{name}: {struct_render_value(fv, ft)}" for (name, ft), fv in zip(t[1], v)) + "}"
+    if t[0] == "MAP":
+        return "{" + ", ".join(
+            f"{struct_render_value(k, t[1])}={struct_render_value(val, t[2])}"
+            for k, val in v) + "}"
+    if t[0] == "UNION":
+        _, ft = next(f for f in t[1] if f[0] == v["tag"])
+        return struct_render_value(v["value"], ft)
+    raise AssertionError(f"type {t}")
+
+
+def chunks_for(decoded: dict) -> dict:
+    tid = tables_by_name(decoded)[STRUCT_TABLE]
+    chunks = decoded["walker"][tid]["groups"][0]["body"]["chunks"]
+    return {name: chunks[1 + i]["segments"] for i, (name, _) in enumerate(STRUCT_COLUMNS)}
+
+
+def struct_captures(binary: Path, db_path: Path, history_dir: Path) -> list:
+    caps = [capture_query(binary, db_path, history_dir, f"count-{STRUCT_TABLE}",
+                          f"MATCH (n:{STRUCT_TABLE}) RETURN count(n);"),
+            capture_query(binary, db_path, history_dir, f"table-info-{STRUCT_TABLE}",
+                          f"CALL table_info('{STRUCT_TABLE}') RETURN *;")]
+    for name, _ in STRUCT_COLUMNS:
+        caps.append(capture_query(
+            binary, db_path, history_dir, f"column-{STRUCT_TABLE}-{name}",
+            f"MATCH (n:{STRUCT_TABLE}) RETURN n.id, n.{name} ORDER BY n.id;"))
+    for name in ("u", "u2", "u3"):
+        caps.append(capture_query(
+            binary, db_path, history_dir, f"union-tag-{STRUCT_TABLE}-{name}",
+            f"MATCH (n:{STRUCT_TABLE}) RETURN n.id, union_tag(n.{name}) ORDER BY n.id;"))
+    return caps
+
+
+def struct_cross_check(captures: list, rows: list) -> None:
+    """Native CSV output must equal the recipe rendered the way native renders."""
+    by_label = {c["label"]: with_rows(c) for c in captures}
+    check_counts(by_label[f"count-{STRUCT_TABLE}"], STRUCT_ROWS)
+    info = by_label[f"table-info-{STRUCT_TABLE}"]
+    types = {r[1]: r[2] for r in info["rows"]}
+    want = {"id": "INT64", **{n: struct_type_string(t) for n, t in STRUCT_COLUMNS}}
+    if types != want:
+        die(f"{STRUCT_DB}: table_info types {types} != declared {want}")
+    for ci, (name, t) in enumerate(STRUCT_COLUMNS, start=1):
+        cap = by_label[f"column-{STRUCT_TABLE}-{name}"]
+        if len(cap["rows"]) != STRUCT_ROWS:
+            die(f"{cap['label']}: {len(cap['rows'])} rows, expected {STRUCT_ROWS}")
+        for rid, (got_id, got) in enumerate(cap["rows"]):
+            if got_id != str(rid):
+                die(f"{cap['label']}: row {rid} has id {got_id}")
+            exp = struct_render_value(rows[rid][ci], t)
+            if (got or "") != exp:
+                die(f"{cap['label']}: id {rid}: native {got!r} != expected {exp!r}")
+    for name in ("u", "u2", "u3"):
+        ci = 1 + [n for n, _ in STRUCT_COLUMNS].index(name)
+        t = dict(STRUCT_COLUMNS)[name]
+        cap = by_label[f"union-tag-{STRUCT_TABLE}-{name}"]
+        for rid, (got_id, got) in enumerate(cap["rows"]):
+            value = rows[rid][ci]
+            exp = "" if value is None else value["tag"]
+            if (got or "") != exp:
+                die(f"{cap['label']}: id {rid}: native tag {got!r} != expected {exp!r}")
+
+
+def struct_negative_records(decoded: dict, data: bytes) -> list:
+    """Two test-time byte mutations of the pristine database, recorded in the
+    manifest and applied by the Java fixture test to a temporary copy."""
+    tid = tables_by_name(decoded)[STRUCT_TABLE]
+    chunks = decoded["walker"][tid]["groups"][0]["body"]["chunks"]
+
+    def record(ident, column, mutation, stage):
+        return {
+            "id": ident,
+            "sourceDb": STRUCT_DB,
+            "column": column,
+            "section": "data-page",
+            "fixtureFile": None,
+            "appliedAtTestTime": True,
+            "appliedAtTestTimeNote": "tests copy the pristine database into a temporary "
+                                     "directory, check originalBytes at absoluteOffset, and "
+                                     "write replacementBytes; no mutated copy is committed",
+            "mutation": mutation,
+            "expectedFailureStage": stage,
+        }
+
+    # A union tag out of range in a late row of the last segment of S.u.
+    cid = 1 + [n for n, _ in STRUCT_COLUMNS].index("u3")
+    segments = chunks[cid]["segments"]
+    seg = segments[-1]
+    tag = seg["sub"][1][0]
+    members = len(seg["sub"][1]) - 1
+    index = seg["meta"]["numValues"] - 1
+    bad_tag = members
+    patch = encode_value_patch(data, tag["meta"], "UINT16", index, bad_tag)
+    if patch is None:
+        die(f"{STRUCT_DB}.u3: cannot patch the union tag with its codec")
+    off, orig, repl = patch
+    tag_row = sum(s["meta"]["numValues"] for s in segments[:-1]) + index
+    union_negative = record(
+        "struct-union-tag-out-of-range", "u3",
+        {"absoluteOffset": off, "sectionRelativeOffset": None,
+         "originalBytes": orig.hex(), "replacementBytes": repl.hex(),
+         "note": f"row {tag_row}'s UINT16 tag in S.u3 segment {len(segments) - 1} "
+                 f"({CODEC_NAMES[tag['meta']['comp']['alg']]}) -> {bad_tag}"},
+        f"union tag validation of S.u3 row {tag_row}: tag {bad_tag} names no member of "
+        f"{members}; the morsel fails before any payload write")
+
+    # A map size greater than its end offset in a late row of the last segment of S.mp.
+    cid = 1 + [n for n, _ in STRUCT_COLUMNS].index("mp")
+    segments = chunks[cid]["segments"]
+    seg = segments[-1]
+    size_chunk = seg["sub"][1]
+    end_chunk = seg["sub"][3]
+    index = seg["meta"]["numValues"] - 1
+    ends = decode_segment(end_chunk, data, "UINT64")
+    nulls = segment_nulls(seg, data)
+    patch = None
+    bad_size = 0
+    while index > 0:
+        if nulls[index]:
+            index -= 1
+            continue
+        end = ends[index]
+        candidate = end + 1
+        attempt = encode_value_patch(data, size_chunk["meta"], "UINT32", index, candidate)
+        if attempt is not None:
+            patch = attempt
+            bad_size = candidate
+            break
+        index -= 1
+    if patch is None:
+        die(f"{STRUCT_DB}.mp: cannot patch the list size with its codec")
+    off, orig, repl = patch
+    map_row = sum(s["meta"]["numValues"] for s in segments[:-1]) + index
+    map_negative = record(
+        "struct-map-size-beyond-end", "mp",
+        {"absoluteOffset": off, "sectionRelativeOffset": None,
+         "originalBytes": orig.hex(), "replacementBytes": repl.hex(),
+         "note": f"row {map_row}'s UINT32 size in S.mp segment {len(segments) - 1} -> "
+                 f"{bad_size} with end offset {end}"},
+        f"map range validation of S.mp row {map_row}: size {bad_size} exceeds end offset "
+        f"{end}; the morsel fails before any payload write")
+    # A null struct parent over native-written non-null field bytes: set the parent
+    # null bit of a row whose field chunks hold values, so the decoder must mask them.
+    cid = 1 + [n for n, _ in STRUCT_COLUMNS].index("st")
+    seg = chunks[cid]["segments"][0]
+    nullmeta = seg["nullMeta"]
+    if nullmeta is None:
+        die(f"{STRUCT_DB}.st: no parent null chunk to patch")
+    nulls = segment_nulls(seg, data)
+    row_index = next(i for i, value in enumerate(nulls) if not value)
+    patch = encode_value_patch(data, nullmeta, "BOOL", row_index, 1)
+    if patch is None:
+        die(f"{STRUCT_DB}.st: cannot patch the parent null chunk with its codec")
+    off, orig, repl = patch
+    null_negative = record(
+        "struct-null-parent-over-field-bytes", "st",
+        {"absoluteOffset": off, "sectionRelativeOffset": None,
+         "originalBytes": orig.hex(), "replacementBytes": repl.hex(),
+         "note": f"row {row_index}'s parent null bit in S.st segment 0 -> 1; its field "
+                 f"chunks still hold the stored values"},
+        f"positive masking case: S.st row {row_index} decodes as a null struct and the "
+        f"stored field bytes are not exposed")
+    null_negative["expectedOutcome"] = "masked"
+    return [union_negative, map_negative, null_negative]
+
+
+def struct_null_parent_evidence(decoded: dict, data: bytes) -> dict:
+    """Rows where native stored non-null field bytes under a null struct parent,
+    the native-written case 'Null struct over stored field values' pins."""
+    tid = tables_by_name(decoded)[STRUCT_TABLE]
+    chunks = decoded["walker"][tid]["groups"][0]["body"]["chunks"]
+    out = {}
+    for name in ("st", "ns", "los"):
+        cid = 1 + [n for n, _ in STRUCT_COLUMNS].index(name)
+        count = 0
+        samples = []
+        for seg in chunks[cid]["segments"]:
+            if seg["sub"][0] == "struct":
+                parent_nulls = segment_nulls(seg, data)
+                children = seg["sub"][1]
+            else:
+                # A list of struct: the element struct's parent nulls govern its fields.
+                element = seg["sub"][2]
+                parent_nulls = segment_nulls(element, data)
+                children = element["sub"][1]
+            scalar = [c for c in children
+                      if c["type"][1] not in ("STRUCT", "LIST", "ARRAY")]
+            child_nulls = [segment_nulls(c, data) for c in scalar]
+            for i, is_null in enumerate(parent_nulls):
+                if not is_null:
+                    continue
+                if any(not cn[i] for cn in child_nulls):
+                    count += 1
+                    if len(samples) < 3:
+                        samples.append(i)
+        out[name] = {"nullParentsWithStoredFieldBytes": count, "sampleRows": samples}
+    return out
+
+
+def struct_values_document(rows: list) -> bytes:
+    doc = {"schema": STRUCT_VALUES_SCHEMA, "table": STRUCT_TABLE,
+           "columns": ["id"] + [n for n, _ in STRUCT_COLUMNS], "rows": rows}
+    return (json.dumps(doc, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+
+
+def generate_struct(binary: Path, history_dir: Path, tmp_dir: Path) -> tuple:
+    """Builds, verifies, and captures scan-struct-db; returns (manifest entry, negatives)."""
+    rows = struct_rows()
+    coverage = struct_value_coverage(rows)
+    builds = []
+    for attempt in ("build", "rebuild"):
+        build_dir = tmp_dir / f"struct-{attempt}"
+        build_dir.mkdir()
+        db_path = build_dir / STRUCT_DB
+        build_struct_db(binary, db_path, history_dir, tmp_dir)
+        builds.append(db_path)
+    data = builds[0].read_bytes()
+    again = builds[1].read_bytes()
+    decoded = decode_database(data, STRUCT_DB)
+    excluded = struct_non_reproducible_ranges(decoded, data)
+    again_decoded = decode_database(again, STRUCT_DB)
+    if struct_non_reproducible_ranges(again_decoded, again) != excluded:
+        die(f"{STRUCT_DB}: rebuild has a different catalog, metadata, or free-page geometry")
+    differing = differing_outside(data, again, excluded)
+    if differing:
+        die(f"{STRUCT_DB}: rebuild differs in {differing} bytes outside {excluded}")
+    tfacts = table_facts(decoded, data)
+    if public_table_facts(table_facts(again_decoded, again)) != public_table_facts(tfacts):
+        die(f"{STRUCT_DB}: the rebuild decodes different table facts")
+    if struct_decoded_rows(decoded, data) != rows:
+        die(f"{STRUCT_DB}: decoded values disagree with the recipe after updates")
+
+    shutil.rmtree(FIXTURE_ROOT / STRUCT_DB, ignore_errors=True)
+    (FIXTURE_ROOT / STRUCT_DB).mkdir(parents=True)
+    (FIXTURE_ROOT / STRUCT_DB / STRUCT_DB).write_bytes(data)
+    (FIXTURE_ROOT / STRUCT_VALUES_FILE).write_bytes(struct_values_document(rows))
+    captures = struct_captures(binary, builds[0], history_dir)
+    if builds[0].read_bytes() != data:
+        die(f"{STRUCT_DB}: read-only captures changed the database")
+    struct_cross_check(captures, rows)
+    negatives = struct_negative_records(decoded, data)
+    null_parent_field_bytes = struct_null_parent_evidence(decoded, data)
+    # One undocumented byte of a UINT16 compression-metadata min/max buffer: both decoders read
+    # only the value's width, so mutating the padding must leave every decoded row unchanged.
+    cid = 1 + [n for n, _ in STRUCT_COLUMNS].index("u3")
+    tag_meta = chunks_for(decoded)["u3"][-1]["sub"][1][0]["meta"]
+    # walk_* records offsets relative to the metadata section, not the file.
+    padding_offset = decoded["header"]["metadataStart"] * PAGE_SIZE + \
+        tag_meta["comp"]["maxOffset"] + 15
+    padding_original = data[padding_offset:padding_offset + 1]
+    padding_replacement = bytes([padding_original[0] ^ 0xFF])
+    mutated = bytearray(data)
+    mutated[padding_offset] = padding_replacement[0]
+    mutated_bytes = bytes(mutated)
+    if struct_decoded_rows(decode_database(mutated_bytes, STRUCT_DB), mutated_bytes) != rows:
+        die(f"{STRUCT_DB}: a compression-metadata padding byte changed the decoded rows")
+    padding_mutation = {
+        "absoluteOffset": padding_offset,
+        "originalBytes": padding_original.hex(),
+        "replacementBytes": padding_replacement.hex(),
+        "column": "u3",
+        "note": "last padding byte of the S.u3 tag chunk's 16-byte compression-metadata max "
+                "buffer; both the reference decoder and Column.packing metadata read only the "
+                "UINT16 width",
+    }
+    updates = struct_update_statements()
+    entry = {
+        "description": f"{STRUCT_TABLE} node table ({STRUCT_ROWS} rows, one node group) with "
+                       "STRUCT, MAP and UNION columns over INT64/STRING leaves, nested structs, "
+                       "list-of-struct, array-of-struct, map values that are lists, null parents, "
+                       "null fields, null union members, same-typed union members with tag 1, and "
+                       "a struct with several string fields; checkpointed native SET updates "
+                       "leave more than one on-disk segment",
+        "generatedAt": date.today().isoformat(),
+        "recipe": {
+            "statements": (struct_ddl() + "\n-- session 1: "
+                           f"{len(struct_create_statements(struct_base_rows()))} multi-row CREATE "
+                           f"statements (packed under the shell's 4096-byte line limit), ids 0..{STRUCT_ROWS - 1} in order, then "
+                           "CHECKPOINT; :quit\n-- session 2: the SET statements in "
+                           "recipe.updates, then CHECKPOINT; :quit"),
+            "seed": STRUCT_SEED,
+            "updateSeed": STRUCT_UPDATE_SEED,
+            "rows": STRUCT_ROWS,
+            "valueGenerator": (
+                f"Python random.Random({STRUCT_SEED}), one draw sequence over rows in id order "
+                "and columns in declaration order; then the deterministic overrides in "
+                "struct_base_rows (null struct, null fields, null union, valid union with a null "
+                "member, duplicate keys, null-valued keys, list-of-struct null elements, every "
+                "union member, tag 1 on UNION(a INT64, b INT64)). Values are in valuesFile."),
+            "updates": updates,
+            "valueCoverage": coverage,
+        },
+        "rowOrderFacts": {f"{STRUCT_DB}.{STRUCT_TABLE}":
+                          "offset == n.id (multi-row CREATE in id order)"},
+        "header": decoded["header"],
+        "dbFile": {"path": f"{STRUCT_DB}/{STRUCT_DB}", "size": len(data),
+                   "sha256": sha256_bytes(data)},
+        "walOrShadowFiles": [],
+        "reproducibility": {
+            "excludedByteRanges": excluded,
+            "verifiedAtGeneration": "a second build from the same recipe matched every byte "
+                                    "outside the excluded ranges",
+        },
+        "tables": public_table_facts(tfacts),
+        "valuesFile": STRUCT_VALUES_FILE,
+        "captures": captures,
+        "captureNotes": "one native CSV capture per column plus union_tag for the union columns; "
+                        "a union renders only its active member value, so tag nullness comes from "
+                        "the union-tag captures and the byte-level decode",
+        "nullParentFieldBytes": null_parent_field_bytes,
+        "paddingMutation": padding_mutation,
+    }
+    return entry, negatives
+
+
+def check_struct(manifest: dict) -> None:
+    entry = manifest["databases"][STRUCT_DB]
+    data = (FIXTURE_ROOT / entry["dbFile"]["path"]).read_bytes()
+    if entry["dbFile"]["sha256"] != sha256_bytes(data) or entry["dbFile"]["size"] != len(data):
+        die(f"{STRUCT_DB}: shipped database bytes disagree with the manifest record")
+    leftovers = sorted(p.name for p in (FIXTURE_ROOT / STRUCT_DB).glob(STRUCT_DB + ".*"))
+    if leftovers or entry["walOrShadowFiles"]:
+        die(f"{STRUCT_DB}: pending artifacts present: {leftovers}")
+    decoded = decode_database(data, STRUCT_DB)
+    if entry["reproducibility"]["excludedByteRanges"] != struct_non_reproducible_ranges(decoded,
+                                                                                        data):
+        die(f"{STRUCT_DB}: reproducibility exclusions drifted from the shipped geometry")
+    tfacts = table_facts(decoded, data)
+    if json.dumps(entry["tables"], sort_keys=True) != \
+            json.dumps(public_table_facts(tfacts), sort_keys=True):
+        die(f"{STRUCT_DB}: recorded table facts drifted from the shipped bytes")
+    rows = struct_rows()
+    if entry["recipe"]["updates"] != struct_update_statements():
+        die(f"{STRUCT_DB}: recorded updates drifted from the recipe")
+    if entry["recipe"]["valueCoverage"] != struct_value_coverage(rows):
+        die(f"{STRUCT_DB}: recorded value coverage drifted from the recipe")
+    if struct_decoded_rows(decoded, data) != rows:
+        die(f"{STRUCT_DB}: decoded values disagree with the recipe")
+    values_doc = (FIXTURE_ROOT / entry["valuesFile"]).read_bytes()
+    if values_doc != struct_values_document(rows):
+        die(f"{STRUCT_DB}: {entry['valuesFile']} disagrees with the recipe")
+    for rc in entry["captures"]:
+        check_capture_rows(rc)
+    for record in manifest["negatives"]:
+        if record.get("sourceDb") != STRUCT_DB:
+            continue
+        mutation = record["mutation"]
+        offset = mutation["absoluteOffset"]
+        original = bytes.fromhex(mutation["originalBytes"])
+        if data[offset:offset + len(original)] != original:
+            die(f"{record['id']}: recorded original bytes do not match the pristine db")
+    if entry["nullParentFieldBytes"] != struct_null_parent_evidence(decoded, data):
+        die(f"{STRUCT_DB}: null-parent field-byte evidence drifted from the shipped bytes")
+    padding = entry["paddingMutation"]
+    offset = padding["absoluteOffset"]
+    original = bytes.fromhex(padding["originalBytes"])
+    replacement = bytes.fromhex(padding["replacementBytes"])
+    if data[offset:offset + len(original)] != original:
+        die(f"{STRUCT_DB}: padding-mutation original bytes do not match the pristine db")
+    mutated = bytearray(data)
+    mutated[offset:offset + len(replacement)] = replacement
+    if struct_decoded_rows(decode_database(bytes(mutated), STRUCT_DB), bytes(mutated)) != \
+            struct_decoded_rows(decoded, data):
+        die(f"{STRUCT_DB}: the padding mutation changed the decoded rows")
+
+
+def generate_struct_only() -> int:
+    """Regenerates only scan-struct-db and merges its entry and files into the manifest."""
+    binary = oracle_binary()
+    verify_oracle(binary)
+    target_commit()
+    manifest = json.loads(MANIFEST.read_text())
+    tmp_dir = Path(tempfile.mkdtemp(prefix="lbug-node-scan-struct-"))
+    history_dir = tmp_dir / "cli-history"
+    history_dir.mkdir()
+    entry, negatives = generate_struct(binary, history_dir, tmp_dir)
+    manifest["databases"][STRUCT_DB] = entry
+    manifest["negatives"] = [n for n in manifest["negatives"]
+                             if n.get("sourceDb") != STRUCT_DB] + negatives
+    files = {rel: rec for rel, rec in manifest["files"].items()
+             if (FIXTURE_ROOT / rel).is_file()}
+    record_tree_files(files)
+    manifest["files"] = files
+    MANIFEST.write_text(json.dumps(manifest, indent=1) + "\n")
+    shutil.rmtree(tmp_dir, ignore_errors=True)
+    print(f"generated {STRUCT_DB}: {entry['dbFile']['size']} bytes")
+    return 0
+
+
 def generate() -> int:
     binary = oracle_binary()
     identity = verify_oracle(binary)
@@ -3668,6 +4448,8 @@ def generate() -> int:
     negatives.append(mss_negative_record)
     list_entry, list_negative_records = generate_list(binary, history_dir, tmp_dir)
     negatives.extend(list_negative_records)
+    struct_entry, struct_negative_records = generate_struct(binary, history_dir, tmp_dir)
+    negatives.extend(struct_negative_records)
 
     multi_size = len(db_bytes_by_name["scan-multi-group-db"])
     if multi_size > MULTI_GROUP_SIZE_BUDGET_BYTES:
@@ -3736,6 +4518,7 @@ def generate() -> int:
         databases[name] = entry
     databases[MSS_DB] = mss_entry
     databases[LIST_DB] = list_entry
+    databases[STRUCT_DB] = struct_entry
 
     manifest = {
         "schema": SCHEMA_ID,
@@ -3929,6 +4712,8 @@ def check() -> int:
         if manifest_db["walOrShadowFiles"]:
             die(f"{name}: manifest records leftover artifacts")
 
+    check_struct(manifest)
+
     budget = manifest["databases"]["scan-multi-group-db"]["sizeBudget"]
     if budget["budgetBytes"] != MULTI_GROUP_SIZE_BUDGET_BYTES:
         die("multi-group size budget drifted from the generator constant")
@@ -4027,7 +4812,7 @@ def main() -> int:
     parser.add_argument("--check", action="store_true", help="verify instead of generate")
     parser.add_argument("--profile", choices=["stage", "mid-scale"], default="stage",
                         help="stage: the stage fixtures; mid-scale: the shared mid-scale database")
-    parser.add_argument("--database", choices=[MSS_DB, LIST_DB],
+    parser.add_argument("--database", choices=[MSS_DB, LIST_DB, STRUCT_DB],
                         help="regenerate only this database and merge it into the manifest")
     args = parser.parse_args()
     if args.profile == "mid-scale":
@@ -4042,6 +4827,8 @@ def main() -> int:
         return generate_mss_only()
     if args.database == LIST_DB:
         return generate_list_only()
+    if args.database == STRUCT_DB:
+        return generate_struct_only()
     return generate()
 
 

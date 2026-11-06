@@ -383,7 +383,7 @@ public final class PipelineFixture implements AutoCloseable {
       return null;
     }
     return switch (table.columnType(column)) {
-      case LIST, ARRAY -> nested(table, row, column);
+      case LIST, ARRAY, STRUCT, MAP, UNION -> nested(table, row, column);
       case INTERNAL_ID -> table.getInternalId(row, column);
       case STRING -> table.getString(row, column);
       case BOOL -> table.getBoolean(row, column);
@@ -393,7 +393,9 @@ public final class PipelineFixture implements AutoCloseable {
     };
   }
 
-  /** A list or array value as nested Java lists, read from the batch holding {@code row}. */
+  /**
+   * A nested value in the {@code NestedTestValues} form, read from the batch holding {@code row}.
+   */
   private static Object nested(ResultBatches.Drained table, long row, int column) {
     long first = 0;
     for (io.github.semyonsinchenko.ladybug4j.processor.ResultBatch batch : table.batches()) {

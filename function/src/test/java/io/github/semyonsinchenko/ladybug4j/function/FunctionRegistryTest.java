@@ -46,6 +46,7 @@ class FunctionRegistryTest {
             "COUNT",
             "COUNT_STAR",
             "DATE",
+            "ELEMENT_AT",
             "EQUALS",
             "GREATER_THAN",
             "GREATER_THAN_EQUALS",
@@ -68,13 +69,22 @@ class FunctionRegistryTest {
             "LIST_REVERSE",
             "LIST_SLICE",
             "LIST_TRANSFORM",
+            "MAP",
+            "MAP_EXTRACT",
+            "MAP_KEYS",
+            "MAP_VALUES",
             "MAX",
             "MIN",
             "NOT_EQUALS",
             "RANGE",
             "SIZE",
+            "STRUCT_EXTRACT",
+            "STRUCT_PACK",
             "SUM",
-            "TO_DATE"),
+            "TO_DATE",
+            "UNION_EXTRACT",
+            "UNION_TAG",
+            "UNION_VALUE"),
         registry.descriptors().stream().map(FunctionDescriptor::name).toList());
     assertEquals(registry.lookup("contains"), registry.lookup("CONTAINS"));
     assertEquals(registry.lookup("Count_Star"), registry.lookup("COUNT_STAR"));
@@ -104,8 +114,8 @@ class FunctionRegistryTest {
     String fingerprint = HexFormat.of().formatHex(digest.digest());
     assertEquals(
         List.of(
-            "ladybug4j-functions-v0.22.1-change111",
-            "3db7921aebbd7bf84bf35187ff8a9218fbfb5b3e3de23aadf2439cef4198ced9"),
+            "ladybug4j-functions-v0.22.1-change112",
+            "e5fc8ba9c20cc494521756127a64eac01790a71db7f191f59774970c1d8d8119"),
         List.of(FunctionRegistry.VERSION, fingerprint),
         "the registry changed: bump FunctionRegistry.VERSION and pin the new fingerprint");
   }
@@ -222,7 +232,10 @@ class FunctionRegistryTest {
                   LogicalTypeId.STRING,
                   LogicalTypeId.DATE,
                   LogicalTypeId.LIST,
-                  LogicalTypeId.ARRAY)
+                  LogicalTypeId.ARRAY,
+                  LogicalTypeId.STRUCT,
+                  LogicalTypeId.MAP,
+                  LogicalTypeId.UNION)
               .contains(type);
       assertEquals(benchmark, overload.isImplemented(), type.name());
       assertEquals(List.of(type, type), overload.parameterTypes());

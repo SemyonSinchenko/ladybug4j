@@ -78,7 +78,16 @@ final class ListFunctionBinder {
           SUM,
           AVG,
           MIN,
-          MAX ->
+          MAX,
+          STRUCT_PACK,
+          STRUCT_EXTRACT,
+          MAP_CREATION,
+          MAP_EXTRACT,
+          MAP_KEYS,
+          MAP_VALUES,
+          UNION_VALUE,
+          UNION_TAG,
+          UNION_EXTRACT ->
           throw new IllegalArgumentException(implementation + " is not a list function");
     };
   }

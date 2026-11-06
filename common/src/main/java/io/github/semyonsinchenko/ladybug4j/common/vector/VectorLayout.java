@@ -23,7 +23,7 @@ import java.util.Set;
  *       row;
  *   <li>{@code STRUCT}: ordered named children covering the parent's row domain;
  *   <li>{@code DENSE_UNION}: Arrow dense union: int8 type IDs and int32 offsets into member
- *       children with independent row domains, and no parent validity;
+ *       children with independent row domains, plus an execution-only parent validity bitmap;
  *   <li>{@code UNSUPPORTED}: an extension form that every construction path rejects before any
  *       allocation.
  * </ul>
@@ -228,8 +228,8 @@ public final class VectorLayout {
    * A layout for an Arrow struct: ordered named children covering the parent's row domain. A struct
    * without fields is a valid storage shape.
    *
-   * @throws IllegalArgumentException for mismatched, missing, blank or duplicate names, a missing
-   *     or unsupported child, or a depth beyond {@link Limits#MAX_NESTING_DEPTH}
+   * @throws IllegalArgumentException for mismatched, missing or duplicate names, a missing or
+   *     unsupported child, or a depth beyond {@link Limits#MAX_NESTING_DEPTH}
    */
   public static VectorLayout struct(
       List<String> names, List<VectorLayout> children, boolean nullable) {
@@ -239,10 +239,13 @@ public final class VectorLayout {
 
   /**
    * A layout for an Arrow dense union with members in declaration order and type IDs {@code 0, 1,
-   * ...}. Unions have no parent validity: a null row references a null value of its active member.
+   * ...}. A dense union is always nullable: it carries an execution-only parent validity bitmap so
+   * a null union is distinguishable from a valid union with a null active member value. A null row
+   * references a null value of member zero, so export can publish type IDs and offsets without a
+   * validity buffer.
    *
    * @throws IllegalArgumentException for zero or more than {@link #MAX_UNION_MEMBERS} members,
-   *     mismatched, blank or duplicate names, a missing or unsupported member, or a depth beyond
+   *     mismatched, missing or duplicate names, a missing or unsupported member, or a depth beyond
    *     {@link Limits#MAX_NESTING_DEPTH}
    */
   public static VectorLayout denseUnion(List<String> names, List<VectorLayout> members) {
@@ -254,7 +257,7 @@ public final class VectorLayout {
           "a dense union has at most " + MAX_UNION_MEMBERS + " members, got " + members.size());
     }
     List<String> memberNames = checkedNames(names, members, "union");
-    return new VectorLayout(Form.DENSE_UNION, 0, false, null, List.copyOf(members), memberNames, 0);
+    return new VectorLayout(Form.DENSE_UNION, 0, true, null, List.copyOf(members), memberNames, 0);
   }
 
   /**
@@ -296,7 +299,9 @@ public final class VectorLayout {
     List<String> copy = new ArrayList<>(names.size());
     for (int i = 0; i < names.size(); i++) {
       String name = names.get(i);
-      if (name == null || name.isEmpty()) {
+      // Native names a union member after its argument's alias, which may be empty
+      // (union_value(5) is UNION( INT64)), so an empty name is a valid name.
+      if (name == null) {
         throw new IllegalArgumentException(kind + " child " + i + " has no name");
       }
       if (!seen.add(name)) {

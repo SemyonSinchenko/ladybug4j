@@ -248,6 +248,36 @@ class HashTableNestedKeyTest {
     }
   }
 
+  /**
+   * A null union and a valid union whose active member value is null are two different keys, and
+   * two valid unions with null members are one. Native {@code v0.22.1} tells them apart through the
+   * union's parent validity.
+   */
+  @Test
+  void nullUnionAndValidUnionWithNullMemberAreDifferentKeys() {
+    LogicalType type = NestedKeyTypes.UNION_INT64_INT64;
+    Object[][] rows = {
+      {null},
+      {NestedTestValues.union(0, null)},
+      {NestedTestValues.union(0, null)},
+      {null},
+      {NestedTestValues.union(0, 5L)}
+    };
+    try (HashTableFixture fixture =
+        HashTableFixture.nested(
+            governor, options(), List.of(type), HashTable.NullKeys.EQUAL, false)) {
+      fixture.publish(0, rows, 0);
+      fixture.table.finalizeState();
+      assertEquals(5, fixture.table.rows(), "every row is stored under EQUAL null keys");
+      assertEquals(List.of(0L, 3L), fixture.lookup((Object) null), "null unions group");
+      assertEquals(
+          List.of(1L, 2L),
+          fixture.lookup(NestedTestValues.union(0, null)),
+          "valid unions with a null member group");
+      assertEquals(List.of(4L), fixture.lookup(NestedTestValues.union(0, 5L)));
+    }
+  }
+
   @Test
   @Timeout(300)
   void insertOrFindSharesOneEntryPerKeyAcrossBatches() {

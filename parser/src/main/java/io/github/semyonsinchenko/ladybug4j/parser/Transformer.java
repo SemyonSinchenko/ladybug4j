@@ -719,6 +719,10 @@ final class Transformer {
 
   private ParsedExpression transformAtom(CypherParser.OC_AtomContext ctx) {
     if (ctx.oC_Literal() != null) {
+      if (ctx.oC_Literal().iC_StructLiteral() != null) {
+        return transformStructLiteral(
+            ctx.oC_Literal().iC_StructLiteral(), ctx.getText(), span(ctx));
+      }
       return transformLiteral(ctx.oC_Literal());
     } else if (ctx.oC_Parameter() != null) {
       throw unsupported(UnsupportedSyntax.PARAMETER, ctx);
@@ -752,18 +756,33 @@ final class Transformer {
             ? "COUNT"
             : transformSymbolicName(ctx.oC_FunctionName().oC_SymbolicName());
     List<ParsedExpression> children = new ArrayList<>();
+    List<String> optionalArgumentNames = new ArrayList<>();
+    List<String> childAliases = new ArrayList<>();
     for (CypherParser.IC_FunctionParameterContext parameter : ctx.iC_FunctionParameter()) {
       if (parameter.iC_LambdaParameter() != null) {
         children.add(transformLambdaParameter(parameter.iC_LambdaParameter()));
+        childAliases.add("");
         continue;
       }
-      if (parameter.oC_SymbolicName() != null) {
-        throw unsupported(UnsupportedSyntax.NAMED_ARGUMENT, parameter);
-      }
       children.add(transformExpression(parameter.oC_Expression()));
+      if (parameter.oC_SymbolicName() != null) {
+        // Native's addOptionalParams appends the name, and transformFunctionParameterExpression
+        // sets the same text as the child's alias.
+        String name = transformSymbolicName(parameter.oC_SymbolicName());
+        optionalArgumentNames.add(name);
+        childAliases.add(name);
+      } else {
+        childAliases.add("");
+      }
     }
     return new ParsedFunctionExpression(
-        functionName, ctx.DISTINCT() != null, children, ctx.getText(), span(ctx));
+        functionName,
+        ctx.DISTINCT() != null,
+        children,
+        optionalArgumentNames,
+        childAliases,
+        ctx.getText(),
+        span(ctx));
   }
 
   /**
@@ -794,12 +813,34 @@ final class Transformer {
               StringLiterals.unescape(ctx.StringLiteral().getText(), span(ctx)));
     } else if (ctx.NULL() != null) {
       value = new LiteralValue.NullValue();
-    } else if (ctx.iC_StructLiteral() != null) {
-      throw unsupported(UnsupportedSyntax.STRUCT_LITERAL, ctx);
     } else {
       return transformListLiteral(ctx.oC_ListLiteral());
     }
     return new ParsedLiteralExpression(value, ctx.getText(), span(ctx));
+  }
+
+  /**
+   * Native {@code transformStructLiteral}: {@code STRUCT_PACK} over the fields in source order,
+   * each named by its symbolic name (backtick unescaped) or its unescaped string-literal key. The
+   * pinned grammar has no map literal; {@code map([...], [...])} stays an ordinary call.
+   */
+  private ParsedExpression transformStructLiteral(
+      CypherParser.IC_StructLiteralContext literal, String rawName, SourceSpan span) {
+    List<ParsedExpression> children = new ArrayList<>();
+    List<String> names = new ArrayList<>();
+    for (CypherParser.IC_StructFieldContext field : literal.iC_StructField()) {
+      if (field.oC_SymbolicName() != null) {
+        names.add(transformSymbolicName(field.oC_SymbolicName()));
+      } else {
+        names.add(
+            StringLiterals.unescape(
+                field.StringLiteral().getText(),
+                positions.span(field.StringLiteral().getSymbol())));
+      }
+      children.add(transformExpression(field.oC_Expression()));
+    }
+    // Native's struct transform uses addOptionalParams without setting a child alias.
+    return new ParsedFunctionExpression("STRUCT_PACK", false, children, names, rawName, span);
   }
 
   /**

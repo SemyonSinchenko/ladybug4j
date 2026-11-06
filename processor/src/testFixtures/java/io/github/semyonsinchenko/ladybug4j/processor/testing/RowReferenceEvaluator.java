@@ -31,11 +31,13 @@ import java.util.Set;
  * against - not an execution path.
  *
  * <p>Values are {@code Long} ({@code INT64}), {@link Date}, {@code Boolean}, {@link Str} (UTF-8
- * bytes), {@link InternalId}, a {@code List} of such values ({@code LIST} and {@code ARRAY}), or
- * {@code null}. List functions and list comparisons call the same per-value list definitions as the
- * generated kernels over one-row vectors ({@link ListReference}). A row maps unique names to
- * values; an expression whose unique name is in the row is read, not evaluated, as native reads an
- * expression already computed into the schema.
+ * bytes), {@link InternalId}, a {@code List} of such values ({@code LIST}, {@code ARRAY}, and a
+ * {@code MAP}'s key-value structs), a {@code NestedTestValues.Struct} ({@code STRUCT}), a {@code
+ * NestedTestValues.Union} ({@code UNION}), or {@code null}. List, struct, map and union functions
+ * and their comparisons call the same per-value definitions as the generated kernels over one-row
+ * vectors ({@link ListReference}). A row maps unique names to values; an expression whose unique
+ * name is in the row is read, not evaluated, as native reads an expression already computed into
+ * the schema.
  */
 public final class RowReferenceEvaluator {
 

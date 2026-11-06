@@ -20,12 +20,12 @@
   "oracleChoice": "liblbug C API instead of lbug_cli: the v0.22.1 shell right-trims lines, drops blank lines, decodes \\u escapes, and collapses trailing semicolons before Connection::query",
   "files": {
     "corpus.yaml": {
-      "sha256": "4683c64f7138b0e3219e2a24a4aa92a7959c4787969eb4fed13f0233e5257da8",
-      "size": 23307
+      "sha256": "14c11d6b96615a66ffbdabd205d8757d2d685763c59f8a8f8e0fa32f1a522815",
+      "size": 23036
     },
     "expected.json": {
-      "sha256": "65b22d161bc03bc6c8ebaade88b86a1e779cdf5362f065f31b365a11a7525bd4",
-      "size": 71123
+      "sha256": "1a8cc71ef4f7e1cbba51fb5270c63ac8785e8b9709d3ce7cf9f800d777501877",
+      "size": 70413
     }
   },
   "schemaInput": {
