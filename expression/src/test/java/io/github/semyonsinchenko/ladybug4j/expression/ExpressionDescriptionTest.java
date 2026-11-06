@@ -49,6 +49,12 @@ class ExpressionDescriptionTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> new ExpressionDescription.Unsupported(EvaluatorFamily.LITERAL, source("x")));
+    // Change 113 implements node and relationship values: NODE_REL is no placeholder family.
+    IllegalArgumentException nodeRel =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> new ExpressionDescription.Unsupported(EvaluatorFamily.NODE_REL, source("n")));
+    assertEquals("NODE_REL is an implemented family", nodeRel.getMessage());
     ExpressionDescription.Function equals =
         call("EQUALS", ref(LogicalTypeId.INT64, 0, 0), ref(LogicalTypeId.INT64, 0, 1));
     assertThrows(

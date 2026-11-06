@@ -162,6 +162,9 @@ class BinderModelTest {
                 null,
                 List.of(),
                 property(null, A),
+                LogicalType.REL,
+                new BoundExpression.LiteralExpression(
+                    "", new BoundValue.NullValue(), LogicalType.STRING, null, A),
                 java.util.Optional.empty(),
                 null,
                 A));

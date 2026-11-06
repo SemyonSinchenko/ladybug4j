@@ -10,8 +10,10 @@ import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Port of native {@code PropertyCollector} and {@code Expression::splitOnAND}. Native collects
@@ -22,6 +24,9 @@ final class PropertyCollector {
 
   /** Collected properties per node or relationship unique name. */
   private final Map<String, List<PropertyExpression>> byVariable = new LinkedHashMap<>();
+
+  /** Unique names of the nodes whose whole value the single query reads. */
+  private final Set<String> valueNodes = new LinkedHashSet<>();
 
   private PropertyCollector() {}
 
@@ -37,6 +42,18 @@ final class PropertyCollector {
     Map<String, List<PropertyExpression>> result = new LinkedHashMap<>();
     collector.byVariable.forEach((name, properties) -> result.put(name, List.copyOf(properties)));
     return result;
+  }
+
+  /**
+   * The unique names of the nodes whose whole value the single query reads; such a node is never
+   * planned as trivial (change 113, D3).
+   */
+  static Set<String> valueNodes(NormalizedSingleQuery single) {
+    PropertyCollector collector = new PropertyCollector();
+    for (NormalizedQueryPart part : single.queryParts()) {
+      collector.visitPart(part);
+    }
+    return Set.copyOf(collector.valueNodes);
   }
 
   private void visitPart(NormalizedQueryPart part) {
@@ -59,16 +76,40 @@ final class PropertyCollector {
 
   private void visit(BoundExpression expression) {
     if (expression instanceof PropertyExpression property) {
-      List<PropertyExpression> properties =
-          byVariable.computeIfAbsent(property.variableUniqueName(), ignored -> new ArrayList<>());
-      if (!properties.contains(property)) {
-        properties.add(property);
+      add(property);
+      return;
+    }
+    // A whole node or relationship value needs every child of the value (change 113, D3): the
+    // node's properties, or the relationship's _ID and properties. Its label reads only _ID.
+    if (expression instanceof BoundExpression.NodeExpression node) {
+      valueNodes.add(node.uniqueName());
+      for (PropertyExpression property : node.properties()) {
+        add(property);
+      }
+      return;
+    }
+    if (expression instanceof BoundExpression.RelExpression rel && !rel.isRecursive()) {
+      add(rel.internalId());
+      for (PropertyExpression property : rel.properties()) {
+        add(property);
       }
       return;
     }
     for (BoundExpression child : expression.children()) {
       visit(child);
     }
+  }
+
+  /** Adds {@code property} once per unique name: a column is scanned once however it is read. */
+  private void add(PropertyExpression property) {
+    List<PropertyExpression> properties =
+        byVariable.computeIfAbsent(property.variableUniqueName(), ignored -> new ArrayList<>());
+    for (PropertyExpression existing : properties) {
+      if (existing.uniqueName().equals(property.uniqueName())) {
+        return;
+      }
+    }
+    properties.add(property);
   }
 
   /** Native {@code splitOnAND}: the conjuncts of a predicate in native order. */

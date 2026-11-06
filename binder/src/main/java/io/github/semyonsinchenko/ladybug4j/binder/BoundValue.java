@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -70,6 +71,25 @@ public sealed interface BoundValue {
     @Override
     public String render() {
       return DateParser.format(days);
+    }
+  }
+
+  /** A {@code LIST(STRING)} constant, the LABEL rewrite's table-indexed label list. */
+  record StringListValue(List<Utf8Constant> values) implements BoundValue {
+    public StringListValue {
+      values = List.copyOf(values);
+    }
+
+    @Override
+    public String render() {
+      StringBuilder out = new StringBuilder("[");
+      for (int i = 0; i < values.size(); i++) {
+        if (i > 0) {
+          out.append(',');
+        }
+        out.append(new String(values.get(i).copyBytes(), StandardCharsets.UTF_8));
+      }
+      return out.append(']').toString();
     }
   }
 

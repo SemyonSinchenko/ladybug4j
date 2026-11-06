@@ -341,6 +341,31 @@ final class AggregateTestPlans {
       List<Agg> aggregates,
       JoinTestPlans.TopFactory top,
       OptionalLong cap) {
+    return plan(source, middle, keys, List.of(), aggregates, top, cap);
+  }
+
+  /**
+   * The distinct plan over {@code keys} with {@code payloads}: source columns stored once per group
+   * at its first insert and emitted after the keys.
+   */
+  static PhysicalPlan distinctWithPayloads(
+      Source source, List<DataPos> keys, List<DataPos> payloads) {
+    return plan(source, null, keys, payloads, List.of(), null, OptionalLong.empty());
+  }
+
+  /**
+   * {@link #plan(Source, java.util.function.UnaryOperator, List, List, JoinTestPlans.TopFactory,
+   * OptionalLong)} with hash-aggregate {@code payloads}; the output chunk holds the keys, the
+   * payloads, then the results.
+   */
+  private static PhysicalPlan plan(
+      Source source,
+      java.util.function.UnaryOperator<PhysicalOperator> middle,
+      List<DataPos> keys,
+      List<DataPos> payloads,
+      List<Agg> aggregates,
+      JoinTestPlans.TopFactory top,
+      OptionalLong cap) {
     PhysicalOperator input = middle == null ? source : middle.apply(source);
     int sinkId = input.id() + 1;
     ResultSetDescriptor descriptor = source.descriptor();
@@ -358,6 +383,13 @@ final class AggregateTestPlans {
       keyNames.add("k" + keyNames.size());
     }
     List<LogicalTypeId> outputTypes = new ArrayList<>(keyTypes);
+    List<VectorLayout> payloadLayouts = new ArrayList<>();
+    for (DataPos payload : payloads) {
+      LogicalTypeId type =
+          source.chunks.get(payload.chunkPosition()).types().get(payload.vectorPosition());
+      outputTypes.add(type);
+      payloadLayouts.add(layout(type));
+    }
     for (Agg aggregate : aggregates) {
       outputTypes.add(aggregate.resultType());
     }
@@ -371,9 +403,13 @@ final class AggregateTestPlans {
     for (int k = 0; k < keySlots.length; k++) {
       keySlots[k] = k;
     }
+    int[] payloadSlots = new int[payloads.size()];
+    for (int c = 0; c < payloadSlots.length; c++) {
+      payloadSlots[c] = keys.size() + c;
+    }
     int[] aggregateSlots = new int[aggregates.size()];
     for (int a = 0; a < aggregateSlots.length; a++) {
-      aggregateSlots[a] = keys.size() + a;
+      aggregateSlots[a] = keys.size() + payloads.size() + a;
     }
     ResultSetDescriptor output =
         new ResultSetDescriptor(
@@ -389,11 +425,21 @@ final class AggregateTestPlans {
     } else {
       HashAggregate hash =
           new HashAggregate(
-              sinkId, input, keyNames, keys, completeKeyTypes, specs, descriptor, inputScope, cap);
+              sinkId,
+              input,
+              keyNames,
+              keys,
+              completeKeyTypes,
+              payloads,
+              payloadLayouts,
+              specs,
+              descriptor,
+              inputScope,
+              cap);
       sink = hash;
       scan =
           new HashAggregateScan(
-              sinkId + 1, hash, 0, keySlots, aggregateSlots, layouts, new int[] {0});
+              sinkId + 1, hash, 0, keySlots, payloadSlots, aggregateSlots, layouts, new int[] {0});
     }
     PhysicalOperator end =
         (top == null ? JoinTestPlans.collector() : top)

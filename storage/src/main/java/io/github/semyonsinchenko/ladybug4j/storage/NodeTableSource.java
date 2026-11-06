@@ -28,6 +28,14 @@ public interface NodeTableSource {
    */
   int INTERNAL_ID_COLUMN_ID = -1;
 
+  /**
+   * The projection sentinel for a property this table does not store, in a scan of several tables
+   * that share one output layout (native {@code INVALID_COLUMN_ID}): the scan writes a null row of
+   * the caller-installed vector's layout for every emitted row. It may repeat, takes no pushed
+   * predicate, and has a {@code null} entry in {@link #scanVectorLayouts}.
+   */
+  int ABSENT_COLUMN_ID = -2;
+
   /** The catalog name of the table. */
   String tableName();
 
@@ -45,7 +53,8 @@ public interface NodeTableSource {
 
   /**
    * The execution vector layout per output slot of a scan projecting {@code columnIds}, without
-   * opening a scan; equal to {@link NodeTableScan#vectorLayouts()} of such a scan.
+   * opening a scan; equal to {@link NodeTableScan#vectorLayouts()} of such a scan. An {@link
+   * #ABSENT_COLUMN_ID} slot has a {@code null} entry: its layout is the caller's.
    */
   List<VectorLayout> scanVectorLayouts(int[] columnIds);
 
@@ -92,12 +101,12 @@ public interface NodeTableSource {
 
   /**
    * Opens a scan over {@code columnIds} in output order inside {@code snapshot}. A column id is
-   * either a stored column ({@code 0..columnCount-1}) or {@link #INTERNAL_ID_COLUMN_ID}; duplicates
-   * and unknown ids fail before any read. {@code predicates} attaches an optional {@link
-   * ColumnPredicateSet} to an output slot (keyed by slot, not column id) as a pruning hint that a
-   * source may ignore: a filter above the scan always re-applies it. {@code semiMask} may be {@code
-   * null}. Scratch is allocated through {@code governor} and registered in {@code scope}; the
-   * caller closes the returned scan.
+   * either a stored column ({@code 0..columnCount-1}), {@link #INTERNAL_ID_COLUMN_ID}, or {@link
+   * #ABSENT_COLUMN_ID}; duplicates other than absent slots and unknown ids fail before any read.
+   * {@code predicates} attaches an optional {@link ColumnPredicateSet} to an output slot (keyed by
+   * slot, not column id) as a pruning hint that a source may ignore: a filter above the scan always
+   * re-applies it. {@code semiMask} may be {@code null}. Scratch is allocated through {@code
+   * governor} and registered in {@code scope}; the caller closes the returned scan.
    */
   NodeTableScan scan(
       ReadSnapshot snapshot,

@@ -216,6 +216,19 @@ public final class PhysicalMapper {
     for (BoundExpression key : aggregate.keys()) {
       requireQueryKey("AGGREGATE", key);
     }
+    requirePayloads("AGGREGATE", aggregate.payloads());
+  }
+
+  /** A payload is a node or relationship value, stored with a layout execution can hold. */
+  private static void requirePayloads(String operator, List<BoundExpression> payloads) {
+    for (BoundExpression payload : payloads) {
+      LogicalTypeId id = payload.type().id();
+      if ((id != LogicalTypeId.NODE && id != LogicalTypeId.REL)
+          || !VectorLayouts.of(payload.type()).isSupported()) {
+        throw new PlannerInvariantException(
+            operator + " payload " + payload.render() + " of type " + payload.type());
+      }
+    }
   }
 
   /**
@@ -226,6 +239,7 @@ public final class PhysicalMapper {
     for (BoundExpression key : distinct.keys()) {
       requireQueryKey("DISTINCT", key);
     }
+    requirePayloads("DISTINCT", distinct.payloads());
     distinctLimit(distinct);
   }
 
@@ -260,7 +274,11 @@ public final class PhysicalMapper {
   }
 
   private static void requireQueryKey(String operator, BoundExpression key) {
-    if (key.type().id().support() != TypeSupport.QUERY) {
+    LogicalTypeId id = key.type().id();
+    if (id.support() != TypeSupport.QUERY
+        || id == LogicalTypeId.NODE
+        || id == LogicalTypeId.REL
+        || id == LogicalTypeId.RECURSIVE_REL) {
       throw new PlannerInvariantException(
           operator + " key " + key.render() + " of type " + key.type().id());
     }
@@ -412,10 +430,22 @@ public final class PhysicalMapper {
     }
   }
 
+  /**
+   * Every scanned property is stored by the one scanned table; over several tables it need only be
+   * stored by one of them, the others reading it as null (native {@code INVALID_COLUMN_ID}).
+   */
   private void requireProperties(LogicalOperator.ScanNodeTable scan) {
-    for (long tableId : scan.tableIds()) {
-      NodeTableSource table = storage.nodeTable(tableId);
-      for (PropertyExpression property : scan.properties()) {
+    boolean several = scan.scanType() == ScanNodeTableType.SCAN && scan.tableIds().size() > 1;
+    for (PropertyExpression property : scan.properties()) {
+      boolean stored = false;
+      for (long tableId : scan.tableIds()) {
+        stored |= nodeColumn(storage.nodeTable(tableId), property) >= 0;
+      }
+      if (several && stored) {
+        continue;
+      }
+      for (long tableId : scan.tableIds()) {
+        NodeTableSource table = storage.nodeTable(tableId);
         if (nodeColumn(table, property) < 0) {
           throw Placeholder.fail(
               scan.scanType() == ScanNodeTableType.SCAN
@@ -481,7 +511,9 @@ public final class PhysicalMapper {
                 + " needs");
       }
       for (PropertyExpression property : extend.properties()) {
-        if (relColumn(candidate.table(), property) < 0) {
+        // Over several relationship tables a property one of them stores reads as null in the
+        // others (native INVALID_COLUMN_ID).
+        if (relColumn(candidate.table(), property) < 0 && !storedByAny(candidates, property)) {
           throw Placeholder.fail(
               ProcessorContracts.SCAN_REL_TABLE,
               "property " + property.render() + " is absent from " + candidate.table().tableName());
@@ -761,10 +793,14 @@ public final class PhysicalMapper {
     }
     NodeTableSource table = storage.nodeTable(lookup.tableId());
     for (PropertyExpression property : lookup.properties()) {
+      // The planner offers a lookup only over properties the catalog stores; the contract is
+      // implemented, so a property storage lacks is an invariant failure, not an unsupported one.
       if (nodeColumn(table, property) < 0) {
-        throw Placeholder.fail(
-            ProcessorContracts.QUERY_PRIMARY_KEY_LOOKUP,
-            "property " + property.render() + " is absent from table " + table.tableName());
+        throw new PlannerInvariantException(
+            "QUERY_PRIMARY_KEY_LOOKUP property "
+                + property.render()
+                + " is absent from table "
+                + table.tableName());
       }
     }
   }
@@ -911,10 +947,18 @@ public final class PhysicalMapper {
       NodeTableSource table = storage.nodeTable(tableId);
       List<Integer> columns = new ArrayList<>();
       columns.add(NodeTableSource.INTERNAL_ID_COLUMN_ID);
+      Map<Integer, ColumnPredicateSet> tablePredicates = new HashMap<>(predicates);
       for (PropertyExpression property : scan.properties()) {
-        columns.add(nodeColumn(table, property));
+        int column = nodeColumn(table, property);
+        if (column < 0) {
+          // A property only the other tables store reads as null here; its hints are dropped.
+          tablePredicates.remove(columns.size());
+          columns.add(NodeTableSource.ABSENT_COLUMN_ID);
+        } else {
+          columns.add(column);
+        }
       }
-      tables.add(new ScanNodeTable.TableScan(table, columns, predicates));
+      tables.add(new ScanNodeTable.TableScan(table, columns, tablePredicates));
     }
     ScanNodeTable physical =
         register(new ScanNodeTable(nextId(), scan.node().variableName(), tables, chunk));
@@ -982,7 +1026,8 @@ public final class PhysicalMapper {
       List<Integer> columns = new ArrayList<>();
       columns.add(0);
       for (PropertyExpression property : extend.properties()) {
-        columns.add(relColumn(candidate.table(), property));
+        int column = relColumn(candidate.table(), property);
+        columns.add(column < 0 ? RelTableSource.ABSENT_COLUMN_ID : column);
       }
       scans.add(
           new ScanRelTable.RelScan(
@@ -1355,6 +1400,7 @@ public final class PhysicalMapper {
     }
     return aggregateSink(
         aggregate.keys(),
+        aggregate.payloads(),
         aggregate.aggregates(),
         specs,
         OptionalLong.empty(),
@@ -1375,6 +1421,7 @@ public final class PhysicalMapper {
     PhysicalOperator childTop = build(distinct.child(), childLayout);
     return aggregateSink(
         distinct.keys(),
+        distinct.payloads(),
         List.of(),
         List.of(),
         distinctLimit(distinct),
@@ -1387,11 +1434,12 @@ public final class PhysicalMapper {
   /**
    * The aggregate sink ending a pipeline over the child's own layout, a hash aggregate with keys
    * and a simple aggregate without, then the matching result scan, which takes the next ID and
-   * starts the current pipeline. The scan writes the keys, then the results, into the first slots
-   * of one output chunk.
+   * starts the current pipeline. The scan writes the keys, then the payloads, then the results,
+   * into the first slots of one output chunk.
    */
   private PhysicalOperator aggregateSink(
       List<BoundExpression> keys,
+      List<BoundExpression> payloads,
       List<AggregateFunctionExpression> results,
       List<AggregateSpec> specs,
       OptionalLong distinctLimit,
@@ -1407,8 +1455,15 @@ public final class PhysicalMapper {
       keyPositions.add(childLayout.position(key));
       keyTypes.add(key.type());
     }
+    List<DataPos> payloadPositions = new ArrayList<>();
+    List<VectorLayout> payloadLayouts = new ArrayList<>();
+    for (BoundExpression payload : payloads) {
+      payloadPositions.add(childLayout.position(payload));
+      payloadLayouts.add(VectorLayouts.of(payload.type()));
+    }
     int[] inputScope = PipelineLayout.groupsInScope(input);
     List<BoundExpression> outputs = new ArrayList<>(keys);
+    outputs.addAll(payloads);
     outputs.addAll(results);
     int chunk = layout.position(outputs.getFirst()).chunkPosition();
     VectorLayout[] bySlot = new VectorLayout[outputs.size()];
@@ -1439,8 +1494,10 @@ public final class PhysicalMapper {
     }
     List<VectorLayout> layouts = List.of(bySlot).subList(0, used);
     int keyCount = keys.size();
+    int payloadEnd = keyCount + payloads.size();
     int[] keySlots = Arrays.copyOfRange(slots, 0, keyCount);
-    int[] aggregateSlots = Arrays.copyOfRange(slots, keyCount, slots.length);
+    int[] payloadSlots = Arrays.copyOfRange(slots, keyCount, payloadEnd);
+    int[] aggregateSlots = Arrays.copyOfRange(slots, payloadEnd, slots.length);
     int[] outputScope = {chunk};
     int sinkId = nextId();
     if (keys.isEmpty()) {
@@ -1459,6 +1516,8 @@ public final class PhysicalMapper {
                 keyNames,
                 keyPositions,
                 keyTypes,
+                payloadPositions,
+                payloadLayouts,
                 specs,
                 childLayout.descriptor(),
                 inputScope,
@@ -1466,7 +1525,7 @@ public final class PhysicalMapper {
     sinkLayouts.put(sink, childLayout);
     return register(
         new HashAggregateScan(
-            sinkId + 1, sink, chunk, keySlots, aggregateSlots, layouts, outputScope));
+            sinkId + 1, sink, chunk, keySlots, payloadSlots, aggregateSlots, layouts, outputScope));
   }
 
   /**
@@ -2048,6 +2107,16 @@ public final class PhysicalMapper {
     return -1;
   }
 
+  private static boolean storedByAny(
+      List<RelScanCandidate> candidates, PropertyExpression property) {
+    for (RelScanCandidate candidate : candidates) {
+      if (relColumn(candidate.table(), property) >= 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private static int relColumn(RelTableSource table, PropertyExpression property) {
     if (property.isInternalId()) {
       return 1;
@@ -2124,7 +2193,8 @@ public final class PhysicalMapper {
           BoundValue.DateValue _,
           BoundValue.StringValue _,
           BoundValue.NullValue _,
-          BoundValue.BooleanValue _ ->
+          BoundValue.BooleanValue _,
+          BoundValue.StringListValue _ ->
           Optional.empty();
     };
   }

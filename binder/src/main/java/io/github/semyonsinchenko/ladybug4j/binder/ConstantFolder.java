@@ -84,7 +84,9 @@ final class ConstantFolder {
           MAP_VALUES,
           UNION_VALUE,
           UNION_TAG,
-          UNION_EXTRACT ->
+          UNION_EXTRACT,
+          LABEL,
+          PATTERN_PACK ->
           throw new IllegalStateException("list functions are evaluated, never folded");
     };
   }
@@ -103,8 +105,9 @@ final class ConstantFolder {
           ScalarFunctions.compareStrings(
               operator, l.value(), ((BoundValue.StringValue) right).value());
       case BoundValue.NullValue ignored -> throw new IllegalStateException("null operand");
-      // The binder rejects INT128 operands before folding.
+      // The binder rejects INT128 and list operands before folding.
       case BoundValue.Int128Value ignored -> throw new IllegalStateException("INT128 operand");
+      case BoundValue.StringListValue ignored -> throw new IllegalStateException("list operand");
     };
   }
 

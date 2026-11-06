@@ -46,7 +46,38 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change112";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change113";
+
+  /**
+   * The internal {@code LABEL} rewrite overload over {@code (_ID, labels)}. It is not in the
+   * name-lookup table, so {@code label(n)} and {@code labels(n)} keep the unsupported-builtin
+   * diagnostic; only the binder's {@code _LABEL} rewrite reaches it.
+   */
+  public static final FunctionOverload LABEL =
+      scalar(
+          "LABEL",
+          List.of(LogicalTypeId.INTERNAL_ID, LogicalTypeId.LIST),
+          LogicalTypeId.STRING,
+          NullRule.PROPAGATE,
+          ErrorBehavior.RUNTIME,
+          ScalarImplementation.LABEL,
+          VectorCapability.STRUCTURAL);
+
+  /**
+   * The internal node/rel pattern assembly overload over the value's field operands in field order.
+   * Like {@link #LABEL} it is not in the name-lookup table; only the node/rel pattern evaluator's
+   * description reaches it. Its declared result is {@code NODE}; a relationship description carries
+   * the complete {@code REL} type itself.
+   */
+  public static final FunctionOverload PATTERN_PACK =
+      scalar(
+          "PATTERN_PACK",
+          List.of(LogicalTypeId.ANY),
+          LogicalTypeId.NODE,
+          NullRule.NEVER_NULL,
+          ErrorBehavior.NEVER,
+          ScalarImplementation.PATTERN_PACK,
+          VectorCapability.STRUCTURAL);
 
   private static final String NATIVE_NAMES =
       "native-function-names-" + NativeFormat.NATIVE_TAG + ".txt";
@@ -316,8 +347,12 @@ public final class FunctionRegistry {
     List<FunctionOverload> overloads = new ArrayList<>();
     for (LogicalTypeId type : LogicalTypeUtils.ALL_VALID) {
       // Overloads over types outside QUERY stay registered (native matching and mismatch
-      // messages need them) but are unimplemented.
-      boolean implemented = type.support() == TypeSupport.QUERY;
+      // messages need them) but are unimplemented. NODE and REL are QUERY rows but have no scalar
+      // comparison: native rewrites a pattern operand to its internal ID before matching.
+      boolean implemented =
+          type.support() == TypeSupport.QUERY
+              && type != LogicalTypeId.NODE
+              && type != LogicalTypeId.REL;
       VectorCapability capability =
           !implemented
               ? VectorCapability.SCALAR_ONLY

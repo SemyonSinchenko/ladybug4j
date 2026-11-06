@@ -4,9 +4,8 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.StableCode;
 
 /**
  * Native {@code evaluator::EvaluatorType} of Ladybug {@code v0.22.1} with its {@code uint8} codes.
- * {@link #LITERAL}, {@link #REFERENCE}, and {@link #FUNCTION} evaluators are implemented; every
- * other family is a placeholder whose evaluator creation fails with {@code LBJ-expression-<family>}
- * before any buffer is allocated.
+ * {@link #CASE_ELSE} and {@link #PATH} are placeholders whose evaluator creation fails with {@code
+ * LBJ-expression-<family>} before any buffer is allocated.
  */
 public enum EvaluatorFamily implements StableCode {
   CASE_ELSE(0),

@@ -7,7 +7,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-binder-binder",
       "ownership": [],
-      "supportedScope": "v0.22.1 binding of single-part MATCH ... [WHERE] RETURN queries over INTERNAL_ID, BOOL, INT64, STRING, and DATE, and LIST, ARRAY, STRUCT, MAP and UNION values whose every descendant is admitted, with struct literals, named arguments, struct field access and id() over structs, the list functions and lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native bind errors, the six comparisons over nested values (native's name-sensitive struct equality when two struct or union types differ only in their own names; names differing below the top level are unsupported), grouping, DISTINCT and COUNT keys, native unique names, scoping, label pruning, constant folding (nested constants through the caller's constant evaluator), variable-length patterns with native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the length rewrite, and error text; nested runtime casts and field-name relabeling fail with the unsupported-cast diagnostic, untyped NULL struct, map and union arguments native cannot bind with the unsupported-types diagnostic; path values fail with the stable recursive-path diagnostic; other valid constructs fail with stable diagnostics"
+      "supportedScope": "v0.22.1 binding of single-part MATCH ... [WHERE] RETURN queries over NODE, REL, INTERNAL_ID, BOOL, INT64, STRING, and DATE, and LIST, ARRAY, STRUCT, MAP and UNION values whose every descendant is admitted, node and relationship values of directed patterns with the native field order and the LABEL rewrite for _LABEL, keyed by their internal ID for DISTINCT and grouping, with struct literals, named arguments, struct field access and id() over structs, the list functions and lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native bind errors, the six comparisons over nested values (native's name-sensitive struct equality when two struct or union types differ only in their own names; names differing below the top level are unsupported), grouping, DISTINCT and COUNT keys, native unique names, scoping, label pruning, constant folding (nested constants through the caller's constant evaluator), variable-length patterns with native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the length rewrite, and error text; nested runtime casts and field-name relabeling fail with the unsupported-cast diagnostic, untyped NULL struct, map and union arguments native cannot bind with the unsupported-types diagnostic; node and relationship values of undirected patterns, inside other values or list functions, or with a property that is unreadable, has no common type, or is declared with a different type by one bound table fail with the unsupported-types diagnostic; COLLECT and the user functions label() and labels() stay unsupported built-ins; path values fail with the stable recursive-path diagnostic; other valid constructs fail with stable diagnostics"
     },
     {
       "area": "binder",
@@ -519,7 +519,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-logical-type",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "v0.22.1 logical types with native extra type info: decimal precision and scale, list and map children, array child and size, and struct, union, node, and rel fields, with maps and unions in native layout; structural identity with cached hashes, native type names, and physical types from the contract, decimals by precision; expression types INTERNAL_ID, INT64, STRING, DATE, and BOOL, and LIST, ARRAY, STRUCT, MAP and UNION types whose every descendant is one of them; other parameterized types are declarations only"
+      "supportedScope": "v0.22.1 logical types with native extra type info: decimal precision and scale, list and map children, array child and size, and struct, union, node, and rel fields, with maps and unions in native layout; structural identity with cached hashes, native type names, and physical types from the contract, decimals by precision; expression types NODE, REL, INTERNAL_ID, INT64, STRING, DATE, and BOOL, and LIST, ARRAY, STRUCT, MAP and UNION types whose every descendant is one of them, where a NODE or REL must be a complete top-level value; other parameterized types are declarations only"
     },
     {
       "area": "common",
@@ -855,7 +855,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-type-admission",
       "ownership": [],
-      "supportedScope": "one recursive walk over LIST, ARRAY, STRUCT, MAP and UNION: queryable when every descendant is one of those containers or a QUERY scalar, storage-readable when every descendant is one of them or a QUERY or SCAN scalar; a union's tag field is skipped, and empty STRUCTs, unions with no member or more than 128 members, nesting deeper than the contract limit, graph, extension, decimal, and RESULT-only descendants are never admitted; a readable path names the first rejection"
+      "supportedScope": "one recursive walk over LIST, ARRAY, STRUCT, MAP and UNION: queryable when every descendant is one of those containers or a QUERY scalar, storage-readable when every descendant is one of them or a QUERY or SCAN scalar; a union's tag field is skipped, and empty STRUCTs, unions with no member or more than 128 members, nesting deeper than the contract limit, graph, extension, decimal, and RESULT-only descendants are never admitted; a top-level NODE or REL is admitted only as a complete value, its exact native base fields (_ID, _LABEL; or _SRC, _DST, _LABEL, _ID) then property fields that are QUERY or SCAN scalars or query-admitted nested types, while a field-less value and a graph type below any other type are rejected; a readable path names the first rejection"
     },
     {
       "area": "common",
@@ -1020,10 +1020,10 @@
     {
       "area": "expression",
       "contract": "PatternExpressionEvaluator",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-expression-node-rel",
       "ownership": ["WORKER_LOCAL"],
-      "supportedScope": ""
+      "supportedScope": "a directed node or relationship value assembled from its _ID, _LABEL and property children (and a relationship's stored _SRC/_DST node IDs) through the one PATTERN_PACK definition, null exactly where _ID is null; flat children broadcast as for functions, and the result vector is reused across batches"
     },
     {
       "area": "expression",
@@ -1559,7 +1559,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-main-arrow-export",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "A0 ArrowArrayStream export into a consumer-allocated struct, streamed from the running query with one array per result batch: INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT, DATE (date32), INTERNAL_ID (struct<offset, table>), and INT128 (decimal128(38, 0)) as whole-batch views of the batch's own buffers, STRING as zero-copy large_utf8 with per-batch offsets and bytes, BOOL bit-packed as one counted interop copy per batch; get_next has one consumer and reports query failures through get_last_error; bytes stay in CLIENT_RESULTS until each array's release, from any thread and after the database closed; a process-wide count of live exports. Query-admitted LIST, ARRAY, STRUCT, MAP and UNION columns export with recursive complete child schemas: list (+l), fixed-size list (+w:<size>), struct (+s), map (+m of a non-nullable entries struct of a non-nullable KEY and a nullable VALUE), and dense union (+ud:0..n-1, nullable field, no validity buffer, a null union as type 0 with a null member value, each row's stored tag as its type ID, a recorded divergence for same-typed members), nested STRING children as utf8, and zero-copy descendant buffers of the one materialized result; a map with a null key fails its batch with native's conversion text, earlier batches staying valid"
+      "supportedScope": "A0 ArrowArrayStream export into a consumer-allocated struct, streamed from the running query with one array per result batch: INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT, DATE (date32), INTERNAL_ID (struct<offset, table>), and INT128 (decimal128(38, 0)) as whole-batch views of the batch's own buffers, STRING as zero-copy large_utf8 with per-batch offsets and bytes, BOOL bit-packed as one counted interop copy per batch; get_next has one consumer and reports query failures through get_last_error; bytes stay in CLIENT_RESULTS until each array's release, from any thread and after the database closed; a process-wide count of live exports. Query-admitted LIST, ARRAY, STRUCT, MAP and UNION columns export with recursive complete child schemas: list (+l), fixed-size list (+w:<size>), struct (+s), map (+m of a non-nullable entries struct of a non-nullable KEY and a nullable VALUE), and dense union (+ud:0..n-1, nullable field, no validity buffer, a null union as type 0 with a null member value, each row's stored tag as its type ID, a recorded divergence for same-typed members), nested STRING children as utf8, and zero-copy descendant buffers of the one materialized result; a map with a null key fails its batch with native's conversion text, earlier batches staying valid. Top-level NODE and REL values export as struct (+s) of their fields in type order, with the field metadata entry ladybug4j.graph_value = node or rel that native does not export"
     },
     {
       "area": "main",
@@ -2559,7 +2559,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-aggregate",
       "ownership": ["EXECUTION_GLOBAL", "IMMUTABLE_PLAN", "WORKER_LOCAL"],
-      "supportedScope": "grouped (HashAggregate, HashAggregateScan) and ungrouped (SimpleAggregate, SimpleAggregateScan) COUNT, COUNT(*), SUM and AVG over INT64, MIN and MAX over BOOL, INT64, DATE, and STRING, and the DISTINCT form of each, with native result types, null and empty-input semantics, and multiplicity over factorized input; group keys of the QUERY types with null as one group; per-worker bounded pre-aggregation directories whose resets seal runs; finalize publishes per-partition runs and the result scan merges, emits, and releases one partition per morsel; Arrow-layout state columns leased from EXECUTION; SUM overflow fails with LBJ-processor-aggregate-overflow and memory denial with LBJ-processor-memory-limit; no spilling"
+      "supportedScope": "grouped (HashAggregate, HashAggregateScan) and ungrouped (SimpleAggregate, SimpleAggregateScan) COUNT, COUNT(*), SUM and AVG over INT64, MIN and MAX over BOOL, INT64, DATE, and STRING, and the DISTINCT form of each, with native result types, null and empty-input semantics, and multiplicity over factorized input; group keys of the QUERY types with null as one group; a node or relationship value grouped by its internal ID is a payload stored once per group, at its first insert, through the nested payload store (SCAN-only property leaves included) and emitted next to the keys; per-worker bounded pre-aggregation directories whose resets seal runs; finalize publishes per-partition runs and the result scan merges, emits, and releases one partition per morsel; Arrow-layout state columns leased from EXECUTION; SUM overflow fails with LBJ-processor-aggregate-overflow and memory denial with LBJ-processor-memory-limit; no spilling"
     },
     {
       "area": "processor",
@@ -2591,7 +2591,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-distinct",
       "ownership": ["EXECUTION_GLOBAL", "IMMUTABLE_PLAN", "WORKER_LOCAL"],
-      "supportedScope": "RETURN DISTINCT as a hash aggregate (HashAggregate, HashAggregateScan) with the distinct keys and no aggregates; keys of the QUERY types, single or multi-column, with null equal to null; multiplicity ignored over factorized input; a pushed-down SKIP/LIMIT caps each worker at skip + limit distinct entries since its directory's last reset, after which that worker completes the pipeline and every worker stops pulling its input at its next batch or morsel, and the limit above selects the rows; limit 0 records no cap; memory denial fails with LBJ-processor-memory-limit; no spilling"
+      "supportedScope": "RETURN DISTINCT as a hash aggregate (HashAggregate, HashAggregateScan) with the distinct keys and no aggregates; keys of the QUERY types, single or multi-column, with null equal to null; a node or relationship value keys on its internal ID and is carried as that key's payload; multiplicity ignored over factorized input; a pushed-down SKIP/LIMIT caps each worker at skip + limit distinct entries since its directory's last reset, after which that worker completes the pipeline and every worker stops pulling its input at its next batch or morsel, and the limit above selects the rows; limit 0 records no cap; memory denial fails with LBJ-processor-memory-limit; no spilling"
     },
     {
       "area": "processor",
@@ -2951,7 +2951,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-processor-scan-node-table",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "node-group and aligned sub-group morsels with exact-once coverage, pushed INT64/DATE comparisons and string equality as storage predicates, semi-mask morsel skips and row intersection, non-empty batches only; a multi-table scan needs every projected property in every table"
+      "supportedScope": "node-group and aligned sub-group morsels with exact-once coverage, pushed INT64/DATE comparisons and string equality as storage predicates, semi-mask morsel skips and row intersection, non-empty batches only; in a multi-table scan a property some tables lack reads as null from them, as native INVALID_COLUMN_ID"
     },
     {
       "area": "processor",
@@ -2959,7 +2959,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-processor-scan-rel-table",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "forward, backward, and both-direction CSR extend with continuation across batches, empty-batch skipping, packed slices, and semi-mask neighbor filtering; no native source-mode fusion, and every needed direction must be stored"
+      "supportedScope": "forward, backward, and both-direction CSR extend with continuation across batches, empty-batch skipping, packed slices, and semi-mask neighbor filtering; no native source-mode fusion, and every needed direction must be stored; over several relationship tables a property some of them lack reads as null from them"
     },
     {
       "area": "processor",
@@ -3039,7 +3039,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-python-cli",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "ladybug4j console command: one-number memory sizing, worker count, codegen mode, single-query -c/-f with table/csv/json/arrow output, minimal REPL, --tui with --max-rows, and the ladybug4j-tui console script with the same options; spill options validated without effect"
+      "supportedScope": "ladybug4j console command: one-number memory sizing, worker count, codegen mode, single-query -c/-f with table/csv/json/arrow output (node and relationship values in the native one-line form in table and csv, as objects in json), minimal REPL, --tui with --max-rows, and the ladybug4j-tui console script with the same options; spill options validated without effect"
     },
     {
       "area": "python",
@@ -3055,7 +3055,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-python-tui",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "Textual TUI with a Pygments-highlighted multi-statement Cypher editor, persisted history, emacs-style keys, and debounced completion from Database.completions; a schema browser from Database.catalog; Results, Explain (plan and codegen report), Profile, and Memory tabs, with closing the shown result; an Arrow batch results grid capped at a row limit, worker-thread execution with cancel, a status bar with timing, rows, and memory, a context help line, and a key map"
+      "supportedScope": "Textual TUI with a Pygments-highlighted multi-statement Cypher editor, persisted history, emacs-style keys, and debounced completion from Database.completions; a schema browser from Database.catalog; Results, Explain (plan and codegen report), Profile, and Memory tabs, with closing the shown result; an Arrow batch results grid capped at a row limit, with node and relationship values in the native one-line form recognized from their Arrow field metadata, worker-thread execution with cancel, a status bar with timing, rows, and memory, a context help line, and a key map"
     },
     {
       "area": "storage",
@@ -3655,11 +3655,11 @@
       "width": "variable",
       "alignment": 1,
       "arrowFormat": "STRUCT",
-      "arrowExport": null,
-      "support": "NONE",
-      "status": "PLACEHOLDER",
-      "since": "02",
-      "scope": "vocabulary and diagnostics only"
+      "arrowExport": { "level": "A0", "format": "+s", "copy": "ZERO_COPY", "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed; a top-level value only, as a struct of its fields in type order (_ID, _LABEL, properties for a node; _SRC, _DST, _LABEL, _ID, properties for a relationship), with the field metadata entry ladybug4j.graph_value = node or rel" },
+      "support": "QUERY",
+      "status": "IMPLEMENTED",
+      "since": "113",
+      "scope": "bound, evaluated, and returned within the Q1 subset"
     },
     {
       "name": "REL",
@@ -3668,11 +3668,11 @@
       "width": "variable",
       "alignment": 1,
       "arrowFormat": "STRUCT",
-      "arrowExport": null,
-      "support": "NONE",
-      "status": "PLACEHOLDER",
-      "since": "02",
-      "scope": "vocabulary and diagnostics only"
+      "arrowExport": { "level": "A0", "format": "+s", "copy": "ZERO_COPY", "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed; a top-level value only, as a struct of its fields in type order (_ID, _LABEL, properties for a node; _SRC, _DST, _LABEL, _ID, properties for a relationship), with the field metadata entry ladybug4j.graph_value = node or rel" },
+      "support": "QUERY",
+      "status": "IMPLEMENTED",
+      "since": "113",
+      "scope": "bound, evaluated, and returned within the Q1 subset"
     },
     {
       "name": "RECURSIVE_REL",

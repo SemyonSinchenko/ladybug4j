@@ -19,6 +19,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
@@ -125,6 +126,50 @@ class PlanValidatorTest {
     for (Checkpoint checkpoint :
         List.of(Checkpoint.PLANNER_OUTPUT, Checkpoint.FACTORIZED, Checkpoint.PHYSICAL_MAPPING)) {
       assertRejected(distinct, checkpoint, 0);
+    }
+  }
+
+  @Test
+  void aggregateAndDistinctPayloadsMustBeInTheChildScope() {
+    // The child binds only a; b's property cannot ride along as a payload of a's key.
+    BoundExpression inScope = prop(a, "ID");
+    BoundExpression foreign = prop(b, "ID");
+    List<BoundExpression> keys = List.of(a.internalId());
+    for (Checkpoint checkpoint : Checkpoint.values()) {
+      // Only flatten-free plans may feed a blocking operator an unflat group.
+      LogicalOperator child =
+          checkpoint == Checkpoint.FLATTEN_FREE ? scanA() : new Flatten(0, scanA());
+      LogicalOperator validAggregate =
+          new Aggregate(
+              keys,
+              List.of(inScope),
+              List.of(TestExpressions.count(inScope, false)),
+              child,
+              List.of());
+      LogicalOperator validDistinct = new Distinct(keys, List.of(inScope), child);
+      assertDoesNotThrow(() -> validate(validAggregate, checkpoint), checkpoint.name());
+      assertDoesNotThrow(() -> validate(validDistinct, checkpoint), checkpoint.name());
+
+      LogicalOperator aggregate =
+          new Aggregate(
+              keys,
+              List.of(foreign),
+              List.of(TestExpressions.count(inScope, false)),
+              child,
+              List.of());
+      LogicalOperator distinct = new Distinct(keys, List.of(foreign), child);
+      for (LogicalOperator root : List.of(aggregate, distinct)) {
+        PlannerInvariantException e =
+            assertThrows(PlannerInvariantException.class, () -> validate(root, checkpoint));
+        assertEquals(
+            checkpoint
+                + " checkpoint, operator #0 "
+                + root.type()
+                + ": consumes "
+                + foreign.uniqueName()
+                + " outside its input scope",
+            e.getMessage());
+      }
     }
   }
 

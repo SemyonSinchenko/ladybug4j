@@ -169,6 +169,8 @@ public final class NodeTable implements NodeTableSource {
     for (int columnId : columnIds) {
       if (columnId == INTERNAL_ID_COLUMN_ID) {
         layouts.add(VectorLayout.internalId());
+      } else if (columnId == ABSENT_COLUMN_ID) {
+        layouts.add(null);
       } else {
         layouts.add(
             Column.layoutOf(columnType(columnId), tableName(), columnId, columnName(columnId)));
@@ -384,10 +386,10 @@ public final class NodeTable implements NodeTableSource {
     java.util.Set<Integer> seenIds = java.util.HashSet.newHashSet(ids.length);
     for (int slot = 0; slot < ids.length; slot++) {
       int columnId = columnIds.get(slot);
-      if (!seenIds.add(columnId)) {
+      if (columnId != ABSENT_COLUMN_ID && !seenIds.add(columnId)) {
         throw new FormatException(tableName + ": projection repeats column " + columnId);
       }
-      if (columnId == INTERNAL_ID_COLUMN_ID) {
+      if (columnId == INTERNAL_ID_COLUMN_ID || columnId == ABSENT_COLUMN_ID) {
         ids[slot] = columnId;
       } else if (columnId >= 0 && columnId < storedColumns) {
         ids[slot] = columnId;
@@ -407,6 +409,9 @@ public final class NodeTable implements NodeTableSource {
       if (!set.isEmpty() && columnId == INTERNAL_ID_COLUMN_ID) {
         throw new FormatException(
             tableName + ": the internal-ID column takes no pushed predicates");
+      }
+      if (!set.isEmpty() && columnId == ABSENT_COLUMN_ID) {
+        throw new FormatException(tableName + ": an absent column takes no pushed predicates");
       }
       predicateSets[slot] = set;
     }

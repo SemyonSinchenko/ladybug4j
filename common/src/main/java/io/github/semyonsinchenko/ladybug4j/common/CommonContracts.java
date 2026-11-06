@@ -164,9 +164,10 @@ public final class CommonContracts {
               + "and map children, array child and size, and struct, union, node, and rel fields, "
               + "with maps and unions in native layout; structural identity with cached hashes, "
               + "native type names, and physical types from the contract, decimals by precision; "
-              + "expression types INTERNAL_ID, INT64, STRING, DATE, and BOOL, and LIST, ARRAY, "
-              + "STRUCT, MAP and UNION types whose every descendant is one of them; other "
-              + "parameterized types are declarations only");
+              + "expression types NODE, REL, INTERNAL_ID, INT64, STRING, DATE, and BOOL, and LIST, "
+              + "ARRAY, STRUCT, MAP and UNION types whose every descendant is one of them, where a "
+              + "NODE or REL must be a complete top-level value; other parameterized types are "
+              + "declarations only");
 
   /** The one shared serialized native logical-type vocabulary. */
   public static final SupportEntry SERIALIZED_LOGICAL_TYPE =
@@ -379,8 +380,11 @@ public final class CommonContracts {
               + " every descendant is one of them or a QUERY or SCAN scalar; a union's tag field is"
               + " skipped, and empty STRUCTs, unions with no member or more than 128 members,"
               + " nesting deeper than the contract limit, graph, extension, decimal, and"
-              + " RESULT-only descendants are never admitted; a readable path names the first"
-              + " rejection");
+              + " RESULT-only descendants are never admitted; a top-level NODE or REL is admitted"
+              + " only as a complete value, its exact native base fields (_ID, _LABEL; or _SRC,"
+              + " _DST, _LABEL, _ID) then property fields that are QUERY or SCAN scalars or"
+              + " query-admitted nested types, while a field-less value and a graph type below"
+              + " any other type are rejected; a readable path names the first rejection");
 
   /** The recursive zero-copy publication boundary of a canonical vector tree. */
   public static final SupportEntry NESTED_PUBLICATION =

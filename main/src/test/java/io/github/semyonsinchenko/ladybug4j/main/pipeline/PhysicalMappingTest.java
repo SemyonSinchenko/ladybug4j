@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
@@ -620,6 +621,114 @@ class PhysicalMappingTest {
             new LogicalOperator.HashJoin(
                 List.of(property), join.probe(), join.build(), join.alternatives()),
         "a property-keyed join cannot reach the mapper");
+  }
+
+  /**
+   * Change 113, design D5: the planner keys a distinct or an aggregate on a value's internal ID and
+   * carries the value as a payload. The mapper rejects, before any side effect, a node value as a
+   * key, a payload that is not a node or relationship value, and a value payload whose layout
+   * execution cannot hold; an aggregate with payloads but no key cannot be built.
+   */
+  @Test
+  void graphValueKeysAndPayloadsOutsideTheirPlannedFormAreRejected() {
+    String query = "MATCH (a:Person)-[:hasInterest]->(b:Tag) RETURN DISTINCT b";
+    LogicalOperator.Distinct distinct =
+        (LogicalOperator.Distinct)
+            find(
+                fixture.optimize(query).root(),
+                operator -> operator instanceof LogicalOperator.Distinct);
+    assertNotNull(distinct, query);
+    BoundExpression.NodeExpression b =
+        assertInstanceOf(BoundExpression.NodeExpression.class, distinct.payloads().getFirst());
+    long owners = fixture.governor.metrics().snapshot().ownersOutstanding();
+
+    PlannerInvariantException valueKey =
+        assertThrows(
+            PlannerInvariantException.class,
+            () ->
+                fixture.mapFragment(
+                    new LogicalOperator.Distinct(List.of(b), List.of(), distinct.child())));
+    assertEquals("DISTINCT key b of type " + b.type(), valueKey.getMessage());
+
+    BoundExpression.PropertyExpression id = b.properties().getFirst();
+    PlannerInvariantException propertyPayload =
+        assertThrows(
+            PlannerInvariantException.class,
+            () ->
+                fixture.mapFragment(
+                    new LogicalOperator.Distinct(distinct.keys(), List.of(id), distinct.child())));
+    assertEquals(
+        "DISTINCT payload " + id.render() + " of type " + id.type(), propertyPayload.getMessage());
+
+    // An INT128 property is not admitted inside a value, so the value has no execution layout.
+    List<LogicalType.StructField> fields =
+        new ArrayList<>(((LogicalType.StructTypeInfo) b.type().extraTypeInfo()).fields());
+    fields.add(new LogicalType.StructField("huge", LogicalType.of(LogicalTypeId.INT128)));
+    BoundExpression.NodeExpression unsupported =
+        new BoundExpression.NodeExpression(
+            b.uniqueName(),
+            b.variableName(),
+            b.entries(),
+            b.properties(),
+            b.internalId(),
+            LogicalType.node(fields),
+            b.label(),
+            b.alias(),
+            b.span());
+    PlannerInvariantException layout =
+        assertThrows(
+            PlannerInvariantException.class,
+            () ->
+                fixture.mapFragment(
+                    new LogicalOperator.Distinct(
+                        distinct.keys(), List.of(unsupported), distinct.child())));
+    assertTrue(layout.getMessage().startsWith("DISTINCT payload b of type "), layout.getMessage());
+
+    String grouped = "MATCH (a:Person)-[:hasInterest]->(b:Tag) RETURN b, count(*)";
+    LogicalOperator.Aggregate aggregate =
+        (LogicalOperator.Aggregate)
+            find(
+                fixture.optimize(grouped).root(),
+                operator -> operator instanceof LogicalOperator.Aggregate);
+    assertNotNull(aggregate, grouped);
+    PlannerInvariantException aggregateKey =
+        assertThrows(
+            PlannerInvariantException.class,
+            () ->
+                fixture.mapFragment(
+                    new LogicalOperator.Aggregate(
+                        List.of(aggregate.payloads().getFirst()),
+                        aggregate.aggregates(),
+                        aggregate.child(),
+                        aggregate.alternatives())));
+    assertEquals("AGGREGATE key b of type " + b.type(), aggregateKey.getMessage());
+    PlannerInvariantException aggregatePayload =
+        assertThrows(
+            PlannerInvariantException.class,
+            () ->
+                fixture.mapFragment(
+                    new LogicalOperator.Aggregate(
+                        aggregate.keys(),
+                        List.of(id),
+                        aggregate.aggregates(),
+                        aggregate.child(),
+                        aggregate.alternatives())));
+    assertEquals(
+        "AGGREGATE payload " + id.render() + " of type " + id.type(),
+        aggregatePayload.getMessage());
+    PlannerInvariantException withoutKeys =
+        assertThrows(
+            PlannerInvariantException.class,
+            () ->
+                new LogicalOperator.Aggregate(
+                    List.of(),
+                    aggregate.payloads(),
+                    aggregate.aggregates(),
+                    aggregate.child(),
+                    aggregate.alternatives()));
+    assertEquals("AGGREGATE payloads without keys", withoutKeys.getMessage());
+    assertEquals(
+        owners, fixture.governor.metrics().snapshot().ownersOutstanding(), "no buffer allocated");
   }
 
   @Test

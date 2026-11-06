@@ -36,9 +36,12 @@ public final class NestedVectors {
    * MAP}, and {@code UNION}. Unsupported scalar types map to their unsupported layout at the top
    * level, and fail with the stable diagnostic as a descendant.
    *
-   * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException for the
-   *     graph semantic types {@code NODE}, {@code REL}, and {@code RECURSIVE_REL}, and for an
-   *     unsupported descendant
+   * <p>A complete {@code NODE} or {@code REL} value maps to the struct layout of its fields,
+   * exactly as a {@code STRUCT}; the logical type keeps the graph type ID.
+   *
+   * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException for
+   *     {@code RECURSIVE_REL}, a field-less {@code NODE} or {@code REL}, and an unsupported
+   *     descendant
    * @throws IllegalArgumentException for an invalid shape, such as duplicate field names, too many
    *     union members, or a depth beyond the contract nesting limit
    */
@@ -58,8 +61,11 @@ public final class NestedVectors {
   }
 
   private static VectorLayout structLayout(LogicalTypeId id, List<LogicalType.StructField> fields) {
-    if (id != LogicalTypeId.STRUCT && id != LogicalTypeId.UNION) {
+    if (id == LogicalTypeId.RECURSIVE_REL) {
       reject(id.name() + " graph value");
+    }
+    if ((id == LogicalTypeId.NODE || id == LogicalTypeId.REL) && fields.isEmpty()) {
+      reject("field-less " + id.name() + " graph value");
     }
     List<String> names = new ArrayList<>(fields.size());
     List<VectorLayout> children = new ArrayList<>(fields.size());
@@ -70,8 +76,8 @@ public final class NestedVectors {
       names.add(field.name());
       children.add(layoutOf(field.type()));
     }
-    return id == LogicalTypeId.STRUCT
-        ? VectorLayout.struct(names, children, true)
-        : VectorLayout.denseUnion(names, children);
+    return id == LogicalTypeId.UNION
+        ? VectorLayout.denseUnion(names, children)
+        : VectorLayout.struct(names, children, true);
   }
 }

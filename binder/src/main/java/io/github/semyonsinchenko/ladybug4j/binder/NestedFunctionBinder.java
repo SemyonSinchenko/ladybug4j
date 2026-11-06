@@ -120,7 +120,9 @@ final class NestedFunctionBinder {
           LIST_REVERSE,
           RANGE,
           LIST_TRANSFORM,
-          LIST_FILTER ->
+          LIST_FILTER,
+          LABEL,
+          PATTERN_PACK ->
           throw new IllegalArgumentException(implementation + " is not a nested function");
     };
   }

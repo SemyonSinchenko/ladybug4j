@@ -96,11 +96,32 @@ public record Schema(List<FactorizationGroup> groups, List<ScopeEntry> scope) {
         return true;
       }
     }
+    // A node or relationship value is assembled from its fields (change 113, D3): the internal ID
+    // and every property, and for a relationship the stored endpoints' internal IDs.
+    if (expression instanceof BoundExpression.NodeExpression node) {
+      return inScope(node.internalId()) && allInScope(node.properties());
+    }
+    if (expression instanceof BoundExpression.RelExpression rel && !rel.isRecursive()) {
+      return inScope(rel.internalId())
+          && allInScope(rel.properties())
+          && groupPos(rel.srcNodeName() + "." + BoundExpression.PropertyExpression.INTERNAL_ID) >= 0
+          && groupPos(rel.dstNodeName() + "." + BoundExpression.PropertyExpression.INTERNAL_ID)
+              >= 0;
+    }
     if (expression.children().isEmpty()) {
       return false;
     }
     for (BoundExpression child : expression.children()) {
       if (!evaluable(child)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private boolean allInScope(List<? extends BoundExpression> expressions) {
+    for (BoundExpression expression : expressions) {
+      if (!inScope(expression)) {
         return false;
       }
     }

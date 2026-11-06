@@ -124,7 +124,30 @@ class ScanAllocationBudgetTest {
       }
       // A semi mask keeps every third row; intersecting it allocates nothing per row or batch.
       runNodeBudget(small, large, smallFile, largeFile, List.of(-1, 0, 1, 2), 3, governor, metrics);
+      // Change 113, design I18: absent slots write null rows of the installed vectors, beside
+      // stored columns and alone, without a page read.
+      int absent = NodeTableSource.ABSENT_COLUMN_ID;
+      for (List<Integer> projection :
+          List.of(List.of(-1, absent, 0, absent, 2), List.of(-1, absent, absent))) {
+        runNodeBudget(small, large, smallFile, largeFile, projection, null, governor, metrics);
+      }
     }
+  }
+
+  /**
+   * {@code layouts} with each absent slot's {@code null} entry replaced by the layout its caller
+   * installs: nullable STRING and INT64 in turn.
+   */
+  private static List<VectorLayout> installAbsent(List<VectorLayout> layouts) {
+    List<VectorLayout> installed = new ArrayList<>(layouts);
+    int absent = 0;
+    for (int slot = 0; slot < installed.size(); slot++) {
+      if (installed.get(slot) == null) {
+        installed.set(
+            slot, absent++ % 2 == 0 ? VectorLayout.utf8(true) : VectorLayout.fixedWidth(8, true));
+      }
+    }
+    return installed;
   }
 
   private static void runNodeBudget(
@@ -161,8 +184,8 @@ class ScanAllocationBudgetTest {
             DataChunkPool.create("small", 1, Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
         DataChunkPool largePool =
             DataChunkPool.create("large", 1, Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
-      smallPool.defineShape(smallScan.vectorLayouts());
-      largePool.defineShape(largeScan.vectorLayouts());
+      smallPool.defineShape(installAbsent(smallScan.vectorLayouts()));
+      largePool.defineShape(installAbsent(largeScan.vectorLayouts()));
       NodeBatch few = new NodeBatch(smallScan, smallPool);
       NodeBatch many = new NodeBatch(largeScan, largePool);
       for (int i = 0; i < AllocationBudget.DEFAULT_WARMUP; i++) {
@@ -496,6 +519,74 @@ class ScanAllocationBudgetTest {
                   }
                 });
         assertTrue(counted <= 16, "repeated range count allocated " + counted + " bytes per call");
+      }
+    }
+  }
+
+  /**
+   * Change 113, design I18: a CSR expansion with repeated absent relationship slots writes null
+   * rows of the installed vectors within the same per-batch budget, independent of the row count,
+   * with no native allocation per batch.
+   */
+  @Test
+  @Timeout(300)
+  void csrExpansionWithAbsentSlotsStaysWithinTheBudget() {
+    long[] hub = {7};
+    MemoryMetrics metrics = new MemoryMetrics();
+    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+    try (MidScaleFixtures.Opened opened = MidScaleFixtures.open();
+        MemoryScope scope = MemoryScope.create("csr-absent-budget", ScopeRole.WORKER)) {
+      RelTable knows = opened.relTable("KNOWS");
+      int absent = RelTableSource.ABSENT_COLUMN_ID;
+      List<Integer> projection = List.of(0, absent, 2, absent);
+      try (RelTableScanState hubScan =
+              knows.scan(
+                  opened.file().acquireReadSnapshot(),
+                  RelDirection.FWD,
+                  projection,
+                  governor,
+                  scope);
+          RelTableScanState small =
+              knows.scan(
+                  opened.file().acquireReadSnapshot(),
+                  RelDirection.FWD,
+                  projection,
+                  governor,
+                  scope);
+          DataChunk hubBound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+          DataChunk smallBound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+          DataChunkPool pool =
+              DataChunkPool.create(
+                  "csr-absent", 1, Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+        pool.defineShape(installAbsent(hubScan.vectorLayouts()));
+        ValueVector hubIds = boundBatch(hubBound, knows.srcTableId(), hub, governor, scope);
+        ValueVector smallIds =
+            boundBatch(smallBound, knows.srcTableId(), new long[] {3}, governor, scope);
+        hubScan.init(hubIds);
+        small.init(smallIds);
+        CsrBatch hubBatch = new CsrBatch(hubScan, hubIds, pool);
+        CsrBatch smallBatch = new CsrBatch(small, smallIds, pool);
+        for (int i = 0; i < AllocationBudget.DEFAULT_WARMUP; i++) {
+          hubBatch.run();
+          smallBatch.run();
+        }
+        MemoryMetrics.Snapshot before = metrics.snapshot();
+        long hubBytes = AllocationBudget.bytesPerIteration(hubBatch);
+        long smallBytes = AllocationBudget.bytesPerIteration(smallBatch);
+        MemoryMetrics.Snapshot after = metrics.snapshot();
+        assertEquals(before.ownersAllocated(), after.ownersAllocated(), "native allocation");
+        assertEquals(before.arenasCreated(), after.arenasCreated(), "arena creation");
+        long budget =
+            DataChunkPool.borrowShellBudgetBytes(projection.size())
+                + NodeTableScanState.SCAN_STATE_BUDGET_BYTES;
+        for (long measured : new long[] {hubBytes, smallBytes}) {
+          assertTrue(
+              measured <= budget,
+              "CSR batch with absent slots allocated " + measured + "; budget " + budget);
+        }
+        AllocationBudget.assertRowCountIndependent(
+            "CSR expansion with absent slots", smallBytes, hubBytes, ROW_COUNT_TOLERANCE_BYTES);
+        assertTrue(hubBatch.children > smallBatch.children);
       }
     }
   }

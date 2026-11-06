@@ -361,8 +361,8 @@ public final class ProcessorContracts {
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "node-group and aligned sub-group morsels with exact-once coverage, pushed INT64/DATE"
               + " comparisons and string equality as storage predicates, semi-mask morsel skips and"
-              + " row intersection, non-empty batches only; a multi-table scan needs every"
-              + " projected property in every table");
+              + " row intersection, non-empty batches only; in a multi-table scan a property"
+              + " some tables lack reads as null from them, as native INVALID_COLUMN_ID");
 
   /** PrimaryKeyScanNodeTable. */
   public static final SupportEntry PRIMARY_KEY_SCAN_NODE_TABLE =
@@ -424,7 +424,8 @@ public final class ProcessorContracts {
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "forward, backward, and both-direction CSR extend with continuation across batches,"
               + " empty-batch skipping, packed slices, and semi-mask neighbor filtering; no native"
-              + " source-mode fusion, and every needed direction must be stored");
+              + " source-mode fusion, and every needed direction must be stored; over several"
+              + " relationship tables a property some of them lack reads as null from them");
 
   /** Filter. */
   public static final SupportEntry FILTER =
@@ -603,7 +604,10 @@ public final class ProcessorContracts {
               + " SimpleAggregateScan) COUNT, COUNT(*), SUM and AVG over INT64, MIN and MAX over"
               + " BOOL, INT64, DATE, and STRING, and the DISTINCT form of each, with native result"
               + " types, null and empty-input semantics, and multiplicity over factorized input;"
-              + " group keys of the QUERY types with null as one group; per-worker bounded"
+              + " group keys of the QUERY types with null as one group; a node or relationship"
+              + " value grouped by its internal ID is a payload stored once per group, at its first"
+              + " insert, through the nested payload store (SCAN-only property leaves included)"
+              + " and emitted next to the keys; per-worker bounded"
               + " pre-aggregation directories whose resets seal runs; finalize publishes"
               + " per-partition runs and the result scan merges, emits, and releases one partition"
               + " per morsel; Arrow-layout state columns leased from EXECUTION; SUM overflow fails"
@@ -625,7 +629,8 @@ public final class ProcessorContracts {
               StateOwnership.WORKER_LOCAL),
           "RETURN DISTINCT as a hash aggregate (HashAggregate, HashAggregateScan) with the"
               + " distinct keys and no aggregates; keys of the QUERY types, single or multi-column,"
-              + " with null equal to null; multiplicity ignored over factorized input; a"
+              + " with null equal to null; a node or relationship value keys on its internal ID and"
+              + " is carried as that key's payload; multiplicity ignored over factorized input; a"
               + " pushed-down SKIP/LIMIT caps each worker at skip + limit distinct entries since"
               + " its directory's last reset, after which that worker completes the pipeline and"
               + " every worker stops pulling its input at its next batch or morsel, and the limit"

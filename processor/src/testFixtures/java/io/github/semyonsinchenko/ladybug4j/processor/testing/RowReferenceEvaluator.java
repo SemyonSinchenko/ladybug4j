@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpress
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.DateDefinitions;
@@ -93,6 +94,13 @@ public final class RowReferenceEvaluator {
       case BoundValue.Int128Value i -> new BigInteger(i.render());
       case BoundValue.DateValue d -> new Date(d.days());
       case BoundValue.StringValue s -> new Str(s.value().copyBytes());
+      case BoundValue.StringListValue s -> {
+        List<Object> values = new ArrayList<>(s.values().size());
+        for (var text : s.values()) {
+          values.add(new Str(text.copyBytes()));
+        }
+        yield values;
+      }
     };
   }
 
@@ -108,6 +116,40 @@ public final class RowReferenceEvaluator {
     return switch (expression) {
       case LiteralExpression literal -> literal(literal.value());
       case ScalarFunctionExpression function -> function(function, row);
+      case BoundExpression.NodeExpression node -> {
+        // Native PatternExpressionEvaluator: _ID, _LABEL, then every property; null with _ID.
+        Object id = evaluate(node.internalId(), row);
+        if (id == null) {
+          yield null;
+        }
+        List<Object> fields = new ArrayList<>();
+        fields.add(id);
+        fields.add(evaluate(node.label(), row));
+        for (BoundExpression.PropertyExpression property : node.properties()) {
+          fields.add(evaluate(property, row));
+        }
+        yield new NestedTestValues.Struct(fields);
+      }
+      case BoundExpression.RelExpression rel -> {
+        // _SRC and _DST are the stored endpoints' internal IDs, then _LABEL, _ID and properties.
+        Object id = evaluate(rel.internalId(), row);
+        if (id == null) {
+          yield null;
+        }
+        List<Object> fields = new ArrayList<>();
+        fields.add(
+            row.get(rel.srcNodeName() + "." + BoundExpression.PropertyExpression.INTERNAL_ID));
+        fields.add(
+            row.get(rel.dstNodeName() + "." + BoundExpression.PropertyExpression.INTERNAL_ID));
+        fields.add(evaluate(rel.label(), row));
+        fields.add(id);
+        for (BoundExpression.PropertyExpression property : rel.properties()) {
+          if (property != rel.internalId() && !property.isInternalId()) {
+            fields.add(evaluate(property, row));
+          }
+        }
+        yield new NestedTestValues.Struct(fields);
+      }
       case AggregateFunctionExpression aggregate ->
           throw new AssertionError("aggregate evaluated per row: " + aggregate.uniqueName());
       default -> throw new AssertionError("not in the row: " + expression.uniqueName());
@@ -249,7 +291,7 @@ public final class RowReferenceEvaluator {
     if (implementation.isListLambda()) {
       return listLambda(function, row);
     }
-    if (ListReference.handles(function)) {
+    if (implementation != ScalarImplementation.LABEL && ListReference.handles(function)) {
       List<Object> arguments = new ArrayList<>();
       for (BoundExpression child : function.children()) {
         arguments.add(evaluate(child, row));
@@ -257,6 +299,18 @@ public final class RowReferenceEvaluator {
       return ListReference.evaluate(function, arguments);
     }
     switch (implementation) {
+      case LABEL -> {
+        InternalId id = (InternalId) evaluate(function.children().getFirst(), row);
+        List<?> labels = (List<?>) evaluate(function.children().get(1), row);
+        if (id == null) {
+          return null;
+        }
+        if (id.tableId() < 0 || id.tableId() >= labels.size()) {
+          throw FunctionValueException.runtime(
+              "LABEL table ID " + id.tableId() + " is outside the label list.");
+        }
+        return labels.get((int) id.tableId());
+      }
       case AND -> {
         // Every child is evaluated, as native does: no short-circuit.
         byte result = ScalarFunctions.TRUE;

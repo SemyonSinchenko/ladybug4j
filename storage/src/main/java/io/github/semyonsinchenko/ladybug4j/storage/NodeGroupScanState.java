@@ -106,7 +106,7 @@ public final class NodeGroupScanState {
   int streamCount() {
     int streams = 0;
     for (int columnId : columnIds) {
-      if (columnId == NodeTable.INTERNAL_ID_COLUMN_ID) {
+      if (columnId == NodeTable.INTERNAL_ID_COLUMN_ID || columnId == NodeTable.ABSENT_COLUMN_ID) {
         continue;
       }
       streams +=
@@ -140,7 +140,8 @@ public final class NodeGroupScanState {
       return;
     }
     for (int slot = 0; slot < columnIds.length; slot++) {
-      if (columnIds[slot] == NodeTable.INTERNAL_ID_COLUMN_ID) {
+      if (columnIds[slot] == NodeTable.INTERNAL_ID_COLUMN_ID
+          || columnIds[slot] == NodeTable.ABSENT_COLUMN_ID) {
         continue;
       }
       columns[slot] =

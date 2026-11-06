@@ -42,11 +42,57 @@ public final class NestedKernels {
     return true;
   }
 
+  /**
+   * Native {@code PatternExpressionEvaluator}: a node or relationship value of every field operand
+   * at {@code position}, or null, with placeholder fields, where the {@code _ID} operand ({@link
+   * StructWriter#idField}) is null. Null property operands become null fields of a valid value.
+   */
+  public static boolean patternPack(ArgumentAccess arguments, StructWriter out, int position) {
+    int id = out.idField();
+    if (!arguments.access(id).view().isValid(arguments.row(id, position))) {
+      return false;
+    }
+    return structPack(arguments, out, position);
+  }
+
   /** The selected field of the valid struct at {@code row}, null included. */
   public static boolean structExtract(ValueAccess struct, int row, ValueWriter out, int position) {
     VectorView field = struct.selected();
     out.copy(field, row, position);
     return field.isValid(row);
+  }
+
+  /**
+   * The label at {@code tableId} in the table-indexed list at {@code labelsRow}, written to {@code
+   * position}: the {@code _LABEL} rewrite. An ID outside the list is an invariant failure.
+   */
+  public static boolean label(
+      long tableId,
+      long offset,
+      ValueAccess labels,
+      int labelsRow,
+      ValueWriter out,
+      int position,
+      ErrorSink errors) {
+    if (tableId < 0 || tableId >= labels.size(labelsRow)) {
+      errors.fail();
+      return false;
+    }
+    VectorView elements = labels.elements();
+    int element = labels.start(labelsRow) + (int) tableId;
+    if (!elements.isValid(element)) {
+      out.setNull(position);
+      return true;
+    }
+    long start = elements.utf8Start(element);
+    out.copyUtf8(elements.data(), start, (int) (elements.utf8End(element) - start), position);
+    return true;
+  }
+
+  /** The deterministic invariant failure of a label table ID outside its list. */
+  public static FunctionValueException labelFailure(long tableId) {
+    return FunctionValueException.runtime(
+        "LABEL table ID " + tableId + " is outside the label list.");
   }
 
   // ---------------------------------------------------------------------------------------------

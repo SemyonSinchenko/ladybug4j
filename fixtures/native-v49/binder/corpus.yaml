@@ -793,6 +793,48 @@
   intent: unsupported
   query: "MATCH (p:Person) RETURN p, COUNT(*)"
   feature: LBJ-binder-unsupported-types
+# Change 113: node and relationship values whose every property is admitted.
+- id: graph-node-value
+  intent: bound
+  query: "MATCH (t:Tag) RETURN t"
+- id: graph-node-multi-label
+  intent: bound
+  query: "MATCH (n:Tag:Place) RETURN n"
+- id: graph-node-multi-label-same-properties
+  intent: bound
+  query: "MATCH (n:Tag:Tagclass) RETURN n"
+- id: graph-node-value-next-to-property
+  intent: bound
+  query: "MATCH (t:Tag) RETURN t.name, t AS m"
+- id: graph-node-value-ordered-by-property
+  intent: bound
+  query: "MATCH (t:Tag) RETURN t ORDER BY t.name DESC LIMIT 3"
+- id: graph-node-distinct
+  intent: bound
+  query: "MATCH (t:Tag)-[:hasType]->(c:Tagclass) RETURN DISTINCT c"
+- id: graph-node-grouped
+  intent: bound
+  query: "MATCH (t:Tag)-[:hasType]->(c:Tagclass) RETURN c, COUNT(*)"
+- id: graph-rel-value
+  intent: bound
+  query: "MATCH (a:Person)-[r:studyAt]->(o:Organisation) RETURN r"
+- id: graph-rel-value-reversed
+  intent: bound
+  query: "MATCH (o:Organisation)<-[r:studyAt]-(a:Person) RETURN r"
+- id: graph-rel-value-without-properties
+  intent: bound
+  query: "MATCH (t:Tag)-[r:hasType]->(c:Tagclass) RETURN r"
+- id: graph-rel-value-two-groups
+  intent: bound
+  query: "MATCH (a:Person)-[r:studyAt|workAt]->(o) RETURN r"
+- id: graph-rel-value-undirected
+  intent: unsupported
+  query: "MATCH (t:Tag)-[r:hasType]-(c:Tagclass) RETURN r"
+  feature: LBJ-binder-unsupported-types
+- id: graph-node-value-in-list
+  intent: unsupported
+  query: "MATCH (t:Tag) RETURN [t]"
+  feature: LBJ-binder-unsupported-types
 - id: reuse-rel
   intent: binder-error
   query: "MATCH (a:Person)-[rel:knows]->(b:Person), (b)-[rel:knows]->(c:Person) RETURN a.ID"

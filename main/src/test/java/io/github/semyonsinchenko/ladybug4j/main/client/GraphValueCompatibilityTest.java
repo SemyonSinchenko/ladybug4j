@@ -1,0 +1,325 @@
+package io.github.semyonsinchenko.ladybug4j.main.client;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.main.Connection;
+import io.github.semyonsinchenko.ladybug4j.main.Database;
+import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
+import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures.MiniJson;
+import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.apache.arrow.vector.types.pojo.ArrowType;
+import org.apache.arrow.vector.types.pojo.Field;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+/**
+ * Change 113 compatibility: node and relationship value queries over the native {@code
+ * graph-values-db} return, row for row, the native {@code v0.22.1} shell text the committed {@code
+ * -m csv} captures hold; the tranche the change leaves out fails before any batch.
+ */
+@Timeout(300)
+class GraphValueCompatibilityTest {
+
+  private static final Path ROOT = PipelineFixture.fixture("csr-scan");
+  private static Database database;
+  private static Connection connection;
+
+  @BeforeAll
+  static void open() {
+    database = Database.open(ROOT.resolve("graph-values-db/graph-values-db"));
+    connection = database.connect();
+  }
+
+  @AfterAll
+  static void close() {
+    connection.close();
+    database.close();
+  }
+
+  private static Map<?, ?> manifest() {
+    return (Map<?, ?>) MiniJson.parse(ROOT.resolve("graph-values-db/queries.json"));
+  }
+
+  private static Map<?, ?> capture(String label) {
+    for (Object capture : (List<?>) manifest().get("captures")) {
+      if (((Map<?, ?>) capture).get("label").equals(label)) {
+        return (Map<?, ?>) capture;
+      }
+    }
+    throw new IllegalArgumentException("no capture " + label);
+  }
+
+  /** Every row of {@code query} in native shell text, with the batch count. */
+  private static List<List<String>> rows(String query, int[] batches) {
+    List<List<String>> out = new ArrayList<>();
+    try (QueryResult result = connection.query(query)) {
+      for (ResultBatch next = result.next(); next != null; next = result.next()) {
+        try (ResultBatch batch = next) {
+          batches[0]++;
+          for (int row = 0; row < batch.rowCount(); row++) {
+            List<String> values = new ArrayList<>();
+            for (int c = 0; c < batch.columnCount(); c++) {
+              values.add(text(batch, row, c));
+            }
+            out.add(values);
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  private static String text(ResultBatch batch, int row, int column) {
+    if (batch.isNull(row, column)) {
+      return null;
+    }
+    LogicalType type = batch.columnLogicalType(column);
+    return switch (type.id()) {
+      case NODE, REL, LIST, ARRAY, STRUCT, MAP, UNION ->
+          NativeValueText.render(batch.nestedView(column), row, type);
+      case STRING -> batch.getString(row, column);
+      default -> String.valueOf(batch.getLong(row, column));
+    };
+  }
+
+  /** {@code unordered}: rows that tie on the captured ORDER BY compare as a multiset. */
+  private static int assertCaptured(String label, boolean unordered) {
+    // The captured statement ends with the shell's semicolon.
+    String statement = (String) capture(label).get("statement");
+    return assertCaptured(label, statement.substring(0, statement.length() - 1), unordered);
+  }
+
+  /**
+   * Runs {@code query} and compares its rows with the rows captured for {@code label}; returns the
+   * number of result batches.
+   */
+  private static int assertCaptured(String label, String query, boolean unordered) {
+    Map<?, ?> capture = capture(label);
+    List<?> expected =
+        (List<?>)
+            ((Map<?, ?>) MiniJson.parse(ROOT.resolve((String) capture.get("expectedRowsFile"))))
+                .get("rows");
+    List<List<String>> want = new ArrayList<>();
+    for (Object row : expected) {
+      List<String> values = new ArrayList<>();
+      for (Object value : (List<?>) row) {
+        values.add(value == null ? null : value.toString());
+      }
+      want.add(values);
+    }
+    int[] batches = {0};
+    List<List<String>> actual = rows(query, batches);
+    assertEquals(want.size(), actual.size(), label);
+    if (unordered) {
+      java.util.Comparator<List<String>> text = java.util.Comparator.comparing(Object::toString);
+      want.sort(text);
+      actual.sort(text);
+    }
+    for (int i = 0; i < want.size(); i++) {
+      assertEquals(want.get(i), actual.get(i), label + " row " + i);
+    }
+    assertTrue(batches[0] > 0 || want.isEmpty(), label);
+    return batches[0];
+  }
+
+  /**
+   * Every capture {@code queries.json} lists returns the native shell text row for row. {@code
+   * node-pq} compares as a multiset: its P and Q rows tie on the captured {@code ORDER BY n.id}.
+   */
+  @Test
+  void everyCapturedQueryReturnsTheNativeShellText() {
+    List<?> captures = (List<?>) manifest().get("captures");
+    List<String> compared = new ArrayList<>();
+    for (Object entry : captures) {
+      String label = (String) ((Map<?, ?>) entry).get("label");
+      assertCaptured(label, label.equals("node-pq"));
+      compared.add(label);
+    }
+    assertEquals(captures.size(), compared.size());
+    // node-s and rel-rated hold the scan-only leaves: DOUBLE, FLOAT, unsigned and narrow integers.
+    assertTrue(compared.containsAll(List.of("node-p", "rel-knows", "node-s", "rel-rated")));
+  }
+
+  /**
+   * {@code node-p}'s 2500 rows cross the 2048-row vector capacity of the scan and the evaluator.
+   * Its ORDER BY returns the sorted rows as one result batch, so the same rows without ORDER BY,
+   * compared as a multiset, show values assembled and exported across result batches.
+   */
+  @Test
+  void singleLabelNodeValuesAcrossResultBatches() {
+    int batches = assertCaptured("node-p", "MATCH (n:P) RETURN n", true);
+    assertTrue(batches > 1, "MATCH (n:P) RETURN n crossed " + batches + " result batch(es)");
+  }
+
+  /** Native {@code std::to_string(double)} text, which {@code String.format("%f")} misses. */
+  @Test
+  void floatingPointTextIsTheExactPrintfForm() {
+    double[] values = {
+      5e-7, 1e23, -4e-7, -0.0, 0.0, 2.5e-6, 0.0000015, Double.MAX_VALUE, Double.MIN_VALUE, 1.5
+    };
+    String[] expected = {
+      "0.000000",
+      "99999999999999991611392.000000",
+      "-0.000000",
+      "-0.000000",
+      "0.000000",
+      "0.000003",
+      "0.000002",
+      new java.math.BigDecimal(Double.MAX_VALUE).toPlainString() + ".000000",
+      "0.000000",
+      "1.500000"
+    };
+    for (int i = 0; i < values.length; i++) {
+      StringBuilder out = new StringBuilder();
+      NativeValueText.appendFixed(out, values[i]);
+      assertEquals(expected[i], out.toString(), Double.toString(values[i]));
+    }
+    double negativeNan = Double.longBitsToDouble(0xfff8000000000000L);
+    StringBuilder out = new StringBuilder();
+    NativeValueText.appendFixed(out, Double.NaN);
+    out.append(' ');
+    NativeValueText.appendFixed(out, negativeNan);
+    out.append(' ');
+    NativeValueText.appendFixed(out, Double.POSITIVE_INFINITY);
+    out.append(' ');
+    NativeValueText.appendFixed(out, Double.NEGATIVE_INFINITY);
+    out.append(' ');
+    NativeValueText.appendFixed(out, 16777217f);
+    assertEquals("nan -nan inf -inf 16777216.000000", out.toString());
+  }
+
+  /**
+   * The exported schema of {@code RETURN a, r} has native's child names, order and formats; only
+   * the top-level graph value metadata is added (native exports none).
+   */
+  @Test
+  void nodeAndRelationshipSchemaEqualsTheNativeCapture() {
+    int compared = 0;
+    for (Object entry : (List<?>) manifest().get("arrowSchemas")) {
+      Map<?, ?> capture = (Map<?, ?>) entry;
+      Map<?, ?> recorded = (Map<?, ?>) MiniJson.parse(ROOT.resolve((String) capture.get("file")));
+      String statement = (String) recorded.get("query");
+      List<String> names = new ArrayList<>();
+      List<LogicalType> types = new ArrayList<>();
+      try (QueryResult result = connection.query(statement.substring(0, statement.length() - 1))) {
+        for (int c = 0; c < result.columnCount(); c++) {
+          names.add(result.columnName(c));
+          types.add(result.columnLogicalType(c));
+        }
+      }
+      List<Field> fields = ArrowExport.schema(names, types).getFields();
+      List<?> nativeFields = (List<?>) recorded.get("fields");
+      assertEquals(nativeFields.size(), fields.size());
+      for (int c = 0; c < fields.size(); c++) {
+        assertEquals(tree((Map<?, ?>) nativeFields.get(c)), tree(fields.get(c)), names.get(c));
+        assertEquals(
+            Map.of(
+                ArrowExport.GRAPH_VALUE_METADATA,
+                types.get(c).id()
+                        == io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId
+                            .NODE
+                    ? "node"
+                    : "rel"),
+            fields.get(c).getMetadata());
+        assertEquals(false, ((Map<?, ?>) nativeFields.get(c)).get("hasMetadata"));
+      }
+      compared++;
+    }
+    assertEquals(((List<?>) manifest().get("arrowSchemas")).size(), compared);
+    assertTrue(compared >= 3, "schema-node-rel, schema-node-pq and schema-node-s-rated");
+  }
+
+  /** {@code name:format(children)} of a captured native field. */
+  private static String tree(Map<?, ?> field) {
+    StringBuilder out = new StringBuilder();
+    out.append(field.get("name")).append(':').append(field.get("format")).append('(');
+    for (Object child : (List<?>) field.get("children")) {
+      out.append(tree((Map<?, ?>) child)).append(' ');
+    }
+    return out.append(')').toString();
+  }
+
+  /** The same rendering of an exported field, with the C Data format of its type. */
+  private static String tree(Field field) {
+    StringBuilder out = new StringBuilder();
+    out.append(field.getName()).append(':').append(format(field.getType())).append('(');
+    for (Field child : field.getChildren()) {
+      out.append(tree(child)).append(' ');
+    }
+    return out.append(')').toString();
+  }
+
+  private static String format(ArrowType type) {
+    return switch (type) {
+      case ArrowType.Struct ignored -> "+s";
+      case ArrowType.List ignored -> "+l";
+      case ArrowType.Utf8 ignored -> "u";
+      case ArrowType.LargeUtf8 ignored -> "U";
+      case ArrowType.Bool ignored -> "b";
+      case ArrowType.Date date -> "tdD";
+      case ArrowType.Int integer ->
+          switch (integer.getBitWidth()) {
+            case 8 -> integer.getIsSigned() ? "c" : "C";
+            case 16 -> integer.getIsSigned() ? "s" : "S";
+            case 32 -> integer.getIsSigned() ? "i" : "I";
+            case 64 -> integer.getIsSigned() ? "l" : "L";
+            default -> throw new AssertionError("no format for " + type);
+          };
+      case ArrowType.FloatingPoint floating ->
+          switch (floating.getPrecision()) {
+            case SINGLE -> "f";
+            case DOUBLE -> "g";
+            case HALF -> "e";
+          };
+      default -> throw new AssertionError("no format for " + type);
+    };
+  }
+
+  @Test
+  void outOfTrancheValuesFailBeforeAnyBatch() {
+    for (String query :
+        List.of(
+            "MATCH (n:P:M) RETURN n",
+            "MATCH (t:T) RETURN t",
+            "MATCH (a:P)-[r:KNOWS]-(b:P) RETURN r",
+            "MATCH (n:P) RETURN [n]")) {
+      UnsupportedFeatureException failure =
+          assertThrows(UnsupportedFeatureException.class, () -> connection.query(query), query);
+      assertEquals("LBJ-binder-unsupported-types", failure.diagnosticId(), query);
+    }
+    UnsupportedFeatureException collect =
+        assertThrows(
+            UnsupportedFeatureException.class,
+            () -> connection.query("MATCH (n:P) RETURN collect(n)"));
+    assertEquals("LBJ-function-unsupported-builtin", collect.diagnosticId());
+  }
+
+  @Test
+  void orderingAndMinimumOverValuesKeepNativeErrors() {
+    for (Object entry : (List<?>) manifest().get("refusals")) {
+      Map<?, ?> refusal = (Map<?, ?>) entry;
+      String statement = (String) refusal.get("statement");
+      BinderException failure =
+          assertThrows(
+              BinderException.class,
+              () -> connection.query(statement.substring(0, statement.length() - 1)),
+              statement);
+      String observation = (String) ((Map<?, ?>) refusal.get("oracle")).get("observation");
+      String nativeText = observation.substring("Error: ".length());
+      assertTrue(
+          failure.getMessage().startsWith(nativeText), failure.getMessage() + " vs " + nativeText);
+    }
+  }
+}

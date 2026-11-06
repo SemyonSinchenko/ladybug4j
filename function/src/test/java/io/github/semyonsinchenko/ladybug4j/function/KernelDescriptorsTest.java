@@ -72,7 +72,26 @@ class KernelDescriptorsTest {
       }
     }
     assertTrue(overloads > 30);
-    assertEquals(Set.copyOf(KernelDescriptors.all()), used, "descriptors without an overload");
+    // LABEL and PATTERN_PACK are the internal descriptors: the binder's _LABEL rewrite and the
+    // node/rel pattern evaluator use them, name lookup never reaches them, so no registered
+    // overload names them. Their internal overloads still match them exactly.
+    for (FunctionOverload internal :
+        List.of(FunctionRegistry.LABEL, FunctionRegistry.PATTERN_PACK)) {
+      KernelDescriptor descriptor =
+          KernelDescriptors.lookup(
+                  internal.scalarImplementation(),
+                  internal.parameterTypes().stream().map(LogicalTypeId::physicalType).toList())
+              .orElseThrow();
+      assertEquals(internal.nullRule(), descriptor.nullRule(), internal.toString());
+      assertEquals(internal.errorBehavior(), descriptor.errorBehavior(), internal.toString());
+      assertEquals(internal.vectorCapability(), descriptor.capability(), internal.toString());
+    }
+    Set<KernelDescriptor> registered = new HashSet<>(KernelDescriptors.all());
+    registered.removeIf(
+        d ->
+            d.implementation() == ScalarImplementation.LABEL
+                || d.implementation() == ScalarImplementation.PATTERN_PACK);
+    assertEquals(Set.copyOf(registered), used, "descriptors without an overload");
   }
 
   @Test
@@ -187,6 +206,8 @@ class KernelDescriptorsTest {
       }
     }
     expected
+        .append("LABEL[INTERNAL_ID, LIST] -> v1\n")
+        .append("PATTERN_PACK[ANY] -> v1\n")
         .append("STRUCT_PACK[ANY] -> v1\n")
         .append("STRUCT_EXTRACT[STRUCT, STRING] -> v1\n")
         .append("MAP_CREATION[LIST, LIST] -> v1\n")
@@ -227,7 +248,7 @@ class KernelDescriptorsTest {
         expected.append(minOrMax).append("[" + type + "] -> v1\n");
       }
     }
-    expected.append("bodies=dd9092f2ad1162f1032ea954ebd0502526fc904ea25fdc242dc15715426d725f\n");
+    expected.append("bodies=af9af993b2d57d4b83628f8e7637b0408e5e32f385d799a5db20bcb08988332e\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }

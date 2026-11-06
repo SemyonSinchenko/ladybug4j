@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
+import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 import java.util.Arrays;
 import java.util.List;
@@ -72,8 +73,10 @@ public sealed interface ExpressionDescription {
             case INT128 -> value == null || value instanceof Int128;
             case DATE -> value == null || value instanceof Integer;
             case STRING -> value == null || value instanceof Utf8Constant;
+            // A LIST literal is the LABEL rewrite's table-indexed STRING list.
+            case LIST -> value == null || value instanceof List<?>;
             // An INTERNAL_ID literal is only the typed null a cast gives a list's NULL element.
-            case ANY, LIST, ARRAY, STRUCT, MAP, UNION, INTERNAL_ID -> value == null;
+            case ANY, ARRAY, STRUCT, MAP, UNION, INTERNAL_ID -> value == null;
             case NODE,
                 REL,
                 RECURSIVE_REL,
@@ -153,14 +156,33 @@ public sealed interface ExpressionDescription {
     }
 
     private static int valueHash(Object value) {
-      return value instanceof Utf8Constant text
-          ? Arrays.hashCode(text.copyBytes())
-          : Objects.hashCode(value);
+      if (value instanceof Utf8Constant text) {
+        return Arrays.hashCode(text.copyBytes());
+      }
+      if (value instanceof List<?> values) {
+        int hash = 1;
+        for (Object element : values) {
+          hash = 31 * hash + valueHash(element);
+        }
+        return hash;
+      }
+      return Objects.hashCode(value);
     }
 
     private static boolean valueEquals(Object left, Object right) {
       if (left instanceof Utf8Constant l && right instanceof Utf8Constant r) {
         return Arrays.equals(l.copyBytes(), r.copyBytes());
+      }
+      if (left instanceof List<?> l && right instanceof List<?> r) {
+        if (l.size() != r.size()) {
+          return false;
+        }
+        for (int i = 0; i < l.size(); i++) {
+          if (!valueEquals(l.get(i), r.get(i))) {
+            return false;
+          }
+        }
+        return true;
       }
       return Objects.equals(left, right);
     }
@@ -258,6 +280,11 @@ public sealed interface ExpressionDescription {
         throw new IllegalArgumentException(
             "kernel " + kernel.implementation() + " does not implement " + overload.name());
       }
+      if (kernel.implementation() == ScalarImplementation.PATTERN_PACK
+          && type.id() != LogicalTypeId.NODE
+          && type.id() != LogicalTypeId.REL) {
+        throw new IllegalArgumentException("a pattern value has type NODE or REL, not " + type);
+      }
       if (!kernel.implementation().isVarLength()
           && kernel.inputTypes().size() != this.children.size()) {
         throw new IllegalArgumentException(
@@ -272,7 +299,10 @@ public sealed interface ExpressionDescription {
 
     @Override
     public EvaluatorFamily family() {
-      return EvaluatorFamily.FUNCTION;
+      // Native maps a node or relationship value to its own pattern evaluator family.
+      return kernel.implementation() == ScalarImplementation.PATTERN_PACK
+          ? EvaluatorFamily.NODE_REL
+          : EvaluatorFamily.FUNCTION;
     }
 
     @Override
@@ -337,6 +367,7 @@ public sealed interface ExpressionDescription {
       if (family == EvaluatorFamily.LITERAL
           || family == EvaluatorFamily.REFERENCE
           || family == EvaluatorFamily.FUNCTION
+          || family == EvaluatorFamily.NODE_REL
           || family == EvaluatorFamily.LAMBDA_PARAM
           || family == EvaluatorFamily.LIST_LAMBDA) {
         throw new IllegalArgumentException(family + " is an implemented family");

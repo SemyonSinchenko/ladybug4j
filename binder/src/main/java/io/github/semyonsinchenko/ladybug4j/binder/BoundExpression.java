@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.function.SideEffect;
 import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLambdaExpression;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -111,9 +112,40 @@ public sealed interface BoundExpression {
     return out.toString();
   }
 
+  /** The complete native value type of a node: {@code _ID}, {@code _LABEL}, then properties. */
+  static LogicalType nodeValueType(List<PropertyExpression> properties) {
+    List<LogicalType.StructField> fields = new ArrayList<>(properties.size() + 2);
+    fields.add(new LogicalType.StructField("_ID", LogicalType.INTERNAL_ID));
+    fields.add(new LogicalType.StructField("_LABEL", LogicalType.STRING));
+    for (PropertyExpression property : properties) {
+      fields.add(new LogicalType.StructField(property.propertyName(), property.type()));
+    }
+    return LogicalType.node(fields);
+  }
+
+  /**
+   * The complete native value type of a relationship: {@code _SRC}, {@code _DST}, {@code _LABEL},
+   * {@code _ID}, then the other properties in their union order.
+   */
+  static LogicalType relValueType(
+      List<PropertyExpression> properties, PropertyExpression internalId) {
+    List<LogicalType.StructField> fields = new ArrayList<>(properties.size() + 3);
+    fields.add(new LogicalType.StructField("_SRC", LogicalType.INTERNAL_ID));
+    fields.add(new LogicalType.StructField("_DST", LogicalType.INTERNAL_ID));
+    fields.add(new LogicalType.StructField("_LABEL", LogicalType.STRING));
+    fields.add(new LogicalType.StructField("_ID", LogicalType.INTERNAL_ID));
+    for (PropertyExpression property : properties) {
+      if (property != internalId && !property.isInternalId()) {
+        fields.add(new LogicalType.StructField(property.propertyName(), property.type()));
+      }
+    }
+    return LogicalType.rel(fields);
+  }
+
   /**
    * A node pattern ({@code PATTERN} of type {@code NODE}): bound table entries sorted by table ID,
-   * every property the entries define, and the internal-ID property {@code _ID}.
+   * every property the entries define, the internal-ID property {@code _ID}, and the complete
+   * native value type built once for the snapshot.
    */
   record NodeExpression(
       String uniqueName,
@@ -121,6 +153,8 @@ public sealed interface BoundExpression {
       List<CatalogEntry> entries,
       List<PropertyExpression> properties,
       PropertyExpression internalId,
+      LogicalType nodeType,
+      BoundExpression label,
       String alias,
       SourceSpan span)
       implements BoundExpression {
@@ -131,6 +165,8 @@ public sealed interface BoundExpression {
       entries = List.copyOf(entries);
       properties = List.copyOf(properties);
       Objects.requireNonNull(internalId, "internalId");
+      Objects.requireNonNull(nodeType, "nodeType");
+      Objects.requireNonNull(label, "label");
       Objects.requireNonNull(span, "span");
     }
 
@@ -141,7 +177,7 @@ public sealed interface BoundExpression {
 
     @Override
     public LogicalType type() {
-      return LogicalType.NODE;
+      return nodeType;
     }
 
     @Override
@@ -157,7 +193,7 @@ public sealed interface BoundExpression {
     @Override
     public NodeExpression withAlias(String alias) {
       return new NodeExpression(
-          uniqueName, variableName, entries, properties, internalId, alias, span);
+          uniqueName, variableName, entries, properties, internalId, nodeType, label, alias, span);
     }
 
     @Override
@@ -195,6 +231,8 @@ public sealed interface BoundExpression {
       String directionVariableName,
       List<PropertyExpression> properties,
       PropertyExpression internalId,
+      LogicalType relType,
+      BoundExpression label,
       Optional<RecursiveInfo> recursive,
       String alias,
       SourceSpan span)
@@ -213,6 +251,8 @@ public sealed interface BoundExpression {
       }
       properties = List.copyOf(properties);
       Objects.requireNonNull(internalId, "internalId");
+      Objects.requireNonNull(relType, "relType");
+      Objects.requireNonNull(label, "label");
       Objects.requireNonNull(recursive, "recursive");
       Objects.requireNonNull(span, "span");
     }
@@ -224,7 +264,7 @@ public sealed interface BoundExpression {
 
     @Override
     public LogicalType type() {
-      return recursive.isPresent() ? RECURSIVE_REL : LogicalType.REL;
+      return recursive.isPresent() ? RECURSIVE_REL : relType;
     }
 
     /** Whether this is a variable-length pattern. */
@@ -256,6 +296,8 @@ public sealed interface BoundExpression {
           directionVariableName,
           properties,
           internalId,
+          relType,
+          label,
           recursive,
           alias,
           span);

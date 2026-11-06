@@ -1,0 +1,11 @@
+(0 tuples)
+(0 columns)
+Time: <nondeterministic timings stripped>
+mode set as csv
+n
+"{_ID: 0:2499, _LABEL: P, id: 2499, name: p2499, age: 69, born: 2000-04-08, score: 99, tags: [t0,u]}"
+"{_ID: 0:2498, _LABEL: P, id: 2498, name: p2498, age: 68, born: 2000-03-07, score: 98, tags: [t2,u]}"
+"{_ID: 0:2497, _LABEL: P, id: 2497, name: p2497, age: 67, score: 97, tags: [t1,u]}"
+(3 tuples)
+(1 column)
+Time: <nondeterministic timings stripped>

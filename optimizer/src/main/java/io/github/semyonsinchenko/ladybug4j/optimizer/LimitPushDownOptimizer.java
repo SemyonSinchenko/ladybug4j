@@ -77,7 +77,7 @@ final class LimitPushDownOptimizer extends NativePass {
                 + ": capped at "
                 + (skip.orElse(0) + limit.getAsLong())
                 + " groups");
-        yield new Distinct(distinct.keys(), skip, limit, distinct.child());
+        yield new Distinct(distinct.keys(), distinct.payloads(), skip, limit, distinct.child());
       }
       case ScanNodeTable _,
           Extend _,

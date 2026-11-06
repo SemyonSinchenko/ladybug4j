@@ -1,0 +1,122 @@
+{
+ "captures": [
+  {
+   "label": "node-p",
+   "statement": "MATCH (n:P) RETURN n ORDER BY n.id;",
+   "expectedRowsFile": "graph-values-db/node-p.expected.json"
+  },
+  {
+   "label": "node-p-limit",
+   "statement": "MATCH (n:P) RETURN n ORDER BY n.id DESC LIMIT 3;",
+   "expectedRowsFile": "graph-values-db/node-p-limit.expected.json"
+  },
+  {
+   "label": "node-pq",
+   "statement": "MATCH (n:P:Q) WHERE n.id >= 980 AND n.id < 1050 RETURN n ORDER BY n.id;",
+   "expectedRowsFile": "graph-values-db/node-pq.expected.json"
+  },
+  {
+   "label": "node-q",
+   "statement": "MATCH (n:Q) RETURN n ORDER BY n.id;",
+   "expectedRowsFile": "graph-values-db/node-q.expected.json"
+  },
+  {
+   "label": "node-next-to-property",
+   "statement": "MATCH (n:P) WHERE n.id < 30 RETURN n.name, n AS m ORDER BY n.id;",
+   "expectedRowsFile": "graph-values-db/node-next-to-property.expected.json"
+  },
+  {
+   "label": "rel-knows",
+   "statement": "MATCH (a:P)-[r:KNOWS]->(b:P) RETURN r ORDER BY a.id, b.id;",
+   "expectedRowsFile": "graph-values-db/rel-knows.expected.json"
+  },
+  {
+   "label": "rel-knows-reversed",
+   "statement": "MATCH (b:P)<-[r:KNOWS]-(a:P) RETURN r ORDER BY a.id, b.id;",
+   "expectedRowsFile": "graph-values-db/rel-knows-reversed.expected.json"
+  },
+  {
+   "label": "rel-likes",
+   "statement": "MATCH (a)-[r:LIKES]->(b) RETURN r ORDER BY a.id, b.id;",
+   "expectedRowsFile": "graph-values-db/rel-likes.expected.json"
+  },
+  {
+   "label": "rel-likes-knows",
+   "statement": "MATCH (a:P)-[r:LIKES|KNOWS]->(b) WHERE a.id < 100 RETURN r ORDER BY a.id, b.id;",
+   "expectedRowsFile": "graph-values-db/rel-likes-knows.expected.json"
+  },
+  {
+   "label": "rel-likes-knows-reversed",
+   "statement": "MATCH (b)<-[r:LIKES|KNOWS]-(a:P) WHERE a.id < 100 RETURN r ORDER BY a.id, b.id;",
+   "expectedRowsFile": "graph-values-db/rel-likes-knows-reversed.expected.json"
+  },
+  {
+   "label": "rel-tagged",
+   "statement": "MATCH (a:P)-[r:TAGGED]->(t:T) RETURN r ORDER BY a.id;",
+   "expectedRowsFile": "graph-values-db/rel-tagged.expected.json"
+  },
+  {
+   "label": "distinct-node",
+   "statement": "MATCH (a:P)-[:KNOWS]->(b:P) RETURN DISTINCT b, b.id AS k ORDER BY k;",
+   "expectedRowsFile": "graph-values-db/distinct-node.expected.json"
+  },
+  {
+   "label": "grouped-node",
+   "statement": "MATCH (a:P)-[:KNOWS]->(b:P) WHERE b.id < 400 RETURN b.id AS k, b, count(*) ORDER BY k;",
+   "expectedRowsFile": "graph-values-db/grouped-node.expected.json"
+  },
+  {
+   "label": "node-s",
+   "statement": "MATCH (n:S) RETURN n ORDER BY n.id;",
+   "expectedRowsFile": "graph-values-db/node-s.expected.json"
+  },
+  {
+   "label": "rel-rated",
+   "statement": "MATCH (a:P)-[r:RATED]->(s:S) RETURN r ORDER BY a.id, s.id;",
+   "expectedRowsFile": "graph-values-db/rel-rated.expected.json"
+  }
+ ],
+ "refusals": [
+  {
+   "label": "order-by-node",
+   "statement": "MATCH (n:P) RETURN n ORDER BY n;",
+   "oracle": {
+    "exitCode": 0,
+    "observation": "Error: Binder exception: Cannot order by n. Order by NODE is not supported."
+   }
+  },
+  {
+   "label": "order-by-rel",
+   "statement": "MATCH ()-[r:KNOWS]->() RETURN r ORDER BY r;",
+   "oracle": {
+    "exitCode": 0,
+    "observation": "Error: Binder exception: Cannot order by r. Order by REL is not supported."
+   }
+  },
+  {
+   "label": "min-node",
+   "statement": "MATCH (n:P) RETURN min(n);",
+   "oracle": {
+    "exitCode": 0,
+    "observation": "Error: Binder exception: Function MIN did not receive correct arguments:"
+   }
+  }
+ ],
+ "arrowSchemas": [
+  {
+   "label": "schema-node-rel",
+   "statement": "MATCH (a:P)-[r:KNOWS]->(b:P) RETURN a, r LIMIT 1;",
+   "file": "graph-values-db/schema-node-rel.arrow-schema.json"
+  },
+  {
+   "label": "schema-node-pq",
+   "statement": "MATCH (n:P:Q) RETURN n LIMIT 1;",
+   "file": "graph-values-db/schema-node-pq.arrow-schema.json"
+  },
+  {
+   "label": "schema-node-s-rated",
+   "statement": "MATCH (a:P)-[r:RATED]->(s:S) RETURN s, r LIMIT 1;",
+   "file": "graph-values-db/schema-node-s-rated.arrow-schema.json"
+  }
+ ]
+}

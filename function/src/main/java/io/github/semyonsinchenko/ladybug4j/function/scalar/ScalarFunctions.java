@@ -71,7 +71,9 @@ public final class ScalarFunctions {
           MAP_VALUES,
           UNION_VALUE,
           UNION_TAG,
-          UNION_EXTRACT ->
+          UNION_EXTRACT,
+          LABEL,
+          PATTERN_PACK ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }
@@ -117,7 +119,9 @@ public final class ScalarFunctions {
           MAP_VALUES,
           UNION_VALUE,
           UNION_TAG,
-          UNION_EXTRACT ->
+          UNION_EXTRACT,
+          LABEL,
+          PATTERN_PACK ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }
@@ -163,7 +167,9 @@ public final class ScalarFunctions {
           MAP_VALUES,
           UNION_VALUE,
           UNION_TAG,
-          UNION_EXTRACT ->
+          UNION_EXTRACT,
+          LABEL,
+          PATTERN_PACK ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }
@@ -214,7 +220,9 @@ public final class ScalarFunctions {
           MAP_VALUES,
           UNION_VALUE,
           UNION_TAG,
-          UNION_EXTRACT ->
+          UNION_EXTRACT,
+          LABEL,
+          PATTERN_PACK ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }
@@ -284,7 +292,9 @@ public final class ScalarFunctions {
           MAP_VALUES,
           UNION_VALUE,
           UNION_TAG,
-          UNION_EXTRACT ->
+          UNION_EXTRACT,
+          LABEL,
+          PATTERN_PACK ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }
@@ -358,7 +368,9 @@ public final class ScalarFunctions {
           MAP_VALUES,
           UNION_VALUE,
           UNION_TAG,
-          UNION_EXTRACT ->
+          UNION_EXTRACT,
+          LABEL,
+          PATTERN_PACK ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }

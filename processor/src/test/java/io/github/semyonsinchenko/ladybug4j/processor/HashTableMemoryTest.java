@@ -4,13 +4,21 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
+import io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
@@ -476,6 +484,236 @@ class HashTableMemoryTest {
           bytes <= OperatorLocalState.BATCH_SHELL_BUDGET_BYTES,
           type + " append allocated " + bytes + " heap bytes per 256-row batch");
       partitions.close();
+    }
+  }
+
+  /**
+   * Change 113: node values stored as the payloads of their internal-ID keys, through the
+   * aggregate's find-or-append path with new keys every batch, allocate no more than the batch
+   * shell budget per batch, and governed memory only for new chunks, the geometric growth of each
+   * chunk's payload string region, and directory growth.
+   */
+  @Test
+  @Timeout(300)
+  void nodeValuePayloadsStayWithinTheShellBudget() {
+    LogicalType node =
+        LogicalType.node(
+            List.of(
+                new LogicalType.StructField("_ID", LogicalType.INTERNAL_ID),
+                new LogicalType.StructField("_LABEL", LogicalType.STRING),
+                new LogicalType.StructField("id", LogicalType.INT64),
+                new LogicalType.StructField("score", LogicalType.of(LogicalTypeId.INT32)),
+                new LogicalType.StructField("w", LogicalType.of(LogicalTypeId.DOUBLE))));
+    try (HashTableFixture fixture =
+        HashTableFixture.withPayload(
+            governor,
+            HashTableTest.options(4, 14, false),
+            List.of(LogicalType.INTERNAL_ID),
+            NestedVectors.layoutOf(node))) {
+      int rows = 256;
+      List<Object> values = new ArrayList<>(rows);
+      for (int i = 0; i < rows; i++) {
+        values.add(
+            NestedTestValues.struct(
+                new InternalId(0, i), "P", (long) i, i % 5 == 1 ? null : i, i + 0.5));
+      }
+      HashTable.WorkerPartitions partitions = fixture.table.openPartitions(governor, 0, 0, rows);
+      // Large enough that the measured batches never reset the directory and seal partitions.
+      partitions.openDirectory(1 << 20);
+      int[] tuples = new int[rows];
+      for (int i = 0; i < tuples.length; i++) {
+        tuples[i] = i;
+      }
+      int[] keyFlat = {-1};
+      int[] payloadFlat = {-1};
+      long[] handles = new long[rows];
+      long[] next = {0};
+      Object[][] keyRows = new Object[rows][];
+      for (int i = 0; i < rows; i++) {
+        keyRows[i] = new Object[] {new long[] {0, i}};
+      }
+      VectorView[] keys = fixture.load(keyRows, 0, rows);
+      // After the load, whose chunk reset clears every vector of the chunk, payloads included.
+      NestedTestValues.write(fixture.ids, values);
+      VectorView[] payloads = {fixture.ids.view()};
+      VectorView hashes = fixture.hashes.view();
+      Runnable batch =
+          () -> {
+            // New internal-ID keys every batch: rewrite the key offsets and hashes in place.
+            long base = next[0];
+            for (int i = 0; i < rows; i++) {
+              keys[0].setId(i, 0, base + i);
+              hashes.setLong(i, 0x9E3779B97F4A7C15L * (base + i + 1));
+            }
+            next[0] += rows;
+            partitions.findOrAppend(
+                keys, keyFlat, hashes, payloads, payloadFlat, tuples, rows, handles);
+          };
+      long firstOwners = governor.metrics().snapshot().ownersAllocated();
+      for (int i = 0; i < 300; i++) {
+        batch.run();
+      }
+      long resets = partitions.resets();
+      long bytes = AllocationBudget.bytesPerIteration(200, 100, batch);
+      long owners = governor.metrics().snapshot().ownersAllocated() - firstOwners;
+      long newResets = partitions.resets() - resets;
+      // Per chunk: its region, plus the 1-byte-per-row label region, which starts at >= 2 bytes and
+      // at least doubles per growth, so it takes <= 1 + ceil(log2(rows)) owners; the directory
+      // doubles from 2^10 to at most 2^20 slots. Allocating per batch would cost ~1 owner per
+      // batch and partition, ~1,000 per full chunk.
+      long bound = 20 - 10; // directory doublings from 2^10 to 2^20 slots
+      long chunks = 0;
+      for (int p = 0; p < 16; p++) {
+        for (int c = 0; c < partitions.chunkCount(p); c++) {
+          int chunkRows = partitions.chunkRows(p, c);
+          bound += 2 + (64 - Long.numberOfLeadingZeros(Math.max(1, chunkRows - 1)));
+          chunks++;
+        }
+      }
+      String measured = owners + " owners, bound " + bound + ", " + chunks + " chunks";
+      assertEquals(0, newResets, measured + ", " + newResets + " resets");
+      assertTrue(owners <= bound, measured);
+      assertTrue(
+          bytes <= OperatorLocalState.BATCH_SHELL_BUDGET_BYTES,
+          "node payload append allocated " + bytes + " heap bytes per 256-row batch");
+      partitions.closeDirectory();
+      partitions.close();
+    }
+  }
+
+  /**
+   * Hash-aggregate requirement "Graph value payloads": node values with INT32, DOUBLE, STRING and
+   * LIST(STRING) leaves and nulls, stored as the payloads of new internal-ID keys every batch
+   * through the aggregate's find-or-append path, stay within the batch shell heap budget without a
+   * directory reset, and the stored payloads read back through the scan's payload gather as the
+   * input values. Governed owners are not bounded here: the payload store's string and list regions
+   * grow geometrically within a chunk.
+   */
+  @Test
+  @Timeout(300)
+  void nodeValuePayloadsWithListsStayWithinTheShellBudget() {
+    List<LogicalType.StructField> properties =
+        List.of(
+            new LogicalType.StructField("id", LogicalType.INT64),
+            new LogicalType.StructField("score", LogicalType.of(LogicalTypeId.INT32)),
+            new LogicalType.StructField("w", LogicalType.of(LogicalTypeId.DOUBLE)),
+            new LogicalType.StructField("tags", LogicalType.list(LogicalType.STRING)));
+    List<Object> values = new ArrayList<>();
+    for (int i = 0; i < PAYLOAD_ROWS; i++) {
+      values.add(
+          NestedTestValues.struct(
+              new InternalId(0, i),
+              "P",
+              (long) i,
+              i % 5 == 1 ? null : i,
+              i % 7 == 2 ? null : i + 0.5,
+              i % 3 == 0
+                  ? null
+                  : i % 3 == 1 ? NestedTestValues.list() : NestedTestValues.list("t" + i, null)));
+    }
+    checkStoredNodePayloads(properties, values);
+  }
+
+  private static final int PAYLOAD_ROWS = 256;
+
+  /**
+   * Stores node values of {@code properties} (after {@code _ID} and {@code _LABEL}) as the payloads
+   * of new internal-ID keys every batch and checks: no directory reset, the batch shell heap
+   * budget, and that the first and last batches' stored payloads read back as {@code values}, with
+   * DOUBLE leaves as raw bits.
+   */
+  private void checkStoredNodePayloads(
+      List<LogicalType.StructField> properties, List<Object> values) {
+    List<LogicalType.StructField> fields = new ArrayList<>();
+    fields.add(new LogicalType.StructField("_ID", LogicalType.INTERNAL_ID));
+    fields.add(new LogicalType.StructField("_LABEL", LogicalType.STRING));
+    fields.addAll(properties);
+    LogicalType node = LogicalType.node(fields);
+    VectorLayout layout = NestedVectors.layoutOf(node);
+    try (HashTableFixture fixture =
+        HashTableFixture.withPayload(
+            governor,
+            HashTableTest.options(4, 14, false),
+            List.of(LogicalType.INTERNAL_ID),
+            layout)) {
+      int rows = PAYLOAD_ROWS;
+      HashTable.WorkerPartitions partitions = fixture.table.openPartitions(governor, 0, 0, rows);
+      // Large enough that the measured batches never reset the directory and seal partitions.
+      partitions.openDirectory(1 << 20);
+      int[] tuples = new int[rows];
+      for (int i = 0; i < tuples.length; i++) {
+        tuples[i] = i;
+      }
+      int[] keyFlat = {-1};
+      int[] payloadFlat = {-1};
+      long[] handles = new long[rows];
+      long[] next = {0};
+      Object[][] keyRows = new Object[rows][];
+      for (int i = 0; i < rows; i++) {
+        keyRows[i] = new Object[] {new long[] {0, i}};
+      }
+      VectorView[] keys = fixture.load(keyRows, 0, rows);
+      // After the load, whose chunk reset clears every vector of the chunk, payloads included.
+      NestedTestValues.write(fixture.ids, values);
+      VectorView[] payloads = {fixture.ids.view()};
+      VectorView hashes = fixture.hashes.view();
+      Runnable batch =
+          () -> {
+            // New internal-ID keys every batch: rewrite the key offsets and hashes in place.
+            long base = next[0];
+            for (int i = 0; i < rows; i++) {
+              keys[0].setId(i, 0, base + i);
+              hashes.setLong(i, 0x9E3779B97F4A7C15L * (base + i + 1));
+            }
+            next[0] += rows;
+            partitions.findOrAppend(
+                keys, keyFlat, hashes, payloads, payloadFlat, tuples, rows, handles);
+          };
+      batch.run();
+      long[] firstHandles = handles.clone();
+      for (int i = 1; i < 300; i++) {
+        batch.run();
+      }
+      long resets = partitions.resets();
+      long bytes = AllocationBudget.bytesPerIteration(200, 100, batch);
+      assertEquals(0, partitions.resets() - resets, "directory resets");
+      assertTrue(
+          bytes <= OperatorLocalState.BATCH_SHELL_BUDGET_BYTES,
+          "node payload append allocated " + bytes + " heap bytes per 256-row batch");
+      // The first and last batches' entries, read from the published table as the aggregate scan
+      // reads them, hold the values stored at their first insert.
+      partitions.closeDirectory();
+      fixture.table.publish(0, partitions);
+      fixture.table.finalizeRuns();
+      try (TableColumnGather.Nested nested = TableColumnGather.nested(layout, governor);
+          ValueVector out =
+              ValueVector.allocate(
+                  layout, TestPlans.capacity(), fixture.chunk.state(), governor, fixture.scope)) {
+        for (long[] entries : new long[][] {firstHandles, handles}) {
+          TableColumnGather.write(
+              fixture.table,
+              TableColumnGather.Part.PAYLOAD,
+              ValueForm.of(layout),
+              0,
+              entries,
+              tuples,
+              rows,
+              out,
+              rows,
+              nested,
+              governor.metrics());
+          for (int i = 0; i < rows; i++) {
+            List<Object> expected = new ArrayList<>();
+            for (Object field : ((NestedTestValues.Struct) values.get(i)).fields()) {
+              expected.add(field instanceof Double d ? Double.doubleToRawLongBits(d) : field);
+            }
+            assertEquals(
+                new NestedTestValues.Struct(expected),
+                NestedTestValues.read(out.view(), i),
+                "stored payload " + i);
+          }
+        }
+      }
     }
   }
 

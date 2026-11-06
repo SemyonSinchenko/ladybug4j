@@ -1,0 +1,126 @@
+Opening the database at path: /var/home/sem/github/ladybug4j/fixtures/native-v49/csr-scan/graph-values-db/graph-values-db in read-only mode.
+Enter ":help" for usage hints.
+(0 tuples)
+(0 columns)
+Time: 3.16ms (compiling), 0.02ms (executing)
+mode set as csv
+k,b,COUNT_STAR()
+0,"{_ID: 0:0, _LABEL: P, id: 0, name: p0, age: 20, born: 2000-01-01, score: 0, tags: [t0,]}",1
+1,"{_ID: 0:1, _LABEL: P, id: 1, name: p1, born: 2000-02-02, score: 1, tags: [t1,u]}",1
+2,"{_ID: 0:2, _LABEL: P, id: 2, name: p2, age: 22, born: 2000-03-03, score: 2, tags: [t2,u]}",1
+3,"{_ID: 0:3, _LABEL: P, id: 3, age: 23, born: 2000-04-04, score: 3, tags: [t0,u]}",1
+8,"{_ID: 0:8, _LABEL: P, id: 8, name: p8, age: 28, born: 2000-09-09, score: 8}",1
+10,"{_ID: 0:10, _LABEL: P, id: 10, age: 30, born: 2000-11-11, score: 10, tags: [t1,u]}",1
+15,"{_ID: 0:15, _LABEL: P, id: 15, name: p15, age: 35, born: 2000-04-16, score: 15, tags: [t0,u]}",1
+17,"{_ID: 0:17, _LABEL: P, id: 17, age: 37, born: 2000-06-18, tags: [t2,u]}",1
+22,"{_ID: 0:22, _LABEL: P, id: 22, name: p22, age: 42, score: 22, tags: [t1,u]}",1
+24,"{_ID: 0:24, _LABEL: P, id: 24, age: 44, born: 2000-01-25, score: 24, tags: [t0,]}",1
+29,"{_ID: 0:29, _LABEL: P, id: 29, name: p29, age: 49, born: 2000-06-02, score: 29, tags: [t2,u]}",1
+31,"{_ID: 0:31, _LABEL: P, id: 31, score: 31, tags: [t1,u]}",1
+36,"{_ID: 0:36, _LABEL: P, id: 36, name: p36, born: 2000-01-09, score: 36, tags: [t0,]}",1
+38,"{_ID: 0:38, _LABEL: P, id: 38, age: 58, born: 2000-03-11, score: 38, tags: [t2,u]}",1
+43,"{_ID: 0:43, _LABEL: P, id: 43, name: p43, age: 63, born: 2000-08-16, score: 43, tags: [t1,u]}",1
+45,"{_ID: 0:45, _LABEL: P, id: 45, age: 65, born: 2000-10-18, score: 45, tags: [t0,u]}",1
+50,"{_ID: 0:50, _LABEL: P, id: 50, name: p50, age: 20, born: 2000-03-23, tags: [t2,u]}",1
+52,"{_ID: 0:52, _LABEL: P, id: 52, age: 22, born: 2000-05-25, score: 52, tags: [t1,]}",1
+57,"{_ID: 0:57, _LABEL: P, id: 57, name: p57, age: 27, born: 2000-10-02, score: 57, tags: [t0,u]}",1
+59,"{_ID: 0:59, _LABEL: P, id: 59, age: 29, born: 2000-12-04, score: 59, tags: [t2,u]}",1
+64,"{_ID: 0:64, _LABEL: P, id: 64, name: p64, age: 34, born: 2000-05-09, score: 64, tags: [t1,]}",1
+66,"{_ID: 0:66, _LABEL: P, id: 66, born: 2000-07-11, score: 66, tags: [t0,u]}",1
+71,"{_ID: 0:71, _LABEL: P, id: 71, name: p71, born: 2000-12-16, score: 71, tags: [t2,u]}",1
+73,"{_ID: 0:73, _LABEL: P, id: 73, age: 43, born: 2000-02-18, score: 73}",1
+78,"{_ID: 0:78, _LABEL: P, id: 78, name: p78, age: 48, born: 2000-07-23, score: 78, tags: [t0,u]}",1
+80,"{_ID: 0:80, _LABEL: P, id: 80, age: 50, born: 2000-09-25, score: 80, tags: [t2,]}",1
+85,"{_ID: 0:85, _LABEL: P, id: 85, name: p85, age: 55, score: 85, tags: [t1,u]}",1
+87,"{_ID: 0:87, _LABEL: P, id: 87, age: 57, born: 2000-04-04, score: 87, tags: [t0,u]}",1
+92,"{_ID: 0:92, _LABEL: P, id: 92, name: p92, age: 62, born: 2000-09-09, score: 92, tags: [t2,]}",1
+94,"{_ID: 0:94, _LABEL: P, id: 94, age: 64, tags: [t1,u]}",1
+99,"{_ID: 0:99, _LABEL: P, id: 99, name: p99, age: 69, born: 2000-04-16, score: 99}",1
+101,"{_ID: 0:101, _LABEL: P, id: 101, born: 2000-06-18, score: 1, tags: [t2,u]}",1
+106,"{_ID: 0:106, _LABEL: P, id: 106, name: p106, born: 2000-11-23, score: 6, tags: [t1,u]}",1
+108,"{_ID: 0:108, _LABEL: P, id: 108, age: 28, born: 2000-01-25, score: 8, tags: [t0,]}",1
+113,"{_ID: 0:113, _LABEL: P, id: 113, name: p113, age: 33, born: 2000-06-02, score: 13, tags: [t2,u]}",1
+115,"{_ID: 0:115, _LABEL: P, id: 115, age: 35, born: 2000-08-04, score: 15, tags: [t1,u]}",1
+120,"{_ID: 0:120, _LABEL: P, id: 120, name: p120, age: 40, born: 2000-01-09, score: 20, tags: [t0,]}",1
+122,"{_ID: 0:122, _LABEL: P, id: 122, age: 42, born: 2000-03-11, score: 22, tags: [t2,u]}",1
+127,"{_ID: 0:127, _LABEL: P, id: 127, name: p127, age: 47, born: 2000-08-16, tags: [t1,u]}",1
+129,"{_ID: 0:129, _LABEL: P, id: 129, age: 49, born: 2000-10-18, score: 29, tags: [t0,u]}",1
+134,"{_ID: 0:134, _LABEL: P, id: 134, name: p134, age: 54, born: 2000-03-23, score: 34, tags: [t2,u]}",1
+136,"{_ID: 0:136, _LABEL: P, id: 136, born: 2000-05-25, score: 36, tags: [t1,]}",1
+141,"{_ID: 0:141, _LABEL: P, id: 141, name: p141, born: 2000-10-02, score: 41, tags: [t0,u]}",1
+143,"{_ID: 0:143, _LABEL: P, id: 143, age: 63, born: 2000-12-04, score: 43, tags: [t2,u]}",1
+148,"{_ID: 0:148, _LABEL: P, id: 148, name: p148, age: 68, score: 48, tags: [t1,]}",1
+150,"{_ID: 0:150, _LABEL: P, id: 150, age: 20, born: 2000-07-11, score: 50, tags: [t0,u]}",1
+155,"{_ID: 0:155, _LABEL: P, id: 155, name: p155, age: 25, born: 2000-12-16, score: 55, tags: [t2,u]}",1
+157,"{_ID: 0:157, _LABEL: P, id: 157, age: 27, score: 57, tags: [t1,u]}",1
+162,"{_ID: 0:162, _LABEL: P, id: 162, name: p162, age: 32, born: 2000-07-23, score: 62, tags: [t0,u]}",1
+164,"{_ID: 0:164, _LABEL: P, id: 164, age: 34, born: 2000-09-25, score: 64}",1
+169,"{_ID: 0:169, _LABEL: P, id: 169, name: p169, age: 39, born: 2000-02-02, score: 69, tags: [t1,u]}",1
+171,"{_ID: 0:171, _LABEL: P, id: 171, born: 2000-04-04, tags: [t0,u]}",1
+176,"{_ID: 0:176, _LABEL: P, id: 176, name: p176, born: 2000-09-09, score: 76, tags: [t2,]}",1
+178,"{_ID: 0:178, _LABEL: P, id: 178, age: 48, born: 2000-11-11, score: 78, tags: [t1,u]}",1
+183,"{_ID: 0:183, _LABEL: P, id: 183, name: p183, age: 53, born: 2000-04-16, score: 83, tags: [t0,u]}",1
+185,"{_ID: 0:185, _LABEL: P, id: 185, age: 55, born: 2000-06-18, score: 85, tags: [t2,u]}",1
+190,"{_ID: 0:190, _LABEL: P, id: 190, name: p190, age: 60, born: 2000-11-23, score: 90}",1
+192,"{_ID: 0:192, _LABEL: P, id: 192, age: 62, born: 2000-01-25, score: 92, tags: [t0,]}",1
+197,"{_ID: 0:197, _LABEL: P, id: 197, name: p197, age: 67, born: 2000-06-02, score: 97, tags: [t2,u]}",1
+199,"{_ID: 0:199, _LABEL: P, id: 199, age: 69, born: 2000-08-04, score: 99, tags: [t1,u]}",1
+204,"{_ID: 0:204, _LABEL: P, id: 204, name: p204, age: 24, born: 2000-01-09, tags: [t0,]}",1
+206,"{_ID: 0:206, _LABEL: P, id: 206, born: 2000-03-11, score: 6, tags: [t2,u]}",1
+211,"{_ID: 0:211, _LABEL: P, id: 211, name: p211, score: 11, tags: [t1,u]}",1
+213,"{_ID: 0:213, _LABEL: P, id: 213, age: 33, born: 2000-10-18, score: 13, tags: [t0,u]}",1
+218,"{_ID: 0:218, _LABEL: P, id: 218, name: p218, age: 38, born: 2000-03-23, score: 18, tags: [t2,u]}",1
+220,"{_ID: 0:220, _LABEL: P, id: 220, age: 40, score: 20, tags: [t1,]}",1
+225,"{_ID: 0:225, _LABEL: P, id: 225, name: p225, age: 45, born: 2000-10-02, score: 25, tags: [t0,u]}",1
+227,"{_ID: 0:227, _LABEL: P, id: 227, age: 47, born: 2000-12-04, score: 27, tags: [t2,u]}",1
+232,"{_ID: 0:232, _LABEL: P, id: 232, name: p232, age: 52, born: 2000-05-09, score: 32, tags: [t1,]}",1
+234,"{_ID: 0:234, _LABEL: P, id: 234, age: 54, born: 2000-07-11, score: 34, tags: [t0,u]}",1
+239,"{_ID: 0:239, _LABEL: P, id: 239, name: p239, age: 59, born: 2000-12-16, score: 39, tags: [t2,u]}",1
+241,"{_ID: 0:241, _LABEL: P, id: 241, born: 2000-02-18, score: 41, tags: [t1,u]}",1
+246,"{_ID: 0:246, _LABEL: P, id: 246, name: p246, born: 2000-07-23, score: 46, tags: [t0,u]}",1
+248,"{_ID: 0:248, _LABEL: P, id: 248, age: 68, born: 2000-09-25, tags: [t2,]}",1
+253,"{_ID: 0:253, _LABEL: P, id: 253, name: p253, age: 23, born: 2000-02-02, score: 53, tags: [t1,u]}",1
+255,"{_ID: 0:255, _LABEL: P, id: 255, age: 25, born: 2000-04-04, score: 55}",1
+260,"{_ID: 0:260, _LABEL: P, id: 260, name: p260, age: 30, born: 2000-09-09, score: 60, tags: [t2,]}",1
+262,"{_ID: 0:262, _LABEL: P, id: 262, age: 32, born: 2000-11-11, score: 62, tags: [t1,u]}",1
+267,"{_ID: 0:267, _LABEL: P, id: 267, name: p267, age: 37, born: 2000-04-16, score: 67, tags: [t0,u]}",1
+269,"{_ID: 0:269, _LABEL: P, id: 269, age: 39, born: 2000-06-18, score: 69, tags: [t2,u]}",1
+274,"{_ID: 0:274, _LABEL: P, id: 274, name: p274, age: 44, score: 74, tags: [t1,u]}",1
+276,"{_ID: 0:276, _LABEL: P, id: 276, born: 2000-01-25, score: 76, tags: [t0,]}",1
+281,"{_ID: 0:281, _LABEL: P, id: 281, name: p281, born: 2000-06-02}",1
+283,"{_ID: 0:283, _LABEL: P, id: 283, age: 53, score: 83, tags: [t1,u]}",1
+288,"{_ID: 0:288, _LABEL: P, id: 288, name: p288, age: 58, born: 2000-01-09, score: 88, tags: [t0,]}",1
+290,"{_ID: 0:290, _LABEL: P, id: 290, age: 60, born: 2000-03-11, score: 90, tags: [t2,u]}",1
+295,"{_ID: 0:295, _LABEL: P, id: 295, name: p295, age: 65, born: 2000-08-16, score: 95, tags: [t1,u]}",1
+297,"{_ID: 0:297, _LABEL: P, id: 297, age: 67, born: 2000-10-18, score: 97, tags: [t0,u]}",1
+302,"{_ID: 0:302, _LABEL: P, id: 302, name: p302, age: 22, born: 2000-03-23, score: 2, tags: [t2,u]}",1
+304,"{_ID: 0:304, _LABEL: P, id: 304, age: 24, born: 2000-05-25, score: 4, tags: [t1,]}",1
+309,"{_ID: 0:309, _LABEL: P, id: 309, name: p309, age: 29, born: 2000-10-02, score: 9, tags: [t0,u]}",1
+311,"{_ID: 0:311, _LABEL: P, id: 311, born: 2000-12-04, score: 11, tags: [t2,u]}",1
+316,"{_ID: 0:316, _LABEL: P, id: 316, name: p316, born: 2000-05-09, score: 16, tags: [t1,]}",1
+318,"{_ID: 0:318, _LABEL: P, id: 318, age: 38, born: 2000-07-11, score: 18, tags: [t0,u]}",1
+323,"{_ID: 0:323, _LABEL: P, id: 323, name: p323, age: 43, born: 2000-12-16, score: 23, tags: [t2,u]}",1
+325,"{_ID: 0:325, _LABEL: P, id: 325, age: 45, born: 2000-02-18, tags: [t1,u]}",1
+330,"{_ID: 0:330, _LABEL: P, id: 330, name: p330, age: 50, born: 2000-07-23, score: 30, tags: [t0,u]}",1
+332,"{_ID: 0:332, _LABEL: P, id: 332, age: 52, born: 2000-09-25, score: 32, tags: [t2,]}",1
+337,"{_ID: 0:337, _LABEL: P, id: 337, name: p337, age: 57, score: 37, tags: [t1,u]}",1
+339,"{_ID: 0:339, _LABEL: P, id: 339, age: 59, born: 2000-04-04, score: 39, tags: [t0,u]}",1
+344,"{_ID: 0:344, _LABEL: P, id: 344, name: p344, age: 64, born: 2000-09-09, score: 44, tags: [t2,]}",1
+346,"{_ID: 0:346, _LABEL: P, id: 346, score: 46}",1
+351,"{_ID: 0:351, _LABEL: P, id: 351, name: p351, born: 2000-04-16, score: 51, tags: [t0,u]}",1
+353,"{_ID: 0:353, _LABEL: P, id: 353, age: 23, born: 2000-06-18, score: 53, tags: [t2,u]}",1
+358,"{_ID: 0:358, _LABEL: P, id: 358, name: p358, age: 28, born: 2000-11-23, tags: [t1,u]}",1
+360,"{_ID: 0:360, _LABEL: P, id: 360, age: 30, born: 2000-01-25, score: 60, tags: [t0,]}",1
+365,"{_ID: 0:365, _LABEL: P, id: 365, name: p365, age: 35, born: 2000-06-02, score: 65, tags: [t2,u]}",1
+367,"{_ID: 0:367, _LABEL: P, id: 367, age: 37, born: 2000-08-04, score: 67, tags: [t1,u]}",1
+372,"{_ID: 0:372, _LABEL: P, id: 372, name: p372, age: 42, born: 2000-01-09, score: 72}",1
+374,"{_ID: 0:374, _LABEL: P, id: 374, age: 44, born: 2000-03-11, score: 74, tags: [t2,u]}",1
+379,"{_ID: 0:379, _LABEL: P, id: 379, name: p379, age: 49, born: 2000-08-16, score: 79, tags: [t1,u]}",1
+381,"{_ID: 0:381, _LABEL: P, id: 381, born: 2000-10-18, score: 81, tags: [t0,u]}",1
+386,"{_ID: 0:386, _LABEL: P, id: 386, name: p386, born: 2000-03-23, score: 86, tags: [t2,u]}",1
+388,"{_ID: 0:388, _LABEL: P, id: 388, age: 58, born: 2000-05-25, score: 88, tags: [t1,]}",1
+393,"{_ID: 0:393, _LABEL: P, id: 393, name: p393, age: 63, born: 2000-10-02, score: 93, tags: [t0,u]}",1
+395,"{_ID: 0:395, _LABEL: P, id: 395, age: 65, born: 2000-12-04, score: 95, tags: [t2,u]}",1
+(116 tuples)
+(3 columns)
+Time: 7.76ms (compiling), 1.09ms (executing)

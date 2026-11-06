@@ -32,7 +32,8 @@ public final class BooleanFolding {
         case BoundValue.Int64Value _,
             BoundValue.Int128Value _,
             BoundValue.DateValue _,
-            BoundValue.StringValue _ ->
+            BoundValue.StringValue _,
+            BoundValue.StringListValue _ ->
             Value.UNKNOWN;
       };
     }

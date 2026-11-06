@@ -61,12 +61,18 @@ final class PlanBuilder {
     return conjuncts;
   }
 
-  /** The trivial-node bitset: nodes without a collected non-ID property. */
+  /**
+   * The trivial-node bitset: nodes without a collected non-ID property whose whole value is not
+   * read.
+   */
   static long trivialNodes(
-      List<NodeExpression> nodes, Map<String, List<PropertyExpression>> properties) {
+      List<NodeExpression> nodes,
+      Map<String, List<PropertyExpression>> properties,
+      Set<String> valueNodes) {
     long result = 0;
     for (int i = 0; i < nodes.size(); i++) {
-      if (scannedProperties(nodes.get(i), properties).isEmpty()) {
+      if (scannedProperties(nodes.get(i), properties).isEmpty()
+          && !valueNodes.contains(nodes.get(i).uniqueName())) {
         result |= 1L << i;
       }
     }

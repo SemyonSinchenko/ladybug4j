@@ -73,6 +73,7 @@ public final class Planner {
 
   private int nextGraphPlan;
   private Map<String, List<PropertyExpression>> properties = Map.of();
+  private Set<String> valueNodes = Set.of();
   private PlanningContext context = new PlanningContext();
 
   /** A planner that consumes {@code graphPlans}, one per query graph, in planning order. */
@@ -102,8 +103,9 @@ public final class Planner {
     List<LogicalOperator> graphPlans = new ArrayList<>();
     for (NormalizedSingleQuery single : supportedQuery(statement).singleQueries()) {
       Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(single);
+      Set<String> valueNodes = PropertyCollector.valueNodes(single);
       for (BoundMatchClause clause : matchClauses(single)) {
-        for (PlanBuilder builder : graphBuilders(clause, properties)) {
+        for (PlanBuilder builder : graphBuilders(clause, properties, valueNodes)) {
           graphPlans.add(QueryGraphPlanner.plan(builder));
         }
       }
@@ -129,8 +131,9 @@ public final class Planner {
     int expected = 0;
     for (NormalizedSingleQuery single : query.singleQueries()) {
       Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(single);
+      Set<String> valueNodes = PropertyCollector.valueNodes(single);
       for (BoundMatchClause clause : matchClauses(single)) {
-        expected += graphBuilders(clause, properties).size();
+        expected += graphBuilders(clause, properties, valueNodes).size();
       }
     }
     if (graphPlans.size() != expected) {
@@ -205,6 +208,7 @@ public final class Planner {
   /** Resets the planning state for {@code single}: its properties and a fresh context. */
   void beginSingleQuery(NormalizedSingleQuery single) {
     properties = PropertyCollector.collect(single);
+    valueNodes = PropertyCollector.valueNodes(single);
     context = new PlanningContext();
   }
 
@@ -320,7 +324,7 @@ public final class Planner {
    */
   private LogicalOperator planQueryGraphCollection(
       BoundMatchClause clause, List<BoundExpression> predicates) {
-    List<PlanBuilder> builders = graphBuilders(clause, properties);
+    List<PlanBuilder> builders = graphBuilders(clause, properties, valueNodes);
     LogicalOperator plan = null;
     List<BoundExpression> assigned = new ArrayList<>();
     for (PlanBuilder builder : builders) {
@@ -420,7 +424,9 @@ public final class Planner {
    * it: those with variables, all in that graph, not taken by an earlier graph.
    */
   static List<PlanBuilder> graphBuilders(
-      BoundMatchClause clause, Map<String, List<PropertyExpression>> properties) {
+      BoundMatchClause clause,
+      Map<String, List<PropertyExpression>> properties,
+      Set<String> valueNodes) {
     List<BoundExpression> conjuncts = conjuncts(clause);
     boolean[] evaluated = new boolean[conjuncts.size()];
     List<PlanBuilder> result = new ArrayList<>();
@@ -434,7 +440,8 @@ public final class Planner {
         }
       }
       QueryGraphContext context =
-          new QueryGraphContext(graph, PlanBuilder.trivialNodes(graph.nodes(), properties));
+          new QueryGraphContext(
+              graph, PlanBuilder.trivialNodes(graph.nodes(), properties, valueNodes));
       result.add(new PlanBuilder(context, assigned, properties));
     }
     return result;
@@ -489,18 +496,32 @@ public final class Planner {
       }
       inputs.addAll(body.groupByExpressions());
       plan = projection(plan, inputs);
+      ValueKeys grouped = ValueKeys.of(body.groupByExpressions());
       plan =
           FlattenRules.flattenChildren(
               new Aggregate(
-                  body.groupByExpressions(),
+                  grouped.keys(),
+                  grouped.payloads(),
                   aggregates,
                   plan,
                   aggregateCandidates(body, aggregates, plan)));
     }
     boolean ordered = !body.orderByExpressions().isEmpty();
     if (body.distinct()) {
-      plan = projection(plan, projection);
-      plan = distinct(plan, projection);
+      ValueKeys distinct = ValueKeys.of(projection);
+      if (distinct.payloads().isEmpty()) {
+        plan = projection(plan, projection);
+        plan = distinct(plan, projection, List.of());
+      } else {
+        // The keys and payloads are projected, deduplicated, then reduced to the projection.
+        List<BoundExpression> inputs = new ArrayList<>(distinct.keys());
+        inputs.addAll(distinct.payloads());
+        plan = projection(plan, inputs);
+        plan = distinct(plan, distinct.keys(), distinct.payloads());
+        if (!ordered) {
+          plan = projection(plan, projection);
+        }
+      }
       if (ordered) {
         plan = orderBy(plan, projection, body);
         plan = projection(plan, projection);
@@ -524,8 +545,60 @@ public final class Planner {
     return FlattenRules.flattenChildren(new Projection(expressions, plan));
   }
 
-  private static LogicalOperator distinct(LogicalOperator plan, List<BoundExpression> keys) {
-    return FlattenRules.flattenChildren(new Distinct(keys, plan));
+  private static LogicalOperator distinct(
+      LogicalOperator plan, List<BoundExpression> keys, List<BoundExpression> payloads) {
+    return FlattenRules.flattenChildren(new Distinct(keys, payloads, plan));
+  }
+
+  /**
+   * The graph-value case of native {@code AggKeyDependencyOptimizer} (change 113, D5), applied at
+   * planning because that pass is a placeholder: a node or relationship value key becomes a payload
+   * of its internal-ID key, which is kept or added in the value's place. Within a snapshot a value
+   * is a function of its internal ID, so the groups are the same. Every other key stays a key.
+   */
+  record ValueKeys(List<BoundExpression> keys, List<BoundExpression> payloads) {
+
+    static ValueKeys of(List<BoundExpression> expressions) {
+      List<BoundExpression> keys = new ArrayList<>();
+      List<BoundExpression> payloads = new ArrayList<>();
+      // A key is deduplicated only against an internal ID added for a value; repeated plain keys
+      // stay repeated, as before.
+      List<BoundExpression> valueIds = new ArrayList<>();
+      for (BoundExpression expression : expressions) {
+        BoundExpression id = valueId(expression);
+        if (id == null) {
+          if (!contains(valueIds, expression)) {
+            keys.add(expression);
+          }
+          continue;
+        }
+        payloads.add(expression);
+        if (!contains(keys, id)) {
+          keys.add(id);
+          valueIds.add(id);
+        }
+      }
+      return new ValueKeys(List.copyOf(keys), List.copyOf(payloads));
+    }
+
+    private static BoundExpression valueId(BoundExpression expression) {
+      if (expression instanceof NodeExpression node) {
+        return node.internalId();
+      }
+      if (expression instanceof RelExpression rel && !rel.isRecursive()) {
+        return rel.internalId();
+      }
+      return null;
+    }
+
+    private static boolean contains(List<BoundExpression> expressions, BoundExpression candidate) {
+      for (BoundExpression expression : expressions) {
+        if (expression.uniqueName().equals(candidate.uniqueName())) {
+          return true;
+        }
+      }
+      return false;
+    }
   }
 
   /** Native {@code planOrderBy}: project the order keys missing from the projection, then sort. */

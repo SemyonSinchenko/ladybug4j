@@ -305,6 +305,10 @@ public final class RelTable implements RelTableSource {
     java.util.Set<Integer> seen = java.util.HashSet.newHashSet(ids.length);
     for (int slot = 0; slot < ids.length; slot++) {
       int columnId = columnIds.get(slot);
+      if (columnId == RelTableSource.ABSENT_COLUMN_ID) {
+        ids[slot] = columnId;
+        continue;
+      }
       if (columnId < 0 || columnId >= columnNames.length) {
         throw new FormatException(
             tableName
@@ -340,6 +344,7 @@ public final class RelTable implements RelTableSource {
   private void validateProjection(int[] ids) {
     for (int columnId : ids) {
       if (columnId < 2) {
+        // The ID columns, and an absent column, have no stored layout to check.
         continue;
       }
       Column.layoutOf(

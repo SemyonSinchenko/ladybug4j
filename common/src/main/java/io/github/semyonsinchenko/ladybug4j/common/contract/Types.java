@@ -21,8 +21,8 @@ public final class Types {
   public enum LogicalTypeId {
     //               code  physical                      arrow                                 support               since
     ANY(               0,  PhysicalTypeId.ANY,           ArrowFormat.NOT_EXPORTABLE,           TypeSupport.CATALOG,  "06"),
-    NODE(             10,  PhysicalTypeId.STRUCT,        ArrowFormat.STRUCT,                   TypeSupport.NONE,     "02"),
-    REL(              11,  PhysicalTypeId.STRUCT,        ArrowFormat.STRUCT,                   TypeSupport.NONE,     "02"),
+    NODE(             10,  PhysicalTypeId.STRUCT,        ArrowFormat.STRUCT,                   TypeSupport.QUERY,   "113"),
+    REL(              11,  PhysicalTypeId.STRUCT,        ArrowFormat.STRUCT,                   TypeSupport.QUERY,   "113"),
     RECURSIVE_REL(    12,  PhysicalTypeId.STRUCT,        ArrowFormat.STRUCT,                   TypeSupport.NONE,     "02"),
     SERIAL(           13,  PhysicalTypeId.INT64,         ArrowFormat.INT64,                    TypeSupport.CATALOG,  "06"),
     BOOL(             22,  PhysicalTypeId.BOOL,          ArrowFormat.BOOLEAN,                  TypeSupport.QUERY,    "19"),

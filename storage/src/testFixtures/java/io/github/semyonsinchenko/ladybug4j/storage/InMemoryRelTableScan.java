@@ -299,6 +299,8 @@ final class InMemoryRelTableScan implements RelTableScan {
         for (int i = 0; i < childCount; i++) {
           ids.setId(i, relTableId, edgeScratch[i]);
         }
+      } else if (projection[slot] == RelTableSource.ABSENT_COLUMN_ID) {
+        StructColumn.nullRows(vector, 0, childCount);
       } else {
         table.column(projection[slot]).write(vector, edgeScratch, childCount);
       }

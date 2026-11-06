@@ -66,6 +66,7 @@ final class GroupDependencyAnalyzer {
         for (PropertyExpression property : rel.properties()) {
           visit(schema, property, out);
         }
+        visit(schema, rel.internalId(), out);
         visitName(schema, rel.srcNodeName() + "." + PropertyExpression.INTERNAL_ID, out);
         visitName(schema, rel.dstNodeName() + "." + PropertyExpression.INTERNAL_ID, out);
       }

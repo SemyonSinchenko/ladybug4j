@@ -55,8 +55,13 @@ final class FlattenRules {
         yield result;
       }
       case Aggregate aggregate ->
-          OperatorSchemas.aggregateFlattens(childSchema, aggregate.keys(), aggregate.aggregates());
-      case Distinct distinct -> OperatorSchemas.distinctFlattens(childSchema, distinct.keys());
+          OperatorSchemas.aggregateFlattens(
+              childSchema,
+              keysAndPayloads(aggregate.keys(), aggregate.payloads()),
+              aggregate.aggregates());
+      case Distinct distinct ->
+          OperatorSchemas.distinctFlattens(
+              childSchema, keysAndPayloads(distinct.keys(), distinct.payloads()));
       case OrderBy orderBy -> OperatorSchemas.orderByFlattens(childSchema, orderBy.keys());
       case Limit ignored -> OperatorSchemas.limitFlattens(childSchema);
       case Extend extend -> OperatorSchemas.extendFlattens(childSchema, extend.boundNode());
@@ -122,6 +127,17 @@ final class FlattenRules {
         result = new Flatten(pos, result);
       }
     }
+    return result;
+  }
+
+  /** A payload is flattened with its key: it lives in the key's group. */
+  private static List<BoundExpression> keysAndPayloads(
+      List<BoundExpression> keys, List<BoundExpression> payloads) {
+    if (payloads.isEmpty()) {
+      return keys;
+    }
+    List<BoundExpression> result = new ArrayList<>(keys);
+    result.addAll(payloads);
     return result;
   }
 }

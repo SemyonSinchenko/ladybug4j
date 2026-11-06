@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.X87;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
+import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,6 +40,7 @@ final class HashAggregateScan implements PhysicalOperator {
   private final HashAggregate child;
   private final int chunkPosition;
   private final int[] keySlots;
+  private final int[] payloadSlots;
   private final int[] aggregateSlots;
   private final List<VectorLayout> layouts;
   private final int[] outputScope;
@@ -47,6 +49,7 @@ final class HashAggregateScan implements PhysicalOperator {
   /**
    * @param chunkPosition the output chunk: the aggregate's group of keys and results
    * @param keySlots each key's vector slot in the output chunk
+   * @param payloadSlots each payload's vector slot in the output chunk
    * @param aggregateSlots each aggregate's vector slot in the output chunk
    * @param layouts the output chunk's vector layouts in slot order
    */
@@ -55,13 +58,22 @@ final class HashAggregateScan implements PhysicalOperator {
       HashAggregate child,
       int chunkPosition,
       int[] keySlots,
+      int[] payloadSlots,
       int[] aggregateSlots,
       List<VectorLayout> layouts,
       int[] outputScope) {
+    if (payloadSlots.length != child.payloadLayouts().size()) {
+      throw new IllegalArgumentException(
+          payloadSlots.length
+              + " payload slots for "
+              + child.payloadLayouts().size()
+              + " payloads");
+    }
     this.id = id;
     this.child = child;
     this.chunkPosition = chunkPosition;
     this.keySlots = keySlots.clone();
+    this.payloadSlots = payloadSlots.clone();
     this.aggregateSlots = aggregateSlots.clone();
     this.layouts = List.copyOf(layouts);
     this.outputScope = outputScope.clone();
@@ -166,6 +178,8 @@ final class HashAggregateScan implements PhysicalOperator {
     private final NestedValues[] mainNested;
     private final NestedValues[][] distinctNested;
     private final TableColumnGather.Nested[] keyNested;
+    private final ValueForm[] payloadForms;
+    private final TableColumnGather.Nested[] payloadNested;
     private final AggregateSpec[] aggregates;
     private final DataChunk chunk;
     private final ValueVector[] vectors;
@@ -193,6 +207,13 @@ final class HashAggregateScan implements PhysicalOperator {
       this.keyNested = new TableColumnGather.Nested[main.keyCount()];
       for (int k = 0; k < keyNested.length; k++) {
         keyNested[k] = TableColumnGather.nested(main.keyShape(k).layout(), worker.governor());
+      }
+      List<VectorLayout> payloadLayouts = child.payloadLayouts();
+      this.payloadForms = new ValueForm[payloadLayouts.size()];
+      this.payloadNested = new TableColumnGather.Nested[payloadLayouts.size()];
+      for (int c = 0; c < payloadForms.length; c++) {
+        payloadForms[c] = ValueForm.of(payloadLayouts.get(c));
+        payloadNested[c] = TableColumnGather.nested(payloadLayouts.get(c), worker.governor());
       }
       this.distinctNested = new NestedValues[distinct.length][];
       for (int a = 0; a < distinct.length; a++) {
@@ -341,6 +362,22 @@ final class HashAggregateScan implements PhysicalOperator {
                 keyNested[k],
                 worker.governor().metrics());
       }
+      // A payload is the value stored at its group's first insert, which is the representative's.
+      for (int c = 0; c < payloadSlots.length; c++) {
+        copied +=
+            TableColumnGather.write(
+                main,
+                TableColumnGather.Part.PAYLOAD,
+                payloadForms[c],
+                c,
+                emitted,
+                positions,
+                rows,
+                vectors[payloadSlots[c]],
+                rows,
+                payloadNested[c],
+                worker.governor().metrics());
+      }
       for (int i = 0; i < rows; i++) {
         main.locate(emitted[i], output, i);
       }
@@ -420,6 +457,9 @@ final class HashAggregateScan implements PhysicalOperator {
         failure = HashTable.closeNestedKeys(nested, failure);
       }
       for (TableColumnGather.Nested nested : keyNested) {
+        failure = Cleanup.close(nested, failure);
+      }
+      for (TableColumnGather.Nested nested : payloadNested) {
         failure = Cleanup.close(nested, failure);
       }
       if (failure != null) {

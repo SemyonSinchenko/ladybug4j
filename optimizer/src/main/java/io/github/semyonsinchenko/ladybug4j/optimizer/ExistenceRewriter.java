@@ -79,7 +79,12 @@ final class ExistenceRewriter implements OptimizerPass {
                   new MultiplicityReducer(aggregate.child()));
           context.reason(
               Describe.operator(aggregate) + ": existence check reads LIMIT 1 of its input");
-          return new Aggregate(aggregate.keys(), aggregate.aggregates(), limited, alternatives);
+          return new Aggregate(
+              aggregate.keys(),
+              aggregate.payloads(),
+              aggregate.aggregates(),
+              limited,
+              alternatives);
         });
   }
 

@@ -195,7 +195,9 @@ public final class MainContracts {
               + " row's stored tag as its type ID, a recorded divergence for same-typed members),"
               + " nested STRING children as utf8, and zero-copy descendant buffers of the one"
               + " materialized result; a map with a null key fails its batch with native's"
-              + " conversion text, earlier batches staying valid");
+              + " conversion text, earlier batches staying valid. Top-level NODE and REL values"
+              + " export as struct (+s) of their fields in type order, with the field metadata"
+              + " entry ladybug4j.graph_value = node or rel that native does not export");
 
   /**
    * The stable diagnostic of an Arrow C Data JNI library that could not be extracted or loaded, for
@@ -246,7 +248,9 @@ public final class MainContracts {
           "LBJ-python-cli",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           "ladybug4j console command: one-number memory sizing, worker count, codegen mode,"
-              + " single-query -c/-f with table/csv/json/arrow output, minimal REPL, --tui with"
+              + " single-query -c/-f with table/csv/json/arrow output (node and relationship values"
+              + " in the native one-line form in table and csv, as objects in json), minimal REPL,"
+              + " --tui with"
               + " --max-rows, and the ladybug4j-tui console script with the same options; spill"
               + " options validated without effect");
 
@@ -261,9 +265,10 @@ public final class MainContracts {
               + " history, emacs-style keys, and debounced completion from Database.completions;"
               + " a schema browser from Database.catalog; Results, Explain (plan and codegen"
               + " report), Profile, and Memory tabs, with closing the shown result; an Arrow"
-              + " batch results grid capped at a row limit, worker-thread execution with cancel,"
-              + " a status bar with timing, rows, and memory, a context help line, and a key"
-              + " map");
+              + " batch results grid capped at a row limit, with node and relationship values in"
+              + " the native one-line form recognized from their Arrow field metadata,"
+              + " worker-thread execution with cancel, a status bar with timing, rows, and memory,"
+              + " a context help line, and a key map");
 
   private MainContracts() {}
 

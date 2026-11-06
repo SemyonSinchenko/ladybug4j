@@ -390,6 +390,12 @@ public final class KernelDescriptors {
           + " structural operand or nested output";
   private static final String WRITES_MAP =
       "produces a map's entry list, and the fused stage ABI has no child-domain output cursor";
+  private static final String READS_LABEL_LIST =
+      "reads the table-indexed label list's element domain, and the fused stage ABI has no"
+          + " borrowed structural operand";
+  private static final String WRITES_GRAPH_VALUE =
+      "assembles a node or relationship value from per-field sources, and the fused stage ABI has"
+          + " no structural output cursor";
   private static final String READS_MAP =
       "reads a map operand's entry domain into a list, and the fused stage ABI has neither a"
           + " borrowed structural operand nor a child-domain output cursor";
@@ -408,6 +414,36 @@ public final class KernelDescriptors {
     PhysicalTypeId list = PhysicalTypeId.LIST;
     PhysicalTypeId any = PhysicalTypeId.ANY;
     PhysicalTypeId string = PhysicalTypeId.STRING;
+    table.add(
+        new KernelDescriptor(
+            ScalarImplementation.LABEL,
+            new KernelMethod("NestedDefinitions", "label"),
+            List.of(PhysicalTypeId.INTERNAL_ID, list),
+            string,
+            NullRule.PROPAGATE,
+            ErrorBehavior.RUNTIME,
+            SideEffect.NONE,
+            VectorCapability.STRUCTURAL,
+            8,
+            1,
+            FunctionOverload.CODEGEN_ABI_VERSION,
+            READS_LABEL_LIST,
+            "src/function/pattern/label_function.cpp"));
+    table.add(
+        new KernelDescriptor(
+            ScalarImplementation.PATTERN_PACK,
+            new KernelMethod("NestedDefinitions", "patternPack"),
+            List.of(any),
+            PhysicalTypeId.STRUCT,
+            NullRule.NEVER_NULL,
+            ErrorBehavior.NEVER,
+            SideEffect.NONE,
+            VectorCapability.STRUCTURAL,
+            8,
+            1,
+            FunctionOverload.CODEGEN_ABI_VERSION,
+            WRITES_GRAPH_VALUE,
+            "src/expression_evaluator/pattern_evaluator.cpp"));
     table.add(
         nestedDescriptor(
             ScalarImplementation.STRUCT_PACK,
@@ -692,7 +728,9 @@ public final class KernelDescriptors {
               MAP_VALUES,
               UNION_VALUE,
               UNION_TAG,
-              UNION_EXTRACT ->
+              UNION_EXTRACT,
+              LABEL,
+              PATTERN_PACK ->
               throw new IllegalArgumentException(comparison + " is not a comparison");
         };
     String suffix =

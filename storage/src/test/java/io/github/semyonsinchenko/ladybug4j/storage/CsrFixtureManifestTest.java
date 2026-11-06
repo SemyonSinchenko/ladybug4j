@@ -175,6 +175,100 @@ class CsrFixtureManifestTest {
         "a removed fixture case must fail coverage before any scan runs");
   }
 
+  /**
+   * The change-113 {@code graphValues} section: the same released shell as the CSR databases, the
+   * released {@code liblbug} for Arrow schemas, the table list and build statements, and the {@code
+   * graph-values-db/queries.json} index the main and Python tests read agrees with the manifest's
+   * captures, refusals and schemas.
+   */
+  @SuppressWarnings("unchecked")
+  @Test
+  void graphValuesSectionAgreesWithItsOraclesAndQueryIndex() {
+    Map<String, Object> manifest = (Map<String, Object>) CsrFixtures.manifest();
+    Map<String, Object> oracle = (Map<String, Object>) manifest.get("oracle");
+    Map<String, Object> graph = (Map<String, Object>) manifest.get("graphValues");
+    assertNotNull(graph, "manifest has a graphValues section");
+
+    Map<String, Object> shell = (Map<String, Object>) graph.get("oracle");
+    for (String key : List.of("assetUrl", "assetSha256", "reportedVersion", "platform")) {
+      assertEquals(oracle.get(key), shell.get(key), "graphValues.oracle." + key);
+    }
+    Map<String, Object> arrow = (Map<String, Object>) graph.get("arrowOracle");
+    assertEquals("liblbug-linux-x86_64.tar.gz", arrow.get("asset"));
+    assertEquals(
+        "https://github.com/LadybugDB/ladybug/releases/download/v0.22.1/"
+            + "liblbug-linux-x86_64.tar.gz",
+        arrow.get("assetUrl"));
+    assertTrue(((String) arrow.get("assetSha256")).matches("[0-9a-f]{64}"), arrow.toString());
+    assertEquals("0.22.1", arrow.get("reportedVersion"));
+
+    Map<String, Object> files = (Map<String, Object>) manifest.get("files");
+    String database = (String) graph.get("database");
+    assertEquals("graph-values-db/graph-values-db", database);
+    assertEquals(
+        ((Map<String, Object>) files.get(database)).get("sha256"), graph.get("databaseSha256"));
+
+    Map<String, Object> tables = (Map<String, Object>) graph.get("tables");
+    assertEquals(
+        List.of("P", "Q", "M", "T", "KNOWS", "LIKES", "TAGGED", "S", "RATED"),
+        new ArrayList<>(tables.keySet()));
+    List<Map<String, Object>> sessions = (List<Map<String, Object>>) graph.get("sessions");
+    assertEquals(1, sessions.size());
+    List<String> statements = (List<String>) sessions.get(0).get("statements");
+    for (String table : tables.keySet()) {
+      String kind = ((Map<String, Object>) tables.get(table)).containsKey("pairs") ? "REL" : "NODE";
+      assertTrue(
+          statements.stream()
+              .anyMatch(s -> s.startsWith("CREATE " + kind + " TABLE " + table + "(")),
+          "build creates " + table);
+      assertTrue(
+          statements.stream().anyMatch(s -> s.startsWith("COPY " + table + " FROM '<")),
+          "build copies " + table + " from a placeholder path");
+    }
+    // S and RATED come last, so the earlier tables keep their table IDs.
+    int tagged = indexOfPrefix(statements, "CREATE REL TABLE TAGGED(");
+    assertTrue(tagged < indexOfPrefix(statements, "CREATE NODE TABLE S("));
+    assertTrue(tagged < indexOfPrefix(statements, "CREATE REL TABLE RATED("));
+    assertTrue(statements.stream().noneMatch(s -> s.contains("/")), "no build-time path");
+
+    Map<String, Object> index =
+        (Map<String, Object>)
+            NodeScanFixtures.MiniJson.parse(
+                CsrFixtures.root().resolve("graph-values-db/queries.json"));
+    List<Map<String, Object>> captures = (List<Map<String, Object>>) graph.get("captures");
+    List<Map<String, Object>> indexed = (List<Map<String, Object>>) index.get("captures");
+    assertEquals(captures.size(), indexed.size());
+    for (int i = 0; i < captures.size(); i++) {
+      Map<String, Object> capture = captures.get(i);
+      for (String key : List.of("label", "statement", "expectedRowsFile")) {
+        assertEquals(capture.get(key), indexed.get(i).get(key), "capture " + i + " " + key);
+      }
+      for (String key : List.of("rawFile", "normalizedFile", "expectedRowsFile")) {
+        assertTrue(files.containsKey((String) capture.get(key)), capture.get(key) + " hashed");
+      }
+    }
+    assertTrue(
+        captures.stream()
+            .map(capture -> capture.get("label"))
+            .toList()
+            .containsAll(List.of("node-p", "rel-knows", "node-s", "rel-rated")));
+    assertEquals(graph.get("refusals"), index.get("refusals"));
+    assertEquals(graph.get("arrowSchemas"), index.get("arrowSchemas"));
+    for (Map<String, Object> schema : (List<Map<String, Object>>) graph.get("arrowSchemas")) {
+      assertTrue(files.containsKey((String) schema.get("file")), schema.get("file") + " hashed");
+    }
+    assertTrue(files.containsKey("graph-values-db/queries.json"));
+  }
+
+  private static int indexOfPrefix(List<String> statements, String prefix) {
+    for (int i = 0; i < statements.size(); i++) {
+      if (statements.get(i).startsWith(prefix)) {
+        return i;
+      }
+    }
+    throw new AssertionError("no statement " + prefix);
+  }
+
   @Test
   void hashMismatchIsRejected(@TempDir Path tempDir) throws Exception {
     Map<String, Object> manifest = (Map<String, Object>) CsrFixtures.manifest();

@@ -93,7 +93,7 @@ Ladybug4j type support SHALL be one of five classes, each with a fixed `SupportS
 
 #### Scenario: Support today is unchanged
 - **WHEN** the table is read after this change
-- **THEN** exactly `INTERNAL_ID`, `BOOL`, `INT64`, `STRING`, `DATE`, `LIST`, `ARRAY`, `STRUCT`, `MAP`, and `UNION` are `QUERY`; LIST and ARRAY have provenance `109`; STRUCT, MAP, and UNION have provenance `112`; exactly the other scalar types the column decoder pairs before this change are `SCAN`; exactly `INT128` is `RESULT`, with provenance `42.1`; types the catalog declares but no decoder reads are `CATALOG`; and every other row is `NONE`
+- **THEN** exactly `NODE`, `REL`, `INTERNAL_ID`, `BOOL`, `INT64`, `STRING`, `DATE`, `LIST`, `ARRAY`, `STRUCT`, `MAP`, and `UNION` are `QUERY`; NODE and REL have provenance `113`; LIST and ARRAY have provenance `109`; STRUCT, MAP, and UNION have provenance `112`; exactly the other scalar types the column decoder pairs before this change are `SCAN`; exactly `INT128` is `RESULT`, with provenance `42.1`; types the catalog declares but no decoder reads are `CATALOG`; and every other row, including `RECURSIVE_REL`, is `NONE`
 
 ### Requirement: Support provenance
 Each logical type row SHALL name the change that introduced its current support class, as the number of a change directory under `openspec/changes/archive/` or, while that change is in progress, under `openspec/changes/`.
@@ -285,5 +285,16 @@ Nested query support SHALL require a complete type whose every descendant is LIS
 - **THEN** binding fails with the stable unsupported-types diagnostic naming the member count, before any allocation, while the column's catalog declaration still opens
 
 #### Scenario: Limited contract authorization
-- **WHEN** the contract hash and type table are compared with the state before change 112
-- **THEN** only the STRUCT, MAP and UNION support and provenance fields change, to QUERY and `112`; only the Types.java hash entry changes; and `Limits`, `NativeFormat`, `SupportStatus` and `HUMAN_OWNED` are byte-identical
+- **WHEN** the contract hash and type table are compared with the state before change 113
+- **THEN** only the NODE and REL support and provenance fields change, to QUERY and `113`; only the Types.java hash entry changes; RECURSIVE_REL stays NONE with provenance `02`; and `Limits`, `NativeFormat`, `SupportStatus` and `HUMAN_OWNED` are byte-identical
+
+### Requirement: Top-level graph value admission
+A NODE or REL type SHALL be query-admitted only as a complete top-level type: fields `_ID` (INTERNAL_ID) and `_LABEL` (STRING) for a node, `_SRC`, `_DST` (INTERNAL_ID), `_LABEL` (STRING) and `_ID` (INTERNAL_ID) for a relationship, in that order, then property fields. Each property field SHALL be a QUERY or SCAN scalar leaf or a query-admitted nested type. A field-less NODE or REL, and any NODE, REL or RECURSIVE_REL below another type, SHALL stay rejected.
+
+#### Scenario: Admitted value shapes
+- **WHEN** `NODE(_ID INTERNAL_ID, _LABEL STRING, id INT64, score INT32, tags STRING[])` and `REL(_SRC INTERNAL_ID, _DST INTERNAL_ID, _LABEL STRING, _ID INTERNAL_ID, w DOUBLE)` are checked
+- **THEN** both are query-admitted
+
+#### Scenario: Rejected value shapes
+- **WHEN** a NODE with a TIMESTAMP, SERIAL or INT128 property field, a NODE without fields, a NODE whose first field is not `_ID`, `NODE[]`, `STRUCT(a NODE)` or a RECURSIVE_REL is checked
+- **THEN** each is rejected with a detail naming the rejected path, and the reason for the nested cases is a graph value below another type

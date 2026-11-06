@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PathExpression
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyInfo;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryTags;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogNames;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
@@ -158,10 +160,11 @@ final class GraphPatternBinder {
             idInfos,
             null,
             span);
-    // The label expression native builds for every node is a literal with its own ID.
-    state.uniqueName("");
+    // Native builds the _LABEL expression here, spending one expression ID.
+    BoundExpression label = labelExpression(entries, internalId, false, span);
     NodeState node =
-        new NodeState(uniqueName, parsedName, entries, labelled, properties, internalId, span);
+        new NodeState(
+            uniqueName, parsedName, entries, labelled, properties, internalId, label, span);
     state.nodes.put(uniqueName, node);
     return node;
   }
@@ -216,7 +219,7 @@ final class GraphPatternBinder {
       properties = List.of(internalId);
     }
     String directionVariable = undirected ? state.uniqueName(uniqueName + "_DIRECTION") : null;
-    state.uniqueName("");
+    BoundExpression label = labelExpression(entries, internalId, true, pattern.span());
     RelState rel =
         new RelState(
             uniqueName,
@@ -230,6 +233,7 @@ final class GraphPatternBinder {
             directionVariable,
             properties,
             internalId,
+            label,
             pattern.span());
     state.rels.put(uniqueName, rel);
     for (PropertyEntry entry : pattern.properties()) {
@@ -346,6 +350,8 @@ final class GraphPatternBinder {
     // Native builds no direction expression on the recursive relationship; the binder's pattern
     // invariant still names it, so the unique-name counter advances exactly as for a fixed rel.
     String directionVariable = undirected ? state.uniqueName(uniqueName + "_DIRECTION") : null;
+    PropertyExpression relInternalId = innerId(uniqueName, parsedName, pattern.span());
+    BoundExpression label = labelExpression(prunedEntries, relInternalId, true, pattern.span());
     RelState rel =
         new RelState(
             uniqueName,
@@ -358,7 +364,8 @@ final class GraphPatternBinder {
             undirected,
             directionVariable,
             List.of(),
-            innerId(uniqueName, parsedName, pattern.span()),
+            relInternalId,
+            label,
             pattern.span());
     // Native bindVariableLengthRelBound converts both texts first, then checks lower > upper, then
     // the maximum depth. An inverted pair that also exceeds the maximum reports the inversion.
@@ -425,7 +432,7 @@ final class GraphPatternBinder {
       properties = List.of(internalId);
     }
     String directionVariable = undirected ? state.uniqueName(uniqueName + "_DIRECTION") : null;
-    state.uniqueName("");
+    BoundExpression label = labelExpression(entries, internalId, true, span);
     return RelState.comprehension(
         uniqueName,
         parsedName,
@@ -434,6 +441,7 @@ final class GraphPatternBinder {
         directionVariable,
         properties,
         internalId,
+        label,
         span);
   }
 
@@ -727,6 +735,69 @@ final class GraphPatternBinder {
     }
     LogicalTypeId result = CastRules.tryGetMaxLogicalType(left, right);
     return result == null ? LogicalTypeId.STRING : result;
+  }
+
+  /**
+   * Native {@code LabelFunction::rewriteFunc} over the variable's entries: a {@code STRING} literal
+   * of the one table's name (the empty string for an empty graph), or {@code LABEL(_ID, labels)}
+   * over a {@code STRING} list literal indexed by table ID with {@code ''} for an absent ID. A
+   * relationship table OID maps to its relationship group's name. The literal takes one expression
+   * ID named after its value, as native {@code createLiteralExpression} names it by {@code
+   * Value::toString}, so {@code LABEL}'s unique name is {@code LABEL(<_ID>,_<k>_[P,,Q])}.
+   */
+  private BoundExpression labelExpression(
+      List<CatalogEntry> entries,
+      PropertyExpression internalId,
+      boolean relationship,
+      SourceSpan span) {
+    if (entries.isEmpty()) {
+      return stringLiteral("", span);
+    }
+    if (entries.size() == 1) {
+      return stringLiteral(entries.getFirst().name(), span);
+    }
+    TreeMap<Long, String> labelsByTable = new TreeMap<>();
+    for (CatalogEntry entry : entries) {
+      if (relationship) {
+        for (CatalogEntry.RelTableInfo info :
+            ((CatalogEntry.RelGroupPayload) entry.payload()).relTableInfos()) {
+          labelsByTable.put(info.relTableOid(), entry.name());
+        }
+      } else {
+        labelsByTable.put(entry.oid().value(), entry.name());
+      }
+    }
+    long maxTableId = labelsByTable.isEmpty() ? 0 : labelsByTable.lastKey();
+    List<io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant> labels =
+        new ArrayList<>((int) maxTableId + 1);
+    for (long tableId = 0; tableId <= maxTableId; tableId++) {
+      labels.add(state.constants.encode(labelsByTable.getOrDefault(tableId, "")));
+    }
+    BoundValue.StringListValue value = new BoundValue.StringListValue(labels);
+    LiteralExpression list =
+        new LiteralExpression(
+            state.uniqueName(value.render()),
+            value,
+            LogicalType.list(LogicalType.STRING),
+            null,
+            span);
+    return new ScalarFunctionExpression(
+        io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType.FUNCTION,
+        io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry.LABEL,
+        List.of(internalId, list),
+        LogicalType.STRING,
+        false,
+        null,
+        span);
+  }
+
+  private BoundExpression stringLiteral(String text, SourceSpan span) {
+    return new LiteralExpression(
+        state.uniqueName(text),
+        new BoundValue.StringValue(state.constants.encode(text)),
+        LogicalType.STRING,
+        null,
+        span);
   }
 
   /** The current snapshot of a node pattern by unique name. */

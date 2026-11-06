@@ -1,0 +1,167 @@
+{
+ "query": "MATCH (a:P)-[r:RATED]->(s:S) RETURN s, r LIMIT 1;",
+ "fields": [
+  {
+   "name": "s",
+   "format": "+s",
+   "hasMetadata": false,
+   "children": [
+    {
+     "name": "_ID",
+     "format": "+s",
+     "hasMetadata": false,
+     "children": [
+      {
+       "name": "offset",
+       "format": "l",
+       "hasMetadata": false,
+       "children": []
+      },
+      {
+       "name": "table",
+       "format": "l",
+       "hasMetadata": false,
+       "children": []
+      }
+     ]
+    },
+    {
+     "name": "_LABEL",
+     "format": "u",
+     "hasMetadata": false,
+     "children": []
+    },
+    {
+     "name": "id",
+     "format": "l",
+     "hasMetadata": false,
+     "children": []
+    },
+    {
+     "name": "d",
+     "format": "g",
+     "hasMetadata": false,
+     "children": []
+    },
+    {
+     "name": "f",
+     "format": "f",
+     "hasMetadata": false,
+     "children": []
+    },
+    {
+     "name": "u8",
+     "format": "C",
+     "hasMetadata": false,
+     "children": []
+    },
+    {
+     "name": "u16",
+     "format": "S",
+     "hasMetadata": false,
+     "children": []
+    },
+    {
+     "name": "u32",
+     "format": "I",
+     "hasMetadata": false,
+     "children": []
+    },
+    {
+     "name": "u64",
+     "format": "L",
+     "hasMetadata": false,
+     "children": []
+    },
+    {
+     "name": "i8",
+     "format": "c",
+     "hasMetadata": false,
+     "children": []
+    },
+    {
+     "name": "i16",
+     "format": "s",
+     "hasMetadata": false,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "r",
+   "format": "+s",
+   "hasMetadata": false,
+   "children": [
+    {
+     "name": "_SRC",
+     "format": "+s",
+     "hasMetadata": false,
+     "children": [
+      {
+       "name": "offset",
+       "format": "l",
+       "hasMetadata": false,
+       "children": []
+      },
+      {
+       "name": "table",
+       "format": "l",
+       "hasMetadata": false,
+       "children": []
+      }
+     ]
+    },
+    {
+     "name": "_DST",
+     "format": "+s",
+     "hasMetadata": false,
+     "children": [
+      {
+       "name": "offset",
+       "format": "l",
+       "hasMetadata": false,
+       "children": []
+      },
+      {
+       "name": "table",
+       "format": "l",
+       "hasMetadata": false,
+       "children": []
+      }
+     ]
+    },
+    {
+     "name": "_LABEL",
+     "format": "u",
+     "hasMetadata": false,
+     "children": []
+    },
+    {
+     "name": "_ID",
+     "format": "+s",
+     "hasMetadata": false,
+     "children": [
+      {
+       "name": "offset",
+       "format": "l",
+       "hasMetadata": false,
+       "children": []
+      },
+      {
+       "name": "table",
+       "format": "l",
+       "hasMetadata": false,
+       "children": []
+      }
+     ]
+    },
+    {
+     "name": "score",
+     "format": "g",
+     "hasMetadata": false,
+     "children": []
+    }
+   ]
+  }
+ ]
+}

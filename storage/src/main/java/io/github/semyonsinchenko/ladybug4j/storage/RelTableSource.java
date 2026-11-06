@@ -20,6 +20,14 @@ import java.util.List;
  */
 public interface RelTableSource {
 
+  /**
+   * The projection sentinel for a property this table does not store, in an extend over several
+   * relationship tables that share one output layout (native {@code INVALID_COLUMN_ID}): the scan
+   * writes a null row of the caller-installed vector's layout for every emitted row, and the slot's
+   * entry in {@link RelTableScan#vectorLayouts()} is {@code null}. It may repeat.
+   */
+  int ABSENT_COLUMN_ID = -1;
+
   /** The catalog name of the relationship group this table belongs to. */
   String tableName();
 

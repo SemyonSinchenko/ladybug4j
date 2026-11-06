@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.RelTableScan;
@@ -166,21 +167,42 @@ public final class ScanRelTable implements PhysicalOperator {
                       masks.mask(i),
                       worker.governor(),
                       worker.scope());
-          if (i > 0 && !states[i].vectorLayouts().equals(states[0].vectorLayouts())) {
-            throw new IllegalStateException(
-                "extend "
-                    + relName
-                    + ": "
-                    + scan.table().tableName()
-                    + " decodes to different vector layouts than "
-                    + scans.getFirst().table().tableName());
-          }
         }
-        VectorLayouts.install(output, states[0].vectorLayouts(), worker.governor(), worker.scope());
+        VectorLayouts.install(output, sharedLayouts(), worker.governor(), worker.scope());
       } catch (RuntimeException | Error failure) {
         close();
         throw failure;
       }
+    }
+
+    /**
+     * The output layout per slot shared by every scanned table: the layout of the tables that store
+     * the slot's column; a table without it ({@link RelTableSource#ABSENT_COLUMN_ID}) writes nulls.
+     */
+    private List<VectorLayout> sharedLayouts() {
+      List<VectorLayout> shared = new ArrayList<>(states[0].vectorLayouts());
+      for (RelTableScan state : states) {
+        List<VectorLayout> own = state.vectorLayouts();
+        for (int slot = 0; slot < shared.size(); slot++) {
+          if (shared.get(slot) == null) {
+            shared.set(slot, own.get(slot));
+          } else if (own.get(slot) != null && !own.get(slot).equals(shared.get(slot))) {
+            throw new IllegalStateException(
+                "extend "
+                    + relName
+                    + ": the scanned tables decode slot "
+                    + slot
+                    + " to different vector layouts");
+          }
+        }
+      }
+      for (int slot = 0; slot < shared.size(); slot++) {
+        if (shared.get(slot) == null) {
+          throw new IllegalStateException(
+              "extend " + relName + ": no scanned table stores the column of slot " + slot);
+        }
+      }
+      return shared;
     }
 
     @Override

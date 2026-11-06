@@ -27,6 +27,7 @@ import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 public final class StructWriter implements AutoCloseable {
 
   private final VectorLayout layout;
+  private final int idField;
   private final NestedValues copies;
   private ValueVector target;
   private VectorView out;
@@ -35,11 +36,28 @@ public final class StructWriter implements AutoCloseable {
 
   /** A writer of {@code layout} values, a {@code STRUCT} layout. */
   public StructWriter(VectorLayout layout, MemoryGovernor governor) {
+    this(layout, -1, governor);
+  }
+
+  /**
+   * A writer of node or relationship values of {@code layout}, whose field {@code idField} is the
+   * value's {@code _ID}: 0 for a node, 3 for a relationship; -1 for a plain struct.
+   */
+  public StructWriter(VectorLayout layout, int idField, MemoryGovernor governor) {
     if (layout.form() != VectorLayout.Form.STRUCT) {
       throw new IllegalArgumentException("a struct writer needs a struct layout: " + layout);
     }
+    if (idField < -1 || idField >= layout.children().size()) {
+      throw new IllegalArgumentException("no _ID field " + idField + " in " + layout);
+    }
     this.layout = layout;
+    this.idField = idField;
     this.copies = new NestedValues(layout, governor);
+  }
+
+  /** The {@code _ID} field of a node or relationship value, or -1 for a plain struct. */
+  public int idField() {
+    return idField;
   }
 
   /** The output layout. */

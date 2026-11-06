@@ -4176,6 +4176,237 @@
       }
     },
     {
+      "id": "graph-node-value",
+      "intent": "bound",
+      "query": "MATCH (t:Tag) RETURN t",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "t",
+            "typeId": 10
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "graph-node-multi-label",
+      "intent": "bound",
+      "query": "MATCH (n:Tag:Place) RETURN n",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n",
+            "typeId": 10
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "graph-node-multi-label-same-properties",
+      "intent": "bound",
+      "query": "MATCH (n:Tag:Tagclass) RETURN n",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n",
+            "typeId": 10
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "graph-node-value-next-to-property",
+      "intent": "bound",
+      "query": "MATCH (t:Tag) RETURN t.name, t AS m",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "t.name",
+            "typeId": 50
+          },
+          {
+            "name": "m",
+            "typeId": 10
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "graph-node-value-ordered-by-property",
+      "intent": "bound",
+      "query": "MATCH (t:Tag) RETURN t ORDER BY t.name DESC LIMIT 3",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "t",
+            "typeId": 10
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "graph-node-distinct",
+      "intent": "bound",
+      "query": "MATCH (t:Tag)-[:hasType]->(c:Tagclass) RETURN DISTINCT c",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "c",
+            "typeId": 10
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "graph-node-grouped",
+      "intent": "bound",
+      "query": "MATCH (t:Tag)-[:hasType]->(c:Tagclass) RETURN c, COUNT(*)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "c",
+            "typeId": 10
+          },
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "graph-rel-value",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[r:studyAt]->(o:Organisation) RETURN r",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "r",
+            "typeId": 11
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "graph-rel-value-reversed",
+      "intent": "bound",
+      "query": "MATCH (o:Organisation)<-[r:studyAt]-(a:Person) RETURN r",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "r",
+            "typeId": 11
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "graph-rel-value-without-properties",
+      "intent": "bound",
+      "query": "MATCH (t:Tag)-[r:hasType]->(c:Tagclass) RETURN r",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "r",
+            "typeId": 11
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "graph-rel-value-two-groups",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[r:studyAt|workAt]->(o) RETURN r",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "r",
+            "typeId": 11
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "graph-rel-value-undirected",
+      "intent": "unsupported",
+      "query": "MATCH (t:Tag)-[r:hasType]-(c:Tagclass) RETURN r",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "r",
+            "typeId": 11
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "graph-node-value-in-list",
+      "intent": "unsupported",
+      "query": "MATCH (t:Tag) RETURN [t]",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_CREATION(t)",
+            "typeId": 52
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
       "id": "reuse-rel",
       "intent": "binder-error",
       "query": "MATCH (a:Person)-[rel:knows]->(b:Person), (b)-[rel:knows]->(c:Person) RETURN a.ID",

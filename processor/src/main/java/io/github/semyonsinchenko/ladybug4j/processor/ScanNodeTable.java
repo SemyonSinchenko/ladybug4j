@@ -45,6 +45,7 @@ public final class ScanNodeTable implements PhysicalOperator {
   private final int id;
   private final String alias;
   private final List<TableScan> tables;
+  private final List<VectorLayout> layouts;
   private final int chunkPosition;
   private final int hash;
 
@@ -52,6 +53,7 @@ public final class ScanNodeTable implements PhysicalOperator {
     this.id = id;
     this.alias = alias;
     this.tables = List.copyOf(tables);
+    this.layouts = sharedLayouts(this.tables);
     this.chunkPosition = chunkPosition;
     this.hash = 31 * id + PhysicalOperatorType.SCAN_NODE_TABLE.stableCode();
   }
@@ -137,7 +139,7 @@ public final class ScanNodeTable implements PhysicalOperator {
       this.chunk = worker.chunk(chunkPosition);
       this.morsels = (NodeScanMorsels) worker.execution().sharedState(id);
       this.scans = new NodeTableScan[tables.size()];
-      this.layouts = layoutsOf(tables.getFirst());
+      this.layouts = ScanNodeTable.this.layouts;
       VectorLayouts.install(chunk, layouts, worker.governor(), worker.scope());
     }
 
@@ -156,13 +158,7 @@ public final class ScanNodeTable implements PhysicalOperator {
                     worker.governor(),
                     worker.scope());
         scans[tableIndex] = scan;
-        if (tableIndex > 0 && !scan.vectorLayouts().equals(layouts)) {
-          throw new IllegalStateException(
-              "multi-table node scan: "
-                  + table.table().tableName()
-                  + " decodes to different vector layouts than "
-                  + tables.getFirst().table().tableName());
-        }
+        requireSharedLayouts(table, scan.vectorLayouts(), layouts);
       }
       return scan;
     }
@@ -222,6 +218,46 @@ public final class ScanNodeTable implements PhysicalOperator {
       }
       if (failure != null) {
         throw failure;
+      }
+    }
+  }
+
+  /**
+   * The output layout per slot shared by every scanned table: the layout of the tables that store
+   * the slot's column; a table without the column ({@link NodeTableSource#ABSENT_COLUMN_ID}) writes
+   * nulls into it.
+   */
+  private static List<VectorLayout> sharedLayouts(List<TableScan> tables) {
+    List<VectorLayout> shared = new java.util.ArrayList<>(layoutsOf(tables.getFirst()));
+    for (TableScan table : tables) {
+      List<VectorLayout> own = layoutsOf(table);
+      for (int slot = 0; slot < shared.size(); slot++) {
+        if (shared.get(slot) == null) {
+          shared.set(slot, own.get(slot));
+        }
+      }
+    }
+    for (int slot = 0; slot < shared.size(); slot++) {
+      if (shared.get(slot) == null) {
+        throw new IllegalArgumentException("no scanned table stores the column of slot " + slot);
+      }
+    }
+    for (TableScan table : tables) {
+      requireSharedLayouts(table, layoutsOf(table), shared);
+    }
+    return List.copyOf(shared);
+  }
+
+  private static void requireSharedLayouts(
+      TableScan table, List<VectorLayout> own, List<VectorLayout> shared) {
+    for (int slot = 0; slot < shared.size(); slot++) {
+      if (own.get(slot) != null && !own.get(slot).equals(shared.get(slot))) {
+        throw new IllegalStateException(
+            "multi-table node scan: "
+                + table.table().tableName()
+                + " decodes slot "
+                + slot
+                + " to a different vector layout than the other tables");
       }
     }
   }

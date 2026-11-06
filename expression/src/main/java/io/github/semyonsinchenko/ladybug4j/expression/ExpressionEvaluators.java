@@ -49,8 +49,7 @@ public final class ExpressionEvaluators {
         throw switch (unsupported.family()) {
           case CASE_ELSE -> CaseExpressionEvaluator.reject(source);
           case PATH -> PathExpressionEvaluator.reject(source);
-          case NODE_REL -> PatternExpressionEvaluator.reject(source);
-          case LITERAL, REFERENCE, FUNCTION, LAMBDA_PARAM, LIST_LAMBDA ->
+          case LITERAL, REFERENCE, FUNCTION, NODE_REL, LAMBDA_PARAM, LIST_LAMBDA ->
               throw new AssertionError("implemented families are never placeholders");
         };
       }
@@ -96,8 +95,10 @@ public final class ExpressionEvaluators {
           for (ExpressionDescription child : function.children()) {
             children.add(build(child, inputChunks, variables, governor, scope));
           }
-          yield FunctionExpressionEvaluator.create(
-              function, List.copyOf(children), governor, scope);
+          yield function.family() == EvaluatorFamily.NODE_REL
+              ? PatternExpressionEvaluator.create(function, List.copyOf(children), governor, scope)
+              : FunctionExpressionEvaluator.create(
+                  function, List.copyOf(children), governor, scope);
         } catch (RuntimeException | Error failure) {
           for (int i = children.size() - 1; i >= 0; i--) {
             children.get(i).close();

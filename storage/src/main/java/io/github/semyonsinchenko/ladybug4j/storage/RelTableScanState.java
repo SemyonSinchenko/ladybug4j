@@ -161,13 +161,15 @@ public final class RelTableScanState implements RelTableScan {
         slot = i;
       }
       streams +=
-          projection[i] >= 2
-                  && table.columnType(projection[i]).logicalCode()
-                      == io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId
-                          .STRING
-                          .nativeCode()
-              ? 5
-              : 2;
+          projection[i] == RelTableSource.ABSENT_COLUMN_ID
+              ? 0
+              : projection[i] >= 2
+                      && table.columnType(projection[i]).logicalCode()
+                          == io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId
+                              .STRING
+                              .nativeCode()
+                  ? 5
+                  : 2;
     }
     this.neighborSlot = slot;
     int capacity = Math.max(PagePins.DEFAULT_CAPACITY, 4 * streams);
@@ -189,14 +191,16 @@ public final class RelTableScanState implements RelTableScan {
     List<VectorLayout> layouts = new ArrayList<>(projection.length);
     for (int columnId : projection) {
       layouts.add(
-          columnId < 2
-              ? VectorLayout.internalId()
-              : Column.layoutOf(
-                  table.columnType(columnId),
-                  table.tableName(),
-                  columnId,
-                  table.columnName(columnId),
-                  StorageContracts.REL_TABLE));
+          columnId == RelTableSource.ABSENT_COLUMN_ID
+              ? null
+              : columnId < 2
+                  ? VectorLayout.internalId()
+                  : Column.layoutOf(
+                      table.columnType(columnId),
+                      table.tableName(),
+                      columnId,
+                      table.columnName(columnId),
+                      StorageContracts.REL_TABLE));
     }
     return layouts;
   }
@@ -753,6 +757,10 @@ public final class RelTableScanState implements RelTableScan {
         continue;
       }
       ValueVector vector = output.vector(slot);
+      if (projection[slot] == RelTableSource.ABSENT_COLUMN_ID) {
+        StructColumn.nullRows(vector, 0, childCount);
+        continue;
+      }
       columns[slot].scan(rowScratch, childCount, vector);
       if (projection[slot] == 1) {
         validateRelationshipIds(vector);
@@ -813,7 +821,10 @@ public final class RelTableScanState implements RelTableScan {
     }
     columnsGroup = null;
     for (int slot = 0; slot < projection.length; slot++) {
-      columns[slot] = openColumn(group, projection[slot]);
+      columns[slot] =
+          projection[slot] == RelTableSource.ABSENT_COLUMN_ID
+              ? null
+              : openColumn(group, projection[slot]);
     }
     columnsGroup = group;
   }

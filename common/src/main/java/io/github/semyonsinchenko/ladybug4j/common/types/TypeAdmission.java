@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import java.util.List;
 
 /**
  * Recursive support admission of complete logical types, resolved per schema rather than per parent
@@ -19,18 +20,35 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
  *       column decodes but no query takes it.
  * </ul>
  *
+ * <p>A top-level {@code NODE} or {@code REL} is admitted only as a complete value: its exact native
+ * base fields in order, then property fields that are {@code QUERY} or {@code SCAN} scalar leaves
+ * or query-admitted nested types. A field-less value, a misplaced base field, and any graph type
+ * below another type are rejected. A top-level {@code RECURSIVE_REL} is rejected as an unsupported
+ * recursive relationship value.
+ *
  * <p>Structural rules, checked before any allocation: a {@code STRUCT} has at least one field, a
  * {@code UNION} has one to {@link VectorLayout#MAX_UNION_MEMBERS} members, and nesting is at most
  * {@link Limits#MAX_NESTING_DEPTH} edges deep (a scalar has depth zero). A union's leading {@code
- * tag} field is metadata, not a member, and is skipped. Graph ({@code NODE}, {@code REL}, {@code
- * RECURSIVE_REL}), {@code DECIMAL}, {@code RESULT}-only ({@code INT128}) and every other non-leaf
- * support class are rejected.
+ * tag} field is metadata, not a member, and is skipped. Graph types below another type, {@code
+ * DECIMAL}, {@code RESULT}-only ({@code INT128}) and every other non-leaf support class are
+ * rejected.
  *
  * <p>Key and ordering admission are separate: they are the function layer's key shapes.
  *
  * <p>Lifetime: stateless utility.
  */
 public final class TypeAdmission {
+
+  private static final List<String> NODE_BASE_FIELDS = List.of("_ID", "_LABEL");
+  private static final List<LogicalTypeId> NODE_BASE_TYPES =
+      List.of(LogicalTypeId.INTERNAL_ID, LogicalTypeId.STRING);
+  private static final List<String> REL_BASE_FIELDS = List.of("_SRC", "_DST", "_LABEL", "_ID");
+  private static final List<LogicalTypeId> REL_BASE_TYPES =
+      List.of(
+          LogicalTypeId.INTERNAL_ID,
+          LogicalTypeId.INTERNAL_ID,
+          LogicalTypeId.STRING,
+          LogicalTypeId.INTERNAL_ID);
 
   private TypeAdmission() {}
 
@@ -106,7 +124,82 @@ public final class TypeAdmission {
               + !storage
               + ")");
     }
+    if (type.id() == LogicalTypeId.NODE || type.id() == LogicalTypeId.REL) {
+      return walkGraphValue(type);
+    }
+    if (type.id() == LogicalTypeId.RECURSIVE_REL) {
+      return new Rejection(type, type, "recursive relationship values are not supported");
+    }
     return walk(type, type, storage);
+  }
+
+  /**
+   * A complete top-level {@code NODE} or {@code REL}: its exact native base fields, then property
+   * fields. Property fields may be {@code QUERY} or {@code SCAN} leaves, because a value is only
+   * returned, keyed by its internal ID, or carried as a payload; a nested property field must be
+   * query-admitted.
+   */
+  private static Rejection walkGraphValue(LogicalType type) {
+    LogicalType.StructTypeInfo struct = (LogicalType.StructTypeInfo) type.extraTypeInfo();
+    List<LogicalType.StructField> fields = struct.fields();
+    boolean node = type.id() == LogicalTypeId.NODE;
+    List<String> names = node ? NODE_BASE_FIELDS : REL_BASE_FIELDS;
+    List<LogicalTypeId> baseTypes = node ? NODE_BASE_TYPES : REL_BASE_TYPES;
+    if (fields.size() < names.size()) {
+      return new Rejection(
+          type,
+          type,
+          "incomplete graph value: expected "
+              + names.size()
+              + " base fields, found "
+              + fields.size());
+    }
+    for (int i = 0; i < names.size(); i++) {
+      LogicalType.StructField field = fields.get(i);
+      if (!field.name().equals(names.get(i)) || field.type().id() != baseTypes.get(i)) {
+        return new Rejection(
+            type,
+            type,
+            "graph value field "
+                + i
+                + " is "
+                + field.name()
+                + " "
+                + field.type()
+                + ", expected "
+                + names.get(i)
+                + " "
+                + baseTypes.get(i));
+      }
+    }
+    for (int i = names.size(); i < fields.size(); i++) {
+      LogicalType.StructField field = fields.get(i);
+      Rejection rejection = walkValueProperty(type, field.type());
+      if (rejection != null) {
+        return new Rejection(
+            rejection.root(),
+            rejection.node(),
+            "field " + field.name() + ": " + rejection.reason());
+      }
+    }
+    return null;
+  }
+
+  /** A property field of a complete value: a QUERY/SCAN leaf or a query-admitted nested type. */
+  private static Rejection walkValueProperty(LogicalType root, LogicalType type) {
+    if (type.id() == LogicalTypeId.NODE
+        || type.id() == LogicalTypeId.REL
+        || type.id() == LogicalTypeId.RECURSIVE_REL) {
+      return new Rejection(root, type, "graph value below another type");
+    }
+    if (type.extraTypeInfo() != LogicalType.None.NONE) {
+      return walk(root, type, false);
+    }
+    TypeSupport support = type.id().support();
+    if (support == TypeSupport.QUERY || support == TypeSupport.SCAN) {
+      return null;
+    }
+    return new Rejection(root, type, type + " is not a value property type");
   }
 
   /** The nesting depth of the type tree; a scalar has depth zero. */
@@ -196,7 +289,7 @@ public final class TypeAdmission {
         }
         yield null;
       }
-      case NODE, REL, RECURSIVE_REL -> new Rejection(root, type, "graph value");
+      case NODE, REL, RECURSIVE_REL -> new Rejection(root, type, "graph value below another type");
       // Every other ID has no struct extra information, so the type constructor cannot build it
       // with a StructTypeInfo; listing them keeps the switch exhaustive for the compiler.
       case ANY,

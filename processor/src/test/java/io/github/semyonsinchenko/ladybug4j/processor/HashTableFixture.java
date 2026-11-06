@@ -90,6 +90,27 @@ final class HashTableFixture implements AutoCloseable {
         uniqueKeys);
   }
 
+  /**
+   * A fixture keyed by complete types whose one payload column, {@link #ids}, has {@code
+   * payloadLayout}, such as a node value's struct layout, instead of the numbering {@code INT64}.
+   */
+  static HashTableFixture withPayload(
+      MemoryGovernor governor,
+      ExecutionOptions options,
+      List<LogicalType> types,
+      VectorLayout payloadLayout) {
+    return new HashTableFixture(
+        governor,
+        options,
+        types.toArray(LogicalType[]::new),
+        HashTable.NullKeys.SKIP,
+        0,
+        false,
+        HashTable.NO_ROW_LIMIT,
+        false,
+        payloadLayout);
+  }
+
   /** A fixture keyed by complete types, nested ones included. */
   static HashTableFixture nested(
       MemoryGovernor governor,
@@ -117,6 +138,28 @@ final class HashTableFixture implements AutoCloseable {
       boolean stringState,
       long rowLimit,
       boolean uniqueKeys) {
+    this(
+        governor,
+        options,
+        keyTypes,
+        nullKeys,
+        stateBytes,
+        stringState,
+        rowLimit,
+        uniqueKeys,
+        ID_PAYLOAD);
+  }
+
+  private HashTableFixture(
+      MemoryGovernor governor,
+      ExecutionOptions options,
+      LogicalType[] keyTypes,
+      HashTable.NullKeys nullKeys,
+      int stateBytes,
+      boolean stringState,
+      long rowLimit,
+      boolean uniqueKeys,
+      VectorLayout payloadLayout) {
     this.governor = governor;
     this.baseline = governor.outstandingBytes();
     this.logicalTypes = List.of(keyTypes);
@@ -141,7 +184,7 @@ final class HashTableFixture implements AutoCloseable {
             1,
             context,
             logicalTypes,
-            List.of(ID_PAYLOAD),
+            List.of(payloadLayout),
             List.of(),
             stateBytes,
             stringState,
@@ -159,7 +202,7 @@ final class HashTableFixture implements AutoCloseable {
                   : layoutOf(types.get(k)));
     }
     nested = table.newNestedKeys(governor);
-    ids = install(types.size(), ID_PAYLOAD);
+    ids = install(types.size(), payloadLayout);
     hashes = install(types.size() + 1, VectorLayout.fixedWidth(8, false));
   }
 

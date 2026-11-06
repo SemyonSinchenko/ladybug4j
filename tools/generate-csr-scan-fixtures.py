@@ -19,9 +19,16 @@ dummy gap rows at packed-CSR region ends; lists address only `[start, start + le
 All databases are built with `CALL threads=1` so node offsets preserve load order and `id(prop)`
 equals the internal offset; that equality is verified against the decoded node column and the oracle.
 
+The change-113 database graph-values-db (node and relationship values) is built separately with
+`--database graph-values-db`, which leaves the CSR databases untouched and merges its facts into the
+manifest's `graphValues` entry: native `-m csv` captures of node and relationship value queries, the
+native refusals for ORDER BY and MIN over values, and the native Arrow schemas of value results read
+through the released `liblbug` C API.
+
 Usage:
     python3 tools/generate-csr-scan-fixtures.py            # (re)generate fixtures + manifest
     python3 tools/generate-csr-scan-fixtures.py --check    # verify hashes + expected facts offline
+    python3 tools/generate-csr-scan-fixtures.py --database graph-values-db  # change 113 database
 """
 
 from __future__ import annotations
@@ -34,6 +41,7 @@ import re
 import shutil
 import struct
 import sys
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -1428,6 +1436,341 @@ def fixture_files():
 
 
 # ---------------------------------------------------------------------------
+# graph-values-db (change 113).
+# ---------------------------------------------------------------------------
+
+GRAPH_DB = "graph-values-db"
+GRAPH_P_ROWS = 2500
+GRAPH_Q_ROWS = 40
+
+
+def graph_p_row(i):
+    """P row i: deterministic nulls in every property; tags has null elements."""
+    name = None if i % 7 == 3 else f"p{i}"
+    age = None if i % 5 == 1 else 20 + i % 50
+    born = None if i % 9 == 4 else f"2000-{(i % 12) + 1:02d}-{(i % 28) + 1:02d}"
+    score = None if i % 11 == 6 else i % 100
+    if i % 13 == 8:
+        tags = None
+    else:
+        tags = "[" + ",".join(["t" + str(i % 3), "" if i % 4 == 0 else "u"]) + "]"
+    return (i, name, age, born, score, tags)
+
+
+def graph_q_row(i):
+    born = None if i % 6 == 5 else f"1990-01-{(i % 28) + 1:02d}"
+    name = None if i % 4 == 3 else f"q{i}"
+    flag = None if i % 5 == 2 else ("true" if i % 2 == 0 else "false")
+    return (1000 + i, born, name, flag)
+
+
+def graph_knows():
+    edges = []
+    for i in range(0, GRAPH_P_ROWS, 7):
+        for d in (1, 3):
+            j = (i + d) % GRAPH_P_ROWS
+            since = None if (i + d) % 10 == 0 else f"2010-02-{(i % 28) + 1:02d}"
+            w = None if (i + d) % 8 == 5 else i * 10 + d
+            edges.append((i, j, since, w))
+    return edges
+
+
+def graph_likes():
+    pq = [(i, 1000 + i % GRAPH_Q_ROWS, None if i % 3 == 0 else i, f"pq{i}") for i in range(0, 200, 5)]
+    qp = [(1000 + i, i * 2, i + 7, None if i % 2 else f"qp{i}") for i in range(GRAPH_Q_ROWS)]
+    return pq, qp
+
+
+# S holds the scan-only leaf types inside node values. More than a quarter of each floating-point
+# column are ALP exceptions (non-decimal fractions, huge magnitudes, inf and nan), so native stores
+# them uncompressed (GetFloatCompressionMetadata, MAX_EXCEPTION_FACTOR = 4); ALP is outside the
+# decoded codec set. nan and -nan keep their sign bit, which native's std::to_string prints.
+GRAPH_S_ROWS = [
+    # (id, d DOUBLE, f FLOAT, u8 UINT8, u16 UINT16, u32 UINT32, u64 UINT64, i8 INT8, i16 INT16)
+    (7000, "1.5", "1.5", 0, 0, 0, 0, 0, 0),
+    (7001, "-2.25", "-2.25", 255, 65535, 4294967295, 18446744073709551615, -128, -32768),
+    (7002, repr(1 / 3), "0.33333334", 1, 2, 3, 9223372036854775808, 127, 32767),
+    (7003, "10000000000.0", "10000000000.0", None, None, None, None, None, None),
+    (7004, "1e+23", "3.4028235e+38", 128, 32768, 2147483648, 9223372036854775807, -1, -1),
+    (7005, "5e-07", "1e-07", 7, 7, 7, 7, 7, 7),
+    (7006, "-4e-07", "-0.0", None, 1000, None, 1000000, None, 1000),
+    (7007, "inf", "inf", 9, 9, 9, 9, 9, 9),
+    (7008, "-inf", "-inf", 10, 10, 10, 10, -10, -10),
+    (7009, "nan", "nan", 11, 11, 11, 11, 11, 11),
+    (7010, "-nan", "16777217", 12, 12, 12, 12, 12, 12),
+    (7011, repr(2 / 3), repr(2 / 3), 13, 13, 13, 13, 13, 13),
+    (7012, None, None, 14, 14, 14, 14, 14, 14),
+    (7013, "-0.0", "123456.789", 15, 15, 15, 15, 15, 15),
+    (7014, "0.0000025", "2.5e-06", 16, 16, 16, 16, 16, 16),
+    (7015, "-123456789.123456789", "-98765.4321", 17, 17, 17, 17, 17, 17),
+]
+
+
+def graph_rated():
+    """RATED(FROM P TO S, score DOUBLE): unique (P, S) pairs, mostly ALP exceptions, some nulls."""
+    scores = [repr(1 / 7), "2.5", None, "-3.75", repr(22 / 7), "1e+300", "nan", repr(-1 / 9),
+              "0.1", None, repr(5 ** 0.5), "-inf"]
+    return [(i * 3, 7000 + (i * 5) % len(GRAPH_S_ROWS), score) for i, score in enumerate(scores)]
+
+
+def write_csv_quoted(path, header, rows):
+    """CSV with every non-null value quoted, so lists and dates parse as one field."""
+    with path.open("w") as handle:
+        handle.write(",".join(header) + "\n")
+        for row in rows:
+            handle.write(",".join("" if v is None else '"' + str(v) + '"' for v in row) + "\n")
+
+
+def build_graph_values_db(binary, db_path, history_dir, tmp_dir):
+    """Builds the database with one shell session. The manifest records the session's statements
+    with each CSV path written as its ``<name.csv>`` placeholder."""
+    p_csv, q_csv = tmp_dir / "p.csv", tmp_dir / "q.csv"
+    m_csv, t_csv = tmp_dir / "m.csv", tmp_dir / "t.csv"
+    knows_csv, pq_csv, qp_csv = tmp_dir / "knows.csv", tmp_dir / "pq.csv", tmp_dir / "qp.csv"
+    tagged_csv = tmp_dir / "tagged.csv"
+    s_csv, rated_csv = tmp_dir / "s.csv", tmp_dir / "rated.csv"
+    write_csv_quoted(p_csv, ["id", "name", "age", "born", "score", "tags"],
+                     [graph_p_row(i) for i in range(GRAPH_P_ROWS)])
+    write_csv_quoted(q_csv, ["id", "born", "name", "flag"],
+                     [graph_q_row(i) for i in range(GRAPH_Q_ROWS)])
+    write_csv_quoted(m_csv, ["id", "name"], [(5000 + i, i * 3) for i in range(4)])
+    write_csv_quoted(t_csv, ["id", "ts"],
+                     [(6000 + i, f"2020-01-0{i + 1} 00:00:00") for i in range(3)])
+    write_csv_quoted(knows_csv, ["from", "to", "since", "w"], graph_knows())
+    pq, qp = graph_likes()
+    write_csv_quoted(pq_csv, ["from", "to", "w", "note"], pq)
+    write_csv_quoted(qp_csv, ["from", "to", "w", "note"], qp)
+    write_csv_quoted(tagged_csv, ["from", "to"], [(i, 6000 + i % 3) for i in range(6)])
+    write_csv_quoted(s_csv, ["id", "d", "f", "u8", "u16", "u32", "u64", "i8", "i16"],
+                     GRAPH_S_ROWS)
+    write_csv_quoted(rated_csv, ["from", "to", "score"], graph_rated())
+    # S and RATED come after every other table, so the earlier tables keep their table IDs and
+    # every capture over them stays byte-identical.
+    statements = [
+        "CALL threads=1;",
+        "CREATE NODE TABLE P(id INT64, name STRING, age INT64, born DATE, score INT32, "
+        "tags STRING[], PRIMARY KEY(id));",
+        "CREATE NODE TABLE Q(id INT64, born DATE, name STRING, flag BOOL, PRIMARY KEY(id));",
+        "CREATE NODE TABLE M(id INT64, name INT64, PRIMARY KEY(id));",
+        "CREATE NODE TABLE T(id INT64, ts TIMESTAMP, PRIMARY KEY(id));",
+        "COPY P FROM '<p.csv>' (HEADER=true);",
+        "COPY Q FROM '<q.csv>' (HEADER=true);",
+        "COPY M FROM '<m.csv>' (HEADER=true);",
+        "COPY T FROM '<t.csv>' (HEADER=true);",
+        "CREATE REL TABLE KNOWS(FROM P TO P, since DATE, w INT64, MANY_MANY);",
+        "CREATE REL TABLE LIKES(FROM P TO Q, FROM Q TO P, w INT64, note STRING, MANY_MANY);",
+        "CREATE REL TABLE TAGGED(FROM P TO T, MANY_MANY);",
+        "COPY KNOWS FROM '<knows.csv>' (HEADER=true);",
+        "COPY LIKES FROM '<pq.csv>' (from='P', to='Q', HEADER=true);",
+        "COPY LIKES FROM '<qp.csv>' (from='Q', to='P', HEADER=true);",
+        "COPY TAGGED FROM '<tagged.csv>' (HEADER=true);",
+        "CREATE NODE TABLE S(id INT64, d DOUBLE, f FLOAT, u8 UINT8, u16 UINT16, u32 UINT32, "
+        "u64 UINT64, i8 INT8, i16 INT16, PRIMARY KEY(id));",
+        "COPY S FROM '<s.csv>' (HEADER=true);",
+        "CREATE REL TABLE RATED(FROM P TO S, score DOUBLE, MANY_MANY);",
+        "COPY RATED FROM '<rated.csv>' (HEADER=true);",
+        "CHECKPOINT;",
+        ":quit",
+    ]
+    paths = {f"<{path.name}>": str(path) for path in
+             (p_csv, q_csv, m_csv, t_csv, knows_csv, pq_csv, qp_csv, tagged_csv, s_csv, rated_csv)}
+    script = []
+    for statement in statements:
+        for placeholder, path in paths.items():
+            statement = statement.replace(placeholder, path)
+        script.append(statement)
+    ns.run_lbug_script(binary, db_path, "\n".join(script) + "\n", history_dir, tmp_dir,
+                       "graph-values-build")
+    ns.assert_clean_close(db_path)
+    return {
+        "sessions": [{"name": "graph-values-build", "rollback": False,
+                      "statements": statements}],
+        "tables": {
+            "P": {"rows": GRAPH_P_ROWS, "properties": "id INT64, name STRING, age INT64, "
+                  "born DATE, score INT32, tags STRING[]"},
+            "Q": {"rows": GRAPH_Q_ROWS, "properties": "id INT64, born DATE, name STRING, flag BOOL"},
+            "M": {"rows": 4, "properties": "id INT64, name INT64"},
+            "T": {"rows": 3, "properties": "id INT64, ts TIMESTAMP"},
+            "KNOWS": {"rows": len(graph_knows()), "pairs": ["P->P"],
+                      "properties": "since DATE, w INT64"},
+            "LIKES": {"rows": len(pq) + len(qp), "pairs": ["P->Q", "Q->P"],
+                      "properties": "w INT64, note STRING"},
+            "TAGGED": {"rows": 6, "pairs": ["P->T"], "properties": ""},
+            "S": {"rows": len(GRAPH_S_ROWS), "properties": "id INT64, d DOUBLE, f FLOAT, "
+                  "u8 UINT8, u16 UINT16, u32 UINT32, u64 UINT64, i8 INT8, i16 INT16"},
+            "RATED": {"rows": len(graph_rated()), "pairs": ["P->S"], "properties": "score DOUBLE"},
+        },
+    }
+
+
+# Every value query orders by properties, so its rows compare without sorting.
+GRAPH_QUERIES = [
+    ("node-p", "MATCH (n:P) RETURN n ORDER BY n.id;"),
+    ("node-p-limit", "MATCH (n:P) RETURN n ORDER BY n.id DESC LIMIT 3;"),
+    # P and Q ids overlap in 1000..1039, where rows tie on n.id: readers compare it as a multiset.
+    ("node-pq", "MATCH (n:P:Q) WHERE n.id >= 980 AND n.id < 1050 RETURN n ORDER BY n.id;"),
+    ("node-q", "MATCH (n:Q) RETURN n ORDER BY n.id;"),
+    ("node-next-to-property",
+     "MATCH (n:P) WHERE n.id < 30 RETURN n.name, n AS m ORDER BY n.id;"),
+    ("rel-knows",
+     "MATCH (a:P)-[r:KNOWS]->(b:P) RETURN r ORDER BY a.id, b.id;"),
+    ("rel-knows-reversed",
+     "MATCH (b:P)<-[r:KNOWS]-(a:P) RETURN r ORDER BY a.id, b.id;"),
+    ("rel-likes", "MATCH (a)-[r:LIKES]->(b) RETURN r ORDER BY a.id, b.id;"),
+    ("rel-likes-knows",
+     "MATCH (a:P)-[r:LIKES|KNOWS]->(b) WHERE a.id < 100 RETURN r ORDER BY a.id, b.id;"),
+    ("rel-likes-knows-reversed",
+     "MATCH (b)<-[r:LIKES|KNOWS]-(a:P) WHERE a.id < 100 RETURN r ORDER BY a.id, b.id;"),
+    ("rel-tagged", "MATCH (a:P)-[r:TAGGED]->(t:T) RETURN r ORDER BY a.id;"),
+    ("distinct-node",
+     "MATCH (a:P)-[:KNOWS]->(b:P) RETURN DISTINCT b, b.id AS k ORDER BY k;"),
+    ("grouped-node",
+     "MATCH (a:P)-[:KNOWS]->(b:P) WHERE b.id < 400 RETURN b.id AS k, b, count(*) ORDER BY k;"),
+    # Scan-only leaves inside values: floating point in std::to_string's %f form, unsigned and
+    # narrow integers.
+    ("node-s", "MATCH (n:S) RETURN n ORDER BY n.id;"),
+    ("rel-rated", "MATCH (a:P)-[r:RATED]->(s:S) RETURN r ORDER BY a.id, s.id;"),
+]
+
+GRAPH_REFUSALS = [
+    ("order-by-node", "MATCH (n:P) RETURN n ORDER BY n;"),
+    ("order-by-rel", "MATCH ()-[r:KNOWS]->() RETURN r ORDER BY r;"),
+    ("min-node", "MATCH (n:P) RETURN min(n);"),
+]
+
+GRAPH_SCHEMAS = [
+    ("schema-node-rel", "MATCH (a:P)-[r:KNOWS]->(b:P) RETURN a, r LIMIT 1;"),
+    ("schema-node-pq", "MATCH (n:P:Q) RETURN n LIMIT 1;"),
+    ("schema-node-s-rated", "MATCH (a:P)-[r:RATED]->(s:S) RETURN s, r LIMIT 1;"),
+]
+
+
+def graph_schema_worker(library_path: str, db_path: str) -> None:
+    """Print each requested query's native Arrow schema tree as JSON (oracle worker only)."""
+    import ctypes
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from lbug_capi import Handle, QueryResult, arrow_schema_tree, load, string_result, version
+
+    queries = json.loads(sys.stdin.read())
+    lib = load(library_path)
+    config = lib.lbug_default_system_config()
+    config.buffer_pool_size = 256 << 20
+    config.max_num_threads = 1
+    config.max_db_size = 1 << 30
+    config.read_only = True
+    database = Handle()
+    connection = Handle()
+    if lib.lbug_database_init(db_path.encode(), config, ctypes.byref(database)) != 0:
+        raise SystemExit("lbug_database_init failed")
+    if lib.lbug_connection_init(ctypes.byref(database), ctypes.byref(connection)) != 0:
+        raise SystemExit("lbug_connection_init failed")
+    answers = []
+    for query in queries:
+        result = QueryResult()
+        lib.lbug_connection_query(ctypes.byref(connection), query.encode(), ctypes.byref(result))
+        if not lib.lbug_query_result_is_success(ctypes.byref(result)):
+            message = string_result(lib, lib.lbug_query_result_get_error_message(ctypes.byref(result)))
+            raise SystemExit(f"oracle query failed: {query}: {message}")
+        answers.append(arrow_schema_tree(lib, result))
+        lib.lbug_query_result_destroy(ctypes.byref(result))
+    lib.lbug_connection_destroy(ctypes.byref(connection))
+    lib.lbug_database_destroy(ctypes.byref(database))
+    print(json.dumps({"version": version(lib), "answers": answers}))
+
+
+def capture_graph_schemas(db_path):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from lbug_oracle import ORACLE_ASSET, oracle_library
+
+    library = oracle_library()
+    with tempfile.TemporaryDirectory(prefix="graph-schemas-") as scratch:
+        copy = Path(scratch) / db_path.name
+        shutil.copyfile(db_path, copy)
+        result = subprocess.run(
+            [sys.executable, "-I", str(Path(__file__).resolve()), "--graph-schema-worker",
+             str(library), str(copy)],
+            input=json.dumps([query for _, query in GRAPH_SCHEMAS]), text=True,
+            capture_output=True, cwd=scratch, timeout=300)
+    if result.returncode:
+        die(f"graph schema worker failed ({result.returncode}): {result.stderr[-800:]}")
+    answer = json.loads(result.stdout)
+    if answer["version"] != ORACLE_ASSET["reportedVersion"]:
+        die(f"wrong oracle library version {answer['version']!r}")
+    schemas = []
+    for (label, query), fields in zip(GRAPH_SCHEMAS, answer["answers"]):
+        relative = f"{GRAPH_DB}/{label}.arrow-schema.json"
+        path = FIXTURE_ROOT / relative
+        path.write_text(json.dumps({"query": query, "fields": fields}, indent=1) + "\n")
+        schemas.append({"label": label, "statement": query, "file": relative})
+    return {"library": {key: ORACLE_ASSET[key] for key in
+                        ("asset", "assetUrl", "assetSha256", "library", "reportedVersion")},
+            "schemas": schemas}
+
+
+def generate_graph_values() -> int:
+    if not MANIFEST.is_file():
+        die(f"missing manifest {MANIFEST}; generate the CSR databases first")
+    binary = ns.oracle_binary()
+    identity = ns.verify_oracle(binary)
+    root = FIXTURE_ROOT / GRAPH_DB
+    if root.is_dir():
+        shutil.rmtree(root)
+    root.mkdir(parents=True)
+    db_path = root / GRAPH_DB
+    with tempfile.TemporaryDirectory(prefix="graph-values-fixtures-") as temp:
+        tmp_dir = Path(temp)
+        history_dir = tmp_dir / "history"
+        history_dir.mkdir()
+        (history_dir / "history.txt").touch()
+        description = build_graph_values_db(binary, db_path, history_dir, tmp_dir)
+        # One statement per process: a crash in one capture cannot hide another's output.
+        captures = [capture(binary, db_path, history_dir, label, statement)
+                    for label, statement in GRAPH_QUERIES]
+        refusals = [capture_refusal(binary, db_path, history_dir, label, statement)
+                    for label, statement in GRAPH_REFUSALS]
+    schemas = capture_graph_schemas(db_path)
+    # A small index of the queries next to their captures, for readers of this database alone.
+    (root / "queries.json").write_text(json.dumps(
+        {"captures": [{key: item[key] for key in ("label", "statement", "expectedRowsFile")}
+                      for item in captures],
+         "refusals": refusals,
+         "arrowSchemas": schemas["schemas"]}, indent=1) + "\n")
+    manifest = json.loads(MANIFEST.read_text())
+    manifest["graphValues"] = {
+        "database": f"{GRAPH_DB}/{GRAPH_DB}",
+        "databaseSha256": sha256_bytes(db_path.read_bytes()),
+        "generator": "python3 tools/generate-csr-scan-fixtures.py --database graph-values-db",
+        "generatedAt": "2026-11-06",
+        "change": "113-add-node-and-rel-values",
+        "oracle": {
+            "assetUrl": identity["assetUrl"],
+            "assetSha256": identity["assetSha256"],
+            "reportedVersion": ORACLE_VERSION,
+            "platform": "linux-x86_64",
+            "source": "released binary used as-is; no compilation performed",
+            "invocation": "CALL threads=1; :mode csv; one statement per process, read-only",
+        },
+        "arrowOracle": schemas["library"],
+        "tables": description["tables"],
+        "sessions": description["sessions"],
+        "captures": captures,
+        "refusals": refusals,
+        "arrowSchemas": schemas["schemas"],
+        "provenance": "fixtures/native-v49/provenance/graph-values-native-facts.md",
+    }
+    files = record_files(fixture_files())
+    manifest["files"] = files
+    manifest["sizeBytes"] = sum(entry["size"] for relative, entry in files.items()
+                                if relative.startswith("csr-"))
+    MANIFEST.write_text(json.dumps(manifest, indent=1) + "\n")
+    total = sum(entry["size"] for relative, entry in files.items()
+                if relative.startswith(GRAPH_DB + "/"))
+    print(f"wrote {GRAPH_DB} ({total} bytes) into {MANIFEST.relative_to(REPO)}")
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # Generate and check.
 # ---------------------------------------------------------------------------
 
@@ -1608,6 +1951,7 @@ def generate() -> int:
                          if relative.startswith("csr-"))
         if total_size > SIZE_BUDGET_BYTES:
             die(f"fixture corpus is {total_size} bytes, over the {SIZE_BUDGET_BYTES} budget")
+        previous = json.loads(MANIFEST.read_text()) if MANIFEST.is_file() else {}
         manifest = {
             "schema": SCHEMA_ID,
             "generator": "python3 tools/generate-csr-scan-fixtures.py",
@@ -1643,6 +1987,8 @@ def generate() -> int:
             "coverage": {"checks": checks},
             "notes": manifest_notes(),
         }
+        if "graphValues" in previous:
+            manifest["graphValues"] = previous["graphValues"]
         MANIFEST.write_text(json.dumps(manifest, indent=1) + "\n")
         print(f"wrote {MANIFEST.relative_to(REPO)} ({total_size} fixture bytes)")
     return 0
@@ -1735,6 +2081,8 @@ def main() -> int:
                         help="verify fixture hashes and expected facts offline")
     parser.add_argument("--manifest-only", action="store_true",
                         help="refresh the manifest from the committed corpus without the oracle")
+    parser.add_argument("--database", choices=[GRAPH_DB],
+                        help="build only this database and merge it into the manifest")
     parser.add_argument("--profile", choices=["stage", "mid-scale"], default="stage",
                         help="stage: the stage fixtures; mid-scale: the shared mid-scale database")
     args = parser.parse_args()
@@ -1748,8 +2096,13 @@ def main() -> int:
         return check()
     if args.manifest_only:
         return refresh_manifest_only()
+    if args.database == GRAPH_DB:
+        return generate_graph_values()
     return generate()
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--graph-schema-worker"]:
+        graph_schema_worker(sys.argv[2], sys.argv[3])
+        sys.exit(0)
     sys.exit(main())

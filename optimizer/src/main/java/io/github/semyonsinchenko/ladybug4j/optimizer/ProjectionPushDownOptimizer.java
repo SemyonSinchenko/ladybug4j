@@ -179,9 +179,13 @@ final class ProjectionPushDownOptimizer extends NativePass {
       case NodeLabelFilter filter -> result.add(filter.nodeId());
       case Aggregate aggregate -> {
         result.addAll(aggregate.keys());
+        result.addAll(aggregate.payloads());
         result.addAll(aggregate.aggregates());
       }
-      case Distinct distinct -> result.addAll(distinct.keys());
+      case Distinct distinct -> {
+        result.addAll(distinct.keys());
+        result.addAll(distinct.payloads());
+      }
       case OrderBy orderBy -> result.addAll(orderBy.keys());
       case Intersect intersect -> {
         result.add(intersect.intersectNodeId());

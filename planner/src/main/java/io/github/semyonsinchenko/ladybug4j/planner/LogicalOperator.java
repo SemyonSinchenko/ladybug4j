@@ -59,6 +59,22 @@ public sealed interface LogicalOperator {
     return derived;
   }
 
+  /**
+   * Appends {@code , Payload [p1, p2, ]} for the payloads of an aggregate or distinct (change 113,
+   * D5), each followed by a separator as in native's aggregate sections; nothing when there are
+   * none, so plans without payloads print as native.
+   */
+  private static void appendPayloads(StringBuilder out, List<BoundExpression> payloads) {
+    if (payloads.isEmpty()) {
+      return;
+    }
+    out.append(", Payload [");
+    for (BoundExpression payload : payloads) {
+      out.append(payload.render()).append(", ");
+    }
+    out.append(']');
+  }
+
   /** Whether {@code next} holds exactly the objects of {@code current}. */
   private static boolean sameChildren(List<LogicalOperator> current, List<LogicalOperator> next) {
     if (current.size() != next.size()) {
@@ -579,9 +595,14 @@ public sealed interface LogicalOperator {
     }
   }
 
-  /** Native {@code LogicalAggregate}: grouping keys and aggregates in one output group. */
+  /**
+   * Native {@code LogicalAggregate}: grouping keys, payloads and aggregates in one output group. A
+   * payload is native's dependent key: a node or relationship value carried with its internal-ID
+   * key, stored once per group and never hashed or compared (change 113, D5).
+   */
   record Aggregate(
       List<BoundExpression> keys,
+      List<BoundExpression> payloads,
       List<AggregateFunctionExpression> aggregates,
       LogicalOperator child,
       List<PhysicalAlternative> alternatives,
@@ -590,15 +611,21 @@ public sealed interface LogicalOperator {
 
     public Aggregate {
       keys = List.copyOf(keys);
+      payloads = List.copyOf(payloads);
       aggregates = List.copyOf(aggregates);
       Objects.requireNonNull(child, "child");
       alternatives = List.copyOf(alternatives);
       if (aggregates.isEmpty()) {
         throw new PlannerInvariantException("AGGREGATE without aggregates");
       }
+      if (keys.isEmpty() && !payloads.isEmpty()) {
+        throw new PlannerInvariantException("AGGREGATE payloads without keys");
+      }
       schema =
           checked(
-              schema, OperatorSchemas.aggregate(keys, aggregates), LogicalOperatorType.AGGREGATE);
+              schema,
+              OperatorSchemas.aggregate(keys, payloads, aggregates),
+              LogicalOperatorType.AGGREGATE);
     }
 
     public Aggregate(
@@ -606,7 +633,16 @@ public sealed interface LogicalOperator {
         List<AggregateFunctionExpression> aggregates,
         LogicalOperator child,
         List<PhysicalAlternative> alternatives) {
-      this(keys, aggregates, child, alternatives, null);
+      this(keys, List.of(), aggregates, child, alternatives, null);
+    }
+
+    public Aggregate(
+        List<BoundExpression> keys,
+        List<BoundExpression> payloads,
+        List<AggregateFunctionExpression> aggregates,
+        LogicalOperator child,
+        List<PhysicalAlternative> alternatives) {
+      this(keys, payloads, aggregates, child, alternatives, null);
     }
 
     @Override
@@ -624,17 +660,22 @@ public sealed interface LogicalOperator {
       if (sameChildren(children(), children)) {
         return this;
       }
-      return new Aggregate(keys, aggregates, children.getFirst(), alternatives);
+      return new Aggregate(keys, payloads, aggregates, children.getFirst(), alternatives);
     }
 
-    /** Native {@code LogicalAggregate::getExpressionsForPrinting}, trailing separators included. */
+    /**
+     * Native {@code LogicalAggregate::getExpressionsForPrinting}, trailing separators included; the
+     * payloads print only when present.
+     */
     @Override
     public String printExpressions() {
       StringBuilder out = new StringBuilder("Group By [");
       for (BoundExpression key : keys) {
         out.append(key.render()).append(", ");
       }
-      out.append("], Aggregate [");
+      out.append(']');
+      appendPayloads(out, payloads);
+      out.append(", Aggregate [");
       for (AggregateFunctionExpression aggregate : aggregates) {
         out.append(aggregate.render()).append(", ");
       }
@@ -643,12 +684,15 @@ public sealed interface LogicalOperator {
   }
 
   /**
-   * Native {@code LogicalDistinct} over keys without payloads. A skip and limit (native {@code
-   * skipNum}/{@code limitNum}) are a limit-pushdown rewrite that caps the distinct at {@code skip +
-   * limit} groups; the planner emits neither, and the limit operator above still applies them.
+   * Native {@code LogicalDistinct} over keys, with the payloads native's dependent keys carry: a
+   * node or relationship value stored with its internal-ID key (change 113, D5). A skip and limit
+   * (native {@code skipNum}/{@code limitNum}) are a limit-pushdown rewrite that caps the distinct
+   * at {@code skip + limit} groups; the planner emits neither, and the limit operator above still
+   * applies them.
    */
   record Distinct(
       List<BoundExpression> keys,
+      List<BoundExpression> payloads,
       OptionalLong skip,
       OptionalLong limit,
       LogicalOperator child,
@@ -657,6 +701,7 @@ public sealed interface LogicalOperator {
 
     public Distinct {
       keys = List.copyOf(keys);
+      payloads = List.copyOf(payloads);
       Objects.requireNonNull(skip, "skip");
       Objects.requireNonNull(limit, "limit");
       Objects.requireNonNull(child, "child");
@@ -667,16 +712,31 @@ public sealed interface LogicalOperator {
           || (limit.isPresent() && limit.getAsLong() < 0)) {
         throw new PlannerInvariantException("DISTINCT with a negative skip or limit");
       }
-      schema = checked(schema, OperatorSchemas.distinct(keys), LogicalOperatorType.DISTINCT);
+      schema =
+          checked(schema, OperatorSchemas.distinct(keys, payloads), LogicalOperatorType.DISTINCT);
+    }
+
+    public Distinct(
+        List<BoundExpression> keys,
+        List<BoundExpression> payloads,
+        OptionalLong skip,
+        OptionalLong limit,
+        LogicalOperator child) {
+      this(keys, payloads, skip, limit, child, null);
     }
 
     public Distinct(
         List<BoundExpression> keys, OptionalLong skip, OptionalLong limit, LogicalOperator child) {
-      this(keys, skip, limit, child, null);
+      this(keys, List.of(), skip, limit, child, null);
     }
 
     public Distinct(List<BoundExpression> keys, LogicalOperator child) {
-      this(keys, OptionalLong.empty(), OptionalLong.empty(), child, null);
+      this(keys, List.of(), OptionalLong.empty(), OptionalLong.empty(), child, null);
+    }
+
+    public Distinct(
+        List<BoundExpression> keys, List<BoundExpression> payloads, LogicalOperator child) {
+      this(keys, payloads, OptionalLong.empty(), OptionalLong.empty(), child, null);
     }
 
     @Override
@@ -694,13 +754,18 @@ public sealed interface LogicalOperator {
       if (sameChildren(children(), children)) {
         return this;
       }
-      return new Distinct(keys, skip, limit, children.getFirst());
+      return new Distinct(keys, payloads, skip, limit, children.getFirst());
     }
 
-    /** Native prints the keys only; the cap shows on its own explain line. */
+    /**
+     * Native prints the keys only; the cap shows on its own explain line, and the payloads follow
+     * the keys only when present, in the aggregate's payload form.
+     */
     @Override
     public String printExpressions() {
-      return BoundExpression.renderAll(keys);
+      StringBuilder out = new StringBuilder(BoundExpression.renderAll(keys));
+      appendPayloads(out, payloads);
+      return out.toString();
     }
   }
 

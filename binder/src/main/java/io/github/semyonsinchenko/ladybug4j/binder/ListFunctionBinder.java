@@ -87,7 +87,9 @@ final class ListFunctionBinder {
           MAP_VALUES,
           UNION_VALUE,
           UNION_TAG,
-          UNION_EXTRACT ->
+          UNION_EXTRACT,
+          LABEL,
+          PATTERN_PACK ->
           throw new IllegalArgumentException(implementation + " is not a list function");
     };
   }

@@ -14,7 +14,7 @@ import ladybug4j
 PACKAGE = Path(ladybug4j.__file__).parent
 BRIDGE = "_bridge.py"
 # Thin layers over the public API that must not reach the bridge.
-BRIDGE_FREE = ("cli.py", "_output.py")
+BRIDGE_FREE = ("cli.py", "_output.py", "_values.py")
 # The TUI imports only `ladybug4j`, names of `ladybug4j.__all__`, and its own modules.
 TUI = "tui/"
 PUBLIC = set(ladybug4j.__all__)

@@ -108,11 +108,15 @@ public final class ExpressionContracts {
 
   /** Node and relationship pattern evaluators. */
   public static final SupportEntry NODE_REL_EVALUATOR =
-      placeholder(
+      implemented(
           "expression",
           "PatternExpressionEvaluator",
           "LBJ-expression-node-rel",
-          Set.of(StateOwnership.WORKER_LOCAL));
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "a directed node or relationship value assembled from its _ID, _LABEL and property"
+              + " children (and a relationship's stored _SRC/_DST node IDs) through the one"
+              + " PATTERN_PACK definition, null exactly where _ID is null; flat children broadcast"
+              + " as for functions, and the result vector is reused across batches");
 
   /** Lambda parameter evaluators. */
   public static final SupportEntry LAMBDA_PARAM_EVALUATOR =

@@ -515,7 +515,12 @@ final class ExpressionBinder {
         cast = cast.withAlias(child.alias());
       }
       LogicalType childType = cast.type();
-      if (childType.id() != LogicalTypeId.ANY && !TypeAdmission.isQueryAdmitted(childType)) {
+      // A node or relationship value is admitted only as a top-level value; as a whole argument
+      // of another function it is a graph value inside another value.
+      if (childType.id() == LogicalTypeId.NODE
+          || childType.id() == LogicalTypeId.REL
+          || childType.id() == LogicalTypeId.RECURSIVE_REL
+          || (childType.id() != LogicalTypeId.ANY && !TypeAdmission.isQueryAdmitted(childType))) {
         UnsupportedTypes.reject(overload.name() + " over " + childType + ": " + rawName);
       }
       casted.add(cast);
@@ -654,7 +659,10 @@ final class ExpressionBinder {
         UnsupportedCasts.reject(
             "runtime cast of " + child.render() + " from " + childType + " to a LIST");
       }
-      if (childType.id() != LogicalTypeId.ANY && !TypeAdmission.isQueryAdmitted(childType)) {
+      if (childType.id() == LogicalTypeId.NODE
+          || childType.id() == LogicalTypeId.REL
+          || childType.id() == LogicalTypeId.RECURSIVE_REL
+          || (childType.id() != LogicalTypeId.ANY && !TypeAdmission.isQueryAdmitted(childType))) {
         UnsupportedTypes.reject(overload.name() + " over " + childType + ": " + parsed.rawName());
       }
     }

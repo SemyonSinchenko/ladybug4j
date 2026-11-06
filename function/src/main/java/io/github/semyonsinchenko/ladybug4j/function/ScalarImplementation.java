@@ -76,7 +76,20 @@ public enum ScalarImplementation implements StableCode {
   /** {@code UNION_TAG}: the active member's name. */
   UNION_TAG(97),
   /** {@code UNION_EXTRACT}: the named member's value when it is active, else null. */
-  UNION_EXTRACT(98);
+  UNION_EXTRACT(98),
+
+  /**
+   * The internal {@code LABEL} rewrite: the label at the internal ID's table position of a
+   * table-indexed {@code STRING} list. Registered as an internal descriptor only.
+   */
+  LABEL(101),
+
+  /**
+   * The node/rel pattern evaluator's assembly: a {@code NODE} or {@code REL} value of its field
+   * operands, null exactly where its {@code _ID} operand is null. Registered as an internal
+   * descriptor only.
+   */
+  PATTERN_PACK(102);
 
   private final int stableCode;
 
@@ -121,7 +134,9 @@ public enum ScalarImplementation implements StableCode {
           MAP_VALUES,
           UNION_VALUE,
           UNION_TAG,
-          UNION_EXTRACT ->
+          UNION_EXTRACT,
+          LABEL,
+          PATTERN_PACK ->
           false;
     };
   }
@@ -168,7 +183,9 @@ public enum ScalarImplementation implements StableCode {
           MAP_VALUES,
           UNION_VALUE,
           UNION_TAG,
-          UNION_EXTRACT ->
+          UNION_EXTRACT,
+          LABEL,
+          PATTERN_PACK ->
           false;
     };
   }
@@ -176,7 +193,9 @@ public enum ScalarImplementation implements StableCode {
   /** Whether this is a struct, map or union function of change 112. */
   public boolean isNested() {
     return switch (this) {
-      case STRUCT_PACK,
+      case LABEL,
+          PATTERN_PACK,
+          STRUCT_PACK,
           STRUCT_EXTRACT,
           MAP_CREATION,
           MAP_EXTRACT,
@@ -222,7 +241,10 @@ public enum ScalarImplementation implements StableCode {
 
   /** Whether the function takes any number of arguments, as native {@code isVarLength}. */
   public boolean isVarLength() {
-    return this == LIST_CREATION || this == ARRAY_VALUE || this == STRUCT_PACK;
+    return this == LIST_CREATION
+        || this == ARRAY_VALUE
+        || this == STRUCT_PACK
+        || this == PATTERN_PACK;
   }
 
   /** Whether the function's second argument is a lambda, as native {@code isListLambda}. */

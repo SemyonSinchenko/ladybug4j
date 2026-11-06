@@ -38,10 +38,14 @@ final class LiteralExpressionEvaluator implements ExpressionEvaluator {
           ValueVector.allocate(layoutOf(literal), 1, chunk.state(), governor, scope);
       try {
         if (vector.layout().isNested()) {
-          // A nested literal is a typed null: the shared placeholder row, which for a union is
-          // the null row referencing a null member-zero value.
-          try (NestedValues nulls = new NestedValues(vector.layout(), governor)) {
-            nulls.appendPlaceholders(vector, 0, 1);
+          if (literal.value() == null) {
+            // A nested null literal is the shared placeholder row, which for a union is the null
+            // row referencing a null member-zero value.
+            try (NestedValues nulls = new NestedValues(vector.layout(), governor)) {
+              nulls.appendPlaceholders(vector, 0, 1);
+            }
+          } else {
+            fillList(vector, (java.util.List<?>) literal.value());
           }
         } else {
           fill(vector, literal.value());
@@ -85,6 +89,19 @@ final class LiteralExpressionEvaluator implements ExpressionEvaluator {
       throw new IllegalArgumentException("no literal layout for " + type);
     }
     return VectorLayout.forPhysicalType(type.physicalType());
+  }
+
+  /** Writes one {@code LIST(STRING)} row, the LABEL rewrite's table-indexed label list. */
+  private static void fillList(ValueVector vector, java.util.List<?> values) {
+    ValueVector elements = vector.child(0);
+    vector.ensureChildCapacity(0, values.size());
+    for (int i = 0; i < values.size(); i++) {
+      Utf8Constant text = (Utf8Constant) values.get(i);
+      elements.appendUtf8(i, text.bytes(), 0, text.length());
+    }
+    elements.setBaseAndCount(0, values.size());
+    vector.setListOffset(0, 0);
+    vector.setListOffset(1, values.size());
   }
 
   private static void fill(ValueVector vector, Object value) {

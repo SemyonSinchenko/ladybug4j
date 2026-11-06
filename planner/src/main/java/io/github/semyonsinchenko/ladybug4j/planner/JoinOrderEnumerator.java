@@ -121,7 +121,8 @@ public final class JoinOrderEnumerator {
     for (NormalizedSingleQuery single : Planner.supportedQuery(statement).singleQueries()) {
       Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(single);
       for (BoundMatchClause clause : Planner.matchClauses(single)) {
-        for (PlanBuilder graphBuilder : Planner.graphBuilders(clause, properties)) {
+        for (PlanBuilder graphBuilder :
+            Planner.graphBuilders(clause, properties, PropertyCollector.valueNodes(single))) {
           result.add(new JoinOrderEnumerator(graphBuilder, retention, lookupEstimates).run());
         }
       }

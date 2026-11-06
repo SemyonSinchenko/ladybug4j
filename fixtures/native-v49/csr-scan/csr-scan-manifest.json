@@ -52397,6 +52397,206 @@
    "sha256": "f19d22920c41df704c58b292b1ad859d7ca6cb2b689bde4a3988a0a085c0b9d7",
    "size": 178
   },
+  "graph-values-db/distinct-node.expected.json": {
+   "sha256": "b07cd0160498d6ba244c98bc8233ea17de21a3f6e0a87be95faf4286b9b64600",
+   "size": 79325
+  },
+  "graph-values-db/distinct-node.raw.txt": {
+   "sha256": "bf564a5d2323ff512b22f16d21188b28443cda33298bbb7e2a0726112564cdf5",
+   "size": 66719
+  },
+  "graph-values-db/distinct-node.txt": {
+   "sha256": "ba1846e86582f94436bd5c4a0e743e38c96b81d686b08073ee025b60f66b1420",
+   "size": 66541
+  },
+  "graph-values-db/graph-values-db": {
+   "sha256": "c477635f7203ccf8c0a8a52b0196b71d1acf9dd05f733b467025f121ee997365",
+   "size": 3239936
+  },
+  "graph-values-db/grouped-node.expected.json": {
+   "sha256": "b05fe3930653ca5762203480285a28cb116a567cfa2b857cc744f2cc7688d677",
+   "size": 13520
+  },
+  "graph-values-db/grouped-node.raw.txt": {
+   "sha256": "dd60c4cb165b3e28aa73c7c4febe3870eca7e70a79264a0fb201d2e9a80a7904",
+   "size": 11013
+  },
+  "graph-values-db/grouped-node.txt": {
+   "sha256": "c72ced06a5010ada3f925cfe42f2e4e0823942da41fb47b8b6adc8850c7d95b6",
+   "size": 10835
+  },
+  "graph-values-db/node-next-to-property.expected.json": {
+   "sha256": "3d439606323e8a9e3d31511596a0cd94c9013f278bb876b772a6f91087c51967",
+   "size": 3322
+  },
+  "graph-values-db/node-next-to-property.raw.txt": {
+   "sha256": "7d6c83873c9c1d364ca8a69b57b807cb6ca849f6cfbda16f68ab4bf8decf0631",
+   "size": 3063
+  },
+  "graph-values-db/node-next-to-property.txt": {
+   "sha256": "87d91ba9a460d08e07fa320d7b908b0c59a8b5d69ffd3c9d8cfc2aa31fb4a5f2",
+   "size": 2885
+  },
+  "graph-values-db/node-p-limit.expected.json": {
+   "sha256": "0a71ca478bdeba91aaeb22fb818a71fadcae60154102742f94ca57ab5a7c0219",
+   "size": 365
+  },
+  "graph-values-db/node-p-limit.raw.txt": {
+   "sha256": "9c4a3c1b50e96aa432534db2f58a9ea5faddba8f5b6335ec769912976d541036",
+   "size": 613
+  },
+  "graph-values-db/node-p-limit.txt": {
+   "sha256": "06c10a8bacb744039d916c64c4755d286cd19671f5a8da9cfa85ce1b8127eaec",
+   "size": 435
+  },
+  "graph-values-db/node-p.expected.json": {
+   "sha256": "4866c905752fff3094b23534c2c8b08e0c23fe71cd6916082063468df0d641cb",
+   "size": 261735
+  },
+  "graph-values-db/node-p.raw.txt": {
+   "sha256": "47a3a59144c35db5660d0c5546db84914d4f45a678c7a510472059e727e53705",
+   "size": 232022
+  },
+  "graph-values-db/node-p.txt": {
+   "sha256": "9c51f326fd0cafb1002cb8b45b224d655293641bad7193a651a29e716dbf412b",
+   "size": 231844
+  },
+  "graph-values-db/node-pq.expected.json": {
+   "sha256": "adc31ad25e0574edf6d9c98cc25103db7892b8facc1cdfec2647110b33911043",
+   "size": 10593
+  },
+  "graph-values-db/node-pq.raw.txt": {
+   "sha256": "326934e28406ef8520b29df5f923e47f22e6f962f7b2e4d991699e6e1f11a189",
+   "size": 9559
+  },
+  "graph-values-db/node-pq.txt": {
+   "sha256": "0651efa4e5d76013bb06c484a63d05b73111597e319c9202739c8d3eac299575",
+   "size": 9381
+  },
+  "graph-values-db/node-q.expected.json": {
+   "sha256": "4ca2bdb3f08a84927d42e0b2d27991dc55071dfc3d3327821f015b4c3abc6f2f",
+   "size": 3245
+  },
+  "graph-values-db/node-q.raw.txt": {
+   "sha256": "e91a105a6ac617e6d7a23da0760b4bbe1648f2410dbfe4638e07767e5efb9387",
+   "size": 3050
+  },
+  "graph-values-db/node-q.txt": {
+   "sha256": "40e91b9370d7136592faab1f6219657ae11d6eb091dcc622b8a1d64df3071341",
+   "size": 2872
+  },
+  "graph-values-db/node-s.expected.json": {
+   "sha256": "042e135cda18a6f9102a798f2b84502e1805b44d67c17ab7a1ef547e93e2ea53",
+   "size": 2099
+  },
+  "graph-values-db/node-s.raw.txt": {
+   "sha256": "866e1721db3ee9db5b2c5b76f209c08f4cd64c5bce85aed3ba4aea828a3f5be2",
+   "size": 2192
+  },
+  "graph-values-db/node-s.txt": {
+   "sha256": "b011ee3d582679274fa8bc9446ad9b7a7fc3506e0907b6d248d1fd0ed68afbe7",
+   "size": 2014
+  },
+  "graph-values-db/queries.json": {
+   "sha256": "0e300575c49a1da5e37a9321a576291946ded6aa1238c8e0bcfb2de59b5a7853",
+   "size": 3988
+  },
+  "graph-values-db/rel-knows-reversed.expected.json": {
+   "sha256": "93ff8c28d4ea0ed0fb365c4002050592b9740f6e80631a0a444b1fe3199c9440",
+   "size": 61187
+  },
+  "graph-values-db/rel-knows-reversed.raw.txt": {
+   "sha256": "c8adb289c7f67e1e64ba54aa10f2059242c10631ab3f9cc76f3d2ee17d1a723d",
+   "size": 52881
+  },
+  "graph-values-db/rel-knows-reversed.txt": {
+   "sha256": "915898ab3aaac618c9b57995ffc6eabd061191986bc92784da859cec7a71c422",
+   "size": 52703
+  },
+  "graph-values-db/rel-knows.expected.json": {
+   "sha256": "93ff8c28d4ea0ed0fb365c4002050592b9740f6e80631a0a444b1fe3199c9440",
+   "size": 61187
+  },
+  "graph-values-db/rel-knows.raw.txt": {
+   "sha256": "9c94e95320afa6dadf3a845a41c3fdeb788dadc42f818c1b4a3950a8158eb4fd",
+   "size": 52881
+  },
+  "graph-values-db/rel-knows.txt": {
+   "sha256": "915898ab3aaac618c9b57995ffc6eabd061191986bc92784da859cec7a71c422",
+   "size": 52703
+  },
+  "graph-values-db/rel-likes-knows-reversed.expected.json": {
+   "sha256": "b318d7c2f7bdf56a675133b7267adab8eff369e7cacac01a4745f0f5183dd482",
+   "size": 3850
+  },
+  "graph-values-db/rel-likes-knows-reversed.raw.txt": {
+   "sha256": "5befb398cf7ae28ed7838c17f93984253b7a1373ea7bb819db8e519fd0439d5e",
+   "size": 3535
+  },
+  "graph-values-db/rel-likes-knows-reversed.txt": {
+   "sha256": "174c9e1e9155fe519334d10240407062b66eb26d26ce0826b56b384cd734a7ef",
+   "size": 3357
+  },
+  "graph-values-db/rel-likes-knows.expected.json": {
+   "sha256": "b318d7c2f7bdf56a675133b7267adab8eff369e7cacac01a4745f0f5183dd482",
+   "size": 3850
+  },
+  "graph-values-db/rel-likes-knows.raw.txt": {
+   "sha256": "e637f3b3490ea480a737a0a6ee90c4170c29d2d78b45a7a0084663081b2d972b",
+   "size": 3535
+  },
+  "graph-values-db/rel-likes-knows.txt": {
+   "sha256": "174c9e1e9155fe519334d10240407062b66eb26d26ce0826b56b384cd734a7ef",
+   "size": 3357
+  },
+  "graph-values-db/rel-likes.expected.json": {
+   "sha256": "04a9d3134eec6fcb308ba3b94f8762ef73599f80e3588a104b1136ee42e92381",
+   "size": 5698
+  },
+  "graph-values-db/rel-likes.raw.txt": {
+   "sha256": "5e0b4e411d649fb530c301157125ca4ae9557a9958044276df0e234afc63488b",
+   "size": 5023
+  },
+  "graph-values-db/rel-likes.txt": {
+   "sha256": "c66ae074e26fe7eb26716d80a0d454f6e058c0cb191703cb66de1cbcb71cfa6c",
+   "size": 4845
+  },
+  "graph-values-db/rel-rated.expected.json": {
+   "sha256": "5e1f7fd2cbd12848360eea85cfe4004c2bf00021f6fbe432d494671df82f77f1",
+   "size": 1178
+  },
+  "graph-values-db/rel-rated.raw.txt": {
+   "sha256": "5cdc800e55b26ee2350a6209153fbe64a4d1b963399034d74773dc1fea04efcc",
+   "size": 1319
+  },
+  "graph-values-db/rel-rated.txt": {
+   "sha256": "7476cee40b4ab5bbb68725d754cbe6d0f300620bec87339ff3907c62e7dd5773",
+   "size": 1141
+  },
+  "graph-values-db/rel-tagged.expected.json": {
+   "sha256": "ac52eb3d1beeaa3b76ee03b3bdde7e9fe577b3255a0d0c43d323398281d5e8ad",
+   "size": 365
+  },
+  "graph-values-db/rel-tagged.raw.txt": {
+   "sha256": "0939ee8293d0b720dce8a49196f0a45333f264f4111a65150e5884ee86fdf41f",
+   "size": 577
+  },
+  "graph-values-db/rel-tagged.txt": {
+   "sha256": "9cb953b2c9be1b943e6d502bc544e1a0d095a99397bdf7393a4ff9d4b9ebdcdb",
+   "size": 399
+  },
+  "graph-values-db/schema-node-pq.arrow-schema.json": {
+   "sha256": "fd713d427efa6aeeda3103a5dcb127d700cedeb7d9e7feeea7c0b825738204c6",
+   "size": 1415
+  },
+  "graph-values-db/schema-node-rel.arrow-schema.json": {
+   "sha256": "b10f0b6bef1f0d5084bd1dd120ec9e009f5bcffc8264fdbf12bd3644e99d7b7a",
+   "size": 2734
+  },
+  "graph-values-db/schema-node-s-rated.arrow-schema.json": {
+   "sha256": "bc09625f38c6eecb8621e7ac54a6ba3c2402246ae9763639e458cea68a335de8",
+   "size": 2805
+  },
   "negatives/data-column-count-mismatch": {
    "sha256": "e8a77c59280aa61908a6a5c55f0edf6f8362b996e88f9c2d54334c4ca6da7f7c",
    "size": 438272
@@ -52569,5 +52769,323 @@
   "All databases are built with CALL threads=1, so property id equals internal offset",
   "CSR data rows include dummy packed-density gap rows; lists address only [start, start + length)",
   "Native v0.22.1 checkpoints no groups for a BWD-only table created by COPY+CHECKPOINT; the fixture proves catalog/metadata direction parsing and the absent-direction refusal, while BWD-only expansion is covered by the synthetic builder"
- ]
+ ],
+ "graphValues": {
+  "database": "graph-values-db/graph-values-db",
+  "databaseSha256": "c477635f7203ccf8c0a8a52b0196b71d1acf9dd05f733b467025f121ee997365",
+  "generator": "python3 tools/generate-csr-scan-fixtures.py --database graph-values-db",
+  "generatedAt": "2026-11-06",
+  "change": "113-add-node-and-rel-values",
+  "oracle": {
+   "assetUrl": "https://github.com/LadybugDB/ladybug/releases/download/v0.22.1/lbug_cli-linux-x86_64.tar.gz",
+   "assetSha256": "554b279fd8dbab84451761beff803590235436d424bfdc54c216e27005195050",
+   "reportedVersion": "Lbug 0.22.1",
+   "platform": "linux-x86_64",
+   "source": "released binary used as-is; no compilation performed",
+   "invocation": "CALL threads=1; :mode csv; one statement per process, read-only"
+  },
+  "arrowOracle": {
+   "asset": "liblbug-linux-x86_64.tar.gz",
+   "assetUrl": "https://github.com/LadybugDB/ladybug/releases/download/v0.22.1/liblbug-linux-x86_64.tar.gz",
+   "assetSha256": "b8e793e85562e1078b4f61a50fec5e920869683368ebd47adfac389bbb1061f8",
+   "library": "liblbug.so.0.22.1",
+   "reportedVersion": "0.22.1"
+  },
+  "tables": {
+   "P": {
+    "rows": 2500,
+    "properties": "id INT64, name STRING, age INT64, born DATE, score INT32, tags STRING[]"
+   },
+   "Q": {
+    "rows": 40,
+    "properties": "id INT64, born DATE, name STRING, flag BOOL"
+   },
+   "M": {
+    "rows": 4,
+    "properties": "id INT64, name INT64"
+   },
+   "T": {
+    "rows": 3,
+    "properties": "id INT64, ts TIMESTAMP"
+   },
+   "KNOWS": {
+    "rows": 716,
+    "pairs": [
+     "P->P"
+    ],
+    "properties": "since DATE, w INT64"
+   },
+   "LIKES": {
+    "rows": 80,
+    "pairs": [
+     "P->Q",
+     "Q->P"
+    ],
+    "properties": "w INT64, note STRING"
+   },
+   "TAGGED": {
+    "rows": 6,
+    "pairs": [
+     "P->T"
+    ],
+    "properties": ""
+   },
+   "S": {
+    "rows": 16,
+    "properties": "id INT64, d DOUBLE, f FLOAT, u8 UINT8, u16 UINT16, u32 UINT32, u64 UINT64, i8 INT8, i16 INT16"
+   },
+   "RATED": {
+    "rows": 12,
+    "pairs": [
+     "P->S"
+    ],
+    "properties": "score DOUBLE"
+   }
+  },
+  "sessions": [
+   {
+    "name": "graph-values-build",
+    "rollback": false,
+    "statements": [
+     "CALL threads=1;",
+     "CREATE NODE TABLE P(id INT64, name STRING, age INT64, born DATE, score INT32, tags STRING[], PRIMARY KEY(id));",
+     "CREATE NODE TABLE Q(id INT64, born DATE, name STRING, flag BOOL, PRIMARY KEY(id));",
+     "CREATE NODE TABLE M(id INT64, name INT64, PRIMARY KEY(id));",
+     "CREATE NODE TABLE T(id INT64, ts TIMESTAMP, PRIMARY KEY(id));",
+     "COPY P FROM '<p.csv>' (HEADER=true);",
+     "COPY Q FROM '<q.csv>' (HEADER=true);",
+     "COPY M FROM '<m.csv>' (HEADER=true);",
+     "COPY T FROM '<t.csv>' (HEADER=true);",
+     "CREATE REL TABLE KNOWS(FROM P TO P, since DATE, w INT64, MANY_MANY);",
+     "CREATE REL TABLE LIKES(FROM P TO Q, FROM Q TO P, w INT64, note STRING, MANY_MANY);",
+     "CREATE REL TABLE TAGGED(FROM P TO T, MANY_MANY);",
+     "COPY KNOWS FROM '<knows.csv>' (HEADER=true);",
+     "COPY LIKES FROM '<pq.csv>' (from='P', to='Q', HEADER=true);",
+     "COPY LIKES FROM '<qp.csv>' (from='Q', to='P', HEADER=true);",
+     "COPY TAGGED FROM '<tagged.csv>' (HEADER=true);",
+     "CREATE NODE TABLE S(id INT64, d DOUBLE, f FLOAT, u8 UINT8, u16 UINT16, u32 UINT32, u64 UINT64, i8 INT8, i16 INT16, PRIMARY KEY(id));",
+     "COPY S FROM '<s.csv>' (HEADER=true);",
+     "CREATE REL TABLE RATED(FROM P TO S, score DOUBLE, MANY_MANY);",
+     "COPY RATED FROM '<rated.csv>' (HEADER=true);",
+     "CHECKPOINT;",
+     ":quit"
+    ]
+   }
+  ],
+  "captures": [
+   {
+    "label": "node-p",
+    "statement": "MATCH (n:P) RETURN n ORDER BY n.id;",
+    "columns": [
+     "n"
+    ],
+    "tuples": 2500,
+    "rawFile": "graph-values-db/node-p.raw.txt",
+    "normalizedFile": "graph-values-db/node-p.txt",
+    "expectedRowsFile": "graph-values-db/node-p.expected.json"
+   },
+   {
+    "label": "node-p-limit",
+    "statement": "MATCH (n:P) RETURN n ORDER BY n.id DESC LIMIT 3;",
+    "columns": [
+     "n"
+    ],
+    "tuples": 3,
+    "rawFile": "graph-values-db/node-p-limit.raw.txt",
+    "normalizedFile": "graph-values-db/node-p-limit.txt",
+    "expectedRowsFile": "graph-values-db/node-p-limit.expected.json"
+   },
+   {
+    "label": "node-pq",
+    "statement": "MATCH (n:P:Q) WHERE n.id >= 980 AND n.id < 1050 RETURN n ORDER BY n.id;",
+    "columns": [
+     "n"
+    ],
+    "tuples": 110,
+    "rawFile": "graph-values-db/node-pq.raw.txt",
+    "normalizedFile": "graph-values-db/node-pq.txt",
+    "expectedRowsFile": "graph-values-db/node-pq.expected.json"
+   },
+   {
+    "label": "node-q",
+    "statement": "MATCH (n:Q) RETURN n ORDER BY n.id;",
+    "columns": [
+     "n"
+    ],
+    "tuples": 40,
+    "rawFile": "graph-values-db/node-q.raw.txt",
+    "normalizedFile": "graph-values-db/node-q.txt",
+    "expectedRowsFile": "graph-values-db/node-q.expected.json"
+   },
+   {
+    "label": "node-next-to-property",
+    "statement": "MATCH (n:P) WHERE n.id < 30 RETURN n.name, n AS m ORDER BY n.id;",
+    "columns": [
+     "n.name",
+     "m"
+    ],
+    "tuples": 30,
+    "rawFile": "graph-values-db/node-next-to-property.raw.txt",
+    "normalizedFile": "graph-values-db/node-next-to-property.txt",
+    "expectedRowsFile": "graph-values-db/node-next-to-property.expected.json"
+   },
+   {
+    "label": "rel-knows",
+    "statement": "MATCH (a:P)-[r:KNOWS]->(b:P) RETURN r ORDER BY a.id, b.id;",
+    "columns": [
+     "r"
+    ],
+    "tuples": 716,
+    "rawFile": "graph-values-db/rel-knows.raw.txt",
+    "normalizedFile": "graph-values-db/rel-knows.txt",
+    "expectedRowsFile": "graph-values-db/rel-knows.expected.json"
+   },
+   {
+    "label": "rel-knows-reversed",
+    "statement": "MATCH (b:P)<-[r:KNOWS]-(a:P) RETURN r ORDER BY a.id, b.id;",
+    "columns": [
+     "r"
+    ],
+    "tuples": 716,
+    "rawFile": "graph-values-db/rel-knows-reversed.raw.txt",
+    "normalizedFile": "graph-values-db/rel-knows-reversed.txt",
+    "expectedRowsFile": "graph-values-db/rel-knows-reversed.expected.json"
+   },
+   {
+    "label": "rel-likes",
+    "statement": "MATCH (a)-[r:LIKES]->(b) RETURN r ORDER BY a.id, b.id;",
+    "columns": [
+     "r"
+    ],
+    "tuples": 80,
+    "rawFile": "graph-values-db/rel-likes.raw.txt",
+    "normalizedFile": "graph-values-db/rel-likes.txt",
+    "expectedRowsFile": "graph-values-db/rel-likes.expected.json"
+   },
+   {
+    "label": "rel-likes-knows",
+    "statement": "MATCH (a:P)-[r:LIKES|KNOWS]->(b) WHERE a.id < 100 RETURN r ORDER BY a.id, b.id;",
+    "columns": [
+     "r"
+    ],
+    "tuples": 50,
+    "rawFile": "graph-values-db/rel-likes-knows.raw.txt",
+    "normalizedFile": "graph-values-db/rel-likes-knows.txt",
+    "expectedRowsFile": "graph-values-db/rel-likes-knows.expected.json"
+   },
+   {
+    "label": "rel-likes-knows-reversed",
+    "statement": "MATCH (b)<-[r:LIKES|KNOWS]-(a:P) WHERE a.id < 100 RETURN r ORDER BY a.id, b.id;",
+    "columns": [
+     "r"
+    ],
+    "tuples": 50,
+    "rawFile": "graph-values-db/rel-likes-knows-reversed.raw.txt",
+    "normalizedFile": "graph-values-db/rel-likes-knows-reversed.txt",
+    "expectedRowsFile": "graph-values-db/rel-likes-knows-reversed.expected.json"
+   },
+   {
+    "label": "rel-tagged",
+    "statement": "MATCH (a:P)-[r:TAGGED]->(t:T) RETURN r ORDER BY a.id;",
+    "columns": [
+     "r"
+    ],
+    "tuples": 6,
+    "rawFile": "graph-values-db/rel-tagged.raw.txt",
+    "normalizedFile": "graph-values-db/rel-tagged.txt",
+    "expectedRowsFile": "graph-values-db/rel-tagged.expected.json"
+   },
+   {
+    "label": "distinct-node",
+    "statement": "MATCH (a:P)-[:KNOWS]->(b:P) RETURN DISTINCT b, b.id AS k ORDER BY k;",
+    "columns": [
+     "b",
+     "k"
+    ],
+    "tuples": 716,
+    "rawFile": "graph-values-db/distinct-node.raw.txt",
+    "normalizedFile": "graph-values-db/distinct-node.txt",
+    "expectedRowsFile": "graph-values-db/distinct-node.expected.json"
+   },
+   {
+    "label": "grouped-node",
+    "statement": "MATCH (a:P)-[:KNOWS]->(b:P) WHERE b.id < 400 RETURN b.id AS k, b, count(*) ORDER BY k;",
+    "columns": [
+     "k",
+     "b",
+     "COUNT_STAR()"
+    ],
+    "tuples": 116,
+    "rawFile": "graph-values-db/grouped-node.raw.txt",
+    "normalizedFile": "graph-values-db/grouped-node.txt",
+    "expectedRowsFile": "graph-values-db/grouped-node.expected.json"
+   },
+   {
+    "label": "node-s",
+    "statement": "MATCH (n:S) RETURN n ORDER BY n.id;",
+    "columns": [
+     "n"
+    ],
+    "tuples": 16,
+    "rawFile": "graph-values-db/node-s.raw.txt",
+    "normalizedFile": "graph-values-db/node-s.txt",
+    "expectedRowsFile": "graph-values-db/node-s.expected.json"
+   },
+   {
+    "label": "rel-rated",
+    "statement": "MATCH (a:P)-[r:RATED]->(s:S) RETURN r ORDER BY a.id, s.id;",
+    "columns": [
+     "r"
+    ],
+    "tuples": 12,
+    "rawFile": "graph-values-db/rel-rated.raw.txt",
+    "normalizedFile": "graph-values-db/rel-rated.txt",
+    "expectedRowsFile": "graph-values-db/rel-rated.expected.json"
+   }
+  ],
+  "refusals": [
+   {
+    "label": "order-by-node",
+    "statement": "MATCH (n:P) RETURN n ORDER BY n;",
+    "oracle": {
+     "exitCode": 0,
+     "observation": "Error: Binder exception: Cannot order by n. Order by NODE is not supported."
+    }
+   },
+   {
+    "label": "order-by-rel",
+    "statement": "MATCH ()-[r:KNOWS]->() RETURN r ORDER BY r;",
+    "oracle": {
+     "exitCode": 0,
+     "observation": "Error: Binder exception: Cannot order by r. Order by REL is not supported."
+    }
+   },
+   {
+    "label": "min-node",
+    "statement": "MATCH (n:P) RETURN min(n);",
+    "oracle": {
+     "exitCode": 0,
+     "observation": "Error: Binder exception: Function MIN did not receive correct arguments:"
+    }
+   }
+  ],
+  "arrowSchemas": [
+   {
+    "label": "schema-node-rel",
+    "statement": "MATCH (a:P)-[r:KNOWS]->(b:P) RETURN a, r LIMIT 1;",
+    "file": "graph-values-db/schema-node-rel.arrow-schema.json"
+   },
+   {
+    "label": "schema-node-pq",
+    "statement": "MATCH (n:P:Q) RETURN n LIMIT 1;",
+    "file": "graph-values-db/schema-node-pq.arrow-schema.json"
+   },
+   {
+    "label": "schema-node-s-rated",
+    "statement": "MATCH (a:P)-[r:RATED]->(s:S) RETURN s, r LIMIT 1;",
+    "file": "graph-values-db/schema-node-s-rated.arrow-schema.json"
+   }
+  ],
+  "provenance": "fixtures/native-v49/provenance/graph-values-native-facts.md"
+ }
 }

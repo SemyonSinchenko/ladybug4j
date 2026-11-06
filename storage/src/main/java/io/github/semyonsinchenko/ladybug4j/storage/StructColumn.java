@@ -244,6 +244,47 @@ final class StructColumn {
   }
 
   /**
+   * Writes {@code count} null rows of any layout from the sequential append row {@code row},
+   * reading no native page. String rows are written once per batch (one empty reservation and
+   * commit, as {@link Column#writeNulls}), struct fields and fixed-list elements recurse per batch,
+   * and only list and union rows are written one by one; none allocates per row.
+   */
+  static void nullRows(ValueVector vector, int row, int count) {
+    if (count == 0) {
+      return;
+    }
+    switch (vector.layout().form()) {
+      case UTF8 -> {
+        long cursor = vector.reserveUtf8(row, 0);
+        MemorySegment ends = vector.offsetData();
+        for (int i = 0; i < count; i++) {
+          ends.set(NativeLayouts.LE_INT, ((long) row + i + 1) << 2, (int) cursor);
+        }
+        vector.commitUtf8(row, count);
+      }
+      case STRUCT -> {
+        for (int k = 0; k < vector.childCount(); k++) {
+          nullRows(vector.child(k), row, count);
+        }
+      }
+      case FIXED_LIST -> {
+        int size = vector.layout().listSize();
+        nullRows(vector.child(0), Math.multiplyExact(row, size), Math.multiplyExact(count, size));
+      }
+      case LIST, DENSE_UNION -> {
+        for (int i = 0; i < count; i++) {
+          writeNullRow(vector, row + i);
+        }
+        return;
+      }
+      case BOOLEAN, FIXED_WIDTH, INTERNAL_ID, UNSUPPORTED -> {}
+    }
+    for (int i = 0; i < count; i++) {
+      vector.setNull(row + i);
+    }
+  }
+
+  /**
    * Writes one null row of any layout: the parent bit is cleared and every child placeholder needed
    * to keep the vector valid is written, without reading native pages. A null union row takes tag
    * zero and appends a null member-zero value.

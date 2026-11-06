@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.StructField;
+import io.github.semyonsinchenko.ladybug4j.common.types.TypeAdmission;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -72,6 +73,23 @@ class KeyShapeTest {
     assertNull(KeyShape.ofOrNull(LogicalType.list(LogicalType.of(LogicalTypeId.INT128))));
     assertNull(KeyShape.ofOrNull(LogicalType.list(LogicalType.NODE)));
     assertNull(KeyShape.ofOrNull(LogicalType.REL));
+    // A complete top-level NODE or REL is a value, never a hash or comparison key.
+    LogicalType completeNode =
+        LogicalType.node(
+            List.of(
+                new StructField("_ID", LogicalType.INTERNAL_ID),
+                new StructField("_LABEL", LogicalType.STRING),
+                new StructField("id", INT64)));
+    LogicalType completeRel =
+        LogicalType.rel(
+            List.of(
+                new StructField("_SRC", LogicalType.INTERNAL_ID),
+                new StructField("_DST", LogicalType.INTERNAL_ID),
+                new StructField("_LABEL", LogicalType.STRING),
+                new StructField("_ID", LogicalType.INTERNAL_ID)));
+    assertNull(KeyShape.ofOrNull(completeNode), "a node value is keyed by its internal ID");
+    assertNull(KeyShape.ofOrNull(completeRel), "a rel value is keyed by its internal ID");
+    assertTrue(TypeAdmission.isQueryAdmitted(completeNode));
     assertNull(KeyShape.ofOrNull(LogicalType.list(LogicalType.of(LogicalTypeId.JSON))));
     IllegalArgumentException failure =
         assertThrows(

@@ -31,6 +31,8 @@ class ExpressionContractsTest {
         ExpressionContracts.all().stream()
             .filter(entry -> entry.status() == SupportStatus.PLACEHOLDER)
             .count();
-    assertEquals(EvaluatorFamily.values().length - 5, placeholders);
+    // Literal, reference, function, node/rel pattern, lambda parameter and list lambda are
+    // implemented.
+    assertEquals(EvaluatorFamily.values().length - 6, placeholders);
   }
 }

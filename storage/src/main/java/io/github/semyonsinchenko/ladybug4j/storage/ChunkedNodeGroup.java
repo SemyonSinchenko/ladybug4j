@@ -483,6 +483,12 @@ public final class ChunkedNodeGroup {
         }
         continue;
       }
+      if (state.columnIds[slot] == NodeTable.ABSENT_COLUMN_ID) {
+        // A property this table does not store reads as null in every row (native
+        // INVALID_COLUMN_ID); the caller installed the vector in the shared output layout.
+        StructColumn.nullRows(vector, 0, count);
+        continue;
+      }
       state.columns[slot].scan(positions, count, vector);
     }
   }

@@ -24,6 +24,29 @@ public final class NestedDefinitions {
     return NestedKernels.structPack(arguments, out, position);
   }
 
+  /** A node or relationship value of its field operands, null where its {@code _ID} is null. */
+  public static boolean patternPack(ArgumentAccess arguments, StructWriter out, int position) {
+    return NestedKernels.patternPack(arguments, out, position);
+  }
+
+  /** The {@code _LABEL} rewrite: the table-indexed label of the given internal ID. */
+  public static boolean label(
+      long tableId,
+      long offset,
+      ValueAccess labels,
+      int labelsRow,
+      ValueWriter out,
+      int position,
+      ErrorSink errors) {
+    return NestedKernels.label(tableId, offset, labels, labelsRow, out, position, errors);
+  }
+
+  /** The invariant failure of a table ID outside the label list. */
+  public static FunctionValueException labelFailure(
+      long tableId, long offset, ValueAccess labels, int labelsRow, ValueWriter out, int position) {
+    return NestedKernels.labelFailure(tableId);
+  }
+
   public static boolean structExtract(
       ValueAccess struct,
       int row,

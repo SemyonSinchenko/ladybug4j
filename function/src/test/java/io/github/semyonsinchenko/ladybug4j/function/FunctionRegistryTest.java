@@ -114,10 +114,49 @@ class FunctionRegistryTest {
     String fingerprint = HexFormat.of().formatHex(digest.digest());
     assertEquals(
         List.of(
-            "ladybug4j-functions-v0.22.1-change112",
+            "ladybug4j-functions-v0.22.1-change113",
             "e5fc8ba9c20cc494521756127a64eac01790a71db7f191f59774970c1d8d8119"),
         List.of(FunctionRegistry.VERSION, fingerprint),
         "the registry changed: bump FunctionRegistry.VERSION and pin the new fingerprint");
+  }
+
+  /**
+   * Task 1.2: a NODE or REL row flipping to QUERY must not add a scalar comparison overload; the
+   * binder rewrites a pattern operand to its internal ID, and COUNT keeps counting that ID.
+   */
+  @Test
+  void graphValueRowsDoNotAddScalarComparisonOverloads() {
+    for (String name :
+        List.of(
+            "EQUALS",
+            "NOT_EQUALS",
+            "LESS_THAN",
+            "LESS_THAN_EQUALS",
+            "GREATER_THAN",
+            "GREATER_THAN_EQUALS")) {
+      for (FunctionOverload overload : registry.lookup(name).orElseThrow().overloads()) {
+        boolean graph =
+            overload.parameterTypes().equals(List.of(LogicalTypeId.NODE, LogicalTypeId.NODE))
+                || overload.parameterTypes().equals(List.of(LogicalTypeId.REL, LogicalTypeId.REL));
+        if (graph) {
+          assertFalse(overload.isImplemented(), name + " accepts a graph operand");
+        }
+      }
+    }
+    for (LogicalTypeId type : List.of(LogicalTypeId.NODE, LogicalTypeId.REL)) {
+      assertTrue(
+          registry.lookup("COUNT").orElseThrow().overloads().stream()
+              .anyMatch(
+                  overload ->
+                      overload.parameterTypes().equals(List.of(type)) && overload.isImplemented()),
+          "COUNT over " + type + " stays its internal-ID rewrite");
+      for (String name : List.of("MIN", "MAX")) {
+        assertFalse(
+            registry.lookup(name).orElseThrow().overloads().stream()
+                .anyMatch(overload -> overload.parameterTypes().equals(List.of(type))),
+            name + " has no " + type + " overload");
+      }
+    }
   }
 
   @Test

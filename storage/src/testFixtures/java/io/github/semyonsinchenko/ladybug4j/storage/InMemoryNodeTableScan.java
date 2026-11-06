@@ -46,6 +46,7 @@ final class InMemoryNodeTableScan implements NodeTableScan {
     this.nestedViews = new VectorView[columnIds.length];
     for (int slot = 0; slot < columnIds.length; slot++) {
       if (columnIds[slot] != NodeTableSource.INTERNAL_ID_COLUMN_ID
+          && columnIds[slot] != NodeTableSource.ABSENT_COLUMN_ID
           && table.column(columnIds[slot]).isNested()) {
         InMemoryColumn column = table.column(columnIds[slot]);
         nestedCopies[slot] = new NestedValues(column.layout(), column.storeGovernor());
@@ -173,6 +174,8 @@ final class InMemoryNodeTableScan implements NodeTableScan {
         for (int i = 0; i < count; i++) {
           ids.setId(i, tableId, positions[i]);
         }
+      } else if (columnIds[slot] == NodeTableSource.ABSENT_COLUMN_ID) {
+        StructColumn.nullRows(output.vector(slot), 0, count);
       } else if (nestedCopies[slot] != null) {
         nestedCopies[slot].append(nestedViews[slot], positions, 0, count, output.vector(slot), 0);
       } else {

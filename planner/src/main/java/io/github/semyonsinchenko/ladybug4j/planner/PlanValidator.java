@@ -157,7 +157,8 @@ public final class PlanValidator {
         List<BoundExpression> clauseConjuncts = new ArrayList<>();
         clause.predicate().ifPresent(p -> clauseConjuncts.addAll(PropertyCollector.splitOnAnd(p)));
         boolean foldsEmpty = rewrite && foldsEmpty(clauseConjuncts);
-        for (PlanBuilder builder : Planner.graphBuilders(clause, properties)) {
+        for (PlanBuilder builder :
+            Planner.graphBuilders(clause, properties, PropertyCollector.valueNodes(single))) {
           QueryGraph graph = builder.context().graph();
           EmptyResult empty = replacingEmptyResult(graph, emptyResults, foldsEmpty);
           if (empty != null) {
@@ -361,6 +362,9 @@ public final class PlanValidator {
         for (BoundExpression key : aggregate.keys()) {
           requireEvaluable(child, key);
         }
+        for (BoundExpression payload : aggregate.payloads()) {
+          requireEvaluable(child, payload);
+        }
         for (AggregateFunctionExpression function : aggregate.aggregates()) {
           for (BoundExpression input : function.children()) {
             requireEvaluable(child, input);
@@ -370,6 +374,9 @@ public final class PlanValidator {
       case Distinct distinct -> {
         for (BoundExpression key : distinct.keys()) {
           requireEvaluable(distinct.child().schema(), key);
+        }
+        for (BoundExpression payload : distinct.payloads()) {
+          requireEvaluable(distinct.child().schema(), payload);
         }
         // Native LimitPushDownOptimizer never caps a distinct with SKIP alone.
         if (distinct.skip().isPresent() && distinct.limit().isEmpty()) {

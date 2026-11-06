@@ -242,7 +242,7 @@ native counterpart to claim.
 | `LBJ-expression-evaluation-exception` | `expression.ExpressionEvaluationException` | `src/include/common/exception/conversion.h` raised by evaluation | first error of a batch with native text, span, and row |
 | `LBJ-expression-case-else` | `expression.CaseExpressionEvaluator` | `src/include/expression_evaluator/case_evaluator.h` | deferred: CASE evaluator placeholder |
 | `LBJ-expression-path` | `expression.PathExpressionEvaluator` | `src/include/expression_evaluator/path_evaluator.h` | deferred: path evaluator placeholder |
-| `LBJ-expression-node-rel` | `expression.PatternExpressionEvaluator` | `src/include/expression_evaluator/pattern_evaluator.h` | deferred: node and rel pattern evaluator placeholder |
+| `LBJ-expression-node-rel` | `expression.PatternExpressionEvaluator` | `src/include/expression_evaluator/pattern_evaluator.h` | directed node and relationship values assembled through PATTERN_PACK, null where `_ID` is null |
 | `LBJ-expression-lambda-param` | `expression.LambdaParamEvaluator` | `src/include/expression_evaluator/lambda_evaluator.h` | lambda variable over its list lambda's element vector |
 | `LBJ-expression-list-lambda` | `expression.ListLambdaEvaluator` | `src/include/expression_evaluator/lambda_evaluator.h` | LIST_TRANSFORM and LIST_FILTER over bounded child batches |
 | `LBJ-function-arbitrary-user-functions` | `function.ArbitraryUserFunctions` | JVM-specific deferral (no native counterpart) | deferred: arbitrary UDF registration placeholder |

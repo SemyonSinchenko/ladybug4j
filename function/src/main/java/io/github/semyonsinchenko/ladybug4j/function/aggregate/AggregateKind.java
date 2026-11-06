@@ -58,7 +58,9 @@ public enum AggregateKind {
           MAP_VALUES,
           UNION_VALUE,
           UNION_TAG,
-          UNION_EXTRACT ->
+          UNION_EXTRACT,
+          LABEL,
+          PATTERN_PACK ->
           throw new IllegalArgumentException("not an implemented aggregate: " + overload);
     };
   }

@@ -29,7 +29,12 @@ class ColumnTypeSupportTest {
       PhysicalTypeId physical =
           id.physicalType() == null ? PhysicalTypeId.INT64 : id.physicalType();
       LogicalTypeFrame type = frame(id.nativeCode(), physical.nativeCode());
-      boolean expected = id.support() == TypeSupport.SCAN || id.support() == TypeSupport.QUERY;
+      // A NODE or REL value is assembled from scanned columns, never decoded as one column, so
+      // its QUERY row has no column layout.
+      boolean graph =
+          id == LogicalTypeId.NODE || id == LogicalTypeId.REL || id == LogicalTypeId.RECURSIVE_REL;
+      boolean expected =
+          !graph && (id.support() == TypeSupport.SCAN || id.support() == TypeSupport.QUERY);
       if (expected) {
         VectorLayout layout = Column.layoutOf(type, "T", 0, "c");
         assertNotNull(layout, id.name());

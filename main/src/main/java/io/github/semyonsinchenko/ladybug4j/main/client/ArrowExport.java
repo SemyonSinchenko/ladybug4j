@@ -29,6 +29,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import org.apache.arrow.c.ArrowArrayStream;
@@ -151,7 +152,8 @@ public final class ArrowExport {
    * Checks that every column of {@code names} and the complete {@code types} has an export mapping:
    * a scalar mapping, or a query-admitted nested type - {@code LIST} ({@code +l}), {@code ARRAY}
    * ({@code +w:<size>}), {@code STRUCT} ({@code +s}), {@code MAP} ({@code +m}) or {@code UNION}
-   * ({@code +ud:i,...}) - whose descendants all have mappings.
+   * ({@code +ud:i,...}) - whose descendants all have mappings, or a query-admitted top-level {@code
+   * NODE} or {@code REL} value ({@code +s} of its fields).
    *
    * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException {@code
    *     LBJ-main-arrow-export-type} naming the first column without one
@@ -190,6 +192,11 @@ public final class ArrowExport {
     List<Field> fields = new ArrayList<>(names.size());
     for (int c = 0; c < names.size(); c++) {
       LogicalType type = types.get(c);
+      if ((type.id() == LogicalTypeId.NODE || type.id() == LogicalTypeId.REL)
+          && !TypeAdmission.isQueryAdmitted(type)) {
+        // An incomplete node or relationship value has no export, before any layout check.
+        throw unmapped(names.get(c), type);
+      }
       if (isNested(type)) {
         NestedVectors.layoutOf(type);
       }
@@ -203,11 +210,21 @@ public final class ArrowExport {
       case LogicalType.ListTypeInfo list -> true;
       case LogicalType.ArrayTypeInfo array -> true;
       case LogicalType.StructTypeInfo struct ->
-          type.id() == LogicalTypeId.STRUCT || type.id() == LogicalTypeId.UNION;
+          type.id() == LogicalTypeId.STRUCT
+              || type.id() == LogicalTypeId.UNION
+              || type.id() == LogicalTypeId.NODE
+              || type.id() == LogicalTypeId.REL;
       case LogicalType.DecimalTypeInfo decimal -> false;
       case LogicalType.None none -> false;
     };
   }
+
+  /**
+   * The field metadata key that marks a top-level node or relationship value, with value {@code
+   * node} or {@code rel}. Native exports these values as plain structs without metadata; the entry
+   * is additive and is the only way an Arrow consumer can tell a value from a struct.
+   */
+  public static final String GRAPH_VALUE_METADATA = "ladybug4j.graph_value";
 
   /**
    * The field {@code name} of {@code type} in column {@code column}; {@code inside} for a
@@ -228,7 +245,11 @@ public final class ArrowExport {
               FieldType.nullable(new ArrowType.FixedSizeList((int) array.numElements())),
               List.of(field(column, "l", array.child(), true)));
       case LogicalType.StructTypeInfo struct -> {
-        if (type.id() != LogicalTypeId.STRUCT && type.id() != LogicalTypeId.UNION) {
+        boolean graph = type.id() == LogicalTypeId.NODE || type.id() == LogicalTypeId.REL;
+        if (graph && (inside || struct.fields().isEmpty())) {
+          throw unmapped(column, type);
+        }
+        if (!graph && type.id() != LogicalTypeId.STRUCT && type.id() != LogicalTypeId.UNION) {
           throw unmapped(column, type);
         }
         // A native union's first field is its tag, which the dense union carries as type IDs.
@@ -237,6 +258,12 @@ public final class ArrowExport {
         for (int i = first; i < struct.fields().size(); i++) {
           LogicalType.StructField member = struct.fields().get(i);
           children.add(field(column, member.name(), member.type(), true));
+        }
+        if (graph) {
+          Map<String, String> metadata =
+              Map.of(GRAPH_VALUE_METADATA, type.id() == LogicalTypeId.NODE ? "node" : "rel");
+          yield new Field(
+              name, new FieldType(true, ArrowType.Struct.INSTANCE, null, metadata), children);
         }
         if (type.id() == LogicalTypeId.STRUCT) {
           yield new Field(name, FieldType.nullable(ArrowType.Struct.INSTANCE), children);

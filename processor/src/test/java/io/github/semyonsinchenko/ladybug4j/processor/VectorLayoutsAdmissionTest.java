@@ -59,4 +59,30 @@ class VectorLayoutsAdmissionTest {
       assertTrue(layout.unsupportedKind().contains(type.toString()), layout.unsupportedKind());
     }
   }
+
+  /**
+   * Change 113: a complete top-level NODE or REL is a struct layout of its fields, SCAN leaves
+   * included; a field-less one, and a value below another type, have no layout.
+   */
+  @Test
+  void graphValuesGetStructLayoutsOnlyWhenComplete() {
+    LogicalType node =
+        LogicalType.node(
+            List.of(
+                new LogicalType.StructField("_ID", LogicalType.INTERNAL_ID),
+                new LogicalType.StructField("_LABEL", LogicalType.STRING),
+                new LogicalType.StructField("score", LogicalType.of(LogicalTypeId.INT32))));
+    VectorLayout layout = VectorLayouts.of(node);
+    assertEquals(VectorLayout.Form.STRUCT, layout.form());
+    assertEquals(List.of("_ID", "_LABEL", "score"), layout.names());
+    assertEquals(layout, ResultCollector.layoutOf(node));
+    for (LogicalType type :
+        List.of(
+            LogicalType.NODE,
+            LogicalType.REL,
+            LogicalType.list(node),
+            LogicalType.struct(List.of(new LogicalType.StructField("n", node))))) {
+      assertTrue(!VectorLayouts.of(type).isSupported(), type.toString());
+    }
+  }
 }

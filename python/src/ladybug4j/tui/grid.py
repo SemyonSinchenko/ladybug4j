@@ -19,6 +19,8 @@ from textual.geometry import Size
 from textual.scroll_view import ScrollView
 from textual.strip import Strip
 
+from ladybug4j import graph_value_text
+
 from . import keys
 from .status import Shown
 
@@ -39,8 +41,12 @@ _CONTROL = {code: f"\\x{code:02x}" for code in [*range(0x20), 0x7F]} | {
 }
 
 
-def cell_text(value: object, array_type: pa.DataType) -> str:
-    """The text of one non-null converted cell."""
+def cell_text(value: object, array_type: pa.DataType, field: pa.Field | None = None) -> str:
+    """The text of one non-null converted cell; a node or relationship value, recognized from its
+    column's field metadata, in the native shell form."""
+    graph = None if field is None else graph_value_text(value, field)
+    if graph is not None:
+        return graph.translate(_CONTROL)
     if isinstance(value, str):
         return value.translate(_CONTROL)
     if isinstance(value, (bool, int, float)):
@@ -160,10 +166,11 @@ class ResultGrid(ScrollView, can_focus=True):
         if cached is not None:
             return cached
         index = bisect_right(self._starts, row) - 1
-        array_ = self._batches[index].column(column)
+        batch = self._batches[index]
+        array_ = batch.column(column)
         value = array_[row - self._starts[index]].as_py()
         self.converted_cells += 1
-        cell = ("null", _NULL_STYLE) if value is None else (cell_text(value, array_.type), None)
+        cell = ("null", _NULL_STYLE) if value is None else (cell_text(value, array_.type, batch.schema.field(column)), None)
         if len(self._cells) >= CELL_CACHE_LIMIT:
             self._cells.clear()
         self._cells[key] = cell

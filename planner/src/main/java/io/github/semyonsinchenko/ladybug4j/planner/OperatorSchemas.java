@@ -253,11 +253,16 @@ final class OperatorSchemas {
   }
 
   static Schema aggregate(
-      List<BoundExpression> keys, List<AggregateFunctionExpression> aggregates) {
+      List<BoundExpression> keys,
+      List<BoundExpression> payloads,
+      List<AggregateFunctionExpression> aggregates) {
     SchemaBuilder schema = new SchemaBuilder();
     int pos = schema.createGroup();
     for (BoundExpression key : keys) {
       schema.insertToGroupAndScopeMayRepeat(key, pos);
+    }
+    for (BoundExpression payload : payloads) {
+      schema.insertToGroupAndScopeMayRepeat(payload, pos);
     }
     for (AggregateFunctionExpression aggregate : aggregates) {
       schema.insertToGroupAndScopeMayRepeat(aggregate, pos);
@@ -274,11 +279,14 @@ final class OperatorSchemas {
     return schema.build();
   }
 
-  static Schema distinct(List<BoundExpression> keys) {
+  static Schema distinct(List<BoundExpression> keys, List<BoundExpression> payloads) {
     SchemaBuilder schema = new SchemaBuilder();
     int pos = schema.createGroup();
     for (BoundExpression key : keys) {
       schema.insertToGroupAndScopeMayRepeat(key, pos);
+    }
+    for (BoundExpression payload : payloads) {
+      schema.insertToGroupAndScopeMayRepeat(payload, pos);
     }
     return schema.build();
   }

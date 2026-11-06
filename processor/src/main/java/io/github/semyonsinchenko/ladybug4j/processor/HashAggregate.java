@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
@@ -42,6 +43,8 @@ final class HashAggregate implements PhysicalOperator {
   private final List<String> keyNames;
   private final List<DataPos> keys;
   private final List<LogicalType> keyTypes;
+  private final List<DataPos> payloads;
+  private final List<VectorLayout> payloadLayouts;
   private final AggregateSpec[] aggregates;
   private final ResultSetDescriptor descriptor;
   private final int[] inputScope;
@@ -52,6 +55,10 @@ final class HashAggregate implements PhysicalOperator {
 
   /**
    * @param keys the group keys' data positions; at most one lies in an unflat group
+   * @param payloads the data positions of the node and relationship values carried with their
+   *     internal-ID keys (change 113, D5): stored once, at the first insert of a group, never
+   *     hashed or compared; each lies in a flat group or in the unflat key group
+   * @param payloadLayouts the payloads' layouts, in payload order
    * @param aggregates the aggregates, with state offsets assigned in order
    * @param inputScope the chunk positions of the input's groups in scope
    * @param distinctLimit the positive cap of a distinct, empty for no cap and for every aggregate
@@ -62,12 +69,18 @@ final class HashAggregate implements PhysicalOperator {
       List<String> keyNames,
       List<DataPos> keys,
       List<LogicalType> keyTypes,
+      List<DataPos> payloads,
+      List<VectorLayout> payloadLayouts,
       List<AggregateSpec> aggregates,
       ResultSetDescriptor descriptor,
       int[] inputScope,
       OptionalLong distinctLimit) {
     if (keys.isEmpty()) {
       throw new IllegalArgumentException("a hash aggregate needs a key");
+    }
+    if (payloads.size() != payloadLayouts.size()) {
+      throw new IllegalArgumentException(
+          payloads.size() + " payloads with " + payloadLayouts.size() + " layouts");
     }
     if (distinctLimit.isPresent() && (!aggregates.isEmpty() || distinctLimit.getAsLong() <= 0)) {
       throw new IllegalArgumentException(
@@ -78,6 +91,8 @@ final class HashAggregate implements PhysicalOperator {
     this.keyNames = List.copyOf(keyNames);
     this.keys = List.copyOf(keys);
     this.keyTypes = List.copyOf(keyTypes);
+    this.payloads = List.copyOf(payloads);
+    this.payloadLayouts = List.copyOf(payloadLayouts);
     this.aggregates = aggregates.toArray(AggregateSpec[]::new);
     this.descriptor = descriptor;
     this.inputScope = inputScope.clone();
@@ -128,6 +143,10 @@ final class HashAggregate implements PhysicalOperator {
     return keyNames;
   }
 
+  List<VectorLayout> payloadLayouts() {
+    return payloadLayouts;
+  }
+
   AggregateSpec[] aggregates() {
     return aggregates.clone();
   }
@@ -155,7 +174,7 @@ final class HashAggregate implements PhysicalOperator {
               id,
               context,
               keyTypes,
-              List.of(),
+              payloadLayouts,
               List.of(),
               stateBytes,
               stringState,
@@ -253,6 +272,7 @@ final class HashAggregate implements PhysicalOperator {
             + keyNames
             + " at "
             + PhysicalPlan.positions(keys)
+            + (payloads.isEmpty() ? "" : " payloads at " + PhysicalPlan.positions(payloads))
             + " aggregates="
             + names;
     return distinctLimit.isPresent()
@@ -272,15 +292,16 @@ final class HashAggregate implements PhysicalOperator {
 
   private final class LocalState implements Sink {
 
-    private static final VectorView[] NO_PAYLOADS = new VectorView[0];
-    private static final int[] NO_FLAT = new int[0];
-
     private final WorkerContext worker;
     private final OperatorLocalState input;
     private final OperatorProfile profile;
     private final Tables tables;
     private final AggregateWorker aggregate;
     private long[] handles = HeapScratch.emptyLongs();
+    private final DataChunk[] payloadChunks;
+    private final VectorView[] payloadViews;
+    private final int[] payloadFlat;
+    private final DataChunk unflatKeyChunk;
     private final long cap;
     private HashTable.WorkerPartitions partitions;
 
@@ -289,6 +310,24 @@ final class HashAggregate implements PhysicalOperator {
       this.input = input;
       this.profile = worker.profile();
       this.tables = (Tables) worker.execution().sharedState(id);
+      // Checked before anything is opened, so the failure leaves nothing to release.
+      DataChunk unflatKey = null;
+      for (DataPos key : keys) {
+        if (!flat(key.chunkPosition())) {
+          unflatKey = worker.chunk(key.chunkPosition());
+        }
+      }
+      this.unflatKeyChunk = unflatKey;
+      this.payloadChunks = new DataChunk[payloads.size()];
+      this.payloadViews = new VectorView[payloads.size()];
+      this.payloadFlat = new int[payloads.size()];
+      for (int c = 0; c < payloadChunks.length; c++) {
+        payloadChunks[c] = worker.chunk(payloads.get(c).chunkPosition());
+        if (!flat(payloads.get(c).chunkPosition()) && payloadChunks[c] != unflatKey) {
+          throw new IllegalStateException(
+              "aggregate " + id + " payload " + c + " is unflat outside the key group");
+        }
+      }
       AggregateWorker created =
           new AggregateWorker(
               id,
@@ -317,6 +356,11 @@ final class HashAggregate implements PhysicalOperator {
       }
       this.aggregate = created;
       this.cap = distinctLimit.orElse(Long.MAX_VALUE);
+    }
+
+    private boolean flat(int chunkPosition) {
+      ResultSetDescriptor.ChunkDescriptor chunk = descriptor.chunks().get(chunkPosition);
+      return chunk.flat() || chunk.singleState();
     }
 
     @Override
@@ -351,12 +395,19 @@ final class HashAggregate implements PhysicalOperator {
       }
       profile.add(QueryProfile.Metric.AGGREGATE_INPUT_ROWS, id, aggregate.tupleCount());
       handles = HeapScratch.ensure(handles, count, aggregate.capacity());
+      for (int c = 0; c < payloadViews.length; c++) {
+        payloadViews[c] = payloadChunks[c].vector(payloads.get(c).vectorPosition()).view();
+        payloadFlat[c] =
+            payloadChunks[c] == unflatKeyChunk
+                ? -1
+                : payloadChunks[c].state().selection().lastPosition();
+      }
       partitions.findOrAppend(
           aggregate.keyViews,
           aggregate.keyFlat,
           aggregate.groupHashes(),
-          NO_PAYLOADS,
-          NO_FLAT,
+          payloadViews,
+          payloadFlat,
           aggregate.tuples,
           count,
           handles);

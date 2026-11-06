@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.binder;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -21,6 +22,13 @@ final class RelState {
   final String directionVariableName;
   final List<PropertyExpression> properties;
   final PropertyExpression internalId;
+
+  /** The complete native REL value type; the property set is fixed at creation. */
+  final LogicalType relType;
+
+  /** Native {@code LabelFunction::rewriteFunc}'s expression for {@code _LABEL}. */
+  final BoundExpression label;
+
   final SourceSpan span;
 
   List<CatalogEntry> entries;
@@ -45,6 +53,7 @@ final class RelState {
       String directionVariableName,
       List<PropertyExpression> properties,
       PropertyExpression internalId,
+      BoundExpression label,
       SourceSpan span) {
     this.uniqueName = uniqueName;
     this.variableName = variableName;
@@ -57,6 +66,8 @@ final class RelState {
     this.directionVariableName = directionVariableName;
     this.properties = List.copyOf(properties);
     this.internalId = internalId;
+    this.relType = BoundExpression.relValueType(this.properties, internalId);
+    this.label = label;
     this.span = span;
   }
 
@@ -69,6 +80,7 @@ final class RelState {
       String directionVariableName,
       List<PropertyExpression> properties,
       PropertyExpression internalId,
+      BoundExpression label,
       SourceSpan span) {
     RelState rel =
         new RelState(
@@ -83,6 +95,7 @@ final class RelState {
             directionVariableName,
             properties,
             internalId,
+            label,
             span);
     return rel;
   }
@@ -105,6 +118,8 @@ final class RelState {
         directionVariableName,
         properties,
         internalId,
+        relType,
+        label,
         java.util.Optional.ofNullable(recursive),
         alias,
         referenceSpan);

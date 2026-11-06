@@ -19,7 +19,6 @@ import io.github.semyonsinchenko.ladybug4j.common.support.SupportRegistry;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.expression.CaseExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.expression.PathExpressionEvaluator;
-import io.github.semyonsinchenko.ladybug4j.expression.PatternExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
 import io.github.semyonsinchenko.ladybug4j.function.ArbitraryUserFunctions;
 import io.github.semyonsinchenko.ladybug4j.function.ExtensionFunctions;
@@ -198,11 +197,6 @@ class ProposalPlaceholderAuditTest {
         "expression",
         "LBJ-expression-path",
         () -> PathExpressionEvaluator.reject(EXPRESSION_SOURCE)),
-    new Row(
-        "expression node and rel pattern evaluators",
-        "expression",
-        "LBJ-expression-node-rel",
-        () -> PatternExpressionEvaluator.reject(EXPRESSION_SOURCE)),
     new Row(
         "unsupported statements",
         "parser",

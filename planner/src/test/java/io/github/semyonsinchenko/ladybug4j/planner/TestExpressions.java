@@ -66,14 +66,19 @@ final class TestExpressions {
 
   /** A single-table node with an {@code ID} (INT64, primary key) and a {@code name} property. */
   static NodeExpression node(String uniqueName, String rawName, long tableId) {
+    List<PropertyExpression> properties =
+        List.of(
+            property(uniqueName, rawName, "ID", LogicalType.INT64, tableId),
+            property(uniqueName, rawName, "name", LogicalType.STRING, tableId));
     return new NodeExpression(
         uniqueName,
         rawName,
         List.of(nodeTable("T" + tableId, tableId)),
-        List.of(
-            property(uniqueName, rawName, "ID", LogicalType.INT64, tableId),
-            property(uniqueName, rawName, "name", LogicalType.STRING, tableId)),
+        properties,
         internalId(uniqueName, rawName, tableId),
+        BoundExpression.nodeValueType(properties),
+        new LiteralExpression(
+            uniqueName, new BoundValue.NullValue(), LogicalType.STRING, null, SPAN),
         null,
         SPAN);
   }
@@ -127,6 +132,8 @@ final class TestExpressions {
         null,
         List.of(internalId),
         internalId,
+        BoundExpression.relValueType(List.of(internalId), internalId),
+        new LiteralExpression("", new BoundValue.NullValue(), LogicalType.STRING, null, SPAN),
         java.util.Optional.empty(),
         null,
         SPAN);
@@ -185,6 +192,8 @@ final class TestExpressions {
         null,
         base.properties(),
         base.internalId(),
+        base.relType(),
+        base.label(),
         java.util.Optional.of(info),
         null,
         SPAN);

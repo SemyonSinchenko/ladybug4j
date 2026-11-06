@@ -1,0 +1,86 @@
+{
+ "query": "MATCH (n:P:Q) RETURN n LIMIT 1;",
+ "fields": [
+  {
+   "name": "n",
+   "format": "+s",
+   "hasMetadata": false,
+   "children": [
+    {
+     "name": "_ID",
+     "format": "+s",
+     "hasMetadata": false,
+     "children": [
+      {
+       "name": "offset",
+       "format": "l",
+       "hasMetadata": false,
+       "children": []
+      },
+      {
+       "name": "table",
+       "format": "l",
+       "hasMetadata": false,
+       "children": []
+      }
+     ]
+    },
+    {
+     "name": "_LABEL",
+     "format": "u",
+     "hasMetadata": false,
+     "children": []
+    },
+    {
+     "name": "id",
+     "format": "l",
+     "hasMetadata": false,
+     "children": []
+    },
+    {
+     "name": "name",
+     "format": "u",
+     "hasMetadata": false,
+     "children": []
+    },
+    {
+     "name": "age",
+     "format": "l",
+     "hasMetadata": false,
+     "children": []
+    },
+    {
+     "name": "born",
+     "format": "tdD",
+     "hasMetadata": false,
+     "children": []
+    },
+    {
+     "name": "score",
+     "format": "i",
+     "hasMetadata": false,
+     "children": []
+    },
+    {
+     "name": "tags",
+     "format": "+l",
+     "hasMetadata": false,
+     "children": [
+      {
+       "name": "l",
+       "format": "u",
+       "hasMetadata": false,
+       "children": []
+      }
+     ]
+    },
+    {
+     "name": "flag",
+     "format": "b",
+     "hasMetadata": false,
+     "children": []
+    }
+   ]
+  }
+ ]
+}

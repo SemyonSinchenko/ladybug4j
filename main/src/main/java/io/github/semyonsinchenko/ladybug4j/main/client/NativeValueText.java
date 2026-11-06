@@ -6,16 +6,21 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
 import java.lang.foreign.ValueLayout;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
  * Native {@code v0.22.1} value text ({@code ValueVector} to-string rendering, as {@code
  * arrow_row_batch.cpp} puts it into conversion errors) for the query-admitted types: integers in
- * decimal, Booleans as {@code True}/{@code False}, dates as {@code YYYY-MM-DD}, strings as their
- * text, internal IDs as {@code table:offset}, lists as {@code [a,b]}, structs as {@code {a: 1, b:
- * x}}, maps as {@code {k=v, k2=v2}}, a union as its active value, and a null as the empty text.
- * Used only on failure paths; it allocates freely.
+ * decimal (unsigned ones as unsigned), floating point in C {@code %f} form ({@link #appendFixed}),
+ * Booleans as {@code True}/{@code False}, dates as {@code YYYY-MM-DD}, strings as their text,
+ * internal IDs as {@code table:offset}, lists as {@code [a,b]}, structs as {@code {a: 1, b: x}},
+ * maps as {@code {k=v, k2=v2}}, a union as its active value, a node as {@code {_ID: 0:1, _LABEL: A,
+ * id: 2}} and a relationship as {@code (0:0)-{_LABEL: R, _ID: 2:0, w: 5}->(1:0)}, both without
+ * their null properties, and a null as the empty text. Used on failure paths and by tests that
+ * compare results with native shell captures; it allocates freely.
  *
  * <p>Lifetime: stateless utility.
  */
@@ -40,6 +45,13 @@ final class NativeValueText {
       case INT32 -> out.append(view.getInt(row));
       case INT16 -> out.append(view.getShort(row));
       case INT8 -> out.append(view.getByte(row));
+      case UINT64 -> out.append(Long.toUnsignedString(view.getLong(row)));
+      case UINT32 -> out.append(Integer.toUnsignedString(view.getInt(row)));
+      case UINT16 -> out.append(Short.toUnsignedInt(view.getShort(row)));
+      case UINT8 -> out.append(Byte.toUnsignedInt(view.getByte(row)));
+      case DOUBLE -> appendFixed(out, view.getDouble(row));
+      // Native promotes a FLOAT to double before formatting; the widening is exact.
+      case FLOAT -> appendFixed(out, view.getFloat(row));
       case DATE -> out.append(DateParser.format(view.getInt(row)));
       case STRING -> {
         long start = view.utf8Start(row);
@@ -99,17 +111,27 @@ final class NativeValueText {
             view.unionOffset(row),
             CastRules.fields(type).get(member + 1).type());
       }
+      // Native NodeVal::toString: _ID, _LABEL, then the non-null properties.
+      case NODE -> {
+        out.append('{');
+        appendFields(out, view, row, CastRules.fields(type), 0, 2);
+        out.append('}');
+      }
+      // Native RelVal::toString: the endpoints outside the braces, which hold _LABEL, _ID and the
+      // non-null properties.
+      case REL -> {
+        List<LogicalType.StructField> fields = CastRules.fields(type);
+        out.append('(');
+        append(out, view.child(0), row, fields.get(0).type());
+        out.append(")-{");
+        appendFields(out, view, row, fields, 2, 4);
+        out.append("}->(");
+        append(out, view.child(1), row, fields.get(1).type());
+        out.append(')');
+      }
       case ANY,
-          NODE,
-          REL,
           RECURSIVE_REL,
-          UINT64,
-          UINT32,
-          UINT16,
-          UINT8,
           INT128,
-          DOUBLE,
-          FLOAT,
           TIMESTAMP,
           TIMESTAMP_SEC,
           TIMESTAMP_MS,
@@ -123,6 +145,55 @@ final class NativeValueText {
           UUID,
           JSON ->
           throw new IllegalStateException("no native value text for " + type);
+    }
+  }
+
+  /**
+   * Fields {@code [first, n)} of a node or relationship value: the base fields before {@code
+   * properties} always, then only the non-null properties.
+   */
+  private static void appendFields(
+      StringBuilder out,
+      VectorView view,
+      int row,
+      List<LogicalType.StructField> fields,
+      int first,
+      int properties) {
+    boolean separated = false;
+    for (int k = first; k < fields.size(); k++) {
+      VectorView child = view.child(k);
+      if (k >= properties && !child.isValid(row)) {
+        continue;
+      }
+      if (separated) {
+        out.append(", ");
+      }
+      separated = true;
+      out.append(fields.get(k).name()).append(": ");
+      append(out, child, row, fields.get(k).type());
+    }
+  }
+
+  /**
+   * Native {@code std::to_string(double)}, which is C {@code printf("%f")}: the exact binary value
+   * rounded half-even to six decimals, never in exponent form, with the sign of negative zero and
+   * of values that round to zero kept, and {@code inf}, {@code -inf}, {@code nan} or {@code -nan}
+   * (sign bit set) for non-finite values. {@code String.format("%f")} differs: it rounds the
+   * shortest decimal representation half-up, so it prints {@code 5e-7} as {@code 0.000001} and
+   * {@code 1e23} as {@code 100000000000000000000000.000000}.
+   */
+  static void appendFixed(StringBuilder out, double value) {
+    boolean negative = (Double.doubleToRawLongBits(value) & Long.MIN_VALUE) != 0;
+    if (negative) {
+      out.append('-');
+    }
+    if (Double.isNaN(value)) {
+      out.append("nan");
+    } else if (Double.isInfinite(value)) {
+      out.append("inf");
+    } else {
+      out.append(
+          new BigDecimal(Math.abs(value)).setScale(6, RoundingMode.HALF_EVEN).toPlainString());
     }
   }
 

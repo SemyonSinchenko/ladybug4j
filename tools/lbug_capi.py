@@ -155,6 +155,27 @@ def arrow_formats(lib, result: QueryResult) -> list[str]:
             schema.release(ctypes.byref(schema))
 
 
+def arrow_schema_tree(lib, result: QueryResult) -> list[dict]:
+    """Each result column's Arrow field: name, format, metadata presence, and children, recursively."""
+    schema = ArrowSchema()
+    if lib.lbug_query_result_get_arrow_schema(ctypes.byref(result), ctypes.byref(schema)) != 0:
+        raise SystemExit("lbug_query_result_get_arrow_schema failed")
+
+    def node(field: ArrowSchema) -> dict:
+        return {
+            "name": field.name.decode() if field.name else None,
+            "format": field.format.decode(),
+            "hasMetadata": bool(field.metadata),
+            "children": [node(field.children[i].contents) for i in range(field.n_children)],
+        }
+
+    try:
+        return [node(schema.children[i].contents) for i in range(schema.n_children)]
+    finally:
+        if schema.release:
+            schema.release(ctypes.byref(schema))
+
+
 def version(lib) -> str:
     # Ownership of the version string is undocumented; the short-lived worker does not free it.
     return ctypes.string_at(lib.lbug_get_version()).decode()

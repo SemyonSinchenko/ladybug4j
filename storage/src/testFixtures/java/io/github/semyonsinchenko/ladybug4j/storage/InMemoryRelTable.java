@@ -187,6 +187,10 @@ final class InMemoryRelTable implements RelTableSource {
     Set<Integer> seen = new HashSet<>();
     for (int slot = 0; slot < ids.length; slot++) {
       int columnId = columnIds.get(slot);
+      if (columnId == RelTableSource.ABSENT_COLUMN_ID) {
+        ids[slot] = columnId;
+        continue;
+      }
       if (columnId < 0 || columnId >= columnNames.length) {
         throw new FormatException(
             tableName
@@ -207,11 +211,14 @@ final class InMemoryRelTable implements RelTableSource {
     List<VectorLayout> layouts = new ArrayList<>(ids.length);
     for (int columnId : ids) {
       layouts.add(
-          columnId < 2
-              ? VectorLayout.internalId()
-              : InMemoryColumn.layoutOf(columns[columnId].type()));
+          columnId == ABSENT_COLUMN_ID
+              ? null
+              : columnId < 2
+                  ? VectorLayout.internalId()
+                  : InMemoryColumn.layoutOf(columns[columnId].type()));
     }
-    return new InMemoryRelTableScan(this, adjacency, ids, List.copyOf(layouts), mask);
+    return new InMemoryRelTableScan(
+        this, adjacency, ids, java.util.Collections.unmodifiableList(layouts), mask);
   }
 
   @Override

@@ -136,7 +136,7 @@ public final class SupportMatrix {
     if (type == LogicalTypeId.ARRAY) {
       return "+w:<size>";
     }
-    if (type == LogicalTypeId.STRUCT) {
+    if (type == LogicalTypeId.STRUCT || type == LogicalTypeId.NODE || type == LogicalTypeId.REL) {
       return "+s";
     }
     if (type == LogicalTypeId.MAP) {
@@ -161,6 +161,14 @@ public final class SupportMatrix {
       return common
           + "; members without the tag and without a validity buffer, each row's stored tag as"
           + " its type ID, a null union as type 0 over a null member value";
+    }
+    if (type == LogicalTypeId.NODE || type == LogicalTypeId.REL) {
+      return common
+          + "; a top-level value only, as a struct of its fields in type order (_ID, _LABEL,"
+          + " properties for a node; _SRC, _DST, _LABEL, _ID, properties for a relationship),"
+          + " with the field metadata entry "
+          + ArrowExport.GRAPH_VALUE_METADATA
+          + " = node or rel";
     }
     return common;
   }

@@ -121,7 +121,13 @@ final class StructuralContext implements AutoCloseable {
             structs =
                 implementation == ScalarImplementation.STRUCT_PACK
                     ? new StructWriter(resultLayout, governor)
-                    : null;
+                    : implementation == ScalarImplementation.PATTERN_PACK
+                        // A node value's _ID is field 0, a relationship value's field 3.
+                        ? new StructWriter(
+                            resultLayout,
+                            function.logicalType().id() == LogicalTypeId.REL ? 3 : 0,
+                            governor)
+                        : null;
         case DENSE_UNION ->
             unions =
                 implementation == ScalarImplementation.UNION_VALUE
@@ -161,7 +167,8 @@ final class StructuralContext implements AutoCloseable {
 
   /** Whether the kernel writes one value of any layout per row through a {@link ValueWriter}. */
   private static boolean writesValue(ScalarImplementation implementation) {
-    return implementation == ScalarImplementation.LIST_EXTRACT
+    return implementation == ScalarImplementation.LABEL
+        || implementation == ScalarImplementation.LIST_EXTRACT
         || implementation == ScalarImplementation.STRUCT_EXTRACT
         || implementation == ScalarImplementation.UNION_EXTRACT
         || implementation == ScalarImplementation.UNION_TAG;
@@ -206,6 +213,8 @@ final class StructuralContext implements AutoCloseable {
         yield isNested(key) ? key : null;
       }
       case UNIMPLEMENTED,
+          LABEL,
+          PATTERN_PACK,
           AND,
           IS_NOT_NULL,
           CONTAINS,

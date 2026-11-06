@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpres
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogNames;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
@@ -121,6 +122,9 @@ final class QueryBinder {
       }
     }
     BoundProjectionBody body = solveDefaultTypes(republishPatterns(projection.body()), skip, limit);
+    if (match != null && match.predicate != null) {
+      requireEvaluableValues(match.predicate, "WHERE predicate");
+    }
     requireEvaluableProjection(body);
 
     List<BoundStatementResult.Column> columns = new ArrayList<>();
@@ -371,15 +375,17 @@ final class QueryBinder {
   }
 
   /**
-   * Native binds pattern-valued projections and orders, groups, or deduplicates {@code TIMESTAMP}
-   * values; Ladybug4j evaluates none of these yet.
+   * Native binds pattern-valued projections; Ladybug4j admits only a complete node or relationship
+   * value (design D2). A value whose property storage cannot read, whose combined type is {@code
+   * ANY}, or whose tables declare different types fails here, after every native binder check.
+   * Orders, groups, and deduplicates over {@code TIMESTAMP} values stay unsupported.
    */
   private static void requireEvaluableProjection(BoundProjectionBody body) {
     for (BoundExpression expression : body.projectionExpressions()) {
-      LogicalTypeId type = expression.type().id();
-      if (type == LogicalTypeId.NODE || type == LogicalTypeId.REL) {
-        UnsupportedTypes.reject("projection of " + type + " value " + expression.render());
-      }
+      requireEvaluableValues(expression, "projection");
+    }
+    for (BoundExpression expression : body.orderByExpressions()) {
+      requireEvaluableValues(expression, "ordering key");
     }
     List<BoundExpression> keyed = new ArrayList<>(body.orderByExpressions());
     keyed.addAll(body.groupByExpressions());
@@ -403,5 +409,108 @@ final class QueryBinder {
             "ordering, grouping, or DISTINCT over " + type + ": " + expression.render());
       }
     }
+  }
+
+  /**
+   * Every node or relationship value in {@code expression}: a top-level value or the operand of
+   * {@code IS NOT NULL}, the only operator that keeps a value after native's internal-ID rewrites.
+   * Function arguments reject graph values when they bind. Node and relationship expressions have
+   * no children, so each value is checked once per occurrence.
+   */
+  private static void requireEvaluableValues(BoundExpression expression, String use) {
+    if (expression instanceof NodeExpression node) {
+      requireEvaluableValue(use, node.variableName(), node.properties(), node.entries());
+      return;
+    }
+    if (expression instanceof RelExpression rel) {
+      if (rel.undirected()) {
+        UnsupportedTypes.reject(
+            "undirected relationship value " + rel.render() + " used as " + use);
+      }
+      requireEvaluableValue(use, rel.variableName(), rel.properties(), rel.entries());
+      return;
+    }
+    for (BoundExpression child : expression.children()) {
+      requireEvaluableValues(child, expression.expressionType() + " operand");
+    }
+  }
+
+  /**
+   * One node or relationship value: every property of the complete value must be readable, typed
+   * (not {@code ANY}), and declared identically by every bound table that stores it, because a
+   * per-table difference would need a runtime cast inside the value.
+   */
+  private static void requireEvaluableValue(
+      String use,
+      String variable,
+      List<PropertyExpression> properties,
+      List<CatalogEntry> entries) {
+    String value = variable + " value used as " + use + ": property ";
+    for (PropertyExpression property : properties) {
+      if (property.isInternalId()) {
+        continue;
+      }
+      LogicalType type = property.type();
+      if (type.id() == LogicalTypeId.ANY) {
+        UnsupportedTypes.reject(
+            value + property.propertyName() + " has the type ANY: its tables share no common type");
+      }
+      if (type.id() == LogicalTypeId.NODE
+          || type.id() == LogicalTypeId.REL
+          || type.id() == LogicalTypeId.RECURSIVE_REL) {
+        UnsupportedTypes.reject(
+            value + property.propertyName() + " has the graph value type " + type);
+      }
+      if (type.extraTypeInfo() != LogicalType.None.NONE
+          ? !TypeAdmission.isQueryAdmitted(type)
+          : type.id().support() != TypeSupport.QUERY && type.id().support() != TypeSupport.SCAN) {
+        String path = TypeAdmission.firstRejectionPath(type);
+        UnsupportedTypes.reject(
+            value
+                + property.propertyName()
+                + " has unreadable type "
+                + type
+                + (path == null ? "" : " (" + path + ")"));
+      }
+      for (BoundExpression.PropertyInfo info : property.infos()) {
+        if (!info.exists()) {
+          continue;
+        }
+        CatalogEntry entry = entry(entries, info.tableId());
+        LogicalType declared = entry == null ? null : declaredType(entry, property.propertyName());
+        if (declared != null && !declared.equals(type)) {
+          UnsupportedTypes.reject(
+              value
+                  + property.propertyName()
+                  + " combines to "
+                  + type
+                  + " but table "
+                  + entry.name()
+                  + " declares "
+                  + declared
+                  + ", which would need a cast");
+        }
+      }
+    }
+  }
+
+  /** The bound entry with {@code tableId}, or {@code null}. */
+  private static CatalogEntry entry(List<CatalogEntry> entries, long tableId) {
+    for (CatalogEntry entry : entries) {
+      if (entry.oid().value() == tableId) {
+        return entry;
+      }
+    }
+    return null;
+  }
+
+  /** The declared type of {@code name} in {@code entry}, or {@code null}. */
+  private static LogicalType declaredType(CatalogEntry entry, String name) {
+    for (CatalogEntry.PropertyDefinition definition : entry.payload().properties().definitions()) {
+      if (CatalogNames.equal(definition.name(), name)) {
+        return definition.type().type();
+      }
+    }
+    return null;
   }
 }

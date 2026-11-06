@@ -156,7 +156,10 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
       case LogicalType.ListTypeInfo list -> NestedVectors.layoutOf(type);
       case LogicalType.ArrayTypeInfo array -> NestedVectors.layoutOf(type);
       case LogicalType.StructTypeInfo struct ->
-          type.id() == LogicalTypeId.STRUCT || type.id() == LogicalTypeId.UNION
+          type.id() == LogicalTypeId.STRUCT
+                  || type.id() == LogicalTypeId.UNION
+                  || type.id() == LogicalTypeId.NODE
+                  || type.id() == LogicalTypeId.REL
               ? NestedVectors.layoutOf(type)
               : VectorLayouts.of(type.id());
       case LogicalType.DecimalTypeInfo decimal -> VectorLayouts.of(type.id());

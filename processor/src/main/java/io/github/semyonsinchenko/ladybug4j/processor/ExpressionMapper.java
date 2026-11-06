@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionContracts;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
@@ -37,8 +38,9 @@ import java.util.function.Function;
  *   <li>a literal becomes a literal;
  *   <li>a scalar function with a scalar kernel for its children's physical types becomes a function
  *       over its mapped children;
- *   <li>anything else fails: an unresolvable property, node, or rel with a planner invariant error
- *       naming its rendering; an aggregate, which is a sink input rather than a scalar expression,
+ *   <li>a node or relationship value becomes the node/rel pattern evaluator over its fields;
+ *   <li>anything else fails: an unresolvable property or path with a planner invariant error naming
+ *       its rendering; an aggregate, which is a sink input rather than a scalar expression,
  *       likewise; and a function without a scalar kernel with {@code
  *       LBJ-function-unsupported-builtin} naming the function and its signature.
  * </ol>
@@ -83,13 +85,75 @@ public final class ExpressionMapper {
               "aggregate "
                   + aggregate.render()
                   + " reached scalar expression mapping; aggregates are sink inputs");
-      case BoundExpression.NodeExpression _,
-          BoundExpression.RelExpression _,
+      case BoundExpression.NodeExpression node -> nodeValue(node, inputs);
+      case BoundExpression.RelExpression rel when !rel.isRecursive() -> relValue(rel, inputs);
+      case BoundExpression.RelExpression _,
           BoundExpression.PathExpression _,
           BoundExpression.PropertyExpression _ ->
           throw new PlannerInvariantException(
               "expression " + expression.render() + " is not resolvable to an input position");
     };
+  }
+
+  /**
+   * Native {@code getNodeEvaluator}: the node/rel pattern evaluator over {@code _ID}, the label and
+   * every property, in the value's field order, assembled through {@code PATTERN_PACK}.
+   */
+  private static ExpressionDescription nodeValue(
+      BoundExpression.NodeExpression node, Function<String, Optional<DataPos>> inputs) {
+    List<ExpressionDescription> children = new ArrayList<>(node.properties().size() + 2);
+    children.add(map(node.internalId(), inputs));
+    children.add(map(node.label(), inputs));
+    for (PropertyExpression property : node.properties()) {
+      children.add(map(property, inputs));
+    }
+    return pattern(node, children);
+  }
+
+  /**
+   * Native {@code getRelEvaluator}: the stored source and destination node IDs, the label, {@code
+   * _ID}, then the other properties, in the value's field order. The endpoints are the pattern's
+   * stored source and destination nodes, whatever direction the query writes.
+   */
+  private static ExpressionDescription relValue(
+      BoundExpression.RelExpression rel, Function<String, Optional<DataPos>> inputs) {
+    if (rel.undirected()) {
+      throw new PlannerInvariantException(
+          "undirected relationship value " + rel.render() + " reached expression mapping");
+    }
+    List<ExpressionDescription> children = new ArrayList<>(rel.properties().size() + 4);
+    children.add(endpoint(rel, rel.srcNodeName(), inputs));
+    children.add(endpoint(rel, rel.dstNodeName(), inputs));
+    children.add(map(rel.label(), inputs));
+    children.add(map(rel.internalId(), inputs));
+    for (PropertyExpression property : rel.properties()) {
+      if (property != rel.internalId() && !property.isInternalId()) {
+        children.add(map(property, inputs));
+      }
+    }
+    return pattern(rel, children);
+  }
+
+  private static ExpressionDescription endpoint(
+      BoundExpression.RelExpression rel, String node, Function<String, Optional<DataPos>> inputs) {
+    String name = node + "." + PropertyExpression.INTERNAL_ID;
+    DataPos position =
+        inputs
+            .apply(name)
+            .orElseThrow(
+                () ->
+                    new PlannerInvariantException(
+                        "endpoint " + name + " of " + rel.render() + " is not in scope"));
+    return new ExpressionDescription.Reference(LogicalType.INTERNAL_ID, position, sourceOf(rel));
+  }
+
+  private static ExpressionDescription pattern(
+      BoundExpression value, List<ExpressionDescription> children) {
+    KernelDescriptor kernel =
+        KernelDescriptors.lookup(ScalarImplementation.PATTERN_PACK, List.of(PhysicalTypeId.ANY))
+            .orElseThrow(() -> new PlannerInvariantException("no PATTERN_PACK kernel"));
+    return new ExpressionDescription.Function(
+        FunctionRegistry.PATTERN_PACK, kernel, children, value.type(), sourceOf(value));
   }
 
   private static ExpressionDescription function(
@@ -238,6 +302,7 @@ public final class ExpressionMapper {
           case BoundValue.Int128Value i -> new Int128(i.low(), i.high());
           case BoundValue.DateValue d -> d.days();
           case BoundValue.StringValue s -> s.value();
+          case BoundValue.StringListValue s -> s.values();
         };
     return new ExpressionDescription.Literal(type, value, sourceOf(literal));
   }

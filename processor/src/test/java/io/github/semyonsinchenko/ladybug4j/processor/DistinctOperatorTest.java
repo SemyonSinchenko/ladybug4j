@@ -449,6 +449,63 @@ class DistinctOperatorTest {
     assertEquals(0, limited.outstandingBytes());
   }
 
+  // ---------------------------------------------------------------------------------------------
+  // Change 113: payloads stored with their key.
+
+  /** Two unflat chunks: an internal-ID key and an INT64 beside it, and one INT64 in chunk 1. */
+  private static Source keyedPayloads() {
+    Object[][] keys = new Object[6][];
+    Object[][] others = new Object[6][];
+    for (int i = 0; i < keys.length; i++) {
+      keys[i] = row(new long[] {0, i % 3}, 10L * (i % 3));
+      others[i] = row((long) i);
+    }
+    return new Source(
+        0,
+        List.of(ChunkSpec.unflat(ID, INT64), ChunkSpec.unflat(INT64)),
+        List.of(Batch.of(keys, others)));
+  }
+
+  @Test
+  void aPayloadInTheKeyChunkIsStoredOncePerKey() {
+    for (int threads : new int[] {1, 2}) {
+      Outcome outcome =
+          run(
+              AggregateTestPlans.distinctWithPayloads(
+                  keyedPayloads(), List.of(at(0, 0)), List.of(at(0, 1))),
+              threads);
+      assertEquals(List.of("0:0|0", "0:1|10", "0:2|20"), outcome.rows(), threads + " workers");
+    }
+  }
+
+  /**
+   * A payload must be flat or in the key's unflat chunk: one from another unflat chunk has no row
+   * per tuple to store. The mapper never builds one; built directly, the sink fails before its
+   * first batch and releases what it opened.
+   */
+  @Test
+  void aPayloadUnflatOutsideTheKeyChunkFailsWithoutLeak() {
+    QueryExecutionException failure =
+        failWithoutLeak(
+            AggregateTestPlans.distinctWithPayloads(
+                keyedPayloads(), List.of(at(0, 0)), List.of(at(1, 0))),
+            ExecutionOptions.withThreads(1),
+            governor);
+    assertTrue(causedBy(failure, IllegalStateException.class), failure.toString());
+    assertTrue(
+        failure.toString().contains("payload 0 is unflat outside the key group")
+            || causeMessages(failure).contains("payload 0 is unflat outside the key group"),
+        causeMessages(failure));
+  }
+
+  private static String causeMessages(Throwable failure) {
+    StringBuilder out = new StringBuilder();
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      out.append(cause).append('\n');
+    }
+    return out.toString();
+  }
+
   /** A pass-through operator that cancels the execution after {@code after} batches. */
   private static PhysicalOperator cancelling(int id, PhysicalOperator child, int after) {
     return new PassThrough(

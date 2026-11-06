@@ -26,24 +26,30 @@ public final class BinderContracts {
           "Binder",
           "LBJ-binder-binder",
           Set.of(),
-          "v0.22.1 binding of single-part MATCH ... [WHERE] RETURN queries over INTERNAL_ID, BOOL,"
-              + " INT64, STRING, and DATE, and LIST, ARRAY, STRUCT, MAP and UNION values whose"
-              + " every descendant is admitted, with struct literals, named arguments, struct field"
-              + " access and id() over structs, the list functions and lambdas, the struct, map and"
-              + " union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP, MAP_EXTRACT/ELEMENT_AT,"
-              + " MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG,"
-              + " UNION_EXTRACT) with native bind errors, the six comparisons over nested values"
-              + " (native's name-sensitive struct equality when two struct or union types differ"
-              + " only in their own names; names differing below the top level are unsupported),"
-              + " grouping, DISTINCT and COUNT keys, native unique names, scoping, label pruning,"
-              + " constant folding (nested constants through the caller's constant evaluator),"
-              + " variable-length patterns with"
-              + " native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the"
-              + " length rewrite, and error text; nested runtime casts and field-name relabeling"
-              + " fail with the unsupported-cast diagnostic, untyped NULL struct, map and union"
-              + " arguments native cannot bind with the unsupported-types diagnostic; path values"
-              + " fail with the stable recursive-path diagnostic; other valid constructs fail with"
-              + " stable diagnostics");
+          "v0.22.1 binding of single-part MATCH ... [WHERE] RETURN queries over NODE, REL,"
+              + " INTERNAL_ID, BOOL, INT64, STRING, and DATE, and LIST, ARRAY, STRUCT, MAP and"
+              + " UNION values whose every descendant is admitted, node and relationship values of"
+              + " directed patterns with the native field order and the LABEL rewrite for _LABEL,"
+              + " keyed by their internal ID for DISTINCT and grouping, with struct literals, named"
+              + " arguments, struct field access and id() over structs, the list functions and"
+              + " lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP,"
+              + " MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP,"
+              + " UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native bind errors, the six"
+              + " comparisons over nested values (native's name-sensitive struct equality when two"
+              + " struct or union types differ only in their own names; names differing below the"
+              + " top level are unsupported), grouping, DISTINCT and COUNT keys, native unique"
+              + " names, scoping, label pruning, constant folding (nested constants through the"
+              + " caller's constant evaluator), variable-length patterns with native bounds, TRAIL"
+              + " and ACYCLIC semantics, comprehension predicates and the length rewrite, and error"
+              + " text; nested runtime casts and field-name relabeling fail with the"
+              + " unsupported-cast diagnostic, untyped NULL struct, map and union arguments native"
+              + " cannot bind with the unsupported-types diagnostic; node and relationship values"
+              + " of undirected patterns, inside other values or list functions, or with a property"
+              + " that is unreadable, has no common type, or is declared with a different type by"
+              + " one bound table fail with the unsupported-types diagnostic; COLLECT and the user"
+              + " functions label() and labels() stay unsupported built-ins; path values fail with"
+              + " the stable recursive-path diagnostic; other valid constructs fail with stable"
+              + " diagnostics");
 
   /** Native binder failures with exact text and source span. */
   public static final SupportEntry BINDER_EXCEPTION =
