@@ -169,6 +169,7 @@ When a new query starts, the TUI SHALL close the previous result if it is still 
 #### Scenario: Quit releases everything
 - **WHEN** the TUI is quit with a result shown
 - **THEN** the result, the connection, and the database are closed, and the process's live-export count returns to its value before the TUI started
+
 ### Requirement: Completion while typing
 While the user types in the editor, the TUI SHALL request completions for the statement at the cursor from `Database.completions` once typing pauses, off the interface thread, and SHALL show the candidates in a menu at the cursor with each candidate's kind. A completion key SHALL request them at once. When there are no candidates the menu SHALL stay closed.
 
@@ -388,3 +389,14 @@ A grid cell of a node or relationship value SHALL be one line in native `v0.22.1
 #### Scenario: Plain structs keep their form
 - **WHEN** a STRUCT value with fields `_ID` and `_LABEL` but without the graph value metadata is shown
 - **THEN** its cell keeps the existing struct text
+
+### Requirement: Path and graph list cells
+A grid cell of a path value SHALL be one line in native `v0.22.1`'s shell form `{_NODES: [<node>,<node>], _RELS: [<rel>]}`, and a graph list cell `[<value>,<value>]`, with list items separated by `,` without a space and each element in the node or relationship cell form. The TUI SHALL recognize such columns from the result's Arrow field metadata only, through the public Python API.
+
+#### Scenario: Path cell
+- **WHEN** `MATCH p = (a:P)-[:KNOWS*1..1]->(b:P) RETURN p LIMIT 1` is shown in the grid
+- **THEN** the `p` cell reads `{_NODES: [{_ID: ...},{_ID: ...}], _RELS: [(<src>)-{_LABEL: KNOWS, _ID: ...}->(<dst>)]}`, equal to the native shell text of the same row
+
+#### Scenario: Empty path lists
+- **WHEN** a recursive relationship value of a length-1 path is shown
+- **THEN** its `_NODES` part reads `_NODES: []`, as native prints it

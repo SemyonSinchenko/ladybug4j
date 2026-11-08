@@ -25,9 +25,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 113 compatibility: node and relationship value queries over the native {@code
- * graph-values-db} return, row for row, the native {@code v0.22.1} shell text the committed {@code
- * -m csv} captures hold; the tranche the change leaves out fails before any batch.
+ * Change 113 and 114 compatibility: node, relationship and path value queries over the native
+ * {@code graph-values-db} return, row for row, the native {@code v0.22.1} shell text the committed
+ * {@code -m csv} captures hold; the tranche the changes leave out fails before any batch.
  */
 @Timeout(300)
 class GraphValueCompatibilityTest {
@@ -87,9 +87,10 @@ class GraphValueCompatibilityTest {
     }
     LogicalType type = batch.columnLogicalType(column);
     return switch (type.id()) {
-      case NODE, REL, LIST, ARRAY, STRUCT, MAP, UNION ->
+      case NODE, REL, RECURSIVE_REL, LIST, ARRAY, STRUCT, MAP, UNION ->
           NativeValueText.render(batch.nestedView(column), row, type);
       case STRING -> batch.getString(row, column);
+      case BOOL -> batch.getBoolean(row, column) ? "True" : "False";
       default -> String.valueOf(batch.getLong(row, column));
     };
   }
@@ -136,7 +137,8 @@ class GraphValueCompatibilityTest {
 
   /**
    * Every capture {@code queries.json} lists returns the native shell text row for row. {@code
-   * node-pq} compares as a multiset: its P and Q rows tie on the captured {@code ORDER BY n.id}.
+   * node-pq} compares as a multiset: its P and Q rows tie on the captured {@code ORDER BY n.id}; so
+   * do the change-114 {@code path-*} captures, whose walks tie on their endpoints and length.
    */
   @Test
   void everyCapturedQueryReturnsTheNativeShellText() {
@@ -144,12 +146,26 @@ class GraphValueCompatibilityTest {
     List<String> compared = new ArrayList<>();
     for (Object entry : captures) {
       String label = (String) ((Map<?, ?>) entry).get("label");
-      assertCaptured(label, label.equals("node-pq"));
+      try {
+        assertCaptured(label, label.equals("node-pq") || label.startsWith("path-"));
+      } catch (RuntimeException failure) {
+        throw new AssertionError("capture " + label + " failed", failure);
+      }
       compared.add(label);
     }
     assertEquals(captures.size(), compared.size());
     // node-s and rel-rated hold the scan-only leaves: DOUBLE, FLOAT, unsigned and narrow integers.
     assertTrue(compared.containsAll(List.of("node-p", "rel-knows", "node-s", "rel-rated")));
+    assertTrue(
+        compared.containsAll(
+            List.of(
+                "path-knows-zero",
+                "path-recursive-rel",
+                "path-likes-trail",
+                "path-likes-acyclic",
+                "path-backward",
+                "path-projection-lists",
+                "path-quantifier-filter")));
   }
 
   /**
@@ -224,21 +240,27 @@ class GraphValueCompatibilityTest {
       assertEquals(nativeFields.size(), fields.size());
       for (int c = 0; c < fields.size(); c++) {
         assertEquals(tree((Map<?, ?>) nativeFields.get(c)), tree(fields.get(c)), names.get(c));
-        assertEquals(
-            Map.of(
-                ArrowExport.GRAPH_VALUE_METADATA,
-                types.get(c).id()
-                        == io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId
-                            .NODE
-                    ? "node"
-                    : "rel"),
-            fields.get(c).getMetadata());
+        assertEquals(graphValueMetadata(types.get(c)), fields.get(c).getMetadata());
         assertEquals(false, ((Map<?, ?>) nativeFields.get(c)).get("hasMetadata"));
       }
       compared++;
     }
     assertEquals(((List<?>) manifest().get("arrowSchemas")).size(), compared);
-    assertTrue(compared >= 3, "schema-node-rel, schema-node-pq and schema-node-s-rated");
+    assertTrue(
+        compared >= 4, "schema-node-rel, schema-node-pq, schema-node-s-rated and schema-path");
+  }
+
+  /**
+   * The top-level field metadata Ladybug4j adds: the kind of a node, relationship or path value; a
+   * graph list carries it on its element field instead.
+   */
+  private static Map<String, String> graphValueMetadata(LogicalType type) {
+    return switch (type.id()) {
+      case NODE -> Map.of(ArrowExport.GRAPH_VALUE_METADATA, "node");
+      case REL -> Map.of(ArrowExport.GRAPH_VALUE_METADATA, "rel");
+      case RECURSIVE_REL -> Map.of(ArrowExport.GRAPH_VALUE_METADATA, "path");
+      default -> Map.of();
+    };
   }
 
   /** {@code name:format(children)} of a captured native field. */
@@ -294,7 +316,10 @@ class GraphValueCompatibilityTest {
             "MATCH (n:P:M) RETURN n",
             "MATCH (t:T) RETURN t",
             "MATCH (a:P)-[r:KNOWS]-(b:P) RETURN r",
-            "MATCH (n:P) RETURN [n]")) {
+            "MATCH (n:P) RETURN [n]",
+            "MATCH p = (a:P)-[:KNOWS*1..2]-(b:P) RETURN p",
+            "MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) RETURN DISTINCT p",
+            "MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) WHERE nodes(p)[1] = nodes(p)[2] RETURN b.id")) {
       UnsupportedFeatureException failure =
           assertThrows(UnsupportedFeatureException.class, () -> connection.query(query), query);
       assertEquals("LBJ-binder-unsupported-types", failure.diagnosticId(), query);

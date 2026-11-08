@@ -136,6 +136,7 @@ public final class PhysicalMapper {
   private void rejectDeferred(LogicalOperator operator) {
     switch (operator) {
       case LogicalOperator.RecursiveExtend recursive -> prepareRecursive(recursive);
+      case LogicalOperator.PathPropertyProbe probe -> requirePathProbe(probe);
       case LogicalOperator.HashJoin join -> rejectHashJoin(join);
       case LogicalOperator.SemiMasker masker -> rejectSemiMasker(masker);
       case LogicalOperator.Intersect intersect ->
@@ -578,7 +579,8 @@ public final class PhysicalMapper {
     }
     boolean recording =
         info.semantic() != io.github.semyonsinchenko.ladybug4j.binder.PathSemantic.WALK
-            || info.nodePredicate().isPresent();
+            || info.nodePredicate().isPresent()
+            || recursive.trackPath();
     Set<Long> bound = tableIds(recursive.boundNode().entries());
     Set<Long> neighbor = tableIds(recursive.nbrNode().entries());
     List<StepDraft> steps = new ArrayList<>();
@@ -704,15 +706,24 @@ public final class PhysicalMapper {
         .append(recursive.inputNodeMasked() ? " inputMask" : "")
         .append(recursive.outputNodeMasked() ? " outputMask" : "");
     List<VectorLayout> layouts =
-        List.of(
-            VectorLayout.internalId(false),
-            VectorLayout.internalId(false),
-            VectorLayout.fixedWidth(8, false));
+        new ArrayList<>(
+            List.of(
+                VectorLayout.internalId(false),
+                VectorLayout.internalId(false),
+                VectorLayout.fixedWidth(8, false)));
     List<String> names =
-        List.of(
-            recursive.boundNode().internalId().uniqueName(),
-            recursive.nbrNode().internalId().uniqueName(),
-            info.length().uniqueName());
+        new ArrayList<>(
+            List.of(
+                recursive.boundNode().internalId().uniqueName(),
+                recursive.nbrNode().internalId().uniqueName(),
+                info.length().uniqueName()));
+    if (recursive.trackPath()) {
+      layouts.add(RecursiveExtend.ELEMENT_IDS);
+      layouts.add(RecursiveExtend.ELEMENT_IDS);
+      names.add(recursive.pathNodeIds().uniqueName());
+      names.add(recursive.pathRelIds().uniqueName());
+      description.append(" trackPath");
+    }
     preparedRecursive.put(
         recursive,
         new PreparedRecursive(
@@ -726,8 +737,8 @@ public final class PhysicalMapper {
             recording,
             false,
             predicates,
-            names,
-            layouts,
+            List.copyOf(names),
+            List.copyOf(layouts),
             description.toString()));
   }
 
@@ -874,6 +885,7 @@ public final class PhysicalMapper {
       case LogicalOperator.EmptyResult ignored -> register(new EmptyResult(nextId()));
       case LogicalOperator.Extend extend -> extend(extend, layout);
       case LogicalOperator.RecursiveExtend recursive -> recursiveExtend(recursive, layout);
+      case LogicalOperator.PathPropertyProbe probe -> pathPropertyProbe(probe, layout);
       case LogicalOperator.Filter filter -> {
         PhysicalOperator child = build(filter.child(), layout);
         ExpressionDescription predicate =
@@ -1072,6 +1084,21 @@ public final class PhysicalMapper {
       throw new PlannerInvariantException(
           "RECURSIVE_EXTEND output is not the first three slots of one chunk");
     }
+    if (recursive.trackPath()) {
+      DataPos nodeIds = layout.position(recursive.pathNodeIds());
+      DataPos relIds = layout.position(recursive.pathRelIds());
+      if (nodeIds.vectorPosition() != 3
+          || relIds.vectorPosition() != 4
+          || nodeIds.chunkPosition() != bound.chunkPosition()
+          || relIds.chunkPosition() != bound.chunkPosition()) {
+        throw new PlannerInvariantException(
+            "RECURSIVE_EXTEND path element IDs are not slots 3 and 4 of its chunk");
+      }
+    }
+    // Elements are reported left to right in the pattern; a search from the right node reverses.
+    boolean reversePath =
+        recursive.trackPath()
+            && !recursive.rel().leftNodeName().equals(recursive.boundNode().uniqueName());
     RecursiveExtend physical =
         register(
             new RecursiveExtend(
@@ -1084,9 +1111,12 @@ public final class PhysicalMapper {
                 prepared.upperBound(),
                 recursive.limit().isPresent() ? recursive.limit().getAsLong() : Long.MAX_VALUE,
                 prepared.recording(),
+                false,
                 recursive.inputNodeMasked(),
                 recursive.outputNodeMasked(),
                 prepared.emptyPattern(),
+                recursive.trackPath(),
+                reversePath,
                 prepared.semantic(),
                 prepared.stepPredicates(),
                 prepared.names(),
@@ -1106,6 +1136,159 @@ public final class PhysicalMapper {
             physical,
             bound.chunkPosition(),
             PipelineLayout.groupsInScope(recursive.schema())));
+  }
+
+  /**
+   * Checks what binding and planning guarantee for a path-property probe: directed elements whose
+   * every property has an execution layout.
+   */
+  private static void requirePathProbe(LogicalOperator.PathPropertyProbe probe) {
+    RecursiveInfo info = probe.recursive();
+    if (probe.rel().undirected()) {
+      throw Placeholder.fail(
+          ProcessorContracts.RECURSIVE_EXTEND,
+          "path value of the undirected pattern " + probe.rel().render());
+    }
+    if (!VectorLayouts.of(info.valueType()).isSupported()) {
+      throw Placeholder.fail(
+          ProcessorContracts.RECURSIVE_EXTEND,
+          "path value " + probe.rel().render() + " of type " + info.valueType());
+    }
+  }
+
+  /**
+   * Native {@code mapPathPropertyProbe}: the tracking extend's pipeline input, each build side in
+   * its own pipeline ending in an ID-keyed {@link HashJoinBuild} with the value's properties as
+   * flat payloads, then the probe, which takes the ID after the build sinks.
+   */
+  private PhysicalOperator pathPropertyProbe(
+      LogicalOperator.PathPropertyProbe probe, PipelineLayout layout) {
+    LogicalOperator.RecursiveExtend extend = (LogicalOperator.RecursiveExtend) probe.child();
+    RecursiveInfo info = probe.recursive();
+    PhysicalOperator input = build(extend, layout);
+    PipelineLayout nodeLayout =
+        probe.nodeBuild().map(b -> new PipelineLayout(b.schema())).orElse(null);
+    PhysicalOperator nodeTop =
+        probe.nodeBuild().isPresent() ? build(probe.nodeBuild().get(), nodeLayout) : null;
+    PipelineLayout relLayout =
+        probe.relBuild().map(b -> new PipelineLayout(b.schema())).orElse(null);
+    PhysicalOperator relTop =
+        probe.relBuild().isPresent() ? build(probe.relBuild().get(), relLayout) : null;
+    int probeId = nextId() + (nodeTop == null ? 0 : 1) + (relTop == null ? 0 : 1);
+    HashJoinBuild nodeSink =
+        nodeTop == null
+            ? null
+            : pathBuildSink(
+                probeId, nodeTop, nodeLayout, info.node().internalId(), info.nodeProperties());
+    HashJoinBuild relSink =
+        relTop == null
+            ? null
+            : pathBuildSink(
+                probeId, relTop, relLayout, info.rel().internalId(), info.relProperties());
+    if (nextId() != probeId) {
+      throw new IllegalStateException("PATH_PROPERTY_PROBE would not take ID " + probeId);
+    }
+    PathPropertyProbe.ElementSpec nodes =
+        elementSpec(info.nodeValueType(), 0, 1, info.nodeProperties().size(), nodeLabels(info));
+    PathPropertyProbe.ElementSpec rels =
+        elementSpec(info.relValueType(), 3, 2, info.relProperties().size(), relLabels(info));
+    return register(
+        new PathPropertyProbe(
+            probeId,
+            input,
+            nodeSink,
+            relSink,
+            layout.position(extend.boundNode().internalId()),
+            layout.position(extend.nbrNode().internalId()),
+            layout.position(extend.pathNodeIds()),
+            layout.position(extend.pathRelIds()),
+            layout.position(probe.rel()),
+            VectorLayouts.of(info.valueType()),
+            probe.extendFromLeft(),
+            probe.rel().srcNodeName().equals(probe.rel().leftNodeName()),
+            nodes,
+            rels,
+            probe.rel().render(),
+            PipelineLayout.groupsInScope(probe.schema())));
+  }
+
+  /** An ID-keyed build sink over {@code top} with {@code properties} as flat payloads. */
+  private HashJoinBuild pathBuildSink(
+      int probeId,
+      PhysicalOperator top,
+      PipelineLayout buildLayout,
+      PropertyExpression key,
+      List<PropertyExpression> properties) {
+    List<String> payloadNames = new ArrayList<>();
+    List<DataPos> payloads = new ArrayList<>();
+    List<VectorLayout> payloadLayouts = new ArrayList<>();
+    for (PropertyExpression property : properties) {
+      payloadNames.add(property.render());
+      payloads.add(buildLayout.position(property));
+      payloadLayouts.add(VectorLayouts.of(property.type()));
+    }
+    HashJoinBuild sink =
+        register(
+            new HashJoinBuild(
+                nextId(),
+                probeId,
+                top,
+                List.of(key.render()),
+                List.of(buildLayout.position(key)),
+                payloadNames,
+                payloads,
+                payloadLayouts,
+                List.of(),
+                List.of(),
+                buildLayout.descriptor(),
+                true,
+                HashTable.NO_ROW_LIMIT));
+    sinkLayouts.put(sink, buildLayout);
+    return sink;
+  }
+
+  /**
+   * The element facts of a path value's {@code _NODES} or {@code _RELS} element: the property
+   * fields after the base fields read payload columns 0, 1, … in order.
+   */
+  private static PathPropertyProbe.ElementSpec elementSpec(
+      LogicalType element, int idField, int labelField, int properties, LabelTable labels) {
+    int fields = ((LogicalType.StructTypeInfo) element.extraTypeInfo()).fields().size();
+    int[] columns = new int[fields];
+    java.util.Arrays.fill(columns, -1);
+    for (int i = 0; i < properties; i++) {
+      columns[fields - properties + i] = i;
+    }
+    return new PathPropertyProbe.ElementSpec(
+        idField, labelField, columns, labels.tableIds(), labels.labels());
+  }
+
+  /** Labels indexed by table ID: a node table's name, or a relationship table's group name. */
+  private record LabelTable(long[] tableIds, byte[][] labels) {}
+
+  private static LabelTable nodeLabels(RecursiveInfo info) {
+    List<CatalogEntry> entries = info.node().entries();
+    long[] ids = new long[entries.size()];
+    byte[][] labels = new byte[entries.size()][];
+    for (int i = 0; i < ids.length; i++) {
+      ids[i] = entries.get(i).oid().value();
+      labels[i] = entries.get(i).name().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+    return new LabelTable(ids, labels);
+  }
+
+  private static LabelTable relLabels(RecursiveInfo info) {
+    List<Long> ids = new ArrayList<>();
+    List<byte[]> labels = new ArrayList<>();
+    for (CatalogEntry entry : info.rel().entries()) {
+      for (CatalogEntry.RelTableInfo table :
+          ((CatalogEntry.RelGroupPayload) entry.payload()).relTableInfos()) {
+        ids.add(table.relTableOid());
+        labels.add(entry.name().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      }
+    }
+    return new LabelTable(
+        ids.stream().mapToLong(Long::longValue).toArray(), labels.toArray(new byte[0][]));
   }
 
   /**

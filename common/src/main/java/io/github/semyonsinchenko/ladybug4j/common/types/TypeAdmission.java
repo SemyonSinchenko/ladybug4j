@@ -23,8 +23,14 @@ import java.util.List;
  * <p>A top-level {@code NODE} or {@code REL} is admitted only as a complete value: its exact native
  * base fields in order, then property fields that are {@code QUERY} or {@code SCAN} scalar leaves
  * or query-admitted nested types. A field-less value, a misplaced base field, and any graph type
- * below another type are rejected. A top-level {@code RECURSIVE_REL} is rejected as an unsupported
- * recursive relationship value.
+ * below another type are rejected, with two exceptions:
+ *
+ * <ul>
+ *   <li><b>Graph list</b>: a {@code LIST} whose element is a complete admitted {@code NODE} or
+ *       {@code REL}, admitted at the top level and as a field of an admitted path.
+ *   <li><b>Path</b>: a top-level {@code RECURSIVE_REL} with exactly the fields {@code _NODES} (a
+ *       graph list of nodes) and {@code _RELS} (a graph list of relationships), in that order.
+ * </ul>
  *
  * <p>Structural rules, checked before any allocation: a {@code STRUCT} has at least one field, a
  * {@code UNION} has one to {@link VectorLayout#MAX_UNION_MEMBERS} members, and nesting is at most
@@ -42,6 +48,12 @@ public final class TypeAdmission {
   private static final List<String> NODE_BASE_FIELDS = List.of("_ID", "_LABEL");
   private static final List<LogicalTypeId> NODE_BASE_TYPES =
       List.of(LogicalTypeId.INTERNAL_ID, LogicalTypeId.STRING);
+
+  /** Native field names of a {@code RECURSIVE_REL}: field 0 holds nodes and field 1 rels. */
+  public static final String PATH_NODES_FIELD = "_NODES";
+
+  public static final String PATH_RELS_FIELD = "_RELS";
+
   private static final List<String> REL_BASE_FIELDS = List.of("_SRC", "_DST", "_LABEL", "_ID");
   private static final List<LogicalTypeId> REL_BASE_TYPES =
       List.of(
@@ -128,9 +140,79 @@ public final class TypeAdmission {
       return walkGraphValue(type);
     }
     if (type.id() == LogicalTypeId.RECURSIVE_REL) {
-      return new Rejection(type, type, "recursive relationship values are not supported");
+      return walkPath(type);
+    }
+    if (isGraphList(type)) {
+      return walkGraphList(type, type);
     }
     return walk(type, type, storage);
+  }
+
+  /** Whether {@code type} is a {@code LIST} whose element is a {@code NODE} or {@code REL}. */
+  public static boolean isGraphList(LogicalType type) {
+    return type.id() == LogicalTypeId.LIST
+        && type.extraTypeInfo() instanceof LogicalType.ListTypeInfo list
+        && (list.child().id() == LogicalTypeId.NODE || list.child().id() == LogicalTypeId.REL);
+  }
+
+  /** A graph list: its element must be a complete admitted value. */
+  private static Rejection walkGraphList(LogicalType root, LogicalType type) {
+    LogicalType element = ((LogicalType.ListTypeInfo) type.extraTypeInfo()).child();
+    Rejection rejection = walkGraphValue(element);
+    return rejection == null
+        ? null
+        : new Rejection(root, rejection.node(), "list element: " + rejection.reason());
+  }
+
+  /**
+   * A complete top-level path: {@code _NODES} as a graph list of nodes, then {@code _RELS} as a
+   * graph list of relationships, as native {@code bind_graph_pattern.cpp} builds it.
+   */
+  private static Rejection walkPath(LogicalType type) {
+    List<LogicalType.StructField> fields =
+        ((LogicalType.StructTypeInfo) type.extraTypeInfo()).fields();
+    if (fields.size() != 2) {
+      return new Rejection(
+          type,
+          type,
+          "incomplete path value: expected fields "
+              + PATH_NODES_FIELD
+              + " and "
+              + PATH_RELS_FIELD
+              + ", found "
+              + fields.size()
+              + " fields");
+    }
+    String[] names = {PATH_NODES_FIELD, PATH_RELS_FIELD};
+    LogicalTypeId[] elements = {LogicalTypeId.NODE, LogicalTypeId.REL};
+    for (int i = 0; i < 2; i++) {
+      LogicalType.StructField field = fields.get(i);
+      LogicalType fieldType = field.type();
+      if (!field.name().equals(names[i])
+          || !isGraphList(fieldType)
+          || ((LogicalType.ListTypeInfo) fieldType.extraTypeInfo()).child().id() != elements[i]) {
+        return new Rejection(
+            type,
+            type,
+            "path value field "
+                + i
+                + " is "
+                + field.name()
+                + " "
+                + fieldType
+                + ", expected "
+                + names[i]
+                + " "
+                + elements[i]
+                + "[]");
+      }
+      Rejection rejection = walkGraphList(type, fieldType);
+      if (rejection != null) {
+        return new Rejection(
+            type, rejection.node(), "field " + field.name() + ": " + rejection.reason());
+      }
+    }
+    return null;
   }
 
   /**

@@ -192,9 +192,12 @@ public final class ArrowExport {
     List<Field> fields = new ArrayList<>(names.size());
     for (int c = 0; c < names.size(); c++) {
       LogicalType type = types.get(c);
-      if ((type.id() == LogicalTypeId.NODE || type.id() == LogicalTypeId.REL)
+      if ((type.id() == LogicalTypeId.NODE
+              || type.id() == LogicalTypeId.REL
+              || type.id() == LogicalTypeId.RECURSIVE_REL
+              || TypeAdmission.isGraphList(type))
           && !TypeAdmission.isQueryAdmitted(type)) {
-        // An incomplete node or relationship value has no export, before any layout check.
+        // An incomplete graph value, graph list or path has no export, before any layout check.
         throw unmapped(names.get(c), type);
       }
       if (isNested(type)) {
@@ -213,16 +216,19 @@ public final class ArrowExport {
           type.id() == LogicalTypeId.STRUCT
               || type.id() == LogicalTypeId.UNION
               || type.id() == LogicalTypeId.NODE
-              || type.id() == LogicalTypeId.REL;
+              || type.id() == LogicalTypeId.REL
+              || type.id() == LogicalTypeId.RECURSIVE_REL;
       case LogicalType.DecimalTypeInfo decimal -> false;
       case LogicalType.None none -> false;
     };
   }
 
   /**
-   * The field metadata key that marks a top-level node or relationship value, with value {@code
-   * node} or {@code rel}. Native exports these values as plain structs without metadata; the entry
-   * is additive and is the only way an Arrow consumer can tell a value from a struct.
+   * The field metadata key that marks a node or relationship value, with value {@code node} or
+   * {@code rel}, on a top-level value field and on the element field of a graph list; and a
+   * top-level path value, with value {@code path}. Native exports these values as plain structs
+   * without metadata; the entry is additive and is the only way an Arrow consumer can tell a value
+   * from a struct.
    */
   public static final String GRAPH_VALUE_METADATA = "ladybug4j.graph_value";
 
@@ -238,13 +244,27 @@ public final class ArrowExport {
               : new Field(
                   name,
                   FieldType.nullable(ArrowType.List.INSTANCE),
-                  List.of(field(column, "l", list.child(), true)));
+                  List.of(listElement(column, type, list.child(), inside)));
       case LogicalType.ArrayTypeInfo array ->
           new Field(
               name,
               FieldType.nullable(new ArrowType.FixedSizeList((int) array.numElements())),
               List.of(field(column, "l", array.child(), true)));
       case LogicalType.StructTypeInfo struct -> {
+        if (type.id() == LogicalTypeId.RECURSIVE_REL) {
+          if (inside || struct.fields().isEmpty()) {
+            throw unmapped(column, type);
+          }
+          List<Field> lists = new ArrayList<>(2);
+          for (LogicalType.StructField list : struct.fields()) {
+            lists.add(field(column, list.name(), list.type(), false));
+          }
+          yield new Field(
+              name,
+              new FieldType(
+                  true, ArrowType.Struct.INSTANCE, null, Map.of(GRAPH_VALUE_METADATA, "path")),
+              lists);
+        }
         boolean graph = type.id() == LogicalTypeId.NODE || type.id() == LogicalTypeId.REL;
         if (graph && (inside || struct.fields().isEmpty())) {
           throw unmapped(column, type);
@@ -278,6 +298,41 @@ public final class ArrowExport {
       case LogicalType.DecimalTypeInfo decimal -> throw unmapped(column, type);
       case LogicalType.None none -> leaf(column, name, type.id(), inside);
     };
+  }
+
+  /**
+   * The element field {@code l} of a list: a graph list's node or relationship value at the top
+   * level or as a path's field, which call it with {@code inside} unset; any other element as a
+   * nested descendant. A graph list below another type has no export.
+   */
+  private static Field listElement(
+      String column, LogicalType list, LogicalType element, boolean inside) {
+    if (!TypeAdmission.isGraphList(list)) {
+      return field(column, "l", element, true);
+    }
+    if (inside) {
+      throw unmapped(column, list);
+    }
+    return graphValueField(column, "l", element);
+  }
+
+  /**
+   * A node or relationship value field: {@code +s} of its fields in type order, marked with {@link
+   * #GRAPH_VALUE_METADATA}; the element of a graph list and the top-level value use it alike.
+   */
+  private static Field graphValueField(String column, String name, LogicalType value) {
+    List<LogicalType.StructField> fields = CastRules.fields(value);
+    if (fields.isEmpty()) {
+      throw unmapped(column, value);
+    }
+    List<Field> children = new ArrayList<>(fields.size());
+    for (LogicalType.StructField field : fields) {
+      children.add(field(column, field.name(), field.type(), true));
+    }
+    Map<String, String> metadata =
+        Map.of(GRAPH_VALUE_METADATA, value.id() == LogicalTypeId.NODE ? "node" : "rel");
+    return new Field(
+        name, new FieldType(true, ArrowType.Struct.INSTANCE, null, metadata), children);
   }
 
   /**

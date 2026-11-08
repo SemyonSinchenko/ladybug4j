@@ -42,8 +42,9 @@ _CONTROL = {code: f"\\x{code:02x}" for code in [*range(0x20), 0x7F]} | {
 
 
 def cell_text(value: object, array_type: pa.DataType, field: pa.Field | None = None) -> str:
-    """The text of one non-null converted cell; a node or relationship value, recognized from its
-    column's field metadata, in the native shell form."""
+    """The text of one non-null converted cell; a node, relationship or path value, or a list of
+    nodes or relationships, recognized from its column's field metadata, in the native shell
+    form."""
     graph = None if field is None else graph_value_text(value, field)
     if graph is not None:
         return graph.translate(_CONTROL)

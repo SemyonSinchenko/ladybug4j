@@ -1,8 +1,8 @@
-"""Node and relationship values of the ``graph-values-db`` fixture: the TUI cell text and the
-console writers print the native shell form recognized from the Arrow field metadata, a plain
-struct keeps its form, and exported value arrays follow the bridge release rules: stream-first
-and reverse release, foreign threads, garbage collection, cancellation, database close, and
-interpreter exit with live arrays.
+"""Node, relationship and path values of the ``graph-values-db`` fixture: the TUI cell text and
+the console writers print the native shell form recognized from the Arrow field metadata, a plain
+struct keeps its form, and exported value, path and graph-list arrays follow the bridge release
+rules: stream-first and reverse release, foreign threads, garbage collection, cancellation,
+database close, and interpreter exit with live arrays.
 """
 
 from __future__ import annotations
@@ -35,7 +35,8 @@ GRAPH_DB = ROOT / "graph-values-db"
 INDEX = json.loads((ROOT / "queries.json").read_text(encoding="utf-8"))
 NODES = "MATCH (n:P) RETURN n ORDER BY n.id"
 VALUES = "MATCH (a:P)-[r:KNOWS]->(b:P) RETURN a, r ORDER BY a.id, b.id"
-QUERIES = pytest.mark.parametrize("query", [NODES, VALUES], ids=["nodes", "node-and-rel"])
+PATHS = "MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) WHERE a.id < 30 RETURN p, nodes(p), rels(p) ORDER BY a.id, b.id"
+QUERIES = pytest.mark.parametrize("query", [NODES, VALUES, PATHS], ids=["nodes", "node-and-rel", "paths"])
 ITERATIONS = 10
 
 
@@ -79,6 +80,17 @@ def grid_text(table: pa.Table) -> list[list[str | None]]:
     return rows
 
 
+def shell_text(table: pa.Table) -> list[list[str | None]]:
+    """``grid_text``, except that a plain list, such as a ``properties`` result, is in the shell
+    form: the grid draws plain lists in its own form."""
+    rows = grid_text(table)
+    for index, field in enumerate(table.schema):
+        if pa.types.is_list(field.type) and _values.graph_kind(field) is None:
+            for row, value in zip(rows, table.column(index).to_pylist()):
+                row[index] = None if value is None else _values._text(value)
+    return rows
+
+
 # Every capture of queries.json; node-s and rel-rated hold DOUBLE, FLOAT, unsigned and narrow
 # integer properties.
 CAPTURE_LABELS = [entry["label"] for entry in INDEX["captures"]]
@@ -93,11 +105,41 @@ def test_every_capture_is_compared():
 def test_grid_cells_equal_the_native_shell_text(graph, label):
     query, rows = captured(label)
     table = ladybug4j.Connection(graph).execute(query).get_as_arrow()
-    if label == "node-pq":
-        # P and Q rows tie on the captured ORDER BY n.id, so their order is not fixed.
-        assert sorted(grid_text(table), key=str) == sorted(rows, key=str)
+    if label == "node-pq" or label.startswith("path-"):
+        # P and Q rows tie on the captured ORDER BY n.id, and walks tie on their endpoints and
+        # length, so their order is not fixed.
+        assert sorted(shell_text(table), key=str) == sorted(rows, key=str)
     else:
-        assert grid_text(table) == rows
+        assert shell_text(table) == rows
+
+
+def test_a_path_cell_reads_the_native_shell_text(graph):
+    # The scenario's query, restricted to the sources the native capture holds.
+    query = "MATCH p = (a:P)-[:KNOWS*1..1]->(b:P) WHERE a.id < 30 RETURN p LIMIT 1"
+    table = ladybug4j.Connection(graph).execute(query).get_as_arrow()
+    [[cell]] = grid_text(table)
+    _, rows = captured("path-knows")
+    assert cell in {row[2] for row in rows}
+    assert cell.startswith("{_NODES: [{_ID: ") and cell.count("_LABEL: KNOWS") == 1, cell
+    assert table.schema.field(0).metadata == {_values.GRAPH_VALUE_KEY: b"path"}
+
+
+def test_a_recursive_relationship_of_a_length_one_path_has_empty_nodes(graph):
+    query, rows = captured("path-recursive-rel")
+    table = ladybug4j.Connection(graph).execute(query).get_as_arrow()
+    cells = grid_text(table)
+    assert cells and all(row[2].startswith("{_NODES: [], _RELS: [(") for row in cells)
+    assert all(row[3] == "[]" for row in cells)
+    assert sorted(cells, key=str) == sorted(rows, key=str)
+
+
+def test_graph_lists_and_paths_are_recognized_from_nested_metadata(graph):
+    table = ladybug4j.Connection(graph).execute(PATHS + " LIMIT 1").get_as_arrow()
+    assert [_values.graph_kind(field) for field in table.schema] == ["path", "node list", "rel list"]
+    # A list of plain structs is not a graph list.
+    plain = pa.field("l", pa.list_(pa.struct([("_ID", pa.int64()), ("_LABEL", pa.string())])))
+    assert _values.graph_kind(plain) is None
+    assert ladybug4j.graph_value_text([{"_ID": 1, "_LABEL": "P"}], plain) is None
 
 
 class WideGridApp(App):
@@ -271,6 +313,36 @@ def test_the_console_command_prints_node_values_as_json(tmp_path):
         "score": 1,
         "tags": ["t1", "u"],
     }
+
+
+PATH_FIXED = "MATCH p = (a:P)-[r:KNOWS]->(b:P) WHERE a.id < 20 RETURN p ORDER BY a.id, b.id"
+
+
+def test_the_console_command_prints_paths_as_csv(tmp_path):
+    outcome = _child.run_command(str(GRAPH_DB), "--log-dir", str(tmp_path / "logs"), "-c", PATH_FIXED, "--output", "csv")
+    assert outcome.returncode == 0 and outcome.stderr == "", outcome
+    lines = list(csv.reader(io.StringIO(outcome.stdout.decode("utf-8"))))
+    _, rows = captured("path-fixed")
+    assert lines[0] == ["p"]
+    assert sorted(lines[1:]) == sorted(rows)
+
+
+def test_the_console_command_prints_paths_as_json(tmp_path):
+    outcome = _child.run_command(str(GRAPH_DB), "--log-dir", str(tmp_path / "logs"), "-c", PATH_FIXED, "--output", "json")
+    assert outcome.returncode == 0 and outcome.stderr == "", outcome
+    records = [json.loads(line) for line in outcome.stdout.decode("utf-8").splitlines()]
+    assert len(records) == len(captured("path-fixed")[1])
+    node_keys = ["_ID", "_LABEL", "id", "name", "age", "born", "score", "tags"]
+    for record in records:
+        path = record["p"]
+        assert list(path) == ["_NODES", "_RELS"]
+        assert len(path["_NODES"]) == 2 and len(path["_RELS"]) == 1
+        assert all(list(node) == node_keys for node in path["_NODES"])
+        rel = path["_RELS"][0]
+        assert list(rel)[:4] == ["_SRC", "_DST", "_LABEL", "_ID"] and rel["_LABEL"] == "KNOWS"
+        assert rel["_SRC"] == path["_NODES"][0]["_ID"] and rel["_DST"] == path["_NODES"][1]["_ID"]
+    # Null fields are kept as null: some P row has no name or no age.
+    assert any(node["name"] is None or node["age"] is None for record in records for node in record["p"]["_NODES"])
 
 
 JAVA_DATABASE = "io.github.semyonsinchenko.ladybug4j.main.Database"
@@ -566,6 +638,57 @@ def test_cancellation_during_a_value_batch_read(graph):
     assert outcomes, "every iteration ended in a defined way"
 
 
+# Paths of up to three relationships from every P, without ORDER BY, so they stream.
+STREAMED_PATHS = "MATCH p = (a:P)-[:KNOWS*1..3]->(b:P) RETURN p, rels(p)"
+
+
+def test_cancellation_during_a_path_batch_read(graph):
+    rng = random.Random(11401)
+    baseline = baselines(graph)
+    connection = ladybug4j.Connection(graph)
+    outcomes = set()
+    for _ in range(ITERATIONS):
+        result = connection.execute(STREAMED_PATHS)
+
+        def cancel_quietly(result=result) -> None:
+            try:
+                result._state._cancel()
+            except ladybug4j.Ladybug4jError as error:
+                assert error.code == "LBJ-client-stale-handle", error
+
+        canceller = threading.Timer(rng.uniform(0, 0.01), cancel_quietly)
+        canceller.start()
+        try:
+            table = result.get_as_arrow()
+            assert table.num_rows > 0
+            outcomes.add("completed")
+            del table
+        except ladybug4j.QueryCancelledError as error:
+            assert error.code == "LBJ-processor-execution-cancelled"
+            outcomes.add("cancelled")
+        canceller.join(10)
+        assert not canceller.is_alive()
+        del result
+        assert baselines(graph) == baseline
+    assert outcomes, "every iteration ended in a defined way"
+
+
+def test_path_arrays_outlive_their_database(jvm):
+    _, rows = captured("path-knows")
+    live = _bridge.live_export_count()
+    database = ladybug4j.Database(GRAPH_DB)
+    connection = ladybug4j.Connection(database)
+    with connection.execute(PATHS) as result:
+        batches = read_batches(result)
+    database.close()
+    field = batches[0].schema.field(0)
+    texts = [ladybug4j.graph_value_text(value, field) for batch in batches for value in batch.column(0).to_pylist()]
+    assert sorted(texts) == sorted(row[2] for row in rows)
+    del batches, texts
+    gc.collect()
+    assert _bridge.live_export_count() == live
+
+
 def test_value_arrays_outlive_their_database(jvm):
     _, rows = captured("rel-knows")
     live = _bridge.live_export_count()
@@ -603,6 +726,6 @@ def test_interpreter_exit_with_live_value_arrays_is_clean(tmp_path, query):
     outcome = _child.run(EXIT_WITH_LIVE_VALUE_ARRAYS, str(logs), str(GRAPH_DB), query)
     assert outcome.returncode == 0, outcome
     assert outcome.stderr == "", outcome
-    expected = 2500 if query == NODES else len(captured("rel-knows")[1])
+    expected = {NODES: 2500, VALUES: len(captured("rel-knows")[1]), PATHS: len(captured("path-knows")[1])}[query]
     assert outcome.stdout.strip() == str(2 * expected)
     assert not list(logs.rglob("hs_err_pid*.log"))

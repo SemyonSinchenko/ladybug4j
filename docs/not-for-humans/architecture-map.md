@@ -487,6 +487,7 @@ native counterpart to claim.
 | `LBJ-processor-result-stream` | `processor.ResultStream` | `src/include/main/query_result.h` | the forward-only stream of a running query's result batches |
 | `LBJ-processor-saved-selection` | `processor.SavedSelection` | `SelVectorOverWriter` in `src/include/processor/operator/filtering_operator.h` | worker-local saved selection form, domain, and positions; `ALL` saves in O(1), restored before the next pull |
 | `LBJ-processor-recursive-extend` | `processor.RecursiveExtend` | `src/processor/operator/recursive_extend.cpp` and `src/include/processor/operator/recursive_extend.h`; `VarLenJoinsAlgorithm` in `src/function/gds/variable_length_path.cpp` | implemented: iterative recursive extend, its factorized-table-scan probe, masks and profile |
+| `LBJ-processor-path-property-probe` | `processor.PathPropertyProbe` | `src/processor/operator/path_property_probe.cpp` and `src/processor/map/map_path_property_probe.cpp`; planned in `src/planner/plan/append_extend.cpp` | implemented: RECURSIVE_REL values of a tracking recursive extend, properties gathered from ID-keyed hash-join builds |
 | `LBJ-processor-scan-node-table` | `processor.ScanNodeTable` | `src/processor/operator/scan/scan_node_table.cpp` | node-group morsel scan with semi-mask skips |
 | `LBJ-processor-scan-rel-table` | `processor.ScanRelTable` | `src/processor/operator/scan/scan_rel_table.cpp` | CSR extend with semi-mask neighbor filter |
 | `LBJ-processor-secondary-index-scan` | `processor.SecondaryIndexScan` | `src/processor/operator/index_lookup.cpp` | deferred |

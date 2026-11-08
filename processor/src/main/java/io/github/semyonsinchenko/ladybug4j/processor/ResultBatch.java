@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.NestedPublication;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import java.lang.foreign.MemorySegment;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
@@ -57,7 +58,8 @@ public final class ResultBatch implements AutoCloseable {
    * Starts an empty batch whose buffers {@code holder} reserves, with a first allocation of {@code
    * initialRows} rows and {@code initialStringBytes} bytes per string column, counting its copies
    * in {@code copies}; takes one holder token. {@code names} and {@code types}, the complete
-   * logical types, are immutable lists shared by every batch of a result.
+   * logical types, are immutable lists shared by every batch of a result. Nested columns borrow
+   * {@code lent} (see {@link RowBuffer#forResultBatch}) unless it is {@code null}.
    */
   static ResultBatch start(
       List<String> names,
@@ -66,13 +68,20 @@ public final class ResultBatch implements AutoCloseable {
       ResultHolder holder,
       MemoryMetrics copies,
       long initialRows,
-      long initialStringBytes) {
+      long initialStringBytes,
+      NestedValues[] lent) {
     holder.acquire();
     RowBuffer rows;
     try {
       rows =
           RowBuffer.forResultBatch(
-              layouts, holder.governor(), holder.scope(), copies, initialRows, initialStringBytes);
+              layouts,
+              holder.governor(),
+              holder.scope(),
+              copies,
+              initialRows,
+              initialStringBytes,
+              lent);
     } catch (RuntimeException | Error failure) {
       try {
         holder.release();
@@ -132,7 +141,8 @@ public final class ResultBatch implements AutoCloseable {
             holder,
             holder.governor().metrics(),
             rows,
-            RowBuffer.INITIAL_STRING_BYTES);
+            RowBuffer.INITIAL_STRING_BYTES,
+            null);
     try {
       batch.rows.append(views, new int[views.length], new int[][] {positions}, rows);
     } catch (RuntimeException | Error failure) {

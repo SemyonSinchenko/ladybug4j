@@ -24,6 +24,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Limit;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityReducer;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.PathPropertyProbe;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
@@ -128,6 +129,7 @@ final class ProjectionPushDownOptimizer extends NativePass {
           MultiplicityReducer _,
           Limit _,
           RecursiveExtend _,
+          PathPropertyProbe _,
           Intersect _,
           CrossProduct _,
           SemiMasker _,
@@ -193,6 +195,16 @@ final class ProjectionPushDownOptimizer extends NativePass {
       }
       // Native keeps the lookup's properties and collects its key and node ID.
       case QueryPrimaryKeyLookup lookup -> result.add(lookup.key());
+      // The probe reads every property of its elements' values from its build sides, and their
+      // element-ID columns from the tracking extend (change 114).
+      case PathPropertyProbe probe -> {
+        result.add(probe.pathNodeIds());
+        result.add(probe.pathRelIds());
+        result.add(probe.recursive().node().internalId());
+        result.add(probe.recursive().rel().internalId());
+        result.addAll(probe.recursive().nodeProperties());
+        result.addAll(probe.recursive().relProperties());
+      }
       case ScanNodeTable _,
           Extend _,
           RecursiveExtend _,

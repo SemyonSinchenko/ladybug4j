@@ -93,7 +93,7 @@ Ladybug4j type support SHALL be one of five classes, each with a fixed `SupportS
 
 #### Scenario: Support today is unchanged
 - **WHEN** the table is read after this change
-- **THEN** exactly `NODE`, `REL`, `INTERNAL_ID`, `BOOL`, `INT64`, `STRING`, `DATE`, `LIST`, `ARRAY`, `STRUCT`, `MAP`, and `UNION` are `QUERY`; NODE and REL have provenance `113`; LIST and ARRAY have provenance `109`; STRUCT, MAP, and UNION have provenance `112`; exactly the other scalar types the column decoder pairs before this change are `SCAN`; exactly `INT128` is `RESULT`, with provenance `42.1`; types the catalog declares but no decoder reads are `CATALOG`; and every other row, including `RECURSIVE_REL`, is `NONE`
+- **THEN** exactly `NODE`, `REL`, `RECURSIVE_REL`, `INTERNAL_ID`, `BOOL`, `INT64`, `STRING`, `DATE`, `LIST`, `ARRAY`, `STRUCT`, `MAP`, and `UNION` are `QUERY`; RECURSIVE_REL has provenance `114`; NODE and REL have provenance `113`; LIST and ARRAY have provenance `109`; STRUCT, MAP, and UNION have provenance `112`; exactly the other scalar types the column decoder pairs before this change are `SCAN`; exactly `INT128` is `RESULT`, with provenance `42.1`; types the catalog declares but no decoder reads are `CATALOG`; and every other row is `NONE`
 
 ### Requirement: Support provenance
 Each logical type row SHALL name the change that introduced its current support class, as the number of a change directory under `openspec/changes/archive/` or, while that change is in progress, under `openspec/changes/`.
@@ -285,16 +285,38 @@ Nested query support SHALL require a complete type whose every descendant is LIS
 - **THEN** binding fails with the stable unsupported-types diagnostic naming the member count, before any allocation, while the column's catalog declaration still opens
 
 #### Scenario: Limited contract authorization
-- **WHEN** the contract hash and type table are compared with the state before change 113
-- **THEN** only the NODE and REL support and provenance fields change, to QUERY and `113`; only the Types.java hash entry changes; RECURSIVE_REL stays NONE with provenance `02`; and `Limits`, `NativeFormat`, `SupportStatus` and `HUMAN_OWNED` are byte-identical
+- **WHEN** the contract hash and type table are compared with the state before change 114
+- **THEN** only the RECURSIVE_REL support and provenance fields change, to QUERY and `114`; only the Types.java hash entry changes; NODE and REL keep QUERY with provenance `113`; and `Limits`, `NativeFormat`, `SupportStatus` and `HUMAN_OWNED` are byte-identical
 
 ### Requirement: Top-level graph value admission
-A NODE or REL type SHALL be query-admitted only as a complete top-level type: fields `_ID` (INTERNAL_ID) and `_LABEL` (STRING) for a node, `_SRC`, `_DST` (INTERNAL_ID), `_LABEL` (STRING) and `_ID` (INTERNAL_ID) for a relationship, in that order, then property fields. Each property field SHALL be a QUERY or SCAN scalar leaf or a query-admitted nested type. A field-less NODE or REL, and any NODE, REL or RECURSIVE_REL below another type, SHALL stay rejected.
+A NODE or REL type SHALL be query-admitted only as a complete type: fields `_ID` (INTERNAL_ID) and `_LABEL` (STRING) for a node, `_SRC`, `_DST` (INTERNAL_ID), `_LABEL` (STRING) and `_ID` (INTERNAL_ID) for a relationship, in that order, then property fields. Each property field SHALL be a QUERY or SCAN scalar leaf or a query-admitted nested type. A complete NODE or REL SHALL be admitted at the top level, as the element type of a top-level graph list, and inside an admitted path value. A field-less NODE or REL, and any other NODE, REL or RECURSIVE_REL below another type, SHALL stay rejected.
 
 #### Scenario: Admitted value shapes
 - **WHEN** `NODE(_ID INTERNAL_ID, _LABEL STRING, id INT64, score INT32, tags STRING[])` and `REL(_SRC INTERNAL_ID, _DST INTERNAL_ID, _LABEL STRING, _ID INTERNAL_ID, w DOUBLE)` are checked
 - **THEN** both are query-admitted
 
 #### Scenario: Rejected value shapes
-- **WHEN** a NODE with a TIMESTAMP, SERIAL or INT128 property field, a NODE without fields, a NODE whose first field is not `_ID`, `NODE[]`, `STRUCT(a NODE)` or a RECURSIVE_REL is checked
+- **WHEN** a NODE with a TIMESTAMP, SERIAL or INT128 property field, a NODE without fields, a NODE whose first field is not `_ID`, `NODE[][]`, `STRUCT(a NODE)`, `MAP(STRING, REL)` or `RECURSIVE_REL[]` is checked
 - **THEN** each is rejected with a detail naming the rejected path, and the reason for the nested cases is a graph value below another type
+
+### Requirement: Graph list admission
+A LIST whose element type is a complete, admitted NODE or REL SHALL be query-admitted at the top level and as a field of an admitted path value. A graph list below any other type, or a list of graph lists, SHALL be rejected with a detail naming the rejected path.
+
+#### Scenario: Lists of graph values
+- **WHEN** `LIST(NODE(_ID INTERNAL_ID, _LABEL STRING, id INT64))` and `LIST(REL(_SRC INTERNAL_ID, _DST INTERNAL_ID, _LABEL STRING, _ID INTERNAL_ID))` are checked
+- **THEN** both are query-admitted
+
+#### Scenario: Nested graph lists
+- **WHEN** `LIST(LIST(NODE(...)))` or `STRUCT(a LIST(REL(...)))` is checked
+- **THEN** it is rejected as a graph value below another type
+
+### Requirement: Path value admission
+A RECURSIVE_REL type SHALL be query-admitted only as a complete top-level type with exactly the fields `_NODES` LIST(NODE) and `_RELS` LIST(REL), in that order, whose element types are admitted complete NODE and REL types. A field-less RECURSIVE_REL, other fields or field order, and a RECURSIVE_REL below another type SHALL be rejected with a detail naming the rejected path.
+
+#### Scenario: Admitted path shape
+- **WHEN** `RECURSIVE_REL(_NODES LIST(NODE(_ID, _LABEL, id INT64)), _RELS LIST(REL(_SRC, _DST, _LABEL, _ID, w INT64)))` is checked
+- **THEN** it is query-admitted
+
+#### Scenario: Rejected path shapes
+- **WHEN** a RECURSIVE_REL without fields, one with `_RELS` before `_NODES`, one whose `_NODES` element has a TIMESTAMP property, or `LIST(RECURSIVE_REL(...))` is checked
+- **THEN** each is rejected with a detail naming the rejected path

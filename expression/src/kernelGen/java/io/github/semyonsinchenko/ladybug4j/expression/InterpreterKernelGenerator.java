@@ -262,6 +262,7 @@ public final class InterpreterKernelGenerator {
           "ArgumentAccess",
           "ListWriter",
           "NestedComparator",
+          "PathWriter",
           "StructWriter",
           "UnionWriter",
           "ValueAccess",
@@ -286,6 +287,7 @@ public final class InterpreterKernelGenerator {
       case "ListWriter" -> "context.lists";
       case "ValueWriter" -> "context.values";
       case "StructWriter" -> "context.structs";
+      case "PathWriter" -> "context.paths";
       case "UnionWriter" -> "context.unions";
       case "NestedComparator" -> "context.comparator";
       case "int" -> "position";

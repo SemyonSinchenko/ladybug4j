@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException;
 import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
 import java.util.ArrayList;
@@ -160,6 +161,7 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
                   || type.id() == LogicalTypeId.UNION
                   || type.id() == LogicalTypeId.NODE
                   || type.id() == LogicalTypeId.REL
+                  || type.id() == LogicalTypeId.RECURSIVE_REL
               ? NestedVectors.layoutOf(type)
               : VectorLayouts.of(type.id());
       case LogicalType.DecimalTypeInfo decimal -> VectorLayouts.of(type.id());
@@ -595,6 +597,8 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
     private long nextRows = RowBuffer.INITIAL_ROWS;
     private long nextStringBytes = RowBuffer.INITIAL_STRING_BYTES;
     private boolean exhausted;
+    // Per column, the worker-local nested operations its result batches borrow (null when flat).
+    private final NestedValues[] nested;
 
     RootSink(WorkerContext worker, OperatorLocalState input) {
       this.worker = worker;
@@ -605,6 +609,12 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
       this.handOff = shared.handOff;
       this.expansion = new Expansion(worker);
       this.snapshot = worker.execution().snapshot();
+      this.nested = new NestedValues[layouts.size()];
+      for (int c = 0; c < nested.length; c++) {
+        if (layouts.get(c).isNested()) {
+          nested[c] = new NestedValues(layouts.get(c), worker.governor());
+        }
+      }
     }
 
     /**
@@ -632,7 +642,8 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
                   results,
                   worker.governor().metrics(),
                   nextRows,
-                  nextStringBytes);
+                  nextStringBytes,
+                  nested);
         }
         while (true) {
           while (expansion.pending()) {
@@ -688,6 +699,7 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
       RowBuffer rows = batch.rows();
       nextRows = Math.max(RowBuffer.INITIAL_ROWS, rows.capacity());
       nextStringBytes = Math.max(RowBuffer.INITIAL_STRING_BYTES, rows.stringCapacity());
+      rows.returnLentNested();
       held = batch;
       batch = null;
       if (!handOff.offer(held)) {
@@ -703,7 +715,8 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
                 results,
                 worker.governor().metrics(),
                 nextRows,
-                nextStringBytes);
+                nextStringBytes,
+                nested);
       }
       return true;
     }
@@ -714,13 +727,16 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
       throw new IllegalStateException("the root result collector is run, not pulled");
     }
 
-    /** Closes the batch being filled and a held one; neither was delivered. */
+    /** Closes the batch being filled, a held one (neither was delivered) and the nested scratch. */
     @Override
     public void close() {
       RuntimeException failure = Cleanup.close(batch, null);
       batch = null;
       failure = Cleanup.close(held, failure);
       held = null;
+      for (NestedValues values : nested) {
+        failure = Cleanup.close(values, failure);
+      }
       if (failure != null) {
         throw failure;
       }

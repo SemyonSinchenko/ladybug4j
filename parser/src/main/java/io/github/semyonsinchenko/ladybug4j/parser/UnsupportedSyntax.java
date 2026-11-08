@@ -58,7 +58,6 @@ public enum UnsupportedSyntax implements StableCode {
   PARAMETER(89, Category.EXPRESSION),
   SUBQUERY(90, Category.EXPRESSION),
   PATTERN_EXPRESSION(91, Category.EXPRESSION),
-  QUANTIFIER(92, Category.EXPRESSION),
   STAR_PROPERTY_LOOKUP(95, Category.EXPRESSION),
   /**
    * A {@code \\u}/{@code \\U} string escape that is not a Unicode scalar value. Native emits CESU-8

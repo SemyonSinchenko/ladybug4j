@@ -16,7 +16,8 @@ import org.junit.jupiter.api.Test;
 /**
  * Change 112: LIST, ARRAY, STRUCT, MAP and UNION admission is one recursive walk over the complete
  * schema; a container's support row never promotes or demotes a descendant. Change 113: a complete
- * top-level NODE or REL is admitted by its own native base fields and property fields.
+ * top-level NODE or REL is admitted by its own native base fields and property fields. Change 114:
+ * a top-level list of complete values and a complete top-level RECURSIVE_REL path are admitted.
  */
 class TypeAdmissionTest {
 
@@ -186,11 +187,13 @@ class TypeAdmissionTest {
     assertEquals(
         "field p2: graph value below another type in NODE",
         TypeAdmission.firstRejectionPath(node(node(LogicalType.INT64))));
-    // Field-less graph types below a container carry the same reason as complete ones.
+    // A top-level list of field-less values is an incomplete graph list.
+    assertEquals(
+        "list element: incomplete graph value: expected 2 base fields, found 0 in NODE[]",
+        TypeAdmission.firstRejectionPath(LogicalType.list(LogicalType.NODE)));
+    // Field-less graph types below another container carry the same reason as complete ones.
     for (LogicalType type :
         List.of(
-            LogicalType.list(LogicalType.NODE),
-            LogicalType.list(LogicalType.REL),
             struct("n", LogicalType.NODE),
             LogicalType.union(List.of(new LogicalType.StructField("n", LogicalType.REL))))) {
       String path = TypeAdmission.firstRejectionPath(type);
@@ -201,7 +204,6 @@ class TypeAdmissionTest {
   @Test
   void completeGraphValuesBelowAContainerNameTheNestedReasonAndPath() {
     LogicalType node = node(LogicalType.INT64);
-    LogicalType listOfNodes = LogicalType.list(node);
     LogicalType structOfNode = struct("a", node);
     LogicalType unionWithNode =
         LogicalType.union(
@@ -209,7 +211,19 @@ class TypeAdmissionTest {
                 new LogicalType.StructField("a", LogicalType.INT64),
                 new LogicalType.StructField("b", node)));
     LogicalType nestedRecursiveRel = LogicalType.list(recursiveRel());
-    for (LogicalType type : List.of(listOfNodes, structOfNode, unionWithNode, nestedRecursiveRel)) {
+    LogicalType listOfNodeLists = LogicalType.list(LogicalType.list(node));
+    LogicalType structOfRelList = struct("a", LogicalType.list(rel()));
+    LogicalType arrayOfNodes = LogicalType.array(node, 2);
+    LogicalType mapOfRels = LogicalType.map(LogicalType.STRING, rel(LogicalType.INT64));
+    for (LogicalType type :
+        List.of(
+            structOfNode,
+            unionWithNode,
+            nestedRecursiveRel,
+            listOfNodeLists,
+            structOfRelList,
+            arrayOfNodes,
+            mapOfRels)) {
       assertFalse(TypeAdmission.isQueryAdmitted(type), type.toString());
       assertFalse(TypeAdmission.isStorageReadable(type), type.toString());
       assertEquals(
@@ -223,17 +237,63 @@ class TypeAdmissionTest {
   }
 
   @Test
-  void aTopLevelRecursiveRelIsRejectedAsUnsupportedNotAsNested() {
-    LogicalType recursiveRel = recursiveRel();
-    assertFalse(TypeAdmission.isQueryAdmitted(recursiveRel));
-    assertFalse(TypeAdmission.isStorageReadable(recursiveRel));
-    assertEquals(recursiveRel, TypeAdmission.firstNonQuery(recursiveRel));
+  void topLevelListsOfCompleteGraphValuesAreAdmitted() {
+    LogicalType nodes = LogicalType.list(node(LogicalType.INT64));
+    LogicalType rels = LogicalType.list(rel());
+    for (LogicalType type : List.of(nodes, rels)) {
+      assertTrue(TypeAdmission.isGraphList(type), type.toString());
+      assertTrue(TypeAdmission.isQueryAdmitted(type), type.toString());
+      assertNull(TypeAdmission.firstRejectionPath(type), type.toString());
+    }
+    assertFalse(TypeAdmission.isGraphList(LogicalType.list(LogicalType.INT64)));
+    LogicalType timestampNodes = LogicalType.list(node(LogicalType.TIMESTAMP));
+    assertFalse(TypeAdmission.isQueryAdmitted(timestampNodes));
     assertEquals(
-        "recursive relationship values are not supported: " + recursiveRel,
-        TypeAdmission.firstRejectionPath(recursiveRel));
+        "list element: field p2: TIMESTAMP is not a value property type in NODE[]",
+        TypeAdmission.firstRejectionPath(timestampNodes));
+  }
+
+  @Test
+  void aCompleteTopLevelPathIsAdmitted() {
+    LogicalType path = recursiveRel();
+    assertTrue(TypeAdmission.isQueryAdmitted(path));
+    assertNull(TypeAdmission.firstRejectionPath(path));
+    assertEquals(path, LogicalType.recursiveRel(node(LogicalType.INT64), rel()), "factory shape");
+  }
+
+  @Test
+  void incompleteOrMisorderedPathsAreRejectedNamingThePath() {
+    LogicalType fieldless =
+        LogicalType.withExtraTypeInfo(
+            LogicalTypeId.RECURSIVE_REL, new LogicalType.StructTypeInfo(List.of()));
     assertEquals(
-        "recursive relationship values are not supported: " + recursiveRel,
-        TypeAdmission.firstStorageRejectionPath(recursiveRel));
+        "incomplete path value: expected fields _NODES and _RELS, found 0 fields: RECURSIVE_REL",
+        TypeAdmission.firstRejectionPath(fieldless));
+    LogicalType reversed =
+        LogicalType.withExtraTypeInfo(
+            LogicalTypeId.RECURSIVE_REL,
+            new LogicalType.StructTypeInfo(
+                List.of(
+                    new LogicalType.StructField("_RELS", LogicalType.list(rel())),
+                    new LogicalType.StructField(
+                        "_NODES", LogicalType.list(node(LogicalType.INT64))))));
+    assertTrue(
+        TypeAdmission.firstRejectionPath(reversed).startsWith("path value field 0 is _RELS"),
+        TypeAdmission.firstRejectionPath(reversed));
+    LogicalType timestampNodes = LogicalType.recursiveRel(node(LogicalType.TIMESTAMP), rel());
+    assertEquals(
+        "field _NODES: list element: field p2: TIMESTAMP is not a value property type in"
+            + " RECURSIVE_REL",
+        TypeAdmission.firstRejectionPath(timestampNodes));
+    assertEquals(LogicalType.TIMESTAMP, TypeAdmission.firstNonQuery(timestampNodes));
+    LogicalType listOfPaths = LogicalType.list(recursiveRel());
+    for (LogicalType type : List.of(fieldless, reversed, timestampNodes, listOfPaths)) {
+      assertFalse(TypeAdmission.isQueryAdmitted(type), type.toString());
+      assertFalse(TypeAdmission.isStorageReadable(type), type.toString());
+    }
+    assertEquals(
+        "graph value below another type in RECURSIVE_REL[]",
+        TypeAdmission.firstRejectionPath(listOfPaths));
   }
 
   private static LogicalType recursiveRel() {

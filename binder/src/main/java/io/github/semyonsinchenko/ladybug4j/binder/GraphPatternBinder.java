@@ -85,7 +85,7 @@ final class GraphPatternBinder {
     if (element.pathName().isPresent()) {
       String pathName = element.pathName().get();
       BoundExpression path =
-          new PathExpression(
+          PathExpression.of(
               state.uniqueName(pathName), pathName, nodeAndRels, pathName, element.span());
       state.scope.add(pathName, path);
     }
@@ -263,11 +263,6 @@ final class GraphPatternBinder {
   private RelState bindRecursiveQueryRel(
       RelPattern pattern, NodeState left, NodeState right, QueryGraphState graph) {
     RecursiveRelPatternInfo details = pattern.recursive().orElseThrow();
-    if (details.hasProjectionLists()) {
-      // Native binds the projection lists into the path value's struct; path values are a
-      // placeholder here, so the comprehension's projection lists fail with the same diagnostic.
-      RecursivePath.reject("recursive comprehension projection lists");
-    }
     List<CatalogEntry> entries = bindRelGroupEntries(pattern.tableNames(), pattern.span());
     NodeState src = pattern.direction() == ArrowDirection.LEFT ? right : left;
     NodeState dst = pattern.direction() == ArrowDirection.LEFT ? left : right;
@@ -280,14 +275,24 @@ final class GraphPatternBinder {
     BoundExpression relPredicate = null;
     BoundExpression nodePredicate = null;
     boolean emptyRecursivePattern = false;
+    List<PropertyExpression> nodeProperties;
+    List<PropertyExpression> relProperties;
     try {
       state.scope.clear();
       String nodeName = details.nodeName().orElse("");
       node = createQueryNode(nodeName, nodeEntries, false, pattern.span());
       state.scope.add(nodeName, node.snapshot());
+      nodeProperties =
+          details.hasProjectionLists()
+              ? projectionList(details.nodeProjections())
+              : node.snapshot().properties();
       comprehensionRel =
           createComprehensionRel(details.relName().orElse(""), entries, undirected, pattern.span());
       state.scope.add(comprehensionRel.variableName, comprehensionRel.snapshot());
+      relProperties =
+          details.hasProjectionLists()
+              ? projectionList(details.relProjections())
+              : nonInternal(comprehensionRel.snapshot().properties());
       for (PropertyEntry entry : pattern.properties()) {
         PropertyExpression lhs =
             expressions.nodeOrRelProperty(comprehensionRel.snapshot(), entry.key(), pattern.span());
@@ -407,7 +412,9 @@ final class GraphPatternBinder {
             comprehensionRel.snapshot(),
             Optional.ofNullable(relPredicate),
             Optional.ofNullable(nodePredicate),
-            length);
+            length,
+            nodeProperties,
+            relProperties);
     state.rels.put(uniqueName, rel);
     if (!parsedName.isEmpty()) {
       state.scope.add(parsedName, rel.snapshot());
@@ -415,6 +422,37 @@ final class GraphPatternBinder {
     graph.addRel(rel);
     checkStorageDirection(rel);
     return rel;
+  }
+
+  /**
+   * Native {@code bindRecursivePattern*ProjectionList} with {@code
+   * bindProjectionListAsStructField}: each item binds in the comprehension's scope and must be a
+   * property, whose name and type become a field of the element value.
+   */
+  private List<PropertyExpression> projectionList(
+      List<io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedExpression> items) {
+    List<PropertyExpression> properties = new ArrayList<>(items.size());
+    for (io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedExpression item : items) {
+      BoundExpression bound = expressions.bind(item);
+      if (!(bound instanceof PropertyExpression property)) {
+        throw new BinderException(
+            BINDER + "Unsupported projection item " + bound.render() + " on recursive rel.",
+            item.span());
+      }
+      properties.add(property);
+    }
+    return properties;
+  }
+
+  /** Native {@code bindRecursivePatternRelProjectionList} without a list: internal IDs skipped. */
+  private static List<PropertyExpression> nonInternal(List<PropertyExpression> properties) {
+    List<PropertyExpression> result = new ArrayList<>(properties.size());
+    for (PropertyExpression property : properties) {
+      if (!property.isInternalId()) {
+        result.add(property);
+      }
+    }
+    return result;
   }
 
   /** Native {@code createNonRecursiveQueryRel} with no endpoints, for the comprehension. */

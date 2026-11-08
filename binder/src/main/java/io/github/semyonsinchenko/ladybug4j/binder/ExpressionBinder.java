@@ -330,9 +330,6 @@ final class ExpressionBinder {
     }
     Optional<String> kind = state.registry.nativeEntryKind(name);
     if (kind.isEmpty()) {
-      // Native resolves the name first, so an unknown function is reported unless an argument is
-      // already a path value; that placeholder wins over the missing-name diagnostic.
-      rejectPathValueArgument(parsed);
       if (state.catalog.macros().entryByName(name) != null) {
         bindChildren(parsed);
         UnsupportedBuiltin.reject("macro " + name);
@@ -369,9 +366,6 @@ final class ExpressionBinder {
   private BoundExpression bindRewriteFunction(
       ParsedFunctionExpression parsed, RewriteFunctionSet set) {
     List<BoundExpression> children = bindChildren(parsed);
-    if (!set.name().equals("LENGTH")) {
-      rejectPathValueArguments(children);
-    }
     try {
       // The match only validates the arguments; native passes the original children to the rewrite.
       set.match(types(children));
@@ -381,9 +375,24 @@ final class ExpressionBinder {
     return switch (set.name()) {
       case "ID" -> bindIdRewrite(children.get(0), parsed);
       case "LENGTH" -> bindLengthRewrite(children, parsed);
+      case "COST" -> bindCostRewrite(children.get(0), parsed);
       // A registered set without a binder is a programming error, so fail deterministically.
       default -> throw new IllegalStateException("no rewrite binder for " + set.name());
     };
+  }
+
+  /**
+   * Native {@code CostFunction::rewriteFunc}: only a weighted shortest path defines the cost of a
+   * recursive relationship, and shortest paths arrive with change 144, so every recursive
+   * relationship gets native's message. A named path argument reaches an unchecked cast natively
+   * and is unsupported.
+   */
+  private BoundExpression bindCostRewrite(BoundExpression child, ParsedFunctionExpression parsed) {
+    if (child instanceof RelExpression rel && rel.isRecursive()) {
+      throw new BinderException(
+          BINDER + "Cost function is not defined for " + child.render(), parsed.span());
+    }
+    throw UnsupportedBuiltin.reject("COST over a named path: " + parsed.rawName());
   }
 
   /**
@@ -431,34 +440,6 @@ final class ExpressionBinder {
   }
 
   /**
-   * A parsed argument that a path value already fills makes any other function call a path-value
-   * placeholder, before the registry is consulted. Only a bare variable can name a path value.
-   */
-  private void rejectPathValueArgument(ParsedFunctionExpression parsed) {
-    for (ParsedExpression argument : parsed.children()) {
-      if (argument instanceof ParsedVariableExpression variable
-          && state.scope.contains(variable.variableName())) {
-        BoundExpression bound = state.scope.get(variable.variableName());
-        if (bound.type().id() == LogicalTypeId.RECURSIVE_REL) {
-          RecursivePath.reject(bound.render());
-        }
-      }
-    }
-  }
-
-  /**
-   * Native binds a function's arguments before it resolves the overload, so a path value argument
-   * is the path-value placeholder rather than a type-mismatch or unknown-function error.
-   */
-  private static void rejectPathValueArguments(List<BoundExpression> children) {
-    for (BoundExpression child : children) {
-      if (child.type().id() == LogicalTypeId.RECURSIVE_REL) {
-        RecursivePath.reject(child.render());
-      }
-    }
-  }
-
-  /**
    * Native {@code src/function/pattern/id_function.cpp}: a node or relationship pattern becomes its
    * internal ID; anything else binds as {@code STRUCT_EXTRACT(value, "_ID")}.
    */
@@ -473,12 +454,16 @@ final class ExpressionBinder {
   /**
    * Native {@code bindStructPropertyExpression}: a field read from a value that is not a bound
    * pattern binds as {@code STRUCT_EXTRACT(value, '<field>')}, whose key literal takes an
-   * expression ID. Field reads from node or relationship values, and from an untyped {@code NULL},
-   * are unsupported.
+   * expression ID. A node or relationship value that is not a pattern variable, such as a lambda
+   * variable over a graph list, reads its fields case-insensitively, base fields included (change
+   * 114). Field reads from pattern values outside a property and from an untyped {@code NULL} are
+   * unsupported.
    */
   private BoundExpression bindStructExtract(
       BoundExpression child, String field, String rawName, SourceSpan span) {
-    if (child.type().id() != LogicalTypeId.STRUCT) {
+    LogicalTypeId parent = child.type().id();
+    if (parent != LogicalTypeId.STRUCT
+        && !((parent == LogicalTypeId.NODE || parent == LogicalTypeId.REL) && !isPattern(child))) {
       throw UnsupportedBuiltin.reject("STRUCT_EXTRACT over " + child.type() + ": " + rawName);
     }
     BoundExpression key =
@@ -515,11 +500,17 @@ final class ExpressionBinder {
         cast = cast.withAlias(child.alias());
       }
       LogicalType childType = cast.type();
-      // A node or relationship value is admitted only as a top-level value; as a whole argument
-      // of another function it is a graph value inside another value.
-      if (childType.id() == LogicalTypeId.NODE
-          || childType.id() == LogicalTypeId.REL
-          || childType.id() == LogicalTypeId.RECURSIVE_REL
+      // A node or relationship value is admitted only as a top-level value or as the operand of a
+      // field read; as a whole argument of another function it is a graph value inside another
+      // value, as is a graph list.
+      boolean fieldRead =
+          i == 0 && overload.scalarImplementation() == ScalarImplementation.STRUCT_EXTRACT;
+      boolean graph =
+          childType.id() == LogicalTypeId.NODE
+              || childType.id() == LogicalTypeId.REL
+              || childType.id() == LogicalTypeId.RECURSIVE_REL;
+      if (graph && !fieldRead
+          || TypeAdmission.isGraphList(childType)
           || (childType.id() != LogicalTypeId.ANY && !TypeAdmission.isQueryAdmitted(childType))) {
         UnsupportedTypes.reject(overload.name() + " over " + childType + ": " + rawName);
       }
@@ -576,7 +567,6 @@ final class ExpressionBinder {
    */
   private BoundExpression bindScalarFunction(ParsedFunctionExpression parsed, String name) {
     List<BoundExpression> children = bindChildren(parsed);
-    rejectPathValueArguments(children);
     Optional<FunctionDescriptor> descriptor = state.registry.lookup(name);
     if (descriptor.isEmpty()) {
       UnsupportedBuiltin.reject(name);
@@ -587,14 +577,24 @@ final class ExpressionBinder {
         throw new BinderException(BINDER + name + " does not support lambda input.", parsed.span());
       }
       children.set(1, bindLambda(children.get(0), lambda));
+      if (overload.scalarImplementation().isQuantifier()) {
+        requireParameterUse((LambdaExpression) children.get(1), parsed);
+      }
     }
     for (BoundExpression child : children) {
       if (child instanceof LambdaExpression unbound && !unbound.isBound()) {
         throw new BinderException(BINDER + name + " does not support lambda input.", parsed.span());
       }
     }
+    if (name.equals("PROPERTIES") && children.size() == 1) {
+      // Native's one-argument PROPERTIES(value) returns a struct of a value's properties.
+      UnsupportedBuiltin.reject("one-argument PROPERTIES: " + parsed.rawName());
+    }
     if (!overload.isImplemented()) {
       UnsupportedTypes.reject(name + " over " + types(children));
+    }
+    if (isPathFunction(overload.scalarImplementation())) {
+      return bindPathFunction(parsed, overload, children);
     }
     if (overload.scalarImplementation().isList()) {
       return bindListFunction(parsed, overload, children);
@@ -662,6 +662,7 @@ final class ExpressionBinder {
       if (childType.id() == LogicalTypeId.NODE
           || childType.id() == LogicalTypeId.REL
           || childType.id() == LogicalTypeId.RECURSIVE_REL
+          || TypeAdmission.isGraphList(childType) && !takesGraphLists(overload)
           || (childType.id() != LogicalTypeId.ANY && !TypeAdmission.isQueryAdmitted(childType))) {
         UnsupportedTypes.reject(overload.name() + " over " + childType + ": " + parsed.rawName());
       }
@@ -678,6 +679,90 @@ final class ExpressionBinder {
         listNullable(overload, casted),
         null,
         parsed.span());
+  }
+
+  /**
+   * The list functions that take a graph list operand (design D3 of change 114): size, element
+   * extraction, slices, reversal, the lambdas and the quantifiers. Every other list function would
+   * compare, combine or construct graph values inside another value.
+   */
+  private static boolean takesGraphLists(FunctionOverload overload) {
+    ScalarImplementation implementation = overload.scalarImplementation();
+    return implementation == ScalarImplementation.LIST_SIZE
+        || implementation == ScalarImplementation.LIST_EXTRACT
+        || implementation == ScalarImplementation.LIST_SLICE
+        || implementation == ScalarImplementation.LIST_REVERSE
+        || implementation == ScalarImplementation.LIST_TRANSFORM
+        || implementation == ScalarImplementation.LIST_FILTER
+        || implementation.isQuantifier();
+  }
+
+  private static boolean isPathFunction(ScalarImplementation implementation) {
+    return implementation == ScalarImplementation.PATH_NODES
+        || implementation == ScalarImplementation.PATH_RELS
+        || implementation == ScalarImplementation.IS_TRAIL
+        || implementation == ScalarImplementation.IS_ACYCLIC
+        || implementation == ScalarImplementation.PROPERTIES;
+  }
+
+  /**
+   * The path functions of change 114 after matching: {@code NODES} and {@code RELS} return the
+   * path's field types, as native binds their struct extracts; {@code IS_TRAIL} and {@code
+   * IS_ACYCLIC} return {@code BOOL}; {@code PROPERTIES(list, key)} needs a literal key naming a
+   * field of the graph list's element, matched case-insensitively, and returns a list of that
+   * field's type ({@code src/function/path/properties_function.cpp}).
+   */
+  private BoundExpression bindPathFunction(
+      ParsedFunctionExpression parsed, FunctionOverload overload, List<BoundExpression> children) {
+    BoundExpression input = children.get(0);
+    ScalarImplementation implementation = overload.scalarImplementation();
+    LogicalType result;
+    if (implementation == ScalarImplementation.PATH_NODES) {
+      result = pathField(input.type(), 0);
+    } else if (implementation == ScalarImplementation.PATH_RELS) {
+      result = pathField(input.type(), 1);
+    } else if (implementation == ScalarImplementation.PROPERTIES) {
+      result = propertiesResult(input, children.get(1), parsed);
+    } else {
+      result = LogicalType.BOOL;
+    }
+    if (!TypeAdmission.isQueryAdmitted(input.type())) {
+      UnsupportedTypes.reject(overload.name() + " over " + input.type() + ": " + parsed.rawName());
+    }
+    return new ScalarFunctionExpression(
+        ExpressionType.FUNCTION, overload, children, result, input.nullable(), null, parsed.span());
+  }
+
+  /**
+   * Native {@code properties_function.cpp bindFunc}: a literal key naming a field of the graph
+   * list's element, case-insensitively, gives a list of that field's type.
+   */
+  private static LogicalType propertiesResult(
+      BoundExpression input, BoundExpression keyArgument, ParsedFunctionExpression parsed) {
+    if (!(keyArgument instanceof LiteralExpression literal)) {
+      throw new BinderException(
+          BINDER + "Expected literal input as the second argument for PROPERTIES().",
+          parsed.span());
+    }
+    String key =
+        literal.value() instanceof BoundValue.StringValue string
+            ? new String(string.value().copyBytes(), java.nio.charset.StandardCharsets.UTF_8)
+            : "";
+    if (!TypeAdmission.isGraphList(input.type())) {
+      throw new BinderException(
+          BINDER + "Cannot extract properties from " + input.type() + ".", parsed.span());
+    }
+    LogicalType element = CastRules.elementType(input.type());
+    int field = io.github.semyonsinchenko.ladybug4j.function.NestedFields.fieldIndex(element, key);
+    if (field == io.github.semyonsinchenko.ladybug4j.function.NestedFields.NOT_FOUND) {
+      throw new BinderException(BINDER + "Invalid property name: " + key + ".", parsed.span());
+    }
+    return LogicalType.list(CastRules.fields(element).get(field).type());
+  }
+
+  /** The type of a path's field {@code index}: {@code _NODES} (0) or {@code _RELS} (1). */
+  private static LogicalType pathField(LogicalType path, int index) {
+    return CastRules.fields(path).get(index).type();
   }
 
   /**
@@ -745,10 +830,39 @@ final class ExpressionBinder {
     }
   }
 
+  /**
+   * A quantifier predicate that does not read its variable is evaluated by native {@code
+   * execQuantifierFunc} from its first row only, a row-independent shortcut whose result depends on
+   * batch layout, so it is unsupported (design D2).
+   */
+  private static void requireParameterUse(
+      LambdaExpression lambda, ParsedFunctionExpression parsed) {
+    List<String> names = new ArrayList<>();
+    for (VariableExpression variable : lambda.variables()) {
+      names.add(variable.uniqueName());
+    }
+    if (!readsAny(lambda.body(), names)) {
+      UnsupportedExpressions.reject(
+          "quantifier predicate that does not use its variable: " + parsed.rawName());
+    }
+  }
+
+  private static boolean readsAny(BoundExpression expression, List<String> uniqueNames) {
+    if (expression instanceof VariableExpression variable
+        && uniqueNames.contains(variable.uniqueName())) {
+      return true;
+    }
+    for (BoundExpression child : expression.children()) {
+      if (readsAny(child, uniqueNames)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** Native {@code bindAggregateFunctionExpression}: exact matching, then the COUNT rewrite. */
   private BoundExpression bindAggregateFunction(ParsedFunctionExpression parsed, String name) {
     List<BoundExpression> children = bindChildren(parsed);
-    rejectPathValueArguments(children);
     if (name.equals("COUNT")) {
       // Native rewrites while binding the children, so matching sees the internal ID's type.
       for (int i = 0; i < children.size(); i++) {
@@ -762,20 +876,26 @@ final class ExpressionBinder {
     if (descriptor.isEmpty()) {
       UnsupportedBuiltin.reject(name);
     }
+    for (BoundExpression child : children) {
+      LogicalTypeId type = child.type().id();
+      // A pattern node or relationship is counted by its internal ID; a graph value that is not a
+      // pattern variable, a graph list and a path have no aggregate input (change 114). Checked
+      // before
+      // overload matching, so MIN/MAX over them fail as unsupported types, not as a mismatch.
+      boolean graphValue = type == LogicalTypeId.NODE || type == LogicalTypeId.REL;
+      if (graphValue && !isPattern(child)
+          || type == LogicalTypeId.RECURSIVE_REL
+          || TypeAdmission.isGraphList(child.type())
+          || !graphValue && !TypeAdmission.isQueryAdmitted(child.type())) {
+        UnsupportedTypes.reject(name + " over " + child.type() + ": " + parsed.rawName());
+      }
+    }
     FunctionOverload overload;
     try {
       overload = descriptor.get().matchAggregate(types(children), parsed.distinct());
     } catch (FunctionMismatchException e) {
       throw new BinderException(
           BINDER + completeActualTypes(e.getMessage(), children), parsed.span());
-    }
-    for (BoundExpression child : children) {
-      LogicalTypeId type = child.type().id();
-      if (type != LogicalTypeId.NODE
-          && type != LogicalTypeId.REL
-          && !TypeAdmission.isQueryAdmitted(child.type())) {
-        UnsupportedTypes.reject(name + " over " + child.type() + ": " + parsed.rawName());
-      }
     }
     if (!overload.isImplemented()) {
       UnsupportedTypes.reject(name + " over " + types(children));
@@ -1217,8 +1337,13 @@ final class ExpressionBinder {
     return children.stream().anyMatch(BoundExpression::nullable);
   }
 
+  /**
+   * Native {@code isNodePattern || isRelPattern}: a node or fixed relationship pattern; a recursive
+   * relationship's type is {@code RECURSIVE_REL}, so it is not one.
+   */
   static boolean isPattern(BoundExpression expression) {
-    return expression instanceof NodeExpression || expression instanceof RelExpression;
+    return expression instanceof NodeExpression
+        || expression instanceof RelExpression rel && !rel.isRecursive();
   }
 
   static boolean isNullLiteral(BoundExpression expression) {

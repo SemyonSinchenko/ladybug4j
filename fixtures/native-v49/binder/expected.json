@@ -7401,7 +7401,7 @@
       "id": "var-length-path-value",
       "intent": "unsupported",
       "query": "MATCH p = (a:Person)-[:knows*1..2]->(b:Person) RETURN p",
-      "feature": "LBJ-binder-recursive-path",
+      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -7419,7 +7419,7 @@
       "id": "var-length-rel-value",
       "intent": "unsupported",
       "query": "MATCH (a:Person)-[e:knows*1..2]->(b:Person) RETURN e",
-      "feature": "LBJ-binder-recursive-path",
+      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -7437,7 +7437,7 @@
       "id": "var-length-path-function",
       "intent": "unsupported",
       "query": "MATCH p = (a:Person)-[:knows*1..2]->(b:Person) RETURN nodes(p)",
-      "feature": "LBJ-binder-recursive-path",
+      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -7455,7 +7455,7 @@
       "id": "var-length-count-recursive-rel",
       "intent": "unsupported",
       "query": "MATCH (a:Person)-[e:knows*1..2]->(b:Person) RETURN count(e)",
-      "feature": "LBJ-binder-recursive-path",
+      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -7471,6 +7471,487 @@
             "0"
           ]
         ]
+      }
+    },
+    {
+      "id": "path-value-place",
+      "intent": "bound",
+      "query": "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) RETURN p",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p",
+            "typeId": 12
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "path-rel-value-place",
+      "intent": "bound",
+      "query": "MATCH (a:Place)-[e:isPartOf*1..2]->(b:Place) RETURN e, nodes(e), rels(e)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "e",
+            "typeId": 12
+          },
+          {
+            "name": "NODES(e)",
+            "typeId": 52
+          },
+          {
+            "name": "RELS(e)",
+            "typeId": 52
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "path-fixed-and-multi-segment",
+      "intent": "bound",
+      "query": "MATCH p = (a:Place)-[r:isPartOf]->(b:Place)-[:isPartOf*1..2]->(c:Place) RETURN p",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p",
+            "typeId": 12
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "path-functions",
+      "intent": "bound",
+      "query": "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) RETURN nodes(p), rels(p), relationships(p), is_trail(p), is_acyclic(p)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "NODES(p)",
+            "typeId": 52
+          },
+          {
+            "name": "RELS(p)",
+            "typeId": 52
+          },
+          {
+            "name": "RELS(p)",
+            "typeId": 52
+          },
+          {
+            "name": "IS_TRAIL(p)",
+            "typeId": 22
+          },
+          {
+            "name": "IS_ACYCLIC(p)",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "path-properties",
+      "intent": "bound",
+      "query": "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) RETURN properties(nodes(p), 'name'), properties(rels(p), '_ID'), properties(nodes(p), 'NAME')",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "PROPERTIES(NODES(p),name)",
+            "typeId": 52
+          },
+          {
+            "name": "PROPERTIES(RELS(p),_ID)",
+            "typeId": 52
+          },
+          {
+            "name": "PROPERTIES(NODES(p),NAME)",
+            "typeId": 52
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "path-properties-unknown",
+      "intent": "binder-error",
+      "query": "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) RETURN properties(nodes(p), 'nope')",
+      "span": {
+        "text": "properties(nodes(p), 'nope')",
+        "startOffset": 55
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Invalid property name: nope.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "path-properties-not-literal",
+      "intent": "binder-error",
+      "query": "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) RETURN properties(nodes(p), b.name)",
+      "span": {
+        "text": "properties(nodes(p), b.name)",
+        "startOffset": 55
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Expected literal input as the second argument for PROPERTIES().",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "path-properties-single-argument",
+      "intent": "unsupported",
+      "query": "MATCH (a:Place) RETURN properties(a)",
+      "feature": "LBJ-function-unsupported-builtin",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "PROPERTIES(a)",
+            "typeId": 54
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "path-nodes-of-a-non-path",
+      "intent": "binder-error",
+      "query": "MATCH (n:Place) RETURN nodes(n.name)",
+      "span": {
+        "text": "nodes(n.name)",
+        "startOffset": 23
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function NODES did not receive correct arguments:\nActual:   (STRING)\nExpected: (RECURSIVE_REL) -> ANY\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "path-graph-list-elements",
+      "intent": "bound",
+      "query": "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) RETURN nodes(p)[1], size(rels(p)), list_filter(nodes(p), n -> n.name = 'x'), rels(p)[1:1], list_reverse(nodes(p))",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_EXTRACT(NODES(p),1)",
+            "typeId": 10
+          },
+          {
+            "name": "SIZE(RELS(p))",
+            "typeId": 23
+          },
+          {
+            "name": "LIST_FILTER(NODES(p),n -> n.name = 'x')",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_SLICE(RELS(p),1,1)",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_REVERSE(NODES(p))",
+            "typeId": 52
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "path-lambda-field",
+      "intent": "bound",
+      "query": "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) RETURN list_transform(nodes(p), n -> n.name), (nodes(p)[1])._ID, (nodes(p)[1]).NAME",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_TRANSFORM(NODES(p),n -> n.name)",
+            "typeId": 52
+          },
+          {
+            "name": "STRUCT_EXTRACT(LIST_EXTRACT(NODES(p),1),_ID)",
+            "typeId": 42
+          },
+          {
+            "name": "STRUCT_EXTRACT(LIST_EXTRACT(NODES(p),1),NAME)",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "path-element-unknown-field",
+      "intent": "binder-error",
+      "query": "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) RETURN list_transform(nodes(p), n -> n.nope)",
+      "span": {
+        "text": "n.nope",
+        "startOffset": 85
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Invalid struct field name: nope.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "path-graph-list-contains",
+      "intent": "unsupported",
+      "query": "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) RETURN list_contains(nodes(p), a)",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_CONTAINS(NODES(p),a)",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "path-graph-list-concat",
+      "intent": "unsupported",
+      "query": "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) RETURN list_concat(rels(p), rels(p))",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_CONCAT(RELS(p),RELS(p))",
+            "typeId": 52
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "path-distinct",
+      "intent": "unsupported",
+      "query": "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) RETURN DISTINCT p",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p",
+            "typeId": 12
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "path-grouped",
+      "intent": "unsupported",
+      "query": "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) RETURN p, count(*)",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p",
+            "typeId": 12
+          },
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "path-element-comparison",
+      "intent": "unsupported",
+      "query": "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) WHERE nodes(p)[1] = nodes(p)[2] RETURN b.name",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "b.name",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "path-order-by",
+      "intent": "binder-error",
+      "query": "MATCH path = (a:Place)-[:isPartOf*1..2]->(b:Place) RETURN path ORDER BY path",
+      "span": {
+        "text": "path",
+        "startOffset": 72
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot order by path. Order by RECURSIVE_REL is not supported.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "path-cost",
+      "intent": "binder-error",
+      "query": "MATCH (a:Place)-[e:isPartOf*1..2]->(b:Place) RETURN cost(e)",
+      "span": {
+        "text": "cost(e)",
+        "startOffset": 52
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cost function is not defined for e",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "path-projection-lists",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[e:knows*1..2 (r, n | WHERE n.ID > 1 | {}, {n.firstName})]->(b:Person) RETURN e",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "e",
+            "typeId": 12
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "path-length-of-undirected",
+      "intent": "bound",
+      "query": "MATCH p = (a:Person)-[:knows*1..2]-(b:Person) RETURN length(p)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(0,._LENGTH)",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "quantifier-scalar",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN all(x IN [p.ID, 2] WHERE x > 0), any(x IN [1] WHERE x = p.ID), none(x IN [] WHERE x = 1), single(x IN [1,2] WHERE x = 2)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "ALL(LIST_CREATION(p.ID,2),x->x > 0)",
+            "typeId": 22
+          },
+          {
+            "name": "ANY(LIST_CREATION(1),x->x = p.ID)",
+            "typeId": 22
+          },
+          {
+            "name": "None(LIST_CREATION(),x->x = 1)",
+            "typeId": 22
+          },
+          {
+            "name": "Single(LIST_CREATION(1,2),x->x = 2)",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "quantifier-path-filter",
+      "intent": "bound",
+      "query": "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) WHERE any(n IN nodes(p) WHERE n.name = 'x') RETURN b.name",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "b.name",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "quantifier-without-variable",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) RETURN all(x IN [1] WHERE a.ID > 1)",
+      "feature": "LBJ-binder-unsupported-expressions",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "ALL(LIST_CREATION(1),x->a.ID > 1)",
+            "typeId": 22
+          }
+        ],
+        "rows": []
       }
     },
     {

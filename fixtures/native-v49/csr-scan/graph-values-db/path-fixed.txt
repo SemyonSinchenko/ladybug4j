@@ -1,0 +1,14 @@
+(0 tuples)
+(0 columns)
+Time: <nondeterministic timings stripped>
+mode set as csv
+p
+"{_NODES: [{_ID: 0:0, _LABEL: P, id: 0, name: p0, age: 20, born: 2000-01-01, score: 0, tags: [t0,]},{_ID: 0:1, _LABEL: P, id: 1, name: p1, born: 2000-02-02, score: 1, tags: [t1,u]}], _RELS: [(0:0)-{_LABEL: KNOWS, _ID: 4:0, since: 2010-02-01, w: 1}->(0:1)]}"
+"{_NODES: [{_ID: 0:0, _LABEL: P, id: 0, name: p0, age: 20, born: 2000-01-01, score: 0, tags: [t0,]},{_ID: 0:3, _LABEL: P, id: 3, age: 23, born: 2000-04-04, score: 3, tags: [t0,u]}], _RELS: [(0:0)-{_LABEL: KNOWS, _ID: 4:1, since: 2010-02-01, w: 3}->(0:3)]}"
+"{_NODES: [{_ID: 0:7, _LABEL: P, id: 7, name: p7, age: 27, born: 2000-08-08, score: 7, tags: [t1,u]},{_ID: 0:8, _LABEL: P, id: 8, name: p8, age: 28, born: 2000-09-09, score: 8}], _RELS: [(0:7)-{_LABEL: KNOWS, _ID: 4:2, since: 2010-02-08, w: 71}->(0:8)]}"
+"{_NODES: [{_ID: 0:7, _LABEL: P, id: 7, name: p7, age: 27, born: 2000-08-08, score: 7, tags: [t1,u]},{_ID: 0:10, _LABEL: P, id: 10, age: 30, born: 2000-11-11, score: 10, tags: [t1,u]}], _RELS: [(0:7)-{_LABEL: KNOWS, _ID: 4:3, w: 73}->(0:10)]}"
+"{_NODES: [{_ID: 0:14, _LABEL: P, id: 14, name: p14, age: 34, born: 2000-03-15, score: 14, tags: [t2,u]},{_ID: 0:15, _LABEL: P, id: 15, name: p15, age: 35, born: 2000-04-16, score: 15, tags: [t0,u]}], _RELS: [(0:14)-{_LABEL: KNOWS, _ID: 4:4, since: 2010-02-15, w: 141}->(0:15)]}"
+"{_NODES: [{_ID: 0:14, _LABEL: P, id: 14, name: p14, age: 34, born: 2000-03-15, score: 14, tags: [t2,u]},{_ID: 0:17, _LABEL: P, id: 17, age: 37, born: 2000-06-18, tags: [t2,u]}], _RELS: [(0:14)-{_LABEL: KNOWS, _ID: 4:5, since: 2010-02-15, w: 143}->(0:17)]}"
+(6 tuples)
+(1 column)
+Time: <nondeterministic timings stripped>

@@ -2253,16 +2253,55 @@
       }
     },
     {
-      "id": "unsupported-quantifier",
-      "intent": "unsupported",
+      "id": "quantifier-shapes",
+      "intent": "parsed",
+      "query": "RETURN all(x IN [1,2] WHERE x > 0), any(x IN [1] WHERE x = 1), none(x IN [] WHERE x = 1), single(x IN [1,2] WHERE x = 2)",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "ALL(LIST_CREATION(1,2),x->x > 0)",
+          "ANY(LIST_CREATION(1),x->x = 1)",
+          "None(LIST_CREATION(),x->x = 1)",
+          "Single(LIST_CREATION(1,2),x->x = 2)"
+        ]
+      }
+    },
+    {
+      "id": "quantifier-over-property",
+      "intent": "parsed",
       "query": "MATCH (a:Person) RETURN ALL(x IN a.xs WHERE x > 0)",
-      "feature": "QUANTIFIER",
-      "span": "ALL(x IN a.xs WHERE x > 0)",
       "oracle": {
         "outcome": "parsed",
         "message": "Binder exception: Cannot find property xs for a.",
         "line": 0,
         "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "quantifier-over-path-function",
+      "intent": "parsed",
+      "query": "MATCH p = (a)-[:R*1..2]->(b) WHERE all(r IN rels(p) WHERE r.w > 1) RETURN b",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Table R does not exist.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "error-quantifier-without-where",
+      "intent": "parser-error",
+      "query": "RETURN all(x IN [1,2])",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: Invalid input <RETURN all(x IN [1,2])>: expected rule oC_RegularQuery (line: 1, offset: 21)\n\"RETURN all(x IN [1,2])\"\n                      ^",
+        "line": 1,
+        "offset": 21,
         "columns": null
       }
     },

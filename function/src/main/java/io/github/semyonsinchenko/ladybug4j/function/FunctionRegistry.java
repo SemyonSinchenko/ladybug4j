@@ -46,7 +46,7 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change113";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change114";
 
   /**
    * The internal {@code LABEL} rewrite overload over {@code (_ID, labels)}. It is not in the
@@ -77,6 +77,22 @@ public final class FunctionRegistry {
           NullRule.NEVER_NULL,
           ErrorBehavior.NEVER,
           ScalarImplementation.PATTERN_PACK,
+          VectorCapability.STRUCTURAL);
+
+  /**
+   * The internal path assembly overload (change 114) over the path's segment operands in pattern
+   * order: node values, relationship values and recursive relationship values. Like {@link
+   * #PATTERN_PACK} it is not in the name-lookup table; only the path evaluator's description
+   * reaches it, carrying the complete {@code RECURSIVE_REL} type itself.
+   */
+  public static final FunctionOverload PATH_PACK =
+      scalar(
+          "PATH_PACK",
+          List.of(LogicalTypeId.ANY),
+          LogicalTypeId.RECURSIVE_REL,
+          NullRule.NEVER_NULL,
+          ErrorBehavior.NEVER,
+          ScalarImplementation.PATH_PACK,
           VectorCapability.STRUCTURAL);
 
   private static final String NATIVE_NAMES =
@@ -229,11 +245,10 @@ public final class FunctionRegistry {
     register(descriptors, new FunctionDescriptor("DATE", FunctionKind.SCALAR, List.of(toDate)));
     List<FunctionOverload> count = new ArrayList<>();
     for (LogicalTypeId type : LogicalTypeUtils.ALL_VALID) {
-      // Native COUNT counts a node or rel argument by its internal ID (paramRewriteFunc).
+      // Native COUNT counts a node or rel argument by its internal ID (paramRewriteFunc). A
+      // path value has no key shape, so COUNT over it stays unimplemented.
       boolean implemented =
-          type.support() == TypeSupport.QUERY
-              || type == LogicalTypeId.NODE
-              || type == LogicalTypeId.REL;
+          type.support() == TypeSupport.QUERY && type != LogicalTypeId.RECURSIVE_REL;
       for (boolean distinct : new boolean[] {true, false}) {
         count.add(
             aggregate(
@@ -263,6 +278,7 @@ public final class FunctionRegistry {
     minOrMax(descriptors, "MAX", ScalarImplementation.MAX);
     listFunctions(descriptors);
     nestedFunctions(descriptors);
+    pathFunctions(descriptors);
     // Native src/function/pattern/id_function.cpp: (NODE), (REL), (STRUCT) in that order.
     rewriteSets.put(
         "ID",
@@ -286,6 +302,20 @@ public final class FunctionRegistry {
     register(descriptors, new FunctionDescriptor("LENGTH", FunctionKind.REWRITE, List.of(length)));
     rewriteSets.put(
         "LENGTH", new RewriteFunctionSet("LENGTH", List.of(List.of(LogicalTypeId.RECURSIVE_REL))));
+    // Native src/function/pattern/cost_function.cpp: a rewrite over RECURSIVE_REL that only a
+    // weighted shortest path defines; its message for every other recursive relationship is bound.
+    FunctionOverload cost =
+        scalar(
+            "COST",
+            List.of(LogicalTypeId.RECURSIVE_REL),
+            LogicalTypeId.DOUBLE,
+            NullRule.PROPAGATE,
+            ErrorBehavior.NEVER,
+            ScalarImplementation.UNIMPLEMENTED,
+            VectorCapability.SCALAR_ONLY);
+    register(descriptors, new FunctionDescriptor("COST", FunctionKind.REWRITE, List.of(cost)));
+    rewriteSets.put(
+        "COST", new RewriteFunctionSet("COST", List.of(List.of(LogicalTypeId.RECURSIVE_REL))));
     return new FunctionRegistry(
         Map.copyOf(descriptors),
         java.util.Collections.unmodifiableMap(new LinkedHashMap<>(rewriteSets)),
@@ -347,12 +377,14 @@ public final class FunctionRegistry {
     List<FunctionOverload> overloads = new ArrayList<>();
     for (LogicalTypeId type : LogicalTypeUtils.ALL_VALID) {
       // Overloads over types outside QUERY stay registered (native matching and mismatch
-      // messages need them) but are unimplemented. NODE and REL are QUERY rows but have no scalar
-      // comparison: native rewrites a pattern operand to its internal ID before matching.
+      // messages need them) but are unimplemented. NODE, REL and RECURSIVE_REL are QUERY rows but
+      // have no scalar comparison: native rewrites a pattern operand to its internal ID before
+      // matching, and value comparison over graph structs is not implemented.
       boolean implemented =
           type.support() == TypeSupport.QUERY
               && type != LogicalTypeId.NODE
-              && type != LogicalTypeId.REL;
+              && type != LogicalTypeId.REL
+              && type != LogicalTypeId.RECURSIVE_REL;
       VectorCapability capability =
           !implemented
               ? VectorCapability.SCALAR_ONLY
@@ -524,15 +556,105 @@ public final class FunctionRegistry {
             List.of(
                 listOverload(
                     "LIST_FILTER", List.of(list, any), list, ScalarImplementation.LIST_FILTER))));
+    // Native list quantifiers (src/function/list/list_all.cpp and siblings): the catalog entries
+    // are upper-cased, but NONE and SINGLE render by their native function names None and Single.
+    String[][] quantifiers = {
+      {"ALL", "ALL"}, {"ANY", "ANY"}, {"NONE", "None"}, {"SINGLE", "Single"}
+    };
+    ScalarImplementation[] implementations = {
+      ScalarImplementation.QUANTIFIER_ALL,
+      ScalarImplementation.QUANTIFIER_ANY,
+      ScalarImplementation.QUANTIFIER_NONE,
+      ScalarImplementation.QUANTIFIER_SINGLE
+    };
+    for (int i = 0; i < quantifiers.length; i++) {
+      register(
+          descriptors,
+          new FunctionDescriptor(
+              quantifiers[i][0],
+              FunctionKind.SCALAR,
+              List.of(
+                  listOverload(
+                      quantifiers[i][1],
+                      List.of(list, any),
+                      LogicalTypeId.BOOL,
+                      implementations[i]))));
+    }
+  }
+
+  /**
+   * The path functions of change 114, from {@code src/function/path} at {@code v0.22.1} in native
+   * registration order: {@code NODES}, {@code RELS} with its alias {@code RELATIONSHIPS} (which
+   * reuses the {@code RELS} set and so renders as {@code RELS}), {@code PROPERTIES}, {@code
+   * IS_TRAIL} and {@code IS_ACYCLIC}. The one-argument {@code PROPERTIES} overloads over {@code
+   * NODE}, {@code REL} and {@code STRUCT} are registered unimplemented so matching and mismatch
+   * messages stay native; the binder reports them as an unsupported builtin.
+   */
+  private static void pathFunctions(Map<String, FunctionDescriptor> descriptors) {
+    LogicalTypeId path = LogicalTypeId.RECURSIVE_REL;
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "NODES",
+            FunctionKind.SCALAR,
+            List.of(
+                nestedOverload(
+                    "NODES", List.of(path), LogicalTypeId.ANY, ScalarImplementation.PATH_NODES))));
+    registerAll(
+        descriptors,
+        List.of(
+            nestedOverload(
+                "RELS", List.of(path), LogicalTypeId.ANY, ScalarImplementation.PATH_RELS)),
+        "RELS",
+        "RELATIONSHIPS");
+    List<FunctionOverload> properties = new ArrayList<>();
+    properties.add(
+        nestedOverload(
+            "PROPERTIES",
+            List.of(LogicalTypeId.LIST, LogicalTypeId.STRING),
+            LogicalTypeId.ANY,
+            ScalarImplementation.PROPERTIES));
+    for (LogicalTypeId input :
+        List.of(LogicalTypeId.NODE, LogicalTypeId.REL, LogicalTypeId.STRUCT)) {
+      properties.add(
+          nestedOverload(
+              "PROPERTIES",
+              List.of(input),
+              LogicalTypeId.STRUCT,
+              ScalarImplementation.UNIMPLEMENTED));
+    }
+    register(descriptors, new FunctionDescriptor("PROPERTIES", FunctionKind.SCALAR, properties));
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "IS_TRAIL",
+            FunctionKind.SCALAR,
+            List.of(
+                nestedOverload(
+                    "IS_TRAIL",
+                    List.of(path),
+                    LogicalTypeId.BOOL,
+                    ScalarImplementation.IS_TRAIL))));
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "IS_ACYCLIC",
+            FunctionKind.SCALAR,
+            List.of(
+                nestedOverload(
+                    "IS_ACYCLIC",
+                    List.of(path),
+                    LogicalTypeId.BOOL,
+                    ScalarImplementation.IS_ACYCLIC))));
   }
 
   /**
    * The struct, map and union functions of change 112, from {@code src/function/struct}, {@code
    * src/function/map} and {@code src/function/union} at {@code v0.22.1}, in native overload order
    * with native aliases ({@code ELEMENT_AT} reuses {@code MAP_EXTRACT}'s set). {@code
-   * STRUCT_EXTRACT} over {@code NODE} and {@code REL} values is registered unimplemented; node and
-   * relationship properties bind as properties. The complete result and parameter types come from
-   * the binder's native bind rules; the IDs here drive matching.
+   * STRUCT_EXTRACT} over {@code NODE} and {@code REL} values reads a field of a graph value that is
+   * not a pattern variable (change 114); pattern properties bind as properties. The complete result
+   * and parameter types come from the binder's native bind rules; the IDs here drive matching.
    */
   private static void nestedFunctions(Map<String, FunctionDescriptor> descriptors) {
     LogicalTypeId any = LogicalTypeId.ANY;
@@ -556,12 +678,7 @@ public final class FunctionRegistry {
         List.of(LogicalTypeId.STRUCT, LogicalTypeId.NODE, LogicalTypeId.REL)) {
       structExtract.add(
           nestedOverload(
-              "STRUCT_EXTRACT",
-              List.of(input, string),
-              any,
-              input == LogicalTypeId.STRUCT
-                  ? ScalarImplementation.STRUCT_EXTRACT
-                  : ScalarImplementation.UNIMPLEMENTED));
+              "STRUCT_EXTRACT", List.of(input, string), any, ScalarImplementation.STRUCT_EXTRACT));
     }
     register(
         descriptors, new FunctionDescriptor("STRUCT_EXTRACT", FunctionKind.SCALAR, structExtract));

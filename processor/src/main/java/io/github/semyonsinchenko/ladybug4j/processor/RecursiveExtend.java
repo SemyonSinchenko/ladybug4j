@@ -45,6 +45,12 @@ import java.util.List;
  */
 public final class RecursiveExtend implements IterativeSink, RowBufferSource {
 
+  /** The layout of a tracked path's element-ID columns, as the planner types them. */
+  static final VectorLayout ELEMENT_IDS =
+      io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors.layoutOf(
+          io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.list(
+              io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.INTERNAL_ID));
+
   private final int id;
   private final RecursiveGraph graph;
   private final NodeTableSource[] nodeTables;
@@ -58,6 +64,8 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
   private final boolean inputNodeMasked;
   private final boolean outputNodeMasked;
   private final boolean emptyPattern;
+  private final boolean trackPath;
+  private final boolean reversePath;
   private final PathSemantic semantic;
   private final ExpressionDescription[] stepPredicates;
   private final List<String> names;
@@ -136,6 +144,60 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
       List<String> names,
       List<VectorLayout> layouts,
       String description) {
+    this(
+        id,
+        graph,
+        nodeTables,
+        boundTableIds,
+        outputTableIds,
+        lowerBound,
+        upperBound,
+        limit,
+        recording,
+        forceEnumeration,
+        inputNodeMasked,
+        outputNodeMasked,
+        emptyPattern,
+        false,
+        false,
+        semantic,
+        stepPredicates,
+        names,
+        layouts,
+        description);
+  }
+
+  /**
+   * The constructor of every form. With {@code trackPath} (change 114) each row also carries the
+   * path's intermediate node IDs and relationship IDs as two {@code LIST(INTERNAL_ID)} columns
+   * after the length, which requires recording; {@code reversePath} reports them from the
+   * destination to the source, for a search that started at the pattern's right node.
+   */
+  RecursiveExtend(
+      int id,
+      RecursiveGraph graph,
+      NodeTableSource[] nodeTables,
+      long[] boundTableIds,
+      long[] outputTableIds,
+      int lowerBound,
+      int upperBound,
+      long limit,
+      boolean recording,
+      boolean forceEnumeration,
+      boolean inputNodeMasked,
+      boolean outputNodeMasked,
+      boolean emptyPattern,
+      boolean trackPath,
+      boolean reversePath,
+      PathSemantic semantic,
+      ExpressionDescription[] stepPredicates,
+      List<String> names,
+      List<VectorLayout> layouts,
+      String description) {
+    if (trackPath && !recording && !emptyPattern)
+      throw new IllegalArgumentException("trackPath requires recording steps");
+    if (layouts.size() != (trackPath ? 5 : 3))
+      throw new IllegalArgumentException("three output columns, five with path tracking");
     if (lowerBound < 0 || upperBound < lowerBound) throw new IllegalArgumentException("bounds");
     if (limit < 0) throw new IllegalArgumentException("limit");
     if (nodeTables.length != graph.nodes().size())
@@ -157,6 +219,8 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
     this.inputNodeMasked = inputNodeMasked;
     this.outputNodeMasked = outputNodeMasked;
     this.emptyPattern = emptyPattern;
+    this.trackPath = trackPath;
+    this.reversePath = reversePath;
     this.semantic = semantic;
     this.stepPredicates = stepPredicates.clone();
     this.names = List.copyOf(names);
@@ -171,6 +235,14 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
 
   boolean emptyPattern() {
     return emptyPattern;
+  }
+
+  boolean trackPath() {
+    return trackPath;
+  }
+
+  boolean reversePath() {
+    return reversePath;
   }
 
   RecursiveGraph graph() {
@@ -493,7 +565,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
       MemoryScope scope = coordinator.scope();
       PathEnumerator enumerator = runtime.pathEnumerator();
       try (DataChunk source = sourceChunk(governor, scope, true);
-          DataChunk paths = pathChunk(governor, scope);
+          DataChunk paths = pathChunk(governor, scope, operator.trackPath());
           Emitter emitter = new Emitter(governor, scope, runner)) {
         SemiMask[] pathMask = masks(pathMasks);
         SemiMask[] outputMask = masks(outputMasks);
@@ -534,15 +606,29 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
         long sourceTableId) {
       ValueVector destinations = paths.vector(0);
       ValueVector lengths = paths.vector(1);
+      boolean track = operator.trackPath();
       while (true) {
-        int count = enumerator.fill(destinations, lengths, runner.control());
+        int count =
+            track
+                ? enumerator.fill(
+                    destinations,
+                    lengths,
+                    paths.vector(2),
+                    paths.vector(3),
+                    operator.reversePath(),
+                    runner.control())
+                : enumerator.fill(destinations, lengths, runner.control());
         if (count <= 0) break;
         emitter.begin();
+        if (track) {
+          emitter.bindPaths(paths.vector(2).view(), paths.vector(3).view());
+        }
         for (int i = 0; i < count; i++) {
           long tableId = destinations.tableIdAt(i);
           long offset = destinations.offsetAt(i);
           if (!allows(tableId, offset)) continue;
-          if (!emitter.append(sourceTableId, sourceOffset, tableId, offset, lengths.getLong(i))) {
+          if (!emitter.append(
+              sourceTableId, sourceOffset, tableId, offset, lengths.getLong(i), i)) {
             if (!emitter.stopped) complete(runner);
             break;
           }
@@ -662,7 +748,8 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
       return chunk;
     }
 
-    private static DataChunk pathChunk(MemoryGovernor governor, MemoryScope scope) {
+    private static DataChunk pathChunk(
+        MemoryGovernor governor, MemoryScope scope, boolean trackPath) {
       DataChunk chunk = DataChunk.create(CAPACITY, governor, scope);
       chunk.setVector(
           0,
@@ -672,6 +759,12 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
           1,
           ValueVector.allocate(
               VectorLayout.fixedWidth(8, false), CAPACITY, chunk.state(), governor, scope));
+      if (trackPath) {
+        for (int slot = 2; slot < 4; slot++) {
+          chunk.setVector(
+              slot, ValueVector.allocate(ELEMENT_IDS, CAPACITY, chunk.state(), governor, scope));
+        }
+      }
       return chunk;
     }
 
@@ -715,14 +808,19 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
       if (failure != null) throw failure;
     }
 
-    /** The coordinator-side row writer: one chunk of (bound ID, neighbour ID, length) rows. */
+    /**
+     * The coordinator-side row writer: one chunk of (bound ID, neighbour ID, length) rows. With
+     * path tracking, the two element-ID list columns are appended straight from the enumerator's
+     * batch, which stays valid until the next fill, so every row of a fill batch is flushed before
+     * it.
+     */
     private final class Emitter implements AutoCloseable {
       private final DataChunk chunk;
       private final LevelRunner runner;
       private boolean stopped;
       private final VectorView[] views;
-      private final int[] chunkOf = {0, 0, 0};
-      private final int[][] positions = {new int[CAPACITY]};
+      private final int[] chunkOf;
+      private final int[][] positions;
       private final VectorView bound;
       private final VectorView nbr;
       private final VectorView length;
@@ -743,10 +841,20 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
             2,
             ValueVector.allocate(
                 VectorLayout.fixedWidth(8, false), CAPACITY, chunk.state(), governor, scope));
+        boolean track = operator.trackPath();
         this.views =
-            new VectorView[] {
-              chunk.vector(0).view(), chunk.vector(1).view(), chunk.vector(2).view()
-            };
+            track
+                ? new VectorView[] {
+                  chunk.vector(0).view(), chunk.vector(1).view(), chunk.vector(2).view(), null, null
+                }
+                : new VectorView[] {
+                  chunk.vector(0).view(), chunk.vector(1).view(), chunk.vector(2).view()
+                };
+        this.chunkOf = track ? new int[] {0, 0, 0, 1, 1} : new int[] {0, 0, 0};
+        this.positions =
+            track
+                ? new int[][] {new int[CAPACITY], new int[CAPACITY]}
+                : new int[][] {new int[CAPACITY]};
         for (int i = 0; i < CAPACITY; i++) positions[0][i] = i;
         chunk.reset(CAPACITY);
         this.bound = chunk.vector(0).openWriteView(0, CAPACITY);
@@ -758,9 +866,28 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
         count = 0;
       }
 
-      /** Appends one row; false at the limit or after the batch that observed a stop request. */
+      /** The element-ID lists of the current fill batch, read at each row's path position. */
+      void bindPaths(VectorView nodeIds, VectorView relIds) {
+        views[3] = nodeIds;
+        views[4] = relIds;
+      }
+
       boolean append(
           long boundTableId, long boundOffset, long nbrTableId, long nbrOffset, long lengthValue) {
+        return append(boundTableId, boundOffset, nbrTableId, nbrOffset, lengthValue, 0);
+      }
+
+      /**
+       * Appends one row whose path elements, when tracked, are row {@code pathRow} of the bound
+       * lists; false at the limit or after the batch that observed a stop request.
+       */
+      boolean append(
+          long boundTableId,
+          long boundOffset,
+          long nbrTableId,
+          long nbrOffset,
+          long lengthValue,
+          int pathRow) {
         if (emitted + count == operator.limit()) {
           flush();
           return false;
@@ -772,6 +899,9 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
         bound.setId(count, boundTableId, boundOffset);
         nbr.setId(count, nbrTableId, nbrOffset);
         length.setLong(count, lengthValue);
+        if (positions.length > 1) {
+          positions[1][count] = pathRow;
+        }
         count++;
         return true;
       }

@@ -21,12 +21,12 @@
   "catalogFixture": "Java tests bind against fixtures/native-v49/catalog/bench-schema-only-db, built from the same schema input",
   "files": {
     "corpus.yaml": {
-      "sha256": "1ca1e4d14274c65c04492400b2db6f8e0b4254ea649a9071dce4263014fae9bf",
-      "size": 57196
+      "sha256": "d6e0245419cb565f137301d5100f78f8dcc90f3a7e907245eb46eb6cee26eec1",
+      "size": 61353
     },
     "expected.json": {
-      "sha256": "afab1c1bbc8b2452051558337a258ec2f5dafb8dc8176a1b83ea8f37741d5910",
-      "size": 214252
+      "sha256": "1d8b51497cee69326e4eed329c6c8c6a8bac7003e13d36be76bd8751a2e30128",
+      "size": 226967
     }
   },
   "schemaInput": {

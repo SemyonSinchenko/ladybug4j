@@ -21,8 +21,8 @@ FORMATS = ("table", "csv", "json", "arrow")
 
 
 def _text(column: pa.ChunkedArray, field: pa.Field | None = None) -> list[str | None]:
-    """The values of ``column`` as text, through Arrow's cast to string where it has one; node
-    and relationship values in the native shell form."""
+    """The values of ``column`` as text, through Arrow's cast to string where it has one; node,
+    relationship and path values and their lists in the native shell form."""
     kind = graph_kind(field)
     if kind is not None:
         return [None if value is None else graph_text(value, kind) for value in column.to_pylist()]
@@ -63,7 +63,8 @@ def write_csv(table: pa.Table, out: BinaryIO) -> None:
 
 def _json_column(column: pa.ChunkedArray, field: pa.Field) -> list[object]:
     if graph_kind(field) is not None:
-        # A node or relationship value is an object keyed by field name.
+        # A node, relationship or path value is an object keyed by field name; a list of them is
+        # an array of such objects.
         return [json_ready(value) for value in column.to_pylist()]
     kind = column.type
     if pa.types.is_boolean(kind) or pa.types.is_integer(kind) or pa.types.is_string(kind) or pa.types.is_large_string(kind):

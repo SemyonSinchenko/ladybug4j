@@ -94,7 +94,6 @@ final class ProjectionBinder {
     List<String> aliases = new ArrayList<>();
     for (ProjectionItem item : body.items()) {
       BoundExpression expression = expressions.bind(item.expression());
-      RecursivePath.requireNoPathValue(expression);
       projection.add(expression);
       aliases.add(item.alias().orElse(expression.alias() == null ? "" : expression.alias()));
     }
@@ -212,7 +211,6 @@ final class ProjectionBinder {
       List<SortItem> items, List<BoundExpression> orderBy, List<Boolean> ascending) {
     for (SortItem item : items) {
       BoundExpression expression = expressions.bind(item.expression());
-      RecursivePath.requireNoPathValue(expression);
       if (UNORDERABLE.contains(expression.type().id())) {
         throw new BinderException(
             BINDER

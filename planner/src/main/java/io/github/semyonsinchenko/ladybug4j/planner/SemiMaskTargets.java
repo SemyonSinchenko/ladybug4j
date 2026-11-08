@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Limit;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityReducer;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.PathPropertyProbe;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
@@ -138,6 +139,7 @@ public final class SemiMaskTargets {
       case ScanNodeTable _,
           Extend _,
           RecursiveExtend _,
+          PathPropertyProbe _,
           NodeLabelFilter _,
           Flatten _,
           Filter _,

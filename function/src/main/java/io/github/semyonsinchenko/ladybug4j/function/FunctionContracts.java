@@ -162,7 +162,7 @@ public final class FunctionContracts {
           "v0.22.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, DATE, and query-admitted"
               + " LIST, ARRAY, STRUCT, MAP and UNION values (struct or union names differing below"
               + " the top level unsupported); the struct, map and union functions"
-              + " STRUCT_PACK, STRUCT_EXTRACT (STRUCT only; NODE and REL unimplemented), MAP,"
+              + " STRUCT_PACK, STRUCT_EXTRACT (over STRUCT, NODE and REL values), MAP,"
               + " MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP,"
               + " UNION_VALUE, UNION_TAG, and UNION_EXTRACT; the list functions LIST_CREATION,"
               + " ARRAY_VALUE,"
@@ -170,14 +170,17 @@ public final class FunctionContracts {
               + " LIST_CONTAINS/LIST_HAS/ARRAY_CONTAINS/ARRAY_HAS, LIST_POSITION/LIST_INDEXOF/"
               + "ARRAY_POSITION/ARRAY_INDEXOF, LIST_CONCAT/LIST_CAT/ARRAY_CONCAT/ARRAY_CAT,"
               + " LIST_APPEND/ARRAY_APPEND/ARRAY_PUSH_BACK, LIST_PREPEND/ARRAY_PREPEND/"
-              + "ARRAY_PUSH_FRONT, LIST_REVERSE, RANGE over INT64, LIST_TRANSFORM, and LIST_FILTER"
-              + " with native overload order (string overloads, and RANGE over other"
-              + " integers, unimplemented); three-valued AND,"
+              + "ARRAY_PUSH_FRONT, LIST_REVERSE, RANGE over INT64, LIST_TRANSFORM, LIST_FILTER, and"
+              + " the quantifiers ALL, ANY, None and Single with native overload order (string"
+              + " overloads, and RANGE over other integers, unimplemented); the path functions"
+              + " NODES, RELS/RELATIONSHIPS, IS_TRAIL, IS_ACYCLIC and the two-argument PROPERTIES"
+              + " (the one-argument PROPERTIES unimplemented); three-valued AND,"
               + " IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM and"
               + " AVG over INT64, and MIN and MAX over BOOL, INT64, DATE, and STRING, each"
               + " aggregate with its DISTINCT form and native result type; other native overloads"
-              + " registered unimplemented; the ID rewrite over node and relationship patterns;"
-              + " native function name list");
+              + " registered unimplemented; the ID rewrite over node and relationship patterns, the"
+              + " LENGTH rewrite over paths and the COST rewrite's native message; native function"
+              + " name list");
 
   /** Native implicit-cast cost and type-combination rules. */
   public static final SupportEntry CAST_RULES =

@@ -38,6 +38,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Limit;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityReducer;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.PathPropertyProbe;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
@@ -551,6 +552,8 @@ public final class CardinalityEstimator {
           }
           case Extend extend -> extend(extend);
           case RecursiveExtend extend -> recursiveExtend(extend);
+          // One row in, one row out: the probe adds the path value to each extended row.
+          case PathPropertyProbe probe -> estimate(probe.child());
           case HashJoin join -> hashJoin(join);
           case Intersect intersect -> intersect(intersect);
           case CrossProduct crossProduct -> crossProduct(crossProduct);

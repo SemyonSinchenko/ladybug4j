@@ -100,11 +100,16 @@ public final class ExpressionContracts {
 
   /** Path evaluators. */
   public static final SupportEntry PATH_EVALUATOR =
-      placeholder(
+      implemented(
           "expression",
           "PathExpressionEvaluator",
           "LBJ-expression-path",
-          Set.of(StateOwnership.WORKER_LOCAL));
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "a named path over directed segments assembled from its node values, fixed relationship"
+              + " values and recursive relationship values in pattern order through the one"
+              + " PATH_PACK definition, fields matched by name with null for a field a segment"
+              + " lacks, and only the first node for a path without relationships; the result"
+              + " vector and both element domains are reused across batches");
 
   /** Node and relationship pattern evaluators. */
   public static final SupportEntry NODE_REL_EVALUATOR =
@@ -135,10 +140,12 @@ public final class ExpressionContracts {
           "ListLambdaEvaluator",
           "LBJ-expression-list-lambda",
           Set.of(StateOwnership.WORKER_LOCAL),
-          "LIST_TRANSFORM and LIST_FILTER over bounded child batches of selected parents' elements"
-              + " in native order, with per-element captured parent values, nested lambdas,"
-              + " cancellation between child batches, and the first body error by parent row;"
-              + " LIST_REDUCE and the quantifiers are not provided");
+          "LIST_TRANSFORM, LIST_FILTER and the quantifiers ALL, ANY, NONE and SINGLE over bounded"
+              + " child batches of selected parents' elements in native order, with per-element"
+              + " captured parent values, nested lambdas, cancellation between child batches, and"
+              + " the first body error by parent row; a quantifier counts valid true predicates"
+              + " per parent; LIST_REDUCE is not provided, and a quantifier predicate that does not"
+              + " use its variable is rejected while binding");
 
   private ExpressionContracts() {}
 

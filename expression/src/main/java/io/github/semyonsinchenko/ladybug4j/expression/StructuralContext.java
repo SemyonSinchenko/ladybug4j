@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.function.VectorCapability;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ArgumentAccess;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ListWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.NestedComparator;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.PathWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.StructWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.UnionWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ValueAccess;
@@ -42,7 +43,7 @@ final class StructuralContext implements AutoCloseable {
 
   /** The context of a kernel without structural operands. */
   static final StructuralContext NONE =
-      new StructuralContext(null, null, null, null, null, null, null, null);
+      new StructuralContext(null, null, null, null, null, null, null, null, null);
 
   final ValueAccess[] accesses;
   final ArgumentAccess arguments;
@@ -50,6 +51,7 @@ final class StructuralContext implements AutoCloseable {
   final ValueWriter values;
   final StructWriter structs;
   final UnionWriter unions;
+  final PathWriter paths;
   final NestedComparator comparator;
   private final MemoryMetrics metrics;
 
@@ -60,6 +62,7 @@ final class StructuralContext implements AutoCloseable {
       ValueWriter values,
       StructWriter structs,
       UnionWriter unions,
+      PathWriter paths,
       NestedComparator comparator,
       MemoryMetrics metrics) {
     this.metrics = metrics;
@@ -69,6 +72,7 @@ final class StructuralContext implements AutoCloseable {
     this.values = values;
     this.structs = structs;
     this.unions = unions;
+    this.paths = paths;
     this.comparator = comparator;
   }
 
@@ -102,19 +106,32 @@ final class StructuralContext implements AutoCloseable {
       LogicalType parent = childTypes.get(0);
       int field = NestedFields.fieldIndex(parent, literalKey(function));
       accesses[0].selectChild(NestedFields.childIndex(parent, field));
+    } else if (implementation == ScalarImplementation.PATH_NODES) {
+      accesses[0].selectChild(0);
+    } else if (implementation == ScalarImplementation.PATH_RELS) {
+      accesses[0].selectChild(1);
+    } else if (implementation == ScalarImplementation.PROPERTIES) {
+      LogicalType element = CastRules.elementType(childTypes.get(0));
+      accesses[0].selectElementChild(NestedFields.fieldIndex(element, literalKey(function)));
     }
     ListWriter lists = null;
     ValueWriter values = null;
     StructWriter structs = null;
     UnionWriter unions = null;
+    PathWriter paths = null;
     NestedComparator comparator = null;
     try {
+      if (implementation == ScalarImplementation.PATH_PACK) {
+        paths = pathWriter(function.logicalType(), childTypes, resultLayout, governor);
+      }
       switch (resultLayout.form()) {
         case LIST, FIXED_LIST ->
             lists =
                 implementation == ScalarImplementation.LIST_EXTRACT
                         || implementation == ScalarImplementation.STRUCT_EXTRACT
                         || implementation == ScalarImplementation.UNION_EXTRACT
+                        || implementation == ScalarImplementation.PATH_NODES
+                        || implementation == ScalarImplementation.PATH_RELS
                     ? null
                     : new ListWriter(resultLayout, governor);
         case STRUCT ->
@@ -159,10 +176,57 @@ final class StructuralContext implements AutoCloseable {
       if (unions != null) {
         unions.close();
       }
+      if (paths != null) {
+        paths.close();
+      }
       throw failure;
     }
     return new StructuralContext(
-        accesses, arguments, lists, values, structs, unions, comparator, governor.metrics());
+        accesses, arguments, lists, values, structs, unions, paths, comparator, governor.metrics());
+  }
+
+  /**
+   * The {@code PATH_PACK} writer: each segment's kind from its type, and its field maps into the
+   * path's node and relationship element fields, matched by name as native {@code
+   * StructType::getFieldIdx} does.
+   */
+  private static PathWriter pathWriter(
+      LogicalType path, List<LogicalType> segments, VectorLayout layout, MemoryGovernor governor) {
+    LogicalType nodeType = CastRules.elementType(CastRules.fields(path).get(0).type());
+    LogicalType relType = CastRules.elementType(CastRules.fields(path).get(1).type());
+    int[] kinds = new int[segments.size()];
+    int[][] nodeMaps = new int[segments.size()][];
+    int[][] relMaps = new int[segments.size()][];
+    for (int s = 0; s < kinds.length; s++) {
+      LogicalType segment = segments.get(s);
+      LogicalTypeId id = segment.id();
+      if (id == LogicalTypeId.NODE) {
+        kinds[s] = PathWriter.NODE;
+        nodeMaps[s] = fieldMap(nodeType, segment);
+      } else if (id == LogicalTypeId.REL) {
+        kinds[s] = PathWriter.REL;
+        relMaps[s] = fieldMap(relType, segment);
+      } else if (id == LogicalTypeId.RECURSIVE_REL) {
+        kinds[s] = PathWriter.RECURSIVE;
+        nodeMaps[s] =
+            fieldMap(nodeType, CastRules.elementType(CastRules.fields(segment).get(0).type()));
+        relMaps[s] =
+            fieldMap(relType, CastRules.elementType(CastRules.fields(segment).get(1).type()));
+      } else {
+        throw new IllegalArgumentException("a path segment is a graph value, not " + segment);
+      }
+    }
+    return new PathWriter(layout, kinds, nodeMaps, relMaps, governor);
+  }
+
+  /** The source field of each field of {@code result} in {@code source}, or -1 when absent. */
+  private static int[] fieldMap(LogicalType result, LogicalType source) {
+    List<LogicalType.StructField> fields = CastRules.fields(result);
+    int[] map = new int[fields.size()];
+    for (int f = 0; f < map.length; f++) {
+      map[f] = NestedFields.fieldIndex(source, fields.get(f).name());
+    }
+    return map;
   }
 
   /** Whether the kernel writes one value of any layout per row through a {@link ValueWriter}. */
@@ -171,7 +235,9 @@ final class StructuralContext implements AutoCloseable {
         || implementation == ScalarImplementation.LIST_EXTRACT
         || implementation == ScalarImplementation.STRUCT_EXTRACT
         || implementation == ScalarImplementation.UNION_EXTRACT
-        || implementation == ScalarImplementation.UNION_TAG;
+        || implementation == ScalarImplementation.UNION_TAG
+        || implementation == ScalarImplementation.PATH_NODES
+        || implementation == ScalarImplementation.PATH_RELS;
   }
 
   private static boolean isComparison(ScalarImplementation implementation) {
@@ -243,7 +309,17 @@ final class StructuralContext implements AutoCloseable {
           MAP_VALUES,
           UNION_VALUE,
           UNION_TAG,
-          UNION_EXTRACT ->
+          UNION_EXTRACT,
+          QUANTIFIER_ALL,
+          QUANTIFIER_ANY,
+          QUANTIFIER_NONE,
+          QUANTIFIER_SINGLE,
+          PATH_PACK,
+          PATH_NODES,
+          PATH_RELS,
+          IS_TRAIL,
+          IS_ACYCLIC,
+          PROPERTIES ->
           null;
     };
   }
@@ -267,6 +343,8 @@ final class StructuralContext implements AutoCloseable {
       structs.bind(result);
     } else if (unions != null) {
       unions.bind(result);
+    } else if (paths != null) {
+      paths.bind(result);
     }
   }
 
@@ -288,6 +366,9 @@ final class StructuralContext implements AutoCloseable {
     } else if (unions != null) {
       unions.finish();
       copied = unions.takeCopiedBytes();
+    } else if (paths != null) {
+      paths.finish();
+      copied = paths.takeCopiedBytes();
     }
     if (copied > 0) {
       metrics.recordCopy(CopyReason.RESULT, copied);
@@ -307,6 +388,9 @@ final class StructuralContext implements AutoCloseable {
     }
     if (unions != null) {
       unions.close();
+    }
+    if (paths != null) {
+      paths.close();
     }
     if (comparator != null) {
       comparator.close();

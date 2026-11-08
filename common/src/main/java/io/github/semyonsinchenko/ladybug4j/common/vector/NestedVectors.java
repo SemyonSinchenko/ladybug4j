@@ -37,10 +37,11 @@ public final class NestedVectors {
    * level, and fail with the stable diagnostic as a descendant.
    *
    * <p>A complete {@code NODE} or {@code REL} value maps to the struct layout of its fields,
-   * exactly as a {@code STRUCT}; the logical type keeps the graph type ID.
+   * exactly as a {@code STRUCT}; the logical type keeps the graph type ID. A complete {@code
+   * RECURSIVE_REL} maps to the struct layout of its {@code _NODES} and {@code _RELS} lists.
    *
-   * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException for
-   *     {@code RECURSIVE_REL}, a field-less {@code NODE} or {@code REL}, and an unsupported
+   * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException for a
+   *     field-less {@code NODE}, {@code REL} or {@code RECURSIVE_REL}, and an unsupported
    *     descendant
    * @throws IllegalArgumentException for an invalid shape, such as duplicate field names, too many
    *     union members, or a depth beyond the contract nesting limit
@@ -61,10 +62,8 @@ public final class NestedVectors {
   }
 
   private static VectorLayout structLayout(LogicalTypeId id, List<LogicalType.StructField> fields) {
-    if (id == LogicalTypeId.RECURSIVE_REL) {
-      reject(id.name() + " graph value");
-    }
-    if ((id == LogicalTypeId.NODE || id == LogicalTypeId.REL) && fields.isEmpty()) {
+    if ((id == LogicalTypeId.NODE || id == LogicalTypeId.REL || id == LogicalTypeId.RECURSIVE_REL)
+        && fields.isEmpty()) {
       reject("field-less " + id.name() + " graph value");
     }
     List<String> names = new ArrayList<>(fields.size());

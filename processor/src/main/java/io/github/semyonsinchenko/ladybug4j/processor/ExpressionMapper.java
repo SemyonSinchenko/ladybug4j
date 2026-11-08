@@ -87,9 +87,8 @@ public final class ExpressionMapper {
                   + " reached scalar expression mapping; aggregates are sink inputs");
       case BoundExpression.NodeExpression node -> nodeValue(node, inputs);
       case BoundExpression.RelExpression rel when !rel.isRecursive() -> relValue(rel, inputs);
-      case BoundExpression.RelExpression _,
-          BoundExpression.PathExpression _,
-          BoundExpression.PropertyExpression _ ->
+      case BoundExpression.PathExpression path -> pathValue(path, inputs);
+      case BoundExpression.RelExpression _, BoundExpression.PropertyExpression _ ->
           throw new PlannerInvariantException(
               "expression " + expression.render() + " is not resolvable to an input position");
     };
@@ -132,6 +131,24 @@ public final class ExpressionMapper {
       }
     }
     return pattern(rel, children);
+  }
+
+  /**
+   * Native {@code PathExpressionEvaluator}: the path's segments in pattern order, node and fixed
+   * relationship values through their pattern evaluators and each recursive relationship's value
+   * from its path-property probe, assembled through {@code PATH_PACK}.
+   */
+  private static ExpressionDescription pathValue(
+      BoundExpression.PathExpression path, Function<String, Optional<DataPos>> inputs) {
+    List<ExpressionDescription> children = new ArrayList<>(path.elements().size());
+    for (BoundExpression element : path.elements()) {
+      children.add(map(element, inputs));
+    }
+    KernelDescriptor kernel =
+        KernelDescriptors.lookup(ScalarImplementation.PATH_PACK, List.of(PhysicalTypeId.ANY))
+            .orElseThrow(() -> new PlannerInvariantException("no PATH_PACK kernel"));
+    return new ExpressionDescription.Function(
+        FunctionRegistry.PATH_PACK, kernel, children, path.type(), sourceOf(path));
   }
 
   private static ExpressionDescription endpoint(

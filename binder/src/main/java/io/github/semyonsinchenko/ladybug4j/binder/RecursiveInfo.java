@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -18,6 +19,12 @@ import java.util.Optional;
  * destination table of the relationship tables. The intermediate relationship's entries are the
  * relationship tables. Both are bound in a cleared scope and are not part of the query graph.
  *
+ * <p>The value of the recursive relationship (change 114) is a {@code RECURSIVE_REL} whose {@code
+ * _NODES} elements carry the intermediate node's base fields and {@code nodeProperties}, and whose
+ * {@code _RELS} elements carry the relationship's base fields and {@code relProperties}: every
+ * property, or exactly the comprehension's projection lists when it has them, in list order, as
+ * native {@code createRecursiveQueryRel} binds them. {@code valueType} is that type, built once.
+ *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  */
 public record RecursiveInfo(
@@ -28,7 +35,10 @@ public record RecursiveInfo(
     RelExpression rel,
     Optional<BoundExpression> relPredicate,
     Optional<BoundExpression> nodePredicate,
-    PropertyExpression length) {
+    PropertyExpression length,
+    List<PropertyExpression> nodeProperties,
+    List<PropertyExpression> relProperties,
+    LogicalType valueType) {
 
   public RecursiveInfo {
     if (lowerBound < 0) throw new IllegalArgumentException("lowerBound");
@@ -42,6 +52,47 @@ public record RecursiveInfo(
     if (!length.propertyName().equals(LENGTH)) {
       throw new IllegalArgumentException("the length property is " + LENGTH);
     }
+    nodeProperties = List.copyOf(nodeProperties);
+    relProperties = List.copyOf(relProperties);
+    Objects.requireNonNull(valueType, "valueType");
+  }
+
+  /** The recursive details with the value type built from the projected properties. */
+  public RecursiveInfo(
+      int lowerBound,
+      int upperBound,
+      PathSemantic semantic,
+      NodeExpression node,
+      RelExpression rel,
+      Optional<BoundExpression> relPredicate,
+      Optional<BoundExpression> nodePredicate,
+      PropertyExpression length,
+      List<PropertyExpression> nodeProperties,
+      List<PropertyExpression> relProperties) {
+    this(
+        lowerBound,
+        upperBound,
+        semantic,
+        node,
+        rel,
+        relPredicate,
+        nodePredicate,
+        length,
+        nodeProperties,
+        relProperties,
+        LogicalType.recursiveRel(
+            BoundExpression.nodeValueType(nodeProperties),
+            BoundExpression.relValueType(relProperties, rel.internalId())));
+  }
+
+  /** The {@code _NODES} element type: the intermediate node value. */
+  public LogicalType nodeValueType() {
+    return BoundExpression.pathElementType(valueType, 0);
+  }
+
+  /** The {@code _RELS} element type: the relationship value. */
+  public LogicalType relValueType() {
+    return BoundExpression.pathElementType(valueType, 1);
   }
 
   /** Native {@code InternalKeyword::LENGTH}. */

@@ -9,14 +9,6 @@ import org.junit.jupiter.api.Test;
 class BinderPlaceholdersTest {
 
   @Test
-  void recursivePathFailsWithTheStableDiagnostic() {
-    UnsupportedFeatureException failure =
-        assertThrows(UnsupportedFeatureException.class, () -> RecursivePath.reject("()*"));
-    assertEquals("LBJ-binder-recursive-path", failure.diagnosticId());
-    assertEquals("RecursivePath", failure.contract());
-  }
-
-  @Test
   void unsupportedBindingFeaturesFailWithTheirStableDiagnostics() {
     Object[][] rows = {
       {(Runnable) () -> UnsupportedExpressions.reject("OR"), "LBJ-binder-unsupported-expressions"},

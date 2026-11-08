@@ -737,10 +737,32 @@ final class Transformer {
     } else if (ctx.oC_ExistCountSubquery() != null) {
       throw unsupported(UnsupportedSyntax.SUBQUERY, ctx);
     } else if (ctx.oC_Quantifier() != null) {
-      throw unsupported(UnsupportedSyntax.QUANTIFIER, ctx);
+      return transformQuantifier(ctx.oC_Quantifier());
     }
     return new ParsedVariableExpression(
         transformVariable(ctx.oC_Variable()), ctx.getText(), span(ctx));
+  }
+
+  /**
+   * Native {@code transformOcQuantifier}: {@code ALL|ANY|NONE|SINGLE(x IN list WHERE p)} becomes a
+   * function call over the list and the lambda {@code x->p}, whose raw name joins the variable and
+   * the predicate's raw name. The variable and the predicate are transformed before the list, as
+   * native does.
+   */
+  private ParsedExpression transformQuantifier(CypherParser.OC_QuantifierContext ctx) {
+    CypherParser.OC_FilterExpressionContext filter = ctx.oC_FilterExpression();
+    String variable = transformVariable(filter.oC_IdInColl().oC_Variable());
+    ParsedExpression predicate = transformExpression(filter.oC_Where().oC_Expression());
+    ParsedLambdaExpression lambda =
+        new ParsedLambdaExpression(
+            List.of(variable), predicate, variable + "->" + predicate.rawName(), span(filter));
+    String name =
+        ctx.ALL() != null
+            ? "ALL"
+            : ctx.ANY() != null ? "ANY" : ctx.NONE() != null ? "NONE" : "SINGLE";
+    ParsedExpression list = transformExpression(filter.oC_IdInColl().oC_Expression());
+    return new ParsedFunctionExpression(
+        name, false, List.of(list, lambda), ctx.getText(), span(ctx));
   }
 
   private ParsedExpression transformFunctionInvocation(

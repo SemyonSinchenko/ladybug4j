@@ -397,6 +397,42 @@ final class ListReference {
         writer.finish();
         return OUTPUT;
       }
+      case PATH_NODES, PATH_RELS -> {
+        // A path is the struct of its _NODES then _RELS lists.
+        a.get(0).selectChild(implementation == ScalarImplementation.PATH_NODES ? 0 : 1);
+        ValueWriter writer = new ValueWriter(out.layout(), 1, governor);
+        owned.add(writer);
+        writer.bind(out);
+        boolean valid =
+            implementation == ScalarImplementation.PATH_NODES
+                ? NestedDefinitions.pathNodes(a.get(0), 0, writer, 0)
+                : NestedDefinitions.pathRels(a.get(0), 0, writer, 0);
+        if (!valid) {
+          writer.setNull(0);
+        }
+        writer.finish();
+        return OUTPUT;
+      }
+      case IS_TRAIL -> {
+        return NestedDefinitions.isTrail(a.get(0), 0);
+      }
+      case IS_ACYCLIC -> {
+        return NestedDefinitions.isAcyclic(a.get(0), 0);
+      }
+      case PROPERTIES -> {
+        LogicalType element = CastRules.elementType(function.children().get(0).type());
+        byte[] key = ((RowReferenceEvaluator.Str) arguments.get(1)).bytes();
+        a.get(0)
+            .selectElementChild(
+                NestedFields.fieldIndex(element, new String(key, StandardCharsets.UTF_8)));
+        ListWriter writer = writer(out, governor, owned);
+        if (!NestedDefinitions.properties(
+            a.get(0), 0, MemorySegment.ofArray(key), 0, key.length, writer, 0)) {
+          writer.setNull(0);
+        }
+        writer.finish();
+        return OUTPUT;
+      }
       default -> throw new AssertionError("no list reference for " + implementation);
     }
   }

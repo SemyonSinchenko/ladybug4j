@@ -184,12 +184,27 @@ class RecursiveBindingTest {
   }
 
   @Test
-  void projectionListsAreAPathValuePlaceholder() {
-    UnsupportedFeatureException failure =
-        bindUnsupported(
+  void projectionListsRestrictTheElementFields() {
+    BoundRegularQuery query =
+        bind(
             "MATCH (a:Person)-[e:knows*1..2 (r, n | WHERE n.ID > 1 | {r.creationDate},"
                 + " {n.ID})]->(b) RETURN count(*)");
-    assertEquals("LBJ-binder-recursive-path", failure.diagnosticId());
+    RecursiveInfo info = recursiveRel(query).recursive().orElseThrow();
+    assertEquals(List.of("ID"), names(info.nodeProperties()));
+    assertEquals(List.of("creationDate"), names(info.relProperties()));
+    assertEquals("_ID, _LABEL, ID", String.join(", ", fieldNames(info.nodeValueType())));
+    assertEquals(
+        "_SRC, _DST, _LABEL, _ID, creationDate",
+        String.join(", ", fieldNames(info.relValueType())));
+  }
+
+  private static List<String> names(List<PropertyExpression> properties) {
+    return properties.stream().map(PropertyExpression::propertyName).toList();
+  }
+
+  private static List<String> fieldNames(LogicalType type) {
+    return ((LogicalType.StructTypeInfo) type.extraTypeInfo())
+        .fields().stream().map(LogicalType.StructField::name).toList();
   }
 
   @Test
@@ -231,24 +246,28 @@ class RecursiveBindingTest {
   }
 
   @Test
-  void returningAPathIsAPathValuePlaceholder() {
-    assertEquals(
-        "LBJ-binder-recursive-path",
-        bindUnsupported("MATCH p = (a:Person)-[:knows*1..2]->(b:Person) RETURN p").diagnosticId());
-    assertEquals(
-        "LBJ-binder-recursive-path",
-        bindUnsupported("MATCH (a:Person)-[e:knows*1..2]->(b:Person) RETURN e").diagnosticId());
+  void returningABenchmarkPathFailsOnTheTimestampProperty() {
+    // Person declares creationDate TIMESTAMP, which no value of a path may carry.
+    for (String query :
+        List.of(
+            "MATCH p = (a:Person)-[:knows*1..2]->(b:Person) RETURN p",
+            "MATCH (a:Person)-[e:knows*1..2]->(b:Person) RETURN e")) {
+      UnsupportedFeatureException failure = bindUnsupported(query);
+      assertEquals("LBJ-binder-unsupported-types", failure.diagnosticId(), query);
+      assertTrue(failure.getMessage().contains("creationDate"), failure.getMessage());
+      assertTrue(failure.getMessage().contains("TIMESTAMP"), failure.getMessage());
+    }
   }
 
   @Test
-  void pathFunctionsAndAggregatesArePathValuePlaceholders() {
+  void pathFunctionsCheckTheValueAndCountOfAPathIsUnsupported() {
     for (String call : List.of("nodes(p)", "rels(p)")) {
       UnsupportedFeatureException failure =
           bindUnsupported("MATCH p = (a:Person)-[:knows*1..2]->(b:Person) RETURN " + call);
-      assertEquals("LBJ-binder-recursive-path", failure.diagnosticId(), call);
+      assertEquals("LBJ-binder-unsupported-types", failure.diagnosticId(), call);
     }
     assertEquals(
-        "LBJ-binder-recursive-path",
+        "LBJ-binder-unsupported-types",
         bindUnsupported("MATCH (a:Person)-[e:knows*1..2]->(b:Person) RETURN count(e)")
             .diagnosticId());
   }
@@ -261,7 +280,8 @@ class RecursiveBindingTest {
     assertInstanceOf(PropertyExpression.class, length);
     RelExpression rel = recursiveRel(query);
     assertTrue(rel.isRecursive());
-    assertEquals(BoundExpression.RECURSIVE_REL, rel.type());
+    assertEquals(LogicalTypeId.RECURSIVE_REL, rel.type().id());
+    assertEquals(rel.recursive().orElseThrow().valueType(), rel.type());
     RecursiveInfo info = rel.recursive().orElseThrow();
     assertEquals(RecursiveInfo.LENGTH, info.length().propertyName());
     assertEquals(rel.uniqueName(), info.length().variableUniqueName());

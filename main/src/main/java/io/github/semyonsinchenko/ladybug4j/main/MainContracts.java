@@ -197,7 +197,10 @@ public final class MainContracts {
               + " materialized result; a map with a null key fails its batch with native's"
               + " conversion text, earlier batches staying valid. Top-level NODE and REL values"
               + " export as struct (+s) of their fields in type order, with the field metadata"
-              + " entry ladybug4j.graph_value = node or rel that native does not export");
+              + " entry ladybug4j.graph_value = node or rel that native does not export; a"
+              + " top-level graph list as list (+l) of such a value field, and a top-level"
+              + " RECURSIVE_REL path as struct (+s) of its _NODES and _RELS graph lists with"
+              + " ladybug4j.graph_value = path, all borrowing the result buffers");
 
   /**
    * The stable diagnostic of an Arrow C Data JNI library that could not be extracted or loaded, for

@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.Binder;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
-import io.github.semyonsinchenko.ladybug4j.binder.RecursivePath;
 import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedCasts;
 import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedExpressions;
 import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedLiterals;
@@ -18,7 +17,6 @@ import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportRegistry;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.expression.CaseExpressionEvaluator;
-import io.github.semyonsinchenko.ladybug4j.expression.PathExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
 import io.github.semyonsinchenko.ladybug4j.function.ArbitraryUserFunctions;
 import io.github.semyonsinchenko.ladybug4j.function.ExtensionFunctions;
@@ -126,18 +124,6 @@ class ProposalPlaceholderAuditTest {
         () -> WalReplayer.replay(Path.of("unused"))),
     new Row("spilling", "storage", "LBJ-storage-spilling", () -> Spilling.spill(Path.of("unused"))),
     new Row(
-        "path values", "binder", "LBJ-binder-recursive-path", () -> RecursivePath.reject("()*")),
-    new Row(
-        "returned paths are a path-value placeholder",
-        "binder",
-        "LBJ-binder-recursive-path",
-        () ->
-            Binder.bind(
-                BinderFixtures.parse("MATCH p = (a:Person)-[:knows*1..2]->(b:Person) RETURN p"),
-                BinderFixtures.benchmarkSnapshot(),
-                FunctionRegistry.builtIn(),
-                TestConstants.evaluator())),
-    new Row(
         "binder operators outside the benchmark subset",
         "binder",
         "LBJ-binder-unsupported-expressions",
@@ -193,11 +179,6 @@ class ProposalPlaceholderAuditTest {
         "LBJ-expression-case-else",
         () -> CaseExpressionEvaluator.reject(EXPRESSION_SOURCE)),
     new Row(
-        "expression path evaluators",
-        "expression",
-        "LBJ-expression-path",
-        () -> PathExpressionEvaluator.reject(EXPRESSION_SOURCE)),
-    new Row(
         "unsupported statements",
         "parser",
         "LBJ-parser-unsupported-statements",
@@ -218,10 +199,10 @@ class ProposalPlaceholderAuditTest {
         "LBJ-parser-unsupported-expressions",
         () -> Parser.parseQuery("MATCH (a) RETURN a.x + 1")),
     new Row(
-        "planner shortest paths and path-property probes",
+        "planner shortest paths",
         "planner",
         "LBJ-planner-unsupported-plans",
-        () -> Planner.requireSupported(LogicalOperatorType.PATH_PROPERTY_PROBE)),
+        () -> Planner.requireSupported(LogicalOperatorType.GROUPED_REACHABLE_COUNT)),
     new Row(
         "planner subqueries",
         "planner",

@@ -24,6 +24,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Limit;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityReducer;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.PathPropertyProbe;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
@@ -327,6 +328,7 @@ public final class JoinOrderEnumerator {
             MultiplicityReducer _,
             Limit _,
             RecursiveExtend _,
+            PathPropertyProbe _,
             HashJoin _,
             Intersect _,
             CrossProduct _,
@@ -470,6 +472,11 @@ public final class JoinOrderEnumerator {
       if (!property.infos().getFirst().exists()) {
         return null;
       }
+      // The lookup join copies flat values only; a nested property keeps the hash join.
+      if (property.type().extraTypeInfo()
+          != io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.None.NONE) {
+        return null;
+      }
     }
     LookupOuterAnalysis analysis = new LookupOuterAnalysis();
     analyzeLookupOuter(flat, 0, analysis, estimates);
@@ -536,6 +543,7 @@ public final class JoinOrderEnumerator {
           CrossProduct _,
           NodeLabelFilter _ -> {}
       case RecursiveExtend _,
+          PathPropertyProbe _,
           Aggregate _,
           Distinct _,
           MultiplicityReducer _,

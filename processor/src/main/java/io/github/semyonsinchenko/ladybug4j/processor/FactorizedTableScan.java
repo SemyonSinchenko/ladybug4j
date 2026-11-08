@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -108,6 +109,7 @@ public final class FactorizedTableScan implements PhysicalOperator {
     ValueVector[] vectors =
         VectorLayouts.install(chunk, layouts, worker.governor(), worker.scope());
     DataChunk[] chunks = worker.chunks().toArray(DataChunk[]::new);
+    NestedValues[] readers = RowBuffer.readers(layouts, worker.governor());
     return new StreamingState(id, worker) {
       @Override
       boolean next() {
@@ -129,7 +131,7 @@ public final class FactorizedTableScan implements PhysicalOperator {
             ranges
                 .tables
                 .get(ranges.tableIndexes[range])
-                .copyRows(ranges.starts[range], rows, vectors);
+                .copyRows(ranges.starts[range], rows, vectors, readers);
         profile.add(QueryProfile.Metric.MORSELS, operatorId, 1);
         profile.add(QueryProfile.Metric.BYTES_COPIED, operatorId, copied);
         profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, rows);
@@ -138,6 +140,14 @@ public final class FactorizedTableScan implements PhysicalOperator {
             operatorId,
             SelectionEdits.tupleCount(chunks, outputScope, worker.resultSet().multiplicity()));
         return true;
+      }
+
+      @Override
+      public void close() {
+        RuntimeException failure = RowBuffer.closeReaders(readers, null);
+        if (failure != null) {
+          throw failure;
+        }
       }
     };
   }

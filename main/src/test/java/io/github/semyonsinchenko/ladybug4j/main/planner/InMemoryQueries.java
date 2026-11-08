@@ -18,6 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatches;
 import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
@@ -65,6 +66,17 @@ public final class InMemoryQueries {
   /** Executes {@code plan} and returns its rows, in the value forms of {@link PipelineFixture}. */
   public static List<List<Object>> execute(
       InMemoryStorage storage, PhysicalPlan plan, ExecutionOptions options) {
+    return execute(storage, plan, options, profile -> {});
+  }
+
+  /**
+   * {@link #execute(InMemoryStorage, PhysicalPlan, ExecutionOptions)}, handing over the profile.
+   */
+  public static List<List<Object>> execute(
+      InMemoryStorage storage,
+      PhysicalPlan plan,
+      ExecutionOptions options,
+      java.util.function.Consumer<QueryProfile> profile) {
     MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
     try (TaskScheduler scheduler = TaskScheduler.create(options.maxThreads());
         Transaction transaction = storage.transaction()) {
@@ -77,6 +89,7 @@ public final class InMemoryQueries {
         scope.close();
       }
       try (table) {
+        profile.accept(context.profile());
         return PipelineFixture.rows(table);
       }
     } finally {

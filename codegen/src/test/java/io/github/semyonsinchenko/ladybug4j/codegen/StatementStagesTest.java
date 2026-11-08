@@ -58,7 +58,10 @@ class StatementStagesTest {
   void anUnsupportedNodeIsNamedInTheReportAndNothingIsBound() {
     ExpressionStageRegion region =
         region(
-            filter(1, new ExpressionDescription.Unsupported(EvaluatorFamily.PATH, source("p")), 0));
+            filter(
+                1,
+                new ExpressionDescription.Unsupported(EvaluatorFamily.CASE_ELSE, source("p")),
+                0));
     StatementStages stages = prepare(CodegenOptions.defaults(), region);
     String report = stages.explain();
     assertTrue(

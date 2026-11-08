@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
+import io.github.semyonsinchenko.ladybug4j.binder.RecursiveInfo;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
@@ -29,6 +30,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Limit;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityReducer;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.PathPropertyProbe;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
@@ -119,7 +121,8 @@ public final class PlanValidator {
           LogicalOperatorType.ACCUMULATE,
           LogicalOperatorType.COUNT_REL_TABLE,
           LogicalOperatorType.QUERY_PRIMARY_KEY_LOOKUP,
-          LogicalOperatorType.RECURSIVE_EXTEND);
+          LogicalOperatorType.RECURSIVE_EXTEND,
+          LogicalOperatorType.PATH_PROPERTY_PROBE);
 
   private static final BoundStatementResult NO_RESULT = new BoundStatementResult(List.of());
 
@@ -299,6 +302,7 @@ public final class PlanValidator {
       }
       case Extend _,
           RecursiveExtend _,
+          PathPropertyProbe _,
           NodeLabelFilter _,
           Flatten _,
           Filter _,
@@ -341,6 +345,7 @@ public final class PlanValidator {
         checkPushedPredicates(extend.pushedPredicates(), extend.properties(), filtered);
       }
       case RecursiveExtend extend -> checkRecursiveExtend(extend);
+      case PathPropertyProbe probe -> checkPathPropertyProbe(probe);
       case NodeLabelFilter filter -> requireInScope(filter.child().schema(), filter.nodeId());
       case Flatten flatten -> {
         if (checkpoint == Checkpoint.FLATTEN_FREE) {
@@ -456,6 +461,7 @@ public final class PlanValidator {
       case Distinct distinct -> distinct.skip().isPresent() || distinct.limit().isPresent();
       case RecursiveExtend extend ->
           extend.limit().isPresent() || extend.inputNodeMasked() || extend.outputNodeMasked();
+      case PathPropertyProbe _ -> false;
       case NodeLabelFilter _,
           Flatten _,
           Filter _,
@@ -491,6 +497,37 @@ public final class PlanValidator {
       throw new PlannerInvariantException(
           "RECURSIVE_EXTEND's child is not its path-node semi masker");
     }
+  }
+
+  /**
+   * Native {@code LogicalPathPropertyProbe}: its first child is a path-tracking recursive extend of
+   * the same relationship, with the element ID columns in scope; a node build side is present
+   * exactly when the node value has a property field and keys by the intermediate node's {@code
+   * _ID}; a relationship build side exactly when the relationship value has a field beyond its base
+   * fields and keys by the relationship's {@code _ID}.
+   */
+  private static void checkPathPropertyProbe(PathPropertyProbe probe) {
+    if (!(probe.child() instanceof RecursiveExtend extend)
+        || !extend.trackPath()
+        || !extend.rel().uniqueName().equals(probe.rel().uniqueName())) {
+      throw new PlannerInvariantException(
+          "PATH_PROPERTY_PROBE's child is not the path-tracking extend of "
+              + probe.rel().uniqueName());
+    }
+    requireInScope(probe.child().schema(), probe.pathNodeIds());
+    requireInScope(probe.child().schema(), probe.pathRelIds());
+    RecursiveInfo info = probe.recursive();
+    if (probe.nodeBuild().isPresent() == info.nodeProperties().isEmpty()) {
+      throw new PlannerInvariantException(
+          "PATH_PROPERTY_PROBE has a node build side exactly when the node value has properties");
+    }
+    if (probe.relBuild().isPresent() == info.relProperties().isEmpty()) {
+      throw new PlannerInvariantException(
+          "PATH_PROPERTY_PROBE has a relationship build side exactly when the relationship value"
+              + " has properties");
+    }
+    probe.nodeBuild().ifPresent(build -> requireInScope(build.schema(), info.node().internalId()));
+    probe.relBuild().ifPresent(build -> requireInScope(build.schema(), info.rel().internalId()));
   }
 
   /**
@@ -583,7 +620,8 @@ public final class PlanValidator {
             case ScanNodeTable scan -> new TreeSet<>(scan.tableIds());
             case Extend extend -> new TreeSet<>(PlanBuilder.tableIds(extend.nbrNode().entries()));
             case RecursiveExtend extend -> recursiveExtendTables(extend, masker.targetType());
-            case NodeLabelFilter _,
+            case PathPropertyProbe _,
+                NodeLabelFilter _,
                 Flatten _,
                 Filter _,
                 Projection _,
@@ -775,6 +813,8 @@ public final class PlanValidator {
         result.add(extend.nbrNode().uniqueName());
         yield result;
       }
+      // The build sides bind their own scans, which never reach the probe's output.
+      case PathPropertyProbe probe -> boundNodes(probe.child());
       case HashJoin join -> {
         Set<String> result = boundNodes(join.probe());
         Set<String> build = boundNodes(join.build());
@@ -953,6 +993,7 @@ public final class PlanValidator {
           case ScanNodeTable _,
               Extend _,
               RecursiveExtend _,
+              PathPropertyProbe _,
               NodeLabelFilter _,
               Flatten _,
               Filter _,
@@ -990,6 +1031,11 @@ public final class PlanValidator {
       case RecursiveExtend extend -> {
         extendedRels.merge(extend.rel().uniqueName(), 1, Integer::sum);
         // The only child is the comprehension's node-predicate plan, not a clause conjunct.
+        return;
+      }
+      case PathPropertyProbe probe -> {
+        // The build sides scan the path's element tables, not clause patterns.
+        walk(probe.child(), extendedRels, filters);
         return;
       }
       case CountRelTable count -> extendedRels.merge(count.rel().uniqueName(), 1, Integer::sum);

@@ -19,6 +19,13 @@ import java.util.Objects;
  * nodes only. A destination outside the output table filter or the output mask reports no path, so
  * the caller's limit counts only destinations it will emit.
  *
+ * <p>With path elements (change 114), each reported path also gets its intermediate node IDs {@code
+ * v1 … v(L-1)} and relationship IDs {@code e1 … eL} in source-to-destination order, read from the
+ * same primitive stacks: {@code stack[0]} is the destination's record, whose parent is {@code
+ * v(L-1)} and whose edge is {@code eL}, so relationships come from stack positions {@code depth-1 …
+ * 0} and intermediate nodes from the parents at positions {@code depth-2 … 0}. The element lists'
+ * child domains grow geometrically under the governor and are reused across batches.
+ *
  * <p>The ACYCLIC rule keeps {@code v0 … v(L-2)} pairwise distinct. Native applies the immediate
  * predecessor comparison only on replace; this enumerator applies the same rule on append and
  * replace, so a self-loop is rejected deterministically instead of following parent-list order.
@@ -117,6 +124,39 @@ public final class PathEnumerator {
    * checked once per call.
    */
   public int fill(ValueVector dstIds, ValueVector lengths, IterationControl control) {
+    return fill(dstIds, lengths, null, null, control);
+  }
+
+  /**
+   * {@link #fill(ValueVector, ValueVector, IterationControl)} that also writes each path's
+   * intermediate node IDs into {@code nodeIds} and its relationship IDs into {@code relIds}, two
+   * caller-owned {@code LIST(INTERNAL_ID)} vectors published from row 0 with their child domains;
+   * both are null for no elements. A length-0 path has empty lists.
+   *
+   * @throws IllegalArgumentException if only one element vector is given, or one is not a list of
+   *     internal IDs
+   */
+  public int fill(
+      ValueVector dstIds,
+      ValueVector lengths,
+      ValueVector nodeIds,
+      ValueVector relIds,
+      IterationControl control) {
+    return fill(dstIds, lengths, nodeIds, relIds, false, control);
+  }
+
+  /**
+   * {@link #fill(ValueVector, ValueVector, ValueVector, ValueVector, IterationControl)} that, when
+   * {@code reverse} is set, writes each path's elements in destination-to-source order: a caller
+   * whose search started from the pattern's right node reports them left to right this way.
+   */
+  public int fill(
+      ValueVector dstIds,
+      ValueVector lengths,
+      ValueVector nodeIds,
+      ValueVector relIds,
+      boolean reverse,
+      IterationControl control) {
     Objects.requireNonNull(dstIds, "dstIds");
     Objects.requireNonNull(lengths, "lengths");
     Objects.requireNonNull(control, "control");
@@ -127,13 +167,43 @@ public final class PathEnumerator {
     if (lengths.layout().form() != VectorLayout.Form.FIXED_WIDTH
         || lengths.layout().byteWidth() != 8)
       throw new IllegalArgumentException("lengths: expected fixed-width 64-bit");
+    boolean elements = nodeIds != null || relIds != null;
+    if (elements) {
+      requireIdList(nodeIds, "nodeIds");
+      requireIdList(relIds, "relIds");
+    }
     int capacity = (int) Math.min(dstIds.capacity(), lengths.capacity());
-    if (capacity == 0 || endedAtLimit || runtime.sourceRuns() == 0) return 0;
+    if (elements) {
+      capacity = (int) Math.min(capacity, Math.min(nodeIds.capacity(), relIds.capacity()));
+    }
+    if (capacity == 0 || endedAtLimit || runtime.sourceRuns() == 0) {
+      if (elements) {
+        publishEmpty(nodeIds);
+        publishEmpty(relIds);
+      }
+      return 0;
+    }
     if (control.stopRequested()) return 0;
     VectorView ids = dstIds.openWriteView(0, capacity);
     VectorView lens = lengths.openWriteView(0, capacity);
     if (dstIds.layout().nullable()) ids.fillAllValid();
     if (lengths.layout().nullable()) lens.fillAllValid();
+    VectorView nodeLists = null;
+    VectorView relLists = null;
+    ValueVector nodeChild = null;
+    ValueVector relChild = null;
+    VectorView nodeElements = null;
+    VectorView relElements = null;
+    int nodeCount = 0;
+    int relCount = 0;
+    if (elements) {
+      nodeLists = openLists(nodeIds, capacity);
+      relLists = openLists(relIds, capacity);
+      nodeChild = nodeIds.child(0);
+      relChild = relIds.child(0);
+      nodeElements = openElements(nodeChild);
+      relElements = openElements(relChild);
+    }
     int count = 0;
     while (count < capacity) {
       if (!advance()) break;
@@ -144,6 +214,32 @@ public final class PathEnumerator {
         ids.setId(count, runtime.nodeTableId(destinationTable), destinationOffset);
         lens.setLong(count, stackLevel[0]);
       }
+      if (elements) {
+        int hops = depth;
+        int intermediates = hops == 0 ? 0 : hops - 1;
+        // No overflow: element counts stay within Limits.MAX_VECTOR_CAPACITY (1e9), which
+        // ensureChildCapacity checks, and hops is bounded by the recursive upper bound.
+        if (nodeCount + intermediates > nodeChild.capacity()) {
+          nodeIds.ensureChildCapacity(0, nodeCount + intermediates);
+          nodeElements = openElements(nodeChild);
+        }
+        if (relCount + hops > relChild.capacity()) {
+          relIds.ensureChildCapacity(0, relCount + hops);
+          relElements = openElements(relChild);
+        }
+        for (int k = 0; k < intermediates; k++) {
+          int i = reverse ? k : intermediates - 1 - k;
+          nodeElements.setId(
+              nodeCount++, runtime.nodeTableId(stackParentTable[i]), stackParentOffset[i]);
+        }
+        for (int k = 0; k < hops; k++) {
+          int i = reverse ? k : hops - 1 - k;
+          relElements.setId(
+              relCount++, runtime.relTableId(stackEdgeRelTable[i]), stackEdgeOffset[i]);
+        }
+        nodeLists.setListOffset(count + 1, nodeCount);
+        relLists.setListOffset(count + 1, relCount);
+      }
       count++;
       if (++emitted >= limit) {
         endedAtLimit = true;
@@ -152,7 +248,40 @@ public final class PathEnumerator {
     }
     dstIds.setBaseAndCount(0, count);
     lengths.setBaseAndCount(0, count);
+    if (elements) {
+      nodeChild.setBaseAndCount(0, nodeCount);
+      relChild.setBaseAndCount(0, relCount);
+      nodeIds.setBaseAndCount(0, count);
+      relIds.setBaseAndCount(0, count);
+    }
     return count;
+  }
+
+  private static void requireIdList(ValueVector vector, String name) {
+    if (vector == null
+        || vector.layout().form() != VectorLayout.Form.LIST
+        || vector.layout().child(0).form() != VectorLayout.Form.INTERNAL_ID)
+      throw new IllegalArgumentException(name + ": expected LIST(INTERNAL_ID)");
+  }
+
+  /** The list rows' write view with every row valid and offset 0 at entry 0. */
+  private static VectorView openLists(ValueVector lists, int capacity) {
+    VectorView view = lists.openWriteView(0, capacity);
+    if (lists.layout().nullable()) view.fillAllValid();
+    view.setListOffset(0, 0);
+    return view;
+  }
+
+  /** The element domain's write view over its whole capacity, every row valid. */
+  private static VectorView openElements(ValueVector child) {
+    VectorView view = child.openWriteView(0, child.capacity());
+    if (child.layout().nullable()) view.fillAllValid();
+    return view;
+  }
+
+  private static void publishEmpty(ValueVector lists) {
+    lists.child(0).setBaseAndCount(0, 0);
+    lists.setBaseAndCount(0, 0);
   }
 
   /** Whether the last enumeration stopped because it emitted the caller-given number of paths. */

@@ -35,6 +35,26 @@ class ContractSurfaceTest {
     assertEquals(List.of(), ContractSurfaceRules.hashViolations(CONTRACT_DIRECTORY));
   }
 
+  /**
+   * Change 114 authorized only the RECURSIVE_REL row of {@code Types.java}; the hashes of every
+   * other human-owned file are the ones committed before that change.
+   */
+  @Test
+  void changeOneFourteenLeavesOtherContractFilesByteIdentical() throws IOException {
+    assertEquals(
+        "c2ff623d9389b683c795862ac824e880e9902f1f93b7808b4f16626942270629",
+        ContractSurfaceRules.sha256(CONTRACT_DIRECTORY.resolve("HUMAN_OWNED")));
+    assertEquals(
+        "9147146688d0de72a3981340ed42982b2622c9fd53c6d99dc7e2a5a0c608d306",
+        ContractSurfaceRules.sha256(CONTRACT_DIRECTORY.resolve("Limits.java")));
+    assertEquals(
+        "0107615e6e84165c71a0aa1959b256546653bb1e95747c95ad6da412fa6f0b98",
+        ContractSurfaceRules.sha256(CONTRACT_DIRECTORY.resolve("NativeFormat.java")));
+    assertEquals(
+        "bbadda4f615de6d4a82f677c4d48cf51d87fde4bf9c91e1154bb5ad0fd6e3043",
+        ContractSurfaceRules.sha256(CONTRACT_DIRECTORY.resolve("SupportStatus.java")));
+  }
+
   @Test
   void contractTypesHaveTableShape() throws IOException {
     List<String> violations = new ArrayList<>();

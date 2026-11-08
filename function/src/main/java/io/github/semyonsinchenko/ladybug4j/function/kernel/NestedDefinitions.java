@@ -58,6 +58,41 @@ public final class NestedDefinitions {
     return NestedKernels.structExtract(struct, row, out, position);
   }
 
+  /** The path evaluator's assembly of a path value from its segments, in pattern order. */
+  public static boolean pathPack(ArgumentAccess arguments, PathWriter out, int position) {
+    return PathKernels.pathPack(arguments, out, position);
+  }
+
+  /** {@code NODES}: the path's {@code _NODES} list, selected as child 0. */
+  public static boolean pathNodes(ValueAccess path, int row, ValueWriter out, int position) {
+    return NestedKernels.structExtract(path, row, out, position);
+  }
+
+  /** {@code RELS}: the path's {@code _RELS} list, selected as child 1. */
+  public static boolean pathRels(ValueAccess path, int row, ValueWriter out, int position) {
+    return NestedKernels.structExtract(path, row, out, position);
+  }
+
+  public static boolean isTrail(ValueAccess path, int row) {
+    return PathKernels.isTrail(path, row);
+  }
+
+  public static boolean isAcyclic(ValueAccess path, int row) {
+    return PathKernels.isAcyclic(path, row);
+  }
+
+  /** {@code PROPERTIES(list, key)}: the key is bound once into the list access's element field. */
+  public static boolean properties(
+      ValueAccess list,
+      int row,
+      MemorySegment key,
+      long keyOffset,
+      int keyLength,
+      ListWriter out,
+      int position) {
+    return PathKernels.properties(list, row, out, position);
+  }
+
   public static boolean unionValue(ValueAccess value, int row, UnionWriter out, int position) {
     return NestedKernels.unionValue(value, row, out, position);
   }

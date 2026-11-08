@@ -1630,18 +1630,68 @@ GRAPH_QUERIES = [
     # narrow integers.
     ("node-s", "MATCH (n:S) RETURN n ORDER BY n.id;"),
     ("rel-rated", "MATCH (a:P)-[r:RATED]->(s:S) RETURN r ORDER BY a.id, s.id;"),
+    # Change 114 path values. KNOWS reaches no second hop; LIKES (P->Q and Q->P, one group of two
+    # tables) has multi-hop walks with cycles. Rows tie on the ordering columns when several walks
+    # share endpoints and length: readers compare those as multisets.
+    ("path-knows",
+     "MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) WHERE a.id < 30 RETURN a.id, b.id, p "
+     "ORDER BY a.id, b.id;"),
+    ("path-knows-zero",
+     "MATCH p = (a:P)-[:KNOWS*0..2]->(b:P) WHERE a.id < 10 RETURN a.id, b.id, length(p), p "
+     "ORDER BY a.id, b.id, length(p);"),
+    ("path-recursive-rel",
+     "MATCH (a:P)-[e:KNOWS*1..1]->(b:P) WHERE a.id < 30 RETURN a.id, b.id, e, nodes(e), "
+     "size(rels(e)) ORDER BY a.id, b.id;"),
+    ("path-likes",
+     "MATCH p = (a:P)-[:LIKES*1..3]->(b:P:Q) WHERE a.id < 20 RETURN a.id, b.id, length(p), p "
+     "ORDER BY a.id, b.id, length(p);"),
+    ("path-likes-trail",
+     "MATCH p = (a:P)-[:LIKES* TRAIL 1..4]->(b:P:Q) WHERE a.id < 20 RETURN a.id, b.id, length(p), p, "
+     "is_trail(p), is_acyclic(p) ORDER BY a.id, b.id, length(p);"),
+    ("path-likes-acyclic",
+     "MATCH p = (a:P)-[:LIKES* ACYCLIC 1..4]->(b:P:Q) WHERE a.id < 20 RETURN a.id, b.id, length(p), "
+     "p, is_trail(p), is_acyclic(p) ORDER BY a.id, b.id, length(p);"),
+    ("path-likes-knows",
+     "MATCH (a:P)-[e:LIKES|KNOWS*1..2]->(b:P:Q) WHERE a.id < 15 RETURN a.id, b.id, length(e), "
+     "rels(e), size(nodes(e)) ORDER BY a.id, b.id, length(e);"),
+    ("path-backward",
+     "MATCH (b:P:Q)<-[e:LIKES*2..2]-(a:P) WHERE a.id < 20 RETURN a.id, b.id, rels(e), nodes(e) "
+     "ORDER BY a.id, b.id;"),
+    ("path-fixed",
+     "MATCH p = (a:P)-[r:KNOWS]->(b:P) WHERE a.id < 20 RETURN p ORDER BY a.id, b.id;"),
+    ("path-two-segments",
+     "MATCH p = (a:P)-[:LIKES]->(b:Q)-[:LIKES*0..1]->(c:P:Q) WHERE a.id < 60 RETURN a.id, b.id, "
+     "c.id, size(rels(p)), p ORDER BY a.id, b.id, c.id, size(rels(p));"),
+    ("path-functions",
+     "MATCH p = (a:P)-[:LIKES*1..3]->(b:P:Q) WHERE a.id < 20 RETURN a.id, b.id, length(p), "
+     "nodes(p), rels(p), properties(rels(p), 'w'), properties(nodes(p), 'name'), is_trail(p), "
+     "is_acyclic(p) ORDER BY a.id, b.id, length(p);"),
+    ("path-projection-lists",
+     "MATCH (a:P)-[e:LIKES*1..2 (r, n | WHERE true | {r.w}, {})]->(b:P:Q) WHERE a.id < 20 "
+     "RETURN a.id, b.id, length(e), e ORDER BY a.id, b.id, length(e);"),
+    ("path-quantifier-filter",
+     "MATCH p = (a:P)-[:LIKES*1..3]->(b:P:Q) WHERE a.id < 40 AND all(r IN rels(p) WHERE r.w > 5) "
+     "RETURN a.id, b.id, length(p) ORDER BY a.id, b.id, length(p);"),
+    ("path-quantifiers",
+     "MATCH p = (a:P)-[:LIKES*1..3]->(b:P:Q) WHERE a.id < 20 RETURN a.id, b.id, length(p), "
+     "any(r IN rels(p) WHERE r.w > 5), none(r IN rels(p) WHERE r.w > 5), "
+     "single(n IN nodes(p) WHERE n.id = a.id) ORDER BY a.id, b.id, length(p);"),
 ]
 
 GRAPH_REFUSALS = [
     ("order-by-node", "MATCH (n:P) RETURN n ORDER BY n;"),
     ("order-by-rel", "MATCH ()-[r:KNOWS]->() RETURN r ORDER BY r;"),
     ("min-node", "MATCH (n:P) RETURN min(n);"),
+    ("order-by-path", "MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) RETURN p ORDER BY p;"),
+    ("properties-unknown",
+     "MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) RETURN properties(nodes(p), 'nope');"),
 ]
 
 GRAPH_SCHEMAS = [
     ("schema-node-rel", "MATCH (a:P)-[r:KNOWS]->(b:P) RETURN a, r LIMIT 1;"),
     ("schema-node-pq", "MATCH (n:P:Q) RETURN n LIMIT 1;"),
     ("schema-node-s-rated", "MATCH (a:P)-[r:RATED]->(s:S) RETURN s, r LIMIT 1;"),
+    ("schema-path", "MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) RETURN p, nodes(p) AS ns LIMIT 1;"),
 ]
 
 
@@ -1741,8 +1791,8 @@ def generate_graph_values() -> int:
         "database": f"{GRAPH_DB}/{GRAPH_DB}",
         "databaseSha256": sha256_bytes(db_path.read_bytes()),
         "generator": "python3 tools/generate-csr-scan-fixtures.py --database graph-values-db",
-        "generatedAt": "2026-11-06",
-        "change": "113-add-node-and-rel-values",
+        "generatedAt": "2026-11-07",
+        "change": "113-add-node-and-rel-values; path captures 114-add-path-values",
         "oracle": {
             "assetUrl": identity["assetUrl"],
             "assetSha256": identity["assetSha256"],
@@ -1757,7 +1807,10 @@ def generate_graph_values() -> int:
         "captures": captures,
         "refusals": refusals,
         "arrowSchemas": schemas["schemas"],
-        "provenance": "fixtures/native-v49/provenance/graph-values-native-facts.md",
+        "provenance": [
+            "fixtures/native-v49/provenance/graph-values-native-facts.md",
+            "fixtures/native-v49/provenance/path-values-native-facts.md",
+        ],
     }
     files = record_files(fixture_files())
     manifest["files"] = files

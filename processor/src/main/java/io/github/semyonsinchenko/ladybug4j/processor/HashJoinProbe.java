@@ -20,6 +20,7 @@ import io.github.semyonsinchenko.ladybug4j.function.hash.VectorKeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
+import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
@@ -579,6 +580,8 @@ final class HashJoinProbe implements PhysicalOperator {
     private final DataChunk flatGroup;
     private final DataChunk[] listChunks;
     private final ValueVector[][] listVectors;
+    // Per list group, this worker's nested operations for the shared table's list buffers.
+    private final NestedValues[][] listReaders;
     private int matchCount;
     private int matchIndex;
     private long cursor = HashTable.NO_ENTRY;
@@ -608,6 +611,32 @@ final class HashJoinProbe implements PhysicalOperator {
               install(
                   listChunks[g], outputs.get(column).vectorPosition(), layouts.get(g).get(column));
         }
+      }
+      this.listReaders = new NestedValues[listChunks.length][];
+      for (int g = 0; g < listChunks.length; g++) {
+        listReaders[g] = RowBuffer.readers(layouts.get(g), worker.governor());
+      }
+    }
+
+    @Override
+    public void close() {
+      RuntimeException failure = null;
+      for (NestedValues[] readers : listReaders) {
+        if (readers != null) {
+          failure = RowBuffer.closeReaders(readers, failure);
+        }
+      }
+      try {
+        super.close();
+      } catch (RuntimeException closing) {
+        if (failure == null) {
+          failure = closing;
+        } else {
+          failure.addSuppressed(closing);
+        }
+      }
+      if (failure != null) {
+        throw failure;
       }
     }
 
@@ -708,7 +737,10 @@ final class HashJoinProbe implements PhysicalOperator {
       for (int g = 0; g < listChunks.length; g++) {
         int count = table.listCount(g, row);
         listChunks[g].reset(count);
-        copied += table.list(g, row).copyRows(table.listStart(g, row), count, listVectors[g]);
+        copied +=
+            table
+                .list(g, row)
+                .copyRows(table.listStart(g, row), count, listVectors[g], listReaders[g]);
       }
       profile.add(QueryProfile.Metric.MATCHES, operatorId, 1);
       profile.add(QueryProfile.Metric.FLATTENED_ROWS, operatorId, 1);

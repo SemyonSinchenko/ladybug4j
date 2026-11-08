@@ -139,8 +139,8 @@ final class FunctionExpressionEvaluator implements ExpressionEvaluator {
   public void evaluate() {
     // Nothing of a previous batch stays published while this batch's children may still fail.
     result.setBaseAndCount(0, 0);
-    for (ExpressionEvaluator child : children) {
-      child.evaluate();
+    for (int i = 0; i < children.size(); i++) {
+      children.get(i).evaluate();
     }
     SelectionVector selection = result.state().selection();
     int lastPosition = selection.lastPosition();

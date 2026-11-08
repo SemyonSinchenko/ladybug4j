@@ -80,9 +80,36 @@ class VectorLayoutsAdmissionTest {
         List.of(
             LogicalType.NODE,
             LogicalType.REL,
-            LogicalType.list(node),
+            LogicalType.list(LogicalType.list(node)),
+            LogicalType.withExtraTypeInfo(
+                LogicalTypeId.RECURSIVE_REL, new LogicalType.StructTypeInfo(List.of())),
             LogicalType.struct(List.of(new LogicalType.StructField("n", node))))) {
       assertTrue(!VectorLayouts.of(type).isSupported(), type.toString());
     }
+  }
+
+  /** Change 114: a graph list is a list layout, a path a struct of two graph lists. */
+  @Test
+  void graphListsAndPathsGetNestedLayouts() {
+    LogicalType node =
+        LogicalType.node(
+            List.of(
+                new LogicalType.StructField("_ID", LogicalType.INTERNAL_ID),
+                new LogicalType.StructField("_LABEL", LogicalType.STRING)));
+    LogicalType rel =
+        LogicalType.rel(
+            List.of(
+                new LogicalType.StructField("_SRC", LogicalType.INTERNAL_ID),
+                new LogicalType.StructField("_DST", LogicalType.INTERNAL_ID),
+                new LogicalType.StructField("_LABEL", LogicalType.STRING),
+                new LogicalType.StructField("_ID", LogicalType.INTERNAL_ID)));
+    VectorLayout list = VectorLayouts.of(LogicalType.list(node));
+    assertEquals(VectorLayout.Form.LIST, list.form());
+    assertEquals(VectorLayout.Form.STRUCT, list.child(0).form());
+    LogicalType path = LogicalType.recursiveRel(node, rel);
+    VectorLayout layout = VectorLayouts.of(path);
+    assertEquals(VectorLayout.Form.STRUCT, layout.form());
+    assertEquals(List.of("_NODES", "_RELS"), layout.names());
+    assertEquals(layout, ResultCollector.layoutOf(path));
   }
 }

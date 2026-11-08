@@ -18,7 +18,7 @@ Exporting SHALL fill an `ArrowArrayStream` base struct that the consumer allocat
 - **THEN** the call fails with the invalid-argument client error and nothing is allocated
 
 ### Requirement: Logical type mapping
-Each exported column SHALL use one fixed Arrow type per logical type: `INT64` as `int64`, `INT32` as `int32`, `INT16` as `int16`, `INT8` as `int8`, `UINT64` as `uint64`, `UINT32` as `uint32`, `UINT16` as `uint16`, `UINT8` as `uint8`, `INT128` as `decimal128(38, 0)`, `DOUBLE` as `float64`, `FLOAT` as `float32`, `DATE` as `date32` (days), `BOOL` as `bool`, `STRING` as `large_utf8`, and `INTERNAL_ID` as a non-nullable-children `struct<offset: int64, table: int64>`. Column names SHALL be the result's column names, in result order. Query-admitted LIST SHALL export as `list` (`+l`), ARRAY as `fixed_size_list` (`+w:<size>`), STRUCT as `struct` (`+s`) with its field names, MAP as `map` (`+m`) of a non-nullable `entries` struct with a non-nullable `KEY` and a nullable `VALUE`, and UNION as a dense union (`+ud:0,...,n-1`) of its members without the tag, all with recursive complete child schemas; nested STRING children SHALL retain the existing structural `utf8` mapping. Query-admitted NODE and REL values SHALL export as `struct` (`+s`) with their fields in type order, `_ID`, `_SRC` and `_DST` as the INTERNAL_ID struct and `_LABEL` as `utf8`, and the top-level field SHALL carry the metadata entry `ladybug4j.graph_value` with value `node` or `rel`. A column of any other unsupported logical type SHALL fail with a stable unsupported-feature diagnostic at prepare, before anything is executed or handed out.
+Each exported column SHALL use one fixed Arrow type per logical type: `INT64` as `int64`, `INT32` as `int32`, `INT16` as `int16`, `INT8` as `int8`, `UINT64` as `uint64`, `UINT32` as `uint32`, `UINT16` as `uint16`, `UINT8` as `uint8`, `INT128` as `decimal128(38, 0)`, `DOUBLE` as `float64`, `FLOAT` as `float32`, `DATE` as `date32` (days), `BOOL` as `bool`, `STRING` as `large_utf8`, and `INTERNAL_ID` as a non-nullable-children `struct<offset: int64, table: int64>`. Column names SHALL be the result's column names, in result order. Query-admitted LIST SHALL export as `list` (`+l`), ARRAY as `fixed_size_list` (`+w:<size>`), STRUCT as `struct` (`+s`) with its field names, MAP as `map` (`+m`) of a non-nullable `entries` struct with a non-nullable `KEY` and a nullable `VALUE`, and UNION as a dense union (`+ud:0,...,n-1`) of its members without the tag, all with recursive complete child schemas; nested STRING children SHALL retain the existing structural `utf8` mapping. Query-admitted NODE and REL values SHALL export as `struct` (`+s`) with their fields in type order, `_ID`, `_SRC` and `_DST` as the INTERNAL_ID struct and `_LABEL` as `utf8`, and the field of each value SHALL carry the metadata entry `ladybug4j.graph_value` with value `node` or `rel`. Query-admitted graph lists SHALL export as `list` (`+l`) of such a value field. Query-admitted RECURSIVE_REL values SHALL export as `struct` (`+s`) with the children `_NODES` and `_RELS`, each a graph list, and the top-level field SHALL carry `ladybug4j.graph_value` with value `path`. A column of any other unsupported logical type SHALL fail with a stable unsupported-feature diagnostic at prepare, before anything is executed or handed out.
 
 #### Scenario: Schema of a mixed result
 - **WHEN** a result with columns of types `INT64`, `INT32`, `DATE`, `BOOL`, `STRING`, and `INTERNAL_ID` is exported
@@ -51,6 +51,10 @@ Each exported column SHALL use one fixed Arrow type per logical type: `INT64` as
 #### Scenario: Node and relationship schema
 - **WHEN** `MATCH (a:P)-[r:KNOWS]->(b:P) RETURN a, r` is exported over `P(id INT64 PRIMARY KEY, name STRING, score INT32)` and `KNOWS(since DATE, w INT64)`
 - **THEN** `a` is `+s` with children `_ID` (`+s` of `offset` and `table`), `_LABEL` (`u`), `id` (`l`), `name` (`u`) and `score` (`i`) and metadata `ladybug4j.graph_value=node`; `r` is `+s` with children `_SRC`, `_DST`, `_LABEL`, `_ID`, `since` (`tdD`) and `w` (`l`) and metadata `ladybug4j.graph_value=rel`; the child names, order and formats other than STRING width equal the schema native `v0.22.1` exports for the same query, captured through `liblbug`
+
+#### Scenario: Path schema
+- **WHEN** `MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) RETURN p, nodes(p) AS ns` is exported
+- **THEN** `p` is `+s` with metadata `ladybug4j.graph_value=path` and children `_NODES` (`+l` of a node `+s` with metadata `node`) and `_RELS` (`+l` of a relationship `+s` with metadata `rel`); `ns` is `+l` of a node `+s` with metadata `node`; and the child names, order and formats other than STRING width equal the schema native `v0.22.1` exports for the same query, captured through `liblbug`
 
 ### Requirement: Values round-trip exactly
 Every exported value SHALL equal the value the Java batch accessors return for the same query, batch, row, and column, including nulls. With one worker, batches SHALL concatenate to the result's rows in order.
@@ -240,7 +244,7 @@ A Java caller SHALL be able to export a `QueryResult` from executing a prepared 
 - **THEN** the second export fails with an invalid-state error, the address is untouched, and the first stream is unaffected
 
 ### Requirement: Structural nested export foundation
-Internally constructed results SHALL support recursive Arrow list, fixed-size-list, struct, map and dense-union fields with complete child schemas. Public nested query binding and A0 claims SHALL include only admitted LIST, ARRAY, STRUCT, MAP and UNION shapes and top-level admitted NODE and REL values; RECURSIVE_REL values remain outside them. A parameterless nested type ID SHALL be insufficient to construct an export schema.
+Internally constructed results SHALL support recursive Arrow list, fixed-size-list, struct, map and dense-union fields with complete child schemas. Public nested query binding and A0 claims SHALL include only admitted LIST, ARRAY, STRUCT, MAP and UNION shapes, admitted NODE and REL values, graph lists and top-level admitted RECURSIVE_REL values. A parameterless nested type ID SHALL be insufficient to construct an export schema.
 
 #### Scenario: Internal nested stream
 - **WHEN** an internally constructed batch contains LIST(INT64), ARRAY(STRING, 2), STRUCT(a BOOL, b LIST(INT64)), MAP(STRING, INT64) and UNION(i INT64, s STRING)
@@ -251,8 +255,8 @@ Internally constructed results SHALL support recursive Arrow list, fixed-size-li
 - **THEN** it fails before acquiring publication retains or handing out a stream
 
 #### Scenario: Public support is unchanged
-- **WHEN** the support matrix is regenerated after node and relationship value queries succeed
-- **THEN** it claims the admitted nested shapes and NODE and REL values for Q1 and A0, while RECURSIVE_REL values remain outside public query claims
+- **WHEN** the support matrix is regenerated after path value queries succeed
+- **THEN** it claims the admitted nested shapes, NODE and REL values, graph lists and RECURSIVE_REL values for Q1 and A0
 
 ### Requirement: Nested buffers publish without conversion
 A canonical nested result batch SHALL publish its parent and child value, offset, type-ID and validity buffers by retained views, with no nested-specific copy or native allocation during batch production. Existing scalar-leaf export rules SHALL continue to apply. Any selection gathering or slice normalization SHALL occur in result materialization, be counted, and never be repeated by export.
@@ -313,12 +317,16 @@ Query-produced STRUCT, MAP and UNION arrays SHALL inherit the recursive retain/r
 - **THEN** no child is released twice or prematurely, client bytes remain accounted until final release, and all counters return to baseline
 
 ### Requirement: Graph value exports follow nested ownership
-Exported NODE and REL arrays SHALL borrow the result-owned struct and child buffers without a conversion copy and SHALL follow the recursive retain/release, copy-accounting and client-memory rules of struct exports. Every exported value SHALL equal the value the Java batch accessors return, including null fields.
+Exported NODE, REL, graph list and RECURSIVE_REL arrays SHALL borrow the result-owned struct and child buffers without a conversion copy and SHALL follow the recursive retain/release, copy-accounting and client-memory rules of struct exports. Every exported value SHALL equal the value the Java batch accessors return, including null fields.
 
 #### Scenario: Value round trip
 - **WHEN** node values of a multi-label variable with missing and null properties and relationship values of two groups are exported and imported with pyarrow
 - **THEN** each imported row equals the Java batch value, absent properties are null fields, and the export records no nested conversion copy
 
 #### Scenario: Release stress for graph values
-- **WHEN** exported node and relationship arrays are released in reverse order, on foreign threads, by GC, during cancellation or on subprocess exit
+- **WHEN** exported node, relationship, graph list and path arrays are released in reverse order, on foreign threads, by GC, during cancellation or on subprocess exit
 - **THEN** no child is released twice or prematurely, client bytes remain accounted until final release, and all counters return to baseline
+
+#### Scenario: Path round trip
+- **WHEN** path values of lengths 0 to 3 over two relationship groups, with null properties, are exported and imported with pyarrow
+- **THEN** each imported row equals the Java batch value, list offsets and element structs address the result's own buffers, and the export records no nested conversion copy

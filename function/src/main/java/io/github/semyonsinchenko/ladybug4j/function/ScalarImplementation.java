@@ -60,6 +60,17 @@ public enum ScalarImplementation implements StableCode {
   /** {@code LIST_FILTER}: the elements whose lambda body is a valid {@code true}. */
   LIST_FILTER(83),
 
+  // List quantifiers (change 114): list lambdas counting the elements whose predicate is a valid
+  // true, mapped to BOOL by the quantifier's comparison with the list size.
+  /** {@code ALL}: every element's predicate is true. */
+  QUANTIFIER_ALL(84),
+  /** {@code ANY}: at least one element's predicate is true. */
+  QUANTIFIER_ANY(85),
+  /** {@code NONE}: no element's predicate is true. */
+  QUANTIFIER_NONE(86),
+  /** {@code SINGLE}: exactly one element's predicate is true. */
+  QUANTIFIER_SINGLE(87),
+
   // Struct, map and union functions (change 112), over complete STRUCT/MAP/UNION operand types.
   /** {@code STRUCT_PACK} and struct literals: a valid struct of its arguments, nulls kept. */
   STRUCT_PACK(90),
@@ -89,7 +100,25 @@ public enum ScalarImplementation implements StableCode {
    * operands, null exactly where its {@code _ID} operand is null. Registered as an internal
    * descriptor only.
    */
-  PATTERN_PACK(102);
+  PATTERN_PACK(102),
+
+  // Path values (change 114).
+  /**
+   * The path evaluator's assembly: a {@code RECURSIVE_REL} of its segments' node values,
+   * relationship values and recursive relationship values. Registered as an internal descriptor
+   * only.
+   */
+  PATH_PACK(103),
+  /** {@code NODES}: the path's {@code _NODES} list (native struct extract of field 0). */
+  PATH_NODES(104),
+  /** {@code RELS} and {@code RELATIONSHIPS}: the path's {@code _RELS} list (field 1). */
+  PATH_RELS(105),
+  /** {@code IS_TRAIL}: no relationship {@code _ID} repeats in the path. */
+  IS_TRAIL(106),
+  /** {@code IS_ACYCLIC}: no node {@code _ID} repeats in the path. */
+  IS_ACYCLIC(107),
+  /** {@code PROPERTIES(list, key)}: the named field of every element of a graph list. */
+  PROPERTIES(108);
 
   private final int stableCode;
 
@@ -136,12 +165,22 @@ public enum ScalarImplementation implements StableCode {
           UNION_TAG,
           UNION_EXTRACT,
           LABEL,
-          PATTERN_PACK ->
+          PATTERN_PACK,
+          QUANTIFIER_ALL,
+          QUANTIFIER_ANY,
+          QUANTIFIER_NONE,
+          QUANTIFIER_SINGLE,
+          PATH_PACK,
+          PATH_NODES,
+          PATH_RELS,
+          IS_TRAIL,
+          IS_ACYCLIC,
+          PROPERTIES ->
           false;
     };
   }
 
-  /** Whether this is a list or array function of change 109. */
+  /** Whether this is a list or array function of change 109, or a list quantifier. */
   public boolean isList() {
     return switch (this) {
       case LIST_CREATION,
@@ -157,7 +196,11 @@ public enum ScalarImplementation implements StableCode {
           LIST_REVERSE,
           RANGE,
           LIST_TRANSFORM,
-          LIST_FILTER ->
+          LIST_FILTER,
+          QUANTIFIER_ALL,
+          QUANTIFIER_ANY,
+          QUANTIFIER_NONE,
+          QUANTIFIER_SINGLE ->
           true;
       case UNIMPLEMENTED,
           EQUALS,
@@ -185,12 +228,18 @@ public enum ScalarImplementation implements StableCode {
           UNION_TAG,
           UNION_EXTRACT,
           LABEL,
-          PATTERN_PACK ->
+          PATTERN_PACK,
+          PATH_PACK,
+          PATH_NODES,
+          PATH_RELS,
+          IS_TRAIL,
+          IS_ACYCLIC,
+          PROPERTIES ->
           false;
     };
   }
 
-  /** Whether this is a struct, map or union function of change 112. */
+  /** Whether this is a struct, map or union function of change 112, or a path function. */
   public boolean isNested() {
     return switch (this) {
       case LABEL,
@@ -203,7 +252,13 @@ public enum ScalarImplementation implements StableCode {
           MAP_VALUES,
           UNION_VALUE,
           UNION_TAG,
-          UNION_EXTRACT ->
+          UNION_EXTRACT,
+          PATH_PACK,
+          PATH_NODES,
+          PATH_RELS,
+          IS_TRAIL,
+          IS_ACYCLIC,
+          PROPERTIES ->
           true;
       case UNIMPLEMENTED,
           EQUALS,
@@ -234,7 +289,11 @@ public enum ScalarImplementation implements StableCode {
           LIST_REVERSE,
           RANGE,
           LIST_TRANSFORM,
-          LIST_FILTER ->
+          LIST_FILTER,
+          QUANTIFIER_ALL,
+          QUANTIFIER_ANY,
+          QUANTIFIER_NONE,
+          QUANTIFIER_SINGLE ->
           false;
     };
   }
@@ -244,12 +303,24 @@ public enum ScalarImplementation implements StableCode {
     return this == LIST_CREATION
         || this == ARRAY_VALUE
         || this == STRUCT_PACK
-        || this == PATTERN_PACK;
+        || this == PATTERN_PACK
+        || this == PATH_PACK;
   }
 
   /** Whether the function's second argument is a lambda, as native {@code isListLambda}. */
   public boolean isListLambda() {
-    return this == LIST_TRANSFORM || this == LIST_FILTER;
+    return this == LIST_TRANSFORM || this == LIST_FILTER || isQuantifier();
+  }
+
+  /**
+   * Whether this is one of the list quantifiers {@code ALL}, {@code ANY}, {@code NONE}, {@code
+   * SINGLE}.
+   */
+  public boolean isQuantifier() {
+    return this == QUANTIFIER_ALL
+        || this == QUANTIFIER_ANY
+        || this == QUANTIFIER_NONE
+        || this == QUANTIFIER_SINGLE;
   }
 
   @Override

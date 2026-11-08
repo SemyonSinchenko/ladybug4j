@@ -60,7 +60,17 @@ public enum AggregateKind {
           UNION_TAG,
           UNION_EXTRACT,
           LABEL,
-          PATTERN_PACK ->
+          PATTERN_PACK,
+          QUANTIFIER_ALL,
+          QUANTIFIER_ANY,
+          QUANTIFIER_NONE,
+          QUANTIFIER_SINGLE,
+          PATH_PACK,
+          PATH_NODES,
+          PATH_RELS,
+          IS_TRAIL,
+          IS_ACYCLIC,
+          PROPERTIES ->
           throw new IllegalArgumentException("not an implemented aggregate: " + overload);
     };
   }

@@ -285,6 +285,7 @@ public sealed interface LogicalOperator {
       OptionalLong limit,
       boolean inputNodeMasked,
       boolean outputNodeMasked,
+      boolean trackPath,
       Schema schema)
       implements LogicalOperator {
 
@@ -314,7 +315,7 @@ public sealed interface LogicalOperator {
       schema =
           checked(
               schema,
-              OperatorSchemas.recursiveExtend(boundNode, nbrNode, rel),
+              OperatorSchemas.recursiveExtend(boundNode, nbrNode, rel, trackPath),
               LogicalOperatorType.RECURSIVE_EXTEND);
     }
 
@@ -330,6 +331,7 @@ public sealed interface LogicalOperator {
           direction,
           Optional.empty(),
           OptionalLong.empty(),
+          false,
           false,
           false,
           null);
@@ -353,7 +355,37 @@ public sealed interface LogicalOperator {
           limit,
           inputNodeMasked,
           outputNodeMasked,
+          false,
           null);
+    }
+
+    /**
+     * This extend with path tracking: it also outputs each path's intermediate node IDs and
+     * relationship IDs ({@link PathTracking}), which a path-property probe above turns into the
+     * relationship's value.
+     */
+    public RecursiveExtend tracking() {
+      return new RecursiveExtend(
+          boundNode,
+          nbrNode,
+          rel,
+          direction,
+          nodePredicateChild,
+          limit,
+          inputNodeMasked,
+          outputNodeMasked,
+          true,
+          null);
+    }
+
+    /** The intermediate node IDs column of a tracking extend. */
+    public PropertyExpression pathNodeIds() {
+      return PathTracking.nodeIds(rel);
+    }
+
+    /** The relationship IDs column of a tracking extend. */
+    public PropertyExpression pathRelIds() {
+      return PathTracking.relIds(rel);
     }
 
     @Override
@@ -383,6 +415,7 @@ public sealed interface LogicalOperator {
           limit,
           inputNodeMasked,
           outputNodeMasked,
+          trackPath,
           null);
     }
 
@@ -428,7 +461,110 @@ public sealed interface LogicalOperator {
       if (outputNodeMasked) {
         out.append(" OUTPUT_MASKED");
       }
+      if (trackPath) {
+        out.append(" TRACK_PATH");
+      }
       return out.toString();
+    }
+  }
+
+  /**
+   * Native {@code LogicalPathPropertyProbe} with {@code TRACK_PATH} (change 114): above a tracking
+   * recursive extend, it turns each row's intermediate node IDs and relationship IDs into the
+   * recursive relationship's {@code RECURSIVE_REL} value, with element properties read from its
+   * build sides keyed by {@code _ID}: {@code nodeBuild}, a scan of the intermediate node tables
+   * with the node value's properties, present exactly when the node value has a property field, and
+   * {@code relBuild}, a scan and extension with the relationship value's properties, present
+   * exactly when the relationship value has a field beyond its base fields. {@code extendFromLeft}
+   * is whether the extend's bound node is the pattern's left node; elements are reported left to
+   * right, so a right-bound extend's elements are reversed.
+   */
+  record PathPropertyProbe(
+      RelExpression rel,
+      ExtendDirection direction,
+      boolean extendFromLeft,
+      LogicalOperator child,
+      Optional<LogicalOperator> nodeBuild,
+      Optional<LogicalOperator> relBuild,
+      Schema schema)
+      implements LogicalOperator {
+
+    public PathPropertyProbe {
+      Objects.requireNonNull(rel, "rel");
+      Objects.requireNonNull(direction, "direction");
+      Objects.requireNonNull(child, "child");
+      Objects.requireNonNull(nodeBuild, "nodeBuild");
+      Objects.requireNonNull(relBuild, "relBuild");
+      if (!rel.isRecursive()) {
+        throw new PlannerInvariantException(
+            "PATH_PROPERTY_PROBE over non-recursive " + rel.uniqueName());
+      }
+      schema =
+          checked(
+              schema,
+              OperatorSchemas.pathPropertyProbe(child.schema(), rel),
+              LogicalOperatorType.PATH_PROPERTY_PROBE);
+    }
+
+    public PathPropertyProbe(
+        RelExpression rel,
+        ExtendDirection direction,
+        boolean extendFromLeft,
+        LogicalOperator child,
+        Optional<LogicalOperator> nodeBuild,
+        Optional<LogicalOperator> relBuild) {
+      this(rel, direction, extendFromLeft, child, nodeBuild, relBuild, null);
+    }
+
+    @Override
+    public LogicalOperatorType type() {
+      return LogicalOperatorType.PATH_PROPERTY_PROBE;
+    }
+
+    /** The tracking extend, then the node build side, then the relationship build side. */
+    @Override
+    public List<LogicalOperator> children() {
+      List<LogicalOperator> children = new ArrayList<>(3);
+      children.add(child);
+      nodeBuild.ifPresent(children::add);
+      relBuild.ifPresent(children::add);
+      return List.copyOf(children);
+    }
+
+    @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      if (sameChildren(children(), children)) {
+        return this;
+      }
+      int next = 1;
+      Optional<LogicalOperator> nodes =
+          nodeBuild.isPresent() ? Optional.of(children.get(next++)) : Optional.empty();
+      Optional<LogicalOperator> rels =
+          relBuild.isPresent() ? Optional.of(children.get(next)) : Optional.empty();
+      return new PathPropertyProbe(
+          rel, direction, extendFromLeft, children.getFirst(), nodes, rels, null);
+    }
+
+    /** The intermediate node IDs column the probe reads. */
+    public PropertyExpression pathNodeIds() {
+      return PathTracking.nodeIds(rel);
+    }
+
+    /** The relationship IDs column the probe reads. */
+    public PropertyExpression pathRelIds() {
+      return PathTracking.relIds(rel);
+    }
+
+    /** The recursive details of the probed relationship. */
+    public io.github.semyonsinchenko.ladybug4j.binder.RecursiveInfo recursive() {
+      return rel.recursive().orElseThrow();
+    }
+
+    @Override
+    public String printExpressions() {
+      return rel.render()
+          + (nodeBuild.isPresent() ? " NODE_PROPERTIES" : "")
+          + (relBuild.isPresent() ? " REL_PROPERTIES" : "");
     }
   }
 

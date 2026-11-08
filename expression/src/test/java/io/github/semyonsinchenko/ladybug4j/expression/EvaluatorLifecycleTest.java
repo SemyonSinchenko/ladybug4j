@@ -117,7 +117,7 @@ class EvaluatorLifecycleTest {
       int chunk = batch.addChunk(4);
       long owners = batch.ownersAllocated();
       long bytes = batch.governor.metrics().currentBytes();
-      for (EvaluatorFamily family : List.of(EvaluatorFamily.CASE_ELSE, EvaluatorFamily.PATH)) {
+      for (EvaluatorFamily family : List.of(EvaluatorFamily.CASE_ELSE)) {
         ExpressionDescription tree =
             call(
                 "AND",

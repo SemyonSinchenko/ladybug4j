@@ -153,6 +153,7 @@ public final class KernelDescriptors {
             "src/common/types/date_t.cpp"));
     listDescriptors(table, comparisons);
     nestedDescriptors(table, comparisons);
+    pathDescriptors(table);
     for (PhysicalTypeId type : comparedTypes) {
       table.add(
           aggregate(ScalarImplementation.COUNT, List.of(type), PhysicalTypeId.INT64, "count"));
@@ -363,6 +364,31 @@ public final class KernelDescriptors {
                   ? "src/function/list/list_transform.cpp"
                   : "src/function/list/list_filter.cpp"));
     }
+    // The quantifiers count true predicates in the lambda's element domain; ListDefinitions holds
+    // their one definition each, which the list lambda evaluator applies per list.
+    String[][] quantifiers = {
+      {"QUANTIFIER_ALL", "src/function/list/list_all.cpp"},
+      {"QUANTIFIER_ANY", "src/function/list/list_any.cpp"},
+      {"QUANTIFIER_NONE", "src/function/list/list_none.cpp"},
+      {"QUANTIFIER_SINGLE", "src/function/list/list_single.cpp"}
+    };
+    for (String[] quantifier : quantifiers) {
+      table.add(
+          new KernelDescriptor(
+              ScalarImplementation.valueOf(quantifier[0]),
+              KernelMethod.NONE,
+              List.of(list, any),
+              PhysicalTypeId.BOOL,
+              NullRule.PROPAGATE,
+              ErrorBehavior.NEVER,
+              SideEffect.NONE,
+              VectorCapability.STRUCTURAL,
+              8,
+              1,
+              FunctionOverload.CODEGEN_ABI_VERSION,
+              SWITCHES_DOMAIN,
+              quantifier[1]));
+    }
     for (ScalarImplementation comparison : comparisons) {
       for (PhysicalTypeId operand : List.of(list, array)) {
         table.add(
@@ -544,6 +570,86 @@ public final class KernelDescriptors {
    * UNION_VALUE} never return null and read their arguments' nulls themselves, every other one
    * propagates a null operand; map creation can fail on a value.
    */
+  private static final String WRITES_PATH =
+      "assembles a path's node and relationship lists from its segments' values, and the fused"
+          + " stage ABI has neither a structural output cursor nor a child-domain output cursor";
+
+  private static final String COPIES_PATH_LIST =
+      "copies a path's node or relationship list, and the fused stage ABI has no structural"
+          + " operand or nested output";
+
+  private static final String READS_PATH_IDS =
+      "reads the element IDs of a path's list domain, and the fused stage ABI has no borrowed"
+          + " structural operand";
+  private static final String COPIES_ELEMENT_FIELD =
+      "copies one field of every element of a graph list, and the fused stage ABI has neither a"
+          + " borrowed structural operand nor a child-domain output cursor";
+
+  /**
+   * The path functions of change 114 ({@code src/function/path}): the {@code NODES} and {@code
+   * RELS} struct extracts, {@code IS_TRAIL} and {@code IS_ACYCLIC}, and the two-argument {@code
+   * PROPERTIES}, each naming one {@code NestedDefinitions} method.
+   */
+  private static void pathDescriptors(List<KernelDescriptor> table) {
+    PhysicalTypeId struct = PhysicalTypeId.STRUCT;
+    PhysicalTypeId list = PhysicalTypeId.LIST;
+    table.add(
+        new KernelDescriptor(
+            ScalarImplementation.PATH_PACK,
+            new KernelMethod("NestedDefinitions", "pathPack"),
+            List.of(PhysicalTypeId.ANY),
+            struct,
+            NullRule.NEVER_NULL,
+            ErrorBehavior.NEVER,
+            SideEffect.NONE,
+            VectorCapability.STRUCTURAL,
+            8,
+            1,
+            FunctionOverload.CODEGEN_ABI_VERSION,
+            WRITES_PATH,
+            "src/expression_evaluator/path_evaluator.cpp"));
+    table.add(
+        nestedDescriptor(
+            ScalarImplementation.PATH_NODES,
+            "pathNodes",
+            List.of(struct),
+            list,
+            COPIES_PATH_LIST,
+            "src/function/path/nodes_function.cpp"));
+    table.add(
+        nestedDescriptor(
+            ScalarImplementation.PATH_RELS,
+            "pathRels",
+            List.of(struct),
+            list,
+            COPIES_PATH_LIST,
+            "src/function/path/rels_function.cpp"));
+    table.add(
+        nestedDescriptor(
+            ScalarImplementation.IS_TRAIL,
+            "isTrail",
+            List.of(struct),
+            PhysicalTypeId.BOOL,
+            READS_PATH_IDS,
+            "src/function/path/semantic_function.cpp"));
+    table.add(
+        nestedDescriptor(
+            ScalarImplementation.IS_ACYCLIC,
+            "isAcyclic",
+            List.of(struct),
+            PhysicalTypeId.BOOL,
+            READS_PATH_IDS,
+            "src/function/path/semantic_function.cpp"));
+    table.add(
+        nestedDescriptor(
+            ScalarImplementation.PROPERTIES,
+            "properties",
+            List.of(list, PhysicalTypeId.STRING),
+            list,
+            COPIES_ELEMENT_FIELD,
+            "src/function/path/properties_function.cpp"));
+  }
+
   private static KernelDescriptor nestedDescriptor(
       ScalarImplementation implementation,
       String method,
@@ -730,7 +836,17 @@ public final class KernelDescriptors {
               UNION_TAG,
               UNION_EXTRACT,
               LABEL,
-              PATTERN_PACK ->
+              PATTERN_PACK,
+              QUANTIFIER_ALL,
+              QUANTIFIER_ANY,
+              QUANTIFIER_NONE,
+              QUANTIFIER_SINGLE,
+              PATH_PACK,
+              PATH_NODES,
+              PATH_RELS,
+              IS_TRAIL,
+              IS_ACYCLIC,
+              PROPERTIES ->
               throw new IllegalArgumentException(comparison + " is not a comparison");
         };
     String suffix =

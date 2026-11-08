@@ -618,11 +618,18 @@
   query: "MATCH (a:Person) WHERE (a)-[:knows]->() RETURN a.ID"
   feature: PATTERN_EXPRESSION
   span: "(a)-[:knows]->()"
-- id: unsupported-quantifier
-  intent: unsupported
+- id: quantifier-shapes
+  intent: parsed
+  query: "RETURN all(x IN [1,2] WHERE x > 0), any(x IN [1] WHERE x = 1), none(x IN [] WHERE x = 1), single(x IN [1,2] WHERE x = 2)"
+- id: quantifier-over-property
+  intent: parsed
   query: "MATCH (a:Person) RETURN ALL(x IN a.xs WHERE x > 0)"
-  feature: QUANTIFIER
-  span: "ALL(x IN a.xs WHERE x > 0)"
+- id: quantifier-over-path-function
+  intent: parsed
+  query: "MATCH p = (a)-[:R*1..2]->(b) WHERE all(r IN rels(p) WHERE r.w > 1) RETURN b"
+- id: error-quantifier-without-where
+  intent: parser-error
+  query: "RETURN all(x IN [1,2])"
 - id: list-lambda
   intent: parsed
   query: "MATCH (a:Person) RETURN list_transform(a.xs, x -> x)"

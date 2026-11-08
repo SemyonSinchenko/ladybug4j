@@ -285,6 +285,10 @@ public sealed interface ExpressionDescription {
           && type.id() != LogicalTypeId.REL) {
         throw new IllegalArgumentException("a pattern value has type NODE or REL, not " + type);
       }
+      if (kernel.implementation() == ScalarImplementation.PATH_PACK
+          && type.id() != LogicalTypeId.RECURSIVE_REL) {
+        throw new IllegalArgumentException("a path value has type RECURSIVE_REL, not " + type);
+      }
       if (!kernel.implementation().isVarLength()
           && kernel.inputTypes().size() != this.children.size()) {
         throw new IllegalArgumentException(
@@ -299,9 +303,14 @@ public sealed interface ExpressionDescription {
 
     @Override
     public EvaluatorFamily family() {
-      // Native maps a node or relationship value to its own pattern evaluator family.
-      return kernel.implementation() == ScalarImplementation.PATTERN_PACK
-          ? EvaluatorFamily.NODE_REL
+      // Native maps a node or relationship value to its own pattern evaluator family, and a path
+      // value to its path evaluator family.
+      ScalarImplementation implementation = kernel.implementation();
+      if (implementation == ScalarImplementation.PATTERN_PACK) {
+        return EvaluatorFamily.NODE_REL;
+      }
+      return implementation == ScalarImplementation.PATH_PACK
+          ? EvaluatorFamily.PATH
           : EvaluatorFamily.FUNCTION;
     }
 
@@ -368,6 +377,7 @@ public sealed interface ExpressionDescription {
           || family == EvaluatorFamily.REFERENCE
           || family == EvaluatorFamily.FUNCTION
           || family == EvaluatorFamily.NODE_REL
+          || family == EvaluatorFamily.PATH
           || family == EvaluatorFamily.LAMBDA_PARAM
           || family == EvaluatorFamily.LIST_LAMBDA) {
         throw new IllegalArgumentException(family + " is an implemented family");
@@ -466,10 +476,10 @@ public sealed interface ExpressionDescription {
   }
 
   /**
-   * A list lambda function, native {@code ListLambdaEvaluator}'s expression: {@code LIST_TRANSFORM}
-   * or {@code LIST_FILTER} over a list, with the lambda's variables, all bound to each element, and
-   * its body, evaluated in the list's element domain. References in the body to the caller's inputs
-   * are the values captured from each element's parent row.
+   * A list lambda function, native {@code ListLambdaEvaluator}'s expression: {@code
+   * LIST_TRANSFORM}, {@code LIST_FILTER} or a quantifier over a list, with the lambda's variables,
+   * all bound to each element, and its body, evaluated in the list's element domain. References in
+   * the body to the caller's inputs are the values captured from each element's parent row.
    */
   final class ListLambda implements ExpressionDescription {
     private final FunctionOverload overload;
@@ -536,6 +546,11 @@ public sealed interface ExpressionDescription {
     /** The body, in the list's element domain. */
     public ExpressionDescription body() {
       return body;
+    }
+
+    /** Whether this is a quantifier, which writes one {@code BOOL} per list. */
+    public boolean quantifier() {
+      return overload.scalarImplementation().isQuantifier();
     }
 
     /** Whether this filters elements rather than transforming them. */

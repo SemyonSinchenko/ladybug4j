@@ -40,7 +40,7 @@ final class MatchBinder {
     QueryGraphState.Collection collection = patterns.bindGraphPattern(clause.patternElements());
     BoundExpression where = clause.where().map(expressions::bindWhere).orElse(null);
     if (where != null) {
-      RecursivePath.requireNoPathValue(where);
+      RecursivePath.requireEvaluable(where, "WHERE predicate");
     }
     return new Bound(collection, rewriteMatchPattern(collection, where), clause.matchClauseType());
   }

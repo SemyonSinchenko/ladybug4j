@@ -36,6 +36,8 @@ public final class ValueAccess {
   private int selected = -1;
   private VectorLayout renamed;
   private VectorView view;
+  // The last batch layout found to have the access's shape; batches reuse their layouts.
+  private VectorLayout acceptedLayout;
   private VectorView elements;
 
   /** Access to operands of {@code layout}, fixed for the evaluator's life. */
@@ -76,6 +78,26 @@ public final class ValueAccess {
   }
 
   /**
+   * Selects the field of a list operand's struct elements a {@code properties} kernel reads, once
+   * at evaluator setup.
+   *
+   * @throws IllegalStateException unless the operand is a list of structs
+   * @throws IndexOutOfBoundsException if the element has no such field
+   */
+  public void selectElementChild(int child) {
+    if (layout.form() != VectorLayout.Form.LIST
+        || layout.child(0).form() != VectorLayout.Form.STRUCT) {
+      throw new IllegalStateException("only lists of structs have selectable element fields");
+    }
+    selected = java.util.Objects.checkIndex(child, layout.child(0).childCount());
+  }
+
+  /** The element field view {@link #selectElementChild} selected. */
+  public VectorView selectedElementChild() {
+    return elements.child(selected);
+  }
+
+  /**
    * Reads every bound view under {@code comparedLayout}, a struct or union layout that differs from
    * this operand's only in its own field or member names; set once at evaluator setup.
    */
@@ -94,10 +116,12 @@ public final class ValueAccess {
    * @throws IllegalArgumentException if the view's layout differs from the access's
    */
   public void bind(VectorView batchView) {
-    if (!batchView.layout().sameShape(layout)) {
+    VectorLayout given = batchView.layout();
+    if (given != acceptedLayout && !given.sameShape(layout)) {
       throw new IllegalArgumentException(
           "structural operand " + batchView.layout() + " bound to access of " + layout);
     }
+    acceptedLayout = given;
     view = renamed == null ? batchView : batchView.renamed(renamed);
     elements = layout.isNested() && batchView.childCount() > 0 ? batchView.child(0) : null;
   }

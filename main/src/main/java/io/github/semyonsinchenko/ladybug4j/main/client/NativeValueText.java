@@ -90,7 +90,8 @@ final class NativeValueText {
         }
         out.append('}');
       }
-      case STRUCT -> {
+      // Native Value::toString prints a path as the struct of its _NODES and _RELS lists.
+      case STRUCT, RECURSIVE_REL -> {
         List<LogicalType.StructField> fields = CastRules.fields(type);
         out.append('{');
         for (int k = 0; k < fields.size(); k++) {
@@ -130,7 +131,6 @@ final class NativeValueText {
         out.append(')');
       }
       case ANY,
-          RECURSIVE_REL,
           INT128,
           TIMESTAMP,
           TIMESTAMP_SEC,

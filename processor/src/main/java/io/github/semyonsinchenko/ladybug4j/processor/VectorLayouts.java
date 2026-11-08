@@ -18,8 +18,8 @@ final class VectorLayouts {
 
   /**
    * The layout of a complete type: the structural layout of a query-admitted {@code LIST}, {@code
-   * ARRAY}, {@code STRUCT}, {@code MAP} or {@code UNION}, the scalar layout of a bare scalar, or an
-   * unsupported layout naming the type when queries cannot hold it.
+   * ARRAY}, {@code STRUCT}, {@code MAP}, {@code UNION}, graph value, graph list or path, the scalar
+   * layout of a bare scalar, or an unsupported layout naming the type when queries cannot hold it.
    */
   static VectorLayout of(LogicalType type) {
     if (type.extraTypeInfo() != LogicalType.None.NONE) {

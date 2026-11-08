@@ -27,7 +27,9 @@ class FunctionRegistryTest {
   void registersTheBenchmarkSubsetByUpperCasedName() {
     assertEquals(
         List.of(
+            "ALL",
             "AND",
+            "ANY",
             "ARRAY_APPEND",
             "ARRAY_CAT",
             "ARRAY_CONCAT",
@@ -43,6 +45,7 @@ class FunctionRegistryTest {
             "AVG",
             "CARDINALITY",
             "CONTAINS",
+            "COST",
             "COUNT",
             "COUNT_STAR",
             "DATE",
@@ -50,7 +53,9 @@ class FunctionRegistryTest {
             "EQUALS",
             "GREATER_THAN",
             "GREATER_THAN_EQUALS",
+            "IS_ACYCLIC",
             "IS_NOT_NULL",
+            "IS_TRAIL",
             "LENGTH",
             "LESS_THAN",
             "LESS_THAN_EQUALS",
@@ -75,8 +80,14 @@ class FunctionRegistryTest {
             "MAP_VALUES",
             "MAX",
             "MIN",
+            "NODES",
+            "NONE",
             "NOT_EQUALS",
+            "PROPERTIES",
             "RANGE",
+            "RELATIONSHIPS",
+            "RELS",
+            "SINGLE",
             "SIZE",
             "STRUCT_EXTRACT",
             "STRUCT_PACK",
@@ -114,8 +125,8 @@ class FunctionRegistryTest {
     String fingerprint = HexFormat.of().formatHex(digest.digest());
     assertEquals(
         List.of(
-            "ladybug4j-functions-v0.22.1-change113",
-            "e5fc8ba9c20cc494521756127a64eac01790a71db7f191f59774970c1d8d8119"),
+            "ladybug4j-functions-v0.22.1-change114",
+            "745e82de346a24fae662adadbc3c9d3bbb49a46249e36a18a067f0d3a5d90f8b"),
         List.of(FunctionRegistry.VERSION, fingerprint),
         "the registry changed: bump FunctionRegistry.VERSION and pin the new fingerprint");
   }
@@ -309,5 +320,37 @@ class FunctionRegistryTest {
         assertThrows(
             UnsupportedFeatureException.class, () -> registry.tableFunction("show_tables"));
     assertEquals("LBJ-function-table-functions", failure.diagnosticId());
+  }
+
+  /**
+   * Change 114: RECURSIVE_REL is a QUERY row, but a path has no comparison and no COUNT input; the
+   * overloads stay registered for native matching and messages.
+   */
+  @Test
+  void pathComparisonsAndCountsStayUnimplemented() {
+    FunctionRegistry registry = FunctionRegistry.builtIn();
+    for (String comparison : List.of("EQUALS", "NOT_EQUALS", "LESS_THAN")) {
+      FunctionOverload overload =
+          registry
+              .lookup(comparison)
+              .orElseThrow()
+              .matchScalar(List.of(LogicalTypeId.RECURSIVE_REL, LogicalTypeId.RECURSIVE_REL));
+      assertFalse(overload.isImplemented(), comparison);
+    }
+    for (boolean distinct : new boolean[] {false, true}) {
+      FunctionOverload count =
+          registry
+              .lookup("COUNT")
+              .orElseThrow()
+              .matchAggregate(List.of(LogicalTypeId.RECURSIVE_REL), distinct);
+      assertFalse(count.isImplemented());
+    }
+    assertTrue(
+        registry
+            .lookup("COUNT")
+            .orElseThrow()
+            .matchAggregate(List.of(LogicalTypeId.NODE), false)
+            .isImplemented(),
+        "a pattern node still counts by its internal ID");
   }
 }

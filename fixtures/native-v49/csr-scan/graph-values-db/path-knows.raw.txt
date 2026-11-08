@@ -1,0 +1,20 @@
+Opening the database at path: /var/home/sem/github/ladybug4j/fixtures/native-v49/csr-scan/graph-values-db/graph-values-db in read-only mode.
+Enter ":help" for usage hints.
+(0 tuples)
+(0 columns)
+Time: 3.43ms (compiling), 0.03ms (executing)
+mode set as csv
+a.id,b.id,p
+0,1,"{_NODES: [{_ID: 0:0, _LABEL: P, id: 0, name: p0, age: 20, born: 2000-01-01, score: 0, tags: [t0,]},{_ID: 0:1, _LABEL: P, id: 1, name: p1, born: 2000-02-02, score: 1, tags: [t1,u]}], _RELS: [(0:0)-{_LABEL: KNOWS, _ID: 4:0, since: 2010-02-01, w: 1}->(0:1)]}"
+0,3,"{_NODES: [{_ID: 0:0, _LABEL: P, id: 0, name: p0, age: 20, born: 2000-01-01, score: 0, tags: [t0,]},{_ID: 0:3, _LABEL: P, id: 3, age: 23, born: 2000-04-04, score: 3, tags: [t0,u]}], _RELS: [(0:0)-{_LABEL: KNOWS, _ID: 4:1, since: 2010-02-01, w: 3}->(0:3)]}"
+7,8,"{_NODES: [{_ID: 0:7, _LABEL: P, id: 7, name: p7, age: 27, born: 2000-08-08, score: 7, tags: [t1,u]},{_ID: 0:8, _LABEL: P, id: 8, name: p8, age: 28, born: 2000-09-09, score: 8}], _RELS: [(0:7)-{_LABEL: KNOWS, _ID: 4:2, since: 2010-02-08, w: 71}->(0:8)]}"
+7,10,"{_NODES: [{_ID: 0:7, _LABEL: P, id: 7, name: p7, age: 27, born: 2000-08-08, score: 7, tags: [t1,u]},{_ID: 0:10, _LABEL: P, id: 10, age: 30, born: 2000-11-11, score: 10, tags: [t1,u]}], _RELS: [(0:7)-{_LABEL: KNOWS, _ID: 4:3, w: 73}->(0:10)]}"
+14,15,"{_NODES: [{_ID: 0:14, _LABEL: P, id: 14, name: p14, age: 34, born: 2000-03-15, score: 14, tags: [t2,u]},{_ID: 0:15, _LABEL: P, id: 15, name: p15, age: 35, born: 2000-04-16, score: 15, tags: [t0,u]}], _RELS: [(0:14)-{_LABEL: KNOWS, _ID: 4:4, since: 2010-02-15, w: 141}->(0:15)]}"
+14,17,"{_NODES: [{_ID: 0:14, _LABEL: P, id: 14, name: p14, age: 34, born: 2000-03-15, score: 14, tags: [t2,u]},{_ID: 0:17, _LABEL: P, id: 17, age: 37, born: 2000-06-18, tags: [t2,u]}], _RELS: [(0:14)-{_LABEL: KNOWS, _ID: 4:5, since: 2010-02-15, w: 143}->(0:17)]}"
+21,22,"{_NODES: [{_ID: 0:21, _LABEL: P, id: 21, name: p21, born: 2000-10-22, score: 21},{_ID: 0:22, _LABEL: P, id: 22, name: p22, age: 42, score: 22, tags: [t1,u]}], _RELS: [(0:21)-{_LABEL: KNOWS, _ID: 4:6, since: 2010-02-22, w: 211}->(0:22)]}"
+21,24,"{_NODES: [{_ID: 0:21, _LABEL: P, id: 21, name: p21, born: 2000-10-22, score: 21},{_ID: 0:24, _LABEL: P, id: 24, age: 44, born: 2000-01-25, score: 24, tags: [t0,]}], _RELS: [(0:21)-{_LABEL: KNOWS, _ID: 4:7, since: 2010-02-22, w: 213}->(0:24)]}"
+28,29,"{_NODES: [{_ID: 0:28, _LABEL: P, id: 28, name: p28, age: 48, born: 2000-05-01, tags: [t1,]},{_ID: 0:29, _LABEL: P, id: 29, name: p29, age: 49, born: 2000-06-02, score: 29, tags: [t2,u]}], _RELS: [(0:28)-{_LABEL: KNOWS, _ID: 4:8, since: 2010-02-01}->(0:29)]}"
+28,31,"{_NODES: [{_ID: 0:28, _LABEL: P, id: 28, name: p28, age: 48, born: 2000-05-01, tags: [t1,]},{_ID: 0:31, _LABEL: P, id: 31, score: 31, tags: [t1,u]}], _RELS: [(0:28)-{_LABEL: KNOWS, _ID: 4:9, since: 2010-02-01, w: 283}->(0:31)]}"
+(10 tuples)
+(3 columns)
+Time: 7.28ms (compiling), 3.66ms (executing)

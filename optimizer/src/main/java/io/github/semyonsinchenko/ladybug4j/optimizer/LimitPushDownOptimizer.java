@@ -18,6 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Limit;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityReducer;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.PathPropertyProbe;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
@@ -57,6 +58,8 @@ final class LimitPushDownOptimizer extends NativePass {
       case Projection ignored -> descend(operator, skip, limit, context);
       case Accumulate ignored -> descend(operator, skip, limit, context);
       case RecursiveExtend extend -> recursiveExtend(extend, skip, limit, context);
+      // One row in, one row out (change 114): a limit reaches the tracking extend below.
+      case PathPropertyProbe ignored -> descend(operator, skip, limit, context);
       case HashJoin join -> hashJoin(join, skip, limit, context);
       case Distinct distinct -> {
         if (limit.isEmpty()) {
@@ -189,11 +192,16 @@ final class LimitPushDownOptimizer extends NativePass {
 
   private static LogicalOperator unwrapFlattens(LogicalOperator operator) {
     LogicalOperator current = operator;
-    while (current
-        instanceof io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten flatten) {
-      current = flatten.child();
+    while (true) {
+      if (current
+          instanceof io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten flatten) {
+        current = flatten.child();
+      } else if (current instanceof PathPropertyProbe probe) {
+        current = probe.child();
+      } else {
+        return current;
+      }
     }
-    return current;
   }
 
   /**
@@ -275,6 +283,7 @@ final class LimitPushDownOptimizer extends NativePass {
         OptionalLong.of(limit),
         extend.inputNodeMasked(),
         extend.outputNodeMasked(),
+        extend.trackPath(),
         null);
   }
 }

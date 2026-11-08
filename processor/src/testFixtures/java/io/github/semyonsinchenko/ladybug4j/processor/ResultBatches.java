@@ -81,7 +81,8 @@ public final class ResultBatches {
               holder,
               holder.governor().metrics(),
               RowBuffer.INITIAL_ROWS,
-              RowBuffer.INITIAL_STRING_BYTES);
+              RowBuffer.INITIAL_STRING_BYTES,
+              null);
       result.add(batch);
       append(batch.rows(), layouts, columns, holder.governor());
     }

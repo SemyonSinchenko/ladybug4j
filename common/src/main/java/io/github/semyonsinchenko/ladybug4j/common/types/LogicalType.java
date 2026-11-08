@@ -187,6 +187,17 @@ public final class LogicalType {
   }
 
   /**
+   * A {@code RECURSIVE_REL} path value with native fields {@code _NODES} as {@code LIST(node)} and
+   * {@code _RELS} as {@code LIST(rel)}, in that order.
+   */
+  public static LogicalType recursiveRel(LogicalType node, LogicalType rel) {
+    return new LogicalType(
+        LogicalTypeId.RECURSIVE_REL,
+        new StructTypeInfo(
+            List.of(new StructField("_NODES", list(node)), new StructField("_RELS", list(rel)))));
+  }
+
+  /**
    * Builds the type a decoded native frame declares: {@code id} with the extra information read
    * after it. Fails when the shape does not fit the ID, as native's typed constructors would.
    *

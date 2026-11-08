@@ -364,6 +364,19 @@ class ArrowGraphValueExportTest {
     if (vector instanceof org.apache.arrow.vector.DateDayVector days) {
       return days.isNull(index) ? null : days.get(index);
     }
+    // A graph list's elements, and a path's lists, read their struct leaves through this method.
+    if (vector instanceof org.apache.arrow.vector.complex.ListVector list
+        && list.getDataVector() instanceof org.apache.arrow.vector.complex.StructVector) {
+      if (list.isNull(index)) {
+        return null;
+      }
+      List<Object> elements = new ArrayList<>();
+      FieldVector data = (FieldVector) list.getDataVector();
+      for (int e = list.getElementStartIndex(index); e < list.getElementEndIndex(index); e++) {
+        elements.add(arrow(data, e));
+      }
+      return elements;
+    }
     if (vector instanceof org.apache.arrow.vector.complex.StructVector struct
         && !struct.isNull(index)
         && !struct.getField().getChildren().getFirst().getName().equals("offset")) {
@@ -441,6 +454,146 @@ class ArrowGraphValueExportTest {
     fail("a value buffer lies outside every result batch buffer");
   }
 
+  // ---------------------------------------------------------------------------------------------
+  // Change 114, design D7: path values and graph lists.
+
+  static final LogicalType PATH = LogicalType.recursiveRel(NODE, REL);
+  static final List<String> PATH_NAMES = List.of("p", "ns");
+  static final List<LogicalType> PATH_TYPES = List.of(PATH, LogicalType.list(NODE));
+
+  /**
+   * Row {@code r}: a path of length {@code r % 4} over two relationship groups, with null
+   * properties, and its node list.
+   */
+  static Object[] pathRow(long r) {
+    int length = (int) (r % 4);
+    List<Object> nodes = new ArrayList<>();
+    List<Object> rels = new ArrayList<>();
+    for (int k = 0; k <= length; k++) {
+      nodes.add(row(r * 5 + k)[0]);
+      if (k < length) {
+        rels.add(row(r * 5 + k)[1]);
+      }
+    }
+    return new Object[] {NestedTestValues.struct(nodes, rels), nodes};
+  }
+
+  private List<ResultBatch> pathBatches(int... sizes) {
+    List<List<Object[]>> values = new ArrayList<>();
+    long first = 0;
+    for (int size : sizes) {
+      Object[] paths = new Object[size];
+      Object[] lists = new Object[size];
+      for (int i = 0; i < size; i++) {
+        Object[] row = pathRow(first + i);
+        paths[i] = row[0];
+        lists[i] = row[1];
+      }
+      values.add(List.of(paths, lists));
+      first += size;
+    }
+    return ResultBatches.ofTypes(PATH_NAMES, PATH_TYPES, values, holder);
+  }
+
+  private ResultStreamReader pathStream(List<ResultBatch> batches) {
+    Deque<ResultBatch> left = new ArrayDeque<>(batches);
+    return ArrowExport.resultStream(
+        PATH_NAMES,
+        PATH_TYPES,
+        left::pollFirst,
+        () -> {
+          for (ResultBatch batch : left) {
+            batch.close();
+          }
+          left.clear();
+        },
+        holder,
+        memory);
+  }
+
+  @Test
+  void pathSchemaMarksThePathAndEveryGraphListElement() throws IOException {
+    List<ResultBatch> batches = pathBatches(3);
+    try (BufferAllocator consumer = new RootAllocator();
+        ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer);
+        ArrowSchema schema = ArrowSchema.allocateNew(consumer)) {
+      export(pathStream(batches), stream);
+      stream.getSchema(schema);
+      try (CDataDictionaryProvider provider = new CDataDictionaryProvider()) {
+        Schema imported = Data.importSchema(consumer, schema, provider);
+        Field path = imported.getFields().get(0);
+        assertEquals(Map.of(ArrowExport.GRAPH_VALUE_METADATA, "path"), path.getMetadata());
+        assertEquals(
+            List.of("_NODES", "_RELS"), path.getChildren().stream().map(Field::getName).toList());
+        Field nodeElement = path.getChildren().get(0).getChildren().getFirst();
+        Field relElement = path.getChildren().get(1).getChildren().getFirst();
+        assertEquals("l", nodeElement.getName());
+        assertEquals(Map.of(ArrowExport.GRAPH_VALUE_METADATA, "node"), nodeElement.getMetadata());
+        assertEquals(Map.of(ArrowExport.GRAPH_VALUE_METADATA, "rel"), relElement.getMetadata());
+        assertTrue(
+            path.getChildren().get(0).getMetadata().isEmpty(), "the list itself is unmarked");
+        Field list = imported.getFields().get(1);
+        assertTrue(list.getMetadata().isEmpty(), "a graph list marks its element field");
+        assertEquals(
+            Map.of(ArrowExport.GRAPH_VALUE_METADATA, "node"),
+            list.getChildren().getFirst().getMetadata());
+      }
+      stream.release();
+    }
+  }
+
+  @Test
+  void pathsRoundTripOverTheResultBuffersWithoutAConversionCopy() throws IOException {
+    List<ResultBatch> batches = pathBatches(70, 2_048, 1);
+    List<Object[]> expected = ArrowNestedExportTest.values(batches);
+    List<long[]> owned = new ArrayList<>();
+    for (ResultBatch batch : batches) {
+      for (PublicationRetain retain : batch.publish().retains()) {
+        long start = retain.addressForDiagnostics();
+        owned.add(new long[] {start, start + retain.buffer().capacity()});
+        retain.close();
+      }
+    }
+    long copiesBefore = holder.governor().metrics().snapshot().totalCopiedBytes();
+    int row = 0;
+    int checked = 0;
+    try (BufferAllocator consumer = new RootAllocator();
+        ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
+      export(pathStream(batches), stream);
+      try (ArrowReader imported = Data.importArrayStream(consumer, stream)) {
+        VectorSchemaRoot root = imported.getVectorSchemaRoot();
+        while (imported.loadNextBatch()) {
+          for (int i = 0; i < root.getRowCount(); i++, row++) {
+            for (int c = 0; c < PATH_NAMES.size(); c++) {
+              assertEquals(
+                  expected.get(row)[c],
+                  arrow(root.getVector(c), i),
+                  PATH_NAMES.get(c) + " row " + row);
+              assertEquals(pathRow(row)[c], expected.get(row)[c], "Java batch value of row " + row);
+            }
+          }
+          List<ArrowBuf> data = new ArrayList<>();
+          for (FieldVector vector : root.getFieldVectors()) {
+            dataBuffers(vector, data);
+          }
+          for (ArrowBuf buffer : data) {
+            if (buffer.capacity() > 0) {
+              assertInside(owned, buffer);
+              checked++;
+            }
+          }
+        }
+      }
+    }
+    assertEquals(expected.size(), row);
+    assertTrue(checked > 20, "checked " + checked);
+    assertEquals(0, memory.status().exportCopiedBytes(), "no nested conversion copy");
+    assertEquals(
+        copiesBefore,
+        holder.governor().metrics().snapshot().totalCopiedBytes(),
+        "export adds no normalization or flattening copy");
+  }
+
   @Test
   void aFieldLessOrNestedValueFailsBeforeAnyBatchIsTakenOrRetained() {
     long reserved = holder.governor().outstandingBytes();
@@ -448,7 +601,11 @@ class ArrowGraphValueExportTest {
         List.of(
             LogicalType.NODE,
             LogicalType.REL,
-            LogicalType.list(NODE),
+            LogicalType.list(LogicalType.list(NODE)),
+            LogicalType.withExtraTypeInfo(
+                io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId
+                    .RECURSIVE_REL,
+                new LogicalType.StructTypeInfo(List.of())),
             LogicalType.struct(List.of(new StructField("n", REL))))) {
       UnsupportedFeatureException failure =
           assertThrows(
@@ -500,8 +657,34 @@ class ArrowGraphValueExportTest {
   private long heapBytesPerBatch(int rows, int count) throws IOException {
     int[] sizes = new int[count];
     java.util.Arrays.fill(sizes, rows);
-    List<ResultBatch> batches = batches(sizes);
-    ResultStreamReader reader = stream(batches);
+    return heapBytesPerBatch(stream(batches(sizes)), count);
+  }
+
+  /** The path schema nodes: path, two lists and their elements, then the node list. */
+  static final int PATH_SCHEMA_NODES =
+      (1 + 1 + (1 + 3 + 1 + 1 + 1 + 1 + 2) + 1 + (1 + 3 * 3 + 1 + 1 + 1))
+          + (1 + (1 + 3 + 1 + 1 + 1 + 1 + 2));
+
+  /** As for node and relationship values, a warmed path batch allocates a constant per node. */
+  @Test
+  void aWarmedPathBatchAllocatesAConstantPerSchemaNodeIndependentOfRows() throws IOException {
+    int[] few = new int[24];
+    java.util.Arrays.fill(few, 1_024);
+    int[] many = new int[12];
+    java.util.Arrays.fill(many, 16_384);
+    long fewBytes = heapBytesPerBatch(pathStream(pathBatches(few)), few.length);
+    long manyBytes = heapBytesPerBatch(pathStream(pathBatches(many)), many.length);
+    String measured =
+        "1,024 rows: " + fewBytes + " B/batch, 16,384 rows: " + manyBytes + " B/batch";
+    assertTrue(
+        Math.abs(fewBytes - manyBytes) <= ArrowNestedExportTest.BATCH_BYTES_TOLERANCE, measured);
+    for (long bytes : new long[] {fewBytes, manyBytes}) {
+      assertTrue(
+          bytes <= ArrowNestedExportTest.BATCH_BYTES_PER_SCHEMA_NODE * PATH_SCHEMA_NODES, measured);
+    }
+  }
+
+  private long heapBytesPerBatch(ResultStreamReader reader, int count) throws IOException {
     com.sun.management.ThreadMXBean threads =
         (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean();
     long thread = Thread.currentThread().threadId();

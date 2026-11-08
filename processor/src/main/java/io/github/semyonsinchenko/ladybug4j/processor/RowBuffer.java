@@ -93,8 +93,11 @@ final class RowBuffer implements AutoCloseable {
     final Buffer offsets = new Buffer();
     final Buffer bytes = new Buffer();
     final Buffer validity = new Buffer();
-    // Nested columns only: the shared operations and the materialized value tree.
-    final NestedValues nested;
+    // Nested columns only: the shared operations and the materialized value tree. A result batch
+    // borrows its sink's worker-local operations until hand-off (lentNested), so their scratch is
+    // reused across batches; it never closes or accounts borrowed ones.
+    NestedValues nested;
+    final boolean lentNested;
     // The logical bytes of the store's buffers borrowed from a hash-table chunk; zero otherwise.
     long borrowedStoreBytes;
     ValueVector store;
@@ -102,10 +105,12 @@ final class RowBuffer implements AutoCloseable {
     VectorView storeView;
     long bytesUsed;
 
-    Column(VectorLayout layout, MemoryGovernor governor) {
+    Column(VectorLayout layout, MemoryGovernor governor, NestedValues lent) {
       this.form = ValueForm.of(layout);
       this.layout = layout;
-      this.nested = form.nested() ? new NestedValues(layout, governor) : null;
+      this.lentNested = lent != null;
+      this.nested =
+          !form.nested() ? null : lent != null ? lent : new NestedValues(layout, governor);
     }
   }
 
@@ -131,14 +136,17 @@ final class RowBuffer implements AutoCloseable {
         INITIAL_ROWS,
         INITIAL_STRING_BYTES,
         false,
-        false);
+        false,
+        null);
   }
 
   /**
    * A result-batch buffer: one byte per Boolean, a first allocation of {@code initialRows} rows,
    * and string bytes starting at {@code initialStringBytes}, so a batch sized from its predecessor
    * never grows its fixed-width columns. Its copies are counted in {@code copies}, the query's
-   * metrics, while {@code governor} reserves its bytes.
+   * metrics, while {@code governor} reserves its bytes. A nested column borrows {@code lent[c]}
+   * when {@code lent} is not {@code null}: the producing worker's operations for that column,
+   * returned by {@link #returnLentNested} before the batch leaves the worker.
    */
   static RowBuffer forResultBatch(
       List<VectorLayout> layouts,
@@ -146,9 +154,22 @@ final class RowBuffer implements AutoCloseable {
       MemoryScope scope,
       MemoryMetrics copies,
       long initialRows,
-      long initialStringBytes) {
+      long initialStringBytes,
+      NestedValues[] lent) {
     return new RowBuffer(
-        layouts, governor, scope, copies, initialRows, initialStringBytes, false, false);
+        layouts, governor, scope, copies, initialRows, initialStringBytes, false, false, lent);
+  }
+
+  /**
+   * Drops the borrowed nested operations, so the batch no longer reaches the worker's scratch once
+   * another thread reads it; a published result batch is only read through its store.
+   */
+  void returnLentNested() {
+    for (Column column : columns) {
+      if (column.lentNested) {
+        column.nested = null;
+      }
+    }
   }
 
   /**
@@ -165,7 +186,8 @@ final class RowBuffer implements AutoCloseable {
         initialRows,
         MemorySizes.checkedMultiply(initialRows, HASH_TABLE_STRING_BYTES_PER_ROW),
         true,
-        false);
+        false,
+        null);
   }
 
   /**
@@ -182,6 +204,10 @@ final class RowBuffer implements AutoCloseable {
     long[] sizes = new long[3 * layouts.size()];
     int n = 0;
     for (VectorLayout layout : layouts) {
+      // A nested column's tree may have used the slots reserved for the columns after it.
+      if (n + 3 > sizes.length) {
+        sizes = Arrays.copyOf(sizes, n + 3 * layouts.size());
+      }
       sizes[n++] = validityBytes;
       switch (ValueForm.of(layout)) {
         case FIXED_1, FIXED_2, FIXED_4, FIXED_8, FIXED_16 ->
@@ -232,7 +258,8 @@ final class RowBuffer implements AutoCloseable {
             rows,
             MemorySizes.checkedMultiply(rows, HASH_TABLE_STRING_BYTES_PER_ROW),
             true,
-            true);
+            true,
+            null);
     long[] sizes = chunkBufferBytes(layouts, rows);
     int member = firstMember;
     int n = 0;
@@ -299,7 +326,8 @@ final class RowBuffer implements AutoCloseable {
       long initialRows,
       long initialStringBytes,
       boolean packedBooleans,
-      boolean borrowedRegion) {
+      boolean borrowedRegion,
+      NestedValues[] lent) {
     if (initialRows < 1) {
       throw new IllegalArgumentException("initialRows must be positive: " + initialRows);
     }
@@ -312,7 +340,7 @@ final class RowBuffer implements AutoCloseable {
     this.metrics = copies;
     this.columns = new Column[layouts.size()];
     for (int c = 0; c < columns.length; c++) {
-      columns[c] = new Column(layouts.get(c), governor);
+      columns[c] = new Column(layouts.get(c), governor, lent == null ? null : lent[c]);
     }
   }
 
@@ -423,9 +451,49 @@ final class RowBuffer implements AutoCloseable {
 
   /**
    * Copies rows {@code [start, start + count)} of every column into {@code vectors[c]} rows {@code
-   * [0, count)}.
+   * [0, count)}, nested columns through the buffer's own operations: for a single reader.
    */
   long copyRows(long start, int count, ValueVector[] vectors) {
+    return copyRows(start, count, vectors, null);
+  }
+
+  /**
+   * The nested operations one reading worker passes to {@link #copyRows(long, int, ValueVector[],
+   * NestedValues[])}: one per nested column of {@code layouts}, {@code null} for the others, owned
+   * and closed by that worker. A finalized buffer is read by several workers at once, and nested
+   * operations hold traversal scratch, so concurrent readers never share the buffer's own.
+   */
+  static NestedValues[] readers(List<VectorLayout> layouts, MemoryGovernor governor) {
+    NestedValues[] readers = new NestedValues[layouts.size()];
+    try {
+      for (int c = 0; c < readers.length; c++) {
+        if (ValueForm.of(layouts.get(c)).nested()) {
+          readers[c] = new NestedValues(layouts.get(c), governor);
+        }
+      }
+    } catch (RuntimeException | Error failure) {
+      RuntimeException closing = closeReaders(readers, null);
+      if (closing != null) {
+        failure.addSuppressed(closing);
+      }
+      throw failure;
+    }
+    return readers;
+  }
+
+  /** Closes {@link #readers}, recording a failure after {@code primary} instead of throwing it. */
+  static RuntimeException closeReaders(NestedValues[] readers, RuntimeException primary) {
+    for (NestedValues reader : readers) {
+      primary = Cleanup.close(reader, primary);
+    }
+    return primary;
+  }
+
+  /**
+   * {@link #copyRows(long, int, ValueVector[])} with nested columns copied through the calling
+   * worker's {@code readers} from {@link #readers}, or the buffer's own when {@code null}.
+   */
+  long copyRows(long start, int count, ValueVector[] vectors, NestedValues[] readers) {
     long copied = 0;
     for (int c = 0; c < columns.length; c++) {
       Column column = columns[c];
@@ -473,8 +541,9 @@ final class RowBuffer implements AutoCloseable {
         }
         case LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
             copied +=
-                column.nested.appendRange(
-                    column.store.storeView(), Math.toIntExact(start), count, vectors[c], 0);
+                (readers == null ? column.nested : readers[c])
+                    .appendRange(
+                        column.store.storeView(), Math.toIntExact(start), count, vectors[c], 0);
       }
     }
     copiedBytes += copied;
@@ -781,7 +850,7 @@ final class RowBuffer implements AutoCloseable {
         // A chunk tree's borrowed members are the chunk's bytes, counted with its owner.
         total += column.store.allocatedTreeBytes() - column.borrowedStoreBytes;
       }
-      if (column.nested != null) {
+      if (column.nested != null && !column.lentNested) {
         total += column.nested.accountedScratchBytes();
       }
     }
@@ -985,7 +1054,7 @@ final class RowBuffer implements AutoCloseable {
         column.store = null;
         column.storeView = null;
       }
-      if (column.nested != null) {
+      if (column.nested != null && !column.lentNested) {
         column.nested.close();
       }
     }

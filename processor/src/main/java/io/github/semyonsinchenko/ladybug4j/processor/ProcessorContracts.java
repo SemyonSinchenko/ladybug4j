@@ -673,9 +673,22 @@ public final class ProcessorContracts {
           "RecursiveExtend",
           "LBJ-processor-recursive-extend",
           Set.of(StateOwnership.IMMUTABLE_PLAN, StateOwnership.EXECUTION_GLOBAL),
-          "variable-length walk, TRAIL and ACYCLIC patterns without path values (path values:"
-              + " LBJ-binder-recursive-path until change 114); shortest paths unsupported until"
-              + " change 144");
+          "variable-length walk, TRAIL and ACYCLIC patterns, with path tracking for directed"
+              + " patterns whose path value is used: each row also carries the path's intermediate"
+              + " node IDs and relationship IDs, enumerated through parent recording; shortest"
+              + " paths unsupported until change 144");
+
+  /** PathPropertyProbe: the recursive relationship's value over a tracking extend (change 114). */
+  public static final SupportEntry PATH_PROPERTY_PROBE =
+      implemented(
+          "processor",
+          "PathPropertyProbe",
+          "LBJ-processor-path-property-probe",
+          Set.of(StateOwnership.IMMUTABLE_PLAN, StateOwnership.WORKER_LOCAL),
+          "RECURSIVE_REL values of directed patterns: element _ID from the tracking extend,"
+              + " _LABEL by table ID, stored _SRC/_DST, and properties gathered from ID-keyed node"
+              + " and relationship hash-join build sides, elements left to right in the pattern; a"
+              + " missing build row is an invariant failure");
 
   /** Deferred physical contract CountRelTable. */
   public static final SupportEntry COUNT_REL_TABLE =
@@ -755,6 +768,7 @@ public final class ProcessorContracts {
         DISTINCT,
         ORDER_BY,
         RECURSIVE_EXTEND,
+        PATH_PROPERTY_PROBE,
         COUNT_REL_TABLE,
         PHYSICAL_OPERATOR_KIND);
   }

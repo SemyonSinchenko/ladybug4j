@@ -534,6 +534,9 @@ public final class VectorLayout {
    * children - regardless of nullability.
    */
   public boolean sameShape(VectorLayout other) {
+    if (this == other) {
+      return true;
+    }
     if (form != other.form
         || byteWidth != other.byteWidth
         || listSize != other.listSize

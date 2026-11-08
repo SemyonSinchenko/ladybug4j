@@ -14,6 +14,8 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
+import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ListDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ListWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ValueWriter;
 import java.util.List;
@@ -21,8 +23,9 @@ import java.util.concurrent.CancellationException;
 
 /**
  * Native {@code ListLambdaEvaluator} ({@code src/expression_evaluator/lambda_evaluator.cpp}) for
- * {@code LIST_TRANSFORM} and {@code LIST_FILTER}: the lambda body runs in the list's element
- * domain, in bounded child batches, through ordinary evaluators and their generated kernels.
+ * {@code LIST_TRANSFORM}, {@code LIST_FILTER} and the quantifiers {@code ALL}, {@code ANY}, {@code
+ * NONE} and {@code SINGLE}: the lambda body runs in the list's element domain, in bounded child
+ * batches, through ordinary evaluators and their generated kernels.
  *
  * <p>Per batch, the selected parent rows are traversed in ascending order and their elements are
  * gathered, in order, into the child domain: the lambda variable's vector holds the elements, and
@@ -30,8 +33,11 @@ import java.util.concurrent.CancellationException;
  * holds each element's own parent value. When the child batch is full, and at the end, the body
  * evaluates once over it, and each element's result is appended to its parent's output list: the
  * body value for a transform, the element itself for a valid {@code true} filter predicate. A
- * parent list may span several child batches; a null parent stays null and an empty one empty.
- * Cancellation is checked before every child batch.
+ * quantifier counts each parent's valid {@code true} predicates instead and, when the parent's list
+ * closes, writes the {@code BOOL} its definition ({@link ListDefinitions}) gives for the count and
+ * the list size, as native {@code execQuantifierFunc}. A parent list may span several child
+ * batches; a null parent stays null and an empty one empty (a quantifier over it compares a zero
+ * count with a zero size). Cancellation is checked before every child batch.
  *
  * <p>Errors: the body's first error in element order, which is parent order, is reported with the
  * body's source and the failing element's parent row; the batch's result is then unpublished.
@@ -61,6 +67,11 @@ public final class ListLambdaEvaluator implements ExpressionEvaluator {
   private final ValueVector result;
   private final boolean flat;
   private final boolean listFlat;
+  // A quantifier's implementation and its per-parent-position true counts and list sizes, sized
+  // to the result capacity; null for a transform or filter.
+  private final ScalarImplementation quantifier;
+  private final int[] trueCounts;
+  private final int[] listSizes;
   private final SelectionCursor cursor = new SelectionCursor();
   // Child batch: the element row and parent position of each gathered element.
   private final int[] elementRows = new int[CHILD_BATCH];
@@ -99,6 +110,10 @@ public final class ListLambdaEvaluator implements ExpressionEvaluator {
     this.flat = parts.flatChunk != null;
     this.listFlat = list.isResultFlat();
     this.metrics = parts.metrics;
+    ScalarImplementation implementation = description.overload().scalarImplementation();
+    this.quantifier = implementation.isQuantifier() ? implementation : null;
+    this.trueCounts = quantifier == null ? null : new int[result.capacity()];
+    this.listSizes = quantifier == null ? null : new int[result.capacity()];
   }
 
   /** The parts created by {@link ExpressionEvaluators}, in creation order for cleanup. */
@@ -202,7 +217,10 @@ public final class ListLambdaEvaluator implements ExpressionEvaluator {
       }
     }
     VectorLayout layout = NestedVectors.layoutOf(parts.description.logicalType());
-    parts.output = new ListWriter(layout, governor);
+    // A quantifier writes one BOOL per parent and needs no list output cursor.
+    if (!parts.description.quantifier()) {
+      parts.output = new ListWriter(layout, governor);
+    }
     if (shared != null) {
       parts.result = ValueVector.allocate(layout, shared.capacity(), shared, governor, scope);
     } else {
@@ -243,7 +261,9 @@ public final class ListLambdaEvaluator implements ExpressionEvaluator {
     result.resetForReuse();
     result.setBaseAndCount(0, lastPosition + 1);
     try {
-      output.bind(result);
+      if (output != null) {
+        output.bind(result);
+      }
       pending = 0;
       events = 0;
       copiedBytes = 0;
@@ -279,8 +299,10 @@ public final class ListLambdaEvaluator implements ExpressionEvaluator {
         } while (done < size);
       }
       flush();
-      output.finish();
-      copiedBytes += output.takeCopiedBytes();
+      if (output != null) {
+        output.finish();
+        copiedBytes += output.takeCopiedBytes();
+      }
       if (copiedBytes > 0) {
         metrics.recordCopy(CopyReason.RESULT, copiedBytes);
       }
@@ -333,6 +355,12 @@ public final class ListLambdaEvaluator implements ExpressionEvaluator {
     int fixedRow =
         bodyFlat && count > 0 ? body.resultVector().state().selection().lastPosition() : 0;
     VectorView kept = count > 0 ? parameter.view() : null;
+    if (quantifier != null) {
+      countQuantified(values, bodyFlat, fixedRow);
+      pending = 0;
+      events = 0;
+      return;
+    }
     int element = 0;
     for (int e = 0; e < events; e++) {
       int position = eventPositions[e];
@@ -371,6 +399,55 @@ public final class ListLambdaEvaluator implements ExpressionEvaluator {
     }
     pending = 0;
     events = 0;
+  }
+
+  /**
+   * The quantifier form of the pending events: each element's valid {@code true} predicate counts
+   * for its parent, and a closing parent gets the quantifier's {@code BOOL} of its count and size.
+   */
+  private void countQuantified(VectorView values, boolean bodyFlat, int fixedRow) {
+    int element = 0;
+    for (int e = 0; e < events; e++) {
+      int position = eventPositions[e];
+      byte flags = eventFlags[e];
+      if ((flags & NULL_PARENT) != 0) {
+        result.setNull(position);
+        continue;
+      }
+      if ((flags & OPENS) != 0) {
+        trueCounts[position] = 0;
+        listSizes[position] = 0;
+      }
+      int n = eventCounts[e];
+      int trues = 0;
+      for (int i = element; i < element + n; i++) {
+        int row = bodyFlat ? fixedRow : i;
+        if (values.isValid(row) && values.getBoolean(row)) {
+          trues++;
+        }
+      }
+      trueCounts[position] += trues;
+      listSizes[position] += n;
+      element += n;
+      if ((flags & CLOSES) != 0) {
+        result.setNonNull(position);
+        result.setBoolean(
+            position, quantify(quantifier, trueCounts[position], listSizes[position]));
+      }
+    }
+  }
+
+  /** The quantifier's definition over a parent's true count and list size. */
+  private static boolean quantify(ScalarImplementation quantifier, long trues, long size) {
+    if (quantifier == ScalarImplementation.QUANTIFIER_ALL) {
+      return ListDefinitions.all(trues, size);
+    }
+    if (quantifier == ScalarImplementation.QUANTIFIER_ANY) {
+      return ListDefinitions.any(trues, size);
+    }
+    return quantifier == ScalarImplementation.QUANTIFIER_NONE
+        ? ListDefinitions.none(trues, size)
+        : ListDefinitions.single(trues, size);
   }
 
   /** Copies the pending elements and their parents' captured values into the child domain. */
@@ -417,7 +494,9 @@ public final class ListLambdaEvaluator implements ExpressionEvaluator {
     } else {
       result.close();
     }
-    output.close();
+    if (output != null) {
+      output.close();
+    }
     for (ValueWriter writer : captureWriters) {
       writer.close();
     }

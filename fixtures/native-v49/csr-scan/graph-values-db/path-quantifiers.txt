@@ -1,0 +1,20 @@
+(0 tuples)
+(0 columns)
+Time: <nondeterministic timings stripped>
+mode set as csv
+a.id,b.id,"+(0,._LENGTH)","ANY(RELS(p),r->r.w > 5)","None(RELS(p),r->r.w > 5)","Single(NODES(p),n->n.id = a.id)"
+0,0,2,True,False,False
+0,1000,1,False,True,True
+0,1000,3,True,False,False
+5,10,2,True,False,True
+5,1005,1,False,True,True
+5,1010,3,True,False,True
+10,20,2,True,False,True
+10,1010,1,True,False,True
+10,1020,3,True,False,True
+15,30,2,True,False,True
+15,1015,1,False,True,True
+15,1030,3,True,False,True
+(12 tuples)
+(6 columns)
+Time: <nondeterministic timings stripped>

@@ -383,7 +383,7 @@ public final class PipelineFixture implements AutoCloseable {
       return null;
     }
     return switch (table.columnType(column)) {
-      case LIST, ARRAY, STRUCT, MAP, UNION, NODE, REL -> nested(table, row, column);
+      case LIST, ARRAY, STRUCT, MAP, UNION, NODE, REL, RECURSIVE_REL -> nested(table, row, column);
       case INTERNAL_ID -> table.getInternalId(row, column);
       case STRING -> table.getString(row, column);
       case BOOL -> table.getBoolean(row, column);

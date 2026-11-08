@@ -104,6 +104,7 @@ class TypesTest {
       EnumSet.of(
           LogicalTypeId.NODE,
           LogicalTypeId.REL,
+          LogicalTypeId.RECURSIVE_REL,
           LogicalTypeId.INTERNAL_ID,
           LogicalTypeId.BOOL,
           LogicalTypeId.INT64,
@@ -142,7 +143,7 @@ class TypesTest {
           LogicalTypeId.POINTER,
           LogicalTypeId.UUID,
           LogicalTypeId.JSON);
-  private static final Set<LogicalTypeId> NONE = EnumSet.of(LogicalTypeId.RECURSIVE_REL);
+  private static final Set<LogicalTypeId> NONE = EnumSet.noneOf(LogicalTypeId.class);
 
   private static final Path CHANGES = Path.of("../openspec/changes");
 
@@ -275,8 +276,8 @@ class TypesTest {
     assertEquals("112", LogicalTypeId.UNION.since());
     assertEquals("113", LogicalTypeId.NODE.since());
     assertEquals("113", LogicalTypeId.REL.since());
-    assertEquals("02", LogicalTypeId.RECURSIVE_REL.since());
-    assertEquals(TypeSupport.NONE, LogicalTypeId.RECURSIVE_REL.support());
+    assertEquals("114", LogicalTypeId.RECURSIVE_REL.since());
+    assertEquals(TypeSupport.QUERY, LogicalTypeId.RECURSIVE_REL.support());
     assertEquals("42.1", LogicalTypeId.INT128.since());
   }
 }

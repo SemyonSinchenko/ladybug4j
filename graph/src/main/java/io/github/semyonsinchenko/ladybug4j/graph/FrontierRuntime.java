@@ -808,6 +808,11 @@ public final class FrontierRuntime implements AutoCloseable {
     return tableIds[table];
   }
 
+  /** The catalog ID of the relationship table a parent record's edge index names. */
+  long relTableId(int relTable) {
+    return relTableIds[relTable];
+  }
+
   /** Head of one node's parent list for the current recording run, or -1 when unreached. */
   long nodeHead(int table, long offset) {
     Node node = nodes[table];

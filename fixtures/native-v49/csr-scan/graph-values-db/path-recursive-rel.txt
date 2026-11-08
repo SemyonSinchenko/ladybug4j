@@ -1,0 +1,18 @@
+(0 tuples)
+(0 columns)
+Time: <nondeterministic timings stripped>
+mode set as csv
+a.id,b.id,e,NODES(e),SIZE(RELS(e))
+0,1,"{_NODES: [], _RELS: [(0:0)-{_LABEL: KNOWS, _ID: 4:0, since: 2010-02-01, w: 1}->(0:1)]}",[],1
+0,3,"{_NODES: [], _RELS: [(0:0)-{_LABEL: KNOWS, _ID: 4:1, since: 2010-02-01, w: 3}->(0:3)]}",[],1
+7,8,"{_NODES: [], _RELS: [(0:7)-{_LABEL: KNOWS, _ID: 4:2, since: 2010-02-08, w: 71}->(0:8)]}",[],1
+7,10,"{_NODES: [], _RELS: [(0:7)-{_LABEL: KNOWS, _ID: 4:3, w: 73}->(0:10)]}",[],1
+14,15,"{_NODES: [], _RELS: [(0:14)-{_LABEL: KNOWS, _ID: 4:4, since: 2010-02-15, w: 141}->(0:15)]}",[],1
+14,17,"{_NODES: [], _RELS: [(0:14)-{_LABEL: KNOWS, _ID: 4:5, since: 2010-02-15, w: 143}->(0:17)]}",[],1
+21,22,"{_NODES: [], _RELS: [(0:21)-{_LABEL: KNOWS, _ID: 4:6, since: 2010-02-22, w: 211}->(0:22)]}",[],1
+21,24,"{_NODES: [], _RELS: [(0:21)-{_LABEL: KNOWS, _ID: 4:7, since: 2010-02-22, w: 213}->(0:24)]}",[],1
+28,29,"{_NODES: [], _RELS: [(0:28)-{_LABEL: KNOWS, _ID: 4:8, since: 2010-02-01}->(0:29)]}",[],1
+28,31,"{_NODES: [], _RELS: [(0:28)-{_LABEL: KNOWS, _ID: 4:9, since: 2010-02-01, w: 283}->(0:31)]}",[],1
+(10 tuples)
+(5 columns)
+Time: <nondeterministic timings stripped>

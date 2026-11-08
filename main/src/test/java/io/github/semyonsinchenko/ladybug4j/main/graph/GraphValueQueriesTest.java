@@ -62,9 +62,11 @@ import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -823,6 +825,115 @@ class GraphValueQueriesTest {
       }
     }
     assertTrue(deniedMidBuild > 0, "no limit denied the build after it aggregated a batch");
+  }
+
+  /**
+   * The pipelines whose sinks are a path-property probe's build sides: hash-join builds keyed by an
+   * unnamed intermediate node's or relationship's {@code _ID} (change 114).
+   */
+  private static Set<Integer> pathBuildPipelines(PhysicalPlan plan) {
+    Set<Integer> result = new HashSet<>();
+    for (Pipeline pipeline : plan.pipelines()) {
+      if (pipeline.sink().type() == PhysicalOperatorType.HASH_JOIN_BUILD
+          && pipeline.sink().describe().startsWith("keys=[._ID]")) {
+        result.add(pipeline.id());
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Change 114 scenario "Cancellation during probe": a path value query is cancelled at every scan
+   * batch in turn, which covers the node and relationship build sides of its path-property probe,
+   * and denied by a sweep of memory limits; with 1 and 3 workers every failure leaves no governed
+   * bytes, owners or leases, and some cancellation and some denial land in a build side.
+   */
+  @Test
+  void pathPropertyProbeBuildsReleaseEverythingWhenCancelledOrDenied() {
+    String query = "MATCH (a:P)-[e:KNOWS*1..2]->(b:P) RETURN e";
+    for (int threads : new int[] {1, 3}) {
+      Set<Integer> buildCancels = new HashSet<>();
+      Set<Integer> builds = null;
+      for (int cancelAt = 1; cancelAt <= 8; cancelAt++) {
+        MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+        AtomicReference<ExecutionContext> context = new AtomicReference<>();
+        AtomicInteger batches = new AtomicInteger();
+        int target = cancelAt;
+        PhysicalPlan plan =
+            mapOver(
+                storage,
+                observedView(
+                    () -> {
+                      if (batches.incrementAndGet() == target) {
+                        context.get().cancel();
+                      }
+                    }),
+                query);
+        builds = pathBuildPipelines(plan);
+        try {
+          executeUnder(plan, governor, threads, context);
+        } catch (QueryExecutionException cancelled) {
+          assertEquals(QueryExecutionException.CANCELLED, cancelled.diagnosticId(), threads + "");
+          if (builds.contains(cancelled.pipelineId())) {
+            buildCancels.add(cancelled.pipelineId());
+          }
+        } finally {
+          assertReleased(governor, threads + " threads at " + cancelAt);
+        }
+      }
+      assertEquals(2, builds.size(), "node and relationship build sides");
+      assertEquals(builds, buildCancels, threads + " threads: cancelled in each build side");
+    }
+    for (int threads : new int[] {1, 3}) {
+      int deniedInBuild = 0;
+      for (long limit = 1L << 16; limit <= 1L << 23; limit <<= 1) {
+        MemoryGovernor governor = new MemoryGovernor(limit, new MemoryMetrics());
+        PhysicalPlan plan = mapOver(storage, storage.view(), query);
+        try {
+          executeUnder(plan, governor, threads, new AtomicReference<>());
+        } catch (QueryExecutionException failure) {
+          assertEquals(QueryExecutionException.MEMORY_LIMIT, failure.diagnosticId(), limit + "");
+          if (pathBuildPipelines(plan).contains(failure.pipelineId())) {
+            deniedInBuild++;
+          }
+        } finally {
+          assertReleased(governor, threads + " threads, limit " + limit);
+        }
+      }
+      assertTrue(deniedInBuild > 0, threads + " threads: no limit denied a path build side");
+    }
+  }
+
+  /** Governed bytes, owners and leases are back at baseline; closes {@code governor}. */
+  private static void assertReleased(MemoryGovernor governor, String what) {
+    assertEquals(0, governor.outstandingBytes(), what + ": native bytes at baseline");
+    MemoryMetrics.Snapshot snapshot = governor.metrics().snapshot();
+    assertEquals(0, snapshot.ownersOutstanding(), what + ": owners released");
+    assertEquals(0, snapshot.leasesOutstanding(), what + ": leases released");
+    governor.close();
+  }
+
+  /** Change 114: path values are the same whatever the worker count. */
+  @Test
+  void pathValuesAreIndependentOfTheWorkerCount() {
+    String query =
+        "MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) RETURN a.id, b.id, p, rels(p), is_trail(p)";
+    List<List<Object>> one = null;
+    for (int threads : new int[] {1, 3}) {
+      List<List<Object>> rows =
+          new ArrayList<>(
+              InMemoryQueries.execute(
+                  storage,
+                  InMemoryQueries.map(storage, InMemoryStatistics.of(storage), query),
+                  ExecutionOptions.withThreads(threads)));
+      rows.sort(java.util.Comparator.comparing(Object::toString));
+      if (one == null) {
+        one = rows;
+        assertTrue(!rows.isEmpty(), "the graph has paths");
+      } else {
+        assertEquals(one, rows, threads + " threads");
+      }
+    }
   }
 
   /** A node table whose scans call {@code onBatch} on entry to every {@code next}. */

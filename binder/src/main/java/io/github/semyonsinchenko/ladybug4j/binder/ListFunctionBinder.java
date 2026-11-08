@@ -63,6 +63,8 @@ final class ListFunctionBinder {
       }
       case LIST_TRANSFORM -> lambda("LIST_TRANSFORM", children, false, span);
       case LIST_FILTER -> lambda("LIST_FILTER", children, true, span);
+      case QUANTIFIER_ALL, QUANTIFIER_ANY, QUANTIFIER_NONE, QUANTIFIER_SINGLE ->
+          quantifier(overload.name(), children, span);
       case UNIMPLEMENTED,
           EQUALS,
           NOT_EQUALS,
@@ -89,7 +91,13 @@ final class ListFunctionBinder {
           UNION_TAG,
           UNION_EXTRACT,
           LABEL,
-          PATTERN_PACK ->
+          PATTERN_PACK,
+          PATH_PACK,
+          PATH_NODES,
+          PATH_RELS,
+          IS_TRAIL,
+          IS_ACYCLIC,
+          PROPERTIES ->
           throw new IllegalArgumentException(implementation + " is not a list function");
     };
   }
@@ -288,6 +296,29 @@ final class ListFunctionBinder {
     LogicalType result =
         filter ? LogicalType.list(CastRules.elementType(list)) : LogicalType.list(lambda.type());
     return new Binding(List.of(list, lambda.type()), result);
+  }
+
+  /**
+   * Native {@code bindQuantifierFunc}: the arguments' own types and a {@code BOOL} result. Native
+   * reads the predicate as a {@code BOOL} without checking its type, so a predicate of another type
+   * is unsupported here.
+   */
+  private static Binding quantifier(String name, List<BoundExpression> children, SourceSpan span) {
+    BoundExpression lambda = children.get(1);
+    if (!(lambda instanceof LambdaExpression)) {
+      throw new BinderException(
+          ExpressionBinder.BINDER
+              + "The second argument of "
+              + name
+              + " should be a lambda expression but got "
+              + lambda.expressionType()
+              + ".",
+          span);
+    }
+    if (!lambda.type().equals(LogicalType.BOOL)) {
+      UnsupportedTypes.reject(name + " over a predicate of type " + lambda.type());
+    }
+    return new Binding(List.of(children.get(0).type(), lambda.type()), LogicalType.BOOL);
   }
 
   /** Native {@code ExceptionMessage::listFunctionIncompatibleChildrenType}. */

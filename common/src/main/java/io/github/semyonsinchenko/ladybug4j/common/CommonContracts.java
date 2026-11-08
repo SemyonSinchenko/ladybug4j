@@ -164,10 +164,11 @@ public final class CommonContracts {
               + "and map children, array child and size, and struct, union, node, and rel fields, "
               + "with maps and unions in native layout; structural identity with cached hashes, "
               + "native type names, and physical types from the contract, decimals by precision; "
-              + "expression types NODE, REL, INTERNAL_ID, INT64, STRING, DATE, and BOOL, and LIST, "
-              + "ARRAY, STRUCT, MAP and UNION types whose every descendant is one of them, where a "
-              + "NODE or REL must be a complete top-level value; other parameterized types are "
-              + "declarations only");
+              + "expression types NODE, REL, RECURSIVE_REL, INTERNAL_ID, INT64, STRING, DATE, and "
+              + "BOOL, and LIST, ARRAY, STRUCT, MAP and UNION types whose every descendant is one "
+              + "of them, where a NODE or REL must be a complete top-level value, the element of a "
+              + "top-level graph list, or the element of a path's list, and a RECURSIVE_REL a "
+              + "complete top-level path; other parameterized types are declarations only");
 
   /** The one shared serialized native logical-type vocabulary. */
   public static final SupportEntry SERIALIZED_LOGICAL_TYPE =
@@ -364,7 +365,8 @@ public final class CommonContracts {
           "structural execution layouts of complete LIST, ARRAY, STRUCT, MAP (as a list of"
               + " KEY/VALUE structs), and UNION (as a dense union of its members, with an"
               + " execution-only parent validity bitmap) types, leaving native type declarations"
-              + " unchanged; NODE, REL, RECURSIVE_REL, extension and unsupported leaf layouts fail"
+              + " unchanged; complete NODE, REL and RECURSIVE_REL values as structs of their"
+              + " fields; field-less graph values, extension and unsupported leaf layouts fail"
               + " with the stable diagnostic; queries, the list functions and native node scans"
               + " use every admitted shape's layout");
 

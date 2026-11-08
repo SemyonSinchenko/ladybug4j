@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.PathPropertyProbe;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
@@ -43,13 +44,18 @@ final class PlanBuilder {
   private final List<BoundExpression> conjuncts;
   private final Map<String, List<PropertyExpression>> properties;
 
+  /** Unique names of the read node values and tracked recursive relationships. */
+  private final Set<String> valueVariables;
+
   PlanBuilder(
       QueryGraphContext context,
       List<BoundExpression> conjuncts,
-      Map<String, List<PropertyExpression>> properties) {
+      Map<String, List<PropertyExpression>> properties,
+      Set<String> valueVariables) {
     this.context = context;
     this.conjuncts = List.copyOf(conjuncts);
     this.properties = properties;
+    this.valueVariables = Set.copyOf(valueVariables);
   }
 
   QueryGraphContext context() {
@@ -298,10 +304,62 @@ final class PlanBuilder {
               child);
       nodePredicateChild = Optional.of(child);
     }
-    LogicalOperator probe =
+    RecursiveExtend extend =
         new RecursiveExtend(
             bound, nbr, rel, direction, nodePredicateChild, OptionalLong.empty(), false, false);
+    LogicalOperator probe =
+        valueVariables.contains(rel.uniqueName())
+            ? pathPropertyProbe(extend.tracking(), rel, bound, direction)
+            : extend;
     return hashJoin(probe, plan, List.of(bound.internalId()), List.of());
+  }
+
+  /**
+   * Native {@code appendRecursiveExtend} with {@code TRACK_PATH} (change 114, D4): the
+   * path-property probe over the tracking extend, with a node build side scanning the intermediate
+   * node tables with the node value's properties, and a relationship build side extending from them
+   * with the relationship value's properties and {@code _ID}; each side only when its value has
+   * properties.
+   */
+  private static LogicalOperator pathPropertyProbe(
+      RecursiveExtend extend, RelExpression rel, NodeExpression bound, ExtendDirection direction) {
+    RecursiveInfo info = rel.recursive().orElseThrow();
+    NodeExpression node = info.node();
+    Optional<LogicalOperator> nodeBuild = Optional.empty();
+    if (!info.nodeProperties().isEmpty()) {
+      nodeBuild =
+          Optional.of(
+              new ScanNodeTable(node, tableIds(node.entries()), info.nodeProperties(), List.of()));
+    }
+    Optional<LogicalOperator> relBuild = Optional.empty();
+    if (!info.relProperties().isEmpty()) {
+      relBuild = Optional.of(pathRelPropertyScan(info, direction));
+    }
+    boolean fromLeft = rel.leftNodeName().equals(bound.uniqueName());
+    return new PathPropertyProbe(rel, direction, fromLeft, extend, nodeBuild, relBuild);
+  }
+
+  /**
+   * Native {@code createPathRelPropertyScanPlan}: a scan of the intermediate node, an extension in
+   * the recursive extend's direction to a copy of it over the relationship tables with the
+   * relationship value's properties and {@code _ID}, and their projection. The comprehension's
+   * relationship has no endpoints, so its endpoints become the node and the copy here.
+   */
+  private static LogicalOperator pathRelPropertyScan(
+      RecursiveInfo info, ExtendDirection direction) {
+    NodeExpression node = info.node();
+    NodeExpression copy = PathTracking.nodeCopy(node);
+    RelExpression rel = PathTracking.endpointRel(info.rel(), node, copy, direction);
+    List<PropertyExpression> properties = new ArrayList<>(info.relProperties());
+    if (!properties.contains(rel.internalId())) {
+      properties.add(rel.internalId());
+    }
+    LogicalOperator scan = new ScanNodeTable(node, tableIds(node.entries()), List.of(), List.of());
+    LogicalOperator plan =
+        FlattenRules.flattenChildren(
+            new Extend(node, copy, rel, direction, properties, scan, List.of()));
+    return FlattenRules.flattenChildren(
+        new LogicalOperator.Projection(List.<BoundExpression>copyOf(properties), plan));
   }
 
   /** The properties a predicate reads, in first-use order. */

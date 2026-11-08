@@ -30,11 +30,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Seeded differential test of the list functions and lambdas: random lists with null parents, empty
- * lists, and null elements, projected after filters that leave all, sparse, and dense selections,
- * against the independent row reference evaluator, which calls the same per-value list definitions
- * over one-row vectors with its own row, null, and loop handling. Values and first errors must
- * agree.
+ * Seeded differential test of the list functions, lambdas and quantifiers: random lists with null
+ * parents, empty lists, and null elements, projected after filters that leave all, sparse, and
+ * dense selections, against the independent row reference evaluator, which calls the same per-value
+ * list definitions over one-row vectors with its own row, null, and loop handling. Values and first
+ * errors must agree.
  */
 @Timeout(300)
 class ListDifferentialTest {
@@ -72,7 +72,14 @@ class ListDifferentialTest {
           // Two fallible body nodes failing at different elements and parents.
           "list_transform(n.l, x -> [10, 20][x] < [n.k][x])",
           "list_filter(n.l, x -> [x][n.k] > [1, 2, 3][x])",
-          "list_transform(n.m, y -> list_transform([y, n.k], z -> [7][z] = [8, 9][y]))");
+          "list_transform(n.m, y -> list_transform([y, n.k], z -> [7][z] = [8, 9][y]))",
+          // Change 114 quantifiers: per-parent counts with captured thresholds and errors.
+          "all(x IN n.l WHERE x > n.k)",
+          "any(x IN n.l WHERE x = n.k)",
+          "none(y IN n.s WHERE y = n.x)",
+          "single(x IN n.m WHERE x > 2)",
+          "any(z IN [n.l, n.m] WHERE all(w IN z WHERE w <> n.k))",
+          "single(x IN n.l WHERE [x][n.k] > 0)");
 
   private record Table(InMemoryTables tables, Map<String, List<Object>> columns) {}
 

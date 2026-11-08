@@ -179,7 +179,9 @@ final class TestExpressions {
             base,
             java.util.Optional.empty(),
             java.util.Optional.ofNullable(nodePredicate),
-            length);
+            length,
+            node.properties(),
+            List.of());
     return new RelExpression(
         uniqueName,
         base.variableName(),

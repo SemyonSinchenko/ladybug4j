@@ -136,7 +136,10 @@ public final class SupportMatrix {
     if (type == LogicalTypeId.ARRAY) {
       return "+w:<size>";
     }
-    if (type == LogicalTypeId.STRUCT || type == LogicalTypeId.NODE || type == LogicalTypeId.REL) {
+    if (type == LogicalTypeId.STRUCT
+        || type == LogicalTypeId.NODE
+        || type == LogicalTypeId.REL
+        || type == LogicalTypeId.RECURSIVE_REL) {
       return "+s";
     }
     if (type == LogicalTypeId.MAP) {
@@ -164,11 +167,19 @@ public final class SupportMatrix {
     }
     if (type == LogicalTypeId.NODE || type == LogicalTypeId.REL) {
       return common
-          + "; a top-level value only, as a struct of its fields in type order (_ID, _LABEL,"
+          + "; a top-level value, the element of a top-level graph list (list of l), or the"
+          + " element of a path's list, as a struct of its fields in type order (_ID, _LABEL,"
           + " properties for a node; _SRC, _DST, _LABEL, _ID, properties for a relationship),"
           + " with the field metadata entry "
           + ArrowExport.GRAPH_VALUE_METADATA
           + " = node or rel";
+    }
+    if (type == LogicalTypeId.RECURSIVE_REL) {
+      return common
+          + "; a top-level path value only, as a struct of the _NODES and _RELS lists (each a list"
+          + " of l, whose element is a node or relationship value), with the field metadata entry "
+          + ArrowExport.GRAPH_VALUE_METADATA
+          + " = path";
     }
     return common;
   }

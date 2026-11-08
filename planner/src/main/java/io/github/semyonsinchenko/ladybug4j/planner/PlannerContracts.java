@@ -28,7 +28,9 @@ public final class PlannerContracts {
           Set.of(),
           "deterministic statistics-free reference plans for single-part MATCH ... [WHERE] "
               + "RETURN queries, including recursive extends planned as native's "
-              + "appendRecursiveExtend without a path-property probe, and assembly of a complete"
+              + "appendRecursiveExtend, with path tracking and a path-property probe with its node"
+              + " and relationship build sides exactly when a path value is used, and assembly of a"
+              + " complete"
               + " plan from chosen query-graph plans; cost-based join order and access selection"
               + " are optimizer scope");
 

@@ -1,0 +1,22 @@
+(0 tuples)
+(0 columns)
+Time: <nondeterministic timings stripped>
+mode set as csv
+a.id,b.id,e._LENGTH,RELS(e),SIZE(NODES(e))
+0,0,2,"[(0:0)-{_LABEL: LIKES, _ID: 6:0, note: pq0}->(1:0),(1:0)-{_LABEL: LIKES, _ID: 7:0, w: 7, note: qp0}->(0:0)]",1
+0,1,1,"[(0:0)-{_LABEL: KNOWS, _ID: 4:0, since: 2010-02-01, w: 1}->(0:1)]",0
+0,3,1,"[(0:0)-{_LABEL: KNOWS, _ID: 4:1, since: 2010-02-01, w: 3}->(0:3)]",0
+0,1000,1,"[(0:0)-{_LABEL: LIKES, _ID: 6:0, note: pq0}->(1:0)]",0
+5,10,2,"[(0:5)-{_LABEL: LIKES, _ID: 6:1, w: 5, note: pq5}->(1:5),(1:5)-{_LABEL: LIKES, _ID: 7:5, w: 12}->(0:10)]",1
+5,1005,1,"[(0:5)-{_LABEL: LIKES, _ID: 6:1, w: 5, note: pq5}->(1:5)]",0
+7,8,1,"[(0:7)-{_LABEL: KNOWS, _ID: 4:2, since: 2010-02-08, w: 71}->(0:8)]",0
+7,10,1,"[(0:7)-{_LABEL: KNOWS, _ID: 4:3, w: 73}->(0:10)]",0
+7,1010,2,"[(0:7)-{_LABEL: KNOWS, _ID: 4:3, w: 73}->(0:10),(0:10)-{_LABEL: LIKES, _ID: 6:2, w: 10, note: pq10}->(1:10)]",1
+10,20,2,"[(0:10)-{_LABEL: LIKES, _ID: 6:2, w: 10, note: pq10}->(1:10),(1:10)-{_LABEL: LIKES, _ID: 7:10, w: 17, note: qp10}->(0:20)]",1
+10,1010,1,"[(0:10)-{_LABEL: LIKES, _ID: 6:2, w: 10, note: pq10}->(1:10)]",0
+14,15,1,"[(0:14)-{_LABEL: KNOWS, _ID: 4:4, since: 2010-02-15, w: 141}->(0:15)]",0
+14,17,1,"[(0:14)-{_LABEL: KNOWS, _ID: 4:5, since: 2010-02-15, w: 143}->(0:17)]",0
+14,1015,2,"[(0:14)-{_LABEL: KNOWS, _ID: 4:4, since: 2010-02-15, w: 141}->(0:15),(0:15)-{_LABEL: LIKES, _ID: 6:3, note: pq15}->(1:15)]",1
+(14 tuples)
+(5 columns)
+Time: <nondeterministic timings stripped>

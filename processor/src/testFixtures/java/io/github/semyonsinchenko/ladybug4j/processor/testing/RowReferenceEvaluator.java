@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.DateDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ListDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.StringDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
@@ -259,9 +260,10 @@ public final class RowReferenceEvaluator {
   }
 
   /**
-   * Native {@code list_transform} and {@code list_filter}: null for a null list; otherwise the body
-   * evaluated per element, in element order, with every lambda variable bound to the element and
-   * the parent row's values in scope. A filter keeps the elements whose body is a valid true.
+   * Native {@code list_transform}, {@code list_filter} and the quantifiers: null for a null list;
+   * otherwise the body evaluated per element, in element order, with every lambda variable bound to
+   * the element and the parent row's values in scope. A filter keeps the elements whose body is a
+   * valid true; a quantifier applies its definition to the count of valid true bodies.
    */
   private static Object listLambda(ScalarFunctionExpression function, Map<String, Object> row) {
     Object list = evaluate(function.children().getFirst(), row);
@@ -269,7 +271,27 @@ public final class RowReferenceEvaluator {
       return null;
     }
     LambdaExpression lambda = (LambdaExpression) function.children().get(1);
-    boolean filter = function.overload().scalarImplementation() == ScalarImplementation.LIST_FILTER;
+    ScalarImplementation implementation = function.overload().scalarImplementation();
+    if (implementation.isQuantifier()) {
+      long trues = 0;
+      for (Object element : (List<?>) list) {
+        Map<String, Object> scope = new HashMap<>(row);
+        for (BoundExpression.VariableExpression variable : lambda.variables()) {
+          scope.put(variable.uniqueName(), element);
+        }
+        if (keeps(evaluate(lambda.body(), scope))) {
+          trues++;
+        }
+      }
+      long size = ((List<?>) list).size();
+      return switch (implementation) {
+        case QUANTIFIER_ALL -> ListDefinitions.all(trues, size);
+        case QUANTIFIER_ANY -> ListDefinitions.any(trues, size);
+        case QUANTIFIER_NONE -> ListDefinitions.none(trues, size);
+        default -> ListDefinitions.single(trues, size);
+      };
+    }
+    boolean filter = implementation == ScalarImplementation.LIST_FILTER;
     List<Object> out = new ArrayList<>();
     for (Object element : (List<?>) list) {
       Map<String, Object> scope = new HashMap<>(row);

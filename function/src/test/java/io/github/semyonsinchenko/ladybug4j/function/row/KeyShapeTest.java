@@ -123,4 +123,26 @@ class KeyShapeTest {
     assertFalse(KeyShape.of(LogicalType.list(LogicalType.of(LogicalTypeId.DOUBLE))).orderable());
     assertTrue(KeyShape.of(LogicalType.list(LogicalType.INTERNAL_ID)).orderable());
   }
+
+  /** Change 114: paths and graph lists are admitted values but never keys. */
+  @Test
+  void pathsAndGraphListsHaveNoKeyShape() {
+    LogicalType node =
+        LogicalType.node(
+            List.of(
+                new StructField("_ID", LogicalType.INTERNAL_ID),
+                new StructField("_LABEL", LogicalType.STRING)));
+    LogicalType rel =
+        LogicalType.rel(
+            List.of(
+                new StructField("_SRC", LogicalType.INTERNAL_ID),
+                new StructField("_DST", LogicalType.INTERNAL_ID),
+                new StructField("_LABEL", LogicalType.STRING),
+                new StructField("_ID", LogicalType.INTERNAL_ID)));
+    LogicalType path = LogicalType.recursiveRel(node, rel);
+    for (LogicalType type : List.of(path, LogicalType.list(node), LogicalType.list(rel))) {
+      assertTrue(TypeAdmission.isQueryAdmitted(type), type.toString());
+      assertNull(KeyShape.ofOrNull(type), type.toString());
+    }
+  }
 }

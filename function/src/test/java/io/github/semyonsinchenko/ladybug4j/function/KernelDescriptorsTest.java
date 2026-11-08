@@ -72,11 +72,13 @@ class KernelDescriptorsTest {
       }
     }
     assertTrue(overloads > 30);
-    // LABEL and PATTERN_PACK are the internal descriptors: the binder's _LABEL rewrite and the
-    // node/rel pattern evaluator use them, name lookup never reaches them, so no registered
-    // overload names them. Their internal overloads still match them exactly.
+    // LABEL, PATTERN_PACK and PATH_PACK are the internal descriptors: the binder's _LABEL
+    // rewrite, the node/rel pattern evaluator and the path evaluator use them, name lookup never
+    // reaches them, so no registered overload names them. Their internal overloads still match
+    // them exactly.
     for (FunctionOverload internal :
-        List.of(FunctionRegistry.LABEL, FunctionRegistry.PATTERN_PACK)) {
+        List.of(
+            FunctionRegistry.LABEL, FunctionRegistry.PATTERN_PACK, FunctionRegistry.PATH_PACK)) {
       KernelDescriptor descriptor =
           KernelDescriptors.lookup(
                   internal.scalarImplementation(),
@@ -90,7 +92,8 @@ class KernelDescriptorsTest {
     registered.removeIf(
         d ->
             d.implementation() == ScalarImplementation.LABEL
-                || d.implementation() == ScalarImplementation.PATTERN_PACK);
+                || d.implementation() == ScalarImplementation.PATTERN_PACK
+                || d.implementation() == ScalarImplementation.PATH_PACK);
     assertEquals(Set.copyOf(registered), used, "descriptors without an overload");
   }
 
@@ -192,7 +195,11 @@ class KernelDescriptorsTest {
         .append("RANGE[INT64, INT64] -> v1\n")
         .append("RANGE[INT64, INT64, INT64] -> v1\n")
         .append("LIST_TRANSFORM[LIST, ANY] -> v1\n")
-        .append("LIST_FILTER[LIST, ANY] -> v1\n");
+        .append("LIST_FILTER[LIST, ANY] -> v1\n")
+        .append("QUANTIFIER_ALL[LIST, ANY] -> v1\n")
+        .append("QUANTIFIER_ANY[LIST, ANY] -> v1\n")
+        .append("QUANTIFIER_NONE[LIST, ANY] -> v1\n")
+        .append("QUANTIFIER_SINGLE[LIST, ANY] -> v1\n");
     for (String comparison :
         List.of(
             "EQUALS",
@@ -232,6 +239,13 @@ class KernelDescriptorsTest {
       expected.append(comparison).append("[STRUCT, STRUCT] -> v1\n");
     }
     expected
+        .append("PATH_PACK[ANY] -> v1\n")
+        .append("PATH_NODES[STRUCT] -> v1\n")
+        .append("PATH_RELS[STRUCT] -> v1\n")
+        .append("IS_TRAIL[STRUCT] -> v1\n")
+        .append("IS_ACYCLIC[STRUCT] -> v1\n")
+        .append("PROPERTIES[LIST, STRING] -> v1\n");
+    expected
         .append("COUNT[BOOL] -> v1\n")
         .append("COUNT[INT64] -> v1\n")
         .append("COUNT[INT32] -> v1\n")
@@ -248,7 +262,7 @@ class KernelDescriptorsTest {
         expected.append(minOrMax).append("[" + type + "] -> v1\n");
       }
     }
-    expected.append("bodies=af9af993b2d57d4b83628f8e7637b0408e5e32f385d799a5db20bcb08988332e\n");
+    expected.append("bodies=0df9a0c2a7baf313d31deb2a15a50330c9517466b8ea3a54bf6513e5d65e1bd4\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }

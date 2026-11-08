@@ -30,7 +30,14 @@ public final class BinderContracts {
               + " INTERNAL_ID, BOOL, INT64, STRING, and DATE, and LIST, ARRAY, STRUCT, MAP and"
               + " UNION values whose every descendant is admitted, node and relationship values of"
               + " directed patterns with the native field order and the LABEL rewrite for _LABEL,"
-              + " keyed by their internal ID for DISTINCT and grouping, with struct literals, named"
+              + " keyed by their internal ID for DISTINCT and grouping, RECURSIVE_REL values of"
+              + " named paths and recursive relationships over directed segments (comprehension"
+              + " projection lists, the native field union, intermediate nodes only for a"
+              + " recursive relationship), the path functions nodes, rels/relationships, is_trail,"
+              + " is_acyclic and two-argument properties, graph lists through size, extraction,"
+              + " slices, list_reverse, list_transform, list_filter and the quantifiers all, any,"
+              + " none and single, field access on node and relationship values that are not"
+              + " pattern variables, with struct literals, named"
               + " arguments, struct field access and id() over structs, the list functions and"
               + " lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP,"
               + " MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP,"
@@ -47,9 +54,13 @@ public final class BinderContracts {
               + " of undirected patterns, inside other values or list functions, or with a property"
               + " that is unreadable, has no common type, or is declared with a different type by"
               + " one bound table fail with the unsupported-types diagnostic; COLLECT and the user"
-              + " functions label() and labels() stay unsupported built-ins; path values fail with"
-              + " the stable recursive-path diagnostic; other valid constructs fail with stable"
-              + " diagnostics");
+              + " functions label() and labels(), the one-argument properties() and the named-path"
+              + " cost() stay unsupported built-ins; path values over undirected segments or with"
+              + " conflicting field types, and comparisons, keys, DISTINCT, grouping and aggregates"
+              + " over paths, graph lists and graph values that are not pattern variables fail"
+              + " with the unsupported-types diagnostic; quantifier predicates that do not use"
+              + " their variable fail with the unsupported-expressions diagnostic; other valid"
+              + " constructs fail with stable diagnostics");
 
   /** Native binder failures with exact text and source span. */
   public static final SupportEntry BINDER_EXCEPTION =
@@ -224,9 +235,23 @@ public final class BinderContracts {
           "bounds, semantic, the comprehension's intermediate node and relationship, the split"
               + " predicates, and the virtual INT64 path length");
 
-  /** Callable rejection path for recursive-path binding. */
+  /** Path-value admission of named paths and recursive relationship variables. */
   public static final SupportEntry RECURSIVE_PATH =
-      placeholder("binder", "RecursivePath", "LBJ-binder-recursive-path");
+      implemented(
+          "binder",
+          "RecursivePath",
+          "LBJ-binder-recursive-path",
+          PLAN,
+          "named path and recursive relationship values over directed segments as complete"
+              + " RECURSIVE_REL types: intermediate nodes only for a recursive relationship, the"
+              + " native field union for a named path, comprehension projection lists, NODES,"
+              + " RELS, IS_TRAIL, IS_ACYCLIC, two-argument PROPERTIES and the quantifiers over"
+              + " their lists; undirected segments and conflicting field types are unsupported"
+              + " types; paths and graph values are never compared, ordered, grouped or"
+              + " deduplicated; one-argument PROPERTIES, START_NODE and END_NODE are unsupported"
+              + " builtins; COST of an unweighted recursive relationship fails with native's binder"
+              + " error; a quantifier"
+              + " predicate that does not use its variable is rejected");
 
   /** Parsed operators and expression forms outside the subset. */
   public static final SupportEntry UNSUPPORTED_EXPRESSIONS =

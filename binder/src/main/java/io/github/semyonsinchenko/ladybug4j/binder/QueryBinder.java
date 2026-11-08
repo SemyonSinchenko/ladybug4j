@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.binder;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PathExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
@@ -401,10 +402,17 @@ final class QueryBinder {
               || type == LogicalTypeId.STRUCT
               || type == LogicalTypeId.MAP
               || type == LogicalTypeId.UNION;
+      // A node or fixed relationship pattern keys by its internal ID; a path value, or a graph
+      // value that is not a pattern variable, has no key (design D3 of change 114).
+      boolean graphValue =
+          type == LogicalTypeId.NODE
+              || type == LogicalTypeId.REL
+              || type == LogicalTypeId.RECURSIVE_REL;
       if (nested
           ? !TypeAdmission.isQueryAdmitted(expression.type())
               || KeyShape.ofOrNull(expression.type()) == null
-          : type.support() != TypeSupport.QUERY) {
+          : type.support() != TypeSupport.QUERY
+              || graphValue && !ExpressionBinder.isPattern(expression)) {
         UnsupportedTypes.reject(
             "ordering, grouping, or DISTINCT over " + type + ": " + expression.render());
       }
@@ -418,6 +426,11 @@ final class QueryBinder {
    * no children, so each value is checked once per occurrence.
    */
   private static void requireEvaluableValues(BoundExpression expression, String use) {
+    if (expression instanceof PathExpression
+        || expression instanceof RelExpression rel && rel.isRecursive()) {
+      RecursivePath.requireEvaluable(expression, use);
+      return;
+    }
     if (expression instanceof NodeExpression node) {
       requireEvaluableValue(use, node.variableName(), node.properties(), node.entries());
       return;
@@ -440,7 +453,7 @@ final class QueryBinder {
    * (not {@code ANY}), and declared identically by every bound table that stores it, because a
    * per-table difference would need a runtime cast inside the value.
    */
-  private static void requireEvaluableValue(
+  static void requireEvaluableValue(
       String use,
       String variable,
       List<PropertyExpression> properties,

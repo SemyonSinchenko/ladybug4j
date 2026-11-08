@@ -137,6 +137,7 @@ final class OperatorSchemas {
           LogicalOperator.CountRelTable _,
           LogicalOperator.QueryPrimaryKeyLookup _,
           LogicalOperator.RecursiveExtend _,
+          LogicalOperator.PathPropertyProbe _,
           LogicalOperator.DummyScan _,
           LogicalOperator.EmptyResult _ ->
           false;
@@ -175,12 +176,31 @@ final class OperatorSchemas {
    * node's internal ID, the neighbour's internal ID and the relationship's path length.
    */
   static Schema recursiveExtend(
-      NodeExpression boundNode, NodeExpression nbrNode, RelExpression rel) {
+      NodeExpression boundNode, NodeExpression nbrNode, RelExpression rel, boolean trackPath) {
     SchemaBuilder schema = new SchemaBuilder();
     int pos = schema.createGroup();
     schema.insertToGroupAndScope(boundNode.internalId(), pos);
     schema.insertToGroupAndScope(nbrNode.internalId(), pos);
     schema.insertToGroupAndScope(rel.recursive().orElseThrow().length(), pos);
+    if (trackPath) {
+      schema.insertToGroupAndScope(PathTracking.nodeIds(rel), pos);
+      schema.insertToGroupAndScope(PathTracking.relIds(rel), pos);
+    }
+    return schema.build();
+  }
+
+  /**
+   * Native {@code LogicalPathPropertyProbe::computeFactorizedSchema}: the child's schema with the
+   * recursive relationship's value in the group of its path element IDs.
+   */
+  static Schema pathPropertyProbe(Schema child, RelExpression rel) {
+    SchemaBuilder schema = new SchemaBuilder(child);
+    int pos = child.groupPos(PathTracking.nodeIds(rel));
+    if (pos < 0) {
+      throw new PlannerInvariantException(
+          "PATH_PROPERTY_PROBE over a child without the path element IDs of " + rel.uniqueName());
+    }
+    schema.insertToGroupAndScope(rel, pos);
     return schema.build();
   }
 

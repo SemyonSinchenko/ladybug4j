@@ -42,7 +42,10 @@ class ListCodegenModesTest {
               + " 'a')",
           "MATCH (p:Person) WHERE [p.ID] < [500] RETURN p.ID, range(p.ID, p.ID, 1)[1:],"
               + " list_reverse(list_append([p.ID], p.ID))",
-          "MATCH (p:Person) RETURN [p.firstName] AS l, COUNT(*)");
+          "MATCH (p:Person) RETURN [p.firstName] AS l, COUNT(*)",
+          "MATCH (p:Person) WHERE any(x IN [p.ID, 3] WHERE x > 20) RETURN p.ID,"
+              + " all(x IN [p.ID, NULL] WHERE x > 10), none(y IN [p.firstName] WHERE y = 'a'),"
+              + " single(x IN [p.ID, 1, 2] WHERE x < 2)");
 
   private static Database open(CodegenOptions.Mode mode) {
     return Database.open(

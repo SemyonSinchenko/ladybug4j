@@ -20,6 +20,26 @@ public final class ListDefinitions {
 
   private ListDefinitions() {}
 
+  /** {@code ALL}: native {@code allHandler} over the true count and the list size. */
+  public static boolean all(long trues, long size) {
+    return trues == size;
+  }
+
+  /** {@code ANY}: native {@code anyHandler}. */
+  public static boolean any(long trues, long size) {
+    return trues > 0;
+  }
+
+  /** {@code NONE}: native {@code noneHandler}. */
+  public static boolean none(long trues, long size) {
+    return trues == 0;
+  }
+
+  /** {@code SINGLE}: native {@code singleHandler}. */
+  public static boolean single(long trues, long size) {
+    return trues == 1;
+  }
+
   public static long size(ValueAccess list, int row) {
     return ListKernels.size(list, row);
   }

@@ -29,6 +29,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Limit;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityReducer;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.PathPropertyProbe;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
@@ -261,6 +262,9 @@ final class LogicalPlanInterpreter {
       case ScanNodeTable scan -> scan(id, scan);
       case Extend extend -> extend(id, extend);
       case RecursiveExtend extend -> recursiveExtend(id, extend);
+      case PathPropertyProbe probe ->
+          throw new UnsupportedOperationException(
+              "the reference interpreter has no path values: " + probe.printExpressions());
       case NodeLabelFilter filter ->
           filtered(
               pull(childId(id, 0)),

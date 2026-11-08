@@ -1,7 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
-import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.Determinism;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
@@ -29,15 +28,6 @@ import java.util.Optional;
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}); safe to share between threads.
  */
 public sealed interface BoundExpression {
-
-  /**
-   * The native {@code RECURSIVE_REL} type every path value carries. It is a bind-time marker only:
-   * path values are a placeholder until change 114, so no plan produces a vector of this type and
-   * its struct fields stay empty.
-   */
-  LogicalType RECURSIVE_REL =
-      LogicalType.withExtraTypeInfo(
-          LogicalTypeId.RECURSIVE_REL, new LogicalType.StructTypeInfo(List.of()));
 
   /** Native {@code Expression::getUniqueName}. */
   String uniqueName();
@@ -110,6 +100,16 @@ public sealed interface BoundExpression {
       out.append(i == 0 ? "" : ",").append(expressions.get(i).uniqueName());
     }
     return out.toString();
+  }
+
+  /**
+   * The element type of a {@code RECURSIVE_REL} path's field {@code field}: 0 for {@code _NODES}, 1
+   * for {@code _RELS}.
+   */
+  static LogicalType pathElementType(LogicalType path, int field) {
+    LogicalType list =
+        ((LogicalType.StructTypeInfo) path.extraTypeInfo()).fields().get(field).type();
+    return ((LogicalType.ListTypeInfo) list.extraTypeInfo()).child();
   }
 
   /** The complete native value type of a node: {@code _ID}, {@code _LABEL}, then properties. */
@@ -217,7 +217,7 @@ public sealed interface BoundExpression {
    * unique names after arrow normalization, the left and right node unique names as written, the
    * direction type, the undirected {@code _DIRECTION} variable's unique name, and every property
    * including {@code _ID}. A variable-length pattern additionally carries {@link RecursiveInfo} and
-   * has native type {@code RECURSIVE_REL}; it is a bind-time marker and never a vector type here.
+   * has its native {@code RECURSIVE_REL} value type, {@link RecursiveInfo#valueType()}.
    */
   record RelExpression(
       String uniqueName,
@@ -264,7 +264,7 @@ public sealed interface BoundExpression {
 
     @Override
     public LogicalType type() {
-      return recursive.isPresent() ? RECURSIVE_REL : relType;
+      return recursive.isPresent() ? recursive.get().valueType() : relType;
     }
 
     /** Whether this is a variable-length pattern. */
@@ -321,13 +321,19 @@ public sealed interface BoundExpression {
 
   /**
    * Native {@code PathExpression}: a named path over the pattern element's nodes and relationships,
-   * in pattern order. Type {@code RECURSIVE_REL}; a path value is a placeholder until change 114,
-   * so only {@code length} rewrites it.
+   * in pattern order, with the native {@code RECURSIVE_REL} type {@code createPath} builds: node
+   * fields are the union by exact name, in first-seen order, of every node value's fields and every
+   * recursive relationship's intermediate node fields; relationship fields likewise over fixed
+   * relationship values and recursive relationships. {@code conflict} names a field two segments
+   * declare with different types, which native leaves undefined; it is {@code null} when there is
+   * none, and a value use of the path fails on it.
    */
   record PathExpression(
       String uniqueName,
       String variableName,
       List<BoundExpression> elements,
+      LogicalType type,
+      String conflict,
       String alias,
       SourceSpan span)
       implements BoundExpression {
@@ -336,17 +342,88 @@ public sealed interface BoundExpression {
       Objects.requireNonNull(uniqueName, "uniqueName");
       Objects.requireNonNull(variableName, "variableName");
       elements = List.copyOf(elements);
+      Objects.requireNonNull(type, "type");
       Objects.requireNonNull(span, "span");
+    }
+
+    /** The path over {@code elements}, with its field union computed once. */
+    static PathExpression of(
+        String uniqueName,
+        String variableName,
+        List<BoundExpression> elements,
+        String alias,
+        SourceSpan span) {
+      List<LogicalType.StructField> nodeFields = new ArrayList<>();
+      List<LogicalType.StructField> relFields = new ArrayList<>();
+      StringBuilder conflict = new StringBuilder();
+      for (BoundExpression element : elements) {
+        if (element instanceof NodeExpression node) {
+          union(nodeFields, node.type(), variableName, conflict);
+        } else if (element instanceof RelExpression rel && rel.recursive().isPresent()) {
+          union(nodeFields, rel.recursive().get().nodeValueType(), variableName, conflict);
+          union(relFields, rel.recursive().get().relValueType(), variableName, conflict);
+        } else if (element instanceof RelExpression rel) {
+          union(relFields, rel.type(), variableName, conflict);
+        } else {
+          throw new IllegalArgumentException("a path element is a node or relationship pattern");
+        }
+      }
+      LogicalType type =
+          LogicalType.recursiveRel(LogicalType.node(nodeFields), LogicalType.rel(relFields));
+      return new PathExpression(
+          uniqueName,
+          variableName,
+          elements,
+          type,
+          conflict.isEmpty() ? null : conflict.toString(),
+          alias,
+          span);
+    }
+
+    /** Native {@code extraFieldFromStructType}: append each field whose exact name is new. */
+    private static void union(
+        List<LogicalType.StructField> fields,
+        LogicalType value,
+        String path,
+        StringBuilder conflict) {
+      for (LogicalType.StructField field :
+          ((LogicalType.StructTypeInfo) value.extraTypeInfo()).fields()) {
+        LogicalType.StructField existing = null;
+        for (LogicalType.StructField present : fields) {
+          if (present.name().equals(field.name())) {
+            existing = present;
+            break;
+          }
+        }
+        if (existing == null) {
+          fields.add(field);
+        } else if (!existing.type().equals(field.type()) && conflict.isEmpty()) {
+          conflict
+              .append("path ")
+              .append(path)
+              .append(" declares field ")
+              .append(field.name())
+              .append(" as ")
+              .append(existing.type())
+              .append(" and ")
+              .append(field.type());
+        }
+      }
+    }
+
+    /** The first undirected relationship segment, or {@code null} when every one is directed. */
+    public RelExpression undirectedSegment() {
+      for (BoundExpression element : elements) {
+        if (element instanceof RelExpression rel && rel.undirected()) {
+          return rel;
+        }
+      }
+      return null;
     }
 
     @Override
     public ExpressionType expressionType() {
       return ExpressionType.PATH;
-    }
-
-    @Override
-    public LogicalType type() {
-      return RECURSIVE_REL;
     }
 
     @Override
@@ -361,7 +438,7 @@ public sealed interface BoundExpression {
 
     @Override
     public PathExpression withAlias(String alias) {
-      return new PathExpression(uniqueName, variableName, elements, alias, span);
+      return new PathExpression(uniqueName, variableName, elements, type, conflict, alias, span);
     }
 
     /** Native {@code PathExpression::toStringInternal}: the path variable name. */
