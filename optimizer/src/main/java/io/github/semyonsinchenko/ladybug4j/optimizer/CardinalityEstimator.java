@@ -125,7 +125,10 @@ public final class CardinalityEstimator {
   private record Estimate(long cardinality, long cost, Map<String, Double> multipliers) {}
 
   private final PlannerStatistics statistics;
+
+  /** Node domains by internal-ID unique name; {@link #rectifyDomain} lowers them. */
   private final Map<String, Long> nodeDomains;
+
   private final Mode mode;
   private final Map<LogicalOperator, Estimate> cache = new IdentityHashMap<>();
   private final Map<LogicalOperator, Long> planningCardinalities = new IdentityHashMap<>();
@@ -179,7 +182,24 @@ public final class CardinalityEstimator {
         }
       }
     }
-    return new CardinalityEstimator(statistics, Map.copyOf(domains), mode);
+    return new CardinalityEstimator(statistics, domains, mode);
+  }
+
+  /**
+   * An estimator in {@code mode} over this estimator's statistics and current node domains, with
+   * empty caches: native {@code CardinalityUpdater} reads the domains planning rectified.
+   */
+  public CardinalityEstimator withMode(Mode mode) {
+    return new CardinalityEstimator(statistics, new HashMap<>(nodeDomains), mode);
+  }
+
+  /**
+   * Native {@code rectifyCardinality}: the domain of a correlated node's internal ID becomes at
+   * most the cardinality of the plan it correlates with, for every later estimate. Estimates
+   * already made keep their values, as native stores them on the planned operators.
+   */
+  public void rectifyDomain(String nodeIdUniqueName, long cardinality) {
+    nodeDomains.computeIfPresent(nodeIdUniqueName, (name, domain) -> Math.min(domain, cardinality));
   }
 
   public Mode mode() {

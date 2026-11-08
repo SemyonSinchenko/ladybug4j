@@ -156,12 +156,13 @@ public final class PlanValidator {
     boolean rewrite = checkpoint.allowsRewriteShape();
     try {
       Set<EmptyResult> standing = Collections.newSetFromMap(new IdentityHashMap<>());
-      for (BoundMatchClause clause : Planner.matchClauses(single)) {
+      for (Planner.MatchPlanning match : Planner.matchPlannings(single)) {
+        BoundMatchClause clause = match.clause();
         List<BoundExpression> clauseConjuncts = new ArrayList<>();
         clause.predicate().ifPresent(p -> clauseConjuncts.addAll(PropertyCollector.splitOnAnd(p)));
         boolean foldsEmpty = rewrite && foldsEmpty(clauseConjuncts);
         for (PlanBuilder builder :
-            Planner.graphBuilders(clause, properties, PropertyCollector.valueNodes(single))) {
+            Planner.graphBuilders(match, properties, PropertyCollector.valueNodes(single))) {
           QueryGraph graph = builder.context().graph();
           EmptyResult empty = replacingEmptyResult(graph, emptyResults, foldsEmpty);
           if (empty != null) {
@@ -181,8 +182,22 @@ public final class PlanValidator {
         }
         expectedConjuncts.addAll(clauseConjuncts);
       }
+      // The planner applies a WITH predicate whole; a rewrite may split it into its conjuncts
+      // (group-key predicate pushdown), so rewrite checkpoints expect the conjuncts and read a
+      // whole predicate as all of them.
+      Map<String, List<String>> splitPredicates = new HashMap<>();
       for (NormalizedQueryPart part : single.queryParts()) {
-        part.projectionBodyPredicate().ifPresent(expectedConjuncts::add);
+        if (part.projectionBodyPredicate().isEmpty()) {
+          continue;
+        }
+        BoundExpression predicate = part.projectionBodyPredicate().get();
+        if (rewrite) {
+          List<BoundExpression> conjuncts = PropertyCollector.splitOnAnd(predicate);
+          expectedConjuncts.addAll(conjuncts);
+          splitPredicates.put(predicate.uniqueName(), uniqueNames(conjuncts));
+        } else {
+          expectedConjuncts.add(predicate);
+        }
       }
       if (standing.size() != emptyResults.size()) {
         throw new PlannerInvariantException(
@@ -195,13 +210,48 @@ public final class PlanValidator {
             expectedConjuncts,
             replacedConjuncts,
             !emptyResults.isEmpty(),
-            replacedVariables);
+            replacedVariables,
+            splitPredicates);
       } else {
         requireSameConjuncts(plan.root(), expectedConjuncts);
+        requirePredicatesAboveProjections(plan.root(), single);
       }
       requireResultColumns(plan.root(), plan.result());
     } catch (PlannerInvariantException e) {
       throw new PlannerInvariantException(checkpoint + " checkpoint: " + e.getMessage());
+    }
+  }
+
+  /**
+   * Native {@code planQueryPart} appends a part's projection-body predicate as a filter directly
+   * above the part's projection body, so the filter's input, below any flatten, is a projection.
+   */
+  private static void requirePredicatesAboveProjections(
+      LogicalOperator root, NormalizedSingleQuery single) {
+    Set<String> predicates = new HashSet<>();
+    for (NormalizedQueryPart part : single.queryParts()) {
+      part.projectionBodyPredicate().ifPresent(p -> predicates.add(p.uniqueName()));
+    }
+    if (predicates.isEmpty()) {
+      return;
+    }
+    List<LogicalOperator> pending = new ArrayList<>(List.of(root));
+    while (!pending.isEmpty()) {
+      LogicalOperator operator = pending.removeLast();
+      if (operator instanceof Filter filter
+          && predicates.contains(filter.predicate().uniqueName())) {
+        LogicalOperator input = filter.child();
+        while (input instanceof Flatten flatten) {
+          input = flatten.child();
+        }
+        if (!(input instanceof Projection)) {
+          throw new PlannerInvariantException(
+              "the WITH predicate "
+                  + filter.predicate().uniqueName()
+                  + " is not applied directly above its part's projection");
+        }
+      }
+      pending.addAll(operator.children());
     }
   }
 
@@ -918,14 +968,18 @@ public final class PlanValidator {
       List<BoundExpression> expected,
       List<BoundExpression> replaced,
       boolean anyEmptyResult,
-      Set<String> replacedVariables) {
+      Set<String> replacedVariables,
+      Map<String, List<String>> splitPredicates) {
     List<BoundExpression> filters = new ArrayList<>();
     List<PrimaryKeyScan> primaryKeyScans = new ArrayList<>();
     walk(root, new HashMap<>(), filters);
     collectPrimaryKeyScans(root, primaryKeyScans);
     List<BoundExpression> all = new ArrayList<>(expected);
     all.addAll(replaced);
-    List<String> applied = uniqueNames(filters);
+    List<String> applied = new ArrayList<>();
+    for (String name : uniqueNames(filters)) {
+      applied.addAll(splitPredicates.getOrDefault(name, List.of(name)));
+    }
     for (PrimaryKeyScan primaryKey : primaryKeyScans) {
       applied.add(primaryKeyConjunct(primaryKey, all));
     }

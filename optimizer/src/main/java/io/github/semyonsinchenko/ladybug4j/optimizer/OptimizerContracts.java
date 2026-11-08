@@ -156,10 +156,10 @@ public final class OptimizerContracts {
             "BoolFoldingOptimizer",
             "three-valued folding of NOT/AND/OR over literals: true filters removed, false or "
                 + "null filters replaced by an empty result"),
-        placeholder(
-            "optimizer",
+        pass(
             "GroupKeyPredicatePushDownOptimizer",
-            id("GroupKeyPredicatePushDownOptimizer")),
+            "moves the grouping-key conjuncts of a filter above projections over a keyed aggregate "
+                + "below the aggregate"),
         partialPass(
             "FilterPushDownOptimizer",
             "pushes through filters, cross products, and extensions; estimate-ordered "
@@ -171,12 +171,14 @@ public final class OptimizerContracts {
         pass(
             "LimitPushDownOptimizer",
             "a literal limit passes multiplicity reducers, projections, and accumulates and "
-                + "caps a distinct at skip + limit groups"),
+                + "caps a distinct at skip + limit groups; a nested limit caps its count at the "
+                + "outer skip + limit"),
         partialPass(
             "HashJoinSIPOptimizer",
             "build-to-probe and probe-to-build semi masks on node scans and neighbour "
                 + "extensions of inner hash joins and probe-to-build node-scan masks of "
-                + "intersections"),
+                + "intersections; no mask below a limit, skip, limited order-by or capped "
+                + "distinct, where native v0.22.1 masks and changes the kept rows"),
         pass(
             "TopKOptimizer",
             "folds a literal LIMIT over MULTIPLICITY_REDUCER [-> PROJECTION] -> ORDER_BY into the "

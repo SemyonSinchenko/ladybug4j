@@ -25,9 +25,17 @@ final class EstimateAttach extends NativePass {
       context.reason(context.statisticsState() + ": no estimates attached");
       return root;
     }
+    // The planning estimator holds the node domains planning rectified for correlated scans.
     CardinalityEstimator estimator =
-        CardinalityEstimator.of(
-            context.statement(), context.statistics().get(), CardinalityEstimator.Mode.FINAL);
+        context
+            .planningEstimator()
+            .map(planning -> planning.withMode(CardinalityEstimator.Mode.FINAL))
+            .orElseGet(
+                () ->
+                    CardinalityEstimator.of(
+                        context.statement(),
+                        context.statistics().get(),
+                        CardinalityEstimator.Mode.FINAL));
     LogicalPlan plan = new LogicalPlan(root, context.statement().statementResult());
     context.attachEstimates(root, estimator.estimates(plan));
     context.reason(

@@ -51,7 +51,6 @@ class OptimizerPipelineTest {
           "CorrelatedSubqueryUnnestSolver",
           "UnwindDedupOptimizer",
           "ForeignJoinPushDownOptimizer",
-          "GroupKeyPredicatePushDownOptimizer",
           "OrderByPushDownOptimizer",
           "AggKeyDependencyOptimizer");
 
@@ -100,6 +99,9 @@ class OptimizerPipelineTest {
       assertEquals(SupportStatus.PLACEHOLDER, entries.get(placeholder).status(), placeholder);
       assertEquals("", entries.get(placeholder).supportedScope());
     }
+    // Change 115 implements the group-key predicate pushdown.
+    assertEquals(
+        SupportStatus.IMPLEMENTED, entries.get("GroupKeyPredicatePushDownOptimizer").status());
   }
 
   @Test

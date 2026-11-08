@@ -35,8 +35,9 @@ import java.util.OptionalLong;
 /**
  * Native {@code LimitPushDownOptimizer} for read plans: from the root, a literal limit passes only
  * row-preserving operators (multiplicity reducer, projection, accumulate) and caps a distinct at
- * {@code skip + limit} groups, recorded on the distinct; the limit operator stays. A skip without a
- * limit, or a cap whose sum overflows, records nothing.
+ * {@code skip + limit} groups, recorded on the distinct; the limit operator stays. A nested limit,
+ * as a {@code WITH ... LIMIT} under a {@code RETURN ... LIMIT}, keeps its skip and caps its count
+ * at the outer demand. A skip without a limit, or a cap whose sum overflows, records nothing.
  */
 final class LimitPushDownOptimizer extends NativePass {
 
@@ -53,7 +54,7 @@ final class LimitPushDownOptimizer extends NativePass {
   private static LogicalOperator push(
       LogicalOperator operator, OptionalLong skip, OptionalLong limit, PassContext context) {
     return switch (operator) {
-      case Limit next -> descend(next, next.skip(), next.limit(), context);
+      case Limit next -> nestedLimit(next, skip, limit, context);
       case MultiplicityReducer ignored -> descend(operator, skip, limit, context);
       case Projection ignored -> descend(operator, skip, limit, context);
       case Accumulate ignored -> descend(operator, skip, limit, context);
@@ -98,6 +99,36 @@ final class LimitPushDownOptimizer extends NativePass {
           EmptyResult _ ->
           operator;
     };
+  }
+
+  /**
+   * Native {@code visitOperator(LIMIT)}: a limit seen above still needs its skip plus limit rows
+   * from this one, so this limit keeps its own skip and at most that many rows. Without an upper
+   * limit, or when the upper sum overflows, only this limit's own count applies.
+   */
+  private static LogicalOperator nestedLimit(
+      Limit next, OptionalLong skip, OptionalLong limit, PassContext context) {
+    OptionalLong demand =
+        limit.isPresent() && skip.orElse(0) < Long.MAX_VALUE - limit.getAsLong()
+            ? OptionalLong.of(skip.orElse(0) + limit.getAsLong())
+            : OptionalLong.empty();
+    OptionalLong combined = demand;
+    if (next.limit().isPresent()) {
+      combined =
+          OptionalLong.of(
+              demand.isPresent()
+                  ? Math.min(demand.getAsLong(), next.limit().getAsLong())
+                  : next.limit().getAsLong());
+    }
+    if (demand.isPresent()) {
+      context.reason(
+          Describe.operator(next)
+              + ": outer demand "
+              + demand.getAsLong()
+              + " combined to limit "
+              + combined.getAsLong());
+    }
+    return descend(next, next.skip(), combined, context);
   }
 
   private static LogicalOperator descend(

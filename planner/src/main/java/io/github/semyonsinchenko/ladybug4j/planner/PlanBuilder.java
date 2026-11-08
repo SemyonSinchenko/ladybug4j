@@ -47,15 +47,28 @@ final class PlanBuilder {
   /** Unique names of the read node values and tracked recursive relationships. */
   private final Set<String> valueVariables;
 
+  /**
+   * Unique names of the nodes correlated with the plan before this graph and scanned by internal ID
+   * only (native {@code planNodeIDScan}); their properties come from that plan.
+   */
+  private final Set<String> idOnlyNodes;
+
   PlanBuilder(
       QueryGraphContext context,
       List<BoundExpression> conjuncts,
       Map<String, List<PropertyExpression>> properties,
-      Set<String> valueVariables) {
+      Set<String> valueVariables,
+      Set<String> idOnlyNodes) {
     this.context = context;
     this.conjuncts = List.copyOf(conjuncts);
     this.properties = properties;
     this.valueVariables = Set.copyOf(valueVariables);
+    this.idOnlyNodes = Set.copyOf(idOnlyNodes);
+  }
+
+  /** Whether {@code node} is a correlated node scanned by internal ID only. */
+  boolean idOnly(NodeExpression node) {
+    return idOnlyNodes.contains(node.uniqueName());
   }
 
   QueryGraphContext context() {
@@ -69,16 +82,18 @@ final class PlanBuilder {
 
   /**
    * The trivial-node bitset: nodes without a collected non-ID property whose whole value is not
-   * read.
+   * read, and the ID-only correlated nodes, whose properties and value the plan before provides.
    */
   static long trivialNodes(
       List<NodeExpression> nodes,
       Map<String, List<PropertyExpression>> properties,
-      Set<String> valueNodes) {
+      Set<String> valueNodes,
+      Set<String> idOnlyNodes) {
     long result = 0;
     for (int i = 0; i < nodes.size(); i++) {
-      if (scannedProperties(nodes.get(i), properties).isEmpty()
-          && !valueNodes.contains(nodes.get(i).uniqueName())) {
+      if (idOnlyNodes.contains(nodes.get(i).uniqueName())
+          || scannedProperties(nodes.get(i), properties).isEmpty()
+              && !valueNodes.contains(nodes.get(i).uniqueName())) {
         result |= 1L << i;
       }
     }
@@ -154,15 +169,21 @@ final class PlanBuilder {
 
   // Base scans.
 
-  /** Native {@code planNodeScan}: the node with its properties and its newly matched filters. */
+  /**
+   * Native {@code planNodeScan}: the node with its properties and its newly matched filters. A
+   * correlated node is native {@code planNodeIDScan}: its internal ID alone, with no primary-key
+   * candidate.
+   */
   LogicalOperator nodeScan(int nodePos) {
     NodeExpression node = context.graph().nodes().get(nodePos);
     LogicalOperator plan =
-        new ScanNodeTable(
-            node,
-            tableIds(node.entries()),
-            scannedProperties(node, properties),
-            primaryKeyCandidates(node));
+        idOnly(node)
+            ? new ScanNodeTable(node, tableIds(node.entries()), List.of(), List.of())
+            : new ScanNodeTable(
+                node,
+                tableIds(node.entries()),
+                scannedProperties(node, properties),
+                primaryKeyCandidates(node));
     SubqueryGraph empty = SubqueryGraph.empty(context);
     return filters(plan, newlyMatched(List.of(empty), empty.withNode(nodePos)));
   }

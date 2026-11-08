@@ -311,7 +311,6 @@ class ProposalPlaceholderAuditTest {
           "CorrelatedSubqueryUnnestSolver",
           "UnwindDedupOptimizer",
           "ForeignJoinPushDownOptimizer",
-          "GroupKeyPredicatePushDownOptimizer",
           "OrderByPushDownOptimizer",
           "AggKeyDependencyOptimizer");
 

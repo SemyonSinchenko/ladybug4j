@@ -265,6 +265,9 @@
 - id: error-missing-return
   intent: parser-error
   query: "MATCH (a:Person)"
+- id: error-query-ends-with-with
+  intent: parser-error
+  query: "MATCH (a:Person) WITH a"
 - id: error-node-without-parentheses
   intent: parser-error
   query: "MATCH a RETURN a"
@@ -468,11 +471,24 @@
   query: "MATCH (a:Person) RETURN a.ID UNION MATCH (b:Person) RETURN b.ID"
   feature: UNION
   span: "UNION MATCH (b:Person) RETURN b.ID"
-- id: unsupported-with
-  intent: unsupported
-  query: "MATCH (a:Person) WITH a RETURN a.ID"
-  feature: WITH
-  span: "WITH a"
+- id: parsed-with-two-parts
+  intent: parsed
+  query: "MATCH (a:Person) WITH a, a.ID AS id WHERE id > 1 MATCH (a)-[:knows]->(b:Person) RETURN b.ID"
+- id: parsed-with-three-parts
+  intent: parsed
+  query: "MATCH (a:Person) WITH a WITH a AS b WITH b.ID AS id RETURN id"
+- id: parsed-with-where
+  intent: parsed
+  query: "MATCH (a:Person) WITH a.ID AS id WHERE id = 1 RETURN id"
+- id: parsed-with-modifiers
+  intent: parsed
+  query: "MATCH (a:Person) WITH DISTINCT a.ID AS id ORDER BY id DESC SKIP 1 LIMIT 2 RETURN id"
+- id: parsed-return-star
+  intent: parsed
+  query: "MATCH (a:Person) RETURN *"
+- id: parsed-with-star-and-item
+  intent: parsed
+  query: "MATCH (a:Person) WITH *, a.ID AS id RETURN *"
 - id: unsupported-optional-match
   intent: unsupported
   query: "OPTIONAL MATCH (a:Person) RETURN a.ID"
@@ -518,11 +534,6 @@
   query: "MATCH (a:Person)-[e:knows]->(b:Person) HINT a JOIN (e JOIN b) RETURN a.ID"
   feature: JOIN_HINT
   span: "HINT a JOIN (e JOIN b)"
-- id: unsupported-star-projection
-  intent: unsupported
-  query: "MATCH (a:Person) RETURN *"
-  feature: STAR_PROJECTION
-  span: "*"
 - id: unsupported-recursive-relationship
   intent: unsupported
   query: "MATCH (a:Person)-[e:knows* SHORTEST 1..3]->(b:Person) RETURN b.ID"

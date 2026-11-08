@@ -822,11 +822,6 @@ public final class PhysicalMapper {
     }
     Schema input = accumulate.child().schema();
     for (BoundExpression payload : input.expressionsInScope()) {
-      FactorizationGroup group = input.group(input.groupPos(payload));
-      if (!group.flat() && !group.singleState()) {
-        throw FactorizedAccumulate.reject(
-            "ACCUMULATE payload " + payload.render() + " is in an unflat group");
-      }
       if (!VectorLayouts.of(payload.type()).isSupported()) {
         throw FactorizedAccumulate.reject(
             "ACCUMULATE payload " + payload.render() + " of type " + payload.type().id());
@@ -1511,24 +1506,39 @@ public final class PhysicalMapper {
       names.add(payload.uniqueName());
     }
     ResultCollector collector = collector(childTop, false, names, payloads, input, childLayout);
-    DataPos first = layout.position(payloads.getFirst());
+    // Payloads from unflat groups land in one output group per input group, after a single-state
+    // group of the flat payloads (OperatorSchemas.mergeSchema); within a chunk they are its
+    // leading slots in payload order.
+    int[] columnChunks = new int[payloads.size()];
+    Map<Integer, Integer> slots = new HashMap<>();
     for (int i = 0; i < payloads.size(); i++) {
       DataPos position = layout.position(payloads.get(i));
-      if (position.chunkPosition() != first.chunkPosition() || position.vectorPosition() != i) {
+      int expected = slots.getOrDefault(position.chunkPosition(), 0);
+      if (position.vectorPosition() != expected) {
         throw new PlannerInvariantException(
             "accumulated payload "
                 + payloads.get(i).render()
                 + " is not slot "
-                + i
-                + " of one group");
+                + expected
+                + " of its group");
+      }
+      slots.put(position.chunkPosition(), expected + 1);
+      columnChunks[i] = position.chunkPosition();
+    }
+    Schema output = accumulate.schema();
+    List<Integer> singleState = new ArrayList<>();
+    for (int chunk : slots.keySet()) {
+      if (output.group(chunk).singleState()) {
+        singleState.add(chunk);
       }
     }
     return register(
         new FactorizedTableScan(
             nextId(),
             collector,
-            first.chunkPosition(),
-            PipelineLayout.groupsInScope(accumulate.schema())));
+            columnChunks,
+            singleState.stream().mapToInt(Integer::intValue).toArray(),
+            PipelineLayout.groupsInScope(output)));
   }
 
   /**

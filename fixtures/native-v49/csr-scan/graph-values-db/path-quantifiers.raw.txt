@@ -2,7 +2,7 @@ Opening the database at path: /var/home/sem/github/ladybug4j/fixtures/native-v49
 Enter ":help" for usage hints.
 (0 tuples)
 (0 columns)
-Time: 3.58ms (compiling), 0.04ms (executing)
+Time: 3.34ms (compiling), 0.03ms (executing)
 mode set as csv
 a.id,b.id,"+(0,._LENGTH)","ANY(RELS(p),r->r.w > 5)","None(RELS(p),r->r.w > 5)","Single(NODES(p),n->n.id = a.id)"
 0,0,2,True,False,False
@@ -19,4 +19,4 @@ a.id,b.id,"+(0,._LENGTH)","ANY(RELS(p),r->r.w > 5)","None(RELS(p),r->r.w > 5)","
 15,1030,3,True,False,True
 (12 tuples)
 (6 columns)
-Time: 16.59ms (compiling), 6.01ms (executing)
+Time: 17.17ms (compiling), 5.95ms (executing)

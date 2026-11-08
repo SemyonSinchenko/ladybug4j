@@ -478,6 +478,26 @@ final class HashJoinSipOptimizer extends NativePass {
   /**
    * The recursive extends under {@code root} whose bound (input) or neighbour node is {@code key}.
    */
+  /**
+   * Whether a mask below {@code operator} would change which rows it keeps: a limit or skip, an
+   * order-by with a limit (top-k), and a distinct capped at a number of groups keep rows by
+   * position, so filtering their input lets later rows take the places of masked ones. The target
+   * search stops there. Native {@code HashJoinSIPOptimizer} at {@code v0.22.1} does not: under a
+   * {@code WITH ... ORDER BY ... LIMIT} followed by a join, it masks the scan below the top-k and
+   * returns other rows (change 115 note I10). An aggregate, an unlimited distinct or order-by stay
+   * transparent: the join key survives them only as a grouping key, so a mask removes whole groups.
+   */
+  private static boolean keepsRowsByPosition(LogicalOperator operator) {
+    if (operator instanceof Limit) {
+      return true;
+    }
+    if (operator instanceof OrderBy orderBy) {
+      return orderBy.skip().isPresent() || orderBy.limit().isPresent();
+    }
+    return operator instanceof Distinct distinct
+        && (distinct.skip().isPresent() || distinct.limit().isPresent());
+  }
+
   private static void collectRecursiveExtends(
       PropertyExpression key, LogicalOperator root, boolean input, List<RecursiveExtend> out) {
     if (root instanceof RecursiveExtend extend
@@ -485,6 +505,9 @@ final class HashJoinSipOptimizer extends NativePass {
             ? extend.boundNode().internalId().equals(key)
             : extend.nbrNode().internalId().equals(key))) {
       out.add(extend);
+    }
+    if (keepsRowsByPosition(root)) {
+      return;
     }
     for (LogicalOperator child : root.children()) {
       collectRecursiveExtends(key, child, input, out);
@@ -566,6 +589,9 @@ final class HashJoinSipOptimizer extends NativePass {
         && scan.node().internalId().equals(key)) {
       return scan.tableIds();
     }
+    if (keepsRowsByPosition(root)) {
+      return null;
+    }
     for (LogicalOperator child : root.children()) {
       List<Long> found = scanTables(key, child);
       if (found != null) {
@@ -579,6 +605,9 @@ final class HashJoinSipOptimizer extends NativePass {
       PropertyExpression key, LogicalOperator root, List<Extend> out) {
     if (root instanceof Extend extend && extend.nbrNode().internalId().equals(key)) {
       out.add(extend);
+    }
+    if (keepsRowsByPosition(root)) {
+      return;
     }
     for (LogicalOperator child : root.children()) {
       collectExtensions(key, child, out);

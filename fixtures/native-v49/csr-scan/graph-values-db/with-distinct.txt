@@ -1,0 +1,16 @@
+(0 tuples)
+(0 columns)
+Time: <nondeterministic timings stripped>
+mode set as csv
+q.id
+1000
+1005
+1010
+1015
+1020
+1025
+1030
+1035
+(8 tuples)
+(1 column)
+Time: <nondeterministic timings stripped>

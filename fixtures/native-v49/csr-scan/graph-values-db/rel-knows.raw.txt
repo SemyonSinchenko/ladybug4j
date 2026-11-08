@@ -2,7 +2,7 @@ Opening the database at path: /var/home/sem/github/ladybug4j/fixtures/native-v49
 Enter ":help" for usage hints.
 (0 tuples)
 (0 columns)
-Time: 3.29ms (compiling), 0.03ms (executing)
+Time: 3.20ms (compiling), 0.02ms (executing)
 mode set as csv
 r
 "(0:0)-{_LABEL: KNOWS, _ID: 4:0, since: 2010-02-01, w: 1}->(0:1)"
@@ -723,4 +723,4 @@ r
 "(0:2499)-{_LABEL: KNOWS, _ID: 4:715, since: 2010-02-08, w: 24993}->(0:2)"
 (716 tuples)
 (1 column)
-Time: 5.13ms (compiling), 1.39ms (executing)
+Time: 5.11ms (compiling), 1.38ms (executing)

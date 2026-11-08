@@ -10,11 +10,16 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * The accumulated-table scan source: native {@code FTableScan} ({@code
- * src/processor/operator/table_scan/ftable_scan_function.cpp}) over the finalized table of a
- * flat-column accumulate. Workers draw row ranges of up to {@value #MORSEL_ROWS} rows (native
- * {@code DEFAULT_VECTOR_CAPACITY} for a table without unflat columns) and write each range densely
- * into the output chunk. Its child is the accumulate's collector or the recursive extend, the sink
- * of the dependency pipeline, which is finalized before this scan's pipeline starts.
+ * src/processor/operator/table_scan/ftable_scan_function.cpp}) over the finalized table of an
+ * accumulate. Workers draw row ranges of up to {@value #MORSEL_ROWS} rows. When every column goes
+ * to one output chunk, each range is written densely into it (native {@code
+ * DEFAULT_VECTOR_CAPACITY} morsels). When the columns go to several chunks, as for an accumulate
+ * whose payloads lay in several groups, each batch is one accumulated row written at row 0 of every
+ * chunk, so the chunks' cross product is that row alone (native one-tuple morsels of a table with
+ * unflat columns; the collector already expanded every tuple into rows). A single-state chunk keeps
+ * the flat single value its task set up. Its child is the accumulate's collector or the recursive
+ * extend, the sink of the dependency pipeline, which is finalized before this scan's pipeline
+ * starts.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); the range dispenser is per execution.
  */
@@ -24,16 +29,51 @@ public final class FactorizedTableScan implements PhysicalOperator {
 
   private final int id;
   private final RowBufferSource child;
-  private final int chunkPosition;
+
+  /** The output chunk of each column, in column order. */
+  private final int[] columnChunks;
+
+  /** The distinct output chunks in first-column order, and whether each is single-state. */
+  private final int[] chunks;
+
+  private final boolean[] singleState;
   private final int[] outputScope;
   private final int hash;
 
+  /** A scan writing every column densely into {@code chunkPosition}. */
   FactorizedTableScan(int id, RowBufferSource child, int chunkPosition, int[] outputScope) {
+    this(id, child, filled(child.layouts().size(), chunkPosition), new int[0], outputScope);
+  }
+
+  /**
+   * A scan writing column {@code c} into chunk {@code columnChunks[c]}; the columns of one chunk
+   * are its slots {@code [0, m)} in column order. {@code singleStateChunks} lists the chunks whose
+   * groups are single-state.
+   */
+  FactorizedTableScan(
+      int id,
+      RowBufferSource child,
+      int[] columnChunks,
+      int[] singleStateChunks,
+      int[] outputScope) {
     this.id = id;
     this.child = child;
-    this.chunkPosition = chunkPosition;
+    this.columnChunks = columnChunks.clone();
+    this.chunks = java.util.Arrays.stream(columnChunks).distinct().toArray();
+    this.singleState = new boolean[chunks.length];
+    for (int i = 0; i < chunks.length; i++) {
+      for (int single : singleStateChunks) {
+        singleState[i] |= chunks[i] == single;
+      }
+    }
     this.outputScope = outputScope.clone();
     this.hash = 31 * id + PhysicalOperatorType.TABLE_FUNCTION_CALL.stableCode();
+  }
+
+  private static int[] filled(int length, int value) {
+    int[] result = new int[length];
+    java.util.Arrays.fill(result, value);
+    return result;
   }
 
   @Override
@@ -103,9 +143,12 @@ public final class FactorizedTableScan implements PhysicalOperator {
 
   @Override
   public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
-    RowRanges ranges = (RowRanges) worker.execution().sharedState(id);
-    DataChunk chunk = worker.chunk(chunkPosition);
     List<VectorLayout> layouts = child.layouts();
+    if (chunks.length > 1) {
+      return perRow(worker, layouts);
+    }
+    RowRanges ranges = (RowRanges) worker.execution().sharedState(id);
+    DataChunk chunk = worker.chunk(chunks[0]);
     ValueVector[] vectors =
         VectorLayouts.install(chunk, layouts, worker.governor(), worker.scope());
     DataChunk[] chunks = worker.chunks().toArray(DataChunk[]::new);
@@ -152,14 +195,89 @@ public final class FactorizedTableScan implements PhysicalOperator {
     };
   }
 
+  /** One accumulated row per batch, each column at row 0 of its own chunk. */
+  private OperatorLocalState perRow(WorkerContext worker, List<VectorLayout> layouts) {
+    RowRanges ranges = (RowRanges) worker.execution().sharedState(id);
+    DataChunk[] outputs = new DataChunk[chunks.length];
+    ValueVector[] vectors = new ValueVector[layouts.size()];
+    for (int i = 0; i < chunks.length; i++) {
+      outputs[i] = worker.chunk(chunks[i]);
+      List<VectorLayout> chunkLayouts = new java.util.ArrayList<>();
+      for (int c = 0; c < columnChunks.length; c++) {
+        if (columnChunks[c] == chunks[i]) {
+          chunkLayouts.add(layouts.get(c));
+        }
+      }
+      ValueVector[] installed =
+          VectorLayouts.install(outputs[i], chunkLayouts, worker.governor(), worker.scope());
+      int slot = 0;
+      for (int c = 0; c < columnChunks.length; c++) {
+        if (columnChunks[c] == chunks[i]) {
+          vectors[c] = installed[slot++];
+        }
+      }
+    }
+    DataChunk[] all = worker.chunks().toArray(DataChunk[]::new);
+    NestedValues[] readers = RowBuffer.readers(layouts, worker.governor());
+    return new StreamingState(id, worker) {
+      private RowBuffer table;
+      private long row;
+      private int remaining;
+
+      @Override
+      boolean next() {
+        worker.checkCancelled(operatorId);
+        if (completedEarly()) {
+          return false;
+        }
+        if (remaining == 0) {
+          int range = ranges.next();
+          if (range < 0) {
+            worker.morsels().sourceExhausted();
+            return false;
+          }
+          table = ranges.tables.get(ranges.tableIndexes[range]);
+          row = ranges.starts[range];
+          remaining = ranges.counts[range];
+          worker.morsels().morselClaimed(operatorId, row, row + remaining, null);
+          profile.add(QueryProfile.Metric.MORSELS, operatorId, 1);
+        }
+        for (int i = 0; i < outputs.length; i++) {
+          if (!singleState[i]) {
+            outputs[i].reset(1);
+          }
+        }
+        long copied = table.copyRows(row, 1, vectors, readers);
+        row++;
+        remaining--;
+        profile.add(QueryProfile.Metric.BYTES_COPIED, operatorId, copied);
+        profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, 1);
+        profile.add(
+            QueryProfile.Metric.OUTPUT_ROWS,
+            operatorId,
+            SelectionEdits.tupleCount(all, outputScope, worker.resultSet().multiplicity()));
+        return true;
+      }
+
+      @Override
+      public void close() {
+        RuntimeException failure = RowBuffer.closeReaders(readers, null);
+        if (failure != null) {
+          throw failure;
+        }
+      }
+    };
+  }
+
   @Override
   public String describe() {
     return "accumulated table of #"
         + child.producer().id()
         + " columns="
         + child.names()
-        + " out=chunk "
-        + chunkPosition;
+        + (chunks.length == 1
+            ? " out=chunk " + chunks[0]
+            : " out=chunks " + java.util.Arrays.toString(columnChunks) + " one row per batch");
   }
 
   @Override

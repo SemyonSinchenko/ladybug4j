@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
+import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.planner.CostBasedRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.EnumeratedPlans;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinOrderEnumerator;
@@ -9,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Ladybug4j step 0 (design D3, D4): native chooses join order inside its statistics-aware planner;
@@ -44,16 +46,66 @@ final class JoinOrderStep implements OptimizerPass {
     CardinalityEstimator estimator = context.planningEstimator().get();
     NativeCostModel model = new NativeCostModel(estimator);
     List<LogicalOperator> reference = Planner.referenceGraphPlans(context.statement());
-    List<EnumeratedPlans> enumerated =
-        JoinOrderEnumerator.enumerate(context.statement(), new CostBasedRetention(model), model);
     List<LogicalOperator> chosen = new ArrayList<>();
-    for (int graph = 0; graph < reference.size(); graph++) {
+    if (context.statement() instanceof BoundRegularQuery query
+        && query.singleQueries().size() == 1) {
+      // Part by part: a later part's correlated nodes are estimated with their domains capped by
+      // the plan of the parts before it, as native planRegularMatch rectifies them.
+      for (int part = 0; part < Planner.partCount(context.statement()); part++) {
+        if (part > 0) {
+          rectifyCarried(context, estimator, chosen, part);
+        }
+        choose(
+            context,
+            model,
+            reference,
+            JoinOrderEnumerator.enumeratePart(
+                context.statement(), part, new CostBasedRetention(model), model),
+            chosen);
+      }
+    } else {
+      choose(
+          context,
+          model,
+          reference,
+          JoinOrderEnumerator.enumerate(context.statement(), new CostBasedRetention(model), model),
+          chosen);
+    }
+    LogicalPlan assembled = Planner.assemble(context.statement(), chosen);
+    return assembled.root().equals(root) ? root : assembled.root();
+  }
+
+  /**
+   * Native {@code rectifyCardinality} for the correlated nodes of part {@code part}: each carried
+   * node of its query graphs gets a domain of at most the cardinality of the plan before it.
+   */
+  private static void rectifyCarried(
+      PassContext context, CardinalityEstimator estimator, List<LogicalOperator> chosen, int part) {
+    Set<String> correlated = Planner.correlatedNodeIds(context.statement(), part);
+    if (correlated.isEmpty()) {
+      return;
+    }
+    long outer = estimator.cardinality(Planner.planPrefix(context.statement(), chosen, part));
+    for (String nodeId : correlated) {
+      estimator.rectifyDomain(nodeId, outer);
+    }
+    context.reason("part " + part + ": correlated node domains capped at " + outer);
+  }
+
+  /** Appends the cheapest enumerated plan of each graph, numbering graphs after {@code chosen}. */
+  private static void choose(
+      PassContext context,
+      NativeCostModel model,
+      List<LogicalOperator> reference,
+      List<EnumeratedPlans> enumerated,
+      List<LogicalOperator> chosen) {
+    for (EnumeratedPlans plans : enumerated) {
+      int graph = chosen.size();
       if (reference.get(graph) instanceof EmptyResult) {
         context.reason("graph " + graph + " binds no table: empty result kept");
         chosen.add(reference.get(graph));
         continue;
       }
-      EnumeratedPlans plans = enumerated.get(graph);
       int best = 0;
       long bestCost = model.cost(plans.plans().getFirst());
       for (int i = 1; i < plans.plans().size(); i++) {
@@ -81,7 +133,5 @@ final class JoinOrderStep implements OptimizerPass {
       }
       chosen.add(plan);
     }
-    LogicalPlan assembled = Planner.assemble(context.statement(), chosen);
-    return assembled.root().equals(root) ? root : assembled.root();
   }
 }

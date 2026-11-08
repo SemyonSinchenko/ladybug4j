@@ -158,7 +158,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-binder-binder",
         "ownership": [],
-        "supportedScope": "v0.22.1 binding of single-part MATCH ... [WHERE] RETURN queries over NODE, REL, INTERNAL_ID, BOOL, INT64, STRING, and DATE, and LIST, ARRAY, STRUCT, MAP and UNION values whose every descendant is admitted, node and relationship values of directed patterns with the native field order and the LABEL rewrite for _LABEL, keyed by their internal ID for DISTINCT and grouping, RECURSIVE_REL values of named paths and recursive relationships over directed segments (comprehension projection lists, the native field union, intermediate nodes only for a recursive relationship), the path functions nodes, rels/relationships, is_trail, is_acyclic and two-argument properties, graph lists through size, extraction, slices, list_reverse, list_transform, list_filter and the quantifiers all, any, none and single, field access on node and relationship values that are not pattern variables, with struct literals, named arguments, struct field access and id() over structs, the list functions and lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native bind errors, the six comparisons over nested values (native's name-sensitive struct equality when two struct or union types differ only in their own names; names differing below the top level are unsupported), grouping, DISTINCT and COUNT keys, native unique names, scoping, label pruning, constant folding (nested constants through the caller's constant evaluator), variable-length patterns with native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the length rewrite, and error text; nested runtime casts and field-name relabeling fail with the unsupported-cast diagnostic, untyped NULL struct, map and union arguments native cannot bind with the unsupported-types diagnostic; node and relationship values of undirected patterns, inside other values or list functions, or with a property that is unreadable, has no common type, or is declared with a different type by one bound table fail with the unsupported-types diagnostic; COLLECT and the user functions label() and labels(), the one-argument properties() and the named-path cost() stay unsupported built-ins; path values over undirected segments or with conflicting field types, and comparisons, keys, DISTINCT, grouping and aggregates over paths, graph lists and graph values that are not pattern variables fail with the unsupported-types diagnostic; quantifier predicates that do not use their variable fail with the unsupported-expressions diagnostic; other valid constructs fail with stable diagnostics"
+        "supportedScope": "v0.22.1 binding of MATCH ... [WHERE] queries with WITH parts (native projection checks and messages, star expansion, the scope reset to the projected names, WITH ... WHERE, fresh names for colliding aggregates, and the WITH projection rewrite of carried nodes and relationships) closed by RETURN, over NODE, REL, INTERNAL_ID, BOOL, INT64, STRING, and DATE, and LIST, ARRAY, STRUCT, MAP and UNION values whose every descendant is admitted, node and relationship values of directed patterns with the native field order and the LABEL rewrite for _LABEL, keyed by their internal ID for DISTINCT and grouping, RECURSIVE_REL values of named paths and recursive relationships over directed segments (comprehension projection lists, the native field union, intermediate nodes only for a recursive relationship), the path functions nodes, rels/relationships, is_trail, is_acyclic and two-argument properties, graph lists through size, extraction, slices, list_reverse, list_transform, list_filter and the quantifiers all, any, none and single, field access on node and relationship values that are not pattern variables, with struct literals, named arguments, struct field access and id() over structs, the list functions and lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native bind errors, the six comparisons over nested values (native's name-sensitive struct equality when two struct or union types differ only in their own names; names differing below the top level are unsupported), grouping, DISTINCT and COUNT keys, native unique names, scoping, label pruning, constant folding (nested constants through the caller's constant evaluator), variable-length patterns with native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the length rewrite, and error text; nested runtime casts and field-name relabeling fail with the unsupported-cast diagnostic, untyped NULL struct, map and union arguments native cannot bind with the unsupported-types diagnostic; node and relationship values of undirected patterns, inside other values or list functions, or with a property that is unreadable, has no common type, or is declared with a different type by one bound table fail with the unsupported-types diagnostic; COLLECT and the user functions label() and labels(), the one-argument properties() and the named-path cost() stay unsupported built-ins; path values over undirected segments or with conflicting field types, and comparisons, keys, DISTINCT, grouping and aggregates over paths, graph lists and graph values that are not pattern variables fail with the unsupported-types diagnostic; quantifier predicates that do not use their variable fail with the unsupported-expressions diagnostic; recursive relationships and named paths carried through WITH fail with the unsupported-expressions diagnostic and undirected carried relationships with the unsupported-types diagnostic; other valid constructs fail with stable diagnostics"
       },
       {
         "area": "binder",
@@ -274,7 +274,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "reading clauses, the projection body, and the optional projection-body predicate of one part; the binder produces one part with merged MATCH clauses, closed by RETURN, and no predicate"
+        "supportedScope": "reading clauses, the projection body, and the optional projection-body predicate of one part; MATCH clauses merge inside a part, a WITH part carries its WHERE as the predicate, and the final part is closed by RETURN"
       },
       {
         "area": "binder",
@@ -284,7 +284,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "one query part plus the statement result"
+        "supportedScope": "one query part per WITH plus the final RETURN part, and the statement result"
       },
       {
         "area": "binder",
@@ -2221,10 +2221,10 @@
       {
         "area": "optimizer",
         "contract": "GroupKeyPredicatePushDownOptimizer",
-        "status": "PLACEHOLDER",
+        "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-optimizer-pass-group-key-predicate-push-down-optimizer",
         "ownership": [],
-        "supportedScope": ""
+        "supportedScope": "moves the grouping-key conjuncts of a filter above projections over a keyed aggregate below the aggregate"
       },
       {
         "area": "optimizer",
@@ -2232,7 +2232,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-optimizer-pass-hash-join-sip-optimizer",
         "ownership": [],
-        "supportedScope": "build-to-probe and probe-to-build semi masks on node scans and neighbour extensions of inner hash joins and probe-to-build node-scan masks of intersections; placeholder sub-rules: probe-to-build limit variant, path masks"
+        "supportedScope": "build-to-probe and probe-to-build semi masks on node scans and neighbour extensions of inner hash joins and probe-to-build node-scan masks of intersections; no mask below a limit, skip, limited order-by or capped distinct, where native v0.22.1 masks and changes the kept rows; placeholder sub-rules: probe-to-build limit variant, path masks"
       },
       {
         "area": "optimizer",
@@ -2240,7 +2240,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-optimizer-pass-limit-push-down-optimizer",
         "ownership": [],
-        "supportedScope": "a literal limit passes multiplicity reducers, projections, and accumulates and caps a distinct at skip + limit groups"
+        "supportedScope": "a literal limit passes multiplicity reducers, projections, and accumulates and caps a distinct at skip + limit groups; a nested limit caps its count at the outer skip + limit"
       },
       {
         "area": "optimizer",
@@ -2496,7 +2496,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-parser-projection-body",
         "ownership": [],
-        "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+        "supportedScope": "RETURN and WITH projection bodies: DISTINCT, items, ORDER BY with its span, SKIP and LIMIT expressions"
       },
       {
         "area": "parser",
@@ -2504,7 +2504,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-parser-projection-item",
         "ownership": [],
-        "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+        "supportedScope": "an expression with its optional alias, or the star item of RETURN * and WITH *; a.* fails with the unsupported-expressions diagnostic"
       },
       {
         "area": "parser",
@@ -2520,7 +2520,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-parser-query-part",
         "ownership": [],
-        "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+        "supportedScope": "one part per WITH in source order: its reading clauses, its WITH projection body, and its optional WHERE"
       },
       {
         "area": "parser",
@@ -2854,7 +2854,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-planner-planner",
         "ownership": [],
-        "supportedScope": "deterministic statistics-free reference plans for single-part MATCH ... [WHERE] RETURN queries, including recursive extends planned as native's appendRecursiveExtend, with path tracking and a path-property probe with its node and relationship build sides exactly when a path value is used, and assembly of a complete plan from chosen query-graph plans; cost-based join order and access selection are optimizer scope"
+        "supportedScope": "deterministic statistics-free reference plans for MATCH ... [WHERE] queries with WITH parts closed by RETURN, each part planned on the previous one with its projection body and predicate filter, a later MATCH joined on the carried node IDs with ID-only scans of the carried nodes (an uncorrelated one as a cross product), including recursive extends planned as native's appendRecursiveExtend, with path tracking and a path-property probe with its node and relationship build sides exactly when a path value is used, and assembly of a complete plan from chosen query-graph plans; cost-based join order and access selection are optimizer scope"
       },
       {
         "area": "planner",
@@ -2987,10 +2987,10 @@
       {
         "area": "processor",
         "contract": "FactorizedAccumulate",
-        "status": "PLACEHOLDER",
+        "status": "PARTIAL",
         "diagnosticId": "LBJ-processor-accumulate-factorized",
         "ownership": [],
-        "supportedScope": ""
+        "supportedScope": "regular accumulate with payloads in flat, single-state or unflat groups, every tuple expanded by the collector; a non-regular (optional) accumulate is not mapped"
       },
       {
         "area": "processor",
@@ -3122,7 +3122,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "row ranges of up to 2048 rows from a finalized flat-column accumulated table"
+        "supportedScope": "row ranges of up to 2048 rows from a finalized accumulated table, written densely when every column goes to one chunk and one row per batch across the chunks of an accumulate with several payload groups"
       },
       {
         "area": "processor",

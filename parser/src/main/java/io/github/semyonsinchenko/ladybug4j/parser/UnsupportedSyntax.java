@@ -35,7 +35,6 @@ public enum UnsupportedSyntax implements StableCode {
   PROFILE(23, Category.STATEMENT),
 
   UNION(40, Category.CLAUSE),
-  WITH(41, Category.CLAUSE),
   OPTIONAL_MATCH(42, Category.CLAUSE),
   UNWIND(43, Category.CLAUSE),
   IN_QUERY_CALL(44, Category.CLAUSE),
@@ -45,7 +44,6 @@ public enum UnsupportedSyntax implements StableCode {
   SET_CLAUSE(48, Category.CLAUSE),
   DELETE_CLAUSE(49, Category.CLAUSE),
   JOIN_HINT(50, Category.CLAUSE),
-  STAR_PROJECTION(51, Category.CLAUSE),
 
   RECURSIVE_RELATIONSHIP(61, Category.PATTERN),
 

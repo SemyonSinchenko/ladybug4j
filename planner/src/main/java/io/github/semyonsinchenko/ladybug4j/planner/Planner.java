@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClauseType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
@@ -31,6 +32,8 @@ import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.Existence
 import io.github.semyonsinchenko.ladybug4j.planner.SubqueryGraph.QueryGraphContext;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -75,6 +78,10 @@ public final class Planner {
   private int nextGraphPlan;
   private Map<String, List<PropertyExpression>> properties = Map.of();
   private Set<String> valueNodes = Set.of();
+
+  /** The internal IDs the plan before the current part projects. */
+  private Set<String> carried = Set.of();
+
   private PlanningContext context = new PlanningContext();
 
   /** A planner that consumes {@code graphPlans}, one per query graph, in planning order. */
@@ -105,8 +112,8 @@ public final class Planner {
     for (NormalizedSingleQuery single : supportedQuery(statement).singleQueries()) {
       Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(single);
       Set<String> valueNodes = PropertyCollector.valueNodes(single);
-      for (BoundMatchClause clause : matchClauses(single)) {
-        for (PlanBuilder builder : graphBuilders(clause, properties, valueNodes)) {
+      for (MatchPlanning match : matchPlannings(single)) {
+        for (PlanBuilder builder : graphBuilders(match, properties, valueNodes)) {
           graphPlans.add(QueryGraphPlanner.plan(builder));
         }
       }
@@ -133,8 +140,8 @@ public final class Planner {
     for (NormalizedSingleQuery single : query.singleQueries()) {
       Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(single);
       Set<String> valueNodes = PropertyCollector.valueNodes(single);
-      for (BoundMatchClause clause : matchClauses(single)) {
-        expected += graphBuilders(clause, properties, valueNodes).size();
+      for (MatchPlanning match : matchPlannings(single)) {
+        expected += graphBuilders(match, properties, valueNodes).size();
       }
     }
     if (graphPlans.size() != expected) {
@@ -161,6 +168,62 @@ public final class Planner {
       }
     }
     return query;
+  }
+
+  /**
+   * The internal-ID unique names the plan before part {@code partIndex} of the first single query
+   * of {@code statement} projects; see {@link #carriedIds(NormalizedSingleQuery, int)}.
+   */
+  public static Set<String> carriedIds(BoundStatement statement, int partIndex) {
+    return carriedIds(supportedQuery(statement).singleQueries().getFirst(), partIndex);
+  }
+
+  /**
+   * The internal-ID unique names of the correlated nodes of part {@code partIndex} of the first
+   * single query of {@code statement}: nodes of its query graphs whose internal ID the plan before
+   * the part projects (native {@code QueryGraphPlanningInfo::corrExprs}).
+   */
+  public static Set<String> correlatedNodeIds(BoundStatement statement, int partIndex) {
+    NormalizedSingleQuery single = supportedQuery(statement).singleQueries().getFirst();
+    Set<String> result = new LinkedHashSet<>();
+    for (MatchPlanning match : matchPlannings(single)) {
+      if (match.partIndex() != partIndex) {
+        continue;
+      }
+      for (QueryGraph graph : match.clause().collection().graphs()) {
+        for (NodeExpression node : graph.nodes()) {
+          if (match.carried().contains(node.internalId().uniqueName())) {
+            result.add(node.internalId().uniqueName());
+          }
+        }
+      }
+    }
+    return result;
+  }
+
+  /** The number of parts of the first single query of {@code statement}. */
+  public static int partCount(BoundStatement statement) {
+    return supportedQuery(statement).singleQueries().getFirst().queryParts().size();
+  }
+
+  /**
+   * One match clause in planning order with its part and the internal IDs the plan before the
+   * clause projects.
+   */
+  record MatchPlanning(BoundMatchClause clause, int partIndex, Set<String> carried) {}
+
+  /** The match clauses of every part of {@code single} with their planning inputs. */
+  static List<MatchPlanning> matchPlannings(NormalizedSingleQuery single) {
+    List<MatchPlanning> result = new ArrayList<>();
+    for (int i = 0; i < single.queryParts().size(); i++) {
+      Set<String> carried = carriedIds(single, i);
+      for (BoundReadingClause reading : single.queryParts().get(i).readingClauses()) {
+        switch (reading) {
+          case BoundMatchClause match -> result.add(new MatchPlanning(match, i, carried));
+        }
+      }
+    }
+    return result;
   }
 
   /** The match clauses of every part of {@code single}, in planning order. */
@@ -198,12 +261,48 @@ public final class Planner {
    * state, and plans the parts in order, each on top of the previous one's plan.
    */
   private LogicalOperator planSingleQuery(NormalizedSingleQuery single) {
+    return planParts(single, single.queryParts().size());
+  }
+
+  /** The plan of the first {@code parts} parts of {@code single}, each on the previous one. */
+  private LogicalOperator planParts(NormalizedSingleQuery single, int parts) {
     beginSingleQuery(single);
     LogicalOperator plan = null;
-    for (NormalizedQueryPart part : single.queryParts()) {
-      plan = planQueryPart(part, plan);
+    for (int i = 0; i < parts; i++) {
+      carried = carriedIds(single, i);
+      plan = planQueryPart(single.queryParts().get(i), plan);
     }
     return plan;
+  }
+
+  /**
+   * The plan of the first {@code parts} parts of the first single query of {@code statement}, from
+   * the chosen plans of their query graphs in planning order. The join-order step estimates it to
+   * cap the carried nodes of the next part, as native {@code planRegularMatch} passes the left
+   * plan's cardinality.
+   */
+  public static LogicalOperator planPrefix(
+      BoundStatement statement, List<LogicalOperator> graphPlans, int parts) {
+    return new Planner(graphPlans)
+        .planParts(supportedQuery(statement).singleQueries().getFirst(), parts);
+  }
+
+  /**
+   * The internal-ID unique names the plan before part {@code partIndex} projects: the previous
+   * part's projection, whose operator starts a new scope. The first part has none.
+   */
+  static Set<String> carriedIds(NormalizedSingleQuery single, int partIndex) {
+    if (partIndex == 0) {
+      return Set.of();
+    }
+    Set<String> result = new HashSet<>();
+    for (BoundExpression expression :
+        single.queryParts().get(partIndex - 1).projectionBody().projectionExpressions()) {
+      if (expression.type().id() == LogicalTypeId.INTERNAL_ID) {
+        result.add(expression.uniqueName());
+      }
+    }
+    return result;
   }
 
   /** Resets the planning state for {@code single}: its properties and a fresh context. */
@@ -271,9 +370,11 @@ public final class Planner {
         pulledUp.add(conjunct);
       }
     }
+    // Only planned graphs join: a skipped all-carried graph has no plan to join on (native
+    // v0.22.1 still keys on its node and fails with an internal error).
     List<PropertyExpression> joinNodeIds = new ArrayList<>();
-    for (QueryGraph graph : clause.collection().graphs()) {
-      for (NodeExpression node : graph.nodes()) {
+    for (PlanBuilder builder : graphBuilders(clause, carried, properties, valueNodes)) {
+      for (NodeExpression node : builder.context().graph().nodes()) {
         PropertyExpression id = node.internalId();
         if (previous.schema().inScope(id) && !joinNodeIds.contains(id)) {
           joinNodeIds.add(id);
@@ -325,7 +426,7 @@ public final class Planner {
    */
   private LogicalOperator planQueryGraphCollection(
       BoundMatchClause clause, List<BoundExpression> predicates) {
-    List<PlanBuilder> builders = graphBuilders(clause, properties, valueNodes);
+    List<PlanBuilder> builders = graphBuilders(clause, carried, properties, valueNodes);
     LogicalOperator plan = null;
     List<BoundExpression> assigned = new ArrayList<>();
     for (PlanBuilder builder : builders) {
@@ -421,18 +522,48 @@ public final class Planner {
     return clause.predicate().map(PropertyCollector::splitOnAnd).orElse(List.of());
   }
 
+  static List<PlanBuilder> graphBuilders(
+      MatchPlanning match,
+      Map<String, List<PropertyExpression>> properties,
+      Set<String> valueNodes) {
+    return graphBuilders(match.clause(), match.carried(), properties, valueNodes);
+  }
+
   /**
-   * One plan builder per query graph in collection order, each with the conjuncts native assigns to
-   * it: those with variables, all in that graph, not taken by an earlier graph.
+   * One plan builder per planned query graph in collection order, each with the conjuncts native
+   * assigns to it: those with variables, all in that graph, not taken by an earlier graph.
+   *
+   * <p>A node whose internal ID {@code carried} holds is correlated with the plan before the
+   * clause, as in native {@code UNNEST_CORRELATED} planning: it is scanned by ID only, unless a
+   * conjunct equates an expression over it with a constant. A graph without relationships whose
+   * nodes are all correlated is not planned, unless every graph would be skipped, in which case the
+   * first is kept (native {@code planQueryGraphCollection}); its conjuncts then remain for the
+   * filters above the graphs.
    */
   static List<PlanBuilder> graphBuilders(
       BoundMatchClause clause,
+      Set<String> carried,
       Map<String, List<PropertyExpression>> properties,
       Set<String> valueNodes) {
     List<BoundExpression> conjuncts = conjuncts(clause);
+    List<QueryGraph> graphs = clause.collection().graphs();
+    boolean[] skip = new boolean[graphs.size()];
+    boolean anyPlanned = false;
+    for (int g = 0; g < graphs.size(); g++) {
+      QueryGraph graph = graphs.get(g);
+      skip[g] = !carried.isEmpty() && graph.rels().isEmpty() && allCorrelated(graph, carried);
+      anyPlanned |= !skip[g];
+    }
+    if (!anyPlanned && skip.length > 0) {
+      skip[0] = false;
+    }
     boolean[] evaluated = new boolean[conjuncts.size()];
     List<PlanBuilder> result = new ArrayList<>();
-    for (QueryGraph graph : clause.collection().graphs()) {
+    for (int g = 0; g < graphs.size(); g++) {
+      if (skip[g]) {
+        continue;
+      }
+      QueryGraph graph = graphs.get(g);
       List<BoundExpression> assigned = new ArrayList<>();
       for (int i = 0; i < conjuncts.size(); i++) {
         Set<String> variables = PlanBuilder.variables(conjuncts.get(i));
@@ -441,12 +572,50 @@ public final class Planner {
           assigned.add(conjuncts.get(i));
         }
       }
+      Set<String> idOnly = new HashSet<>();
+      for (NodeExpression node : graph.nodes()) {
+        if (carried.contains(node.internalId().uniqueName())
+            && !hasConstantPredicate(node, conjuncts)) {
+          idOnly.add(node.uniqueName());
+        }
+      }
       QueryGraphContext context =
           new QueryGraphContext(
-              graph, PlanBuilder.trivialNodes(graph.nodes(), properties, valueNodes));
-      result.add(new PlanBuilder(context, assigned, properties, valueNodes));
+              graph, PlanBuilder.trivialNodes(graph.nodes(), properties, valueNodes, idOnly));
+      result.add(new PlanBuilder(context, assigned, properties, valueNodes, idOnly));
     }
     return result;
+  }
+
+  private static boolean allCorrelated(QueryGraph graph, Set<String> carried) {
+    for (NodeExpression node : graph.nodes()) {
+      if (!carried.contains(node.internalId().uniqueName())) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Native {@code hasConstantPredicate}: an equality between an expression over {@code node} and an
+   * expression that reads no variable.
+   */
+  private static boolean hasConstantPredicate(
+      NodeExpression node, List<BoundExpression> conjuncts) {
+    for (BoundExpression conjunct : conjuncts) {
+      if (conjunct.expressionType() != ExpressionType.EQUALS) {
+        continue;
+      }
+      Set<String> left = PlanBuilder.variables(conjunct.children().get(0));
+      Set<String> right = PlanBuilder.variables(conjunct.children().get(1));
+      if (left.isEmpty() == right.isEmpty()) {
+        continue;
+      }
+      if ((left.isEmpty() ? right : left).contains(node.uniqueName())) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Whether every variable is a node or rel of one of {@code graphs}. */

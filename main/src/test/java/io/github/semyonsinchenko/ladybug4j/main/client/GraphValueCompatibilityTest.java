@@ -25,9 +25,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 113 and 114 compatibility: node, relationship and path value queries over the native
- * {@code graph-values-db} return, row for row, the native {@code v0.22.1} shell text the committed
- * {@code -m csv} captures hold; the tranche the changes leave out fails before any batch.
+ * Change 113, 114 and 115 compatibility: node, relationship, path value and WITH queries over the
+ * native {@code graph-values-db} return, row for row, the native {@code v0.22.1} shell text the
+ * committed {@code -m csv} captures hold; the tranche the changes leave out fails before any batch.
  */
 @Timeout(300)
 class GraphValueCompatibilityTest {
@@ -146,14 +146,17 @@ class GraphValueCompatibilityTest {
     List<String> compared = new ArrayList<>();
     for (Object entry : captures) {
       String label = (String) ((Map<?, ?>) entry).get("label");
+      if (label.equals(NATIVE_DIVERGENCE)) {
+        continue;
+      }
       try {
-        assertCaptured(label, label.equals("node-pq") || label.startsWith("path-"));
+        assertCaptured(label, unordered(label));
       } catch (RuntimeException failure) {
         throw new AssertionError("capture " + label + " failed", failure);
       }
       compared.add(label);
     }
-    assertEquals(captures.size(), compared.size());
+    assertEquals(captures.size() - 1, compared.size());
     // node-s and rel-rated hold the scan-only leaves: DOUBLE, FLOAT, unsigned and narrow integers.
     assertTrue(compared.containsAll(List.of("node-p", "rel-knows", "node-s", "rel-rated")));
     assertTrue(
@@ -166,6 +169,73 @@ class GraphValueCompatibilityTest {
                 "path-backward",
                 "path-projection-lists",
                 "path-quantifier-filter")));
+  }
+
+  /**
+   * Captures whose rows may tie on their captured {@code ORDER BY}: {@code node-pq}, the change-114
+   * paths and the change-115 WITH captures.
+   */
+  private static boolean unordered(String label) {
+    return label.equals("node-pq")
+        || label.startsWith("path-")
+        || label.startsWith("with-")
+        || label.equals("return-star");
+  }
+
+  /**
+   * The one capture whose native rows are wrong: native {@code v0.22.1} masks the scan below the
+   * WITH's {@code ORDER BY a.id LIMIT 30} with the join's semi mask and returns the first 30
+   * persons that like a {@code Q}, not the likes of the first 30 persons (change 115 note I10,
+   * {@code with-clause-native-facts.md}).
+   */
+  private static final String NATIVE_DIVERGENCE = "with-order-limit-match";
+
+  /**
+   * Ladybug4j returns the correct rows for {@link #NATIVE_DIVERGENCE}: the captured rows whose
+   * person is among the first 30, which native's wrong answer contains.
+   */
+  @Test
+  void aWithTopKKeepsItsRowsWhereNativeMasksBelowIt() {
+    Map<?, ?> capture = capture(NATIVE_DIVERGENCE);
+    List<?> nativeRows =
+        (List<?>)
+            ((Map<?, ?>) MiniJson.parse(ROOT.resolve((String) capture.get("expectedRowsFile"))))
+                .get("rows");
+    assertEquals(30, nativeRows.size(), "native returns 30 rows");
+    List<List<String>> want = new ArrayList<>();
+    for (Object row : nativeRows) {
+      List<?> values = (List<?>) row;
+      if (Long.parseLong(values.get(0).toString()) < 30) {
+        want.add(List.of(values.get(0).toString(), values.get(1).toString()));
+      }
+    }
+    assertEquals(6, want.size());
+    String statement = (String) capture.get("statement");
+    List<List<String>> actual = rows(statement.substring(0, statement.length() - 1), new int[] {0});
+    assertEquals(want, actual);
+  }
+
+  /** Change 115: every WITH capture is among the compared captures. */
+  @Test
+  void withCapturesAreCompared() {
+    List<String> labels = new ArrayList<>();
+    for (Object entry : (List<?>) manifest().get("captures")) {
+      labels.add((String) ((Map<?, ?>) entry).get("label"));
+    }
+    assertTrue(
+        labels.containsAll(
+            List.of(
+                "with-carried-node-match",
+                "with-aggregate-where",
+                "with-group-key-predicate",
+                "with-distinct",
+                "with-two-parts",
+                "with-node-value",
+                "with-renamed-node",
+                "with-star",
+                "with-nested-limit",
+                "return-star")),
+        labels.toString());
   }
 
   /**

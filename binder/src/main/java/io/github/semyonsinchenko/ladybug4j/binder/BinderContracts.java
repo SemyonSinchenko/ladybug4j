@@ -26,7 +26,10 @@ public final class BinderContracts {
           "Binder",
           "LBJ-binder-binder",
           Set.of(),
-          "v0.22.1 binding of single-part MATCH ... [WHERE] RETURN queries over NODE, REL,"
+          "v0.22.1 binding of MATCH ... [WHERE] queries with WITH parts (native projection checks"
+              + " and messages, star expansion, the scope reset to the projected names, WITH ..."
+              + " WHERE, fresh names for colliding aggregates, and the WITH projection rewrite of"
+              + " carried nodes and relationships) closed by RETURN, over NODE, REL,"
               + " INTERNAL_ID, BOOL, INT64, STRING, and DATE, and LIST, ARRAY, STRUCT, MAP and"
               + " UNION values whose every descendant is admitted, node and relationship values of"
               + " directed patterns with the native field order and the LABEL rewrite for _LABEL,"
@@ -59,8 +62,11 @@ public final class BinderContracts {
               + " conflicting field types, and comparisons, keys, DISTINCT, grouping and aggregates"
               + " over paths, graph lists and graph values that are not pattern variables fail"
               + " with the unsupported-types diagnostic; quantifier predicates that do not use"
-              + " their variable fail with the unsupported-expressions diagnostic; other valid"
-              + " constructs fail with stable diagnostics");
+              + " their variable fail with the unsupported-expressions diagnostic; recursive"
+              + " relationships and named paths carried through WITH fail with the"
+              + " unsupported-expressions diagnostic and undirected carried relationships with the"
+              + " unsupported-types diagnostic; other valid constructs fail with stable"
+              + " diagnostics");
 
   /** Native binder failures with exact text and source span. */
   public static final SupportEntry BINDER_EXCEPTION =
@@ -126,7 +132,7 @@ public final class BinderContracts {
           "NormalizedSingleQuery",
           "LBJ-binder-normalized-single-query",
           PLAN,
-          "one query part plus the statement result");
+          "one query part per WITH plus the final RETURN part, and the statement result");
 
   /** One normalized query part. */
   public static final SupportEntry NORMALIZED_QUERY_PART =
@@ -136,8 +142,8 @@ public final class BinderContracts {
           "LBJ-binder-normalized-query-part",
           PLAN,
           "reading clauses, the projection body, and the optional projection-body predicate of "
-              + "one part; the binder produces one part with merged MATCH clauses, closed by "
-              + "RETURN, and no predicate");
+              + "one part; MATCH clauses merge inside a part, a WITH part carries its WHERE as the "
+              + "predicate, and the final part is closed by RETURN");
 
   /** The closed set of bound reading clauses. */
   public static final SupportEntry BOUND_READING_CLAUSE =

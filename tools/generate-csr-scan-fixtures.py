@@ -1676,6 +1676,33 @@ GRAPH_QUERIES = [
      "MATCH p = (a:P)-[:LIKES*1..3]->(b:P:Q) WHERE a.id < 20 RETURN a.id, b.id, length(p), "
      "any(r IN rels(p) WHERE r.w > 5), none(r IN rels(p) WHERE r.w > 5), "
      "single(n IN nodes(p) WHERE n.id = a.id) ORDER BY a.id, b.id, length(p);"),
+    # Change 115 WITH query parts. Rows that tie on the ordering columns compare as multisets.
+    ("with-carried-node-match",
+     "MATCH (a:P) WITH a MATCH (a)-[:KNOWS]->(b:P) RETURN a.id, b.id ORDER BY a.id, b.id;"),
+    ("with-aggregate-where",
+     "MATCH (a:P)-[:LIKES]->(q:Q) WITH q, count(*) AS c WHERE c > 1 RETURN q.id, c ORDER BY q.id;"),
+    ("with-group-key-predicate",
+     "MATCH (a:P)-[:KNOWS]->(b:P) WITH b.age AS age, count(*) AS c WHERE age > 40 AND c > 0 "
+     "RETURN age, c ORDER BY age;"),
+    ("with-distinct",
+     "MATCH (a:P)-[:LIKES]->(q:Q) WITH DISTINCT q RETURN q.id ORDER BY q.id;"),
+    ("with-order-limit-match",
+     "MATCH (a:P) WITH a ORDER BY a.id LIMIT 30 MATCH (a)-[:LIKES]->(q:Q) RETURN a.id, q.id "
+     "ORDER BY a.id, q.id;"),
+    ("with-two-parts",
+     "MATCH (a:P) WHERE a.id < 100 WITH a, a.age AS age WHERE age > 30 "
+     "WITH a, age ORDER BY a.id LIMIT 10 RETURN a.id, age ORDER BY a.id;"),
+    ("with-node-value",
+     "MATCH (a:P) WHERE a.id < 30 WITH a RETURN a ORDER BY a.id;"),
+    ("with-renamed-node",
+     "MATCH (a:P) WITH a AS k MATCH (k)-[:LIKES]->(q:Q) RETURN k.id, q.id ORDER BY k.id, q.id;"),
+    ("with-star",
+     "MATCH (a:P) WHERE a.id < 30 WITH *, a.name AS name RETURN a.id, name ORDER BY a.id;"),
+    ("with-nested-limit",
+     "MATCH (a:P) WITH DISTINCT a.age AS age ORDER BY age LIMIT 10 RETURN age ORDER BY age "
+     "LIMIT 3;"),
+    ("return-star",
+     "MATCH (a:P)-[:KNOWS]->(b:P) WHERE a.id < 30 RETURN * ORDER BY a.id, b.id;"),
 ]
 
 GRAPH_REFUSALS = [
@@ -1791,8 +1818,9 @@ def generate_graph_values() -> int:
         "database": f"{GRAPH_DB}/{GRAPH_DB}",
         "databaseSha256": sha256_bytes(db_path.read_bytes()),
         "generator": "python3 tools/generate-csr-scan-fixtures.py --database graph-values-db",
-        "generatedAt": "2026-11-07",
-        "change": "113-add-node-and-rel-values; path captures 114-add-path-values",
+        "generatedAt": "2026-11-08",
+        "change": "113-add-node-and-rel-values; path captures 114-add-path-values; "
+        "WITH captures 115-add-with-clause",
         "oracle": {
             "assetUrl": identity["assetUrl"],
             "assetSha256": identity["assetSha256"],
@@ -1810,6 +1838,7 @@ def generate_graph_values() -> int:
         "provenance": [
             "fixtures/native-v49/provenance/graph-values-native-facts.md",
             "fixtures/native-v49/provenance/path-values-native-facts.md",
+            "fixtures/native-v49/provenance/with-clause-native-facts.md",
         ],
     }
     files = record_files(fixture_files())

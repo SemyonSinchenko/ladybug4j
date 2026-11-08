@@ -46,7 +46,7 @@ public final class PassSequence {
             new CountRelTableOptimizer(),
             PlaceholderPass.of("ForeignJoinPushDownOptimizer"),
             new BoolFoldingOptimizer(),
-            PlaceholderPass.of("GroupKeyPredicatePushDownOptimizer"),
+            new GroupKeyPredicatePushDownOptimizer(),
             new FilterPushDownOptimizer(),
             new ProjectionPushDownOptimizer(),
             PlaceholderPass.of("OrderByPushDownOptimizer"),

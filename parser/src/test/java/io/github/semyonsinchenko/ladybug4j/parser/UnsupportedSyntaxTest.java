@@ -53,9 +53,10 @@ class UnsupportedSyntaxTest {
     assertEquals(UnsupportedSyntax.PARAMETER, reject(query).feature());
     assertEquals(
         UnsupportedSyntax.PARAMETER, reject("MATCH (a) WHERE a.x = $p RETURN *").feature());
-    assertEquals(UnsupportedSyntax.STAR_PROJECTION, reject("MATCH (a) RETURN *").feature());
-    // WITH precedes its projection in source order.
-    assertEquals(UnsupportedSyntax.WITH, reject("MATCH (a) WITH [1] AS x RETURN x").feature());
+    // A WITH part is transformed in source order, so its unsupported content comes first.
+    assertEquals(
+        UnsupportedSyntax.ARITHMETIC_OPERATOR,
+        reject("MATCH (a) WITH a.x + 1 AS x UNWIND [1] AS y RETURN x").feature());
     assertEquals(UnsupportedSyntax.UNWIND, reject("UNWIND [1] AS x RETURN [x]").feature());
   }
 

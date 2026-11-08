@@ -166,7 +166,7 @@ class LiteralTransformTest {
             Parsed.projection(Parsed.single("MATCH (p:Person) RETURN p.`first name`"))
                 .items()
                 .get(0)
-                .expression();
+                .requireExpression();
     assertEquals("first name", property.propertyName());
     assertEquals("p.`first name`", property.rawName());
     assertEquals(

@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 class ProjectionTransformTest {
 
   private static List<String> rawNames(ProjectionBody body) {
-    return body.items().stream().map(item -> item.expression().rawName()).toList();
+    return body.items().stream().map(item -> item.requireExpression().rawName()).toList();
   }
 
   @Test
@@ -44,7 +44,7 @@ class ProjectionTransformTest {
     ProjectionBody body = Parsed.projection(Parsed.benchmark(11));
     assertEquals(2, body.items().size());
     assertEquals(Optional.of("num_e"), body.items().get(0).alias());
-    assertEquals("COUNT(DISTINCT p.ID)", body.items().get(0).expression().rawName());
+    assertEquals("COUNT(DISTINCT p.ID)", body.items().get(0).requireExpression().rawName());
     assertEquals(1, body.orderBy().size());
     SortItem key = body.orderBy().get(0);
     assertFalse(key.ascending());
@@ -60,7 +60,8 @@ class ProjectionTransformTest {
     assertEquals(Optional.empty(), body.items().get(0).alias());
     assertEquals(Optional.of("tag_count"), body.items().get(1).alias());
     assertEquals(
-        "COUNT_STAR", ((ParsedFunctionExpression) body.items().get(1).expression()).functionName());
+        "COUNT_STAR",
+        ((ParsedFunctionExpression) body.items().get(1).requireExpression()).functionName());
     assertEquals("tag_count", body.orderBy().get(0).expression().rawName());
   }
 
@@ -69,7 +70,7 @@ class ProjectionTransformTest {
     ProjectionBody body = Parsed.projection(Parsed.benchmark(21));
     assertEquals(1, body.items().size());
     assertEquals(Optional.of("liked"), body.items().get(0).alias());
-    assertEquals("COUNT(p.ID) > 0", body.items().get(0).expression().rawName());
+    assertEquals("COUNT(p.ID) > 0", body.items().get(0).requireExpression().rawName());
   }
 
   @Test

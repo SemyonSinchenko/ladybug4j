@@ -26,18 +26,31 @@ class TrivialNodesTest {
   void aNodeWithOnlyItsInternalIdIsTrivialUnlessItsValueIsUsed() {
     Map<String, List<PropertyExpression>> idsOnly =
         Map.of(a.uniqueName(), List.of(a.internalId()), b.uniqueName(), List.of(b.internalId()));
-    assertEquals(0b11, PlanBuilder.trivialNodes(List.of(a, b), idsOnly, Set.of()));
-    assertEquals(0b01, PlanBuilder.trivialNodes(List.of(a, b), idsOnly, Set.of(b.uniqueName())));
-    assertEquals(0b10, PlanBuilder.trivialNodes(List.of(a, b), Map.of(), Set.of(a.uniqueName())));
+    assertEquals(0b11, PlanBuilder.trivialNodes(List.of(a, b), idsOnly, Set.of(), Set.of()));
+    assertEquals(
+        0b01, PlanBuilder.trivialNodes(List.of(a, b), idsOnly, Set.of(b.uniqueName()), Set.of()));
+    assertEquals(
+        0b10, PlanBuilder.trivialNodes(List.of(a, b), Map.of(), Set.of(a.uniqueName()), Set.of()));
     assertEquals(
         0b00,
-        PlanBuilder.trivialNodes(List.of(a, b), Map.of(), Set.of(a.uniqueName(), b.uniqueName())));
+        PlanBuilder.trivialNodes(
+            List.of(a, b), Map.of(), Set.of(a.uniqueName(), b.uniqueName()), Set.of()));
   }
 
   @Test
   void aCollectedNonIdPropertyKeepsTheNodeNonTrivialWithoutAValue() {
     Map<String, List<PropertyExpression>> properties =
         Map.of(a.uniqueName(), List.of(a.internalId(), prop(a, "name")));
-    assertEquals(0b10, PlanBuilder.trivialNodes(List.of(a, b), properties, Set.of()));
+    assertEquals(0b10, PlanBuilder.trivialNodes(List.of(a, b), properties, Set.of(), Set.of()));
+  }
+
+  @Test
+  void aCorrelatedIdOnlyNodeIsTrivialEvenWithPropertiesOrAValue() {
+    Map<String, List<PropertyExpression>> properties =
+        Map.of(a.uniqueName(), List.of(a.internalId(), prop(a, "name")));
+    assertEquals(
+        0b11,
+        PlanBuilder.trivialNodes(
+            List.of(a, b), properties, Set.of(a.uniqueName()), Set.of(a.uniqueName())));
   }
 }

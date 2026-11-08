@@ -63,7 +63,7 @@ class StructAndNamedArgumentTransformTest {
     String query = "RETURN union_value(age := 36), struct_pack(a := 1, b := 2), size(x := [1])";
     List<ParsedExpression> items =
         Parsed.projection(Parsed.single(query)).items().stream()
-            .map(item -> item.expression())
+            .map(item -> item.requireExpression())
             .toList();
     assertEquals(3, items.size());
 

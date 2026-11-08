@@ -4,7 +4,6 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
@@ -121,11 +120,37 @@ public final class JoinOrderEnumerator {
     List<EnumeratedPlans> result = new ArrayList<>();
     for (NormalizedSingleQuery single : Planner.supportedQuery(statement).singleQueries()) {
       Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(single);
-      for (BoundMatchClause clause : Planner.matchClauses(single)) {
+      for (Planner.MatchPlanning match : Planner.matchPlannings(single)) {
         for (PlanBuilder graphBuilder :
-            Planner.graphBuilders(clause, properties, PropertyCollector.valueNodes(single))) {
+            Planner.graphBuilders(match, properties, PropertyCollector.valueNodes(single))) {
           result.add(new JoinOrderEnumerator(graphBuilder, retention, lookupEstimates).run());
         }
+      }
+    }
+    return result;
+  }
+
+  /**
+   * The legal complete plans of the query graphs of part {@code partIndex} of the first single
+   * query of {@code statement}, in planning order. The join-order step enumerates part by part,
+   * because a later part's correlated nodes are estimated with domains capped by the plan before
+   * them.
+   */
+  public static List<EnumeratedPlans> enumeratePart(
+      BoundStatement statement,
+      int partIndex,
+      SubgraphPlanRetention retention,
+      LookupJoinEstimates lookupEstimates) {
+    NormalizedSingleQuery single = Planner.supportedQuery(statement).singleQueries().getFirst();
+    Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(single);
+    List<EnumeratedPlans> result = new ArrayList<>();
+    for (Planner.MatchPlanning match : Planner.matchPlannings(single)) {
+      if (match.partIndex() != partIndex) {
+        continue;
+      }
+      for (PlanBuilder graphBuilder :
+          Planner.graphBuilders(match, properties, PropertyCollector.valueNodes(single))) {
+        result.add(new JoinOrderEnumerator(graphBuilder, retention, lookupEstimates).run());
       }
     }
     return result;

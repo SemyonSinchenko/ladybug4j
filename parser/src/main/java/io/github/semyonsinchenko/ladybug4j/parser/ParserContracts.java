@@ -100,7 +100,13 @@ public final class ParserContracts {
       List.of(
           ast("RegularQuery", "LBJ-parser-regular-query"),
           ast("SingleQuery", "LBJ-parser-single-query"),
-          ast("QueryPart", "LBJ-parser-query-part"),
+          implemented(
+              AREA,
+              "QueryPart",
+              "LBJ-parser-query-part",
+              Set.of(),
+              "one part per WITH in source order: its reading clauses, its WITH projection body,"
+                  + " and its optional WHERE"),
           ast("ReadingClause", "LBJ-parser-reading-clause"),
           ast("MatchClause", "LBJ-parser-match-clause"),
           ast("PatternElement", "LBJ-parser-pattern-element"),
@@ -110,8 +116,20 @@ public final class ParserContracts {
           ast("RecursiveRelPatternInfo", "LBJ-parser-recursive-rel-pattern-info"),
           ast("PropertyEntry", "LBJ-parser-property-entry"),
           ast("ReturnClause", "LBJ-parser-return-clause"),
-          ast("ProjectionBody", "LBJ-parser-projection-body"),
-          ast("ProjectionItem", "LBJ-parser-projection-item"),
+          implemented(
+              AREA,
+              "ProjectionBody",
+              "LBJ-parser-projection-body",
+              Set.of(),
+              "RETURN and WITH projection bodies: DISTINCT, items, ORDER BY with its span, SKIP and"
+                  + " LIMIT expressions"),
+          implemented(
+              AREA,
+              "ProjectionItem",
+              "LBJ-parser-projection-item",
+              Set.of(),
+              "an expression with its optional alias, or the star item of RETURN * and WITH *;"
+                  + " a.* fails with the unsupported-expressions diagnostic"),
           ast("SortItem", "LBJ-parser-sort-item"),
           implemented(
               AREA, "MatchClauseType", "LBJ-parser-match-clause-type", Set.of(), NATIVE_CODES),

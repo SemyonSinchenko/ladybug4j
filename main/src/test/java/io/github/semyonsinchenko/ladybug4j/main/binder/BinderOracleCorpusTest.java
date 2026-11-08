@@ -59,7 +59,12 @@ class BinderOracleCorpusTest {
           "Catalog exception: function ",
           "Conversion exception: Error occurred during parsing date.",
           "Runtime exception: The number of rows to skip/limit must be a non-negative integer.",
-          "Cannot evaluate expression with type AGGREGATE_FUNCTION.");
+          "Cannot evaluate expression with type AGGREGATE_FUNCTION.",
+          "Binder exception: Expression in WITH must be aliased (use AS).",
+          "Binder exception: Multiple result columns with the same name ",
+          "Binder exception: In WITH clause, ORDER BY must be followed by SKIP or LIMIT.",
+          "Binder exception: RETURN or WITH * is not allowed when there are no variables in"
+              + " scope.");
 
   /**
    * Non-implemented binder contracts that never raise their own diagnostic while binding: the

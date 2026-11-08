@@ -37,7 +37,7 @@ class QuantifierTransformTest {
     };
     for (int i = 0; i < 4; i++) {
       ParsedFunctionExpression function =
-          assertInstanceOf(ParsedFunctionExpression.class, items.get(i).expression());
+          assertInstanceOf(ParsedFunctionExpression.class, items.get(i).requireExpression());
       assertEquals(names[i], function.functionName());
       assertEquals(raw[i], function.rawName());
       assertEquals(raw[i], function.span().textOf(query));

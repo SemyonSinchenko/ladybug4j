@@ -1,0 +1,11 @@
+(0 tuples)
+(0 columns)
+Time: <nondeterministic timings stripped>
+mode set as csv
+age
+20
+22
+23
+(3 tuples)
+(1 column)
+Time: <nondeterministic timings stripped>

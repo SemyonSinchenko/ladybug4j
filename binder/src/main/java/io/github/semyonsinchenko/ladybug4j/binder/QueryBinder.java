@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.common.types.TypeAdmission;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.parser.UnsupportedSyntax;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClause;
+import io.github.semyonsinchenko.ladybug4j.parser.query.QueryPart;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ReadingClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
 import io.github.semyonsinchenko.ladybug4j.parser.query.SingleQuery;
@@ -38,6 +39,9 @@ import java.util.Set;
  */
 final class QueryBinder {
 
+  private static final String AGGREGATE_EVALUATION =
+      "Cannot evaluate expression with type AGGREGATE_FUNCTION.";
+
   private static final String SKIP_LIMIT_VALUE =
       "Runtime exception: The number of rows to skip/limit must be a non-negative integer.";
 
@@ -56,18 +60,12 @@ final class QueryBinder {
 
   /**
    * Native {@code bindQuery}: binds every single query with a cleared scope. A {@code UNION} of
-   * several single queries and a {@code WITH} query part have no supported semantics yet; they are
-   * rejected with the parser's stable syntax codes before anything binds, which only a statement
-   * built without the parser can reach.
+   * several single queries has no supported semantics yet; it is rejected with the parser's stable
+   * syntax code before anything binds, which only a statement built without the parser can reach.
    */
   BoundRegularQuery bind(RegularQuery query, CatalogSnapshot snapshot) {
     if (query.singleQueries().size() > 1) {
       throw UnsupportedSyntax.UNION.at(query.singleQueries().get(1).span());
-    }
-    for (SingleQuery single : query.singleQueries()) {
-      if (!single.queryParts().isEmpty()) {
-        throw UnsupportedSyntax.WITH.at(single.queryParts().getFirst().span());
-      }
     }
     List<NormalizedSingleQuery> singleQueries = new ArrayList<>();
     for (SingleQuery single : query.singleQueries()) {
@@ -90,63 +88,178 @@ final class QueryBinder {
     state.scope.restore(saved);
   }
 
-  private NormalizedSingleQuery bindSingleQuery(SingleQuery single) {
-    List<MatchBinder.Bound> clauses = new ArrayList<>();
-    for (ReadingClause clause : single.readingClauses()) {
-      clauses.add(bindReadingClause(clause));
-    }
-    ProjectionBinder.Bound projection = projections.bindReturnClause(single.returnClause());
+  /** One bound query part before the bound-statement rewriters run. */
+  private record BoundPart(
+      List<MatchBinder.Bound> clauses,
+      ProjectionBinder.Bound projection,
+      Optional<BoundExpression> predicate) {}
 
-    MatchBinder.Bound match = mergeMatchClauses(clauses);
-    if (match != null) {
-      for (QueryGraphState graph : match.collection.graphs) {
-        pruneLabels(graph);
-      }
-      match.predicate = match.predicate == null ? null : republishPatterns(match.predicate);
+  /**
+   * Native {@code bindSingleQuery}: each {@code WITH} part binds its reading clauses and then its
+   * {@code WITH} clause, and the final part its reading clauses and {@code RETURN}. The rewriters
+   * then run in native order: the {@code WITH} projection rewrite, match merging inside each part,
+   * label pruning, and default types. Errors native raises only while planning or mapping follow,
+   * each over every part in order, then the constructs Ladybug4j does not evaluate.
+   */
+  private NormalizedSingleQuery bindSingleQuery(SingleQuery single) {
+    List<BoundPart> parts = new ArrayList<>();
+    for (QueryPart part : single.queryParts()) {
+      List<MatchBinder.Bound> clauses = bindReadingClauses(part.readingClauses());
+      ProjectionBinder.BoundWith with = projections.bindWithClause(part);
+      parts.add(new BoundPart(clauses, with.projection(), with.predicate()));
     }
-    OptionalLong skip = rowCount(projection.skip());
-    OptionalLong limit = rowCount(projection.limit());
-    if (match != null && match.predicate != null) {
-      AggregateFunctionExpression aggregate = firstAggregate(match.predicate);
-      if (aggregate != null) {
-        throw new BinderException(
-            "Cannot evaluate expression with type AGGREGATE_FUNCTION.", aggregate.span());
-      }
-    }
-    if (!projection.body().hasAggregates()) {
-      for (BoundExpression key : projection.body().orderByExpressions()) {
-        AggregateFunctionExpression aggregate = firstAggregate(key);
-        if (aggregate != null) {
-          throw new BinderException(
-              "Cannot evaluate expression with type AGGREGATE_FUNCTION.", aggregate.span());
+    List<MatchBinder.Bound> finalClauses = bindReadingClauses(single.readingClauses());
+    ProjectionBinder.Bound returned = projections.bindReturnClause(single.returnClause());
+    parts.add(new BoundPart(finalClauses, returned, Optional.empty()));
+
+    List<WithProjectionRewriter.Part> rewriterInput = new ArrayList<>();
+    for (BoundPart part : parts) {
+      List<BoundExpression> readingPredicates = new ArrayList<>();
+      for (MatchBinder.Bound clause : part.clauses()) {
+        if (clause.predicate != null) {
+          readingPredicates.add(clause.predicate);
         }
       }
+      rewriterInput.add(
+          new WithProjectionRewriter.Part(
+              readingPredicates, part.projection().body(), part.predicate()));
     }
-    BoundProjectionBody body = solveDefaultTypes(republishPatterns(projection.body()), skip, limit);
-    if (match != null && match.predicate != null) {
-      requireEvaluableValues(match.predicate, "WHERE predicate");
-    }
-    requireEvaluableProjection(body);
+    List<BoundProjectionBody> rewritten = WithProjectionRewriter.rewrite(rewriterInput, state);
 
+    List<MatchBinder.Bound> matches = new ArrayList<>();
+    for (BoundPart part : parts) {
+      MatchBinder.Bound match = mergeMatchClauses(part.clauses());
+      if (match != null) {
+        for (QueryGraphState graph : match.collection.graphs) {
+          pruneLabels(graph);
+        }
+        match.predicate = match.predicate == null ? null : republishPatterns(match.predicate);
+      }
+      matches.add(match);
+    }
+    List<OptionalLong> skips = new ArrayList<>();
+    List<OptionalLong> limits = new ArrayList<>();
+    for (BoundPart part : parts) {
+      skips.add(rowCount(part.projection().skip()));
+      limits.add(rowCount(part.projection().limit()));
+    }
+    for (int i = 0; i < parts.size(); i++) {
+      requireNoAggregateToEvaluate(matches.get(i), rewritten.get(i), parts.get(i).predicate());
+    }
+    List<BoundProjectionBody> bodies = new ArrayList<>();
+    List<Optional<BoundExpression>> predicates = new ArrayList<>();
+    for (int i = 0; i < parts.size(); i++) {
+      bodies.add(
+          solveDefaultTypes(republishPatterns(rewritten.get(i)), skips.get(i), limits.get(i)));
+      predicates.add(parts.get(i).predicate().map(this::republishPatterns));
+    }
+    for (int i = 0; i < parts.size(); i++) {
+      if (i < parts.size() - 1) {
+        requireCarriable(parts.get(i).projection().body());
+      }
+      MatchBinder.Bound match = matches.get(i);
+      if (match != null && match.predicate != null) {
+        requireEvaluableValues(match.predicate, "WHERE predicate");
+      }
+      if (predicates.get(i).isPresent()) {
+        requireEvaluableValues(predicates.get(i).get(), "WITH predicate");
+      }
+      requireEvaluableProjection(bodies.get(i));
+    }
+
+    BoundProjectionBody body = bodies.getLast();
     List<BoundStatementResult.Column> columns = new ArrayList<>();
     for (int i = 0; i < body.projectionExpressions().size(); i++) {
       BoundExpression expression = body.projectionExpressions().get(i);
       columns.add(
           new BoundStatementResult.Column(
-              projection.columnNames().get(i),
-              expression.type(),
-              expression.nullable(),
-              expression));
+              returned.columnNames().get(i), expression.type(), expression.nullable(), expression));
     }
-    BoundStatementResult result = new BoundStatementResult(columns);
-    List<BoundReadingClause> readingClauses =
-        match == null
-            ? List.of()
-            : List.of(
-                new BoundMatchClause(
-                    match.collection.snapshot(), Optional.ofNullable(match.predicate), match.type));
-    return new NormalizedSingleQuery(
-        List.of(new NormalizedQueryPart(readingClauses, body, Optional.empty())), result);
+    List<NormalizedQueryPart> normalized = new ArrayList<>();
+    for (int i = 0; i < parts.size(); i++) {
+      MatchBinder.Bound match = matches.get(i);
+      List<BoundReadingClause> readingClauses =
+          match == null
+              ? List.of()
+              : List.of(
+                  new BoundMatchClause(
+                      match.collection.snapshot(),
+                      Optional.ofNullable(match.predicate),
+                      match.type));
+      normalized.add(new NormalizedQueryPart(readingClauses, bodies.get(i), predicates.get(i)));
+    }
+    return new NormalizedSingleQuery(normalized, new BoundStatementResult(columns));
+  }
+
+  private List<MatchBinder.Bound> bindReadingClauses(List<ReadingClause> clauses) {
+    List<MatchBinder.Bound> bound = new ArrayList<>();
+    for (ReadingClause clause : clauses) {
+      bound.add(bindReadingClause(clause));
+    }
+    return bound;
+  }
+
+  /**
+   * Native fails while mapping an aggregate it cannot read from a computed column: one in a match
+   * predicate, one in an order key of a projection without aggregates, and one in a {@code WITH}
+   * predicate that is not one of the part's projected aggregates. A projected aggregate shares its
+   * unique name with the predicate's, which reads the computed column.
+   */
+  private static void requireNoAggregateToEvaluate(
+      MatchBinder.Bound match, BoundProjectionBody body, Optional<BoundExpression> predicate) {
+    if (match != null && match.predicate != null) {
+      AggregateFunctionExpression aggregate = firstAggregate(match.predicate, Set.of());
+      if (aggregate != null) {
+        throw new BinderException(AGGREGATE_EVALUATION, aggregate.span());
+      }
+    }
+    if (!body.hasAggregates()) {
+      for (BoundExpression key : body.orderByExpressions()) {
+        AggregateFunctionExpression aggregate = firstAggregate(key, Set.of());
+        if (aggregate != null) {
+          throw new BinderException(AGGREGATE_EVALUATION, aggregate.span());
+        }
+      }
+    }
+    if (predicate.isPresent()) {
+      Set<String> projected = new HashSet<>();
+      for (BoundExpression aggregate : body.aggregateExpressions()) {
+        projected.add(aggregate.uniqueName());
+      }
+      AggregateFunctionExpression aggregate = firstAggregate(predicate.get(), projected);
+      if (aggregate != null) {
+        throw new BinderException(AGGREGATE_EVALUATION, aggregate.span());
+      }
+    }
+  }
+
+  /**
+   * A recursive relationship, a named path, or an undirected relationship projected by a {@code
+   * WITH} that is not the last part. Native carries them; Ladybug4j's path tracking and directed
+   * relationship values are not specified across a projection (design D3 of change 115).
+   */
+  private static void requireCarriable(BoundProjectionBody body) {
+    for (BoundExpression expression : body.projectionExpressions()) {
+      switch (expression) {
+        case PathExpression path ->
+            UnsupportedExpressions.reject(
+                "named path " + path.variableName() + " carried through WITH");
+        case RelExpression rel when rel.isRecursive() ->
+            UnsupportedExpressions.reject(
+                "recursive relationship " + rel.variableName() + " carried through WITH");
+        case RelExpression rel when rel.undirected() ->
+            UnsupportedTypes.reject(
+                "undirected relationship " + rel.variableName() + " carried through WITH");
+        case RelExpression _,
+            NodeExpression _,
+            PropertyExpression _,
+            LiteralExpression _,
+            ScalarFunctionExpression _,
+            AggregateFunctionExpression _,
+            BoundExpression.VariableExpression _,
+            BoundExpression.LambdaExpression _ -> {}
+      }
+    }
   }
 
   /** Native {@code bindReadingClause}: one case per reading-clause kind. */
@@ -319,12 +432,14 @@ final class QueryBinder {
     throw new BinderException(SKIP_LIMIT_VALUE, rowCount.get().span());
   }
 
-  private static AggregateFunctionExpression firstAggregate(BoundExpression expression) {
+  /** The first aggregate in {@code expression} whose unique name is not in {@code computed}. */
+  private static AggregateFunctionExpression firstAggregate(
+      BoundExpression expression, Set<String> computed) {
     if (expression instanceof AggregateFunctionExpression aggregate) {
-      return aggregate;
+      return computed.contains(aggregate.uniqueName()) ? null : aggregate;
     }
     for (BoundExpression child : expression.children()) {
-      AggregateFunctionExpression found = firstAggregate(child);
+      AggregateFunctionExpression found = firstAggregate(child, computed);
       if (found != null) {
         return found;
       }

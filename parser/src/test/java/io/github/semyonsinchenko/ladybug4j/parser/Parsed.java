@@ -47,6 +47,6 @@ final class Parsed {
   }
 
   static ParsedExpression returned(String expression) {
-    return projection(single("RETURN " + expression)).items().get(0).expression();
+    return projection(single("RETURN " + expression)).items().get(0).requireExpression();
   }
 }

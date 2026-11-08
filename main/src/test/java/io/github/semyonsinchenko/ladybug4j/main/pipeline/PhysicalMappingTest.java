@@ -80,7 +80,7 @@ class PhysicalMappingTest {
           Map.entry("DUMMY_SCAN", "implemented"),
           Map.entry("EMPTY_RESULT", "implemented"),
           Map.entry("ACCUMULATE(REGULAR, flat)", "implemented"),
-          Map.entry("ACCUMULATE(REGULAR, unflat)", "LBJ-processor-accumulate-factorized"),
+          Map.entry("ACCUMULATE(REGULAR, unflat)", "implemented"),
           Map.entry("ACCUMULATE(OPTIONAL_, flat)", "LBJ-processor-accumulate-factorized"),
           Map.entry("ACCUMULATE(OPTIONAL_, unflat)", "LBJ-processor-accumulate-factorized"),
           Map.entry(
@@ -348,9 +348,12 @@ class PhysicalMappingTest {
     assertNotNull(
         find(orderedAggregate, operator -> operator.type() == LogicalOperatorType.AGGREGATE));
     assertRejectedWithoutSideEffects(orderedAggregate, "LBJ-processor-intersect");
-    assertRejectedWithoutSideEffects(
-        subtree(30, LogicalOperatorType.ACCUMULATE), "LBJ-processor-accumulate-factorized");
     LogicalOperator scan = subtree(1, LogicalOperatorType.SCAN_NODE_TABLE);
+    // "Optional accumulate stays deferred" (change 115): a regular accumulate maps unflat payloads,
+    // a non-regular one keeps the placeholder.
+    assertRejectedWithoutSideEffects(
+        new LogicalOperator.Accumulate(AccumulateType.OPTIONAL_, scan),
+        "LBJ-processor-accumulate-factorized");
     LogicalOperator other =
         find(
             fixture.optimize(PipelineFixture.benchmarkQuery(1)).root(),

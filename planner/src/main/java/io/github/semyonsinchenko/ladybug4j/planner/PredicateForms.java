@@ -71,6 +71,11 @@ public final class PredicateForms {
   }
 
   /** An {@code EQUALS} comparison of two operands. */
+  /** Native {@code splitOnAND}: the conjuncts of a predicate in native order. */
+  public static List<BoundExpression> conjuncts(BoundExpression predicate) {
+    return PropertyCollector.splitOnAnd(predicate);
+  }
+
   public static boolean isEquality(BoundExpression predicate) {
     return predicate.expressionType() == ExpressionType.EQUALS && predicate.children().size() == 2;
   }

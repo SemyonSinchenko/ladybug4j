@@ -171,6 +171,59 @@ class PipelineRuntimeTest {
     assertEquals("finalize", events.log.getLast());
   }
 
+  /**
+   * Change 115: an accumulate whose payloads lie in two unflat groups is scanned one row per batch,
+   * each column into its own chunk, so the parent sees every expanded tuple of the input once: the
+   * cross product of both groups times the multiplicity.
+   */
+  @Test
+  void anAccumulateOverTwoUnflatGroupsReturnsEveryTupleOnce() {
+    int batches = 6;
+    int rows = 50;
+    int second = 3;
+    long multiplicity = 2;
+    TestPlans.NumberSource source =
+        new TestPlans.NumberSource(
+            0, batches, rows, SelectionForm.ALL, second, multiplicity, 0, null);
+    ResultSetDescriptor childDescriptor = TestPlans.descriptor(1, 1);
+    ResultCollector accumulate =
+        new ResultCollector(
+            1,
+            source,
+            false,
+            List.of("v", "w"),
+            List.of(LogicalTypeId.INT64, LogicalTypeId.INT64),
+            List.of(new DataPos(0, 0), new DataPos(1, 0)),
+            new int[] {0, 1},
+            childDescriptor);
+    FactorizedTableScan scan =
+        new FactorizedTableScan(2, accumulate, new int[] {0, 1}, new int[0], new int[] {0, 1});
+    TestPlans.CountingSink sink = new TestPlans.CountingSink(3, scan, new int[] {0, 1}, true, null);
+    Pipeline child =
+        new Pipeline(0, List.of(source, accumulate), List.of(), childDescriptor, List.of());
+    Pipeline parent =
+        new Pipeline(1, List.of(scan, sink), List.of(child), TestPlans.descriptor(1, 1), List.of());
+    PhysicalPlan plan =
+        new PhysicalPlan(
+            sink,
+            List.of(child, parent),
+            List.of(source, accumulate, scan, sink),
+            List.of("v", "w"));
+    for (int threads : new int[] {1, 3}) {
+      ExecutionContext context = run(plan, threads);
+      TestPlans.CountingSink.Shared shared =
+          (TestPlans.CountingSink.Shared) context.sharedStates()[3];
+      assertEquals(batches * rows * second * multiplicity, shared.tuples.get(), threads + "");
+      // Each first-group value appears once per second-group row and multiplicity unit.
+      List<Long> values = new ArrayList<>(shared.values);
+      values.sort(null);
+      assertEquals(batches * rows * second * multiplicity, values.size(), threads + "");
+      for (int i = 0; i < values.size(); i++) {
+        assertEquals(i / (second * multiplicity), values.get(i), threads + " at " + i);
+      }
+    }
+  }
+
   @Test
   @Timeout(30)
   void theSchedulerClosesWithABoundedJoin() throws Exception {

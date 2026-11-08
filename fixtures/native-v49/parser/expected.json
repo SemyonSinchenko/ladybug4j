@@ -1149,6 +1149,18 @@
       }
     },
     {
+      "id": "error-query-ends-with-with",
+      "intent": "parser-error",
+      "query": "MATCH (a:Person) WITH a",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: mismatched input '<EOF>' expecting {CALL, CREATE, DELETE, DETACH, LOAD, MATCH, MERGE, OPTIONAL, RETURN, SET, UNWIND, WITH, SP} (line: 1, offset: 23)\n\"MATCH (a:Person) WITH a\"\n                        ",
+        "line": 1,
+        "offset": 23,
+        "columns": null
+      }
+    },
+    {
       "id": "error-node-without-parentheses",
       "intent": "parser-error",
       "query": "MATCH a RETURN a",
@@ -1759,17 +1771,88 @@
       }
     },
     {
-      "id": "unsupported-with",
-      "intent": "unsupported",
-      "query": "MATCH (a:Person) WITH a RETURN a.ID",
-      "feature": "WITH",
-      "span": "WITH a",
+      "id": "parsed-with-two-parts",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) WITH a, a.ID AS id WHERE id > 1 MATCH (a)-[:knows]->(b:Person) RETURN b.ID",
       "oracle": {
         "outcome": "parsed",
         "message": null,
         "line": 0,
         "offset": 0,
-        "columns": null
+        "columns": [
+          "b.ID"
+        ]
+      }
+    },
+    {
+      "id": "parsed-with-three-parts",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) WITH a WITH a AS b WITH b.ID AS id RETURN id",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "id"
+        ]
+      }
+    },
+    {
+      "id": "parsed-with-where",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) WITH a.ID AS id WHERE id = 1 RETURN id",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "id"
+        ]
+      }
+    },
+    {
+      "id": "parsed-with-modifiers",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) WITH DISTINCT a.ID AS id ORDER BY id DESC SKIP 1 LIMIT 2 RETURN id",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "id"
+        ]
+      }
+    },
+    {
+      "id": "parsed-return-star",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) RETURN *",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "a"
+        ]
+      }
+    },
+    {
+      "id": "parsed-with-star-and-item",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) WITH *, a.ID AS id RETURN *",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "a",
+          "id"
+        ]
       }
     },
     {
@@ -1890,20 +1973,6 @@
       "query": "MATCH (a:Person)-[e:knows]->(b:Person) HINT a JOIN (e JOIN b) RETURN a.ID",
       "feature": "JOIN_HINT",
       "span": "HINT a JOIN (e JOIN b)",
-      "oracle": {
-        "outcome": "parsed",
-        "message": null,
-        "line": 0,
-        "offset": 0,
-        "columns": null
-      }
-    },
-    {
-      "id": "unsupported-star-projection",
-      "intent": "unsupported",
-      "query": "MATCH (a:Person) RETURN *",
-      "feature": "STAR_PROJECTION",
-      "span": "*",
       "oracle": {
         "outcome": "parsed",
         "message": null,

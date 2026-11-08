@@ -2,7 +2,7 @@ Opening the database at path: /var/home/sem/github/ladybug4j/fixtures/native-v49
 Enter ":help" for usage hints.
 (0 tuples)
 (0 columns)
-Time: 3.18ms (compiling), 0.03ms (executing)
+Time: 3.40ms (compiling), 0.03ms (executing)
 mode set as csv
 r
 "(0:0)-{_LABEL: RATED, _ID: 12:0, score: 0.142857}->(11:0)"
@@ -19,4 +19,4 @@ r
 "(0:33)-{_LABEL: RATED, _ID: 12:11, score: -inf}->(11:7)"
 (12 tuples)
 (1 column)
-Time: 5.02ms (compiling), 0.55ms (executing)
+Time: 5.87ms (compiling), 0.56ms (executing)

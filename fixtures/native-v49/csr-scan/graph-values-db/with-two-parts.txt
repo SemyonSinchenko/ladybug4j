@@ -1,0 +1,18 @@
+(0 tuples)
+(0 columns)
+Time: <nondeterministic timings stripped>
+mode set as csv
+a.id,age
+12,32
+13,33
+14,34
+15,35
+17,37
+18,38
+19,39
+20,40
+22,42
+23,43
+(10 tuples)
+(2 columns)
+Time: <nondeterministic timings stripped>

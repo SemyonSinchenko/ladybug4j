@@ -80,12 +80,16 @@ class OracleCorpusTest {
     RegularQuery query = (RegularQuery) statements.get(0);
     List<ProjectionItem> items =
         query.singleQueries().get(0).returnClause().projectionBody().items();
+    // The binder expands a star against the scope, so its columns are not the parser's.
+    if (items.stream().anyMatch(item -> item.kind() == ProjectionItem.Kind.STAR)) {
+      return;
+    }
     assertEquals(columns.size(), items.size());
     for (int i = 0; i < items.size(); i++) {
       ProjectionItem item = items.get(i);
       if (item.alias().isPresent()) {
         assertEquals(columns.get(i), item.alias().get());
-      } else if (item.expression() instanceof ParsedLiteralExpression literal) {
+      } else if (item.expression().orElse(null) instanceof ParsedLiteralExpression literal) {
         switch (literal.value()) {
           case LiteralValue.StringValue string -> assertEquals(columns.get(i), string.value());
           case LiteralValue.Int64Value int64 ->
@@ -109,13 +113,13 @@ class OracleCorpusTest {
 
   @Test
   void theCoverageCheckDetectsAMissingEntry() {
-    List<OracleCorpus.Entry> withoutStarProjection = new ArrayList<>();
+    List<OracleCorpus.Entry> withoutJoinHint = new ArrayList<>();
     for (OracleCorpus.Entry entry : OracleCorpus.entries()) {
-      if (!"STAR_PROJECTION".equals(entry.feature())) {
-        withoutStarProjection.add(entry);
+      if (!"JOIN_HINT".equals(entry.feature())) {
+        withoutJoinHint.add(entry);
       }
     }
-    assertEquals(EnumSet.of(UnsupportedSyntax.STAR_PROJECTION), uncovered(withoutStarProjection));
+    assertEquals(EnumSet.of(UnsupportedSyntax.JOIN_HINT), uncovered(withoutJoinHint));
   }
 
   private static Set<UnsupportedSyntax> uncovered(List<OracleCorpus.Entry> entries) {

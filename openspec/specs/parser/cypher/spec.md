@@ -142,7 +142,7 @@ Every parsed expression SHALL carry the raw name the native transformer derives 
 - **THEN** the literal's raw name is `-5`, as native `v0.22.1` derives it
 
 ### Requirement: Projection modifiers
-The parser SHALL transform `RETURN`, `RETURN DISTINCT`, aliases, `ORDER BY` with per-key `ASC`/`DESC`, `SKIP`, and `LIMIT` into the projection body, preserving item and key order. SKIP and LIMIT MUST stay parsed expressions, not evaluated by the parser; `RETURN *` MUST fail as unsupported.
+The parser SHALL transform `RETURN`, `RETURN DISTINCT`, aliases, `ORDER BY` with per-key `ASC`/`DESC`, `SKIP`, and `LIMIT` into the projection body, preserving item and key order. SKIP and LIMIT MUST stay parsed expressions, not evaluated by the parser. The star `*` of `RETURN *` and `WITH *`, alone or followed by further items, SHALL be recorded as a star item at its position with its span, as native `ExpressionType::STAR` is; the property star `a.*` MUST still fail as unsupported.
 
 #### Scenario: Order by descending with limit
 - **WHEN** benchmark query 11 is parsed
@@ -153,8 +153,12 @@ The parser SHALL transform `RETURN`, `RETURN DISTINCT`, aliases, `ORDER BY` with
 - **THEN** the projection body is marked distinct with two items and limit INT64 `10`
 
 #### Scenario: Star projection is unsupported
-- **WHEN** `MATCH (a:Person) RETURN *` is parsed
-- **THEN** parsing fails with the unsupported-feature diagnostic for star projection and the span of `*`
+- **WHEN** `MATCH (a:Person) RETURN *` or `MATCH (a:Person) WITH *, a.ID AS id RETURN *` is parsed
+- **THEN** parsing succeeds, and each star is a star item with the span of its `*`, followed in the WITH by the aliased item `id`
+
+#### Scenario: Property star stays unsupported
+- **WHEN** `MATCH (a:Person) RETURN a.*` is parsed
+- **THEN** parsing fails with the unsupported-feature diagnostic for star property lookup and the span of `.*`, as before this change
 
 ### Requirement: Every benchmark query has a stable AST
 Each of the 30 committed benchmark queries SHALL parse into exactly one statement whose deterministic AST rendering, including raw names and source spans, equals its committed golden. Any rendering change MUST be visible as a golden diff.
@@ -217,7 +221,7 @@ Input the grammar accepts but whose construct is not yet transformed (a `PLACEHO
 - **THEN** parsing fails with a feature identifier for that expression kind and the expression's span
 
 #### Scenario: Unsupported query structure
-- **WHEN** a read query uses `OPTIONAL MATCH`, `WITH`, `UNION`, `UNWIND`, in-query `CALL`, or a `SHORTEST`, `ALL SHORTEST`, `WSHORTEST` or `ALL WSHORTEST` relationship
+- **WHEN** a read query uses `OPTIONAL MATCH`, `UNION`, `UNWIND`, in-query `CALL`, or a `SHORTEST`, `ALL SHORTEST`, `WSHORTEST` or `ALL WSHORTEST` relationship, including inside a `WITH` query part
 - **THEN** parsing fails with a feature identifier for that construct and its span
 
 #### Scenario: Failure before later work
@@ -367,3 +371,26 @@ The parser SHALL transform `ALL`, `ANY`, `NONE` and `SINGLE` `(x IN list WHERE p
 #### Scenario: Quantifier without WHERE
 - **WHEN** `RETURN all(x IN [1,2])` is parsed
 - **THEN** it fails with the native syntax diagnostic, because the pinned grammar requires the `WHERE` part
+
+### Requirement: Query parts and WITH
+The parser SHALL transform each `iC_QueryPart` of a multi-part query into a query part, in source order, that holds its reading clauses, its `WITH` projection body, and its optional `WITH … WHERE` expression, as native `transformWith` does. The final single-part query SHALL keep its reading clauses and `RETURN`. Raw names and spans SHALL follow the pinned transformer.
+
+#### Scenario: Two parts
+- **WHEN** `MATCH (a:Person) WITH a, a.ID AS id WHERE id > 1 MATCH (a)-[:knows]->(b:Person) RETURN b.ID` is parsed
+- **THEN** the single query has one query part with one match clause, a projection body of items `a` and `a.ID AS id`, and the WHERE expression `id > 1`, followed by one match clause and a return projection of `b.ID`
+
+#### Scenario: Projection modifiers in WITH
+- **WHEN** `MATCH (a:Person) WITH DISTINCT a.ID AS id ORDER BY id DESC SKIP 1 LIMIT 2 RETURN id` is parsed
+- **THEN** the query part's projection body is distinct with one item, one descending order key `id`, skip INT64 `1` and limit INT64 `2`
+
+#### Scenario: Several WITH parts
+- **WHEN** a query has three `WITH` clauses before its `RETURN`
+- **THEN** it has three query parts in source order
+
+#### Scenario: Unaliased WITH item is syntax
+- **WHEN** `MATCH (a:Person) WITH a.ID RETURN 1` is parsed
+- **THEN** parsing succeeds and the item has no alias; the native alias error is the binder's
+
+#### Scenario: Query ending with WITH
+- **WHEN** `MATCH (a:Person) WITH a` is parsed
+- **THEN** it fails with the native syntax error recorded by the `v0.22.1` oracle in the syntax-error corpus

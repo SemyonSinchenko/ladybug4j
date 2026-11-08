@@ -1672,3 +1672,117 @@
   feature: LBJ-binder-unsupported-types
   native-failure: crash
   query: "RETURN union_extract(NULL, 'a')"
+
+# WITH query parts and star projections (change 115). Native WITH errors have no location;
+# the spans are the ones design D2 of change 115 chooses.
+- id: with-unaliased-expression
+  intent: binder-error
+  query: "MATCH (a:Person) WITH a.ID RETURN 1"
+  span: "a.ID"
+- id: with-unaliased-aggregate
+  intent: binder-error
+  query: "MATCH (a:Person) WITH a, COUNT(*) RETURN a"
+  span: "COUNT(*)"
+- id: with-duplicate-names
+  intent: binder-error
+  query: "MATCH (a:Person) WITH a.ID AS x, a.firstName AS x RETURN x"
+  span: "a.firstName AS x"
+- id: with-star-duplicate-name
+  intent: binder-error
+  query: "MATCH (a:Person) WITH *, a RETURN a"
+  span: "a"
+  span-occurrence: 1
+- id: with-order-by-without-skip-or-limit
+  intent: binder-error
+  query: "MATCH (a:Person) WITH a.ID AS id ORDER BY id RETURN id"
+  span: "ORDER BY id"
+- id: with-star-empty-scope
+  intent: binder-error
+  query: "WITH * RETURN 1"
+  span: "*"
+- id: return-star-empty-scope
+  intent: binder-error
+  query: "RETURN *"
+  span: "*"
+- id: with-dropped-variable
+  intent: binder-error
+  query: "MATCH (a:Person)-[:knows]->(b:Person) WITH a RETURN b.ID"
+  span: "b"
+  span-occurrence: 1
+- id: with-where-before-reset
+  intent: binder-error
+  query: "MATCH (a:Person) WITH a.firstName AS name WHERE a.ID = 1 RETURN name"
+  span: "a"
+  span-occurrence: 4
+- id: with-carried-scalar-in-pattern
+  intent: binder-error
+  query: "MATCH (a:Person) WITH a.ID AS a MATCH (a)-[:knows]->(b:Person) RETURN b.ID"
+  span: "(a)"
+- id: with-where-aggregate-over-dropped-variable
+  intent: binder-error
+  query: "MATCH (a:Person)-[:knows]->(b:Person) WITH a, COUNT(b) AS c WHERE COUNT(b) > 1 RETURN a.ID"
+  span: "b"
+  span-occurrence: 2
+- id: with-where-aggregate-not-projected
+  intent: plain-error
+  query: "MATCH (a:Person)-[:knows]->(b:Person) WITH a, COUNT(b) AS c WHERE COUNT(a) > 1 RETURN a.ID"
+  span: "COUNT(a)"
+- id: with-carried-node
+  intent: bound
+  query: "MATCH (a:Organisation) WITH a MATCH (a)-[:organisationIsLocatedIn]->(p:Place) RETURN a, p.name"
+- id: with-renamed-node
+  intent: bound
+  query: "MATCH (a:Organisation) WITH a AS k RETURN k"
+- id: with-renamed-node-twice
+  intent: bound
+  query: "MATCH (a:Organisation) WITH a AS k, a AS j RETURN k, j"
+- id: return-repeated-node-aliases
+  intent: bound
+  query: "MATCH (a:Organisation) RETURN a AS x, a AS y"
+- id: with-star
+  intent: bound
+  query: "MATCH (a:Person)-[:knows]->(b:Person) WITH * RETURN a.ID, b.ID"
+- id: return-star
+  intent: bound
+  query: "MATCH (a:Organisation) RETURN *"
+- id: return-star-after-with
+  intent: bound
+  query: "MATCH (a:Person) WITH a.ID AS id, a.firstName AS name RETURN *"
+- id: with-star-and-item
+  intent: bound
+  query: "MATCH (a:Organisation) WITH *, a.ID AS id RETURN *"
+- id: with-grouped-count-where
+  intent: bound
+  query: "MATCH (a:Person)-[:knows]->(b:Person) WITH a, COUNT(*) AS c WHERE c > 1 RETURN a.ID, c"
+- id: with-where-projected-aggregate
+  intent: bound
+  query: "MATCH (a:Person)-[:knows]->(b:Person) WITH a, b, COUNT(b) AS c WHERE COUNT(b) > 1 RETURN a.ID"
+- id: with-fresh-aggregate
+  intent: bound
+  query: "MATCH (a:Person)-[:knows]->(b:Person) WITH a, b, COUNT(b) AS c RETURN c, COUNT(b)"
+- id: with-distinct
+  intent: bound
+  query: "MATCH (a:Person)-[:knows]->(b:Person) WITH DISTINCT b RETURN b.ID"
+- id: with-order-limit-then-match
+  intent: bound
+  query: "MATCH (a:Person) WITH a ORDER BY a.ID LIMIT 3 MATCH (a)-[:knows]->(b:Person) RETURN b.ID"
+- id: with-constant-item
+  intent: bound
+  query: "MATCH (a:Person) WITH a, 1 AS one RETURN a.ID, one"
+- id: with-path-length
+  intent: bound
+  query: "MATCH p = (a:Person)-[:knows*1..2]->(b:Person) WITH length(p) AS l RETURN l"
+- id: with-order-by-dropped-variable
+  intent: bound
+  query: "MATCH (a:Person) WITH a.ID AS id ORDER BY a.firstName LIMIT 3 RETURN id"
+- id: with-case-insensitive-alias
+  intent: bound
+  query: "MATCH (p:Person) WITH p.ID AS Id RETURN ID"
+- id: with-carried-recursive-relationship
+  intent: unsupported
+  query: "MATCH (a:Person)-[e:knows*1..2]->(b:Person) WITH e RETURN e"
+  feature: LBJ-binder-unsupported-expressions
+- id: with-carried-named-path
+  intent: unsupported
+  query: "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) WITH p RETURN nodes(p)"
+  feature: LBJ-binder-unsupported-expressions

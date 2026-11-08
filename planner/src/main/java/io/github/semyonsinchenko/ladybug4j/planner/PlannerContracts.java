@@ -26,8 +26,11 @@ public final class PlannerContracts {
           "Planner",
           "LBJ-planner-planner",
           Set.of(),
-          "deterministic statistics-free reference plans for single-part MATCH ... [WHERE] "
-              + "RETURN queries, including recursive extends planned as native's "
+          "deterministic statistics-free reference plans for MATCH ... [WHERE] queries with WITH"
+              + " parts closed by RETURN, each part planned on the previous one with its"
+              + " projection body and predicate filter, a later MATCH joined on the carried node"
+              + " IDs with ID-only scans of the carried nodes (an uncorrelated one as a cross"
+              + " product), including recursive extends planned as native's "
               + "appendRecursiveExtend, with path tracking and a path-property probe with its node"
               + " and relationship build sides exactly when a path value is used, and assembly of a"
               + " complete"

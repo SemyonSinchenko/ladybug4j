@@ -1,0 +1,20 @@
+Opening the database at path: /var/home/sem/github/ladybug4j/fixtures/native-v49/csr-scan/graph-values-db/graph-values-db in read-only mode.
+Enter ":help" for usage hints.
+(0 tuples)
+(0 columns)
+Time: 3.39ms (compiling), 0.03ms (executing)
+mode set as csv
+a.id,age
+12,32
+13,33
+14,34
+15,35
+17,37
+18,38
+19,39
+20,40
+22,42
+23,43
+(10 tuples)
+(2 columns)
+Time: 6.96ms (compiling), 1.15ms (executing)

@@ -20,6 +20,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.query.PatternElementChain;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ProjectionBody;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ProjectionItem;
 import io.github.semyonsinchenko.ladybug4j.parser.query.PropertyEntry;
+import io.github.semyonsinchenko.ladybug4j.parser.query.QueryPart;
 import io.github.semyonsinchenko.ladybug4j.parser.query.QueryRelType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ReadingClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RecursiveRelPatternInfo;
@@ -146,21 +147,36 @@ final class Transformer {
   }
 
   private SingleQuery transformSingleQuery(CypherParser.OC_SingleQueryContext ctx) {
+    List<QueryPart> queryParts = new ArrayList<>();
+    CypherParser.OC_SinglePartQueryContext singlePart;
     if (ctx.oC_MultiPartQuery() != null) {
-      CypherParser.IC_QueryPartContext queryPart = ctx.oC_MultiPartQuery().iC_QueryPart(0);
-      transformReadingClauses(queryPart.oC_ReadingClause());
-      if (!queryPart.oC_UpdatingClause().isEmpty()) {
-        throw unsupportedUpdatingClause(queryPart.oC_UpdatingClause(0));
+      for (CypherParser.IC_QueryPartContext queryPart : ctx.oC_MultiPartQuery().iC_QueryPart()) {
+        queryParts.add(transformQueryPart(queryPart));
       }
-      throw unsupported(UnsupportedSyntax.WITH, queryPart.oC_With());
+      singlePart = ctx.oC_MultiPartQuery().oC_SinglePartQuery();
+    } else {
+      singlePart = ctx.oC_SinglePartQuery();
     }
-    CypherParser.OC_SinglePartQueryContext singlePart = ctx.oC_SinglePartQuery();
     List<ReadingClause> readingClauses = transformReadingClauses(singlePart.oC_ReadingClause());
     if (!singlePart.oC_UpdatingClause().isEmpty()) {
       throw unsupportedUpdatingClause(singlePart.oC_UpdatingClause(0));
     }
     return new SingleQuery(
-        List.of(), readingClauses, transformReturn(singlePart.oC_Return()), span(ctx));
+        queryParts, readingClauses, transformReturn(singlePart.oC_Return()), span(ctx));
+  }
+
+  private QueryPart transformQueryPart(CypherParser.IC_QueryPartContext ctx) {
+    List<ReadingClause> readingClauses = transformReadingClauses(ctx.oC_ReadingClause());
+    if (!ctx.oC_UpdatingClause().isEmpty()) {
+      throw unsupportedUpdatingClause(ctx.oC_UpdatingClause(0));
+    }
+    CypherParser.OC_WithContext with = ctx.oC_With();
+    ProjectionBody projection = transformProjectionBody(with.oC_ProjectionBody());
+    Optional<ParsedExpression> where =
+        with.oC_Where() == null
+            ? Optional.empty()
+            : Optional.of(transformExpression(with.oC_Where().oC_Expression()));
+    return new QueryPart(readingClauses, projection, where, span(ctx));
   }
 
   private List<ReadingClause> transformReadingClauses(
@@ -402,10 +418,10 @@ final class Transformer {
 
   private ProjectionBody transformProjectionBody(CypherParser.OC_ProjectionBodyContext ctx) {
     CypherParser.OC_ProjectionItemsContext itemsContext = ctx.oC_ProjectionItems();
-    if (itemsContext.STAR() != null) {
-      throw unsupported(UnsupportedSyntax.STAR_PROJECTION, itemsContext.STAR());
-    }
     List<ProjectionItem> items = new ArrayList<>();
+    if (itemsContext.STAR() != null) {
+      items.add(ProjectionItem.star(positions.span(itemsContext.STAR().getSymbol())));
+    }
     for (CypherParser.OC_ProjectionItemContext item : itemsContext.oC_ProjectionItem()) {
       ParsedExpression expression = transformExpression(item.oC_Expression());
       Optional<String> alias =
@@ -428,7 +444,10 @@ final class Transformer {
         ctx.oC_Limit() == null
             ? Optional.empty()
             : Optional.of(transformExpression(ctx.oC_Limit().oC_Expression()));
-    return new ProjectionBody(ctx.DISTINCT() != null, items, orderBy, skip, limit, span(ctx));
+    Optional<SourceSpan> orderBySpan =
+        ctx.oC_Order() == null ? Optional.empty() : Optional.of(span(ctx.oC_Order()));
+    return new ProjectionBody(
+        ctx.DISTINCT() != null, items, orderBy, orderBySpan, skip, limit, span(ctx));
   }
 
   // Expressions, in native precedence order

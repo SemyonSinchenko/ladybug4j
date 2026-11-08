@@ -27,7 +27,9 @@ final class BoundStatementRenderer {
     StringBuilder out = new StringBuilder();
     BoundRegularQuery query = (BoundRegularQuery) statement;
     out.append("registry ").append(query.dependencies().functionRegistryVersion()).append('\n');
-    for (NormalizedQueryPart part : query.singleQueries().get(0).queryParts()) {
+    List<NormalizedQueryPart> parts = query.singleQueries().get(0).queryParts();
+    for (int index = 0; index < parts.size(); index++) {
+      NormalizedQueryPart part = parts.get(index);
       for (BoundReadingClause reading : part.readingClauses()) {
         BoundMatchClause match =
             switch (reading) {
@@ -61,7 +63,10 @@ final class BoundStatementRenderer {
         }
         match.predicate().ifPresent(p -> out.append("  where ").append(expression(p)).append('\n'));
       }
-      projection(part.projectionBody(), out);
+      projection(part.projectionBody(), index == parts.size() - 1 ? "RETURN" : "WITH", out);
+      part.projectionBodyPredicate()
+          .ifPresent(
+              predicate -> out.append("  where ").append(expression(predicate)).append('\n'));
     }
     for (BoundStatementResult.Column column : query.statementResult().columns()) {
       out.append("column ")
@@ -74,8 +79,8 @@ final class BoundStatementRenderer {
     return out.toString();
   }
 
-  private static void projection(BoundProjectionBody body, StringBuilder out) {
-    out.append("RETURN").append(body.distinct() ? " DISTINCT" : "").append('\n');
+  private static void projection(BoundProjectionBody body, String clause, StringBuilder out) {
+    out.append(clause).append(body.distinct() ? " DISTINCT" : "").append('\n');
     for (BoundExpression expression : body.projectionExpressions()) {
       out.append("  item ").append(expression(expression)).append('\n');
     }

@@ -62,6 +62,6 @@ BEGIN TRANSACTION
 <!-- expect: unsupported TRANSACTION "BEGIN TRANSACTION" -->
 
 ```cypher
-MATCH (a:Person) RETURN *
+MATCH (a:Person) RETURN a.*
 ```
-<!-- expect: unsupported STAR_PROJECTION "*" -->
+<!-- expect: unsupported STAR_PROPERTY_LOOKUP ".*" -->

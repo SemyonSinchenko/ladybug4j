@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.binder;
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -24,6 +25,15 @@ final class BindingState {
 
   /** Native {@code ExpressionBinderConfig::bindOrderByAfterAggregate}. */
   boolean bindOrderByAfterAggregate;
+
+  /** Native {@code ExpressionBinderConfig::bindingProjectionList}. */
+  boolean bindingProjectionList;
+
+  /**
+   * Native {@code ExpressionBinderConfig::projectionAggregateNames}: the fresh unique name given to
+   * each structural aggregate name that collides with the scope, per projection list.
+   */
+  Map<String, String> projectionAggregateNames = new HashMap<>();
 
   private int lastExpressionId;
 

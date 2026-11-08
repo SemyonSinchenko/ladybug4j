@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.query.PatternElementChain;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ProjectionBody;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ProjectionItem;
 import io.github.semyonsinchenko.ladybug4j.parser.query.PropertyEntry;
+import io.github.semyonsinchenko.ladybug4j.parser.query.QueryPart;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ReadingClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RecursiveRelPatternInfo;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
@@ -56,23 +57,16 @@ final class AstRenderer {
         query.span());
     for (SingleQuery single : query.singleQueries()) {
       open("SingleQuery queryParts=" + single.queryParts().size(), single.span());
-      for (ReadingClause clause : single.readingClauses()) {
-        MatchClause match = (MatchClause) clause;
-        open("MatchClause type=" + match.matchClauseType(), match.span());
-        for (PatternElement element : match.patternElements()) {
-          open("PatternElement path=" + optional(element.pathName()), element.span());
-          node(element.firstNode());
-          for (PatternElementChain chain : element.chains()) {
-            open("Chain", chain.span());
-            rel(chain.relationship());
-            node(chain.node());
-            close();
-          }
-          close();
-        }
-        optionalChild("where", match.where());
+      for (QueryPart part : single.queryParts()) {
+        open("QueryPart", part.span());
+        readingClauses(part.readingClauses());
+        open("WithClause", part.withProjection().span());
+        projection(part.withProjection());
+        close();
+        optionalChild("where", part.withWhere());
         close();
       }
+      readingClauses(single.readingClauses());
       open("ReturnClause", single.returnClause().span());
       projection(single.returnClause().projectionBody());
       close();
@@ -146,12 +140,40 @@ final class AstRenderer {
     }
   }
 
+  private void readingClauses(List<ReadingClause> clauses) {
+    for (ReadingClause clause : clauses) {
+      MatchClause match = (MatchClause) clause;
+      open("MatchClause type=" + match.matchClauseType(), match.span());
+      for (PatternElement element : match.patternElements()) {
+        open("PatternElement path=" + optional(element.pathName()), element.span());
+        node(element.firstNode());
+        for (PatternElementChain chain : element.chains()) {
+          open("Chain", chain.span());
+          rel(chain.relationship());
+          node(chain.node());
+          close();
+        }
+        close();
+      }
+      optionalChild("where", match.where());
+      close();
+    }
+  }
+
   private void projection(ProjectionBody body) {
     open("ProjectionBody distinct=" + body.distinct(), body.span());
     for (ProjectionItem item : body.items()) {
-      open("ProjectionItem alias=" + optional(item.alias()), item.span());
-      expression(item.expression());
-      close();
+      switch (item.kind()) {
+        case EXPRESSION -> {
+          open("ProjectionItem alias=" + optional(item.alias()), item.span());
+          expression(item.requireExpression());
+          close();
+        }
+        case STAR -> {
+          open("ProjectionItem star", item.span());
+          close();
+        }
+      }
     }
     for (SortItem sortItem : body.orderBy()) {
       open("SortItem ascending=" + sortItem.ascending(), sortItem.span());

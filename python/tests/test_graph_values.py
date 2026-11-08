@@ -105,9 +105,15 @@ def test_every_capture_is_compared():
 def test_grid_cells_equal_the_native_shell_text(graph, label):
     query, rows = captured(label)
     table = ladybug4j.Connection(graph).execute(query).get_as_arrow()
-    if label == "node-pq" or label.startswith("path-"):
-        # P and Q rows tie on the captured ORDER BY n.id, and walks tie on their endpoints and
-        # length, so their order is not fixed.
+    if label == "with-order-limit-match":
+        # Native v0.22.1 masks the scan below the WITH's top-k and returns the first 30 persons
+        # that like a Q; the correct rows are its rows for the first 30 persons.
+        rows = [row for row in rows if int(row[0]) < 30]
+        assert len(rows) == 6
+        assert sorted(shell_text(table), key=str) == sorted(rows, key=str)
+    elif label in {"node-pq", "return-star"} or label.startswith(("path-", "with-")):
+        # P and Q rows tie on the captured ORDER BY n.id, walks tie on their endpoints and
+        # length, and WITH rows may tie on their ordering columns, so their order is not fixed.
         assert sorted(shell_text(table), key=str) == sorted(rows, key=str)
     else:
         assert shell_text(table) == rows

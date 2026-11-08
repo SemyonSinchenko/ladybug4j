@@ -413,7 +413,9 @@ public final class ProcessorContracts {
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "row ranges of up to "
               + Limits.DEFAULT_VECTOR_CAPACITY
-              + " rows from a finalized flat-column accumulated table");
+              + " rows from a finalized accumulated table, written densely when every column"
+              + " goes to one chunk and one row per batch across the chunks of an accumulate"
+              + " with several payload groups");
 
   /** ScanRelTable. */
   public static final SupportEntry SCAN_REL_TABLE =
@@ -525,9 +527,18 @@ public final class ProcessorContracts {
   public static final SupportEntry SECONDARY_INDEX_SCAN =
       placeholder("processor", "SecondaryIndexScan", "LBJ-processor-secondary-index-scan");
 
-  /** Deferred physical contract FactorizedAccumulate. */
+  /**
+   * FactorizedAccumulate: a regular accumulate with unflat payloads maps (change 115); a
+   * non-regular accumulate stays deferred.
+   */
   public static final SupportEntry FACTORIZED_ACCUMULATE =
-      placeholder("processor", "FactorizedAccumulate", "LBJ-processor-accumulate-factorized");
+      partial(
+          "processor",
+          "FactorizedAccumulate",
+          "LBJ-processor-accumulate-factorized",
+          Set.of(),
+          "regular accumulate with payloads in flat, single-state or unflat groups, every tuple"
+              + " expanded by the collector; a non-regular (optional) accumulate is not mapped");
 
   /** HashJoin: the inner hash join behind the build sink and the probe operator. */
   public static final SupportEntry HASH_JOIN =

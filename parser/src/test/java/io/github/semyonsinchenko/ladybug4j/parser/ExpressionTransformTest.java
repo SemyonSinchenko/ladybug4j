@@ -161,7 +161,7 @@ class ExpressionTransformTest {
             Parsed.projection(Parsed.single("MATCH (p) RETURN COUNT(DISTINCT p.ID)"))
                 .items()
                 .get(0)
-                .expression();
+                .requireExpression();
     assertEquals("COUNT", countDistinct.functionName());
     assertTrue(countDistinct.distinct());
     assertEquals(1, countDistinct.children().size());
@@ -184,13 +184,15 @@ class ExpressionTransformTest {
 
   @Test
   void comparisonOverAnAggregate() {
-    ParsedExpression liked = Parsed.projection(Parsed.benchmark(21)).items().get(0).expression();
+    ParsedExpression liked =
+        Parsed.projection(Parsed.benchmark(21)).items().get(0).requireExpression();
     assertEquals(ExpressionType.GREATER_THAN, liked.type());
     assertEquals("COUNT", ((ParsedFunctionExpression) child(liked, 0)).functionName());
     assertEquals(
         new LiteralValue.Int64Value(0), ((ParsedLiteralExpression) child(liked, 1)).value());
     assertEquals("COUNT(p.ID) > 0", liked.rawName());
-    ParsedExpression distinct = Parsed.projection(Parsed.benchmark(22)).items().get(0).expression();
+    ParsedExpression distinct =
+        Parsed.projection(Parsed.benchmark(22)).items().get(0).requireExpression();
     assertTrue(((ParsedFunctionExpression) child(distinct, 0)).distinct());
   }
 

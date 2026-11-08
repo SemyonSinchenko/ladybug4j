@@ -8768,6 +8768,559 @@
         "columns": null,
         "rows": null
       }
+    },
+    {
+      "id": "with-unaliased-expression",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person) WITH a.ID RETURN 1",
+      "span": {
+        "text": "a.ID",
+        "startOffset": 22
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Expression in WITH must be aliased (use AS).",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "with-unaliased-aggregate",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person) WITH a, COUNT(*) RETURN a",
+      "span": {
+        "text": "COUNT(*)",
+        "startOffset": 25
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Expression in WITH must be aliased (use AS).",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "with-duplicate-names",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person) WITH a.ID AS x, a.firstName AS x RETURN x",
+      "span": {
+        "text": "a.firstName AS x",
+        "startOffset": 33
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Multiple result columns with the same name x are not supported.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "with-star-duplicate-name",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person) WITH *, a RETURN a",
+      "span": {
+        "text": "a",
+        "startOffset": 25
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Multiple result columns with the same name a are not supported.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "with-order-by-without-skip-or-limit",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person) WITH a.ID AS id ORDER BY id RETURN id",
+      "span": {
+        "text": "ORDER BY id",
+        "startOffset": 33
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: In WITH clause, ORDER BY must be followed by SKIP or LIMIT.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "with-star-empty-scope",
+      "intent": "binder-error",
+      "query": "WITH * RETURN 1",
+      "span": {
+        "text": "*",
+        "startOffset": 5
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: RETURN or WITH * is not allowed when there are no variables in scope.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "return-star-empty-scope",
+      "intent": "binder-error",
+      "query": "RETURN *",
+      "span": {
+        "text": "*",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: RETURN or WITH * is not allowed when there are no variables in scope.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "with-dropped-variable",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person)-[:knows]->(b:Person) WITH a RETURN b.ID",
+      "span": {
+        "text": "b",
+        "startOffset": 52
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Variable b is not in scope.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "with-where-before-reset",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person) WITH a.firstName AS name WHERE a.ID = 1 RETURN name",
+      "span": {
+        "text": "a",
+        "startOffset": 48
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Variable a is not in scope.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "with-carried-scalar-in-pattern",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person) WITH a.ID AS a MATCH (a)-[:knows]->(b:Person) RETURN b.ID",
+      "span": {
+        "text": "(a)",
+        "startOffset": 38
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot bind a as node pattern.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "with-where-aggregate-over-dropped-variable",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person)-[:knows]->(b:Person) WITH a, COUNT(b) AS c WHERE COUNT(b) > 1 RETURN a.ID",
+      "span": {
+        "text": "b",
+        "startOffset": 72
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Variable b is not in scope.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "with-where-aggregate-not-projected",
+      "intent": "plain-error",
+      "query": "MATCH (a:Person)-[:knows]->(b:Person) WITH a, COUNT(b) AS c WHERE COUNT(a) > 1 RETURN a.ID",
+      "span": {
+        "text": "COUNT(a)",
+        "startOffset": 66
+      },
+      "oracle": {
+        "outcome": "plain-error",
+        "phase": "execute",
+        "message": "Cannot evaluate expression with type AGGREGATE_FUNCTION.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "with-carried-node",
+      "intent": "bound",
+      "query": "MATCH (a:Organisation) WITH a MATCH (a)-[:organisationIsLocatedIn]->(p:Place) RETURN a, p.name",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a",
+            "typeId": 10
+          },
+          {
+            "name": "p.name",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "with-renamed-node",
+      "intent": "bound",
+      "query": "MATCH (a:Organisation) WITH a AS k RETURN k",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "k",
+            "typeId": 10
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "with-renamed-node-twice",
+      "intent": "bound",
+      "query": "MATCH (a:Organisation) WITH a AS k, a AS j RETURN k, j",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "j",
+            "typeId": 10
+          },
+          {
+            "name": "j",
+            "typeId": 10
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "return-repeated-node-aliases",
+      "intent": "bound",
+      "query": "MATCH (a:Organisation) RETURN a AS x, a AS y",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "x",
+            "typeId": 10
+          },
+          {
+            "name": "y",
+            "typeId": 10
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "with-star",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[:knows]->(b:Person) WITH * RETURN a.ID, b.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          },
+          {
+            "name": "b.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "return-star",
+      "intent": "bound",
+      "query": "MATCH (a:Organisation) RETURN *",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a",
+            "typeId": 10
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "return-star-after-with",
+      "intent": "bound",
+      "query": "MATCH (a:Person) WITH a.ID AS id, a.firstName AS name RETURN *",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "id",
+            "typeId": 23
+          },
+          {
+            "name": "name",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "with-star-and-item",
+      "intent": "bound",
+      "query": "MATCH (a:Organisation) WITH *, a.ID AS id RETURN *",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a",
+            "typeId": 10
+          },
+          {
+            "name": "id",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "with-grouped-count-where",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[:knows]->(b:Person) WITH a, COUNT(*) AS c WHERE c > 1 RETURN a.ID, c",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          },
+          {
+            "name": "c",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "with-where-projected-aggregate",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[:knows]->(b:Person) WITH a, b, COUNT(b) AS c WHERE COUNT(b) > 1 RETURN a.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "with-fresh-aggregate",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[:knows]->(b:Person) WITH a, b, COUNT(b) AS c RETURN c, COUNT(b)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "c",
+            "typeId": 23
+          },
+          {
+            "name": "COUNT(b._ID)",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "with-distinct",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[:knows]->(b:Person) WITH DISTINCT b RETURN b.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "b.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "with-order-limit-then-match",
+      "intent": "bound",
+      "query": "MATCH (a:Person) WITH a ORDER BY a.ID LIMIT 3 MATCH (a)-[:knows]->(b:Person) RETURN b.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "b.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "with-constant-item",
+      "intent": "bound",
+      "query": "MATCH (a:Person) WITH a, 1 AS one RETURN a.ID, one",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          },
+          {
+            "name": "one",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "with-path-length",
+      "intent": "bound",
+      "query": "MATCH p = (a:Person)-[:knows*1..2]->(b:Person) WITH length(p) AS l RETURN l",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "l",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "with-order-by-dropped-variable",
+      "intent": "bound",
+      "query": "MATCH (a:Person) WITH a.ID AS id ORDER BY a.firstName LIMIT 3 RETURN id",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "id",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "with-case-insensitive-alias",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WITH p.ID AS Id RETURN ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "Id",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "with-carried-recursive-relationship",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person)-[e:knows*1..2]->(b:Person) WITH e RETURN e",
+      "feature": "LBJ-binder-unsupported-expressions",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "e",
+            "typeId": 12
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "with-carried-named-path",
+      "intent": "unsupported",
+      "query": "MATCH p = (a:Place)-[:isPartOf*1..2]->(b:Place) WITH p RETURN nodes(p)",
+      "feature": "LBJ-binder-unsupported-expressions",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "NODES(p)",
+            "typeId": 52
+          }
+        ],
+        "rows": []
+      }
     }
   ]
 }

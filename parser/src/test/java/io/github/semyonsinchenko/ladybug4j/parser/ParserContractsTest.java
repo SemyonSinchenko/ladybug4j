@@ -65,10 +65,11 @@ class ParserContractsTest {
     // Pinned identities: changing them breaks diagnostics consumers.
     assertEquals(1, UnsupportedSyntax.CREATE_TABLE.stableCode());
     assertEquals(48, UnsupportedSyntax.SET_CLAUSE.stableCode());
-    assertEquals(51, UnsupportedSyntax.STAR_PROJECTION.stableCode());
+    // Codes 41 (WITH) and 51 (STAR_PROJECTION) are retired by change 115 and never reused.
+    assertTrue(codes.stream().noneMatch(code -> code == 41 || code == 51));
     assertEquals(61, UnsupportedSyntax.RECURSIVE_RELATIONSHIP.stableCode());
     assertEquals(95, UnsupportedSyntax.STAR_PROPERTY_LOOKUP.stableCode());
     assertEquals(96, UnsupportedSyntax.INVALID_UNICODE_ESCAPE.stableCode());
-    assertEquals(47, UnsupportedSyntax.values().length);
+    assertEquals(45, UnsupportedSyntax.values().length);
   }
 }

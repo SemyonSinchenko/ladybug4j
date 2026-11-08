@@ -822,7 +822,16 @@ final class ExpressionBinder {
         state.scope.add(name, variable);
         variables.add(variable);
       }
-      BoundExpression body = bind(parsed.body());
+      // The projection computes no aggregate inside a lambda body, so its aggregates keep their
+      // structural names and read the earlier clause's column.
+      boolean bindingProjectionList = state.bindingProjectionList;
+      state.bindingProjectionList = false;
+      BoundExpression body;
+      try {
+        body = bind(parsed.body());
+      } finally {
+        state.bindingProjectionList = bindingProjectionList;
+      }
       requireNotResultOnly(body, "lambda body");
       return lambda.bound(variables, body);
     } finally {
@@ -913,8 +922,34 @@ final class ExpressionBinder {
             + ")";
     if (arguments.isEmpty()) {
       uniqueName = state.uniqueName(uniqueName);
+    } else if (state.bindingProjectionList && scopeContainsNamed(uniqueName)) {
+      // The structural name would share the earlier clause's column, as in WITH x, count(x) AS c
+      // RETURN c, count(x); the projection list computes its own aggregate instead.
+      uniqueName = state.projectionAggregateNames.computeIfAbsent(uniqueName, state::uniqueName);
     }
     return new AggregateFunctionExpression(uniqueName, overload, arguments, null, parsed.span());
+  }
+
+  /** Native {@code containsExpressionNamed} over every scope expression. */
+  private boolean scopeContainsNamed(String uniqueName) {
+    for (BoundExpression expression : state.scope.expressions()) {
+      if (containsNamed(expression, uniqueName)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean containsNamed(BoundExpression expression, String uniqueName) {
+    if (expression.uniqueName().equals(uniqueName)) {
+      return true;
+    }
+    for (BoundExpression child : expression.children()) {
+      if (containsNamed(child, uniqueName)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private FunctionOverload matchScalar(
