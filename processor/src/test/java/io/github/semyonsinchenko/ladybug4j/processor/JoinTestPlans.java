@@ -600,7 +600,8 @@ final class JoinTestPlans {
             false,
             "NONE",
             new int[] {0},
-            leftJoin);
+            leftJoin ? HashJoinProbe.Mode.LEFT : HashJoinProbe.Mode.INNER,
+            null);
     List<DataPos> outputs = new ArrayList<>();
     for (int i = 0; i < types.size(); i++) {
       outputs.add(new DataPos(0, i));
@@ -794,11 +795,102 @@ final class JoinTestPlans {
             false,
             "NONE",
             new int[] {0},
-            leftJoin);
+            leftJoin ? HashJoinProbe.Mode.LEFT : HashJoinProbe.Mode.INNER,
+            null);
     List<DataPos> outputs = new ArrayList<>();
     for (int i = 0; i < types.length; i++) {
       outputs.add(new DataPos(0, i));
     }
+    PhysicalOperator end = top.create(join, next, List.of(types), outputs, probeDescriptor);
+    List<PhysicalOperator> above = new ArrayList<>();
+    for (PhysicalOperator operator = end;
+        operator != join;
+        operator = operator.children().getFirst()) {
+      above.addFirst(operator);
+    }
+    probeChain.add(join);
+    probeChain.addAll(above);
+    List<PhysicalOperator> build = new ArrayList<>(buildChain);
+    build.add(sink);
+    return twoPipelines(build, buildDescriptor, probeChain, probeDescriptor);
+  }
+
+  /**
+   * A single-key mark or count join (change 117) over {@code buildChain}, laid out as {@link
+   * #singleKey}. A mark join stores no payload and writes its {@code BOOL} mark at slot 1 of the
+   * key chunk. A count join stores the build source's number column (slot 1) as its count and
+   * writes it at slot 1 of the key chunk, or {@code 0} for an unmatched probe tuple; its probe key
+   * is flat.
+   */
+  static PhysicalPlan singleKeyMarkOrCount(
+      List<PhysicalOperator> buildChain,
+      IdSource probe,
+      boolean flatProbe,
+      HashJoinProbe.Mode mode,
+      TopFactory top) {
+    boolean mark = mode == HashJoinProbe.Mode.MARK;
+    if (!mark && mode != HashJoinProbe.Mode.COUNT) {
+      throw new IllegalArgumentException("a mark or count join, got " + mode);
+    }
+    int sinkId = buildChain.size();
+    if (probe.id != sinkId + 1) {
+      throw new IllegalArgumentException("the probe source must have ID " + (sinkId + 1));
+    }
+    LogicalTypeId[] buildTypes =
+        mark
+            ? new LogicalTypeId[] {LogicalTypeId.INTERNAL_ID}
+            : new LogicalTypeId[] {
+              LogicalTypeId.INTERNAL_ID, LogicalTypeId.INT64, LogicalTypeId.STRING
+            };
+    LogicalTypeId[] types =
+        new LogicalTypeId[] {
+          LogicalTypeId.INTERNAL_ID, mark ? LogicalTypeId.BOOL : LogicalTypeId.INT64
+        };
+    ResultSetDescriptor buildDescriptor =
+        new ResultSetDescriptor(List.of(chunk(false, buildTypes)));
+    ResultSetDescriptor probeDescriptor = new ResultSetDescriptor(List.of(chunk(flatProbe, types)));
+    List<DataPos> payloadPositions = mark ? List.of() : List.of(new DataPos(0, 1));
+    int joinId = probe.id + (flatProbe ? 2 : 1);
+    HashJoinBuild sink =
+        new HashJoinBuild(
+            sinkId,
+            joinId,
+            buildChain.getLast(),
+            List.of("k"),
+            List.of(new DataPos(0, 0)),
+            mark ? List.of() : List.of("count"),
+            payloadPositions,
+            mark ? List.of() : List.of(INT64),
+            List.of(),
+            List.of(),
+            buildDescriptor,
+            !flatProbe,
+            HashTable.NO_ROW_LIMIT);
+    List<PhysicalOperator> probeChain = new ArrayList<>();
+    probeChain.add(probe);
+    PhysicalOperator input = probe;
+    int next = probe.id + 1;
+    if (flatProbe) {
+      input = new Flatten(next++, probe, 0, new int[] {0});
+      probeChain.add(input);
+    }
+    HashJoinProbe join =
+        new HashJoinProbe(
+            next++,
+            input,
+            sink,
+            List.of("k"),
+            List.of(new DataPos(0, 0)),
+            !flatProbe,
+            payloadPositions,
+            List.of(),
+            -1,
+            false,
+            "NONE",
+            new int[] {0},
+            mode,
+            mark ? new DataPos(0, 1) : null);
+    List<DataPos> outputs = List.of(new DataPos(0, 0), new DataPos(0, 1));
     PhysicalOperator end = top.create(join, next, List.of(types), outputs, probeDescriptor);
     List<PhysicalOperator> above = new ArrayList<>();
     for (PhysicalOperator operator = end;
@@ -993,7 +1085,8 @@ final class JoinTestPlans {
             false,
             "NONE",
             new int[] {0, 1},
-            leftJoin);
+            leftJoin ? HashJoinProbe.Mode.LEFT : HashJoinProbe.Mode.INNER,
+            null);
     List<String> names = leftJoin ? List.of("a", "n", "s", "b") : List.of("a", "b");
     ResultCollector collector =
         leftJoin
@@ -1070,7 +1163,8 @@ final class JoinTestPlans {
             false,
             "NONE",
             new int[] {0},
-            false);
+            HashJoinProbe.Mode.INNER,
+            null);
     ResultCollector collector =
         new ResultCollector(
             5,
@@ -1159,7 +1253,8 @@ final class JoinTestPlans {
             false,
             "NONE",
             new int[] {0, 1},
-            false);
+            HashJoinProbe.Mode.INNER,
+            null);
     ResultCollector collector =
         new ResultCollector(
             sinkId + 4,
@@ -1221,6 +1316,7 @@ final class JoinTestPlans {
         yield id.tableId() + ":" + id.offset();
       }
       case STRING -> table.getString(row, column);
+      case BOOL -> Boolean.toString(table.getBoolean(row, column));
       default -> Long.toString(table.getLong(row, column));
     };
   }

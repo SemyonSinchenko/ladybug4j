@@ -4,7 +4,7 @@
 Stdlib-only. Three kinds of facts:
 
 * `nativeFacts`: the v0.22.1 source lines the scalar expression engine relies on (evaluator
-  families, result-state resolution, eager child evaluation, select, the AND truth table,
+  families, result-state resolution, eager child evaluation, select, the AND and NOT truth tables,
   comparison null and order rules, IS NOT NULL, the date conversion message, counts, hashing),
   each located with `git show v0.22.1:<path>` in the ladybug/ checkout.
 * `oracle`: results and exact error messages of a fixed query list, run by the released
@@ -80,6 +80,10 @@ NATIVE_FACTS = [
      "if ((!left && !isLeftNull) || (!right && !isRightNull)) {"),
     ("and-null-result", "src/include/function/boolean/boolean_function_executor.h",
      "result.setNull(resPos, result.getValue<uint8_t>(resPos) == NULL_BOOL);"),
+    ("not-null-or-negation", "src/include/function/boolean/boolean_functions.h",
+     "result = isNull ? NULL_BOOL : !operand;"),
+    ("not-null-result", "src/include/function/boolean/boolean_function_executor.h",
+     "result.setNull(resultPos, result.getValue<uint8_t>(resultPos) == NULL_BOOL);"),
     ("comparison-null-propagates", "src/include/function/binary_function_executor.h",
      "result.setNull(resPos, left.isNull(lPos) || right.isNull(rPos));"),
     ("comparison-flat-null-all-null", "src/include/function/binary_function_executor.h",
@@ -229,6 +233,7 @@ def queries() -> list[tuple[str, str]]:
                 f"MATCH (x:V:W), (y:V:W) RETURN id(x), id(y), {tests} "
                 "ORDER BY label(x), x.id, label(y), y.id;"))
     out.append(("and", "MATCH (x:V), (y:V) RETURN x.id, y.id, x.b AND y.b ORDER BY x.id, y.id;"))
+    out.append(("not", "MATCH (x:V) RETURN x.id, NOT x.b ORDER BY x.id;"))
     out.append(("is-not-null",
                 "MATCH (x:V) RETURN x.id, x.i IS NOT NULL, x.d IS NOT NULL, x.s IS NOT NULL, "
                 "x.b IS NOT NULL ORDER BY x.id;"))
@@ -419,6 +424,8 @@ def cases(document: dict) -> list[str]:
                                     truth(outcome)]))
     for x, y, outcome in results["and"]["rows"]:
         lines.append("\t".join(["and", x, y, truth(outcome)]))
+    for identifier, outcome in results["not"]["rows"]:
+        lines.append("\t".join(["not", identifier, truth(outcome)]))
     for identifier, *outcomes in results["is-not-null"]["rows"]:
         for type_name, outcome in zip(COLUMNS, outcomes):
             lines.append("\t".join(["is-not-null", type_name, identifier, truth(outcome)]))
@@ -488,7 +495,7 @@ def coverage(document: dict) -> list[str]:
         if expect_error != ("error" in entry):
             problems.append(f"{name}: expected {'an error' if expect_error else 'rows'}")
     if {row[4] for row in VALUE_ROWS} != {True, False, None}:
-        problems.append("AND inputs do not cover the nine truth-table combinations")
+        problems.append("AND and NOT inputs do not cover true, false and null")
     if [fact["fact"] for fact in document["nativeFacts"]] != [fact[0] for fact in NATIVE_FACTS]:
         problems.append("nativeFacts do not match the generator's cited facts")
     return problems

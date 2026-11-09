@@ -210,7 +210,7 @@ class CsrFixtureManifestTest {
 
     Map<String, Object> tables = (Map<String, Object>) graph.get("tables");
     assertEquals(
-        List.of("P", "Q", "M", "T", "KNOWS", "LIKES", "TAGGED", "S", "RATED"),
+        List.of("P", "Q", "M", "T", "KNOWS", "LIKES", "TAGGED", "S", "RATED", "FOLLOWS"),
         new ArrayList<>(tables.keySet()));
     List<Map<String, Object>> sessions = (List<Map<String, Object>>) graph.get("sessions");
     assertEquals(1, sessions.size());
@@ -225,10 +225,13 @@ class CsrFixtureManifestTest {
           statements.stream().anyMatch(s -> s.startsWith("COPY " + table + " FROM '<")),
           "build copies " + table + " from a placeholder path");
     }
-    // S and RATED come last, so the earlier tables keep their table IDs.
+    // S and RATED, then FOLLOWS, come last, so the earlier tables keep their table IDs.
     int tagged = indexOfPrefix(statements, "CREATE REL TABLE TAGGED(");
     assertTrue(tagged < indexOfPrefix(statements, "CREATE NODE TABLE S("));
     assertTrue(tagged < indexOfPrefix(statements, "CREATE REL TABLE RATED("));
+    assertTrue(
+        indexOfPrefix(statements, "CREATE REL TABLE RATED(")
+            < indexOfPrefix(statements, "CREATE REL TABLE FOLLOWS("));
     assertTrue(statements.stream().noneMatch(s -> s.contains("/")), "no build-time path");
 
     Map<String, Object> index =

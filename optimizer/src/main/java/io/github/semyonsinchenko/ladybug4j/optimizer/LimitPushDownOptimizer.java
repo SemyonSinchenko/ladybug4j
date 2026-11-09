@@ -211,15 +211,7 @@ final class LimitPushDownOptimizer extends NativePass {
     context.reason(
         Describe.operator(extend) + ": limit " + total + " pushed into the recursive extend");
     LogicalOperator newProbe = replace(target.probe(), extend, withLimit(extend, total));
-    LogicalOperator replaced =
-        new HashJoin(
-            target.joinNodeIds(),
-            target.joinType(),
-            target.sipInfo(),
-            newProbe,
-            target.build(),
-            target.alternatives(),
-            null);
+    LogicalOperator replaced = target.withSides(target.sipInfo(), newProbe, target.build());
     return target == join ? replaced : replace(join, target, replaced);
   }
 

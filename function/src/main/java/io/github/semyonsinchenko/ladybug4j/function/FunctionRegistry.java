@@ -22,14 +22,14 @@ import java.util.Optional;
  * functions and operators, plus the native catalog name list that separates a natively known but
  * unimplemented function from one that does not exist (design D4).
  *
- * <p>Registered descriptors: the six comparisons, {@code AND}, {@code IS_NOT_NULL}, {@code
- * CONTAINS}, {@code TO_DATE} and its alias {@code DATE}, {@code COUNT}, {@code COUNT_STAR}, {@code
- * SUM}, {@code AVG}, {@code MIN}, {@code MAX}, the list and array functions of change 109, and the
- * struct, map and union functions of change 112. Comparisons and aggregates register every native
- * overload in native order so matching and mismatch messages agree with native; overloads over
- * types outside the benchmark set carry {@link ScalarImplementation#UNIMPLEMENTED}. {@code AND} and
- * {@code IS_NOT_NULL} are expression operators natively, not catalog functions, so they never
- * resolve by function-call name.
+ * <p>Registered descriptors: the six comparisons, {@code AND}, {@code NOT}, {@code IS_NOT_NULL},
+ * {@code CONTAINS}, {@code TO_DATE} and its alias {@code DATE}, {@code COUNT}, {@code COUNT_STAR},
+ * {@code SUM}, {@code AVG}, {@code MIN}, {@code MAX}, the list and array functions of change 109,
+ * and the struct, map and union functions of change 112. Comparisons and aggregates register every
+ * native overload in native order so matching and mismatch messages agree with native; overloads
+ * over types outside the benchmark set carry {@link ScalarImplementation#UNIMPLEMENTED}. {@code
+ * AND}, {@code NOT} and {@code IS_NOT_NULL} are expression operators natively, not catalog
+ * functions, so they never resolve by function-call name.
  *
  * <p>Registered rewrite function sets in native registration order: {@code ID} with {@code (NODE)},
  * {@code (REL)}, and {@code (STRUCT)}, then {@code LENGTH} with {@code (RECURSIVE_REL)}. Native
@@ -46,7 +46,7 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change114";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change117";
 
   /**
    * The internal {@code LABEL} rewrite overload over {@code (_ID, labels)}. It is not in the
@@ -202,6 +202,20 @@ public final class FunctionRegistry {
                     NullRule.THREE_VALUED_AND,
                     ErrorBehavior.NEVER,
                     ScalarImplementation.AND,
+                    VectorCapability.PRIMITIVE_LANES))));
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "NOT",
+            FunctionKind.SCALAR,
+            List.of(
+                scalar(
+                    "NOT",
+                    List.of(LogicalTypeId.BOOL),
+                    LogicalTypeId.BOOL,
+                    NullRule.PROPAGATE,
+                    ErrorBehavior.NEVER,
+                    ScalarImplementation.NOT,
                     VectorCapability.PRIMITIVE_LANES))));
     register(
         descriptors,

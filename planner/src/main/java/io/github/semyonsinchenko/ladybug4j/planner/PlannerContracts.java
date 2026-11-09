@@ -35,8 +35,12 @@ public final class PlannerContracts {
               + " and relationship build sides exactly when a path value is used, OPTIONAL MATCH"
               + " planned as native planOptionalMatch (an OPTIONAL_ accumulate as the first clause,"
               + " an OPTIONAL_ cross product when uncorrelated, and a left join of an unnested or"
-              + " an expressions-scan correlated leg; a primary-key lookup leg is unsupported), and"
-              + " assembly of a complete plan from chosen query-graph plans; cost-based join order"
+              + " an expressions-scan correlated leg; a primary-key lookup leg is unsupported),"
+              + " EXISTS and COUNT subqueries planned as native planSubquery where a filter or"
+              + " projection reads them (a MARK join for EXISTS, an aggregate and a COUNT join for"
+              + " COUNT, over an unnested or an expressions-scan correlated subquery, and a cross"
+              + " product when uncorrelated), and assembly of a complete plan from chosen"
+              + " query-graph plans; cost-based join order"
               + " and access selection are optimizer scope");
 
   /** Native planning errors. */
@@ -165,7 +169,8 @@ public final class PlannerContracts {
           "JoinType",
           "LBJ-planner-join-type",
           Set.of(),
-          "native codes; every kind is representable, INNER and LEFT are supported");
+          "native codes; every kind is representable and supported: INNER, LEFT, MARK with its"
+              + " mark expression, and COUNT");
 
   /** Hash-join conditions. */
   public static final SupportEntry JOIN_CONDITION =
@@ -174,18 +179,19 @@ public final class PlannerContracts {
           "JoinCondition",
           "LBJ-planner-join-condition",
           Set.of(),
-          "native probe/build key pairs; node-ID pairs map, value pairs of optional legs correlated"
-              + " through a non-ID expression are planned and fail at mapping");
+          "native probe/build key pairs; node-ID pairs map, value pairs of optional legs and"
+              + " subqueries correlated through a non-ID expression are planned and fail at"
+              + " mapping");
 
-  /** Expressions-scan links of correlated optional legs. */
+  /** Expressions-scan links of correlated optional legs and subqueries. */
   public static final SupportEntry CORRELATED_SCANS =
       implemented(
           "planner",
           "CorrelatedScans",
           "LBJ-planner-correlated-scans",
           Set.of(),
-          "native CorrelatedSubqueryUnnestSolver links: each expressions scan in a left join's"
-              + " build side reads the accumulate on its probe side");
+          "native CorrelatedSubqueryUnnestSolver links: each expressions scan in the build side of"
+              + " a hash join of any type reads the accumulate on its probe side");
 
   /** Scan type vocabulary. */
   public static final SupportEntry SCAN_NODE_TABLE_TYPE =

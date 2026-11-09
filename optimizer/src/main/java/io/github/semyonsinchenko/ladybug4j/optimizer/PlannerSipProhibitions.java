@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
+import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
@@ -31,9 +32,9 @@ import io.github.semyonsinchenko.ladybug4j.planner.SipInfo;
 /**
  * Ladybug4j step 0b: the SIP prohibitions native {@code appendHashJoin} and {@code appendIntersect}
  * set from planner cardinalities. A hash join whose probe exceeds {@code SIP_RATIO} times its build
- * is {@code PROHIBIT_PROBE_TO_BUILD}; so is an intersection with any build whose integer
- * probe/build ratio exceeds {@code SIP_RATIO}, as {@code v0.22.1} sets it. Skipped without usable
- * statistics.
+ * is {@code PROHIBIT_PROBE_TO_BUILD}, except a mark join, for which native {@code appendMarkJoin}
+ * sets none; so is an intersection with any build whose integer probe/build ratio exceeds {@code
+ * SIP_RATIO}, as {@code v0.22.1} sets it. Skipped without usable statistics.
  */
 final class PlannerSipProhibitions implements OptimizerPass {
 
@@ -63,6 +64,7 @@ final class PlannerSipProhibitions implements OptimizerPass {
         root,
         operator ->
             switch (operator) {
+              case HashJoin join when join.joinType() == JoinType.MARK -> join;
               case HashJoin join -> {
                 long probe = estimator.cardinality(join.probe());
                 long build = estimator.cardinality(join.build());

@@ -44,7 +44,7 @@ An evaluator description SHALL be immutable and shareable across workers. Each w
 - **THEN** every buffer it owned is released once, and the scope reports no leaked lease
 
 ### Requirement: Implemented scalar functions
-Vector evaluation SHALL implement every overload with a scalar implementation: the six comparisons over `BOOL`, `INT64`, `DATE`, `STRING`, and `INTERNAL_ID`; three-valued `AND`; `IS NOT NULL`; `CONTAINS`; and string-to-date conversion. Results SHALL equal native `v0.22.1` results for the same values.
+Vector evaluation SHALL implement every overload with a scalar implementation: the six comparisons over `BOOL`, `INT64`, `DATE`, `STRING`, and `INTERNAL_ID`; three-valued `AND`; three-valued `NOT`; `IS NOT NULL`; `CONTAINS`; and string-to-date conversion. Results SHALL equal native `v0.22.1` results for the same values.
 
 #### Scenario: Native fixture equivalence
 - **WHEN** each implemented function is evaluated over the native expression fixture values
@@ -78,11 +78,23 @@ A function with a propagating null rule SHALL produce null exactly when any argu
 - **THEN** every selected result is valid, `false` exactly where the argument is null
 
 ### Requirement: Three-valued Boolean logic
-`AND` SHALL follow the native truth table: false when any operand is a valid false, otherwise null when any operand is null, otherwise true. Validity SHALL use Arrow polarity, where a set bit means valid.
+`AND` SHALL follow the native truth table: false when any operand is a valid false, otherwise null when any operand is null, otherwise true. `NOT` SHALL follow native `Not`: null for a null operand, otherwise the negation. Validity SHALL use Arrow polarity, where a set bit means valid.
 
 #### Scenario: Truth table
 - **WHEN** `AND` evaluates all nine combinations of true, false, and null
 - **THEN** each result equals the native truth table
+
+#### Scenario: NOT truth table
+- **WHEN** `NOT` evaluates true, false, and null
+- **THEN** the results are false, true, and null
+
+#### Scenario: NOT as a filter
+- **WHEN** a filter evaluates `NOT` over a column holding true, false, and null on different rows
+- **THEN** only the false rows remain selected, in their original order
+
+#### Scenario: NOT on every tier
+- **WHEN** an expression containing `NOT` runs in interpreted, eager and adaptive execution over all, indexed and bitmask selections, flat and unflat inputs, and sliced buffers
+- **THEN** every value, null and selection equals the row reference evaluator's
 
 ### Requirement: Filter selection
 Evaluating an expression as a filter SHALL keep only rows whose result is valid and true. It SHALL refine the batch's selection in place in the input row domain, preserving ascending positions, and SHALL NOT copy or compact vector data.

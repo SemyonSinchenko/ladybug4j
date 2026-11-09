@@ -3,8 +3,10 @@ package io.github.semyonsinchenko.ladybug4j.expression;
 import static io.github.semyonsinchenko.ladybug4j.expression.Descriptions.call;
 import static io.github.semyonsinchenko.ladybug4j.expression.Descriptions.literal;
 import static io.github.semyonsinchenko.ladybug4j.expression.Descriptions.ref;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.testing.TestVectors;
@@ -50,6 +52,82 @@ class BooleanKernelsTest {
       }
     }
     assertEquals(9, combinations.size());
+  }
+
+  @Test
+  void notMatchesTheNativeFixtureForTrueFalseAndNull() {
+    Map<String, String> bools = new LinkedHashMap<>();
+    for (String[] row : ExpressionCases.records("row")) {
+      bools.put(row[0], row[4]);
+    }
+    List<String[]> cases = ExpressionCases.records("not");
+    List<String> operands = cases.stream().map(c -> bools.get(c[0])).toList();
+    assertEquals(Set.of("true", "false", ExpressionCases.NULL), new HashSet<>(operands));
+    try (Batch batch = new Batch()) {
+      int chunk = batch.addChunk(cases.size());
+      FixtureVectors.add(batch, chunk, LogicalTypeId.BOOL, operands);
+      batch.chunk(chunk).selectAll(cases.size());
+      ExpressionEvaluator not = batch.evaluator(call("NOT", ref(LogicalTypeId.BOOL, chunk, 0)));
+      not.evaluate();
+      for (int i = 0; i < cases.size(); i++) {
+        assertEquals(
+            ExpressionCases.truth(cases.get(i)[1]),
+            FixtureVectors.truth(not.resultVector(), i),
+            String.join(" ", cases.get(i)));
+      }
+    }
+  }
+
+  @Test
+  void notAsAFilterKeepsOnlyTheFalseRowsInOrder() {
+    // Operand values: false at 1, 4, 6; true at 0, 3, 7; null at 2, 5.
+    Boolean[] operand = {true, false, null, true, false, null, false, true};
+    for (SelectionForm form : SelectionForm.values()) {
+      try (Batch batch = new Batch()) {
+        int chunk = batch.addChunk(operand.length);
+        batch.add(
+            chunk,
+            TestVectors.bools(batch.chunk(chunk).state(), batch.governor, batch.scope, operand));
+        int[] positions = form == SelectionForm.ALL ? null : new int[] {0, 1, 2, 3, 4, 5, 6, 7};
+        batch.select(chunk, form, positions, operand.length);
+        ExpressionEvaluator filter =
+            batch.evaluator(call("NOT", ref(LogicalTypeId.BOOL, chunk, 0)));
+        assertTrue(filter.select(batch.chunk(chunk)));
+        assertArrayEquals(
+            new int[] {1, 4, 6},
+            TestVectors.positions(batch.chunk(chunk).state().selection()),
+            form.name());
+      }
+    }
+  }
+
+  @Test
+  void notOverASlicedVectorReadsTheWindow() {
+    Boolean[] operand = new Boolean[200];
+    Random random = new Random(117);
+    for (int i = 0; i < operand.length; i++) {
+      operand[i] = random.nextInt(4) == 0 ? null : random.nextBoolean();
+    }
+    for (int base : new int[] {0, 3, 64, 71}) {
+      int count = operand.length - base;
+      try (Batch batch = new Batch()) {
+        int chunk = batch.addChunk(operand.length);
+        ValueVector vector =
+            TestVectors.bools(batch.chunk(chunk).state(), batch.governor, batch.scope, operand);
+        vector.setBaseAndCount(base, count);
+        batch.add(chunk, vector);
+        batch.chunk(chunk).setSelection(SelectionVector.all(0, count));
+        ExpressionEvaluator not = batch.evaluator(call("NOT", ref(LogicalTypeId.BOOL, chunk, 0)));
+        not.evaluate();
+        for (int position = 0; position < count; position++) {
+          Boolean value = operand[base + position];
+          assertEquals(
+              value == null ? null : !value,
+              FixtureVectors.truth(not.resultVector(), position),
+              "base " + base + " row " + position);
+        }
+      }
+    }
   }
 
   @Test

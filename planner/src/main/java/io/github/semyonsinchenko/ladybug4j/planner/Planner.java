@@ -628,6 +628,49 @@ public final class Planner {
   }
 
   /**
+   * Native {@code planQueryGraphCollectionInNewContext} of a subquery's graphs (change 117): the
+   * reference plan of every graph, combined by cross products left to right, with the
+   * expressions-scan fallback of a correlated leg whose graphs bind no correlated node, then the
+   * {@code predicates} no graph took as filters. A subquery's plan depends only on its outer plan's
+   * schema, so every enumerated candidate gets the same subplan.
+   */
+  static LogicalOperator planSubqueryGraphs(
+      List<QueryGraph> graphs,
+      Set<String> carried,
+      List<BoundExpression> predicates,
+      Map<String, List<PropertyExpression>> properties,
+      Set<String> valueNodes,
+      List<BoundExpression> correlatedExpressions) {
+    List<PlanBuilder> builders =
+        graphBuilders(graphs, carried, predicates, properties, valueNodes, correlatedExpressions);
+    LogicalOperator plan = null;
+    List<BoundExpression> assigned = new ArrayList<>();
+    boolean expressionsScanPlanned = false;
+    for (PlanBuilder builder : builders) {
+      LogicalOperator graphPlan = QueryGraphPlanner.plan(builder);
+      plan = plan == null ? graphPlan : new CrossProduct(plan, graphPlan);
+      assigned.addAll(builder.conjuncts());
+      expressionsScanPlanned |= builder.hasCorrelatedBase();
+    }
+    if (correlatedExpressions != null && !expressionsScanPlanned) {
+      LogicalOperator scan =
+          FlattenRules.flattenChildren(
+              new LogicalOperator.Distinct(
+                  correlatedExpressions,
+                  List.of(),
+                  new LogicalOperator.ExpressionsScan(correlatedExpressions)));
+      plan = plan == null ? scan : new CrossProduct(plan, scan);
+    }
+    List<BoundExpression> remaining = new ArrayList<>();
+    for (BoundExpression conjunct : predicates) {
+      if (!assigned.contains(conjunct)) {
+        remaining.add(conjunct);
+      }
+    }
+    return PlanBuilder.filters(plan, remaining);
+  }
+
+  /**
    * Fails for an operator type the planner never emits, naming the construct that would need it.
    */
   public static void requireSupported(LogicalOperatorType type) {
@@ -717,15 +760,25 @@ public final class Planner {
     OptionalLegs.OptionalLeg leg = match.leg();
     if (leg == null) {
       return graphBuilders(
-          match.clause(), match.carried(), conjuncts(match.clause()), properties, valueNodes, null);
+          match.clause().collection().graphs(),
+          match.carried(),
+          conjuncts(match.clause()),
+          properties,
+          valueNodes,
+          null);
     }
     return switch (leg.strategy()) {
       case FIRST_CLAUSE, UNCORRELATED, PRIMARY_KEY_LOOKUP ->
           graphBuilders(
-              match.clause(), Set.of(), leg.legPredicates(), properties, valueNodes, null);
+              match.clause().collection().graphs(),
+              Set.of(),
+              leg.legPredicates(),
+              properties,
+              valueNodes,
+              null);
       case UNNEST_LEFT_JOIN ->
           graphBuilders(
-              match.clause(),
+              match.clause().collection().graphs(),
               leg.correlatedIdNames(),
               leg.legPredicates(),
               properties,
@@ -733,7 +786,7 @@ public final class Planner {
               null);
       case CORRELATED ->
           graphBuilders(
-              match.clause(),
+              match.clause().collection().graphs(),
               leg.correlatedIdNames(),
               leg.legPredicates(),
               properties,
@@ -753,14 +806,13 @@ public final class Planner {
    * first is kept (native {@code planQueryGraphCollection}); its conjuncts then remain for the
    * filters above the graphs.
    */
-  private static List<PlanBuilder> graphBuilders(
-      BoundMatchClause clause,
+  static List<PlanBuilder> graphBuilders(
+      List<QueryGraph> graphs,
       Set<String> carried,
       List<BoundExpression> conjuncts,
       Map<String, List<PropertyExpression>> properties,
       Set<String> valueNodes,
       List<BoundExpression> correlatedExpressions) {
-    List<QueryGraph> graphs = clause.collection().graphs();
     boolean[] skip = new boolean[graphs.size()];
     boolean anyPlanned = false;
     for (int g = 0; g < graphs.size(); g++) {
@@ -943,10 +995,17 @@ public final class Planner {
     return plan;
   }
 
-  /** Native {@code appendProjection}: FlattenAllButOne per expression, then the projection. */
+  /**
+   * Native {@code appendProjection}: the subqueries the expressions contain, then FlattenAllButOne
+   * per expression, then the projection.
+   */
   private static LogicalOperator projection(
       LogicalOperator plan, List<BoundExpression> expressions) {
-    return FlattenRules.flattenChildren(new Projection(expressions, plan));
+    LogicalOperator input = plan;
+    for (BoundExpression expression : expressions) {
+      input = Subqueries.planIfNecessary(input, expression);
+    }
+    return FlattenRules.flattenChildren(new Projection(expressions, input));
   }
 
   private static LogicalOperator distinct(

@@ -2897,6 +2897,15 @@ and	8	5	true
 and	8	6	false
 and	8	7	\N
 and	8	8	true
+not	0	false
+not	1	true
+not	2	false
+not	3	true
+not	4	\N
+not	5	false
+not	6	true
+not	7	\N
+not	8	false
 is-not-null	INT64	0	true
 is-not-null	DATE	0	true
 is-not-null	STRING	0	true

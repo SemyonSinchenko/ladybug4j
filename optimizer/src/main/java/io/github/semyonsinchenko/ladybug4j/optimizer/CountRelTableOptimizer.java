@@ -4,7 +4,9 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
+import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountRelTable;
@@ -24,7 +26,8 @@ import java.util.Optional;
  * without pushed predicates, as the native anti-edge and degree variants require; at the first run
  * native sees only plain scans. The anti-edge chain, extend chain, reachable, active-bound, and
  * sorted-offset count variants and the constant-{@code SUM} form are placeholder sub-rules,
- * reported in the trace when a keyless count declines.
+ * reported in the trace when a keyless count declines; the trace names the anti-edge chain when the
+ * count is over a negated mark join (change 117, P2).
  */
 final class CountRelTableOptimizer extends NativePass {
 
@@ -68,9 +71,38 @@ final class CountRelTableOptimizer extends NativePass {
               Describe.operator(aggregate)
                   + ": COUNT_REL_TABLE declined, "
                   + declined
-                  + "; degree, chain, and reachable count rewrites are placeholders");
+                  + "; degree, chain, and reachable count rewrites are placeholders"
+                  + (negatedMarkJoins(aggregate.child()) == 1
+                      ? "; the anti-edge chain rewrite of a negated mark join is a placeholder"
+                      : ""));
           return operator;
         });
+  }
+
+  /**
+   * The mark joins below {@code operator} whose mark a filter above them negates: native's
+   * anti-edge chain rewrite (LSQB q9) starts from exactly one.
+   */
+  private static int negatedMarkJoins(LogicalOperator operator) {
+    int count = 0;
+    if (operator instanceof LogicalOperator.Filter filter
+        && filter.predicate() instanceof BoundExpression.ScalarFunctionExpression not
+        && not.overload().scalarImplementation() == ScalarImplementation.NOT) {
+      BoundExpression operand = filter.predicate().children().getFirst();
+      LogicalOperator input = filter.child();
+      while (input instanceof LogicalOperator.Flatten || input instanceof LogicalOperator.Filter) {
+        input = input.children().getFirst();
+      }
+      if (input instanceof LogicalOperator.HashJoin join
+          && join.joinType() == JoinType.MARK
+          && join.mark().uniqueName().equals(operand.uniqueName())) {
+        count++;
+      }
+    }
+    for (LogicalOperator child : operator.children()) {
+      count += negatedMarkJoins(child);
+    }
+    return count;
   }
 
   /** Why native {@code canOptimize} rejects the aggregate, or {@code null}. */

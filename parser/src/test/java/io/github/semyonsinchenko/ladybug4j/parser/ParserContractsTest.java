@@ -66,11 +66,19 @@ class ParserContractsTest {
     assertEquals(1, UnsupportedSyntax.CREATE_TABLE.stableCode());
     assertEquals(48, UnsupportedSyntax.SET_CLAUSE.stableCode());
     // Codes 41 (WITH) and 51 (STAR_PROJECTION) are retired by change 115, and 42
-    // (OPTIONAL_MATCH) by change 116; none is reused.
-    assertTrue(codes.stream().noneMatch(code -> code == 41 || code == 42 || code == 51));
+    // (OPTIONAL_MATCH) by change 116, and 90 (SUBQUERY) and 91 (PATTERN_EXPRESSION) by change
+    // 117; none is reused.
+    assertTrue(
+        codes.stream()
+            .noneMatch(code -> code == 41 || code == 42 || code == 51 || code == 90 || code == 91));
+    for (UnsupportedSyntax feature : UnsupportedSyntax.values()) {
+      assertTrue(
+          !feature.name().equals("SUBQUERY") && !feature.name().equals("PATTERN_EXPRESSION"),
+          feature.name());
+    }
     assertEquals(61, UnsupportedSyntax.RECURSIVE_RELATIONSHIP.stableCode());
     assertEquals(95, UnsupportedSyntax.STAR_PROPERTY_LOOKUP.stableCode());
     assertEquals(96, UnsupportedSyntax.INVALID_UNICODE_ESCAPE.stableCode());
-    assertEquals(44, UnsupportedSyntax.values().length);
+    assertEquals(42, UnsupportedSyntax.values().length);
   }
 }

@@ -282,6 +282,15 @@ public final class FactorizedTableScan implements PhysicalOperator {
     };
   }
 
+  private boolean isSingleState(int chunkPosition) {
+    for (int i = 0; i < chunks.length; i++) {
+      if (chunks[i] == chunkPosition) {
+        return singleState[i];
+      }
+    }
+    return false;
+  }
+
   /** One accumulated row per batch, each column at row 0 of its own chunk. */
   private OperatorLocalState perRow(WorkerContext worker, List<VectorLayout> layouts) {
     RowRanges ranges = (RowRanges) worker.execution().sharedState(id);
@@ -307,6 +316,18 @@ public final class FactorizedTableScan implements PhysicalOperator {
     ValueVector[] vectors = tableVectors(columns);
     DataChunk[] all = worker.chunks().toArray(DataChunk[]::new);
     NestedValues[] readers = RowBuffer.readers(child.layouts(), worker.governor());
+    // The columns of single-state chunks: their chunk keeps the task's flat single value, so the
+    // scan declares their one-row window itself instead of resetting the chunk.
+    int singleStateColumns = 0;
+    for (int c = 0; c < columnChunks.length; c++) {
+      singleStateColumns += isSingleState(columnChunks[c]) ? 1 : 0;
+    }
+    ValueVector[] singleStateVectors = new ValueVector[singleStateColumns];
+    for (int c = 0, next = 0; c < columnChunks.length; c++) {
+      if (isSingleState(columnChunks[c])) {
+        singleStateVectors[next++] = columns[c];
+      }
+    }
     return new StreamingState(id, worker) {
       private RowBuffer table;
       private long row;
@@ -326,6 +347,10 @@ public final class FactorizedTableScan implements PhysicalOperator {
                 if (!singleState[i]) {
                   outputs[i].reset(1);
                 }
+              }
+              for (ValueVector column : singleStateVectors) {
+                column.resetForReuse();
+                column.setBaseAndCount(0, 1);
               }
               for (ValueVector column : columns) {
                 column.setNull(0);
@@ -347,6 +372,10 @@ public final class FactorizedTableScan implements PhysicalOperator {
           if (!singleState[i]) {
             outputs[i].reset(1);
           }
+        }
+        for (ValueVector column : singleStateVectors) {
+          column.resetForReuse();
+          column.setBaseAndCount(0, 1);
         }
         long copied = table.copyRows(row, 1, vectors, readers);
         row++;

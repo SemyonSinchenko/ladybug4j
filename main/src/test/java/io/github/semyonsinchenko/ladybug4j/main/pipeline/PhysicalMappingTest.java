@@ -49,6 +49,8 @@ import java.util.function.Predicate;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * The physical mapper over real optimized plans (stage 19 tasks 1.2, 3.2, and 3.3, stage 20 task
@@ -105,8 +107,8 @@ class PhysicalMappingTest {
               "HASH_JOIN(INNER, keys=2, probeKey=flat, build=non-unique, sip=NONE)", "implemented"),
           Map.entry("QUERY_PRIMARY_KEY_LOOKUP", "implemented"),
           Map.entry("HASH_JOIN(LEFT)", "implemented"),
-          Map.entry("HASH_JOIN(MARK)", "LBJ-processor-hash-join"),
-          Map.entry("HASH_JOIN(COUNT)", "LBJ-processor-hash-join"),
+          Map.entry("HASH_JOIN(MARK)", "implemented"),
+          Map.entry("HASH_JOIN(COUNT)", "implemented"),
           Map.entry("SEMI_MASKER(NODE, SCAN_NODE, tables=1)", "implemented"),
           Map.entry("SEMI_MASKER(NODE, EXTEND_NBR_NODE, tables=1)", "implemented"),
           Map.entry("INTERSECT", "LBJ-processor-intersect"),
@@ -310,24 +312,29 @@ class PhysicalMappingTest {
 
   @Test
   void deferredOperatorsFailAtMappingBeforeAnySideEffect() {
-    LogicalOperator.HashJoin join =
-        (LogicalOperator.HashJoin) subtree(1, LogicalOperatorType.HASH_JOIN);
-    for (io.github.semyonsinchenko.ladybug4j.planner.JoinType type :
+    // A subquery correlated through a property keys its mark or count join on that property;
+    // mapping names the key, not the join type.
+    for (String query :
         List.of(
-            io.github.semyonsinchenko.ladybug4j.planner.JoinType.MARK,
-            io.github.semyonsinchenko.ladybug4j.planner.JoinType.COUNT)) {
-      LogicalOperator.HashJoin other =
-          new LogicalOperator.HashJoin(
-              join.joinNodeIds(),
-              type,
-              join.sipInfo(),
-              join.probe(),
-              join.build(),
-              join.alternatives(),
-              null);
+            "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) WHERE b.ID = a.ID }"
+                + " RETURN a.ID",
+            "MATCH (a:Person) RETURN COUNT { MATCH (a)-[:knows]->(b:Person) WHERE b.ID = a.ID }")) {
+      LogicalOperator root = fixture.optimize(query).root();
+      LogicalOperator.HashJoin keyed =
+          (LogicalOperator.HashJoin)
+              find(
+                  root,
+                  operator ->
+                      operator instanceof LogicalOperator.HashJoin j
+                          && !j.valueConditions().isEmpty());
+      assertNotNull(keyed, query);
+      assertEquals(
+          query.contains("EXISTS") ? JoinType.MARK : JoinType.COUNT, keyed.joinType(), query);
       UnsupportedFeatureException failure =
-          assertRejectedWithoutSideEffects(other, "LBJ-processor-hash-join");
-      assertTrue(failure.getMessage().contains(type.name()), failure.getMessage());
+          assertRejectedWithoutSideEffects(root, "LBJ-processor-hash-join");
+      assertTrue(
+          failure.getMessage().contains("a.ID is not a node internal ID"), failure.getMessage());
+      assertFalse(failure.getMessage().contains(keyed.joinType().name()), failure.getMessage());
     }
     // A masker mapped without its join cannot resolve its targets.
     UnsupportedFeatureException masker =
@@ -997,11 +1004,15 @@ class PhysicalMappingTest {
   }
 
   /**
-   * Scenario "Left probe keys are flat": a left join whose probe key is unflat is a planner
+   * Scenario "Left probe keys are flat", and design D6 of change 117: a left or count join whose
+   * probe key is unflat, or a mark join that needs flat probe keys over an unflat one, is a planner
    * invariant violation, never a user diagnostic, and the mapper rejects it before it allocates.
    */
-  @Test
-  void leftJoinWithAnUnflatProbeKeyIsAPlannerInvariantViolation() {
+  @ParameterizedTest
+  @EnumSource(
+      value = JoinType.class,
+      names = {"LEFT", "COUNT", "MARK"})
+  void joinWithAnUnflatProbeKeyIsAPlannerInvariantViolation(JoinType joinType) {
     BoundExpression.PropertyExpression key =
         new BoundExpression.PropertyExpression(
             BoundExpression.PropertyExpression.INTERNAL_ID,
@@ -1012,16 +1023,34 @@ class PhysicalMappingTest {
             null,
             new SourceSpan(0, 0, 1, 0),
             false);
+    BoundExpression.SubqueryExpression mark = null;
+    if (joinType == JoinType.MARK) {
+      LogicalOperator planned =
+          fixture.optimize("MATCH (a:Person) WHERE (a)-[:knows]->(:Person) RETURN a.ID").root();
+      mark =
+          ((LogicalOperator.HashJoin)
+                  find(
+                      planned,
+                      operator ->
+                          operator instanceof LogicalOperator.HashJoin j
+                              && j.joinType() == JoinType.MARK))
+              .mark();
+    }
     // An expressions scan puts the key into one unflat group on each side.
     LogicalOperator.HashJoin join =
         new LogicalOperator.HashJoin(
             List.of(key),
-            JoinType.LEFT,
+            List.of(),
+            joinType,
+            mark,
             SipInfo.NONE,
             new LogicalOperator.ExpressionsScan(List.of(key)),
             new LogicalOperator.ExpressionsScan(List.of(key)),
             List.of(),
             null);
+    if (joinType == JoinType.MARK) {
+      assertTrue(join.requireFlatProbeKeys(), "an expressions-scan build key is not unique");
+    }
     assertFalse(
         join.probe().schema().group(join.probe().schema().groupPos(key)).flat(),
         "the probe key is unflat");

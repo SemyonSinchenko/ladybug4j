@@ -21,6 +21,7 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.RelGroupS
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.ValueRange;
 import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.Factorization;
+import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
@@ -732,8 +733,11 @@ public final class CardinalityEstimator {
       denominator = saturatingMultiply(denominator, domain(key));
     }
     long product = saturatingMultiply(probe.cardinality(), flatBuild);
+    // Native appendMarkJoin keeps the probe cardinality and costs the join with no output;
+    // CardinalityUpdater estimates a mark join as any hash join.
+    boolean plannedMark = mode == Mode.PLANNING && join.joinType() == JoinType.MARK;
     long output =
-        recursiveProbe
+        recursiveProbe || plannedMark
             ? probe.cardinality()
             : atLeastOne(
                 product != Long.MAX_VALUE && denominator != Long.MAX_VALUE
@@ -748,7 +752,7 @@ public final class CardinalityEstimator {
             : probe.cost();
     long cost =
         add(
-            add(add(add(probeCost, build.cost()), probe.cardinality()), output),
+            add(add(add(probeCost, build.cost()), probe.cardinality()), plannedMark ? 0 : output),
             saturatingMultiply(BUILD_PENALTY, flatBuild));
     Map<String, Double> multipliers = new HashMap<>();
     Schema probeSchema = join.probe().schema();
@@ -757,6 +761,11 @@ public final class CardinalityEstimator {
       String name = expression.uniqueName();
       if (probeSchema.inScope(expression)) {
         put(multipliers, name, probe.multipliers().get(name));
+        continue;
+      }
+      if (join.mark() != null && name.equals(join.mark().uniqueName())) {
+        // The mark joins the first probe key's group.
+        put(multipliers, name, multiplier(probe, probeSchema, join.schema().groupPos(expression)));
         continue;
       }
       int buildGroup = buildSchema.groupPos(expression);

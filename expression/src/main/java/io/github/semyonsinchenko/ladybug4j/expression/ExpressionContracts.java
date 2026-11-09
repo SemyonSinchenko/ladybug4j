@@ -24,13 +24,13 @@ public final class ExpressionContracts {
           "literal, reference, function, lambda parameter, and list lambda evaluators for the"
               + " implemented overloads (the six comparisons over BOOL, INT64, DATE, STRING,"
               + " INTERNAL_ID, and query-admitted LIST, ARRAY, STRUCT, MAP and UNION values,"
-              + " three-valued AND, IS NOT NULL, CONTAINS, string-to-date conversion, the list"
-              + " functions of change 109, and the struct, map and union functions of change 112,"
-              + " where map keys and values keep fixed-width nulls, extracting an inactive union"
-              + " member is null, and a null map key never matches MAP_EXTRACT, three recorded"
-              + " divergences from native's lost information)"
-              + " over all, indexed, and bitmask selections with v0.22.1 results, nulls, filter"
-              + " selections, and first errors");
+              + " three-valued AND and NOT, IS NOT NULL, CONTAINS, string-to-date conversion, the"
+              + " list functions of change 109, and the struct, map and union functions of change"
+              + " 112, where map keys and values keep fixed-width nulls, extracting an inactive"
+              + " union member is null, and a null map key never matches MAP_EXTRACT, three"
+              + " recorded divergences from native's lost information) over all, indexed, and"
+              + " bitmask selections with v0.22.1 results, nulls, filter selections, and first"
+              + " errors");
 
   /** Builds worker-local evaluator trees from shared descriptions. */
   public static final SupportEntry EXPRESSION_EVALUATORS =

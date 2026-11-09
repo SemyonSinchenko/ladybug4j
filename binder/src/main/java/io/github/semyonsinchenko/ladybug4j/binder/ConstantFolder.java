@@ -32,6 +32,7 @@ final class ConstantFolder {
     return switch (implementation) {
       case AND ->
           fromTriState(ScalarFunctions.and(triState(arguments.get(0)), triState(arguments.get(1))));
+      case NOT -> fromTriState(ScalarFunctions.not(triState(arguments.get(0))));
       case IS_NOT_NULL ->
           new BoundValue.BooleanValue(
               ScalarFunctions.isNotNull(arguments.get(0) instanceof BoundValue.NullValue));

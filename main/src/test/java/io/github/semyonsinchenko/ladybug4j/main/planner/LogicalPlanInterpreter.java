@@ -905,14 +905,15 @@ final class LogicalPlanInterpreter {
   }
 
   /**
-   * An inner or left join on every condition. Null keys match nothing; a left join null-extends a
-   * probe row without a match by the build side's other expressions.
+   * A join on every condition. Null keys match nothing. A left join null-extends a probe row
+   * without a match by the build side's other expressions. A mark join emits every probe row once
+   * with its mark, true when the key has a match. A count join emits every probe row once with its
+   * build row's count, or zero for its count columns when the key has no match.
    */
   private Iterator<Map<String, Object>> hashJoin(int id, HashJoin join) {
-    if (join.joinType() != JoinType.INNER && join.joinType() != JoinType.LEFT) {
-      throw new AssertionError("only INNER and LEFT joins are interpreted, got " + join.joinType());
-    }
     boolean left = join.joinType() == JoinType.LEFT;
+    boolean mark = join.joinType() == JoinType.MARK;
+    boolean count = join.joinType() == JoinType.COUNT;
     List<JoinCondition> conditions = join.conditions();
     boolean probeFirst = join.sipInfo().position() == SemiMaskPosition.ON_PROBE;
     return new Pull() {
@@ -947,6 +948,21 @@ final class LogicalPlanInterpreter {
           List<Object> key = conditionKeys(outer, conditions, true);
           matches = key.contains(null) ? List.of() : table.getOrDefault(key, List.of());
           next = 0;
+          if (mark) {
+            Map<String, Object> row = new HashMap<>(outer);
+            row.put(join.mark().uniqueName(), !matches.isEmpty());
+            matches = List.of();
+            return row;
+          }
+          if (count && matches.isEmpty()) {
+            Map<String, Object> row = new HashMap<>(outer);
+            for (BoundExpression expression : join.build().schema().expressionsInScope()) {
+              row.putIfAbsent(
+                  expression.uniqueName(),
+                  expression instanceof BoundExpression.AggregateFunctionExpression ? 0L : null);
+            }
+            return row;
+          }
           if (matches.isEmpty() && left) {
             Map<String, Object> row = new HashMap<>(outer);
             for (BoundExpression expression : join.build().schema().expressionsInScope()) {

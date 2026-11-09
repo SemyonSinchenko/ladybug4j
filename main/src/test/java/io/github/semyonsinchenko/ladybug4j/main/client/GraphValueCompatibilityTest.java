@@ -159,7 +159,7 @@ class GraphValueCompatibilityTest {
     List<String> compared = new ArrayList<>();
     for (Object entry : captures) {
       String label = (String) ((Map<?, ?>) entry).get("label");
-      if (label.equals(NATIVE_DIVERGENCE)) {
+      if (label.equals(NATIVE_DIVERGENCE) || label.equals(VALUE_KEYED_SUBQUERY)) {
         continue;
       }
       try {
@@ -169,7 +169,7 @@ class GraphValueCompatibilityTest {
       }
       compared.add(label);
     }
-    assertEquals(captures.size() - 1, compared.size());
+    assertEquals(captures.size() - 2, compared.size());
     // node-s and rel-rated hold the scan-only leaves: DOUBLE, FLOAT, unsigned and narrow integers.
     assertTrue(compared.containsAll(List.of("node-p", "rel-knows", "node-s", "rel-rated")));
     assertTrue(
@@ -194,7 +194,93 @@ class GraphValueCompatibilityTest {
         || label.startsWith("path-")
         || label.startsWith("with-")
         || label.startsWith("optional-")
+        || label.startsWith("subquery-")
         || label.equals("return-star");
+  }
+
+  /**
+   * The capture whose subquery is correlated through a property: native returns its rows, while
+   * Ladybug4j fails at mapping, because value-keyed joins have no owning change yet (maintainer
+   * decision of change 117).
+   */
+  private static final String VALUE_KEYED_SUBQUERY = "subquery-property-correlated";
+
+  private static final List<String> SUBQUERY_CAPTURES =
+      List.of(
+          "subquery-exists-where",
+          "subquery-exists-projection",
+          "subquery-count-projection",
+          "subquery-count-with-where",
+          "subquery-correlated",
+          "subquery-nested",
+          "subquery-empty",
+          "subquery-negated-pattern",
+          "subquery-plain-pattern",
+          "subquery-null-correlated-node",
+          "subquery-lsqb-q8-shape",
+          "subquery-lsqb-q9-shape");
+
+  /**
+   * Change 117 scenario "Captured subquery queries": every subquery capture runs through a {@code
+   * Connection} of a database opened with 1 and with 3 workers and equals its capture as a
+   * multiset.
+   */
+  @Test
+  void subqueryCapturesAgreeWithOneAndThreeWorkers() {
+    List<String> labels = new ArrayList<>();
+    for (Object entry : (List<?>) manifest().get("captures")) {
+      String label = (String) ((Map<?, ?>) entry).get("label");
+      if (label.startsWith("subquery-") && !label.equals(VALUE_KEYED_SUBQUERY)) {
+        labels.add(label);
+      }
+    }
+    assertEquals(SUBQUERY_CAPTURES, labels);
+    for (int threads : new int[] {1, 3}) {
+      DatabaseOptions options =
+          DatabaseOptions.defaults().withExecution(ExecutionOptions.withThreads(threads));
+      try (Database workers =
+              Database.open(ROOT.resolve("graph-values-db/graph-values-db"), options);
+          Connection through = workers.connect()) {
+        for (String label : labels) {
+          String statement = (String) capture(label).get("statement");
+          try {
+            assertCaptured(through, label, statement.substring(0, statement.length() - 1), true);
+          } catch (RuntimeException | AssertionError failure) {
+            throw new AssertionError(
+                "capture " + label + " with " + threads + " workers failed", failure);
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Change 117 scenario "Null correlated node": the rows whose optional match null-extended the
+   * subquery's correlated node get {@code False} and {@code 0}, as native returns (design P1).
+   */
+  @Test
+  void nullCorrelatedNodeGetsFalseAndZero() {
+    String statement = (String) capture("subquery-null-correlated-node").get("statement");
+    List<List<String>> rows = rows(statement.substring(0, statement.length() - 1), new int[] {0});
+    int nullExtended = 0;
+    for (List<String> row : rows) {
+      if (row.get(1) == null) {
+        nullExtended++;
+        assertEquals(List.of("False", "0"), row.subList(2, 4), row.toString());
+      }
+    }
+    assertEquals(2, nullExtended, rows.toString());
+  }
+
+  /** The value-keyed subquery capture fails at mapping before any side effect. */
+  @Test
+  void aPropertyCorrelatedSubqueryFailsAtMapping() {
+    String statement = (String) capture(VALUE_KEYED_SUBQUERY).get("statement");
+    UnsupportedFeatureException failure =
+        assertThrows(
+            UnsupportedFeatureException.class,
+            () -> rows(statement.substring(0, statement.length() - 1), new int[] {0}));
+    assertEquals("LBJ-processor-hash-join", failure.diagnosticId());
   }
 
   /**

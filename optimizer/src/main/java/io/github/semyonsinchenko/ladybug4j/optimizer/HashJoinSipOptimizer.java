@@ -121,13 +121,10 @@ final class HashJoinSipOptimizer extends NativePass {
 
   private static LogicalOperator hashJoin(HashJoin join, PassContext context) {
     String what = Describe.operator(join);
-    // Native skips an acc hash join: a correlated optional leg keeps the solver's SIP.
+    // Native skips an acc hash join: a correlated optional leg or subquery keeps the solver's SIP.
+    // Native probe-to-build SIP checks no join type; build-to-probe needs an inner join below.
     if (CorrelatedScans.outerAccumulate(join) != null) {
-      context.reason(what + ": SIP declined, correlated optional leg");
-      return join;
-    }
-    if (join.joinType() != JoinType.INNER && join.joinType() != JoinType.LEFT) {
-      context.reason(what + ": SIP declined, " + join.joinType() + " join");
+      context.reason(what + ": SIP declined, correlated leg");
       return join;
     }
     if (join.sipInfo().position() == SemiMaskPosition.PROHIBIT) {
@@ -141,7 +138,8 @@ final class HashJoinSipOptimizer extends NativePass {
     boolean buildQualified = containsFilterOrIndexScan(join.build());
     boolean buildSmall =
         estimator != null && probeCardinality / CardinalityEstimator.SIP_RATIO > buildCardinality;
-    // Native tryBuildToProbeHJSIP needs an inner join: a left join keeps every probe row.
+    // Native tryBuildToProbeHJSIP needs an inner join: a left, mark or count join keeps every
+    // probe row.
     if (join.joinType() == JoinType.INNER && (buildQualified || buildSmall)) {
       LogicalOperator build = join.build();
       LogicalOperator probe = join.probe();
@@ -155,15 +153,7 @@ final class HashJoinSipOptimizer extends NativePass {
             what
                 + ": BUILD_TO_PROBE, "
                 + (buildQualified ? "the build side filters" : "the build side is small"));
-        return new HashJoin(
-            join.joinNodeIds(),
-            join.valueConditions(),
-            join.joinType(),
-            SipInfo.BUILD_TO_PROBE,
-            probe,
-            build,
-            join.alternatives(),
-            null);
+        return join.withSides(SipInfo.BUILD_TO_PROBE, probe, build);
       }
       context.reason(what + ": build-to-probe SIP declined, no target on the probe side");
     }
@@ -202,15 +192,8 @@ final class HashJoinSipOptimizer extends NativePass {
     }
     context.reason(
         what + ": PROBE_TO_BUILD, probe " + probeCardinality + " < build " + buildCardinality);
-    return new HashJoin(
-        join.joinNodeIds(),
-        join.valueConditions(),
-        join.joinType(),
-        SipInfo.PROBE_TO_BUILD,
-        new Accumulate(AccumulateType.REGULAR, probe),
-        join.build(),
-        join.alternatives(),
-        null);
+    return join.withSides(
+        SipInfo.PROBE_TO_BUILD, new Accumulate(AccumulateType.REGULAR, probe), join.build());
   }
 
   /** Whether the build-to-probe rule applies, ignoring the target side. */

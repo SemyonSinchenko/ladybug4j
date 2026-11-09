@@ -632,16 +632,32 @@
   query: "MATCH (a:Person) WHERE a.x = $p RETURN a.ID"
   feature: PARAMETER
   span: "$p"
-- id: unsupported-subquery
-  intent: unsupported
-  query: "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b) } RETURN a.ID"
-  feature: SUBQUERY
-  span: "EXISTS { MATCH (a)-[:knows]->(b) }"
-- id: unsupported-pattern-expression
-  intent: unsupported
+- id: subquery-exists
+  intent: parsed
+  query: "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) WHERE b.ID > 3 } RETURN a.ID"
+- id: subquery-count
+  intent: parsed
+  query: "MATCH (a:Person) RETURN a.ID, COUNT { MATCH (a)-[:knows]->(b:Person) } AS n"
+- id: subquery-several-pattern-parts
+  intent: parsed
+  query: "MATCH (a:Person) WHERE EXISTS {MATCH (a)-[:knows]->(b), (b)-[:knows]->(c:Person)} RETURN a.ID"
+- id: subquery-nested
+  intent: parsed
+  query: "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b) WHERE EXISTS { MATCH (b)-[:knows]->(c) } } RETURN a.ID"
+- id: subquery-negated-pattern-expression
+  intent: parsed
+  query: "MATCH (a:Person)-[:knows]->(b:Person) WHERE NOT (b)-[:knows]->(a) RETURN a.ID"
+- id: subquery-plain-pattern-expression
+  intent: parsed
   query: "MATCH (a:Person) WHERE (a)-[:knows]->() RETURN a.ID"
-  feature: PATTERN_EXPRESSION
-  span: "(a)-[:knows]->()"
+- id: error-subquery-short-form
+  intent: parser-error
+  query: "MATCH (a:Person) WHERE EXISTS { (a)-[:knows]->(b) } RETURN a.ID"
+- id: unsupported-subquery-join-hint
+  intent: unsupported
+  query: "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[e:knows]->(b) HINT a JOIN (e JOIN b) } RETURN a.ID"
+  feature: JOIN_HINT
+  span: "HINT a JOIN (e JOIN b)"
 - id: quantifier-shapes
   intent: parsed
   query: "RETURN all(x IN [1,2] WHERE x > 0), any(x IN [1] WHERE x = 1), none(x IN [] WHERE x = 1), single(x IN [1,2] WHERE x = 2)"

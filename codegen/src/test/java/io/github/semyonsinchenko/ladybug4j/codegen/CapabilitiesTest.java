@@ -145,7 +145,7 @@ class CapabilitiesTest {
           kernel.toString());
       checked++;
     }
-    assertEquals(34, checked);
+    assertEquals(35, checked);
   }
 
   @Test

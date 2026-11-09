@@ -8,10 +8,11 @@ import java.util.Map;
 
 /**
  * The link from every expressions scan to the accumulate it reads, as native {@code
- * CorrelatedSubqueryUnnestSolver} sets it (change 116). A correlated optional leg is a left join
- * whose probe side, below its flattens, is an accumulate: every expressions scan of its build side
- * reads that accumulate, and the accumulate's own input links to the enclosing one. Operators are
- * keyed by identity, because equal records may stand at different places in a plan.
+ * CorrelatedSubqueryUnnestSolver} sets it (changes 116 and 117). A correlated leg, of an optional
+ * match or of a subquery, is a hash join of any type whose probe side, below its flattens, is an
+ * accumulate: every expressions scan of its build side reads that accumulate, and the accumulate's
+ * own input links to the enclosing one. Operators are keyed by identity, because equal records may
+ * stand at different places in a plan.
  */
 public final class CorrelatedScans {
 
@@ -29,11 +30,11 @@ public final class CorrelatedScans {
   }
 
   /**
-   * The accumulate of {@code join} when it is a correlated optional leg, otherwise {@code null}.
+   * The accumulate of {@code join} when its probe side, below flattens, is one (native's solver
+   * checks no join type), otherwise {@code null}.
    */
   public static Accumulate outerAccumulate(HashJoin join) {
-    if (join.joinType() == JoinType.LEFT
-        && SemiMaskTargets.belowFlattens(join.probe()) instanceof Accumulate accumulate) {
+    if (SemiMaskTargets.belowFlattens(join.probe()) instanceof Accumulate accumulate) {
       return accumulate;
     }
     return null;

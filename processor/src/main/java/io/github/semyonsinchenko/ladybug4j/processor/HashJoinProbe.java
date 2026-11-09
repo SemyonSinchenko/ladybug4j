@@ -53,10 +53,29 @@ import java.util.List;
  * with a null key or over an empty table, emits one batch whose payload columns are null, as native
  * {@code getLeftJoinResult} does; its internal-ID payload vectors are therefore nullable.
  *
+ * <p>A mark join (change 117) emits every probe batch once with a non-null {@code BOOL} mark in the
+ * first key's group and no payload, as native {@code getMarkJoinResult} does: true when the key has
+ * a match, false otherwise, for a null key, and over an empty table. With flat keys the chain walk
+ * stops at the first match. An unflat key, over a unique build key, is looked up at every selected
+ * position and marked there; the selection is never changed. Native drops a null unflat key from
+ * the selection instead (design P1 of change 117).
+ *
+ * <p>A count join (change 117) always has flat keys and emits every probe tuple once: with its one
+ * aggregated build tuple's count, or {@code 0} when the key has no match, is null, or the table is
+ * empty, as native {@code getCountJoinResult} does.
+ *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); scratch vectors and arrays are
  * worker-local, sized once to the vector capacity and reused for every batch.
  */
 final class HashJoinProbe implements PhysicalOperator {
+
+  /** The native join types this probe implements. */
+  enum Mode {
+    INNER,
+    LEFT,
+    MARK,
+    COUNT
+  }
 
   private final int id;
   private final PhysicalOperator probe;
@@ -70,7 +89,8 @@ final class HashJoinProbe implements PhysicalOperator {
   private final boolean flatGroupSingleState;
   private final String sipDirection;
   private final int[] outputScope;
-  private final boolean leftJoin;
+  private final Mode mode;
+  private final DataPos markOutput;
   private final int hash;
 
   /**
@@ -82,7 +102,10 @@ final class HashJoinProbe implements PhysicalOperator {
    * @param flatGroupChunk the chunk of the new group holding flat payloads of non-key build groups,
    *     or -1
    * @param flatGroupSingleState whether that group is single-state (otherwise unflat with one row)
-   * @param leftJoin whether an unmatched probe tuple emits one null-extended batch
+   * @param mode the join type: an unmatched left tuple is null-extended, a mark join writes its
+   *     mark and no payload, a count join writes {@code 0} for an unmatched tuple
+   * @param markOutput the mark's position in the first key's group for a mark join, else {@code
+   *     null}
    */
   HashJoinProbe(
       int id,
@@ -97,9 +120,16 @@ final class HashJoinProbe implements PhysicalOperator {
       boolean flatGroupSingleState,
       String sipDirection,
       int[] outputScope,
-      boolean leftJoin) {
-    if (leftJoin && unflatKey) {
-      throw new IllegalArgumentException("a left join probes flat keys");
+      Mode mode,
+      DataPos markOutput) {
+    if ((mode == Mode.LEFT || mode == Mode.COUNT) && unflatKey) {
+      throw new IllegalArgumentException("a " + mode + " join probes flat keys");
+    }
+    if ((mode == Mode.MARK) != (markOutput != null)) {
+      throw new IllegalArgumentException("a mark join, and only it, has a mark output");
+    }
+    if (mode == Mode.MARK && (!payloadOutputs.isEmpty() || !listOutputs.isEmpty())) {
+      throw new IllegalArgumentException("a mark join has no build payload");
     }
     this.id = id;
     this.probe = probe;
@@ -117,7 +147,8 @@ final class HashJoinProbe implements PhysicalOperator {
     this.flatGroupSingleState = flatGroupSingleState;
     this.sipDirection = sipDirection;
     this.outputScope = outputScope.clone();
-    this.leftJoin = leftJoin;
+    this.mode = mode;
+    this.markOutput = markOutput;
     this.hash = 31 * id + PhysicalOperatorType.HASH_JOIN_PROBE.stableCode();
   }
 
@@ -175,12 +206,15 @@ final class HashJoinProbe implements PhysicalOperator {
             : "")
         + " sip="
         + sipDirection
-        + (leftJoin ? " join=LEFT" : "");
+        + (mode == Mode.INNER ? "" : " join=" + mode)
+        + (markOutput == null ? "" : " mark->" + PhysicalPlan.positions(List.of(markOutput)));
   }
 
   /** The output layout of a payload: a left join null-extends, so its internal IDs are nullable. */
   private VectorLayout outputLayout(VectorLayout payload) {
-    return leftJoin && payload.form() == VectorLayout.Form.INTERNAL_ID && !payload.nullable()
+    return mode == Mode.LEFT
+            && payload.form() == VectorLayout.Form.INTERNAL_ID
+            && !payload.nullable()
         ? VectorLayout.internalId(true)
         : payload;
   }
@@ -206,6 +240,8 @@ final class HashJoinProbe implements PhysicalOperator {
     final DataChunk[] payloadChunks;
     final ValueForm[] payloadForms;
     final TableColumnGather.Nested[] payloadNested;
+    // A mark join's non-null BOOL mark, in the first key's chunk; null for other joins.
+    final ValueVector markVector;
 
     ProbeState(WorkerContext worker, OperatorLocalState input, HashTable table) {
       super(id, worker);
@@ -228,6 +264,13 @@ final class HashJoinProbe implements PhysicalOperator {
         payloadForms[c] = ValueForm.of(layouts.get(c));
         payloadNested[c] = TableColumnGather.nested(layouts.get(c), worker.governor());
       }
+      this.markVector =
+          markOutput == null
+              ? null
+              : install(
+                  worker.chunk(markOutput.chunkPosition()),
+                  markOutput.vectorPosition(),
+                  VectorLayout.booleanLayout(false));
     }
 
     @Override
@@ -376,6 +419,10 @@ final class HashJoinProbe implements PhysicalOperator {
         saved.save(keyChunk);
         holding = true;
         int matched = probe();
+        if (mode == Mode.MARK) {
+          writeMarks(matched);
+          return true;
+        }
         if (matched == 0) {
           continue;
         }
@@ -396,6 +443,27 @@ final class HashJoinProbe implements PhysicalOperator {
       }
     }
 
+    /**
+     * Native {@code getMarkJoinResult} over an unflat key: every selected position's mark, true
+     * exactly when it matched; the selection stays as it is.
+     */
+    private void writeMarks(int matched) {
+      int selected = saved.selected();
+      int window = keyChunk.state().selection().domainCount();
+      markVector.setBaseAndCount(0, window);
+      VectorView marks = markVector.openWriteView(0, window);
+      for (int i = 0; i < selected; i++) {
+        int position = saved.position(i);
+        marks.setBoolean(position, matchRow[position] >= 0);
+      }
+      profile.add(QueryProfile.Metric.MATCHES, operatorId, matched);
+      profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, selected);
+      profile.add(
+          QueryProfile.Metric.OUTPUT_ROWS,
+          operatorId,
+          SelectionEdits.tupleCount(chunks, outputScope, worker.resultSet().multiplicity()));
+    }
+
     /** Looks every saved position up; fills the matched positions and rows in ascending order. */
     private int probe() {
       int selected = saved.selected();
@@ -407,6 +475,7 @@ final class HashJoinProbe implements PhysicalOperator {
         case EMPTY -> {
           for (int i = 0; i < selected; i++) {
             int position = saved.position(i);
+            matchRow[position] = HashTable.NO_ENTRY;
             if (!nullable || keyView.isValid(position)) {
               probed++;
             }
@@ -668,6 +737,13 @@ final class HashJoinProbe implements PhysicalOperator {
 
     @Override
     boolean next() {
+      if (mode == Mode.MARK) {
+        if (!input.getNextTuple()) {
+          return false;
+        }
+        emitMark(readKeys() && hasMatch());
+        return true;
+      }
       while (true) {
         if (matchIndex < matchCount) {
           emit(matches[matchIndex++]);
@@ -679,8 +755,12 @@ final class HashJoinProbe implements PhysicalOperator {
         }
         if (tupleOpen) {
           tupleOpen = false;
-          if (leftJoin && !tupleMatched) {
+          if (mode == Mode.LEFT && !tupleMatched) {
             emitNullExtended();
+            return true;
+          }
+          if (mode == Mode.COUNT && !tupleMatched) {
+            emitZeroCount();
             return true;
           }
         }
@@ -717,6 +797,72 @@ final class HashJoinProbe implements PhysicalOperator {
           case RUNS -> throw new IllegalStateException("a join table is never finalized as runs");
         }
       }
+    }
+
+    /**
+     * Whether the flat keys read last match a build tuple: the first equal chain entry ends the
+     * walk, since a mark needs no second match.
+     */
+    private boolean hasMatch() {
+      profile.add(QueryProfile.Metric.PROBE_ROWS, operatorId, 1);
+      return switch (table.variant()) {
+        case EMPTY -> false;
+        case DIRECT -> table.directEntry(keyTables[0], keyOffsets[0]) >= 0;
+        case CHAINED -> {
+          long hash = HashDefinitions.hashInternalId(keyTables[0], keyOffsets[0]);
+          for (int k = 1; k < keyTables.length; k++) {
+            hash =
+                HashDefinitions.combine(
+                    hash, HashDefinitions.hashInternalId(keyTables[k], keyOffsets[k]));
+          }
+          for (long row = table.first(hash); row >= 0; row = table.next(row)) {
+            if (table.hash(row) == hash && keysEqual(row)) {
+              yield true;
+            }
+          }
+          yield false;
+        }
+        case RUNS -> throw new IllegalStateException("a join table is never finalized as runs");
+      };
+    }
+
+    /** Native {@code getMarkJoinResult} over flat keys: the probe tuple with its mark. */
+    private void emitMark(boolean matched) {
+      SelectionVector selection = keyChunks[0].state().selection();
+      markVector.setBaseAndCount(0, selection.domainCount());
+      markVector.setBoolean(selection.lastPosition(), matched);
+      if (matched) {
+        profile.add(QueryProfile.Metric.MATCHES, operatorId, 1);
+      }
+      profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, 1);
+      profile.add(
+          QueryProfile.Metric.OUTPUT_ROWS,
+          operatorId,
+          SelectionEdits.tupleCount(chunks, outputScope, worker.resultSet().multiplicity()));
+    }
+
+    /**
+     * Native {@code getCountJoinResult} without a match: the probe tuple with a count of {@code 0}.
+     * A count join's only payload is its count, merged into the key group.
+     */
+    private void emitZeroCount() {
+      for (int c = 0; c < payloadVectors.length; c++) {
+        SelectionVector selection = payloadChunks[c].state().selection();
+        ValueVector count = payloadVectors[c];
+        int position = selection.lastPosition();
+        count.setBaseAndCount(0, selection.domainCount());
+        count.setLong(position, 0);
+        // The build's count column may carry a nullable layout; a written count is never null.
+        if (count.layout().nullable()) {
+          count.setNonNull(position);
+        }
+      }
+      profile.add(QueryProfile.Metric.FLATTENED_ROWS, operatorId, 1);
+      profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, 1);
+      profile.add(
+          QueryProfile.Metric.OUTPUT_ROWS,
+          operatorId,
+          SelectionEdits.tupleCount(chunks, outputScope, worker.resultSet().multiplicity()));
     }
 
     /** Reads the flat keys; false when one is null. */

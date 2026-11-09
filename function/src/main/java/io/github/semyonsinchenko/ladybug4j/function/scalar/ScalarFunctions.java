@@ -41,6 +41,7 @@ public final class ScalarFunctions {
       case GREATER_THAN_EQUALS -> ComparisonDefinitions.greaterThanEqualsInt64(left, right);
       case UNIMPLEMENTED,
           AND,
+          NOT,
           IS_NOT_NULL,
           CONTAINS,
           TO_DATE,
@@ -99,6 +100,7 @@ public final class ScalarFunctions {
       case GREATER_THAN_EQUALS -> ComparisonDefinitions.greaterThanEqualsInt32(left, right);
       case UNIMPLEMENTED,
           AND,
+          NOT,
           IS_NOT_NULL,
           CONTAINS,
           TO_DATE,
@@ -157,6 +159,7 @@ public final class ScalarFunctions {
       case GREATER_THAN_EQUALS -> ComparisonDefinitions.greaterThanEqualsBool(left, right);
       case UNIMPLEMENTED,
           AND,
+          NOT,
           IS_NOT_NULL,
           CONTAINS,
           TO_DATE,
@@ -220,6 +223,7 @@ public final class ScalarFunctions {
       case LESS_THAN_EQUALS -> !(left > right);
       case UNIMPLEMENTED,
           AND,
+          NOT,
           IS_NOT_NULL,
           CONTAINS,
           TO_DATE,
@@ -302,6 +306,7 @@ public final class ScalarFunctions {
               leftTableId, leftOffset, rightTableId, rightOffset);
       case UNIMPLEMENTED,
           AND,
+          NOT,
           IS_NOT_NULL,
           CONTAINS,
           TO_DATE,
@@ -388,6 +393,7 @@ public final class ScalarFunctions {
               left.bytes(), 0, left.length(), right.bytes(), 0, right.length());
       case UNIMPLEMENTED,
           AND,
+          NOT,
           IS_NOT_NULL,
           CONTAINS,
           TO_DATE,
@@ -475,6 +481,14 @@ public final class ScalarFunctions {
       return NULL;
     }
     return BooleanDefinitions.and(true, true) ? TRUE : FALSE;
+  }
+
+  /** Native {@code Not}: null for a null operand, otherwise the negation. */
+  public static byte not(byte operand) {
+    if (operand == NULL) {
+      return NULL;
+    }
+    return BooleanDefinitions.not(operand == TRUE) ? TRUE : FALSE;
   }
 
   /**

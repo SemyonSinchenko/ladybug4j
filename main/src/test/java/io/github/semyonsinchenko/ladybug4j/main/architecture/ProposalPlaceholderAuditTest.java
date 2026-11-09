@@ -27,12 +27,7 @@ import io.github.semyonsinchenko.ladybug4j.main.LadybugSupportRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.WritePath;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
-import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
-import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
-import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointApplication;
@@ -204,11 +199,6 @@ class ProposalPlaceholderAuditTest {
         "LBJ-planner-unsupported-plans",
         () -> Planner.requireSupported(LogicalOperatorType.GROUPED_REACHABLE_COUNT)),
     new Row(
-        "planner subqueries",
-        "planner",
-        "LBJ-planner-unsupported-plans",
-        () -> validateJoin(JoinType.MARK)),
-    new Row(
         "planner optional-match primary-key lookup",
         "planner",
         "LBJ-planner-unsupported-plans",
@@ -243,11 +233,6 @@ class ProposalPlaceholderAuditTest {
         "planner",
         "LBJ-planner-unsupported-plans",
         () -> Planner.requireSupported(LogicalOperatorType.SEMI_MASKER)),
-    new Row(
-        "planner count joins",
-        "planner",
-        "LBJ-planner-unsupported-plans",
-        () -> validateJoin(JoinType.COUNT)),
   };
 
   /** An optional leg native plans as a primary-key lookup (change 116, P1). */
@@ -259,33 +244,6 @@ class ProposalPlaceholderAuditTest {
             BinderFixtures.benchmarkSnapshot(),
             FunctionRegistry.builtIn(),
             TestConstants.evaluator()));
-  }
-
-  /** Query 2's reference plan with its hash join turned into a join of {@code type}. */
-  private static void validateJoin(JoinType type) {
-    BoundStatement statement =
-        Binder.bind(
-            BinderFixtures.parse("MATCH (p:Person)<-[:postHasCreator]-(post:Post) RETURN post.ID"),
-            BinderFixtures.benchmarkSnapshot(),
-            FunctionRegistry.builtIn(),
-            TestConstants.evaluator());
-    LogicalPlan plan = Planner.plan(statement);
-    int joinId = 0;
-    while (!(plan.operator(joinId) instanceof HashJoin)) {
-      joinId++;
-    }
-    HashJoin join = (HashJoin) plan.operator(joinId);
-    HashJoin left =
-        new HashJoin(
-            join.joinNodeIds(),
-            type,
-            join.sipInfo(),
-            join.probe(),
-            join.build(),
-            join.alternatives(),
-            null);
-    PlanValidator.validate(
-        PlanRewrites.replace(plan, joinId, left), statement, PlanValidator.Checkpoint.FACTORIZED);
   }
 
   @Test

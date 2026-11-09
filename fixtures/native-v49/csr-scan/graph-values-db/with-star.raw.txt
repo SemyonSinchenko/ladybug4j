@@ -2,7 +2,7 @@ Opening the database at path: /var/home/sem/github/ladybug4j/fixtures/native-v49
 Enter ":help" for usage hints.
 (0 tuples)
 (0 columns)
-Time: 3.13ms (compiling), 0.03ms (executing)
+Time: 4.44ms (compiling), 0.06ms (executing)
 mode set as csv
 a.id,name
 0,p0
@@ -37,4 +37,4 @@ a.id,name
 29,p29
 (30 tuples)
 (2 columns)
-Time: 5.63ms (compiling), 0.49ms (executing)
+Time: 6.41ms (compiling), 0.58ms (executing)

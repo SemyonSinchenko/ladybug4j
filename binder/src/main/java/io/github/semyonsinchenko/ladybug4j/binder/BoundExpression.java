@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.function.SideEffect;
 import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLambdaExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.SubqueryType;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -723,7 +724,8 @@ public sealed interface BoundExpression {
       LogicalType type,
       boolean nullable,
       String alias,
-      SourceSpan span)
+      SourceSpan span,
+      String fixedUniqueName)
       implements BoundExpression {
 
     public ScalarFunctionExpression {
@@ -734,10 +736,35 @@ public sealed interface BoundExpression {
       Objects.requireNonNull(span, "span");
     }
 
-    /** Native {@code ScalarFunctionExpression::getUniqueName}. */
+    /** A function named by its overload and children, as native names it. */
+    public ScalarFunctionExpression(
+        ExpressionType expressionType,
+        FunctionOverload overload,
+        List<BoundExpression> children,
+        LogicalType type,
+        boolean nullable,
+        String alias,
+        SourceSpan span) {
+      this(expressionType, overload, children, type, nullable, alias, span, null);
+    }
+
+    /**
+     * Native {@code ScalarFunctionExpression::getUniqueName}, or the name native {@code
+     * Expression::setUniqueName} gave it: a subquery's {@code EXISTS} projection takes the
+     * subquery's name.
+     */
     @Override
     public String uniqueName() {
+      if (fixedUniqueName != null) {
+        return fixedUniqueName;
+      }
       return overload.name() + "(" + BoundExpression.uniqueNames(children) + ")";
+    }
+
+    /** This function under {@code name}, as native {@code Expression::setUniqueName}. */
+    public ScalarFunctionExpression withUniqueName(String name) {
+      return new ScalarFunctionExpression(
+          expressionType, overload, children, type, nullable, alias, span, name);
     }
 
     /** The resolved overload's determinism, for folding and optimizer legality. */
@@ -753,7 +780,7 @@ public sealed interface BoundExpression {
     @Override
     public ScalarFunctionExpression withAlias(String alias) {
       return new ScalarFunctionExpression(
-          expressionType, overload, children, type, nullable, alias, span);
+          expressionType, overload, children, type, nullable, alias, span, fixedUniqueName);
     }
 
     @Override
@@ -970,6 +997,123 @@ public sealed interface BoundExpression {
         List<VariableExpression> boundVariables, BoundExpression boundBody) {
       return new LambdaExpression(
           uniqueName, rawName, null, boundVariables, boundBody, alias, span);
+    }
+
+    @Override
+    public String renderInternal() {
+      return rawName;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof BoundExpression that && uniqueName.equals(that.uniqueName());
+    }
+
+    @Override
+    public int hashCode() {
+      return uniqueName.hashCode();
+    }
+  }
+
+  /**
+   * An {@code EXISTS} or {@code COUNT} subquery, native {@code SubqueryExpression}: its query graph
+   * collection, its predicate ({@code null} without one), the {@code COUNT_STAR} aggregate over its
+   * matches, and the projection that replaces it once planned: that aggregate for {@code COUNT},
+   * and that aggregate {@code > 0} for {@code EXISTS}. The projection carries the subquery's unique
+   * name, so the planned column reads under the subquery's name. A subquery is never null and never
+   * constant.
+   *
+   * <p>As native's visitor, the children are the internal IDs of every query node, outer and inner,
+   * then the predicate; the aggregate and projection are not children.
+   */
+  record SubqueryExpression(
+      String uniqueName,
+      String rawName,
+      SubqueryType subqueryType,
+      QueryGraphCollection collection,
+      BoundExpression predicate,
+      AggregateFunctionExpression countStar,
+      BoundExpression projection,
+      String alias,
+      SourceSpan span)
+      implements BoundExpression {
+
+    public SubqueryExpression {
+      Objects.requireNonNull(uniqueName, "uniqueName");
+      Objects.requireNonNull(rawName, "rawName");
+      Objects.requireNonNull(subqueryType, "subqueryType");
+      Objects.requireNonNull(collection, "collection");
+      Objects.requireNonNull(countStar, "countStar");
+      Objects.requireNonNull(projection, "projection");
+      Objects.requireNonNull(span, "span");
+      if (!projection.uniqueName().equals(uniqueName)) {
+        throw new IllegalArgumentException(
+            "the projection " + projection.uniqueName() + " must carry the name " + uniqueName);
+      }
+    }
+
+    @Override
+    public ExpressionType expressionType() {
+      return ExpressionType.SUBQUERY;
+    }
+
+    @Override
+    public LogicalType type() {
+      return subqueryType == SubqueryType.COUNT ? LogicalType.INT64 : LogicalType.BOOL;
+    }
+
+    @Override
+    public boolean nullable() {
+      return false;
+    }
+
+    /** Every query node of the collection, graph by graph, in native order. */
+    public List<NodeExpression> queryNodes() {
+      List<NodeExpression> nodes = new ArrayList<>();
+      for (QueryGraph graph : collection.graphs()) {
+        nodes.addAll(graph.nodes());
+      }
+      return nodes;
+    }
+
+    /** Every query relationship of the collection, graph by graph, in native order. */
+    public List<RelExpression> queryRels() {
+      List<RelExpression> rels = new ArrayList<>();
+      for (QueryGraph graph : collection.graphs()) {
+        rels.addAll(graph.rels());
+      }
+      return rels;
+    }
+
+    /** The predicate, if the subquery has one. */
+    public Optional<BoundExpression> where() {
+      return Optional.ofNullable(predicate);
+    }
+
+    @Override
+    public List<BoundExpression> children() {
+      List<BoundExpression> children = new ArrayList<>();
+      for (NodeExpression node : queryNodes()) {
+        children.add(node.internalId());
+      }
+      if (predicate != null) {
+        children.add(predicate);
+      }
+      return children;
+    }
+
+    @Override
+    public SubqueryExpression withAlias(String alias) {
+      return new SubqueryExpression(
+          uniqueName,
+          rawName,
+          subqueryType,
+          collection,
+          predicate,
+          countStar,
+          projection,
+          alias,
+          span);
     }
 
     @Override

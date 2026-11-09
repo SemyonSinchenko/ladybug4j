@@ -206,6 +206,7 @@ final class PlanBuilder {
           ScalarFunctionExpression _,
           AggregateFunctionExpression _,
           BoundExpression.LambdaExpression _,
+          BoundExpression.SubqueryExpression _,
           BoundExpression.VariableExpression _ -> {
         for (BoundExpression child : expression.children()) {
           collectVariables(child, out);
@@ -233,10 +234,14 @@ final class PlanBuilder {
     return result;
   }
 
-  /** Native {@code appendFilter}: FlattenAllButOne, then one filter per conjunct. */
+  /**
+   * Native {@code appendFilter} per conjunct: the subqueries it contains, then FlattenAllButOne,
+   * then the filter.
+   */
   static LogicalOperator filters(LogicalOperator plan, List<BoundExpression> predicates) {
     LogicalOperator result = plan;
     for (BoundExpression predicate : predicates) {
+      result = Subqueries.planIfNecessary(result, predicate);
       result = FlattenRules.flattenChildren(new Filter(predicate, result));
     }
     return result;

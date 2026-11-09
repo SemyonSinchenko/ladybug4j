@@ -554,14 +554,17 @@ public final class ProcessorContracts {
               StateOwnership.IMMUTABLE_PLAN,
               StateOwnership.EXECUTION_GLOBAL,
               StateOwnership.WORKER_LOCAL),
-          "inner and left equi-joins on node internal-ID keys over the shared hash table: a"
+          "inner, left, mark and count equi-joins on node internal-ID keys over the shared hash"
+              + " table: a"
               + " hash-partitioned build merged per partition without copies, 64-bit entry"
               + " references, a direct-address or per-partition tag-filtered chained table"
               + " chosen once from exact build facts, first-match unflat and one-match-per-batch"
               + " flat probes, list payload groups restored unflat, and a flat left probe that"
-              + " null-extends unmatched, null-keyed and empty-build probe tuples; joins on other"
-              + " keys, including optional legs correlated through a property, and MARK and COUNT"
-              + " joins are not mapped");
+              + " null-extends unmatched, null-keyed and empty-build probe tuples, a mark probe"
+              + " writing a non-null BOOL mark per flat tuple or per selected unflat position"
+              + " (false for a null key), and a flat count probe writing 0 for an unmatched"
+              + " tuple; joins on other keys, including optional legs and subqueries correlated"
+              + " through a property, are not mapped");
 
   /** HashTable: the one off-heap, hash-partitioned hash table of the processor. */
   public static final SupportEntry HASH_TABLE =

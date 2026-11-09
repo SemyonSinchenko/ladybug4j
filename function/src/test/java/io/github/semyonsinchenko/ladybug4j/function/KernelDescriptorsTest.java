@@ -169,6 +169,7 @@ class KernelDescriptorsTest {
     }
     expected
         .append("AND[BOOL, BOOL] -> v1\n")
+        .append("NOT[BOOL] -> v1\n")
         .append("IS_NOT_NULL[ANY] -> v1\n")
         .append("CONTAINS[STRING, STRING] -> v1\n")
         .append("TO_DATE[STRING] -> v1\n")
@@ -262,7 +263,7 @@ class KernelDescriptorsTest {
         expected.append(minOrMax).append("[" + type + "] -> v1\n");
       }
     }
-    expected.append("bodies=0df9a0c2a7baf313d31deb2a15a50330c9517466b8ea3a54bf6513e5d65e1bd4\n");
+    expected.append("bodies=f6453cf2943556d643ed8f96e872adcc7ee2a3ea2b46362792686eef04391b00\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }

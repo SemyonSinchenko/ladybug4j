@@ -254,6 +254,71 @@
    "label": "optional-lsqb-q7-shape",
    "statement": "MATCH (a:P) OPTIONAL MATCH (a)<-[:KNOWS]-(k:P) OPTIONAL MATCH (a)-[:LIKES]->(q:Q) RETURN count(*);",
    "expectedRowsFile": "graph-values-db/optional-lsqb-q7-shape.expected.json"
+  },
+  {
+   "label": "subquery-exists-where",
+   "statement": "MATCH (a:P) WHERE a.id < 40 AND EXISTS { MATCH (a)-[:FOLLOWS]->(b:P) WHERE b.age > 40 } RETURN a.id ORDER BY a.id;",
+   "expectedRowsFile": "graph-values-db/subquery-exists-where.expected.json"
+  },
+  {
+   "label": "subquery-exists-projection",
+   "statement": "MATCH (a:P) WHERE a.id < 40 RETURN a.id, EXISTS { MATCH (a)-[:FOLLOWS]->(:P)-[:FOLLOWS]->(a) } AS back ORDER BY a.id;",
+   "expectedRowsFile": "graph-values-db/subquery-exists-projection.expected.json"
+  },
+  {
+   "label": "subquery-count-projection",
+   "statement": "MATCH (a:P) WHERE a.id < 40 RETURN a.id, COUNT { MATCH (a)-[:FOLLOWS]->(b:P) } AS n ORDER BY a.id;",
+   "expectedRowsFile": "graph-values-db/subquery-count-projection.expected.json"
+  },
+  {
+   "label": "subquery-count-with-where",
+   "statement": "MATCH (a:P) WITH a, COUNT { MATCH (a)-[:FOLLOWS]->(b:P) } AS n WHERE n > 1 RETURN a.id, n ORDER BY a.id;",
+   "expectedRowsFile": "graph-values-db/subquery-count-with-where.expected.json"
+  },
+  {
+   "label": "subquery-correlated",
+   "statement": "MATCH (a:P) WHERE a.id < 40 RETURN a.id, COUNT { MATCH (a)-[:FOLLOWS]->(b:P)-[:FOLLOWS]->(c:P) WHERE id(c) <> id(a) } AS n ORDER BY a.id;",
+   "expectedRowsFile": "graph-values-db/subquery-correlated.expected.json"
+  },
+  {
+   "label": "subquery-property-correlated",
+   "statement": "MATCH (a:P) WHERE a.id < 40 AND EXISTS { MATCH (a)-[:FOLLOWS]->(b:P) WHERE b.age > a.age } RETURN a.id ORDER BY a.id;",
+   "expectedRowsFile": "graph-values-db/subquery-property-correlated.expected.json"
+  },
+  {
+   "label": "subquery-nested",
+   "statement": "MATCH (a:P) WHERE a.id < 40 AND EXISTS { MATCH (a)-[:FOLLOWS]->(b:P) WHERE EXISTS { MATCH (b)-[:KNOWS]->(c:P) } } RETURN a.id ORDER BY a.id;",
+   "expectedRowsFile": "graph-values-db/subquery-nested.expected.json"
+  },
+  {
+   "label": "subquery-empty",
+   "statement": "MATCH (a:P) WHERE a.id < 10 RETURN a.id, EXISTS { MATCH (a)-[:FOLLOWS]->(b:P) WHERE b.id < 0 } AS e, COUNT { MATCH (a)-[:FOLLOWS]->(b:P) WHERE b.id < 0 } AS n ORDER BY a.id;",
+   "expectedRowsFile": "graph-values-db/subquery-empty.expected.json"
+  },
+  {
+   "label": "subquery-negated-pattern",
+   "statement": "MATCH (a:P)-[:FOLLOWS]->(b:P) WHERE NOT (b)-[:FOLLOWS]->(a) RETURN count(*);",
+   "expectedRowsFile": "graph-values-db/subquery-negated-pattern.expected.json"
+  },
+  {
+   "label": "subquery-plain-pattern",
+   "statement": "MATCH (a:P) WHERE (a)<-[:FOLLOWS]-() RETURN a.id ORDER BY a.id;",
+   "expectedRowsFile": "graph-values-db/subquery-plain-pattern.expected.json"
+  },
+  {
+   "label": "subquery-null-correlated-node",
+   "statement": "MATCH (a:P) WHERE a.id < 12 OPTIONAL MATCH (a)-[:FOLLOWS]->(b:P) WHERE b.id > 3 RETURN a.id, b.id, EXISTS { MATCH (b)-[:TAGGED]->(t:T) } AS e, COUNT { MATCH (b)-[:FOLLOWS]->(c:P) } AS n ORDER BY a.id, b.id;",
+   "expectedRowsFile": "graph-values-db/subquery-null-correlated-node.expected.json"
+  },
+  {
+   "label": "subquery-lsqb-q8-shape",
+   "statement": "MATCH (t1:T)<-[:TAGGED]-(p1:P)-[:FOLLOWS]->(p2:P)-[:TAGGED]->(t2:T) WHERE NOT (p2)-[:TAGGED]->(t1) AND t1.id <> t2.id RETURN count(*);",
+   "expectedRowsFile": "graph-values-db/subquery-lsqb-q8-shape.expected.json"
+  },
+  {
+   "label": "subquery-lsqb-q9-shape",
+   "statement": "MATCH (p1:P)-[:FOLLOWS]->(p2:P)-[:FOLLOWS]->(p3:P)-[:TAGGED]->(t:T) WHERE NOT (p1)-[:FOLLOWS]->(p3) AND id(p1) <> id(p3) RETURN count(*);",
+   "expectedRowsFile": "graph-values-db/subquery-lsqb-q9-shape.expected.json"
   }
  ],
  "refusals": [

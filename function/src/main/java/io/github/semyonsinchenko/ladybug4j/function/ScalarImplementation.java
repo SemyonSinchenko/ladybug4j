@@ -18,6 +18,8 @@ public enum ScalarImplementation implements StableCode {
   GREATER_THAN_EQUALS(15),
   /** Three-valued conjunction. */
   AND(20),
+  /** Three-valued negation: null for a null operand. */
+  NOT(21),
 
   IS_NOT_NULL(30),
   /** Byte-string containment through {@code StringKernels}. */
@@ -138,6 +140,7 @@ public enum ScalarImplementation implements StableCode {
           GREATER_THAN,
           GREATER_THAN_EQUALS,
           AND,
+          NOT,
           IS_NOT_NULL,
           CONTAINS,
           TO_DATE,
@@ -210,6 +213,7 @@ public enum ScalarImplementation implements StableCode {
           GREATER_THAN,
           GREATER_THAN_EQUALS,
           AND,
+          NOT,
           IS_NOT_NULL,
           CONTAINS,
           TO_DATE,
@@ -268,6 +272,7 @@ public enum ScalarImplementation implements StableCode {
           GREATER_THAN,
           GREATER_THAN_EQUALS,
           AND,
+          NOT,
           IS_NOT_NULL,
           CONTAINS,
           TO_DATE,

@@ -105,42 +105,17 @@ final class OptionalLegs {
           Strategy.FIRST_CLAUSE, predicates, List.of(), predicates, List.of(), List.of());
     }
     List<QueryGraph> graphs = clause.collection().graphs();
-    List<PropertyExpression> correlatedNodeIds = new ArrayList<>();
-    for (NodeExpression node : nodes(graphs)) {
-      if (outer.inScope(node.internalId()) && !correlatedNodeIds.contains(node.internalId())) {
-        correlatedNodeIds.add(node.internalId());
-      }
-    }
+    List<PropertyExpression> correlatedNodeIds = correlatedNodeIds(graphs, outer);
     List<BoundExpression> correlated = correlatedExpressions(predicates, correlatedNodeIds, outer);
     if (correlated.isEmpty()) {
       return new OptionalLeg(
           Strategy.UNCORRELATED, predicates, List.of(), predicates, List.of(), List.of());
     }
 
-    // Native SubqueryPredicatePullUpAnalyzer with routed constant equalities.
-    List<BoundExpression> nonCorrelated = new ArrayList<>();
-    List<BoundExpression> correlatedPredicates = new ArrayList<>();
-    for (BoundExpression predicate : predicates) {
-      if (GroupDependencyAnalyzer.dependentExpressions(outer, predicate).isEmpty()
-          || isRoutableConstantEquality(predicate, graphs)) {
-        nonCorrelated.add(predicate);
-      } else {
-        correlatedPredicates.add(predicate);
-      }
-    }
-    boolean canUnnest = true;
-    List<JoinCondition> unnestConditions = new ArrayList<>();
-    for (BoundExpression predicate : correlatedPredicates) {
-      JoinCondition condition = unnestableCondition(predicate, outer);
-      if (condition == null) {
-        canUnnest = false;
-        break;
-      }
-      unnestConditions.add(condition);
-    }
-    for (PropertyExpression id : correlatedNodeIds) {
-      unnestConditions.add(new JoinCondition(id, id));
-    }
+    PullUp pullUp = pullUp(predicates, graphs, outer);
+    boolean canUnnest = pullUp != null;
+    List<BoundExpression> nonCorrelated = canUnnest ? pullUp.nonCorrelated() : List.of();
+    List<JoinCondition> unnestConditions = canUnnest ? pullUp.joinConditions() : List.of();
 
     boolean innerSelective = true;
     if (canUnnest) {
@@ -201,6 +176,86 @@ final class OptionalLegs {
   }
 
   /**
+   * The outcome of native {@code SubqueryPredicatePullUpAnalyzer::analyze} with routed constant
+   * equalities, shared by optional legs and subqueries.
+   *
+   * @param nonCorrelated the predicates that read no outer expression, or are routable constant
+   *     equalities, in order
+   * @param joinConditions one condition per correlated predicate, outer side first, then one per
+   *     query node whose internal ID the outer plan binds
+   */
+  record PullUp(List<BoundExpression> nonCorrelated, List<JoinCondition> joinConditions) {
+
+    PullUp {
+      nonCorrelated = List.copyOf(nonCorrelated);
+      joinConditions = List.copyOf(joinConditions);
+    }
+
+    /** The node-ID conditions as internal IDs, in condition order. */
+    List<PropertyExpression> joinNodeIds() {
+      List<PropertyExpression> result = new ArrayList<>();
+      for (JoinCondition condition : joinConditions) {
+        if (condition.isNodeId()) {
+          result.add((PropertyExpression) condition.probeKey());
+        }
+      }
+      return result;
+    }
+
+    /** The other conditions, in condition order. */
+    List<JoinCondition> valueConditions() {
+      List<JoinCondition> result = new ArrayList<>();
+      for (JoinCondition condition : joinConditions) {
+        if (!condition.isNodeId()) {
+          result.add(condition);
+        }
+      }
+      return result;
+    }
+  }
+
+  /**
+   * Native {@code SubqueryPredicatePullUpAnalyzer::analyze} over the query graphs {@code graphs}
+   * and the outer plan's schema: {@code null} when a correlated predicate is not an unnestable
+   * equality.
+   */
+  static PullUp pullUp(List<BoundExpression> predicates, List<QueryGraph> graphs, Schema outer) {
+    List<BoundExpression> nonCorrelated = new ArrayList<>();
+    List<BoundExpression> correlatedPredicates = new ArrayList<>();
+    for (BoundExpression predicate : predicates) {
+      if (GroupDependencyAnalyzer.dependentExpressions(outer, predicate).isEmpty()
+          || isRoutableConstantEquality(predicate, graphs)) {
+        nonCorrelated.add(predicate);
+      } else {
+        correlatedPredicates.add(predicate);
+      }
+    }
+    List<JoinCondition> conditions = new ArrayList<>();
+    for (BoundExpression predicate : correlatedPredicates) {
+      JoinCondition condition = unnestableCondition(predicate, outer);
+      if (condition == null) {
+        return null;
+      }
+      conditions.add(condition);
+    }
+    for (PropertyExpression id : correlatedNodeIds(graphs, outer)) {
+      conditions.add(new JoinCondition(id, id));
+    }
+    return new PullUp(nonCorrelated, conditions);
+  }
+
+  /** The internal IDs of the query nodes of {@code graphs} that {@code outer} binds, each once. */
+  static List<PropertyExpression> correlatedNodeIds(List<QueryGraph> graphs, Schema outer) {
+    List<PropertyExpression> result = new ArrayList<>();
+    for (NodeExpression node : nodes(graphs)) {
+      if (outer.inScope(node.internalId()) && !result.contains(node.internalId())) {
+        result.add(node.internalId());
+      }
+    }
+    return result;
+  }
+
+  /**
    * Native {@code getCorrelatedExprs}: the in-scope expressions every predicate reads, then the
    * leg's node IDs the plan before binds, each once.
    */
@@ -240,8 +295,7 @@ final class OptionalLegs {
    * Native {@code isRoutableConstantEquality}: an equality with one side that reads no variable,
    * whose other side reads only the leg's own nodes and relationships.
    */
-  private static boolean isRoutableConstantEquality(
-      BoundExpression predicate, List<QueryGraph> graphs) {
+  static boolean isRoutableConstantEquality(BoundExpression predicate, List<QueryGraph> graphs) {
     if (predicate.expressionType() != ExpressionType.EQUALS) {
       return false;
     }

@@ -2367,25 +2367,108 @@
       }
     },
     {
-      "id": "unsupported-subquery",
-      "intent": "unsupported",
-      "query": "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b) } RETURN a.ID",
-      "feature": "SUBQUERY",
-      "span": "EXISTS { MATCH (a)-[:knows]->(b) }",
+      "id": "subquery-exists",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) WHERE b.ID > 3 } RETURN a.ID",
       "oracle": {
         "outcome": "parsed",
         "message": null,
         "line": 0,
         "offset": 0,
+        "columns": [
+          "a.ID"
+        ]
+      }
+    },
+    {
+      "id": "subquery-count",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) RETURN a.ID, COUNT { MATCH (a)-[:knows]->(b:Person) } AS n",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "a.ID",
+          "n"
+        ]
+      }
+    },
+    {
+      "id": "subquery-several-pattern-parts",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) WHERE EXISTS {MATCH (a)-[:knows]->(b), (b)-[:knows]->(c:Person)} RETURN a.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "a.ID"
+        ]
+      }
+    },
+    {
+      "id": "subquery-nested",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b) WHERE EXISTS { MATCH (b)-[:knows]->(c) } } RETURN a.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "a.ID"
+        ]
+      }
+    },
+    {
+      "id": "subquery-negated-pattern-expression",
+      "intent": "parsed",
+      "query": "MATCH (a:Person)-[:knows]->(b:Person) WHERE NOT (b)-[:knows]->(a) RETURN a.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "a.ID"
+        ]
+      }
+    },
+    {
+      "id": "subquery-plain-pattern-expression",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) WHERE (a)-[:knows]->() RETURN a.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "a.ID"
+        ]
+      }
+    },
+    {
+      "id": "error-subquery-short-form",
+      "intent": "parser-error",
+      "query": "MATCH (a:Person) WHERE EXISTS { (a)-[:knows]->(b) } RETURN a.ID",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: Invalid input <MATCH (a:Person) WHERE EXISTS { (>: expected rule oC_SingleQuery (line: 1, offset: 32)\n\"MATCH (a:Person) WHERE EXISTS { (a)-[:knows]->(b) } RETURN a.ID\"\n                                 ^",
+        "line": 1,
+        "offset": 32,
         "columns": null
       }
     },
     {
-      "id": "unsupported-pattern-expression",
+      "id": "unsupported-subquery-join-hint",
       "intent": "unsupported",
-      "query": "MATCH (a:Person) WHERE (a)-[:knows]->() RETURN a.ID",
-      "feature": "PATTERN_EXPRESSION",
-      "span": "(a)-[:knows]->()",
+      "query": "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[e:knows]->(b) HINT a JOIN (e JOIN b) } RETURN a.ID",
+      "feature": "JOIN_HINT",
+      "span": "HINT a JOIN (e JOIN b)",
       "oracle": {
         "outcome": "parsed",
         "message": null,

@@ -32,7 +32,8 @@ public final class ParserContracts {
               + " subset of the 30 benchmark queries plus list literals, IN, list indexing and"
               + " slices, lambda arguments, struct literals and named arguments, and the"
               + " quantifiers ALL, ANY, NONE and SINGLE as functions over a list and a lambda,"
-              + " WITH query parts, and OPTIONAL MATCH clauses; other accepted syntax fails as"
+              + " WITH query parts, OPTIONAL MATCH clauses, and EXISTS and COUNT subqueries and"
+              + " pattern expressions; other accepted syntax fails as"
               + " UnsupportedSyntax");
   public static final SupportEntry PARSER_EXCEPTION =
       implemented(
@@ -151,6 +152,8 @@ public final class ParserContracts {
           ast("ParsedPropertyExpression", "LBJ-parser-parsed-property-expression"),
           ast("ParsedFunctionExpression", "LBJ-parser-parsed-function-expression"),
           ast("ParsedLambdaExpression", "LBJ-parser-parsed-lambda-expression"),
+          ast("ParsedSubqueryExpression", "LBJ-parser-parsed-subquery-expression"),
+          implemented(AREA, "SubqueryType", "LBJ-parser-subquery-type", Set.of(), NATIVE_CODES),
           implemented(AREA, "ExpressionType", "LBJ-parser-expression-type", Set.of(), NATIVE_CODES),
           implemented(
               AREA,

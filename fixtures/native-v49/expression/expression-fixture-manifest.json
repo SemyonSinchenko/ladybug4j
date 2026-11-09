@@ -5177,6 +5177,48 @@
         ]
       },
       {
+        "name": "not",
+        "query": "MATCH (x:V) RETURN x.id, NOT x.b ORDER BY x.id;",
+        "rows": [
+          [
+            "0",
+            "False"
+          ],
+          [
+            "1",
+            "True"
+          ],
+          [
+            "2",
+            "False"
+          ],
+          [
+            "3",
+            "True"
+          ],
+          [
+            "4",
+            null
+          ],
+          [
+            "5",
+            "False"
+          ],
+          [
+            "6",
+            "True"
+          ],
+          [
+            "7",
+            null
+          ],
+          [
+            "8",
+            "False"
+          ]
+        ]
+      },
+      {
         "name": "is-not-null",
         "query": "MATCH (x:V) RETURN x.id, x.i IS NOT NULL, x.d IS NOT NULL, x.s IS NOT NULL, x.b IS NOT NULL ORDER BY x.id;",
         "rows": [
@@ -5964,7 +6006,7 @@
   },
   "casesFile": {
     "path": "expression-cases.tsv",
-    "sha256": "05414b54c14975d0093bf733883733d9876c92d1c6b43c621a02f40af398d4e1"
+    "sha256": "286571987c4bc121381f2b3e6d65217a7d333446e9aef54f4de911faed33d2a7"
   },
   "nativeFacts": [
     {
@@ -6044,6 +6086,18 @@
       "path": "src/include/function/boolean/boolean_function_executor.h",
       "line": 31,
       "text": "result.setNull(resPos, result.getValue<uint8_t>(resPos) == NULL_BOOL);"
+    },
+    {
+      "fact": "not-null-or-negation",
+      "path": "src/include/function/boolean/boolean_functions.h",
+      "line": 116,
+      "text": "result = isNull ? NULL_BOOL : !operand;"
+    },
+    {
+      "fact": "not-null-result",
+      "path": "src/include/function/boolean/boolean_function_executor.h",
+      "line": 271,
+      "text": "result.setNull(resultPos, result.getValue<uint8_t>(resultPos) == NULL_BOOL);"
     },
     {
       "fact": "comparison-null-propagates",

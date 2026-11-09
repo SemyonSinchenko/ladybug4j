@@ -5174,24 +5174,6 @@
       }
     },
     {
-      "id": "unsupported-not",
-      "intent": "unsupported",
-      "query": "MATCH (p:Person) WHERE NOT p.ID = 1 RETURN p.ID",
-      "feature": "LBJ-binder-unsupported-expressions",
-      "oracle": {
-        "outcome": "bound",
-        "phase": null,
-        "message": null,
-        "columns": [
-          {
-            "name": "p.ID",
-            "typeId": 23
-          }
-        ],
-        "rows": []
-      }
-    },
-    {
       "id": "unsupported-is-null",
       "intent": "unsupported",
       "query": "MATCH (p:Person) WHERE p.firstName IS NULL RETURN p.ID",
@@ -9574,6 +9556,389 @@
         "columns": [
           {
             "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "not-over-comparison",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE NOT p.ID > 3 RETURN p.ID, NOT p.ID = 4",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          },
+          {
+            "name": "NOT(EQUALS(p.ID,4))",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "not-over-column",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WITH p.ID > 3 AS b RETURN NOT b",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "NOT(b)",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "fold-not-truth-table",
+      "intent": "bound",
+      "query": "RETURN NOT true AS t, NOT false AS f, NOT NULL AS n",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "t",
+            "typeId": 22
+          },
+          {
+            "name": "f",
+            "typeId": 22
+          },
+          {
+            "name": "n",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "False",
+            "True",
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "not-over-non-boolean",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) WHERE NOT p.firstName RETURN p.ID",
+      "span": {
+        "text": "p.firstName",
+        "startOffset": 27
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Expression p.firstName has data type STRING but expected BOOL. Implicit cast is not supported.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "subquery-exists",
+      "intent": "bound",
+      "query": "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) WHERE b.ID > 3 } RETURN a.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "subquery-count",
+      "intent": "bound",
+      "query": "MATCH (a:Person) RETURN a.ID, COUNT { MATCH (a)-[:knows]->(b:Person) } AS n",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          },
+          {
+            "name": "n",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "subquery-projected-unaliased",
+      "intent": "bound",
+      "query": "MATCH (a:Person) RETURN EXISTS { MATCH (a)-[:knows]->(b:Person) }, COUNT {MATCH (a)-[:knows]->(:Person)}",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "EXISTS { MATCH (a)-[:knows]->(b:Person) }",
+            "typeId": 22
+          },
+          {
+            "name": "COUNT {MATCH (a)-[:knows]->(:Person)}",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "subquery-pattern-expression",
+      "intent": "bound",
+      "query": "MATCH (a:Person) WHERE (a)-[:knows]->(:Person {ID: 3}) RETURN a.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "subquery-negated-pattern-expression",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[:knows]->(b:Person) WHERE NOT (b)-[:knows]->(a) RETURN a.ID, b.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          },
+          {
+            "name": "b.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "subquery-nested",
+      "intent": "bound",
+      "query": "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) WHERE EXISTS { MATCH (b)-[:knows]->(c:Person) WHERE c.ID <> a.ID } } RETURN a.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "subquery-inner-variable-reused",
+      "intent": "bound",
+      "query": "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) } AND COUNT { MATCH (a)-[:knows]->(b:Person)-[:knows]->(:Person) } > 1 RETURN a.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "subquery-with-predicate",
+      "intent": "bound",
+      "query": "MATCH (a:Person) WITH a, COUNT { MATCH (a)-[:knows]->(b:Person) } AS n WHERE n > 1 RETURN a.ID, n",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          },
+          {
+            "name": "n",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "subquery-over-optional-variable",
+      "intent": "bound",
+      "query": "MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) RETURN a.ID, EXISTS { MATCH (b)-[:knows]->(c:Person) }",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          },
+          {
+            "name": "EXISTS { MATCH (b)-[:knows]->(c:Person) }",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "subquery-inner-variable-after",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) } RETURN b.ID",
+      "span": {
+        "text": "b",
+        "startOffset": 72
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Variable b is not in scope.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "subquery-unknown-variable",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) WHERE z.ID = 1 } RETURN a.ID",
+      "span": {
+        "text": "z",
+        "startOffset": 69
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Variable z is not in scope.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "subquery-recursive-relationship",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows*1..2]->(b:Person) } RETURN a.ID",
+      "feature": "LBJ-binder-unsupported-patterns",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "subquery-named-path",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) WHERE EXISTS { MATCH p = (a)-[:knows]->(b:Person) } RETURN a.ID",
+      "feature": "LBJ-binder-unsupported-patterns",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "subquery-in-optional-where",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) WHERE EXISTS { MATCH (b)-[:knows]->(c:Person) } RETURN b.ID",
+      "feature": "LBJ-binder-unsupported-expressions",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "b.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "subquery-in-order-by",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) RETURN a.ID AS id ORDER BY COUNT { MATCH (a)-[:knows]->(b:Person) }",
+      "feature": "LBJ-binder-unsupported-expressions",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "id",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "subquery-order-by-alias",
+      "intent": "bound",
+      "query": "MATCH (a:Person) RETURN a.ID, COUNT { MATCH (a)-[:knows]->(b:Person) } AS n ORDER BY n",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          },
+          {
+            "name": "n",
             "typeId": 23
           }
         ],

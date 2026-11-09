@@ -331,11 +331,19 @@ final class OperatorSchemas {
    * into the probe's key group, the rest are materialized like a sink's payloads. A key missing on
    * either side maps no group; validation reports it.
    */
-  static Schema hashJoin(Schema probe, Schema build, List<JoinCondition> conditions) {
+  static Schema hashJoin(
+      Schema probe,
+      Schema build,
+      List<JoinCondition> conditions,
+      JoinType joinType,
+      BoundExpression mark) {
     if (conditions.isEmpty()) {
       throw new PlannerInvariantException("HASH_JOIN without join keys");
     }
     SchemaBuilder schema = new SchemaBuilder(probe);
+    if (joinType == JoinType.MARK) {
+      return markJoin(probe, conditions, mark, schema);
+    }
     Map<Integer, Integer> buildToProbeKeyGroup = new LinkedHashMap<>();
     for (JoinCondition condition : conditions) {
       int buildPos = build.groupPos(condition.buildKey());
@@ -356,6 +364,21 @@ final class OperatorSchemas {
       }
     }
     mergeSchema(build, toMaterialize, schema);
+    return schema.build();
+  }
+
+  /**
+   * Native {@code computeFactorizedSchema} of a {@code MARK} join: the probe schema plus the mark
+   * in the first probe key's group; the build side adds nothing. That probe keys in several groups
+   * are flat is the factorization rule's job ({@link #requireFlatProbeKeys}), checked by the
+   * validator. A key missing on the probe side maps no group; validation reports it.
+   */
+  private static Schema markJoin(
+      Schema probe, List<JoinCondition> conditions, BoundExpression mark, SchemaBuilder schema) {
+    int markPos = probe.groupPos(conditions.getFirst().probeKey());
+    if (markPos >= 0) {
+      schema.insertToGroupAndScope(mark, markPos);
+    }
     return schema.build();
   }
 

@@ -58,6 +58,23 @@ final class PropertyCollector {
     return Set.copyOf(collector.valueNodes);
   }
 
+  /** The properties {@code subquery} reads inside itself, grouped as {@link #collect} does. */
+  static Map<String, List<PropertyExpression>> collect(
+      BoundExpression.SubqueryExpression subquery) {
+    PropertyCollector collector = new PropertyCollector();
+    collector.visit(subquery);
+    Map<String, List<PropertyExpression>> result = new LinkedHashMap<>();
+    collector.byVariable.forEach((name, properties) -> result.put(name, List.copyOf(properties)));
+    return result;
+  }
+
+  /** The nodes whose whole value {@code subquery} reads inside itself. */
+  static Set<String> valueNodes(BoundExpression.SubqueryExpression subquery) {
+    PropertyCollector collector = new PropertyCollector();
+    collector.visit(subquery);
+    return Set.copyOf(collector.valueNodes);
+  }
+
   private void visitPart(NormalizedQueryPart part) {
     for (BoundReadingClause reading : part.readingClauses()) {
       BoundMatchClause clause =
@@ -99,6 +116,18 @@ final class PropertyCollector {
     }
     if (expression instanceof BoundExpression.RelExpression rel) {
       valueNodes.add(rel.uniqueName());
+      return;
+    }
+    // Native PropertyExprCollector::visitSubqueryExpr: every non-empty, non-recursive
+    // relationship's internal ID, then the predicate; a subquery has no expression children
+    // natively, so its nodes' internal IDs are not collected.
+    if (expression instanceof BoundExpression.SubqueryExpression subquery) {
+      for (BoundExpression.RelExpression rel : subquery.queryRels()) {
+        if (!rel.entries().isEmpty() && !rel.isRecursive()) {
+          add(rel.internalId());
+        }
+      }
+      subquery.where().ifPresent(this::visit);
       return;
     }
     if (expression instanceof BoundExpression.PathExpression path) {

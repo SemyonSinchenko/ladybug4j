@@ -95,6 +95,9 @@ final class PlanPrinter {
     if (operator instanceof HashJoin join && join.joinType() != JoinType.INNER) {
       out.append(padding).append("  join: ").append(join.joinType().name()).append('\n');
     }
+    if (operator instanceof HashJoin join && join.mark() != null) {
+      out.append(padding).append("  mark: ").append(join.mark().render()).append('\n');
+    }
     if (operator instanceof CrossProduct crossProduct
         && crossProduct.accumulateType() != AccumulateType.REGULAR) {
       out.append(padding)

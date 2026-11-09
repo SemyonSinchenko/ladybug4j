@@ -341,6 +341,10 @@ public final class RowReferenceEvaluator {
         }
         return result == ScalarFunctions.NULL ? null : result == ScalarFunctions.TRUE;
       }
+      case NOT -> {
+        byte result = ScalarFunctions.not(truth(evaluate(function.children().getFirst(), row)));
+        return result == ScalarFunctions.NULL ? null : result == ScalarFunctions.TRUE;
+      }
       case IS_NOT_NULL -> {
         return ScalarFunctions.isNotNull(evaluate(function.children().getFirst(), row) == null);
       }

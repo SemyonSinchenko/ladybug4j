@@ -282,6 +282,7 @@ final class StructuralContext implements AutoCloseable {
           LABEL,
           PATTERN_PACK,
           AND,
+          NOT,
           IS_NOT_NULL,
           CONTAINS,
           TO_DATE,

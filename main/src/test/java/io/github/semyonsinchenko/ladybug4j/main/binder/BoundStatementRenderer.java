@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.main.binder;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.SubqueryExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundProjectionBody;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundReadingClause;
@@ -101,11 +102,46 @@ final class BoundStatementRenderer {
   }
 
   private static String expression(BoundExpression expression) {
-    return expression.uniqueName()
-        + " : "
-        + expression.type()
-        + (expression.nullable() ? "?" : "")
-        + (expression.alias() == null ? "" : " as " + expression.alias());
+    StringBuilder out =
+        new StringBuilder(
+            expression.uniqueName()
+                + " : "
+                + expression.type()
+                + (expression.nullable() ? "?" : "")
+                + (expression.alias() == null ? "" : " as " + expression.alias()));
+    subqueries(expression, out);
+    return out.toString();
+  }
+
+  /** Every subquery inside {@code expression}: its graph, predicate, and projection. */
+  private static void subqueries(BoundExpression expression, StringBuilder out) {
+    if (expression instanceof SubqueryExpression subquery) {
+      out.append(" {").append(subquery.subqueryType());
+      for (QueryGraph graph : subquery.collection().graphs()) {
+        out.append(" graph[");
+        for (NodeExpression node : graph.nodes()) {
+          out.append(" node ").append(node.uniqueName()).append(tables(node.entries()));
+        }
+        for (RelExpression rel : graph.rels()) {
+          out.append(" rel ")
+              .append(rel.uniqueName())
+              .append(tables(rel.entries()))
+              .append(' ')
+              .append(rel.srcNodeName())
+              .append("->")
+              .append(rel.dstNodeName());
+        }
+        out.append(" ]");
+      }
+      subquery.where().ifPresent(where -> out.append(" where ").append(expression(where)));
+      out.append(" count ").append(subquery.countStar().uniqueName());
+      out.append(" projection ").append(subquery.projection().renderInternal());
+      out.append('}');
+      return;
+    }
+    for (BoundExpression child : expression.children()) {
+      subqueries(child, out);
+    }
   }
 
   private static String tables(List<CatalogEntry> entries) {

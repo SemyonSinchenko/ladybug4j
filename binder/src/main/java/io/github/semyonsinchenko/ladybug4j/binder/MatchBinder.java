@@ -1,11 +1,13 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClauseType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.PatternElement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Port of native {@code bind_match.cpp} at {@code v0.22.1}: the graph pattern, the {@code WHERE}
@@ -41,7 +43,11 @@ final class MatchBinder {
     QueryGraphState.Collection collection =
         patterns.bindGraphPattern(
             clause.patternElements(), clause.matchClauseType() == MatchClauseType.OPTIONAL_MATCH);
-    BoundExpression where = clause.where().map(expressions::bindWhere).orElse(null);
+    BoundExpression where =
+        clause
+            .where()
+            .map(parsed -> bindClauseWhere(parsed, clause.matchClauseType()))
+            .orElse(null);
     if (where != null) {
       RecursivePath.requireEvaluable(where, "WHERE predicate");
     }
@@ -49,6 +55,31 @@ final class MatchBinder {
       requireFixedLengthOptionalPattern(clause, collection);
     }
     return new Bound(collection, rewriteMatchPattern(collection, where), clause.matchClauseType());
+  }
+
+  /**
+   * An optional clause's predicate cannot hold a subquery: its correlated leg would need its own
+   * analysis (design P4 of change 117).
+   */
+  private BoundExpression bindClauseWhere(ParsedExpression parsed, MatchClauseType type) {
+    if (type == MatchClauseType.OPTIONAL_MATCH) {
+      return expressions.bindWhereExcludingSubqueries(parsed, "an OPTIONAL MATCH WHERE");
+    }
+    return expressions.bindWhere(parsed);
+  }
+
+  /**
+   * The pattern and {@code WHERE} of a subquery, as native {@code bindSubqueryExpression} binds
+   * them: the graph pattern, the predicate cast to {@code BOOL}, then {@code rewriteMatchPattern}.
+   * New variables enter the caller's scope, which the caller restores.
+   */
+  Bound bindSubqueryPattern(List<PatternElement> elements, Optional<ParsedExpression> where) {
+    QueryGraphState.Collection collection = patterns.bindGraphPattern(elements, false);
+    BoundExpression predicate = where.map(expressions::bindWhere).orElse(null);
+    if (predicate != null) {
+      RecursivePath.requireEvaluable(predicate, "WHERE predicate");
+    }
+    return new Bound(collection, rewriteMatchPattern(collection, predicate), MatchClauseType.MATCH);
   }
 
   /**

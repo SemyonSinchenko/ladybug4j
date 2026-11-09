@@ -333,13 +333,11 @@ public final class PlanValidator {
       throw UnsupportedPlans.reject(Planner.construct(operator.type()));
     }
     switch (operator) {
+      // Every native join type is supported (changes 116 and 117).
       case HashJoin join -> {
-        if (join.joinType() != JoinType.INNER && join.joinType() != JoinType.LEFT) {
-          throw UnsupportedPlans.reject(join.joinType() + " join");
-        }
-        if (!join.valueConditions().isEmpty() && join.joinType() != JoinType.LEFT) {
+        if (!join.valueConditions().isEmpty() && join.joinType() == JoinType.INNER) {
           throw new PlannerInvariantException(
-              "HASH_JOIN value conditions come only from an optional leg");
+              "HASH_JOIN value conditions come only from an optional leg or a subquery");
         }
         requireSupportedSip(join.sipInfo());
       }
@@ -392,9 +390,9 @@ public final class PlanValidator {
   }
 
   /**
-   * The accumulates the planner itself emits for optional matches: every {@code OPTIONAL_}
-   * accumulate, and the {@code REGULAR} accumulate on the probe side of a correlated leg's left
-   * join.
+   * The accumulates the planner itself emits for optional matches and subqueries: every {@code
+   * OPTIONAL_} accumulate, and the {@code REGULAR} accumulate on the probe side of a correlated
+   * leg's left, mark or count join.
    */
   private static Set<LogicalOperator> plannerAccumulates(List<LogicalOperator> operators) {
     Set<LogicalOperator> result = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -403,7 +401,9 @@ public final class PlanValidator {
           && accumulate.accumulateType() == AccumulateType.OPTIONAL_) {
         result.add(accumulate);
       }
-      if (operator instanceof HashJoin join && CorrelatedScans.outerAccumulate(join) != null) {
+      if (operator instanceof HashJoin join
+          && join.joinType() != JoinType.INNER
+          && CorrelatedScans.outerAccumulate(join) != null) {
         result.add(CorrelatedScans.outerAccumulate(join));
       }
     }
@@ -921,6 +921,8 @@ public final class PlanValidator {
       }
       // The build sides bind their own scans, which never reach the probe's output.
       case PathPropertyProbe probe -> boundNodes(probe.child());
+      // A subquery's build side binds its own nodes, which never reach the join's output.
+      case HashJoin join when Subqueries.isSubqueryJoin(join) -> boundNodes(join.probe());
       case HashJoin join -> {
         Set<String> result = boundNodes(join.probe());
         Set<String> build = boundNodes(join.build());
@@ -978,7 +980,7 @@ public final class PlanValidator {
           Accumulate _,
           DummyScan _ -> {
         Set<String> result = new LinkedHashSet<>();
-        for (LogicalOperator child : operator.children()) {
+        for (LogicalOperator child : Subqueries.statementChildren(operator)) {
           addOnce(result, boundNodes(child));
         }
         yield result;
@@ -1090,7 +1092,7 @@ public final class PlanValidator {
     if (operator instanceof ScanNodeTable scan) {
       scan.primaryKeyScan().ifPresent(out::add);
     }
-    for (LogicalOperator child : operator.children()) {
+    for (LogicalOperator child : Subqueries.statementChildren(operator)) {
       collectPrimaryKeyScans(child, out);
     }
   }
@@ -1180,7 +1182,8 @@ public final class PlanValidator {
           ExpressionsScan _,
           EmptyResult _ -> {}
     }
-    for (LogicalOperator child : operator.children()) {
+    filters.addAll(Subqueries.statementBuildFilters(operator));
+    for (LogicalOperator child : Subqueries.statementChildren(operator)) {
       walk(child, extendedRels, filters);
     }
   }
@@ -1189,7 +1192,7 @@ public final class PlanValidator {
     if (operator instanceof EmptyResult empty) {
       out.add(empty);
     }
-    for (LogicalOperator child : operator.children()) {
+    for (LogicalOperator child : Subqueries.statementChildren(operator)) {
       collectEmptyResults(child, out);
     }
   }

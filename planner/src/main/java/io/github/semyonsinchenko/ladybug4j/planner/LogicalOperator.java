@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunct
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.SubqueryExpression;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import java.util.ArrayList;
 import java.util.List;
@@ -1070,13 +1071,15 @@ public sealed interface LogicalOperator {
    * Native {@code LogicalHashJoin}; probe is the first child. Its join conditions are {@link
    * #valueConditions} followed by one {@code (id, id)} condition per {@link #joinNodeIds} entry, in
    * native order. Several keys close a cycle. Value conditions come only from an optional leg
-   * correlated through a non-ID expression (change 116); no such join is mapped. Every native join
-   * type is representable; {@code INNER} and {@code LEFT} are supported.
+   * correlated through a non-ID expression (changes 116 and 117); no such join is mapped. Every
+   * native join type is supported. A {@code MARK} join carries its {@link #mark}, the {@code
+   * EXISTS} subquery whose {@code BOOL} column it produces; every other join carries none.
    */
   record HashJoin(
       List<PropertyExpression> joinNodeIds,
       List<JoinCondition> valueConditions,
       JoinType joinType,
+      SubqueryExpression mark,
       SipInfo sipInfo,
       LogicalOperator probe,
       LogicalOperator build,
@@ -1097,12 +1100,44 @@ public sealed interface LogicalOperator {
           throw new PlannerInvariantException("HASH_JOIN keys are internal IDs");
         }
       }
+      if ((joinType == JoinType.MARK) != (mark != null)) {
+        throw new PlannerInvariantException(
+            "a MARK hash join carries its mark expression and no other join carries one, got "
+                + joinType
+                + (mark == null ? " without a mark" : " with mark " + mark.render()));
+      }
       schema =
           checked(
               schema,
               OperatorSchemas.hashJoin(
-                  probe.schema(), build.schema(), conditions(joinNodeIds, valueConditions)),
+                  probe.schema(),
+                  build.schema(),
+                  conditions(joinNodeIds, valueConditions),
+                  joinType,
+                  mark),
               LogicalOperatorType.HASH_JOIN);
+    }
+
+    /** A join without a mark. */
+    public HashJoin(
+        List<PropertyExpression> joinNodeIds,
+        List<JoinCondition> valueConditions,
+        JoinType joinType,
+        SipInfo sipInfo,
+        LogicalOperator probe,
+        LogicalOperator build,
+        List<PhysicalAlternative> alternatives,
+        Schema schema) {
+      this(
+          joinNodeIds,
+          valueConditions,
+          joinType,
+          null,
+          sipInfo,
+          probe,
+          build,
+          alternatives,
+          schema);
     }
 
     /** A join on node internal IDs only. */
@@ -1130,6 +1165,14 @@ public sealed interface LogicalOperator {
       return conditions(joinNodeIds, valueConditions);
     }
 
+    /**
+     * Native {@code LogicalHashJoin::requireFlatProbeKeys}: whether the probe keys must be flat, so
+     * only a single-key inner or mark join over a unique build key probes an unflat key.
+     */
+    public boolean requireFlatProbeKeys() {
+      return OperatorSchemas.requireFlatProbeKeys(this);
+    }
+
     private static List<JoinCondition> conditions(
         List<PropertyExpression> joinNodeIds, List<JoinCondition> valueConditions) {
       List<JoinCondition> result = new ArrayList<>(valueConditions);
@@ -1142,7 +1185,30 @@ public sealed interface LogicalOperator {
     /** This join with another SIP decision, keeping everything else. */
     public HashJoin withSipInfo(SipInfo newSipInfo) {
       return new HashJoin(
-          joinNodeIds, valueConditions, joinType, newSipInfo, probe, build, alternatives, null);
+          joinNodeIds,
+          valueConditions,
+          joinType,
+          mark,
+          newSipInfo,
+          probe,
+          build,
+          alternatives,
+          null);
+    }
+
+    /** This join with new SIP and sides, keeping its keys, type, mark and alternatives. */
+    public HashJoin withSides(
+        SipInfo newSipInfo, LogicalOperator newProbe, LogicalOperator newBuild) {
+      return new HashJoin(
+          joinNodeIds,
+          valueConditions,
+          joinType,
+          mark,
+          newSipInfo,
+          newProbe,
+          newBuild,
+          alternatives,
+          null);
     }
 
     @Override
@@ -1160,15 +1226,7 @@ public sealed interface LogicalOperator {
       if (sameChildren(children(), children)) {
         return this;
       }
-      return new HashJoin(
-          joinNodeIds,
-          valueConditions,
-          joinType,
-          sipInfo,
-          children.get(0),
-          children.get(1),
-          alternatives,
-          null);
+      return withSides(sipInfo, children.get(0), children.get(1));
     }
 
     /**

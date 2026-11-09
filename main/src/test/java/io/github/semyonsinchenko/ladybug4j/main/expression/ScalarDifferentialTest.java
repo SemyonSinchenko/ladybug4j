@@ -85,8 +85,8 @@ class ScalarDifferentialTest {
 
   @Test
   void theShapeListCoversEveryTypeOperatorAndInputForm() {
-    // Per type: six comparisons in four input forms, and IS_NOT_NULL; then thirteen mixed shapes.
-    assertEquals(TYPES.size() * (COMPARISONS.size() * 4 + 1) + 13, shapes().size());
+    // Per type: six comparisons in four input forms, and IS_NOT_NULL; then sixteen mixed shapes.
+    assertEquals(TYPES.size() * (COMPARISONS.size() * 4 + 1) + 16, shapes().size());
   }
 
   @Test
@@ -197,6 +197,15 @@ class ScalarDifferentialTest {
                 call("NOT_EQUALS", s, Shapes.string("é"))),
             List.of(i, p, s),
             List.of(),
+            false));
+    shapes.add(new Shape("NOT bool column", call("NOT", p), List.of(p), List.of(), false));
+    shapes.add(new Shape("NOT flat", call("NOT", fp), List.of(p), List.of(fp), false));
+    shapes.add(
+        new Shape(
+            "NOT of a comparison inside AND",
+            call("AND", call("NOT", call("LESS_THAN", i, j)), call("NOT", fq)),
+            List.of(i, j),
+            List.of(fq),
             false));
     shapes.add(
         new Shape("CONTAINS columns", call("CONTAINS", s, t), List.of(s, t), List.of(), false));

@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
 import static io.github.semyonsinchenko.ladybug4j.planner.TestExpressions.comparison;
+import static io.github.semyonsinchenko.ladybug4j.planner.TestExpressions.exists;
 import static io.github.semyonsinchenko.ladybug4j.planner.TestExpressions.int64;
 import static io.github.semyonsinchenko.ladybug4j.planner.TestExpressions.node;
 import static io.github.semyonsinchenko.ladybug4j.planner.TestExpressions.prop;
@@ -14,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.SubqueryExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
@@ -184,23 +186,144 @@ class PlanValidatorTest {
     }
   }
 
+  private SubqueryExpression existsAB() {
+    return exists("_6_EXISTS { MATCH (a)-->(b) }", "EXISTS { MATCH (a)-->(b) }", graph);
+  }
+
   @Test
-  void nonInnerJoinIsPrintableButUnsupported() {
+  void markJoinIsPrintableAndValid() {
     LogicalOperator nbrScan = new ScanNodeTable(b, List.of(1L), List.of(), List.of());
+    LogicalOperator mark =
+        FlattenRules.flattenChildren(
+            new HashJoin(
+                List.of(b.internalId()),
+                List.of(),
+                JoinType.MARK,
+                existsAB(),
+                SipInfo.NONE,
+                extended(scanA()),
+                nbrScan,
+                List.of(),
+                null));
+    String explain = new LogicalPlan(mark, NO_RESULT).explain();
+    assertTrue(explain.startsWith("#0 HASH_JOIN[b._ID]\n"), explain);
+    assertTrue(explain.contains("  join: MARK\n"), explain);
+    assertTrue(explain.contains("  mark: EXISTS { MATCH (a)-->(b) }\n"), explain);
+    LogicalOperator flattenFree = Factorization.strip(mark);
+    for (Checkpoint checkpoint : Checkpoint.values()) {
+      LogicalOperator validated = checkpoint == Checkpoint.FLATTEN_FREE ? flattenFree : mark;
+      assertDoesNotThrow(() -> validate(validated, checkpoint), checkpoint.name());
+    }
+  }
+
+  @Test
+  void markSchemaAddsOnlyTheMarkInTheFirstProbeKeyGroup() {
+    LogicalOperator probe = extended(scanA());
+    LogicalOperator build = extended(scanA());
     HashJoin mark =
         new HashJoin(
             List.of(b.internalId()),
+            List.of(),
             JoinType.MARK,
+            existsAB(),
             SipInfo.NONE,
-            extended(scanA()),
-            nbrScan,
+            probe,
+            build,
             List.of(),
             null);
-    assertTrue(new LogicalPlan(mark, NO_RESULT).explain().startsWith("#0 HASH_JOIN[b._ID]\n"));
+    Schema schema = mark.schema();
+    int keyGroup = probe.schema().groupPos(b.internalId());
+    assertEquals(keyGroup, schema.groupPos(existsAB()));
+    assertEquals(probe.schema().groups().size(), schema.groups().size());
+    assertEquals(
+        probe.schema().expressionsInScope().size() + 1, schema.expressionsInScope().size());
+    assertEquals(LogicalType.BOOL, existsAB().type());
+  }
+
+  @Test
+  void twoMarkKeysNeedFlatProbeKeys() {
+    LogicalOperator probe = extended(scanA());
+    LogicalOperator build = extended(scanA());
+    HashJoin unflattened =
+        new HashJoin(
+            List.of(a.internalId(), b.internalId()),
+            List.of(),
+            JoinType.MARK,
+            existsAB(),
+            SipInfo.NONE,
+            probe,
+            build,
+            List.of(),
+            null);
+    assertTrue(OperatorSchemas.requireFlatProbeKeys(unflattened));
+    LogicalOperator factorized = FlattenRules.flattenChildren(unflattened);
+    HashJoin flattened = (HashJoin) factorized;
+    Schema probeSchema = flattened.probe().schema();
+    assertTrue(probeSchema.group(probeSchema.groupPos(a.internalId())).flat());
+    assertTrue(probeSchema.group(probeSchema.groupPos(b.internalId())).flat());
+    assertDoesNotThrow(() -> validate(factorized, Checkpoint.FACTORIZED));
+    assertThrows(
+        PlannerInvariantException.class, () -> validate(unflattened, Checkpoint.FACTORIZED));
+  }
+
+  @Test
+  void markExpressionOnlyOnAMarkJoin() {
+    LogicalOperator nbrScan = new ScanNodeTable(b, List.of(1L), List.of(), List.of());
+    PlannerInvariantException withoutMark =
+        assertThrows(
+            PlannerInvariantException.class,
+            () ->
+                new HashJoin(
+                    List.of(b.internalId()),
+                    JoinType.MARK,
+                    SipInfo.NONE,
+                    extended(scanA()),
+                    nbrScan,
+                    List.of(),
+                    null));
+    assertTrue(withoutMark.getMessage().contains("MARK without a mark"), withoutMark.getMessage());
+    for (JoinType type : List.of(JoinType.INNER, JoinType.LEFT, JoinType.COUNT)) {
+      assertThrows(
+          PlannerInvariantException.class,
+          () ->
+              new HashJoin(
+                  List.of(b.internalId()),
+                  List.of(),
+                  type,
+                  existsAB(),
+                  SipInfo.NONE,
+                  extended(scanA()),
+                  nbrScan,
+                  List.of(),
+                  null),
+          type.name());
+    }
+  }
+
+  @Test
+  void valueKeyedMarkJoinIsPrintableAndValid() {
+    // A property-correlated subquery keys its join on the outer property; only mapping rejects it.
+    PropertyExpression aId = prop(a, "ID");
+    LogicalOperator probe = new ScanNodeTable(a, List.of(0L), List.of(aId), List.of());
+    LogicalOperator build = new ScanNodeTable(b, List.of(1L), List.of(prop(b, "ID")), List.of());
+    LogicalOperator mark =
+        FlattenRules.flattenChildren(
+            new HashJoin(
+                List.of(),
+                List.of(new JoinCondition(aId, prop(b, "ID"))),
+                JoinType.MARK,
+                existsAB(),
+                SipInfo.NONE,
+                probe,
+                build,
+                List.of(),
+                null));
+    String explain = new LogicalPlan(mark, NO_RESULT).explain();
+    assertTrue(explain.startsWith("#0 HASH_JOIN[a.ID=b.ID]\n"), explain);
     for (Checkpoint checkpoint : Checkpoint.values()) {
-      UnsupportedFeatureException e =
-          assertThrows(UnsupportedFeatureException.class, () -> validate(mark, checkpoint));
-      assertTrue(e.getMessage().contains("MARK join"), e.getMessage());
+      LogicalOperator validated =
+          checkpoint == Checkpoint.FLATTEN_FREE ? Factorization.strip(mark) : mark;
+      assertDoesNotThrow(() -> validate(validated, checkpoint), checkpoint.name());
     }
   }
 

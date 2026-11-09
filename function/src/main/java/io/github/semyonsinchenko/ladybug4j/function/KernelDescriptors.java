@@ -9,8 +9,8 @@ import java.util.Optional;
 /**
  * The fixed table of every implemented kernel's {@link KernelDescriptor}, built once at class
  * initialization: the six comparisons over {@code BOOL}, {@code INT64}, {@code DATE} ({@code
- * INT32}), {@code STRING}, and {@code INTERNAL_ID}; {@code AND}; {@code IS_NOT_NULL}; {@code
- * CONTAINS}; string-to-date conversion; and the aggregate inputs of {@code COUNT} and {@code
+ * INT32}), {@code STRING}, and {@code INTERNAL_ID}; {@code AND}; {@code NOT}; {@code IS_NOT_NULL};
+ * {@code CONTAINS}; string-to-date conversion; and the aggregate inputs of {@code COUNT} and {@code
  * COUNT_STAR}, {@code SUM} and {@code AVG} over {@code INT64}, and {@code MIN} and {@code MAX} over
  * {@code BOOL}, {@code INT64}, {@code DATE} ({@code INT32}), and {@code STRING}.
  *
@@ -114,6 +114,17 @@ public final class KernelDescriptors {
             List.of(PhysicalTypeId.BOOL, PhysicalTypeId.BOOL),
             PhysicalTypeId.BOOL,
             NullRule.THREE_VALUED_AND,
+            ErrorBehavior.NEVER,
+            VectorCapability.PRIMITIVE_LANES,
+            1,
+            "src/include/function/boolean/boolean_functions.h"));
+    table.add(
+        descriptor(
+            ScalarImplementation.NOT,
+            new KernelMethod("BooleanDefinitions", "not"),
+            List.of(PhysicalTypeId.BOOL),
+            PhysicalTypeId.BOOL,
+            NullRule.PROPAGATE,
             ErrorBehavior.NEVER,
             VectorCapability.PRIMITIVE_LANES,
             1,
@@ -804,6 +815,7 @@ public final class KernelDescriptors {
           case GREATER_THAN_EQUALS -> "greaterThanEquals";
           case UNIMPLEMENTED,
               AND,
+              NOT,
               IS_NOT_NULL,
               CONTAINS,
               TO_DATE,

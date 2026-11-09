@@ -225,7 +225,7 @@ When a literal limit sits above a distinct through projections, multiplicity red
 - **THEN** its distinct carries limit 10, the `LIMIT 10` operator remains, and the interpreter returns a result that the naive evaluator accepts
 
 ### Requirement: Semi-mask SIP selection
-For each hash join not marked `PROHIBIT` whose probe child is not an accumulate, the optimizer SHALL apply native build-to-probe SIP to an inner join when the build side has a filter or index scan or the probe cardinality exceeds `SIP_RATIO` times the build's. Otherwise, unless marked `PROHIBIT_PROBE_TO_BUILD`, it SHALL apply probe-to-build SIP to an inner or left join when native probe qualification holds and the probe is the smaller side. A left join SHALL never get build-to-probe SIP. An intersection marked `PROHIBIT_PROBE_TO_BUILD` SHALL get `v0.22.1` build-to-probe maskers on its probe side's node scans.
+For each hash join not marked `PROHIBIT` whose probe child is not an accumulate, the optimizer SHALL apply native build-to-probe SIP to an inner join when the build side has a filter or index scan or the probe cardinality exceeds `SIP_RATIO` times the build's. Otherwise, unless marked `PROHIBIT_PROBE_TO_BUILD`, it SHALL apply probe-to-build SIP to an inner, left, mark or count join when native probe qualification holds and the probe is the smaller side. Only an inner join SHALL get build-to-probe SIP. An intersection marked `PROHIBIT_PROBE_TO_BUILD` SHALL get `v0.22.1` build-to-probe maskers on its probe side's node scans.
 
 #### Scenario: Filtered build masks the probe
 - **WHEN** benchmark query 1 is optimized with fixture statistics
@@ -252,8 +252,16 @@ For each hash join not marked `PROHIBIT` whose probe child is not an accumulate,
 - **THEN** it gets native probe-to-build SIP, and the result equals the plan without SIP for 1 and 3 workers
 
 #### Scenario: Correlated leg keeps the solver's SIP
-- **WHEN** a correlated expressions-scan optional leg is optimized
+- **WHEN** a correlated expressions-scan optional leg or subquery is optimized
 - **THEN** the SIP pass adds no semi masker for its join
+
+#### Scenario: Mark join with a filtered build side
+- **WHEN** an unnested `EXISTS` subquery whose build side filters is optimized with statistics
+- **THEN** no semi masker is placed on the mark join's probe side, and the result equals the plan without SIP
+
+#### Scenario: Mark and count joins with a small probe side
+- **WHEN** an unnested `EXISTS` subquery and an unnested `COUNT` subquery whose probe sides are estimated smaller than their build sides are optimized with statistics
+- **THEN** each gets native probe-to-build SIP, and each result equals the plan without SIP for 1 and 3 workers
 
 ### Requirement: Semi-mask targets and thresholds
 Semi-mask targets SHALL be plain node scans of the key node and extensions whose neighbour is the key node, in the opposite subtree. Primary-key scans MUST NOT be targets. For probe-to-build SIP, extension targets SHALL be dropped when the cardinality native compares with `MIN_EXTEND_OUTPUT_FOR_PROBE_TO_BUILD_SIP` (`10000`) is below it, and a dropped extension MUST NOT be targeted by the recorded semi masker. Intersections SHALL get only probe-to-build node-scan masks.
@@ -308,7 +316,7 @@ The optimizer SHALL remove a distinct whose keys are internal IDs, or primary ke
 - **THEN** the optimized plan contains no flatten that only the removed distinct required
 
 ### Requirement: Direct relationship count
-The optimizer SHALL rewrite a keyless aggregate with one non-distinct `COUNT(*)` or count of the relationship ID, over an extension in one direction from a node scan with no properties, with no filter, into the native `COUNT_REL_TABLE` operator. The relationship must have one label. Degree, chain, and reachable count rewrites are placeholders.
+The optimizer SHALL rewrite a keyless aggregate with one non-distinct `COUNT(*)` or count of the relationship ID, over an extension in one direction from a node scan with no properties, with no filter, into the native `COUNT_REL_TABLE` operator. The relationship must have one label. Degree, chain, anti-edge chain, and reachable count rewrites are placeholders.
 
 #### Scenario: Direct count
 - **WHEN** `MATCH (a:Person)-[k:knows]->(b:Person) RETURN COUNT(*)` is optimized
@@ -317,6 +325,10 @@ The optimizer SHALL rewrite a keyless aggregate with one non-distinct `COUNT(*)`
 #### Scenario: Filtered count is not rewritten
 - **WHEN** the same statement has a filter on `a`
 - **THEN** no `COUNT_REL_TABLE` is created
+
+#### Scenario: Anti-edge chain stays a mark join
+- **WHEN** an LSQB q9-shaped query, a two-hop chain with a negated closing edge, an internal-ID inequality and a further hop under `COUNT(*)`, is optimized
+- **THEN** the plan keeps its mark join and `NOT` filter, and the trace reports that the anti-edge chain rewrite declined as a placeholder
 
 ### Requirement: Existence rewrite
 For a keyless aggregate with one `COUNT` or `COUNT(DISTINCT)` consumed only as `> 0`, whose counted expression is `*` or provably non-null, the optimizer SHALL insert a limit of one row below the aggregate. It SHALL then remove the existence candidate. It MUST NOT apply when the counted expression may be null, including a node, relationship or property introduced by an optional match.
@@ -446,7 +458,7 @@ The hash-join semi-mask pass MUST NOT place a mask on a scan or extension below 
 - **THEN** the result is the persons 5 and 10, with 1 and 3 workers
 
 ### Requirement: Correlated subquery unnest solver
-The `CorrelatedSubqueryUnnestSolver` pass SHALL run at its native position, as native does. For each hash join whose probe child is an accumulate, it SHALL set the dependency to `BUILD_DEPENDS_ON_PROBE` and the direction to `PROBE_TO_BUILD`. It SHALL link every expressions scan in the build side to that accumulate, then solve the accumulate's child with the enclosing accumulate. An expressions scan left without an accumulate SHALL fail as a planner invariant violation.
+The `CorrelatedSubqueryUnnestSolver` pass SHALL run at its native position, as native does. For each hash join whose probe child is an accumulate, it SHALL set the dependency to `BUILD_DEPENDS_ON_PROBE` and the direction to `PROBE_TO_BUILD`. It SHALL link every expressions scan in the build side to that accumulate, then solve the accumulate's child with the enclosing accumulate. This SHALL hold for left, mark and count joins alike. An expressions scan left without an accumulate SHALL fail as a planner invariant violation.
 
 #### Scenario: Correlated optional leg is linked
 - **WHEN** `MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) RETURN a.ID, b.ID` is optimized
@@ -455,6 +467,14 @@ The `CorrelatedSubqueryUnnestSolver` pass SHALL run at its native position, as n
 #### Scenario: Chained correlated legs
 - **WHEN** two chained correlated optional legs are optimized
 - **THEN** each expressions scan is linked to the accumulate of its own join, never to the other's
+
+#### Scenario: Correlated subqueries are linked
+- **WHEN** a correlated expressions-scan `EXISTS` subquery and a correlated expressions-scan `COUNT` subquery are optimized
+- **THEN** each join carries `BUILD_DEPENDS_ON_PROBE` and `PROBE_TO_BUILD`, and its expressions scan reads its own probe side's accumulate
+
+#### Scenario: Nested correlated subqueries
+- **WHEN** a correlated subquery nested in a correlated subquery is optimized
+- **THEN** each expressions scan is linked to the accumulate of its own join
 
 #### Scenario: Unlinked expressions scan
 - **WHEN** a hand-built plan has an expressions scan outside the build side of a hash join over an accumulate
@@ -481,3 +501,22 @@ Every rewrite SHALL treat a build column of a `LEFT` join, and a column of an `O
 #### Scenario: Unused optional payload pruned
 - **WHEN** `MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) RETURN a.ID` is optimized
 - **THEN** the left join carries no build property payload, its node internal IDs stay, and the result still holds one row per match and one per unmatched person
+
+### Requirement: Mark and count joins in rewrites
+Every rewrite SHALL treat `MARK` and `COUNT` joins as native passes do. Neither join SHALL be removed by redundant-join removal, and neither produces nulls in native's `canBeNull`. Limit push-down and group-key predicate push-down SHALL stop at either join. Filter push-down SHALL keep a predicate over the mark or count above its join. Projection push-down SHALL project no payload of a mark join's build side, and SHALL treat a count join's build side as an inner join's.
+
+#### Scenario: Mark join kept
+- **WHEN** `MATCH (a:Person) WHERE (a)-[:knows]->(:Person) RETURN a.ID` is optimized
+- **THEN** the mark join remains, and the result equals the unoptimized plan's
+
+#### Scenario: Limit stops at a mark join
+- **WHEN** `MATCH (a:Person) WHERE NOT (a)-[:knows]->(:Person) RETURN a.ID LIMIT 3` is optimized
+- **THEN** no limit is pushed below the mark join, and the result holds three people without a `knows` edge
+
+#### Scenario: Predicate over the mark stays above
+- **WHEN** a plan filtering on `NOT` of a mark is optimized
+- **THEN** the filter stays above its mark join
+
+#### Scenario: Every pass preserves subquery results
+- **WHEN** every prefix of the native pass sequence, completed by factorization, runs over unnested, correlated, nested, negated and count subquery plans on seeded graphs with and without statistics
+- **THEN** each result equals the unoptimized plan's interpreter result

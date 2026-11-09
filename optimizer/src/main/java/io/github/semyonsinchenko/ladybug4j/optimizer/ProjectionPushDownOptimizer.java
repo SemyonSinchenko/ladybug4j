@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinCondition;
+import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
@@ -124,7 +125,13 @@ final class ProjectionPushDownOptimizer extends NativePass {
         }
         LogicalOperator probe = prune(join.probe(), inUse, context);
         LogicalOperator build = prune(join.build(), inUse, context);
-        yield join.withChildren(List.of(probe, prunedPayload(join, build, buildKeys, context)));
+        // Native projects no payload of a mark join's build side: it materializes none.
+        yield join.withChildren(
+            List.of(
+                probe,
+                join.joinType() == JoinType.MARK
+                    ? build
+                    : prunedPayload(join, build, buildKeys, context)));
       }
       // Native visitAccumulate leaves a non-regular accumulate alone.
       case Accumulate accumulate when accumulate.accumulateType() != AccumulateType.REGULAR ->
@@ -255,6 +262,7 @@ final class ProjectionPushDownOptimizer extends NativePass {
           AggregateFunctionExpression _,
           BoundExpression.PathExpression _,
           BoundExpression.LambdaExpression _,
+          BoundExpression.SubqueryExpression _,
           BoundExpression.VariableExpression _ -> {
         for (BoundExpression child : expression.children()) {
           collect(child, out);

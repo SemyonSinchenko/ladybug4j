@@ -158,7 +158,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-binder-binder",
         "ownership": [],
-        "supportedScope": "v0.22.1 binding of MATCH and OPTIONAL MATCH ... [WHERE] queries (an optional clause binds like MATCH, blocks match merging in its part, skips label pruning and makes its new variables nullable) with WITH parts (native projection checks and messages, star expansion, the scope reset to the projected names, WITH ... WHERE, fresh names for colliding aggregates, and the WITH projection rewrite of carried nodes and relationships) closed by RETURN, over NODE, REL, INTERNAL_ID, BOOL, INT64, STRING, and DATE, and LIST, ARRAY, STRUCT, MAP and UNION values whose every descendant is admitted, node and relationship values of directed patterns with the native field order and the LABEL rewrite for _LABEL, keyed by their internal ID for DISTINCT and grouping, RECURSIVE_REL values of named paths and recursive relationships over directed segments (comprehension projection lists, the native field union, intermediate nodes only for a recursive relationship), the path functions nodes, rels/relationships, is_trail, is_acyclic and two-argument properties, graph lists through size, extraction, slices, list_reverse, list_transform, list_filter and the quantifiers all, any, none and single, field access on node and relationship values that are not pattern variables, with struct literals, named arguments, struct field access and id() over structs, the list functions and lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native bind errors, the six comparisons over nested values (native's name-sensitive struct equality when two struct or union types differ only in their own names; names differing below the top level are unsupported), grouping, DISTINCT and COUNT keys, native unique names, scoping, label pruning, constant folding (nested constants through the caller's constant evaluator), variable-length patterns with native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the length rewrite, and error text; nested runtime casts and field-name relabeling fail with the unsupported-cast diagnostic, untyped NULL struct, map and union arguments native cannot bind with the unsupported-types diagnostic; node and relationship values of undirected patterns, inside other values or list functions, or with a property that is unreadable, has no common type, or is declared with a different type by one bound table fail with the unsupported-types diagnostic; COLLECT and the user functions label() and labels(), the one-argument properties() and the named-path cost() stay unsupported built-ins; path values over undirected segments or with conflicting field types, and comparisons, keys, DISTINCT, grouping and aggregates over paths, graph lists and graph values that are not pattern variables fail with the unsupported-types diagnostic; quantifier predicates that do not use their variable fail with the unsupported-expressions diagnostic; recursive relationships and named paths carried through WITH fail with the unsupported-expressions diagnostic and undirected carried relationships with the unsupported-types diagnostic; other valid constructs fail with stable diagnostics"
+        "supportedScope": "v0.22.1 binding of MATCH and OPTIONAL MATCH ... [WHERE] queries (an optional clause binds like MATCH, blocks match merging in its part, skips label pruning and makes its new variables nullable) with WITH parts (native projection checks and messages, star expansion, the scope reset to the projected names, WITH ... WHERE, fresh names for colliding aggregates, and the WITH projection rewrite of carried nodes and relationships) closed by RETURN, over NODE, REL, INTERNAL_ID, BOOL, INT64, STRING, and DATE, and LIST, ARRAY, STRUCT, MAP and UNION values whose every descendant is admitted, node and relationship values of directed patterns with the native field order and the LABEL rewrite for _LABEL, keyed by their internal ID for DISTINCT and grouping, RECURSIVE_REL values of named paths and recursive relationships over directed segments (comprehension projection lists, the native field union, intermediate nodes only for a recursive relationship), the path functions nodes, rels/relationships, is_trail, is_acyclic and two-argument properties, graph lists through size, extraction, slices, list_reverse, list_transform, list_filter and the quantifiers all, any, none and single, field access on node and relationship values that are not pattern variables, with struct literals, named arguments, struct field access and id() over structs, the list functions and lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native bind errors, the six comparisons over nested values (native's name-sensitive struct equality when two struct or union types differ only in their own names; names differing below the top level are unsupported), grouping, DISTINCT and COUNT keys, native unique names, scoping, label pruning, three-valued NOT, EXISTS and COUNT subqueries and pattern expressions (native binding order, saved scope, unique names, the COUNT_STAR projection; excluded in an OPTIONAL MATCH WHERE, a lambda or quantifier body, an unprojected ORDER BY key, and with recursive relationships or named paths inside), constant folding (nested constants through the caller's constant evaluator), variable-length patterns with native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the length rewrite, and error text; nested runtime casts and field-name relabeling fail with the unsupported-cast diagnostic, untyped NULL struct, map and union arguments native cannot bind with the unsupported-types diagnostic; node and relationship values of undirected patterns, inside other values or list functions, or with a property that is unreadable, has no common type, or is declared with a different type by one bound table fail with the unsupported-types diagnostic; COLLECT and the user functions label() and labels(), the one-argument properties() and the named-path cost() stay unsupported built-ins; path values over undirected segments or with conflicting field types, and comparisons, keys, DISTINCT, grouping and aggregates over paths, graph lists and graph values that are not pattern variables fail with the unsupported-types diagnostic; quantifier predicates that do not use their variable fail with the unsupported-expressions diagnostic; recursive relationships and named paths carried through WITH fail with the unsupported-expressions diagnostic and undirected carried relationships with the unsupported-types diagnostic; other valid constructs fail with stable diagnostics"
       },
       {
         "area": "binder",
@@ -583,7 +583,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "SSA nodes in scalar post-order with types, nullability, encoding, row domain, effects, errors, source spans, last uses, actions, and typed constant slots; validated at construction; filters, projections, comparisons, AND, IS_NOT_NULL, CONTAINS, and TO_DATE"
+        "supportedScope": "SSA nodes in scalar post-order with types, nullability, encoding, row domain, effects, errors, source spans, last uses, actions, and typed constant slots; validated at construction; filters, projections, comparisons, AND, NOT, IS_NOT_NULL, CONTAINS, and TO_DATE"
       },
       {
         "area": "codegen",
@@ -1285,7 +1285,7 @@
         "ownership": [
           "WORKER_LOCAL"
         ],
-        "supportedScope": "literal, reference, function, lambda parameter, and list lambda evaluators for the implemented overloads (the six comparisons over BOOL, INT64, DATE, STRING, INTERNAL_ID, and query-admitted LIST, ARRAY, STRUCT, MAP and UNION values, three-valued AND, IS NOT NULL, CONTAINS, string-to-date conversion, the list functions of change 109, and the struct, map and union functions of change 112, where map keys and values keep fixed-width nulls, extracting an inactive union member is null, and a null map key never matches MAP_EXTRACT, three recorded divergences from native's lost information) over all, indexed, and bitmask selections with v0.22.1 results, nulls, filter selections, and first errors"
+        "supportedScope": "literal, reference, function, lambda parameter, and list lambda evaluators for the implemented overloads (the six comparisons over BOOL, INT64, DATE, STRING, INTERNAL_ID, and query-admitted LIST, ARRAY, STRUCT, MAP and UNION values, three-valued AND and NOT, IS NOT NULL, CONTAINS, string-to-date conversion, the list functions of change 109, and the struct, map and union functions of change 112, where map keys and values keep fixed-width nulls, extracting an inactive union member is null, and a null map key never matches MAP_EXTRACT, three recorded divergences from native's lost information) over all, indexed, and bitmask selections with v0.22.1 results, nulls, filter selections, and first errors"
       },
       {
         "area": "expression",
@@ -1519,7 +1519,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "one descriptor per implemented overload's physical types: the six comparisons over BOOL, INT64, DATE, STRING, INTERNAL_ID, LIST, and ARRAY, AND, IS_NOT_NULL, CONTAINS, TO_DATE, the list kernels per list form and element physical type, each naming its fusion boundary, COUNT, COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, INT32, and STRING"
+        "supportedScope": "one descriptor per implemented overload's physical types: the six comparisons over BOOL, INT64, DATE, STRING, INTERNAL_ID, LIST, and ARRAY, AND, NOT, IS_NOT_NULL, CONTAINS, TO_DATE, the list kernels per list form and element physical type, each naming its fusion boundary, COUNT, COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, INT32, and STRING"
       },
       {
         "area": "function",
@@ -1597,7 +1597,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "v0.22.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, DATE, and query-admitted LIST, ARRAY, STRUCT, MAP and UNION values (struct or union names differing below the top level unsupported); the struct, map and union functions STRUCT_PACK, STRUCT_EXTRACT (over STRUCT, NODE and REL values), MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, and UNION_EXTRACT; the list functions LIST_CREATION, ARRAY_VALUE, SIZE/CARDINALITY, LIST_EXTRACT/LIST_ELEMENT, LIST_SLICE/ARRAY_SLICE, LIST_CONTAINS/LIST_HAS/ARRAY_CONTAINS/ARRAY_HAS, LIST_POSITION/LIST_INDEXOF/ARRAY_POSITION/ARRAY_INDEXOF, LIST_CONCAT/LIST_CAT/ARRAY_CONCAT/ARRAY_CAT, LIST_APPEND/ARRAY_APPEND/ARRAY_PUSH_BACK, LIST_PREPEND/ARRAY_PREPEND/ARRAY_PUSH_FRONT, LIST_REVERSE, RANGE over INT64, LIST_TRANSFORM, LIST_FILTER, and the quantifiers ALL, ANY, None and Single with native overload order (string overloads, and RANGE over other integers, unimplemented); the path functions NODES, RELS/RELATIONSHIPS, IS_TRAIL, IS_ACYCLIC and the two-argument PROPERTIES (the one-argument PROPERTIES unimplemented); three-valued AND, IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, DATE, and STRING, each aggregate with its DISTINCT form and native result type; other native overloads registered unimplemented; the ID rewrite over node and relationship patterns, the LENGTH rewrite over paths and the COST rewrite's native message; native function name list"
+        "supportedScope": "v0.22.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, DATE, and query-admitted LIST, ARRAY, STRUCT, MAP and UNION values (struct or union names differing below the top level unsupported); the struct, map and union functions STRUCT_PACK, STRUCT_EXTRACT (over STRUCT, NODE and REL values), MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, and UNION_EXTRACT; the list functions LIST_CREATION, ARRAY_VALUE, SIZE/CARDINALITY, LIST_EXTRACT/LIST_ELEMENT, LIST_SLICE/ARRAY_SLICE, LIST_CONTAINS/LIST_HAS/ARRAY_CONTAINS/ARRAY_HAS, LIST_POSITION/LIST_INDEXOF/ARRAY_POSITION/ARRAY_INDEXOF, LIST_CONCAT/LIST_CAT/ARRAY_CONCAT/ARRAY_CAT, LIST_APPEND/ARRAY_APPEND/ARRAY_PUSH_BACK, LIST_PREPEND/ARRAY_PREPEND/ARRAY_PUSH_FRONT, LIST_REVERSE, RANGE over INT64, LIST_TRANSFORM, LIST_FILTER, and the quantifiers ALL, ANY, None and Single with native overload order (string overloads, and RANGE over other integers, unimplemented); the path functions NODES, RELS/RELATIONSHIPS, IS_TRAIL, IS_ACYCLIC and the two-argument PROPERTIES (the one-argument PROPERTIES unimplemented); three-valued AND and NOT, IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, DATE, and STRING, each aggregate with its DISTINCT form and native result type; other native overloads registered unimplemented; the ID rewrite over node and relationship patterns, the LENGTH rewrite over paths and the COST rewrite's native message; native function name list"
       },
       {
         "area": "function",
@@ -1615,7 +1615,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-scalar-functions",
         "ownership": [],
-        "supportedScope": "v0.22.1 per-value comparisons over INT64, DATE, BOOL, INTERNAL_ID, and byte strings, three-valued AND, CONTAINS, and IS_NOT_NULL"
+        "supportedScope": "v0.22.1 per-value comparisons over INT64, DATE, BOOL, INTERNAL_ID, and byte strings, three-valued AND and NOT, CONTAINS, and IS_NOT_NULL"
       },
       {
         "area": "function",
@@ -2184,7 +2184,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-optimizer-pass-correlated-subquery-unnest-solver",
         "ownership": [],
-        "supportedScope": "sets BUILD_DEPENDS_ON_PROBE and PROBE_TO_BUILD on every left join over an accumulate, whose build-side expressions scans read that accumulate"
+        "supportedScope": "sets BUILD_DEPENDS_ON_PROBE and PROBE_TO_BUILD on every left, mark, count or other hash join over an accumulate, whose build-side expressions scans read that accumulate"
       },
       {
         "area": "optimizer",
@@ -2192,7 +2192,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-optimizer-pass-count-rel-table-optimizer",
         "ownership": [],
-        "supportedScope": "first run: the basic COUNT_REL_TABLE rewrite of a keyless COUNT(*) or COUNT(rel._ID) over one unfiltered single-label extension from a property-free scan; placeholder sub-rules: anti-edge count, extend-chain count, reachable count, active-bound count, sorted-offset count, constant-SUM count, second-run degree top-k"
+        "supportedScope": "first run: the basic COUNT_REL_TABLE rewrite of a keyless COUNT(*) or COUNT(rel._ID) over one unfiltered single-label extension from a property-free scan; the anti-edge chain rewrite of a negated mark join is a placeholder named in the trace; placeholder sub-rules: anti-edge count, extend-chain count, reachable count, active-bound count, sorted-offset count, constant-SUM count, second-run degree top-k"
       },
       {
         "area": "optimizer",
@@ -2232,7 +2232,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-optimizer-pass-hash-join-sip-optimizer",
         "ownership": [],
-        "supportedScope": "build-to-probe and probe-to-build semi masks on node scans and neighbour extensions of inner hash joins, probe-to-build masks of left joins (none for a correlated optional leg), and probe-to-build node-scan masks of intersections; no mask below a limit, skip, limited order-by or capped distinct, where native v0.22.1 masks and changes the kept rows; placeholder sub-rules: probe-to-build limit variant, path masks"
+        "supportedScope": "build-to-probe and probe-to-build semi masks on node scans and neighbour extensions of inner hash joins, probe-to-build masks of left, mark and count joins (none for a correlated optional leg or subquery), and probe-to-build node-scan masks of intersections; no mask below a limit, skip, limited order-by or capped distinct, where native v0.22.1 masks and changes the kept rows; placeholder sub-rules: probe-to-build limit variant, path masks"
       },
       {
         "area": "optimizer",
@@ -2256,7 +2256,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-optimizer-pass-projection-push-down-optimizer",
         "ownership": [],
-        "supportedScope": "drops unused scan and extension properties and hash-join build payload, including a left join's; keeps every join condition's keys and an optional accumulate's subtree; placeholder sub-rules: accumulate pruning, order-by pruning, intersect-build pruning"
+        "supportedScope": "drops unused scan and extension properties and hash-join build payload, including a left or count join's, never a mark join's, which materializes none; keeps every join condition's keys and an optional accumulate's subtree; placeholder sub-rules: accumulate pruning, order-by pruning, intersect-build pruning"
       },
       {
         "area": "optimizer",
@@ -2280,7 +2280,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-optimizer-pass-remove-unnecessary-join-optimizer",
         "ownership": [],
-        "supportedScope": "drops a bare property-free scan on the build, then the probe, side of an inner join whose kept side's keys an optional match cannot null"
+        "supportedScope": "drops a bare property-free scan on the build, then the probe, side of an inner join whose kept side's keys an optional match cannot null; never a left, mark or count join"
       },
       {
         "area": "optimizer",
@@ -2452,6 +2452,14 @@
       },
       {
         "area": "parser",
+        "contract": "ParsedSubqueryExpression",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-parsed-subquery-expression",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
         "contract": "ParsedVariableExpression",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-parser-parsed-variable-expression",
@@ -2464,7 +2472,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-parser-parser",
         "ownership": [],
-        "supportedScope": "Ladybug v0.22.1 grammar and diagnostics; transforms the read-only MATCH/WHERE/RETURN subset of the 30 benchmark queries plus list literals, IN, list indexing and slices, lambda arguments, struct literals and named arguments, and the quantifiers ALL, ANY, NONE and SINGLE as functions over a list and a lambda, WITH query parts, and OPTIONAL MATCH clauses; other accepted syntax fails as UnsupportedSyntax"
+        "supportedScope": "Ladybug v0.22.1 grammar and diagnostics; transforms the read-only MATCH/WHERE/RETURN subset of the 30 benchmark queries plus list literals, IN, list indexing and slices, lambda arguments, struct literals and named arguments, and the quantifiers ALL, ANY, NONE and SINGLE as functions over a list and a lambda, WITH query parts, OPTIONAL MATCH clauses, and EXISTS and COUNT subqueries and pattern expressions; other accepted syntax fails as UnsupportedSyntax"
       },
       {
         "area": "parser",
@@ -2614,6 +2622,14 @@
       },
       {
         "area": "parser",
+        "contract": "SubqueryType",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-subquery-type",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.22.1 native enum codes"
+      },
+      {
+        "area": "parser",
         "contract": "UnsupportedClauses",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-parser-unsupported-clauses",
@@ -2690,7 +2706,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-planner-correlated-scans",
         "ownership": [],
-        "supportedScope": "native CorrelatedSubqueryUnnestSolver links: each expressions scan in a left join's build side reads the accumulate on its probe side"
+        "supportedScope": "native CorrelatedSubqueryUnnestSolver links: each expressions scan in the build side of a hash join of any type reads the accumulate on its probe side"
       },
       {
         "area": "planner",
@@ -2766,7 +2782,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-planner-join-condition",
         "ownership": [],
-        "supportedScope": "native probe/build key pairs; node-ID pairs map, value pairs of optional legs correlated through a non-ID expression are planned and fail at mapping"
+        "supportedScope": "native probe/build key pairs; node-ID pairs map, value pairs of optional legs and subqueries correlated through a non-ID expression are planned and fail at mapping"
       },
       {
         "area": "planner",
@@ -2782,7 +2798,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-planner-join-type",
         "ownership": [],
-        "supportedScope": "native codes; every kind is representable, INNER and LEFT are supported"
+        "supportedScope": "native codes; every kind is representable and supported: INNER, LEFT, MARK with its mark expression, and COUNT"
       },
       {
         "area": "planner",
@@ -2870,7 +2886,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-planner-planner",
         "ownership": [],
-        "supportedScope": "deterministic statistics-free reference plans for MATCH ... [WHERE] queries with WITH parts closed by RETURN, each part planned on the previous one with its projection body and predicate filter, a later MATCH joined on the carried node IDs with ID-only scans of the carried nodes (an uncorrelated one as a cross product), including recursive extends planned as native's appendRecursiveExtend, with path tracking and a path-property probe with its node and relationship build sides exactly when a path value is used, OPTIONAL MATCH planned as native planOptionalMatch (an OPTIONAL_ accumulate as the first clause, an OPTIONAL_ cross product when uncorrelated, and a left join of an unnested or an expressions-scan correlated leg; a primary-key lookup leg is unsupported), and assembly of a complete plan from chosen query-graph plans; cost-based join order and access selection are optimizer scope"
+        "supportedScope": "deterministic statistics-free reference plans for MATCH ... [WHERE] queries with WITH parts closed by RETURN, each part planned on the previous one with its projection body and predicate filter, a later MATCH joined on the carried node IDs with ID-only scans of the carried nodes (an uncorrelated one as a cross product), including recursive extends planned as native's appendRecursiveExtend, with path tracking and a path-property probe with its node and relationship build sides exactly when a path value is used, OPTIONAL MATCH planned as native planOptionalMatch (an OPTIONAL_ accumulate as the first clause, an OPTIONAL_ cross product when uncorrelated, and a left join of an unnested or an expressions-scan correlated leg; a primary-key lookup leg is unsupported), EXISTS and COUNT subqueries planned as native planSubquery where a filter or projection reads them (a MARK join for EXISTS, an aggregate and a COUNT join for COUNT, over an unnested or an expressions-scan correlated subquery, and a cross product when uncorrelated), and assembly of a complete plan from chosen query-graph plans; cost-based join order and access selection are optimizer scope"
       },
       {
         "area": "planner",
@@ -3170,7 +3186,7 @@
           "IMMUTABLE_PLAN",
           "WORKER_LOCAL"
         ],
-        "supportedScope": "inner and left equi-joins on node internal-ID keys over the shared hash table: a hash-partitioned build merged per partition without copies, 64-bit entry references, a direct-address or per-partition tag-filtered chained table chosen once from exact build facts, first-match unflat and one-match-per-batch flat probes, list payload groups restored unflat, and a flat left probe that null-extends unmatched, null-keyed and empty-build probe tuples; joins on other keys, including optional legs correlated through a property, and MARK and COUNT joins are not mapped"
+        "supportedScope": "inner, left, mark and count equi-joins on node internal-ID keys over the shared hash table: a hash-partitioned build merged per partition without copies, 64-bit entry references, a direct-address or per-partition tag-filtered chained table chosen once from exact build facts, first-match unflat and one-match-per-batch flat probes, list payload groups restored unflat, and a flat left probe that null-extends unmatched, null-keyed and empty-build probe tuples, a mark probe writing a non-null BOOL mark per flat tuple or per selected unflat position (false for a null key), and a flat count probe writing 0 for an unmatched tuple; joins on other keys, including optional legs and subqueries correlated through a property, are not mapped"
       },
       {
         "area": "processor",

@@ -105,7 +105,7 @@ class KernelCoverageTest {
         checked++;
       }
     }
-    assertEquals(34 * 2, checked);
+    assertEquals(35 * 2, checked);
   }
 
   /** A one-node filter region over the descriptor's physical input types. */
@@ -167,6 +167,7 @@ class KernelCoverageTest {
           GREATER_THAN,
           GREATER_THAN_EQUALS,
           AND,
+          NOT,
           IS_NOT_NULL,
           CONTAINS ->
           implementation.name();

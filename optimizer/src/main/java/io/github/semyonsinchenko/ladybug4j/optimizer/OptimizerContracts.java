@@ -142,17 +142,21 @@ public final class OptimizerContracts {
             "strips every flatten before the rewrites (Factorization.strip)"),
         pass(
             "CorrelatedSubqueryUnnestSolver",
-            "sets BUILD_DEPENDS_ON_PROBE and PROBE_TO_BUILD on every left join over an accumulate,"
-                + " whose build-side expressions scans read that accumulate"),
+            "sets BUILD_DEPENDS_ON_PROBE and PROBE_TO_BUILD on every left, mark, count or other"
+                + " hash join over an accumulate, whose build-side expressions scans read that"
+                + " accumulate"),
         pass(
             "RemoveUnnecessaryJoinOptimizer",
             "drops a bare property-free scan on the build, then the probe, side of an inner join"
-                + " whose kept side's keys an optional match cannot null"),
+                + " whose kept side's keys an optional match cannot null; never a left, mark or"
+                + " count join"),
         placeholder("optimizer", "UnwindDedupOptimizer", id("UnwindDedupOptimizer")),
         partialPass(
             "CountRelTableOptimizer",
             "first run: the basic COUNT_REL_TABLE rewrite of a keyless COUNT(*) or COUNT(rel._ID) "
-                + "over one unfiltered single-label extension from a property-free scan"),
+                + "over one unfiltered single-label extension from a property-free scan; the "
+                + "anti-edge chain rewrite of a negated mark join is a placeholder named in the "
+                + "trace"),
         placeholder(
             "optimizer", "ForeignJoinPushDownOptimizer", id("ForeignJoinPushDownOptimizer")),
         pass(
@@ -171,8 +175,8 @@ public final class OptimizerContracts {
         partialPass(
             "ProjectionPushDownOptimizer",
             "drops unused scan and extension properties and hash-join build payload, including a"
-                + " left join's; keeps every join condition's keys and an optional accumulate's"
-                + " subtree"),
+                + " left or count join's, never a mark join's, which materializes none; keeps every"
+                + " join condition's keys and an optional accumulate's subtree"),
         placeholder("optimizer", "OrderByPushDownOptimizer", id("OrderByPushDownOptimizer")),
         pass(
             "LimitPushDownOptimizer",
@@ -182,8 +186,9 @@ public final class OptimizerContracts {
         partialPass(
             "HashJoinSIPOptimizer",
             "build-to-probe and probe-to-build semi masks on node scans and neighbour "
-                + "extensions of inner hash joins, probe-to-build masks of left joins (none for a "
-                + "correlated optional leg), and probe-to-build node-scan masks of "
+                + "extensions of inner hash joins, probe-to-build masks of left, mark and count "
+                + "joins (none for a correlated optional leg or subquery), and probe-to-build "
+                + "node-scan masks of "
                 + "intersections; no mask below a limit, skip, limited order-by or capped "
                 + "distinct, where native v0.22.1 masks and changes the kept rows"),
         pass(

@@ -174,7 +174,7 @@ public final class FunctionContracts {
               + " the quantifiers ALL, ANY, None and Single with native overload order (string"
               + " overloads, and RANGE over other integers, unimplemented); the path functions"
               + " NODES, RELS/RELATIONSHIPS, IS_TRAIL, IS_ACYCLIC and the two-argument PROPERTIES"
-              + " (the one-argument PROPERTIES unimplemented); three-valued AND,"
+              + " (the one-argument PROPERTIES unimplemented); three-valued AND and NOT,"
               + " IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM and"
               + " AVG over INT64, and MIN and MAX over BOOL, INT64, DATE, and STRING, each"
               + " aggregate with its DISTINCT form and native result type; other native overloads"
@@ -275,7 +275,7 @@ public final class FunctionContracts {
           "LBJ-function-scalar-functions",
           Set.of(),
           "v0.22.1 per-value comparisons over INT64, DATE, BOOL, INTERNAL_ID, and byte strings, "
-              + "three-valued AND, CONTAINS, and IS_NOT_NULL");
+              + "three-valued AND and NOT, CONTAINS, and IS_NOT_NULL");
 
   /** Native date parsing and rendering. */
   public static final SupportEntry DATE_PARSER =
@@ -324,7 +324,7 @@ public final class FunctionContracts {
           "LBJ-function-kernel-descriptors",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "one descriptor per implemented overload's physical types: the six comparisons over "
-              + "BOOL, INT64, DATE, STRING, INTERNAL_ID, LIST, and ARRAY, AND, IS_NOT_NULL, "
+              + "BOOL, INT64, DATE, STRING, INTERNAL_ID, LIST, and ARRAY, AND, NOT, IS_NOT_NULL, "
               + "CONTAINS, TO_DATE, the list kernels per list form and element physical type, each"
               + " naming its fusion boundary, COUNT, COUNT_STAR, SUM and AVG over INT64, and MIN"
               + " and MAX over BOOL, INT64, INT32, and STRING");

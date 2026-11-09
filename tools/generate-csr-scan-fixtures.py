@@ -1513,6 +1513,20 @@ def graph_rated():
     return [(i * 3, 7000 + (i * 5) % len(GRAPH_S_ROWS), score) for i, score in enumerate(scores)]
 
 
+def graph_follows():
+    """FOLLOWS(FROM P TO P) over persons 0..35 (change 117): i -> i+1, i -> i+2 unless i % 3 == 0,
+    so most two-hop chains close a triangle, and i+1 -> i back when i % 4 == 0. Persons 0..5 carry
+    the existing TAGGED edges, so the LSQB q8- and q9-shaped captures have rows."""
+    edges = []
+    for i in range(35):
+        edges.append((i, i + 1))
+        if i < 34 and i % 3 != 0:
+            edges.append((i, i + 2))
+        if i % 4 == 0:
+            edges.append((i + 1, i))
+    return edges
+
+
 def write_csv_quoted(path, header, rows):
     """CSV with every non-null value quoted, so lists and dates parse as one field."""
     with path.open("w") as handle:
@@ -1529,6 +1543,7 @@ def build_graph_values_db(binary, db_path, history_dir, tmp_dir):
     knows_csv, pq_csv, qp_csv = tmp_dir / "knows.csv", tmp_dir / "pq.csv", tmp_dir / "qp.csv"
     tagged_csv = tmp_dir / "tagged.csv"
     s_csv, rated_csv = tmp_dir / "s.csv", tmp_dir / "rated.csv"
+    follows_csv = tmp_dir / "follows.csv"
     write_csv_quoted(p_csv, ["id", "name", "age", "born", "score", "tags"],
                      [graph_p_row(i) for i in range(GRAPH_P_ROWS)])
     write_csv_quoted(q_csv, ["id", "born", "name", "flag"],
@@ -1544,8 +1559,9 @@ def build_graph_values_db(binary, db_path, history_dir, tmp_dir):
     write_csv_quoted(s_csv, ["id", "d", "f", "u8", "u16", "u32", "u64", "i8", "i16"],
                      GRAPH_S_ROWS)
     write_csv_quoted(rated_csv, ["from", "to", "score"], graph_rated())
-    # S and RATED come after every other table, so the earlier tables keep their table IDs and
-    # every capture over them stays byte-identical.
+    write_csv_quoted(follows_csv, ["from", "to"], graph_follows())
+    # S and RATED (change 114), then FOLLOWS (change 117), come after every other table, so the
+    # earlier tables keep their table IDs and every capture over them stays byte-identical.
     statements = [
         "CALL threads=1;",
         "CREATE NODE TABLE P(id INT64, name STRING, age INT64, born DATE, score INT32, "
@@ -1569,11 +1585,14 @@ def build_graph_values_db(binary, db_path, history_dir, tmp_dir):
         "COPY S FROM '<s.csv>' (HEADER=true);",
         "CREATE REL TABLE RATED(FROM P TO S, score DOUBLE, MANY_MANY);",
         "COPY RATED FROM '<rated.csv>' (HEADER=true);",
+        "CREATE REL TABLE FOLLOWS(FROM P TO P, MANY_MANY);",
+        "COPY FOLLOWS FROM '<follows.csv>' (HEADER=true);",
         "CHECKPOINT;",
         ":quit",
     ]
     paths = {f"<{path.name}>": str(path) for path in
-             (p_csv, q_csv, m_csv, t_csv, knows_csv, pq_csv, qp_csv, tagged_csv, s_csv, rated_csv)}
+             (p_csv, q_csv, m_csv, t_csv, knows_csv, pq_csv, qp_csv, tagged_csv, s_csv, rated_csv,
+              follows_csv)}
     script = []
     for statement in statements:
         for placeholder, path in paths.items():
@@ -1599,6 +1618,7 @@ def build_graph_values_db(binary, db_path, history_dir, tmp_dir):
             "S": {"rows": len(GRAPH_S_ROWS), "properties": "id INT64, d DOUBLE, f FLOAT, "
                   "u8 UINT8, u16 UINT16, u32 UINT32, u64 UINT64, i8 INT8, i16 INT16"},
             "RATED": {"rows": len(graph_rated()), "pairs": ["P->S"], "properties": "score DOUBLE"},
+            "FOLLOWS": {"rows": len(graph_follows()), "pairs": ["P->P"], "properties": ""},
         },
     }
 
@@ -1737,6 +1757,45 @@ GRAPH_QUERIES = [
     ("optional-lsqb-q7-shape",
      "MATCH (a:P) OPTIONAL MATCH (a)<-[:KNOWS]-(k:P) OPTIONAL MATCH (a)-[:LIKES]->(q:Q) "
      "RETURN count(*);"),
+    # EXISTS and COUNT subqueries and pattern expressions (change 117) over FOLLOWS.
+    ("subquery-exists-where",
+     "MATCH (a:P) WHERE a.id < 40 AND EXISTS { MATCH (a)-[:FOLLOWS]->(b:P) WHERE b.age > 40 } "
+     "RETURN a.id ORDER BY a.id;"),
+    ("subquery-exists-projection",
+     "MATCH (a:P) WHERE a.id < 40 RETURN a.id, EXISTS { MATCH (a)-[:FOLLOWS]->(:P)-[:FOLLOWS]->(a) "
+     "} AS back ORDER BY a.id;"),
+    ("subquery-count-projection",
+     "MATCH (a:P) WHERE a.id < 40 RETURN a.id, COUNT { MATCH (a)-[:FOLLOWS]->(b:P) } AS n "
+     "ORDER BY a.id;"),
+    ("subquery-count-with-where",
+     "MATCH (a:P) WITH a, COUNT { MATCH (a)-[:FOLLOWS]->(b:P) } AS n WHERE n > 1 "
+     "RETURN a.id, n ORDER BY a.id;"),
+    ("subquery-correlated",
+     "MATCH (a:P) WHERE a.id < 40 RETURN a.id, COUNT { MATCH (a)-[:FOLLOWS]->(b:P)-[:FOLLOWS]->(c:P) "
+     "WHERE id(c) <> id(a) } AS n ORDER BY a.id;"),
+    ("subquery-property-correlated",
+     "MATCH (a:P) WHERE a.id < 40 AND EXISTS { MATCH (a)-[:FOLLOWS]->(b:P) WHERE b.age > a.age } "
+     "RETURN a.id ORDER BY a.id;"),
+    ("subquery-nested",
+     "MATCH (a:P) WHERE a.id < 40 AND EXISTS { MATCH (a)-[:FOLLOWS]->(b:P) WHERE EXISTS { "
+     "MATCH (b)-[:KNOWS]->(c:P) } } RETURN a.id ORDER BY a.id;"),
+    ("subquery-empty",
+     "MATCH (a:P) WHERE a.id < 10 RETURN a.id, EXISTS { MATCH (a)-[:FOLLOWS]->(b:P) WHERE "
+     "b.id < 0 } AS e, COUNT { MATCH (a)-[:FOLLOWS]->(b:P) WHERE b.id < 0 } AS n ORDER BY a.id;"),
+    ("subquery-negated-pattern",
+     "MATCH (a:P)-[:FOLLOWS]->(b:P) WHERE NOT (b)-[:FOLLOWS]->(a) RETURN count(*);"),
+    ("subquery-plain-pattern",
+     "MATCH (a:P) WHERE (a)<-[:FOLLOWS]-() RETURN a.id ORDER BY a.id;"),
+    ("subquery-null-correlated-node",
+     "MATCH (a:P) WHERE a.id < 12 OPTIONAL MATCH (a)-[:FOLLOWS]->(b:P) WHERE b.id > 3 "
+     "RETURN a.id, b.id, EXISTS { MATCH (b)-[:TAGGED]->(t:T) } AS e, "
+     "COUNT { MATCH (b)-[:FOLLOWS]->(c:P) } AS n ORDER BY a.id, b.id;"),
+    ("subquery-lsqb-q8-shape",
+     "MATCH (t1:T)<-[:TAGGED]-(p1:P)-[:FOLLOWS]->(p2:P)-[:TAGGED]->(t2:T) "
+     "WHERE NOT (p2)-[:TAGGED]->(t1) AND t1.id <> t2.id RETURN count(*);"),
+    ("subquery-lsqb-q9-shape",
+     "MATCH (p1:P)-[:FOLLOWS]->(p2:P)-[:FOLLOWS]->(p3:P)-[:TAGGED]->(t:T) "
+     "WHERE NOT (p1)-[:FOLLOWS]->(p3) AND id(p1) <> id(p3) RETURN count(*);"),
 ]
 
 GRAPH_REFUSALS = [
@@ -1852,9 +1911,10 @@ def generate_graph_values() -> int:
         "database": f"{GRAPH_DB}/{GRAPH_DB}",
         "databaseSha256": sha256_bytes(db_path.read_bytes()),
         "generator": "python3 tools/generate-csr-scan-fixtures.py --database graph-values-db",
-        "generatedAt": "2026-11-08",
+        "generatedAt": "2026-11-09",
         "change": "113-add-node-and-rel-values; path captures 114-add-path-values; "
-        "WITH captures 115-add-with-clause",
+        "WITH captures 115-add-with-clause; FOLLOWS and subquery captures "
+        "117-add-exists-and-count-subqueries",
         "oracle": {
             "assetUrl": identity["assetUrl"],
             "assetSha256": identity["assetSha256"],
@@ -1874,6 +1934,7 @@ def generate_graph_values() -> int:
             "fixtures/native-v49/provenance/path-values-native-facts.md",
             "fixtures/native-v49/provenance/with-clause-native-facts.md",
             "fixtures/native-v49/provenance/optional-match-native-facts.md",
+            "fixtures/native-v49/provenance/subquery-native-facts.md",
         ],
     }
     files = record_files(fixture_files())

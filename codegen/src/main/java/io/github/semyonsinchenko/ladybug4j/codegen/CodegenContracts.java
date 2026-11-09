@@ -22,8 +22,8 @@ public final class CodegenContracts {
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "SSA nodes in scalar post-order with types, nullability, encoding, row domain, effects,"
               + " errors, source spans, last uses, actions, and typed constant slots; validated at"
-              + " construction; filters, projections, comparisons, AND, IS_NOT_NULL, CONTAINS, and"
-              + " TO_DATE");
+              + " construction; filters, projections, comparisons, AND, NOT, IS_NOT_NULL, CONTAINS,"
+              + " and TO_DATE");
 
   /** The ABI of generated stage classes. */
   public static final SupportEntry COMPILED_STAGE =

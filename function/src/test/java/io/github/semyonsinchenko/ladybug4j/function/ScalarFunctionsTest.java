@@ -61,6 +61,13 @@ class ScalarFunctionsTest {
   }
 
   @Test
+  void notTruthTable() {
+    assertEquals(FALSE, ScalarFunctions.not(TRUE));
+    assertEquals(TRUE, ScalarFunctions.not(FALSE));
+    assertEquals(NULL, ScalarFunctions.not(NULL));
+  }
+
+  @Test
   void comparisonsFollowOrderAndPropagateNull() {
     for (int op = 0; op < OPERATORS.length; op++) {
       ScalarImplementation operator = OPERATORS[op];

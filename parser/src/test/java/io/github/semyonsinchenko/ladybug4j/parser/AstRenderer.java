@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLambdaExpress
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedOperatorExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedPropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedSubqueryExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedVariableExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.NodePattern;
@@ -144,18 +145,22 @@ final class AstRenderer {
     for (ReadingClause clause : clauses) {
       MatchClause match = (MatchClause) clause;
       open("MatchClause type=" + match.matchClauseType(), match.span());
-      for (PatternElement element : match.patternElements()) {
-        open("PatternElement path=" + optional(element.pathName()), element.span());
-        node(element.firstNode());
-        for (PatternElementChain chain : element.chains()) {
-          open("Chain", chain.span());
-          rel(chain.relationship());
-          node(chain.node());
-          close();
-        }
+      patternElements(match.patternElements());
+      optionalChild("where", match.where());
+      close();
+    }
+  }
+
+  private void patternElements(List<PatternElement> elements) {
+    for (PatternElement element : elements) {
+      open("PatternElement path=" + optional(element.pathName()), element.span());
+      node(element.firstNode());
+      for (PatternElementChain chain : element.chains()) {
+        open("Chain", chain.span());
+        rel(chain.relationship());
+        node(chain.node());
         close();
       }
-      optionalChild("where", match.where());
       close();
     }
   }
@@ -210,6 +215,7 @@ final class AstRenderer {
                   + function.distinct();
           case ParsedLambdaExpression lambda ->
               "Lambda variables=" + quote(String.join(",", lambda.variableNames()));
+          case ParsedSubqueryExpression subquery -> "Subquery type=" + subquery.subqueryType();
         };
     open(head + " raw=" + quote(expression.rawName()), expression.span());
     for (ParsedExpression child : expression.children()) {
@@ -217,6 +223,10 @@ final class AstRenderer {
     }
     if (expression instanceof ParsedLambdaExpression lambda) {
       expression(lambda.body());
+    }
+    if (expression instanceof ParsedSubqueryExpression subquery) {
+      patternElements(subquery.patternElements());
+      optionalChild("where", subquery.where());
     }
     close();
   }

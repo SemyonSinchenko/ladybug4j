@@ -89,6 +89,17 @@ final class WithProjectionRewriter {
       case PropertyExpression property -> add(property);
       case NodeExpression node -> node.properties().forEach(this::add);
       case RelExpression rel -> rel.properties().forEach(this::add);
+      // Native visitSubqueryExpr: the internal ID of every non-empty, non-recursive relationship,
+      // then the predicate. A subquery has no expression children natively, so its nodes' internal
+      // IDs are not collected.
+      case BoundExpression.SubqueryExpression subquery -> {
+        for (RelExpression rel : subquery.queryRels()) {
+          if (!rel.entries().isEmpty() && !rel.isRecursive()) {
+            add(rel.internalId());
+          }
+        }
+        subquery.where().ifPresent(this::collect);
+      }
       case BoundExpression.PathExpression _,
           BoundExpression.LiteralExpression _,
           BoundExpression.ScalarFunctionExpression _,
@@ -154,7 +165,8 @@ final class WithProjectionRewriter {
             BoundExpression.ScalarFunctionExpression _,
             BoundExpression.AggregateFunctionExpression _,
             BoundExpression.VariableExpression _,
-            BoundExpression.LambdaExpression _ -> {
+            BoundExpression.LambdaExpression _,
+            BoundExpression.SubqueryExpression _ -> {
           if (names.add(expression.uniqueName()) || !keys) {
             result.add(expression);
           }

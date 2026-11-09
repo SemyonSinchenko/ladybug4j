@@ -78,6 +78,7 @@ final class Shapes {
               "GREATER_THAN",
               "GREATER_THAN_EQUALS",
               "AND",
+              "NOT",
               "IS_NOT_NULL" ->
               ExpressionType.valueOf(name);
           default -> ExpressionType.FUNCTION;

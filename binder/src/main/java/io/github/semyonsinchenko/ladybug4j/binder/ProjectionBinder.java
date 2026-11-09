@@ -210,7 +210,8 @@ final class ProjectionBinder {
                 BoundExpression.ScalarFunctionExpression _,
                 AggregateFunctionExpression _,
                 BoundExpression.VariableExpression _,
-                BoundExpression.LambdaExpression _ ->
+                BoundExpression.LambdaExpression _,
+                BoundExpression.SubqueryExpression _ ->
                 "";
           };
     };
@@ -373,7 +374,10 @@ final class ProjectionBinder {
   private void bindOrderBy(
       List<SortItem> items, List<BoundExpression> orderBy, List<Boolean> ascending) {
     for (SortItem item : items) {
-      BoundExpression expression = expressions.bind(item.expression());
+      // A projected column resolves from the scope; any other subquery key is excluded.
+      BoundExpression expression =
+          expressions.bindExcludingSubqueries(
+              item.expression(), "an ORDER BY key that is not a projected column");
       if (UNORDERABLE.contains(expression.type().id())) {
         throw new BinderException(
             BINDER

@@ -4,12 +4,12 @@ Depends on: 107-add-adaptive-tiered-compilation.
 
 ## Why
 
-`OR`, `NOT`, arithmetic, and `CASE` have no scalar kernels yet, so they are neither supported nor generated.
+`OR`, arithmetic, and `CASE` have no scalar kernels yet, so they are neither supported nor generated.
 
 ## What Changes
 
 - Scalar kernels with native semantics:
-  - three-valued `OR`/`NOT`;
+  - three-valued `OR` (`NOT` moved to change 117 on 2026-11-09);
   - `+ - * / %` with native overflow and division-by-zero behavior and error order,
     over the supported numeric types;
   - simple and searched `CASE`.
@@ -35,5 +35,5 @@ None.
 
 ## Impact
 
-`function`, `expression`, `binder`. Support-matrix: OR, NOT, IS NULL, arithmetic and
+`function`, `expression`, `binder`. Support-matrix: OR, IS NULL, arithmetic and
 CASE move from PLACEHOLDER to IMPLEMENTED.

@@ -73,6 +73,7 @@ final class ListFunctionBinder {
           GREATER_THAN,
           GREATER_THAN_EQUALS,
           AND,
+          NOT,
           IS_NOT_NULL,
           CONTAINS,
           TO_DATE,

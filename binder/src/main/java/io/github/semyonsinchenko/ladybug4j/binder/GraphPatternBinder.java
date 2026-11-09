@@ -625,6 +625,14 @@ final class GraphPatternBinder {
         out.add(rel.dstNodeName());
       }
       case PathExpression path -> out.add(path.uniqueName());
+      case BoundExpression.SubqueryExpression subquery -> {
+        for (NodeExpression node : subquery.queryNodes()) {
+          out.add(node.uniqueName());
+        }
+        if (subquery.predicate() != null) {
+          collectDependentVariables(subquery.predicate(), out);
+        }
+      }
       case LiteralExpression _,
           io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression _,
           io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression _,

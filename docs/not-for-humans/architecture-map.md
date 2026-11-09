@@ -136,7 +136,7 @@ native counterpart to claim.
 | `LBJ-binder-recursive-path` | `binder.RecursivePath` | recursive pattern surface of `src/include/binder` | deferred: recursive path binding placeholder |
 | `LBJ-binder-stale-binding` | `binder.StaleBindingException` | JVM prepared-statement dependency check | stale catalog or registry rejection |
 | `LBJ-binder-unsupported-casts` | `binder.UnsupportedCasts` | `src/binder/expression_binder.cpp` (`forceCast`, `implicitCast`) | deferred: runtime casts |
-| `LBJ-binder-unsupported-expressions` | `binder.UnsupportedExpressions` | `src/binder/bind_expression` boolean, null, and string operators | deferred: operators outside the subset |
+| `LBJ-binder-unsupported-expressions` | `binder.UnsupportedExpressions` | `src/binder/bind_expression` boolean, null, and string operators | deferred: operators outside the subset, and subqueries in an OPTIONAL MATCH WHERE, a lambda or quantifier body, or an unprojected ORDER BY key |
 | `LBJ-binder-unsupported-literals` | `binder.UnsupportedLiterals` | `src/binder/bind_expression/bind_literal_expression.cpp` | deferred: DOUBLE/INT128/UINT128 literals |
 | `LBJ-binder-unsupported-patterns` | `binder.UnsupportedPatterns` | `src/binder/bind/bind_graph_pattern.cpp`, `src/binder/bind/read/bind_match.cpp` | deferred: non-reproducible pattern forms |
 | `LBJ-binder-unsupported-types` | `binder.UnsupportedTypes` | `src/include/common/types/types.h` types outside the benchmark set | deferred: non-benchmark type operations |
@@ -332,7 +332,7 @@ native counterpart to claim.
 | `LBJ-main-write-path` | `main.WritePath` | write surface of `src/main`/`src/include/main/connection.h` | deferred: API write placeholder |
 | `LBJ-optimizer-pass` | `optimizer.OptimizerPass` | pass surface of `src/include/optimizer` (one `*_optimizer.h` per pass) | one native pass or Ladybug4j step |
 | `LBJ-optimizer-pass-remove-factorization-rewriter` | `optimizer.pass.RemoveFactorizationRewriter` | `src/optimizer/remove_factorization_rewriter.cpp` | implemented: flatten strip |
-| `LBJ-optimizer-pass-correlated-subquery-unnest-solver` | `optimizer.pass.CorrelatedSubqueryUnnestSolver` | `src/optimizer/correlated_subquery_unnest_solver.cpp` | build-depends-on-probe SIP for correlated optional legs |
+| `LBJ-optimizer-pass-correlated-subquery-unnest-solver` | `optimizer.pass.CorrelatedSubqueryUnnestSolver` | `src/optimizer/correlated_subquery_unnest_solver.cpp` | build-depends-on-probe SIP for correlated optional legs and subqueries |
 | `LBJ-optimizer-pass-remove-unnecessary-join-optimizer` | `optimizer.pass.RemoveUnnecessaryJoinOptimizer` | `src/optimizer/remove_unnecessary_join_optimizer.cpp` | implemented: bare-scan join sides dropped |
 | `LBJ-optimizer-pass-unwind-dedup-optimizer` | `optimizer.pass.UnwindDedupOptimizer` | `src/optimizer/unwind_dedup_optimizer.cpp` | placeholder: no UNWIND or MERGE |
 | `LBJ-optimizer-pass-count-rel-table-optimizer` | `optimizer.pass.CountRelTableOptimizer` | `src/optimizer/count_rel_table_optimizer.cpp` | partial: basic COUNT_REL_TABLE; other count rewrites placeholders |
@@ -372,6 +372,7 @@ native counterpart to claim.
 | `LBJ-parser-parsed-literal-expression` | `parser.expression.ParsedLiteralExpression` | `src/include/parser/expression/parsed_literal_expression.h` | typed literal |
 | `LBJ-parser-parsed-operator-expression` | `parser.expression.ParsedOperatorExpression` | base `ParsedExpression` of `src/include/parser/expression/parsed_expression.h` | boolean, comparison, and null-test operators |
 | `LBJ-parser-parsed-property-expression` | `parser.expression.ParsedPropertyExpression` | `src/include/parser/expression/parsed_property_expression.h` | property lookup |
+| `LBJ-parser-parsed-subquery-expression` | `parser.expression.ParsedSubqueryExpression` | `src/include/parser/expression/parsed_subquery_expression.h` | EXISTS or COUNT subquery and pattern expression: type, pattern elements, WHERE |
 | `LBJ-parser-parsed-variable-expression` | `parser.expression.ParsedVariableExpression` | `src/include/parser/expression/parsed_variable_expression.h` | variable reference |
 | `LBJ-parser-parser` | `parser.Parser` | `src/include/parser/parser.h`, `src/parser/parser.cpp` | partial: benchmark read subset; other syntax fails as unsupported |
 | `LBJ-parser-parser-exception` | `parser.ParserException` | `src/include/common/exception/parser.h` and `src/parser/antlr_parser/*` | native diagnostic text, line, and offset |
@@ -392,8 +393,9 @@ native counterpart to claim.
 | `LBJ-parser-source-span` | `parser.SourceSpan` | JVM-specific (no native counterpart) | code-point span on the original input |
 | `LBJ-parser-statement` | `parser.Statement` | `src/include/parser/statement.h` | statement root |
 | `LBJ-parser-statement-type` | `parser.StatementType` | `src/include/common/enums/statement_type.h` | native uint8 codes |
+| `LBJ-parser-subquery-type` | `parser.expression.SubqueryType` | `src/include/common/enums/subquery_type.h` | native codes |
 | `LBJ-parser-unsupported-clauses` | `parser.UnsupportedSyntax (clause category)` | clause transforms of `src/parser/transform/` | deferred: UNION, WITH, OPTIONAL MATCH, UNWIND, CALL, LOAD FROM, updating clauses, hints, RETURN * |
-| `LBJ-parser-unsupported-expressions` | `parser.UnsupportedSyntax (expression category)` | `src/parser/transform/transform_expression.cpp` | deferred: arithmetic, unary, bitwise, regex, list, struct, CASE, CAST, parameters, subqueries, patterns, quantifiers, lambdas, named arguments, `.*` |
+| `LBJ-parser-unsupported-expressions` | `parser.UnsupportedSyntax (expression category)` | `src/parser/transform/transform_expression.cpp` | deferred: arithmetic, unary, bitwise, regex, list, struct, CASE, CAST, parameters, quantifiers, lambdas, named arguments, `.*` |
 | `LBJ-parser-unsupported-patterns` | `parser.UnsupportedSyntax (pattern category)` | `src/parser/transform/transform_graph_pattern.cpp` | deferred: named paths, recursive relationships |
 | `LBJ-parser-unsupported-statements` | `parser.UnsupportedSyntax (statement category)` | statement dispatch of `src/parser/transformer.cpp` | deferred: every non-QUERY statement and EXPLAIN/PROFILE |
 | `LBJ-parser-unsupported-syntax` | `parser.UnsupportedSyntax` | JVM-specific (no native counterpart) | stable feature identifiers |
@@ -409,7 +411,7 @@ native counterpart to claim.
 | `LBJ-planner-index-access-mode` | `planner.IndexAccessMode` | JVM-specific (no native counterpart) | native or rebuilt index of a chosen scan |
 | `LBJ-planner-invariant` | `planner.PlannerInvariantException` | JVM-specific (no native counterpart) | planner defect, never a user diagnostic |
 | `LBJ-planner-join-order-enumerator` | `planner.JoinOrderEnumerator` | `src/planner/plan/plan_join_order.cpp`, `src/include/planner/join_order_enumerator_context.h` | native DP; canonical or cost-based retention |
-| `LBJ-planner-join-type` | `planner.JoinType` | `src/include/common/enums/join_type.h` | native codes; every kind representable, INNER and LEFT supported |
+| `LBJ-planner-join-type` | `planner.JoinType` | `src/include/common/enums/join_type.h` | native codes; every kind representable and supported: INNER, LEFT, MARK with its mark, COUNT |
 | `LBJ-planner-join-condition` | `planner.JoinCondition` | `join_condition_t` in `src/include/planner/operator/logical_hash_join.h` | probe/build key pair; value pairs planned for optional legs, not mapped |
 | `LBJ-planner-correlated-scans` | `planner.CorrelatedScans` | `src/optimizer/correlated_subquery_unnest_solver.cpp` | expressions-scan to accumulate links, derived rather than stored |
 | `LBJ-planner-logical-operator` | `planner.LogicalOperator` | `src/include/planner/operator/logical_operator.h` and the emitted `logical_*` operators | sealed records with native schema derivation; checks at checkpoints |
@@ -437,7 +439,7 @@ native counterpart to claim.
 | `LBJ-planner-sip-direction` | `planner.SipDirection` | `src/include/planner/operator/sip/side_way_info_passing.h` | native codes; forced direction unsupported |
 | `LBJ-planner-sip-info` | `planner.SipInfo` | `SIPInfo` in `src/include/planner/operator/sip/side_way_info_passing.h` | hash-join and intersect SIP |
 | `LBJ-planner-subgraph-plan-retention` | `planner.SubgraphPlanRetention` | `src/include/planner/subplans_table.h` | retention boundary |
-| `LBJ-planner-unsupported-plans` | `planner.UnsupportedPlans` | `src/planner/plan` clause planners | deferred: optional match, recursive paths, subqueries, UNWIND, UNION, table functions, DDL, writes, non-inner joins, optional accumulate, path masks, recursive and GDS mask targets, forced SIP, secondary index scans |
+| `LBJ-planner-unsupported-plans` | `planner.UnsupportedPlans` | `src/planner/plan` clause planners | deferred: the optional-match primary-key lookup leg, shortest paths, UNWIND, UNION, table functions, DDL, writes, path masks, recursive and GDS mask targets, forced SIP, secondary index scans |
 | `LBJ-processor-accumulate-factorized` | `processor.FactorizedAccumulate` | `src/processor/map/map_accumulate.cpp` (unflat-column `FactorizedTable`) | deferred: accumulate with unflat payloads |
 | `LBJ-processor-aggregate` | `processor.Aggregate` | `src/processor/operator/aggregate`, `src/processor/map/map_aggregate.cpp` | hash and simple aggregate sinks with finalize folded into shared state, and their result scans; the scan merges one partition's runs per morsel |
 | `LBJ-processor-count-rel-table` | `processor.CountRelTable` | `src/processor/operator/scan/count_rel_table.cpp` | deferred to stage 22 |
@@ -455,7 +457,7 @@ native counterpart to claim.
 | `LBJ-processor-factorized-table-scan` | `processor.FactorizedTableScan` | `src/processor/operator/table_scan/ftable_scan_function.cpp` | accumulated-table scan source |
 | `LBJ-processor-filter` | `processor.Filter` | `src/processor/operator/filter.cpp` | in-place predicate filter |
 | `LBJ-processor-flatten` | `processor.Flatten` | `src/processor/operator/flatten.cpp` | one position at a time, selection restored |
-| `LBJ-processor-hash-join` | `processor.HashJoin` | `src/processor/operator/hash_join` | inner join on node internal IDs: `HashJoinBuild` sink, `HashJoinProbe` over the shared `HashTable` (direct or chained); other keys and join types deferred |
+| `LBJ-processor-hash-join` | `processor.HashJoin` | `src/processor/operator/hash_join` | inner, left, mark and count joins on node internal IDs: `HashJoinBuild` sink, `HashJoinProbe` over the shared `HashTable` (direct or chained); other keys deferred |
 | `LBJ-processor-hash-table` | `processor.HashTable` | `JoinHashTable` in `src/processor/operator/hash_join/join_hash_table.cpp`, `AggregateHashTable` in `src/processor/operator/aggregate/aggregate_hash_table.cpp`, `BaseHashTable` in `src/processor/result/base_hash_table.cpp` | one off-heap table partitioned by hash bits and merged per partition, Arrow-layout columns, 64-bit references, insert-or-find through a bounded worker directory whose resets seal runs; native keeps one unpartitioned table per operator |
 | `LBJ-processor-intersect` | `processor.Intersect` | `src/processor/operator/intersect` | deferred |
 | `LBJ-processor-limit` | `processor.Limit` | `src/processor/operator/limit.cpp` | shared-counter limit |

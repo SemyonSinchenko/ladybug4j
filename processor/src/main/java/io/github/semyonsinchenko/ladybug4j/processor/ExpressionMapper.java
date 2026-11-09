@@ -80,6 +80,10 @@ public final class ExpressionMapper {
       case BoundExpression.LambdaExpression lambda ->
           throw new PlannerInvariantException(
               "lambda " + lambda.render() + " outside a list lambda function");
+      // A planned subquery is a column of its mark or count join, read by its unique name above.
+      case BoundExpression.SubqueryExpression subquery ->
+          throw new PlannerInvariantException(
+              "subquery " + subquery.render() + " evaluated before it was planned");
       case AggregateFunctionExpression aggregate ->
           throw new PlannerInvariantException(
               "aggregate "
@@ -202,6 +206,10 @@ public final class ExpressionMapper {
       case BoundExpression.LambdaExpression lambda ->
           throw new PlannerInvariantException(
               "lambda " + lambda.render() + " outside a list lambda function");
+      // A planned subquery is a column of its mark or count join, read by its unique name above.
+      case BoundExpression.SubqueryExpression subquery ->
+          throw new PlannerInvariantException(
+              "subquery " + subquery.render() + " evaluated before it was planned");
       case AggregateFunctionExpression aggregate ->
           throw new PlannerInvariantException(
               "aggregate " + aggregate.render() + " reached a recursive edge predicate");

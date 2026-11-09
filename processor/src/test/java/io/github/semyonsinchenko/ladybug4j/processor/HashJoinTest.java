@@ -1153,6 +1153,65 @@ class HashJoinTest {
     }
   }
 
+  /**
+   * A mark or count join whose probe tuples alternate between a key inside and one outside the
+   * build's dense range; a count build stores each key once.
+   */
+  private PhysicalPlan markOrCountBudgetPlan(
+      boolean flat, int probeBatches, HashJoinProbe.Mode mode) {
+    long[][] probe = new long[2048][];
+    for (int i = 0; i < probe.length; i++) {
+      long offset = (i * 7L) % 2000;
+      probe[i] = JoinTestPlans.id(7, (i / 3) % 2 == 0 ? offset : 2000 + offset);
+    }
+    return JoinTestPlans.singleKeyMarkOrCount(
+        List.of(
+            IdSource.of(0, SelectionForm.ALL, mode == HashJoinProbe.Mode.COUNT, dense(7, 0, 2000))),
+        new IdSource(2, new long[][][] {probe}, null, SelectionForm.BITMASK, false, probeBatches),
+        flat,
+        mode,
+        JoinTestPlans.counting());
+  }
+
+  @Test
+  void markAndCountProbeAllocationBudget() {
+    // Change 117: matched and unmatched probe tuples alike stay within the shell budget, for the
+    // flat and unflat mark probes and the flat count probe.
+    long budget = 3 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
+    record Shape(boolean flat, HashJoinProbe.Mode mode) {}
+    for (Shape shape :
+        List.of(
+            new Shape(true, HashJoinProbe.Mode.MARK),
+            new Shape(false, HashJoinProbe.Mode.MARK),
+            new Shape(true, HashJoinProbe.Mode.COUNT))) {
+      int join = shape.flat() ? 4 : 3;
+      for (boolean direct : new boolean[] {true, false}) {
+        String what =
+            shape.mode() + (shape.flat() ? " flat" : " unflat") + " join, direct=" + direct;
+        try (TaskScheduler scheduler = TaskScheduler.create(1)) {
+          // 683 selected probe tuples per batch: 342 match, 341 do not; each is emitted once.
+          QueryProfile profile =
+              runAll(
+                  markOrCountBudgetPlan(shape.flat(), 1, shape.mode()),
+                  options(1, direct),
+                  scheduler);
+          assertEquals(direct ? "DIRECT" : "CHAINED", profile.joinVariant(1), what);
+          assertEquals(342, profile.get(QueryProfile.Metric.MATCHES, join), what);
+          assertEquals(683, profile.get(QueryProfile.Metric.SELECTED_ROWS, join), what);
+        }
+        long owners =
+            perBatch(
+                markOrCountBudgetPlan(shape.flat(), 4, shape.mode()),
+                markOrCountBudgetPlan(shape.flat(), 404, shape.mode()),
+                options(1, direct),
+                join,
+                what,
+                budget);
+        assertEquals(0, owners, what + ": no native allocation per probe batch");
+      }
+    }
+  }
+
   @Test
   void eachProbeShapeStaysWithinTheShellBudgetPerBatch() {
     assertProbeBudget(false, true, "direct");

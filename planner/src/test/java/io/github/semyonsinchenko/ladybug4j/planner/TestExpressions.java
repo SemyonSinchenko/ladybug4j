@@ -8,8 +8,11 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpres
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyInfo;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.SubqueryExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.binder.PathSemantic;
+import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
+import io.github.semyonsinchenko.ladybug4j.binder.QueryGraphCollection;
 import io.github.semyonsinchenko.ladybug4j.binder.RecursiveInfo;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryId;
@@ -18,6 +21,7 @@ import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.SubqueryType;
 import java.util.List;
 import java.util.Map;
 
@@ -239,6 +243,31 @@ final class TestExpressions {
         "COUNT(" + (distinct ? "DISTINCT " : "") + child.uniqueName() + ")",
         overload,
         List.of(child),
+        null,
+        SPAN);
+  }
+
+  /**
+   * An {@code EXISTS} subquery over {@code graph}, named and projected as the binder names it:
+   * {@code COUNT_STAR() > 0} under the subquery's unique name.
+   */
+  static SubqueryExpression exists(String uniqueName, String rawName, QueryGraph graph) {
+    var countStarOverload =
+        REGISTRY.lookup("COUNT_STAR").orElseThrow().matchAggregate(List.of(), false);
+    AggregateFunctionExpression countStar =
+        new AggregateFunctionExpression(
+            uniqueName + "_COUNT_STAR", countStarOverload, List.of(), null, SPAN);
+    ScalarFunctionExpression projection =
+        comparison(ExpressionType.GREATER_THAN, countStar, int64(uniqueName + "_0", 0))
+            .withUniqueName(uniqueName);
+    return new SubqueryExpression(
+        uniqueName,
+        rawName,
+        SubqueryType.EXISTS,
+        new QueryGraphCollection(List.of(graph)),
+        null,
+        countStar,
+        projection,
         null,
         SPAN);
   }

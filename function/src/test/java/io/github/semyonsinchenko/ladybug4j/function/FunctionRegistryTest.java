@@ -82,6 +82,7 @@ class FunctionRegistryTest {
             "MIN",
             "NODES",
             "NONE",
+            "NOT",
             "NOT_EQUALS",
             "PROPERTIES",
             "RANGE",
@@ -125,8 +126,8 @@ class FunctionRegistryTest {
     String fingerprint = HexFormat.of().formatHex(digest.digest());
     assertEquals(
         List.of(
-            "ladybug4j-functions-v0.22.1-change114",
-            "745e82de346a24fae662adadbc3c9d3bbb49a46249e36a18a067f0d3a5d90f8b"),
+            "ladybug4j-functions-v0.22.1-change117",
+            "10c5e4492b7823be09bc5b798d00b2cd53ffc4f50f9d48fba1c9eabc5d2e99ee"),
         List.of(FunctionRegistry.VERSION, fingerprint),
         "the registry changed: bump FunctionRegistry.VERSION and pin the new fingerprint");
   }
@@ -297,6 +298,10 @@ class FunctionRegistryTest {
     assertEquals(NullRule.THREE_VALUED_AND, and.nullRule());
     FunctionOverload isNotNull = registry.lookup("IS_NOT_NULL").orElseThrow().overloads().get(0);
     assertEquals(NullRule.NEVER_NULL_INPUT_SENSITIVE, isNotNull.nullRule());
+    FunctionOverload not = registry.lookup("NOT").orElseThrow().overloads().get(0);
+    assertEquals(NullRule.PROPAGATE, not.nullRule());
+    assertEquals(List.of(LogicalTypeId.BOOL), not.parameterTypes());
+    assertEquals(ScalarImplementation.NOT, not.scalarImplementation());
   }
 
   @Test
@@ -309,6 +314,7 @@ class FunctionRegistryTest {
     // Operators are expression types natively, not catalog functions.
     assertEquals(Optional.empty(), registry.nativeEntryKind("AND"));
     assertEquals(Optional.empty(), registry.nativeEntryKind("IS_NOT_NULL"));
+    assertEquals(Optional.empty(), registry.nativeEntryKind("NOT"));
     UnsupportedFeatureException failure =
         assertThrows(UnsupportedFeatureException.class, () -> UnsupportedBuiltin.reject("LOWER"));
     assertEquals("LBJ-function-unsupported-builtin", failure.diagnosticId());

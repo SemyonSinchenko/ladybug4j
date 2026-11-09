@@ -10,7 +10,9 @@ import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLambdaExpress
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedOperatorExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedPropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedSubqueryExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedVariableExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.SubqueryType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ArrowDirection;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClauseType;
@@ -255,11 +257,16 @@ final class Transformer {
     NodePattern firstNode = transformNodePattern(ctx.oC_NodePattern());
     List<PatternElementChain> chains = new ArrayList<>();
     for (CypherParser.OC_PatternElementChainContext chain : ctx.oC_PatternElementChain()) {
-      RelPattern relationship = transformRelationshipPattern(chain.oC_RelationshipPattern());
-      NodePattern node = transformNodePattern(chain.oC_NodePattern());
-      chains.add(new PatternElementChain(relationship, node, span(chain)));
+      chains.add(transformPatternElementChain(chain));
     }
     return new PatternElement(pathName, firstNode, chains, span);
+  }
+
+  private PatternElementChain transformPatternElementChain(
+      CypherParser.OC_PatternElementChainContext ctx) {
+    RelPattern relationship = transformRelationshipPattern(ctx.oC_RelationshipPattern());
+    NodePattern node = transformNodePattern(ctx.oC_NodePattern());
+    return new PatternElementChain(relationship, node, span(ctx));
   }
 
   private NodePattern transformNodePattern(CypherParser.OC_NodePatternContext ctx) {
@@ -751,14 +758,44 @@ final class Transformer {
     } else if (ctx.oC_FunctionInvocation() != null) {
       return transformFunctionInvocation(ctx.oC_FunctionInvocation());
     } else if (ctx.oC_PathPatterns() != null) {
-      throw unsupported(UnsupportedSyntax.PATTERN_EXPRESSION, ctx);
+      return transformPathPatterns(ctx.oC_PathPatterns());
     } else if (ctx.oC_ExistCountSubquery() != null) {
-      throw unsupported(UnsupportedSyntax.SUBQUERY, ctx);
+      return transformExistCountSubquery(ctx.oC_ExistCountSubquery());
     } else if (ctx.oC_Quantifier() != null) {
       return transformQuantifier(ctx.oC_Quantifier());
     }
     return new ParsedVariableExpression(
         transformVariable(ctx.oC_Variable()), ctx.getText(), span(ctx));
+  }
+
+  /** Native {@code transformPathPattern}: a pattern expression is an {@code EXISTS} subquery. */
+  private ParsedExpression transformPathPatterns(CypherParser.OC_PathPatternsContext ctx) {
+    NodePattern firstNode = transformNodePattern(ctx.oC_NodePattern());
+    List<PatternElementChain> chains = new ArrayList<>();
+    for (CypherParser.OC_PatternElementChainContext chain : ctx.oC_PatternElementChain()) {
+      chains.add(transformPatternElementChain(chain));
+    }
+    PatternElement element = new PatternElement(Optional.empty(), firstNode, chains, span(ctx));
+    return new ParsedSubqueryExpression(
+        SubqueryType.EXISTS, List.of(element), Optional.empty(), ctx.getText(), span(ctx));
+  }
+
+  /**
+   * Native {@code transformExistCountSubquery}. Native accepts a join hint inside the braces;
+   * Ladybug4j rejects it as it does on a {@code MATCH}.
+   */
+  private ParsedExpression transformExistCountSubquery(
+      CypherParser.OC_ExistCountSubqueryContext ctx) {
+    SubqueryType type = ctx.EXISTS() != null ? SubqueryType.EXISTS : SubqueryType.COUNT;
+    List<PatternElement> patternElements = transformPattern(ctx.oC_Pattern());
+    Optional<ParsedExpression> where =
+        ctx.oC_Where() == null
+            ? Optional.empty()
+            : Optional.of(transformExpression(ctx.oC_Where().oC_Expression()));
+    if (ctx.iC_Hint() != null) {
+      throw unsupported(UnsupportedSyntax.JOIN_HINT, ctx.iC_Hint());
+    }
+    return new ParsedSubqueryExpression(type, patternElements, where, ctx.getText(), span(ctx));
   }
 
   /**

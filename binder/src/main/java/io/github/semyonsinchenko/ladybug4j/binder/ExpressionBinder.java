@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PathExpression
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.SubqueryExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.VariableExpression;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
@@ -34,7 +35,10 @@ import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLambdaExpress
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedOperatorExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedPropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedSubqueryExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedVariableExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.SubqueryType;
+import io.github.semyonsinchenko.ladybug4j.parser.query.PatternElement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -51,9 +55,19 @@ final class ExpressionBinder {
   static final String CATALOG = "Catalog exception: ";
 
   private final BindingState state;
+  private final MatchBinder matches;
 
+  /**
+   * The match binder shares this expression binder, as native's binder and expression binder share
+   * one state: a subquery expression binds a graph pattern.
+   */
   ExpressionBinder(BindingState state) {
     this.state = state;
+    this.matches = new MatchBinder(this, new GraphPatternBinder(state, this));
+  }
+
+  MatchBinder matches() {
+    return matches;
   }
 
   /** Native {@code ExpressionBinder::bindExpression}: bind, simplify, then fold constants. */
@@ -69,12 +83,107 @@ final class ExpressionBinder {
           case ParsedLiteralExpression literal -> bindLiteral(literal);
           case ParsedVariableExpression variable -> bindVariable(variable);
           case ParsedLambdaExpression lambda -> bindLambdaPlaceholder(lambda);
+          case ParsedSubqueryExpression subquery -> bindSubquery(subquery);
         };
     expression = simplify(expression);
     if (needsFold(expression)) {
       return fold(expression);
     }
     return expression;
+  }
+
+  /**
+   * Native {@code bindSubqueryExpression}: save the scope, bind the pattern and its predicate, then
+   * name the subquery, its {@code COUNT_STAR} aggregate and, for {@code EXISTS}, the literal {@code
+   * 0}, in that order, and restore the scope. The projection takes the subquery's name; native's
+   * {@code setUniqueName} on the shared {@code COUNT_STAR} object renames the aggregate itself for
+   * {@code COUNT}.
+   */
+  private BoundExpression bindSubquery(ParsedSubqueryExpression parsed) {
+    String exclusion = state.subqueryExclusion;
+    BinderScope saved = state.scope.copy();
+    MatchBinder.Bound pattern =
+        matches.bindSubqueryPattern(parsed.patternElements(), parsed.where());
+    String uniqueName = state.uniqueName(parsed.rawName());
+    FunctionOverload countStarOverload =
+        state.registry.lookup("COUNT_STAR").orElseThrow().matchAggregate(List.of(), false);
+    String countStarName = state.uniqueName("COUNT_STAR");
+    boolean count = parsed.subqueryType() == SubqueryType.COUNT;
+    AggregateFunctionExpression countStar =
+        new AggregateFunctionExpression(
+            count ? uniqueName : countStarName, countStarOverload, List.of(), null, parsed.span());
+    BoundExpression projection = countStar;
+    if (!count) {
+      BoundExpression zero =
+          literal(new BoundValue.Int64Value(0), LogicalType.INT64, parsed.span());
+      projection =
+          ((ScalarFunctionExpression)
+                  bindComparison(
+                      ExpressionType.GREATER_THAN, List.of(countStar, zero), parsed.span()))
+              .withUniqueName(uniqueName);
+    }
+    state.scope.restore(saved);
+    requireSupportedSubquery(parsed, pattern.collection, exclusion);
+    state.subqueryGraphs.put(uniqueName, pattern.collection);
+    return new SubqueryExpression(
+        uniqueName,
+        parsed.rawName(),
+        parsed.subqueryType(),
+        pattern.collection.snapshot(),
+        pattern.predicate,
+        countStar,
+        projection,
+        null,
+        parsed.span());
+  }
+
+  /**
+   * The subquery shapes and positions this change does not plan (design P4 of change 117), checked
+   * after the subquery binds so a native error inside it takes precedence: a recursive relationship
+   * or a named path inside it, and a subquery in an {@code OPTIONAL MATCH} WHERE, a lambda or
+   * quantifier body, or an {@code ORDER BY} key that is not a projected column.
+   */
+  private static void requireSupportedSubquery(
+      ParsedSubqueryExpression parsed, QueryGraphState.Collection collection, String exclusion) {
+    for (PatternElement element : parsed.patternElements()) {
+      if (element.pathName().isPresent()) {
+        UnsupportedPatterns.reject(
+            "named path " + element.pathName().get() + " in subquery " + parsed.rawName());
+      }
+    }
+    for (QueryGraphState graph : collection.graphs) {
+      for (RelState rel : graph.rels) {
+        if (rel.recursive != null) {
+          UnsupportedPatterns.reject(
+              "recursive relationship " + rel.variableName + " in subquery " + parsed.rawName());
+        }
+      }
+    }
+    if (exclusion != null) {
+      UnsupportedExpressions.reject("subquery " + parsed.rawName() + " in " + exclusion);
+    }
+  }
+
+  /** Binds {@code parsed} where a subquery is excluded, naming the position for the diagnostic. */
+  BoundExpression bindExcludingSubqueries(ParsedExpression parsed, String position) {
+    String outer = state.subqueryExclusion;
+    state.subqueryExclusion = position;
+    try {
+      return bind(parsed);
+    } finally {
+      state.subqueryExclusion = outer;
+    }
+  }
+
+  /** {@link #bindWhere} where a subquery is excluded. */
+  BoundExpression bindWhereExcludingSubqueries(ParsedExpression parsed, String position) {
+    String outer = state.subqueryExclusion;
+    state.subqueryExclusion = position;
+    try {
+      return bindWhere(parsed);
+    } finally {
+      state.subqueryExclusion = outer;
+    }
   }
 
   /** Native {@code Binder::bindWhereExpression}. */
@@ -93,12 +202,12 @@ final class ExpressionBinder {
     }
     return switch (parsed.type()) {
       case AND -> bindAnd(children, parsed.span());
+      case NOT -> bindNot(children.get(0), parsed.span());
       case EQUALS, NOT_EQUALS, LESS_THAN, LESS_THAN_EQUALS, GREATER_THAN, GREATER_THAN_EQUALS ->
           bindComparison(parsed.type(), children, parsed.span());
       case IS_NOT_NULL -> bindIsNotNull(children.get(0), parsed.span());
       case OR,
           XOR,
-          NOT,
           IS_NULL,
           PROPERTY,
           LITERAL,
@@ -136,6 +245,22 @@ final class ExpressionBinder {
         casted,
         LogicalType.BOOL,
         nullable,
+        null,
+        span);
+  }
+
+  /**
+   * Native {@code bindBooleanExpression(NOT, ...)}: the operand cast to {@code BOOL}, null for a
+   * null operand.
+   */
+  private BoundExpression bindNot(BoundExpression child, SourceSpan span) {
+    BoundExpression cast = implicitCast(child, LogicalType.BOOL);
+    return new ScalarFunctionExpression(
+        ExpressionType.NOT,
+        operatorOverload("NOT"),
+        List.of(cast),
+        LogicalType.BOOL,
+        cast.nullable(),
         null,
         span);
   }
@@ -828,7 +953,7 @@ final class ExpressionBinder {
       state.bindingProjectionList = false;
       BoundExpression body;
       try {
-        body = bind(parsed.body());
+        body = bindExcludingSubqueries(parsed.body(), "a lambda or quantifier body");
       } finally {
         state.bindingProjectionList = bindingProjectionList;
       }
@@ -1246,7 +1371,8 @@ final class ExpressionBinder {
           PropertyExpression _,
           AggregateFunctionExpression _,
           VariableExpression _,
-          LambdaExpression _ ->
+          LambdaExpression _,
+          SubqueryExpression _ ->
           false;
     };
   }

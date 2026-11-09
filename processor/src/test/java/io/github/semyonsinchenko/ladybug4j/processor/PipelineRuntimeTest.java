@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -221,6 +222,125 @@ class PipelineRuntimeTest {
       for (int i = 0; i < values.size(); i++) {
         assertEquals(i / (second * multiplicity), values.get(i), threads + " at " + i);
       }
+    }
+  }
+
+  /**
+   * Change 117 (I7): the one-row-per-batch scan of an empty accumulate yields its row of nulls with
+   * a one-row window in every column, including the column of a single-state chunk, whose chunk the
+   * scan does not reset.
+   */
+  @Test
+  void theNullRowOfAnEmptyAccumulateCoversItsSingleStateColumn() {
+    TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 0, 1, SelectionForm.ALL);
+    ResultSetDescriptor childDescriptor = TestPlans.descriptor(1, 1);
+    ResultCollector accumulate =
+        new ResultCollector(
+            1,
+            source,
+            false,
+            List.of("v", "w"),
+            List.of(LogicalTypeId.INT64, LogicalTypeId.INT64),
+            List.of(new DataPos(0, 0), new DataPos(1, 0)),
+            new int[] {0, 1},
+            childDescriptor);
+    FactorizedTableScan scan =
+        new FactorizedTableScan(
+            2, accumulate, new int[] {0, 1}, new int[] {1}, new int[] {0}, new int[] {0, 1}, true);
+    WindowSink sink = new WindowSink(3, scan);
+    ResultSetDescriptor parentDescriptor =
+        new ResultSetDescriptor(
+            List.of(
+                new ResultSetDescriptor.ChunkDescriptor(
+                    false, false, List.of("v"), List.of(LogicalTypeId.INT64), false),
+                new ResultSetDescriptor.ChunkDescriptor(
+                    true, true, List.of("w"), List.of(LogicalTypeId.INT64), false)));
+    Pipeline child =
+        new Pipeline(0, List.of(source, accumulate), List.of(), childDescriptor, List.of());
+    Pipeline parent =
+        new Pipeline(1, List.of(scan, sink), List.of(child), parentDescriptor, List.of());
+    PhysicalPlan plan =
+        new PhysicalPlan(
+            sink,
+            List.of(child, parent),
+            List.of(source, accumulate, scan, sink),
+            List.of("v", "w"));
+    for (int threads : new int[] {1, 3}) {
+      ExecutionContext context = run(plan, threads);
+      List<String> windows = ((WindowSink.Shared) context.sharedStates()[3]).windows;
+      assertEquals(List.of("v: 1 null, w: 1 null"), windows, threads + " workers");
+    }
+  }
+
+  /** Records, per batch, the window size of slot 0 of chunks 0 and 1 and whether row 0 is null. */
+  private static final class WindowSink implements PhysicalOperator {
+    private final int id;
+    private final PhysicalOperator child;
+
+    WindowSink(int id, PhysicalOperator child) {
+      this.id = id;
+      this.child = child;
+    }
+
+    static final class Shared implements OperatorSharedState {
+      final List<String> windows = java.util.Collections.synchronizedList(new ArrayList<>());
+    }
+
+    @Override
+    public int id() {
+      return id;
+    }
+
+    @Override
+    public PhysicalOperatorType type() {
+      return PhysicalOperatorType.RESULT_COLLECTOR;
+    }
+
+    @Override
+    public List<PhysicalOperator> children() {
+      return List.of(child);
+    }
+
+    @Override
+    public boolean isSink() {
+      return true;
+    }
+
+    @Override
+    public OperatorSharedState createSharedState(ExecutionContext context) {
+      return new Shared();
+    }
+
+    @Override
+    public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
+      Shared shared = (Shared) worker.execution().sharedState(id);
+      return new Sink() {
+        @Override
+        public void execute() {
+          while (input.getNextTuple()) {
+            ValueVector v = worker.chunk(0).vector(0);
+            ValueVector w = worker.chunk(1).vector(0);
+            shared.windows.add(
+                "v: "
+                    + v.count()
+                    + (v.count() > 0 && v.isNull(0) ? " null" : "")
+                    + ", w: "
+                    + w.count()
+                    + (w.count() > 0 && w.isNull(0) ? " null" : ""));
+          }
+        }
+
+        @Override
+        public void combine() {}
+
+        @Override
+        public void close() {}
+      };
+    }
+
+    @Override
+    public String describe() {
+      return "window sink";
     }
   }
 

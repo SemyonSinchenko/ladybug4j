@@ -170,8 +170,8 @@ class OptionalMatchOptimizerTest {
         bind("MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) RETURN a.ID, b.ID");
     PassContext context = PassContext.create(statement, Optional.empty(), 0);
     assertThrows(PlannerInvariantException.class, () -> solver.apply(scan, context));
-    // The planned correlated leg as an inner join: its expressions scan is no longer in the build
-    // side of a left join over an accumulate. The left join itself is solved.
+    // The planned correlated leg with its sides swapped: its expressions scan is no longer in the
+    // build side of a hash join over an accumulate. The left join itself is solved.
     HashJoin left = leftJoin(Planner.plan(statement).root());
     HashJoin inner =
         new HashJoin(
@@ -179,11 +179,11 @@ class OptionalMatchOptimizerTest {
             left.valueConditions(),
             JoinType.INNER,
             SipInfo.NONE,
-            left.probe(),
             left.build(),
+            left.probe(),
             left.alternatives(),
             null);
-    assertEquals(1, collect(inner.build(), ExpressionsScan.class).size());
+    assertEquals(1, collect(inner.probe(), ExpressionsScan.class).size());
     PlannerInvariantException failure =
         assertThrows(PlannerInvariantException.class, () -> solver.apply(inner, context));
     assertTrue(failure.getMessage().contains("reads no outer accumulate"), failure.getMessage());
@@ -287,7 +287,7 @@ class OptionalMatchOptimizerTest {
     HashJoin left = leftJoin(optimized.plan().root());
     assertEquals(SipDependency.BUILD_DEPENDS_ON_PROBE, left.sipInfo().dependency());
     assertEquals(SemiMaskPosition.NONE, left.sipInfo().position());
-    assertTrue(optimized.trace().render().contains("SIP declined, correlated optional leg"));
+    assertTrue(optimized.trace().render().contains("SIP declined, correlated leg"));
   }
 
   @Test

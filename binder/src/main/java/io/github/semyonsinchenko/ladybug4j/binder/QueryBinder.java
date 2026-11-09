@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PathExpression
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.SubqueryExpression;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogNames;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
@@ -54,8 +55,7 @@ final class QueryBinder {
   QueryBinder(BindingState state) {
     this.state = state;
     this.expressions = new ExpressionBinder(state);
-    GraphPatternBinder patterns = new GraphPatternBinder(state, expressions);
-    this.matches = new MatchBinder(expressions, patterns);
+    this.matches = expressions.matches();
     this.projections = new ProjectionBinder(state, expressions);
   }
 
@@ -264,7 +264,8 @@ final class QueryBinder {
             ScalarFunctionExpression _,
             AggregateFunctionExpression _,
             BoundExpression.VariableExpression _,
-            BoundExpression.LambdaExpression _ -> {}
+            BoundExpression.LambdaExpression _,
+            BoundExpression.SubqueryExpression _ -> {}
       }
     }
   }
@@ -394,7 +395,8 @@ final class QueryBinder {
               function.type(),
               function.nullable(),
               function.alias(),
-              function.span());
+              function.span(),
+              function.fixedUniqueName());
       case AggregateFunctionExpression aggregate ->
           new AggregateFunctionExpression(
               aggregate.uniqueName(),
@@ -409,6 +411,17 @@ final class QueryBinder {
           lambda.isBound()
               ? lambda.bound(lambda.variables(), republishPatterns(lambda.body()))
               : lambda;
+      case SubqueryExpression subquery ->
+          new SubqueryExpression(
+              subquery.uniqueName(),
+              subquery.rawName(),
+              subquery.subqueryType(),
+              state.subqueryGraphs.get(subquery.uniqueName()).snapshot(),
+              subquery.predicate() == null ? null : republishPatterns(subquery.predicate()),
+              subquery.countStar(),
+              subquery.projection(),
+              subquery.alias(),
+              subquery.span());
     };
   }
 

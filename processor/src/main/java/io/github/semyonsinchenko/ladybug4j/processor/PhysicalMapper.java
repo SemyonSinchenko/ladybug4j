@@ -176,15 +176,8 @@ public final class PhysicalMapper {
   }
 
   private static void rejectHashJoin(LogicalOperator.HashJoin join) {
-    if (join.joinType() != JoinType.INNER && join.joinType() != JoinType.LEFT) {
-      throw HashJoin.reject(
-          "HASH_JOIN "
-              + join.joinType()
-              + " on "
-              + join.printExpressions()
-              + "; only INNER and LEFT joins on node internal IDs are mapped");
-    }
-    // An optional leg correlated through a non-ID expression (design P2 of change 116).
+    // An optional leg or a subquery correlated through a non-ID expression (design P2 of change
+    // 116, maintainer decision of change 117).
     if (!join.valueConditions().isEmpty()) {
       throw HashJoin.reject(
           "HASH_JOIN key "
@@ -197,9 +190,19 @@ public final class PhysicalMapper {
       }
     }
     JoinShape shape = JoinShape.of(join);
-    if (join.joinType() == JoinType.LEFT && shape.unflatKey()) {
+    if ((join.joinType() == JoinType.LEFT || join.joinType() == JoinType.COUNT)
+        && shape.unflatKey()) {
       throw new PlannerInvariantException(
-          "HASH_JOIN LEFT on " + join.printExpressions() + " needs flat probe keys");
+          "HASH_JOIN "
+              + join.joinType()
+              + " on "
+              + join.printExpressions()
+              + " needs flat probe keys");
+    }
+    // Native probes an unflat mark key only over a unique build key (requireFlatProbeKeys).
+    if (join.joinType() == JoinType.MARK && shape.unflatKey() && join.requireFlatProbeKeys()) {
+      throw new PlannerInvariantException(
+          "HASH_JOIN MARK on " + join.printExpressions() + " needs flat probe keys");
     }
     if (shape.unflatKey() && (!shape.otherFlatPayloads().isEmpty() || !shape.lists().isEmpty())) {
       throw HashJoin.reject(
@@ -398,6 +401,7 @@ public final class PhysicalMapper {
     static JoinShape of(LogicalOperator.HashJoin join) {
       Schema probe = join.probe().schema();
       Schema build = join.build().schema();
+      boolean mark = join.joinType() == JoinType.MARK;
       Set<String> keyNames = new java.util.HashSet<>();
       Set<Integer> keyGroups = new TreeSet<>();
       for (PropertyExpression key : join.joinNodeIds()) {
@@ -407,7 +411,9 @@ public final class PhysicalMapper {
       List<BoundExpression> flat = new ArrayList<>();
       List<BoundExpression> other = new ArrayList<>();
       Map<Integer, List<BoundExpression>> lists = new java.util.TreeMap<>();
-      for (BoundExpression payload : build.expressionsInScope()) {
+      // A mark join materializes no build column (native getExpressionsToMaterialize).
+      for (BoundExpression payload :
+          mark ? List.<BoundExpression>of() : build.expressionsInScope()) {
         if (keyNames.contains(payload.uniqueName()) || probe.inScope(payload)) {
           continue;
         }
@@ -1415,7 +1421,17 @@ public final class PhysicalMapper {
             singleState,
             join.sipInfo().direction().name(),
             PipelineLayout.groupsInScope(output),
-            join.joinType() == JoinType.LEFT));
+            probeMode(join.joinType()),
+            join.mark() == null ? null : layout.position(join.mark())));
+  }
+
+  private static HashJoinProbe.Mode probeMode(JoinType type) {
+    return switch (type) {
+      case INNER -> HashJoinProbe.Mode.INNER;
+      case LEFT -> HashJoinProbe.Mode.LEFT;
+      case MARK -> HashJoinProbe.Mode.MARK;
+      case COUNT -> HashJoinProbe.Mode.COUNT;
+    };
   }
 
   /** Native {@code mapSemiMasker}: the child, then the masker with its mapped targets. */

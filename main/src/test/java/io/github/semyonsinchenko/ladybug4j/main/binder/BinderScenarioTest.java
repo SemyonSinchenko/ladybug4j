@@ -34,6 +34,7 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.Determinism;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.SideEffect;
 import io.github.semyonsinchenko.ladybug4j.function.string.StringEncodingFact;
 import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
@@ -325,7 +326,6 @@ class BinderScenarioTest {
     String[][] cases = {
       {"OR", "p.ID = 1 OR p.ID = 2"},
       {"XOR", "p.ID = 1 XOR p.ID = 2"},
-      {"NOT", "NOT p.ID = 1"},
       {"IS_NULL", "p.ID IS NULL"},
       {"STARTS_WITH", "p.firstName STARTS WITH \"A\""},
       {"ENDS_WITH", "p.firstName ENDS WITH \"A\""},
@@ -339,6 +339,37 @@ class BinderScenarioTest {
       assertTrue(
           e.getMessage().contains(": " + operatorCase[0] + " operator: "),
           operatorCase[0] + " not named in: " + e.getMessage());
+    }
+  }
+
+  @Test
+  void notBindsAsNativeDoes() {
+    BoundExpression predicate =
+        match(bind("MATCH (p:Person) WHERE NOT p.ID > 3 RETURN p.ID")).predicate().orElseThrow();
+    ScalarFunctionExpression not = assertInstanceOf(ScalarFunctionExpression.class, predicate);
+    assertEquals(ExpressionType.NOT, not.expressionType());
+    assertEquals(ScalarImplementation.NOT, not.overload().scalarImplementation());
+    assertEquals(LogicalType.BOOL, not.type());
+    BoundExpression comparison = not.children().get(0);
+    assertEquals(ExpressionType.GREATER_THAN, comparison.expressionType());
+    assertEquals("NOT(" + comparison.uniqueName() + ")", not.uniqueName());
+    assertTrue(comparison.nullable());
+    assertTrue(not.nullable());
+  }
+
+  @Test
+  void notOverANonBooleanOperandFailsAsAnAndOperandDoes() {
+    for (String operand : new String[] {"p.ID", "p.firstName", "\"x\"", "1"}) {
+      RuntimeException not =
+          assertThrows(
+              RuntimeException.class,
+              () -> bind("MATCH (p:Person) WHERE NOT " + operand + " RETURN p.ID"));
+      RuntimeException and =
+          assertThrows(
+              RuntimeException.class,
+              () -> bind("MATCH (p:Person) WHERE " + operand + " AND true RETURN p.ID"));
+      assertEquals(and.getClass(), not.getClass(), operand);
+      assertEquals(and.getMessage(), not.getMessage(), operand);
     }
   }
 

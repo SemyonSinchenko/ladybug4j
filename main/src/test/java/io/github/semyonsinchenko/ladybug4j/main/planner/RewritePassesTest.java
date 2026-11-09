@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.main.planner;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -961,13 +962,14 @@ class RewritePassesTest {
   }
 
   @Test
-  void aNonInnerJoinDeclinesSipWithAReason() {
+  void aNonInnerJoinGetsNoBuildToProbeSip() {
     BoundStatement statement = PlanEquivalenceTest.bound(1);
-    OptimizerPass leftJoins =
+    List<SipInfo> innerSip = new ArrayList<>();
+    OptimizerPass countJoins =
         new OptimizerPass() {
           @Override
           public String nativeName() {
-            return "LeftJoinSip";
+            return "CountJoinSip";
           }
 
           @Override
@@ -982,24 +984,26 @@ class RewritePassesTest {
 
           @Override
           public LogicalOperator apply(LogicalOperator root, PassContext context) {
-            // Mark joins are unsupported downstream: SIP runs on a stand-in and reports into this
-            // step's trace, and the pipeline continues with the unchanged root.
-            LogicalOperator left =
+            // SIP runs on count-join stand-ins and reports into this step's trace; the pipeline
+            // continues with the unchanged root, whose inner joins get build-to-probe SIP.
+            LogicalOperator counted =
                 PlanRewrites.transformUp(
                     root,
                     operator ->
                         operator instanceof HashJoin join
                             ? new HashJoin(
                                 join.joinNodeIds(),
-                                JoinType.MARK,
+                                JoinType.COUNT,
                                 join.sipInfo(),
                                 join.probe(),
                                 join.build(),
                                 join.alternatives(),
                                 null)
                             : operator);
-            LogicalOperator after = pass("HashJoinSIPOptimizer").apply(left, context);
-            assertSame(left, after, "a mark join gets no SIP");
+            LogicalOperator after = pass("HashJoinSIPOptimizer").apply(counted, context);
+            for (HashJoin join : all(after, HashJoin.class)) {
+              assertNotEquals(SipInfo.BUILD_TO_PROBE, join.sipInfo(), "a count join");
+            }
             return root;
           }
         };
@@ -1009,13 +1013,16 @@ class RewritePassesTest {
             statement,
             Optional.of(statistics),
             statistics.snapshotId(),
-            PassSequence.nativeOrder().insertBefore("HashJoinSIPOptimizer", leftJoins));
-    List<String> reasons = reasons(optimized, "LeftJoinSip");
-    assertFalse(reasons.isEmpty());
-    for (String reason : reasons) {
-      assertTrue(reason.endsWith(": SIP declined, MARK join"), reason);
-    }
+            PassSequence.nativeOrder().insertBefore("HashJoinSIPOptimizer", countJoins));
+    List<String> reasons = reasons(optimized, "CountJoinSip");
     assertEquals(all(optimized.plan().root(), HashJoin.class).size(), reasons.size());
+    for (String reason : reasons) {
+      assertFalse(reason.contains(": BUILD_TO_PROBE"), reason);
+    }
+    for (HashJoin join : all(optimized.plan().root(), HashJoin.class)) {
+      innerSip.add(join.sipInfo());
+    }
+    assertTrue(innerSip.contains(SipInfo.BUILD_TO_PROBE), "the inner joins themselves are masked");
   }
 
   @Test
@@ -1234,7 +1241,7 @@ class RewritePassesTest {
                 null),
             new HashJoin(
                 List.of(extend.nbrNode().internalId()),
-                JoinType.MARK,
+                JoinType.COUNT,
                 SipInfo.NONE,
                 bare,
                 extend,
