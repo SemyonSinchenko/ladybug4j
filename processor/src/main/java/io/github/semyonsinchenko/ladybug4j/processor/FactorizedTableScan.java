@@ -21,6 +21,13 @@ import java.util.concurrent.atomic.AtomicInteger;
  * extend, the sink of the dependency pipeline, which is finalized before this scan's pipeline
  * starts.
  *
+ * <p>Two forms serve optional matches (change 116). An expressions scan reads only some columns of
+ * a correlated leg's outer accumulate ({@code scanColumns}); several scans may read one finalized
+ * table, which its collector's shared state owns until the execution closes. An optional
+ * accumulate's scan yields one row of nulls when no worker accumulated a row, as native {@code
+ * ResultCollector::finalizeInternal} appends one for {@code OPTIONAL_}; that is decided once, after
+ * every worker finished, so the result does not depend on the worker count.
+ *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); the range dispenser is per execution.
  */
 public final class FactorizedTableScan implements PhysicalOperator {
@@ -38,6 +45,11 @@ public final class FactorizedTableScan implements PhysicalOperator {
 
   private final boolean[] singleState;
   private final int[] outputScope;
+
+  /** The table column read into each output column, in output order. */
+  private final int[] scanColumns;
+
+  private final boolean nullRowWhenEmpty;
   private final int hash;
 
   /** A scan writing every column densely into {@code chunkPosition}. */
@@ -56,6 +68,34 @@ public final class FactorizedTableScan implements PhysicalOperator {
       int[] columnChunks,
       int[] singleStateChunks,
       int[] outputScope) {
+    this(
+        id,
+        child,
+        columnChunks,
+        singleStateChunks,
+        outputScope,
+        java.util.stream.IntStream.range(0, child.layouts().size()).toArray(),
+        false);
+  }
+
+  /**
+   * A scan of the table columns {@code scanColumns}, output column {@code c} written into chunk
+   * {@code columnChunks[c]}; with {@code nullRowWhenEmpty}, one row of nulls when the table is
+   * empty.
+   */
+  FactorizedTableScan(
+      int id,
+      RowBufferSource child,
+      int[] columnChunks,
+      int[] singleStateChunks,
+      int[] outputScope,
+      int[] scanColumns,
+      boolean nullRowWhenEmpty) {
+    if (scanColumns.length != columnChunks.length) {
+      throw new IllegalArgumentException("one output chunk per scanned column");
+    }
+    this.scanColumns = scanColumns.clone();
+    this.nullRowWhenEmpty = nullRowWhenEmpty;
     this.id = id;
     this.child = child;
     this.columnChunks = columnChunks.clone();
@@ -99,7 +139,33 @@ public final class FactorizedTableScan implements PhysicalOperator {
   @Override
   public OperatorSharedState createSharedState(ExecutionContext context) {
     RowBufferSource collected = (RowBufferSource) context.sharedState(child.producer().id());
-    return new RowRanges(collected.finalized());
+    return new RowRanges(collected.finalized(), nullRowWhenEmpty);
+  }
+
+  /**
+   * The output layouts in output order: the scanned columns' layouts, internal IDs nullable when
+   * the scan may yield its row of nulls.
+   */
+  private List<VectorLayout> outputLayouts() {
+    List<VectorLayout> layouts = child.layouts();
+    List<VectorLayout> result = new java.util.ArrayList<>(scanColumns.length);
+    for (int column : scanColumns) {
+      VectorLayout layout = layouts.get(column);
+      result.add(
+          nullRowWhenEmpty && layout.form() == VectorLayout.Form.INTERNAL_ID && !layout.nullable()
+              ? VectorLayout.internalId(true)
+              : layout);
+    }
+    return result;
+  }
+
+  /** The table-column vector array {@link RowBuffer#copyRows} reads: null for unscanned columns. */
+  private ValueVector[] tableVectors(ValueVector[] outputs) {
+    ValueVector[] result = new ValueVector[child.layouts().size()];
+    for (int c = 0; c < scanColumns.length; c++) {
+      result[scanColumns[c]] = outputs[c];
+    }
+    return result;
   }
 
   /**
@@ -113,7 +179,12 @@ public final class FactorizedTableScan implements PhysicalOperator {
     private final int[] counts;
     private final AtomicInteger cursor = new AtomicInteger();
 
-    RowRanges(List<RowBuffer> tables) {
+    /**
+     * Set when the table is empty and the scan yields one row of nulls, until a worker takes it.
+     */
+    private final java.util.concurrent.atomic.AtomicBoolean nullRow;
+
+    RowRanges(List<RowBuffer> tables, boolean nullRowWhenEmpty) {
       this.tables = tables;
       long rangeCount = 0;
       for (RowBuffer table : tables) {
@@ -133,6 +204,12 @@ public final class FactorizedTableScan implements PhysicalOperator {
           range++;
         }
       }
+      this.nullRow = new java.util.concurrent.atomic.AtomicBoolean(nullRowWhenEmpty && count == 0);
+    }
+
+    /** Whether the calling worker takes the one row of nulls of an empty optional accumulate. */
+    boolean takeNullRow() {
+      return nullRow.compareAndSet(true, false);
     }
 
     int next() {
@@ -143,16 +220,17 @@ public final class FactorizedTableScan implements PhysicalOperator {
 
   @Override
   public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
-    List<VectorLayout> layouts = child.layouts();
+    List<VectorLayout> layouts = outputLayouts();
     if (chunks.length > 1) {
       return perRow(worker, layouts);
     }
     RowRanges ranges = (RowRanges) worker.execution().sharedState(id);
     DataChunk chunk = worker.chunk(chunks[0]);
-    ValueVector[] vectors =
+    ValueVector[] outputs =
         VectorLayouts.install(chunk, layouts, worker.governor(), worker.scope());
+    ValueVector[] vectors = tableVectors(outputs);
     DataChunk[] chunks = worker.chunks().toArray(DataChunk[]::new);
-    NestedValues[] readers = RowBuffer.readers(layouts, worker.governor());
+    NestedValues[] readers = RowBuffer.readers(child.layouts(), worker.governor());
     return new StreamingState(id, worker) {
       @Override
       boolean next() {
@@ -162,6 +240,15 @@ public final class FactorizedTableScan implements PhysicalOperator {
         }
         int range = ranges.next();
         if (range < 0) {
+          if (ranges.takeNullRow()) {
+            chunk.reset(1);
+            for (ValueVector output : outputs) {
+              output.setNull(0);
+            }
+            profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, 1);
+            profile.add(QueryProfile.Metric.OUTPUT_ROWS, operatorId, 1);
+            return true;
+          }
           worker.morsels().sourceExhausted();
           return false;
         }
@@ -199,7 +286,7 @@ public final class FactorizedTableScan implements PhysicalOperator {
   private OperatorLocalState perRow(WorkerContext worker, List<VectorLayout> layouts) {
     RowRanges ranges = (RowRanges) worker.execution().sharedState(id);
     DataChunk[] outputs = new DataChunk[chunks.length];
-    ValueVector[] vectors = new ValueVector[layouts.size()];
+    ValueVector[] columns = new ValueVector[layouts.size()];
     for (int i = 0; i < chunks.length; i++) {
       outputs[i] = worker.chunk(chunks[i]);
       List<VectorLayout> chunkLayouts = new java.util.ArrayList<>();
@@ -213,12 +300,13 @@ public final class FactorizedTableScan implements PhysicalOperator {
       int slot = 0;
       for (int c = 0; c < columnChunks.length; c++) {
         if (columnChunks[c] == chunks[i]) {
-          vectors[c] = installed[slot++];
+          columns[c] = installed[slot++];
         }
       }
     }
+    ValueVector[] vectors = tableVectors(columns);
     DataChunk[] all = worker.chunks().toArray(DataChunk[]::new);
-    NestedValues[] readers = RowBuffer.readers(layouts, worker.governor());
+    NestedValues[] readers = RowBuffer.readers(child.layouts(), worker.governor());
     return new StreamingState(id, worker) {
       private RowBuffer table;
       private long row;
@@ -233,6 +321,19 @@ public final class FactorizedTableScan implements PhysicalOperator {
         if (remaining == 0) {
           int range = ranges.next();
           if (range < 0) {
+            if (ranges.takeNullRow()) {
+              for (int i = 0; i < outputs.length; i++) {
+                if (!singleState[i]) {
+                  outputs[i].reset(1);
+                }
+              }
+              for (ValueVector column : columns) {
+                column.setNull(0);
+              }
+              profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, 1);
+              profile.add(QueryProfile.Metric.OUTPUT_ROWS, operatorId, 1);
+              return true;
+            }
             worker.morsels().sourceExhausted();
             return false;
           }
@@ -274,10 +375,19 @@ public final class FactorizedTableScan implements PhysicalOperator {
     return "accumulated table of #"
         + child.producer().id()
         + " columns="
-        + child.names()
+        + scannedNames()
+        + (nullRowWhenEmpty ? " null row when empty" : "")
         + (chunks.length == 1
             ? " out=chunk " + chunks[0]
             : " out=chunks " + java.util.Arrays.toString(columnChunks) + " one row per batch");
+  }
+
+  private List<String> scannedNames() {
+    List<String> result = new java.util.ArrayList<>(scanColumns.length);
+    for (int column : scanColumns) {
+      result.add(child.names().get(column));
+    }
+    return result;
   }
 
   @Override

@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -11,10 +12,17 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLeakException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
+import io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.vector.NestedPublication;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.processor.JoinTestPlans.IdSource;
+import java.lang.foreign.MemorySegment;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -759,6 +767,168 @@ class HashJoinTest {
     }
   }
 
+  /**
+   * Change 116, scenarios "Null of every payload form" and "Matched payloads unchanged": a left
+   * join's unmatched probe tuples carry a null in every payload form, scalar and nested, with a
+   * node or relationship value null as a whole (its own validity bit 0, not a struct of null
+   * fields); its matched tuples carry the build row's values and nulls, as for an inner join. Every
+   * published validity bitmap has zero bits past the batch's rows. Both table variants.
+   */
+  @Test
+  @Timeout(300)
+  void nullOfEveryPayloadForm() {
+    long[][] buildRows = dense(7, 0, 12);
+    // 23 probe rows, so the result's validity bitmaps have unused tail bits.
+    long[][] probeRows = dense(7, 0, 23);
+    List<LogicalType> payloadTypes = JoinTestPlans.allPayloadTypes(true);
+    List<LogicalType> columnTypes = new ArrayList<>();
+    columnTypes.add(LogicalType.INTERNAL_ID);
+    columnTypes.addAll(payloadTypes);
+    boolean[] nullableIds = new boolean[columnTypes.size()];
+    nullableIds[8] = true;
+    int scalarColumns = JoinTestPlans.ALL_PAYLOAD_TYPES.size();
+    for (boolean direct : new boolean[] {true, false}) {
+      String what = "direct=" + direct;
+      JoinTestPlans.AllPayloadIdSource build =
+          new JoinTestPlans.AllPayloadIdSource(
+              0, new long[][][] {buildRows}, SelectionForm.ALL, true, 1, true);
+      JoinTestPlans.AllPayloadIdSource probe =
+          new JoinTestPlans.AllPayloadIdSource(
+              2, oneRowBatches(probeRows), SelectionForm.ALL, false, probeRows.length, true);
+      PhysicalPlan plan =
+          JoinTestPlans.singleKeyAllPayloads(
+              build,
+              probe,
+              true,
+              HashTable.NO_ROW_LIMIT,
+              JoinTestPlans.collector(columnTypes, nullableIds),
+              true);
+      long baseline = governor.outstandingBytes();
+      try (MemoryScope scope = MemoryScope.create("left-all-payload-join", ScopeRole.QUERY);
+          TaskScheduler scheduler = TaskScheduler.create(1)) {
+        ExecutionContext context = TestPlans.context(governor, scope, options(1, direct));
+        ResultBatches.Drained table = ResultBatches.execute(scheduler, plan, context);
+        try (table) {
+          assertEquals(direct ? "DIRECT" : "CHAINED", context.profile().joinVariant(1), what);
+          assertEquals(23, table.rowCount(), what);
+          boolean[] seen = new boolean[23];
+          for (ResultBatch batch : table.batches()) {
+            for (int row = 0; row < batch.rowCount(); row++) {
+              int at = (int) batch.getInternalId(row, 0).offset();
+              assertFalse(seen[at], "duplicate probe tuple " + at);
+              seen[at] = true;
+              if (at < 12) {
+                assertNestedPayload(batch, row, at, scalarColumns, what + " matched " + at);
+                continue;
+              }
+              String miss = what + " offset " + at;
+              for (int column = 1; column < batch.columnCount(); column++) {
+                assertTrue(batch.isNull(row, column), miss + " column " + column);
+              }
+              for (int c = scalarColumns + 1; c < batch.columnCount(); c++) {
+                VectorView view = batch.nestedView(c);
+                assertFalse(view.isValid(row), miss + " nested column " + c + " null as a whole");
+                assertNull(NestedTestValues.read(view, row), miss + " nested column " + c);
+              }
+            }
+            assertValidityTailsZero(batch, what);
+          }
+          for (int at = 0; at < seen.length; at++) {
+            assertTrue(seen[at], what + " missing probe tuple " + at);
+          }
+        }
+      }
+      assertEquals(baseline, governor.outstandingBytes(), what);
+    }
+  }
+
+  /** The scalar payloads as {@link #assertPayload}, then each nested payload as built. */
+  private static void assertNestedPayload(
+      ResultBatch batch, int row, int offset, int scalarColumns, String what) {
+    assertScalarPayload(batch, row, offset, what);
+    List<Object> expected = JoinTestPlans.nestedPayloads(7, offset);
+    for (int k = 0; k < expected.size(); k++) {
+      int column = scalarColumns + 1 + k;
+      assertEquals(
+          expected.get(k),
+          NestedTestValues.read(batch.nestedView(column), row),
+          what + " nested column " + column);
+      assertEquals(expected.get(k) == null, batch.isNull(row, column), what + " column " + column);
+    }
+  }
+
+  /** {@link #assertPayload} over one result batch. */
+  private static void assertScalarPayload(ResultBatch batch, int row, int offset, String what) {
+    if (offset % 5 == 0) {
+      for (int column = 1; column <= 7; column++) {
+        assertTrue(batch.isNull(row, column), what + " column " + column);
+      }
+    } else {
+      assertEquals((byte) (offset * 3), (byte) batch.getLong(row, 1), what);
+      assertEquals((short) (offset * 257 - 300), (short) batch.getLong(row, 2), what);
+      assertEquals((int) (offset * 100_003 - 5000), (int) batch.getLong(row, 3), what);
+      assertEquals(offset * 1_000_000_007L - 7, batch.getLong(row, 4), what);
+      java.math.BigInteger expected =
+          java.math.BigInteger.valueOf(-offset * 17L + 3)
+              .shiftLeft(64)
+              .or(new java.math.BigInteger(Long.toUnsignedString(offset * 13L - 5)));
+      assertEquals(expected, batch.getBigInteger(row, 5), what);
+      assertEquals(offset % 2 == 0, batch.getBoolean(row, 6), what);
+      assertEquals(offset % 3 == 0 ? "" : "v7:" + offset, batch.getString(row, 7), what);
+    }
+    // The internal-ID payload is never null on the build side.
+    assertFalse(batch.isNull(row, 8), what);
+    assertEquals(7, batch.getInternalId(row, 8).tableId(), what);
+    assertEquals(offset + 1000, batch.getInternalId(row, 8).offset(), what);
+  }
+
+  /**
+   * Every published validity bitmap of {@code batch}, scalar or nested at any level, has zero bits
+   * from its row count to the end of its buffer (Arrow polarity: 1 is valid).
+   */
+  private static void assertValidityTailsZero(ResultBatch batch, String what) {
+    ResultBatch.Published published = batch.publish();
+    try {
+      for (int c = 0; c < published.columns().size(); c++) {
+        ResultBatch.PublishedColumn column = published.columns().get(c);
+        if (column.validity() != null) {
+          MemorySegment bits = column.validity().segment();
+          assertZeroBits(bits, 0, bits.byteSize(), published.rows(), what + " column " + c);
+        }
+        if (column.nodes() == null) {
+          continue;
+        }
+        for (int n = 0; n < column.nodes().size(); n++) {
+          NestedPublication.Node node = column.nodes().get(n);
+          NestedPublication.Buffer validity = node.buffers().getFirst();
+          if (node.layout().form() == VectorLayout.Form.DENSE_UNION || validity.retain() == null) {
+            continue;
+          }
+          org.apache.arrow.memory.ArrowBuf buffer = validity.retain().buffer();
+          MemorySegment bytes = MemorySegment.ofArray(new byte[(int) validity.length()]);
+          for (long i = 0; i < validity.length(); i++) {
+            bytes.set(
+                java.lang.foreign.ValueLayout.JAVA_BYTE, i, buffer.getByte(validity.offset() + i));
+          }
+          assertZeroBits(
+              bytes, 0, validity.length(), node.length(), what + " column " + c + " node " + n);
+        }
+      }
+    } finally {
+      for (PublicationRetain retain : published.retains()) {
+        retain.close();
+      }
+    }
+  }
+
+  private static void assertZeroBits(
+      MemorySegment bytes, long offset, long length, long validBits, String what) {
+    for (long bit = validBits; bit < length << 3; bit++) {
+      int value = bytes.get(java.lang.foreign.ValueLayout.JAVA_BYTE, offset + (bit >>> 3)) & 0xFF;
+      assertEquals(0, (value >>> (bit & 7)) & 1, what + ": validity bit " + bit);
+    }
+  }
+
   @Test
   @Timeout(300)
   void everyPayloadFormIsCopiedThroughTheUnflatAndFlatProbe() {
@@ -874,9 +1044,22 @@ class HashJoinTest {
   }
 
   private PhysicalPlan budgetPlan(boolean flat, int probeBatches) {
+    return budgetPlan(flat, probeBatches, false);
+  }
+
+  /**
+   * A third of the probe keys miss the build side of an inner join. For a left join, half of the
+   * selected probe tuples (every third row) match and half are null-extended: the selected rows
+   * alternate between an offset inside and one outside the build's dense range.
+   */
+  private PhysicalPlan budgetPlan(boolean flat, int probeBatches, boolean leftJoin) {
     long[][] probe = new long[2048][];
     for (int i = 0; i < probe.length; i++) {
-      probe[i] = JoinTestPlans.id(7, (i * 7L) % 3000);
+      long offset = (i * 7L) % 2000;
+      probe[i] =
+          leftJoin
+              ? JoinTestPlans.id(7, (i / 3) % 2 == 0 ? offset : 2000 + offset)
+              : JoinTestPlans.id(7, (i * 7L) % 3000);
     }
     return JoinTestPlans.singleKey(
         List.of(IdSource.of(0, SelectionForm.ALL, true, dense(7, 0, 2000))),
@@ -884,7 +1067,8 @@ class HashJoinTest {
         flat,
         true,
         HashTable.NO_ROW_LIMIT,
-        JoinTestPlans.counting());
+        JoinTestPlans.counting(),
+        leftJoin);
   }
 
   /**
@@ -942,6 +1126,31 @@ class HashJoinTest {
     long budget = 3 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
     long owners = perBatch(budgetPlan(flat, 4), budgetPlan(flat, 404), options, join, what, budget);
     assertEquals(0, owners, what + ": no native allocation per probe batch");
+  }
+
+  @Test
+  void leftProbeAllocationBudget() {
+    // Change 116: matched and null-extended output batches alike stay within the shell budget.
+    long budget = 3 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
+    for (boolean direct : new boolean[] {true, false}) {
+      String what = "left join, direct=" + direct;
+      try (TaskScheduler scheduler = TaskScheduler.create(1)) {
+        // 683 selected probe tuples per batch: 342 match one build tuple, 341 are null-extended.
+        QueryProfile profile = runAll(budgetPlan(true, 1, true), options(1, direct), scheduler);
+        assertEquals(direct ? "DIRECT" : "CHAINED", profile.joinVariant(1), what);
+        assertEquals(342, profile.get(QueryProfile.Metric.MATCHES, 4), what);
+        assertEquals(683, profile.get(QueryProfile.Metric.SELECTED_ROWS, 4), what);
+      }
+      long owners =
+          perBatch(
+              budgetPlan(true, 4, true),
+              budgetPlan(true, 404, true),
+              options(1, direct),
+              4,
+              what,
+              budget);
+      assertEquals(0, owners, what + ": no native allocation per probe batch");
+    }
   }
 
   @Test

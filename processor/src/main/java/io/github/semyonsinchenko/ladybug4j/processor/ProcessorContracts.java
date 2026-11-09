@@ -415,7 +415,9 @@ public final class ProcessorContracts {
               + Limits.DEFAULT_VECTOR_CAPACITY
               + " rows from a finalized accumulated table, written densely when every column"
               + " goes to one chunk and one row per batch across the chunks of an accumulate"
-              + " with several payload groups");
+              + " with several payload groups; an expressions scan reads some columns of a"
+              + " correlated optional leg's outer accumulate, and an optional accumulate's scan"
+              + " yields one null row when nothing was accumulated");
 
   /** ScanRelTable. */
   public static final SupportEntry SCAN_REL_TABLE =
@@ -425,7 +427,8 @@ public final class ProcessorContracts {
           "LBJ-processor-scan-rel-table",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "forward, backward, and both-direction CSR extend with continuation across batches,"
-              + " empty-batch skipping, packed slices, and semi-mask neighbor filtering; no native"
+              + " empty-batch skipping, packed slices, semi-mask neighbor filtering, and no"
+              + " neighbours for a null bound node; no native"
               + " source-mode fusion, and every needed direction must be stored; over several"
               + " relationship tables a property some of them lack reads as null from them");
 
@@ -528,8 +531,8 @@ public final class ProcessorContracts {
       placeholder("processor", "SecondaryIndexScan", "LBJ-processor-secondary-index-scan");
 
   /**
-   * FactorizedAccumulate: a regular accumulate with unflat payloads maps (change 115); a
-   * non-regular accumulate stays deferred.
+   * FactorizedAccumulate: a regular accumulate with unflat payloads maps (change 115), and so does
+   * an unmarked optional one (change 116); a marked accumulate is not representable.
    */
   public static final SupportEntry FACTORIZED_ACCUMULATE =
       partial(
@@ -537,10 +540,11 @@ public final class ProcessorContracts {
           "FactorizedAccumulate",
           "LBJ-processor-accumulate-factorized",
           Set.of(),
-          "regular accumulate with payloads in flat, single-state or unflat groups, every tuple"
-              + " expanded by the collector; a non-regular (optional) accumulate is not mapped");
+          "regular and unmarked optional accumulates with payloads in flat, single-state or"
+              + " unflat groups, every tuple expanded by the collector, an optional one yielding"
+              + " one null row over empty input; marked accumulates are not mapped");
 
-  /** HashJoin: the inner hash join behind the build sink and the probe operator. */
+  /** HashJoin: the inner and left hash join behind the build sink and the probe operator. */
   public static final SupportEntry HASH_JOIN =
       partial(
           "processor",
@@ -550,12 +554,14 @@ public final class ProcessorContracts {
               StateOwnership.IMMUTABLE_PLAN,
               StateOwnership.EXECUTION_GLOBAL,
               StateOwnership.WORKER_LOCAL),
-          "inner equi-joins on node internal-ID keys over the shared hash table: a"
+          "inner and left equi-joins on node internal-ID keys over the shared hash table: a"
               + " hash-partitioned build merged per partition without copies, 64-bit entry"
               + " references, a direct-address or per-partition tag-filtered chained table"
               + " chosen once from exact build facts, first-match unflat and one-match-per-batch"
-              + " flat probes, list payload groups restored unflat; joins on other keys and LEFT,"
-              + " MARK, and COUNT joins are not mapped");
+              + " flat probes, list payload groups restored unflat, and a flat left probe that"
+              + " null-extends unmatched, null-keyed and empty-build probe tuples; joins on other"
+              + " keys, including optional legs correlated through a property, and MARK and COUNT"
+              + " joins are not mapped");
 
   /** HashTable: the one off-heap, hash-partitioned hash table of the processor. */
   public static final SupportEntry HASH_TABLE =

@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.DummyScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.EmptyResult;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ExpressionsScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
@@ -79,14 +80,8 @@ final class PlannerSipProhibitions implements OptimizerPass {
                         + " x build "
                         + build
                         + "; PROHIBIT_PROBE_TO_BUILD");
-                yield new HashJoin(
-                    join.joinNodeIds(),
-                    join.joinType(),
-                    withPosition(join.sipInfo(), SemiMaskPosition.PROHIBIT_PROBE_TO_BUILD),
-                    join.probe(),
-                    join.build(),
-                    join.alternatives(),
-                    null);
+                yield join.withSipInfo(
+                    withPosition(join.sipInfo(), SemiMaskPosition.PROHIBIT_PROBE_TO_BUILD));
               }
               case Intersect intersect -> {
                 long probe = estimator.cardinality(intersect.probe());
@@ -131,6 +126,7 @@ final class PlannerSipProhibitions implements OptimizerPass {
                   CountRelTable _,
                   QueryPrimaryKeyLookup _,
                   DummyScan _,
+                  ExpressionsScan _,
                   EmptyResult _ ->
                   operator;
             });

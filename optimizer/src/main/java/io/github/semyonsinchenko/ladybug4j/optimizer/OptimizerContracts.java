@@ -140,11 +140,14 @@ public final class OptimizerContracts {
         pass(
             "RemoveFactorizationRewriter",
             "strips every flatten before the rewrites (Factorization.strip)"),
-        placeholder(
-            "optimizer", "CorrelatedSubqueryUnnestSolver", id("CorrelatedSubqueryUnnestSolver")),
+        pass(
+            "CorrelatedSubqueryUnnestSolver",
+            "sets BUILD_DEPENDS_ON_PROBE and PROBE_TO_BUILD on every left join over an accumulate,"
+                + " whose build-side expressions scans read that accumulate"),
         pass(
             "RemoveUnnecessaryJoinOptimizer",
-            "drops a bare property-free scan on the build, then the probe, side of an inner join"),
+            "drops a bare property-free scan on the build, then the probe, side of an inner join"
+                + " whose kept side's keys an optional match cannot null"),
         placeholder("optimizer", "UnwindDedupOptimizer", id("UnwindDedupOptimizer")),
         partialPass(
             "CountRelTableOptimizer",
@@ -162,11 +165,14 @@ public final class OptimizerContracts {
                 + "below the aggregate"),
         partialPass(
             "FilterPushDownOptimizer",
-            "pushes through filters, cross products, and extensions; estimate-ordered "
-                + "re-application; primary-key scans by index mode; zone-map hints"),
+            "pushes through filters, cross products other than optional ones, and extensions;"
+                + " estimate-ordered re-application; primary-key scans by index mode; zone-map"
+                + " hints"),
         partialPass(
             "ProjectionPushDownOptimizer",
-            "drops unused scan and extension properties and hash-join build payload"),
+            "drops unused scan and extension properties and hash-join build payload, including a"
+                + " left join's; keeps every join condition's keys and an optional accumulate's"
+                + " subtree"),
         placeholder("optimizer", "OrderByPushDownOptimizer", id("OrderByPushDownOptimizer")),
         pass(
             "LimitPushDownOptimizer",
@@ -176,7 +182,8 @@ public final class OptimizerContracts {
         partialPass(
             "HashJoinSIPOptimizer",
             "build-to-probe and probe-to-build semi masks on node scans and neighbour "
-                + "extensions of inner hash joins and probe-to-build node-scan masks of "
+                + "extensions of inner hash joins, probe-to-build masks of left joins (none for a "
+                + "correlated optional leg), and probe-to-build node-scan masks of "
                 + "intersections; no mask below a limit, skip, limited order-by or capped "
                 + "distinct, where native v0.22.1 masks and changes the kept rows"),
         pass(

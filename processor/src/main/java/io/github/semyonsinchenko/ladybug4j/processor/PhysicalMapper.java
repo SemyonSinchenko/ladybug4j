@@ -22,6 +22,7 @@ import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import io.github.semyonsinchenko.ladybug4j.graph.PathSemantic;
 import io.github.semyonsinchenko.ladybug4j.graph.RecursiveGraph;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
+import io.github.semyonsinchenko.ladybug4j.planner.CorrelatedScans;
 import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.FactorizationGroup;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
@@ -81,6 +82,13 @@ public final class PhysicalMapper {
   private final Map<LogicalOperator, List<LogicalOperator>> maskerTargets = new IdentityHashMap<>();
   private final Map<LogicalOperator, String> maskerDirections = new IdentityHashMap<>();
   private final Map<LogicalOperator, PhysicalOperator> mappedTargets = new IdentityHashMap<>();
+
+  /** The accumulate each expressions scan reads (change 116), and each accumulate's collector. */
+  private Map<LogicalOperator.ExpressionsScan, LogicalOperator.Accumulate> expressionsScanLinks =
+      Map.of();
+
+  private final Map<LogicalOperator.Accumulate, ResultCollector> accumulateCollectors =
+      new IdentityHashMap<>();
   private final Map<PhysicalOperator, Set<Integer>> inputFlatChunks = new IdentityHashMap<>();
   private final Map<LogicalOperator, PreparedRecursive> preparedRecursive = new IdentityHashMap<>();
   private final Map<PhysicalOperator, PhysicalOperator> iterativeDependencies =
@@ -123,6 +131,7 @@ public final class PhysicalMapper {
     }
     PhysicalMapper mapper = new PhysicalMapper(storage);
     mapper.rejectDeferred(root);
+    mapper.expressionsScanLinks = CorrelatedScans.link(root);
     mapper.resolveMaskers(root);
     for (BoundExpression output : outputs) {
       mapper.requireCollectible(output);
@@ -158,6 +167,7 @@ public final class PhysicalMapper {
           LogicalOperator.MultiplicityReducer _,
           LogicalOperator.Limit _,
           LogicalOperator.DummyScan _,
+          LogicalOperator.ExpressionsScan _,
           LogicalOperator.EmptyResult _ -> {}
     }
     for (LogicalOperator child : operator.children()) {
@@ -166,13 +176,20 @@ public final class PhysicalMapper {
   }
 
   private static void rejectHashJoin(LogicalOperator.HashJoin join) {
-    if (join.joinType() != JoinType.INNER) {
+    if (join.joinType() != JoinType.INNER && join.joinType() != JoinType.LEFT) {
       throw HashJoin.reject(
           "HASH_JOIN "
               + join.joinType()
               + " on "
               + join.printExpressions()
-              + "; only INNER joins on node internal IDs are mapped");
+              + "; only INNER and LEFT joins on node internal IDs are mapped");
+    }
+    // An optional leg correlated through a non-ID expression (design P2 of change 116).
+    if (!join.valueConditions().isEmpty()) {
+      throw HashJoin.reject(
+          "HASH_JOIN key "
+              + join.valueConditions().getFirst().probeKey().render()
+              + " is not a node internal ID");
     }
     for (PropertyExpression key : join.joinNodeIds()) {
       if (!key.isInternalId() || key.type().id() != LogicalTypeId.INTERNAL_ID) {
@@ -180,6 +197,10 @@ public final class PhysicalMapper {
       }
     }
     JoinShape shape = JoinShape.of(join);
+    if (join.joinType() == JoinType.LEFT && shape.unflatKey()) {
+      throw new PlannerInvariantException(
+          "HASH_JOIN LEFT on " + join.printExpressions() + " needs flat probe keys");
+    }
     if (shape.unflatKey() && (!shape.otherFlatPayloads().isEmpty() || !shape.lists().isEmpty())) {
       throw HashJoin.reject(
           "HASH_JOIN on "
@@ -817,8 +838,9 @@ public final class PhysicalMapper {
   }
 
   private static void rejectAccumulate(LogicalOperator.Accumulate accumulate) {
-    if (accumulate.accumulateType() != AccumulateType.REGULAR) {
-      throw FactorizedAccumulate.reject("ACCUMULATE " + accumulate.accumulateType());
+    // REGULAR and unmarked OPTIONAL_ map; a logical accumulate carries no mark (change 116).
+    switch (accumulate.accumulateType()) {
+      case REGULAR, OPTIONAL_ -> {}
     }
     Schema input = accumulate.child().schema();
     for (BoundExpression payload : input.expressionsInScope()) {
@@ -873,6 +895,7 @@ public final class PhysicalMapper {
           scan.scanType() == ScanNodeTableType.PRIMARY_KEY_SCAN
               ? primaryKeyScan(scan, layout)
               : nodeScan(scan, layout);
+      case LogicalOperator.ExpressionsScan scan -> expressionsScan(scan, layout);
       case LogicalOperator.DummyScan dummy -> {
         FactorizationGroup group = dummy.schema().group(0);
         yield register(new DummyScan(nextId(), 0, group.flat() || group.singleState()));
@@ -1325,7 +1348,7 @@ public final class PhysicalMapper {
     for (BoundExpression payload : shape.flatPayloads()) {
       payloadNames.add(payload.render());
       buildPayloads.add(buildLayout.position(payload));
-      payloadLayouts.add(VectorLayouts.of(payload.type()));
+      payloadLayouts.add(VectorLayouts.of(payload));
       DataPos target = layout.position(payload);
       payloadOutputs.add(target);
       if (shape.otherFlatPayloads().contains(payload)) {
@@ -1344,7 +1367,7 @@ public final class PhysicalMapper {
       List<DataPos> targets = new ArrayList<>();
       for (BoundExpression payload : list) {
         positions.add(buildLayout.position(payload));
-        layouts.add(VectorLayouts.of(payload.type()));
+        layouts.add(VectorLayouts.of(payload));
         DataPos target = layout.position(payload);
         if (!targets.isEmpty() && targets.getFirst().chunkPosition() != target.chunkPosition()) {
           throw new PlannerInvariantException("HASH_JOIN list payloads span two output groups");
@@ -1391,7 +1414,8 @@ public final class PhysicalMapper {
             flatGroupChunk,
             singleState,
             join.sipInfo().direction().name(),
-            PipelineLayout.groupsInScope(output)));
+            PipelineLayout.groupsInScope(output),
+            join.joinType() == JoinType.LEFT));
   }
 
   /** Native {@code mapSemiMasker}: the child, then the masker with its mapped targets. */
@@ -1506,6 +1530,7 @@ public final class PhysicalMapper {
       names.add(payload.uniqueName());
     }
     ResultCollector collector = collector(childTop, false, names, payloads, input, childLayout);
+    accumulateCollectors.put(accumulate, collector);
     // Payloads from unflat groups land in one output group per input group, after a single-state
     // group of the flat payloads (OperatorSchemas.mergeSchema); within a chunk they are its
     // leading slots in payload order.
@@ -1538,7 +1563,49 @@ public final class PhysicalMapper {
             collector,
             columnChunks,
             singleState.stream().mapToInt(Integer::intValue).toArray(),
-            PipelineLayout.groupsInScope(output)));
+            PipelineLayout.groupsInScope(output),
+            java.util.stream.IntStream.range(0, payloads.size()).toArray(),
+            accumulate.accumulateType() == AccumulateType.OPTIONAL_));
+  }
+
+  /**
+   * Native {@code mapExpressionsScan}: a scan of the expressions' columns of the table the linked
+   * accumulate collected, mapped before this scan because a correlated leg's probe side maps first
+   * ({@code BUILD_DEPENDS_ON_PROBE}). The scan's pipeline therefore depends on the collector's.
+   */
+  private PhysicalOperator expressionsScan(
+      LogicalOperator.ExpressionsScan scan, PipelineLayout layout) {
+    LogicalOperator.Accumulate accumulate = expressionsScanLinks.get(scan);
+    ResultCollector collector = accumulate == null ? null : accumulateCollectors.get(accumulate);
+    if (collector == null) {
+      throw new PlannerInvariantException(
+          "EXPRESSIONS_SCAN of " + scan.printExpressions() + " has no mapped outer accumulate");
+    }
+    int[] columns = new int[scan.expressions().size()];
+    int[] chunks = new int[columns.length];
+    for (int i = 0; i < columns.length; i++) {
+      BoundExpression expression = scan.expressions().get(i);
+      columns[i] = collector.names().indexOf(expression.uniqueName());
+      if (columns[i] < 0) {
+        throw new PlannerInvariantException(
+            "EXPRESSIONS_SCAN reads " + expression.render() + ", which its accumulate lacks");
+      }
+      DataPos position = layout.position(expression);
+      if (position.vectorPosition() != i) {
+        throw new PlannerInvariantException(
+            "EXPRESSIONS_SCAN output " + expression.render() + " is not slot " + i);
+      }
+      chunks[i] = position.chunkPosition();
+    }
+    return register(
+        new FactorizedTableScan(
+            nextId(),
+            collector,
+            chunks,
+            new int[0],
+            PipelineLayout.groupsInScope(scan.schema()),
+            columns,
+            false));
   }
 
   /**
@@ -1652,7 +1719,7 @@ public final class PhysicalMapper {
     List<VectorLayout> payloadLayouts = new ArrayList<>();
     for (BoundExpression payload : payloads) {
       payloadPositions.add(childLayout.position(payload));
-      payloadLayouts.add(VectorLayouts.of(payload.type()));
+      payloadLayouts.add(VectorLayouts.of(payload));
     }
     int[] inputScope = PipelineLayout.groupsInScope(input);
     List<BoundExpression> outputs = new ArrayList<>(keys);
@@ -1673,7 +1740,7 @@ public final class PhysicalMapper {
                 + chunk);
       }
       slots[i] = position.vectorPosition();
-      bySlot[slots[i]] = VectorLayouts.of(outputs.get(i).type());
+      bySlot[slots[i]] = VectorLayouts.of(outputs.get(i));
     }
     // A key repeated in the group shares one slot; the slots in use must still be 0..n-1.
     int used = 0;
@@ -1767,7 +1834,7 @@ public final class PhysicalMapper {
     List<VectorLayout> payloadLayouts = new ArrayList<>();
     for (BoundExpression payload : flatPart) {
       payloadPositions.add(childLayout.position(payload));
-      payloadLayouts.add(VectorLayouts.of(payload.type()));
+      payloadLayouts.add(VectorLayouts.of(payload));
     }
     List<List<DataPos>> listPositions = new ArrayList<>();
     List<List<VectorLayout>> listLayouts = new ArrayList<>();
@@ -1779,7 +1846,7 @@ public final class PhysicalMapper {
       List<VectorLayout> layouts = new ArrayList<>();
       for (BoundExpression payload : group) {
         positions.add(childLayout.position(payload));
-        layouts.add(VectorLayouts.of(payload.type()));
+        layouts.add(VectorLayouts.of(payload));
       }
       listPositions.add(positions);
       listLayouts.add(layouts);
@@ -1895,8 +1962,10 @@ public final class PhysicalMapper {
       PipelineLayout layout) {
     List<LogicalType> types = new ArrayList<>();
     List<DataPos> positions = new ArrayList<>();
+    boolean[] nullableIds = new boolean[payloads.size()];
     TreeSet<Integer> expanded = new TreeSet<>(input.groupsInScope());
     for (BoundExpression payload : payloads) {
+      nullableIds[types.size()] = payload.nullable();
       types.add(payload.type());
       DataPos position = layout.position(payload);
       positions.add(position);
@@ -1912,7 +1981,8 @@ public final class PhysicalMapper {
                 types,
                 positions,
                 expanded.stream().mapToInt(Integer::intValue).toArray(),
-                layout.descriptor()));
+                layout.descriptor(),
+                nullableIds));
     sinkLayouts.put(collector, layout);
     return collector;
   }

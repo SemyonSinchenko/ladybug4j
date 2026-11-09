@@ -332,7 +332,7 @@ native counterpart to claim.
 | `LBJ-main-write-path` | `main.WritePath` | write surface of `src/main`/`src/include/main/connection.h` | deferred: API write placeholder |
 | `LBJ-optimizer-pass` | `optimizer.OptimizerPass` | pass surface of `src/include/optimizer` (one `*_optimizer.h` per pass) | one native pass or Ladybug4j step |
 | `LBJ-optimizer-pass-remove-factorization-rewriter` | `optimizer.pass.RemoveFactorizationRewriter` | `src/optimizer/remove_factorization_rewriter.cpp` | implemented: flatten strip |
-| `LBJ-optimizer-pass-correlated-subquery-unnest-solver` | `optimizer.pass.CorrelatedSubqueryUnnestSolver` | `src/optimizer/correlated_subquery_unnest_solver.cpp` | placeholder: no subqueries are planned |
+| `LBJ-optimizer-pass-correlated-subquery-unnest-solver` | `optimizer.pass.CorrelatedSubqueryUnnestSolver` | `src/optimizer/correlated_subquery_unnest_solver.cpp` | build-depends-on-probe SIP for correlated optional legs |
 | `LBJ-optimizer-pass-remove-unnecessary-join-optimizer` | `optimizer.pass.RemoveUnnecessaryJoinOptimizer` | `src/optimizer/remove_unnecessary_join_optimizer.cpp` | implemented: bare-scan join sides dropped |
 | `LBJ-optimizer-pass-unwind-dedup-optimizer` | `optimizer.pass.UnwindDedupOptimizer` | `src/optimizer/unwind_dedup_optimizer.cpp` | placeholder: no UNWIND or MERGE |
 | `LBJ-optimizer-pass-count-rel-table-optimizer` | `optimizer.pass.CountRelTableOptimizer` | `src/optimizer/count_rel_table_optimizer.cpp` | partial: basic COUNT_REL_TABLE; other count rewrites placeholders |
@@ -398,7 +398,7 @@ native counterpart to claim.
 | `LBJ-parser-unsupported-statements` | `parser.UnsupportedSyntax (statement category)` | statement dispatch of `src/parser/transformer.cpp` | deferred: every non-QUERY statement and EXPLAIN/PROFILE |
 | `LBJ-parser-unsupported-syntax` | `parser.UnsupportedSyntax` | JVM-specific (no native counterpart) | stable feature identifiers |
 | `LBJ-parser-unsupported-syntax-exception` | `parser.UnsupportedSyntaxException` | JVM-specific (no native counterpart) | feature plus source span |
-| `LBJ-planner-accumulate-type` | `planner.AccumulateType` | `src/include/common/enums/accumulate_type.h` | native codes; REGULAR supported |
+| `LBJ-planner-accumulate-type` | `planner.AccumulateType` | `src/include/common/enums/accumulate_type.h` | native codes; REGULAR and unmarked OPTIONAL_ supported |
 | `LBJ-planner-canonical-retention` | `planner.CanonicalRetention` | `SubgraphPlans::addPlan` in `src/planner/subplans_table.cpp` | statistics-free, cap per root join kind |
 | `LBJ-planner-cost-based-retention` | `planner.CostBasedRetention` | `SubgraphPlans::addPlan` in `src/planner/subplans_table.cpp` | one plan per factorization key, strictly cheaper replaces |
 | `LBJ-planner-enumerated-plans` | `planner.EnumeratedPlans` | JVM-specific (no native counterpart) | complete plans plus truncation counts |
@@ -409,7 +409,9 @@ native counterpart to claim.
 | `LBJ-planner-index-access-mode` | `planner.IndexAccessMode` | JVM-specific (no native counterpart) | native or rebuilt index of a chosen scan |
 | `LBJ-planner-invariant` | `planner.PlannerInvariantException` | JVM-specific (no native counterpart) | planner defect, never a user diagnostic |
 | `LBJ-planner-join-order-enumerator` | `planner.JoinOrderEnumerator` | `src/planner/plan/plan_join_order.cpp`, `src/include/planner/join_order_enumerator_context.h` | native DP; canonical or cost-based retention |
-| `LBJ-planner-join-type` | `planner.JoinType` | `src/include/common/enums/join_type.h` | native codes; every kind representable, INNER supported |
+| `LBJ-planner-join-type` | `planner.JoinType` | `src/include/common/enums/join_type.h` | native codes; every kind representable, INNER and LEFT supported |
+| `LBJ-planner-join-condition` | `planner.JoinCondition` | `join_condition_t` in `src/include/planner/operator/logical_hash_join.h` | probe/build key pair; value pairs planned for optional legs, not mapped |
+| `LBJ-planner-correlated-scans` | `planner.CorrelatedScans` | `src/optimizer/correlated_subquery_unnest_solver.cpp` | expressions-scan to accumulate links, derived rather than stored |
 | `LBJ-planner-logical-operator` | `planner.LogicalOperator` | `src/include/planner/operator/logical_operator.h` and the emitted `logical_*` operators | sealed records with native schema derivation; checks at checkpoints |
 | `LBJ-planner-logical-operator-type` | `planner.LogicalOperatorType` | `LogicalOperatorType` in `src/include/planner/operator/logical_operator.h` | 62 native ordinals and print names |
 | `LBJ-planner-logical-plan` | `planner.LogicalPlan` | `src/include/planner/operator/logical_plan.h`, `src/planner/operator/logical_plan_util.cpp` | plan root, operator IDs, estimates, explain, encodeJoin |

@@ -40,7 +40,7 @@ public final class PassSequence {
             new JoinOrderStep(),
             new PlannerSipProhibitions(),
             new RemoveFactorizationRewriter(),
-            PlaceholderPass.of("CorrelatedSubqueryUnnestSolver"),
+            new CorrelatedSubqueryUnnestSolver(),
             new RemoveUnnecessaryJoinOptimizer(),
             PlaceholderPass.of("UnwindDedupOptimizer"),
             new CountRelTableOptimizer(),

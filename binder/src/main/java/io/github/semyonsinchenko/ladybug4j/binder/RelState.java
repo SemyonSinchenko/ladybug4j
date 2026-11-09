@@ -31,6 +31,9 @@ final class RelState {
 
   final SourceSpan span;
 
+  /** Whether an {@code OPTIONAL MATCH} created the relationship, so it may be null-extended. */
+  final boolean optional;
+
   List<CatalogEntry> entries;
 
   /** Replaced by the self-loop rewrite. */
@@ -54,7 +57,8 @@ final class RelState {
       List<PropertyExpression> properties,
       PropertyExpression internalId,
       BoundExpression label,
-      SourceSpan span) {
+      SourceSpan span,
+      boolean optional) {
     this.uniqueName = uniqueName;
     this.variableName = variableName;
     this.entries = new ArrayList<>(entries);
@@ -69,6 +73,7 @@ final class RelState {
     this.relType = BoundExpression.relValueType(this.properties, internalId);
     this.label = label;
     this.span = span;
+    this.optional = optional;
   }
 
   /** The intermediate relationship of a recursive comprehension, which has no endpoints. */
@@ -96,7 +101,8 @@ final class RelState {
             properties,
             internalId,
             label,
-            span);
+            span,
+            false);
     return rel;
   }
 
@@ -122,7 +128,8 @@ final class RelState {
         label,
         java.util.Optional.ofNullable(recursive),
         alias,
-        referenceSpan);
+        referenceSpan,
+        optional);
   }
 
   boolean isSelfLoop() {

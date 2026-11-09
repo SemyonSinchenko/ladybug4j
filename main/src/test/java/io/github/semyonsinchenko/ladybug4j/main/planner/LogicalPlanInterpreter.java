@@ -10,7 +10,10 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryGraph.Edge;
+import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
+import io.github.semyonsinchenko.ladybug4j.planner.CorrelatedScans;
 import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
+import io.github.semyonsinchenko.ladybug4j.planner.JoinCondition;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
@@ -20,6 +23,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.DummyScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.EmptyResult;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ExpressionsScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
@@ -127,6 +131,12 @@ final class LogicalPlanInterpreter {
   private long propertyValuesRead;
   private long edgesExpanded;
   private long flattenedRows;
+
+  /**
+   * The rows of each accumulate by operator ID, materialized once: a correlated optional leg's
+   * expressions scan and the accumulate's own consumer read the same table (change 116).
+   */
+  private final Map<Integer, List<Map<String, Object>>> accumulated = new HashMap<>();
 
   private LogicalPlanInterpreter(LogicalPlan plan, InMemoryGraph graph) {
     this.graph = graph;
@@ -286,7 +296,8 @@ final class LogicalPlanInterpreter {
         };
       }
       case MultiplicityReducer ignored -> pull(childId(id, 0));
-      case Accumulate ignored -> materialized(childId(id, 0), rows -> rows);
+      case Accumulate ignored -> accumulatedRows(id).iterator();
+      case ExpressionsScan scan -> expressionsScan(scan);
       case SemiMasker masker -> masked(id, masker);
       case Filter filter ->
           filtered(
@@ -323,9 +334,13 @@ final class LogicalPlanInterpreter {
       case HashJoin join -> hashJoin(id, join);
       case QueryPrimaryKeyLookup lookup -> lookup(id, lookup);
       case Intersect intersect -> intersect(id, intersect);
-      case CrossProduct ignored -> {
+      case CrossProduct crossProduct -> {
         Iterator<Map<String, Object>> probe = pull(childId(id, 0));
-        List<Map<String, Object>> build = drain(pull(childId(id, 1)));
+        List<Map<String, Object>> drained = drain(pull(childId(id, 1)));
+        List<Map<String, Object>> build =
+            drained.isEmpty() && crossProduct.accumulateType() == AccumulateType.OPTIONAL_
+                ? List.of(nullRow(crossProduct.build().schema().expressionsInScope()))
+                : drained;
         yield new Pull() {
           private Map<String, Object> left;
           private int next = build.size();
@@ -843,15 +858,67 @@ final class LogicalPlanInterpreter {
    * The side holding the semi maskers runs first, as native dependency order requires. The build
    * side is materialized at the first pull; probe rows then stream through it.
    */
-  private Iterator<Map<String, Object>> hashJoin(int id, HashJoin join) {
-    if (join.joinType() != JoinType.INNER) {
-      throw new AssertionError("only INNER joins are interpreted, got " + join.joinType());
+  /**
+   * The accumulate's input rows, materialized at the first read. An {@code OPTIONAL_} accumulate
+   * over no row yields one row of nulls.
+   */
+  private List<Map<String, Object>> accumulatedRows(int id) {
+    List<Map<String, Object>> rows = accumulated.get(id);
+    if (rows == null) {
+      rows = drain(pull(childId(id, 0)));
+      Accumulate accumulate = (Accumulate) plan.operator(id);
+      if (rows.isEmpty() && accumulate.accumulateType() == AccumulateType.OPTIONAL_) {
+        rows = List.of(nullRow(accumulate.schema().expressionsInScope()));
+      }
+      accumulated.put(id, rows);
     }
+    return rows;
+  }
+
+  /** The linked accumulate's rows, reduced to the scan's expressions. */
+  private Iterator<Map<String, Object>> expressionsScan(ExpressionsScan scan) {
+    Accumulate accumulate = CorrelatedScans.link(plan.root()).get(scan);
+    int accumulateId = -1;
+    List<LogicalOperator> operators = plan.operators();
+    for (int i = 0; i < operators.size(); i++) {
+      if (operators.get(i) == accumulate) {
+        accumulateId = i;
+      }
+    }
+    List<Map<String, Object>> result = new ArrayList<>();
+    for (Map<String, Object> row : accumulatedRows(accumulateId)) {
+      Map<String, Object> projected = new HashMap<>();
+      for (BoundExpression expression : scan.expressions()) {
+        projected.put(expression.uniqueName(), row.get(expression.uniqueName()));
+      }
+      result.add(projected);
+    }
+    return result.iterator();
+  }
+
+  private static Map<String, Object> nullRow(List<BoundExpression> expressions) {
+    Map<String, Object> row = new HashMap<>();
+    for (BoundExpression expression : expressions) {
+      row.put(expression.uniqueName(), null);
+    }
+    return row;
+  }
+
+  /**
+   * An inner or left join on every condition. Null keys match nothing; a left join null-extends a
+   * probe row without a match by the build side's other expressions.
+   */
+  private Iterator<Map<String, Object>> hashJoin(int id, HashJoin join) {
+    if (join.joinType() != JoinType.INNER && join.joinType() != JoinType.LEFT) {
+      throw new AssertionError("only INNER and LEFT joins are interpreted, got " + join.joinType());
+    }
+    boolean left = join.joinType() == JoinType.LEFT;
+    List<JoinCondition> conditions = join.conditions();
     boolean probeFirst = join.sipInfo().position() == SemiMaskPosition.ON_PROBE;
     return new Pull() {
       private Iterator<Map<String, Object>> probe;
       private Map<List<Object>, List<Map<String, Object>>> table;
-      private Map<String, Object> left;
+      private Map<String, Object> outer;
       private List<Map<String, Object>> matches = List.of();
       private int next;
 
@@ -863,9 +930,10 @@ final class LogicalPlanInterpreter {
           }
           table = new HashMap<>();
           for (Map<String, Object> row : drain(pull(childId(id, 1)))) {
-            table
-                .computeIfAbsent(keys(row, join.joinNodeIds()), ignored -> new ArrayList<>())
-                .add(row);
+            List<Object> key = conditionKeys(row, conditions, false);
+            if (!key.contains(null)) {
+              table.computeIfAbsent(key, ignored -> new ArrayList<>()).add(row);
+            }
           }
           if (!probeFirst) {
             probe = pull(childId(id, 0));
@@ -875,11 +943,19 @@ final class LogicalPlanInterpreter {
           if (!probe.hasNext()) {
             return null;
           }
-          left = probe.next();
-          matches = table.getOrDefault(keys(left, join.joinNodeIds()), List.of());
+          outer = probe.next();
+          List<Object> key = conditionKeys(outer, conditions, true);
+          matches = key.contains(null) ? List.of() : table.getOrDefault(key, List.of());
           next = 0;
+          if (matches.isEmpty() && left) {
+            Map<String, Object> row = new HashMap<>(outer);
+            for (BoundExpression expression : join.build().schema().expressionsInScope()) {
+              row.putIfAbsent(expression.uniqueName(), null);
+            }
+            return row;
+          }
         }
-        Map<String, Object> row = new HashMap<>(left);
+        Map<String, Object> row = new HashMap<>(outer);
         row.putAll(matches.get(next++));
         return row;
       }
@@ -1014,6 +1090,16 @@ final class LogicalPlanInterpreter {
       }
     }
     return count;
+  }
+
+  private static List<Object> conditionKeys(
+      Map<String, Object> row, List<JoinCondition> conditions, boolean probe) {
+    List<Object> result = new ArrayList<>();
+    for (JoinCondition condition : conditions) {
+      BoundExpression key = probe ? condition.probeKey() : condition.buildKey();
+      result.add(RowValues.evaluate(key, row));
+    }
+    return result;
   }
 
   private static List<Object> keys(Map<String, Object> row, List<PropertyExpression> keys) {

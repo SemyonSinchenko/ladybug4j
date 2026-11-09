@@ -2,7 +2,7 @@ Opening the database at path: /var/home/sem/github/ladybug4j/fixtures/native-v49
 Enter ":help" for usage hints.
 (0 tuples)
 (0 columns)
-Time: 3.15ms (compiling), 0.03ms (executing)
+Time: 3.27ms (compiling), 0.03ms (executing)
 mode set as csv
 a.id,b.id,"+(0,._LENGTH)",p,IS_TRAIL(p),IS_ACYCLIC(p)
 0,0,2,"{_NODES: [{_ID: 0:0, _LABEL: P, id: 0, name: p0, age: 20, born: 2000-01-01, score: 0, tags: [t0,]},{_ID: 1:0, _LABEL: Q, id: 1000, name: q0, born: 1990-01-01, flag: True},{_ID: 0:0, _LABEL: P, id: 0, name: p0, age: 20, born: 2000-01-01, score: 0, tags: [t0,]}], _RELS: [(0:0)-{_LABEL: LIKES, _ID: 6:0, note: pq0}->(1:0),(1:0)-{_LABEL: LIKES, _ID: 7:0, w: 7, note: qp0}->(0:0)]}",True,False
@@ -22,4 +22,4 @@ a.id,b.id,"+(0,._LENGTH)",p,IS_TRAIL(p),IS_ACYCLIC(p)
 15,1030,3,"{_NODES: [{_ID: 0:15, _LABEL: P, id: 15, name: p15, age: 35, born: 2000-04-16, score: 15, tags: [t0,u]},{_ID: 1:15, _LABEL: Q, id: 1015, born: 1990-01-16, flag: False},{_ID: 0:30, _LABEL: P, id: 30, name: p30, age: 50, born: 2000-07-03, score: 30, tags: [t0,u]},{_ID: 1:30, _LABEL: Q, id: 1030, name: q30, born: 1990-01-03, flag: True}], _RELS: [(0:15)-{_LABEL: LIKES, _ID: 6:3, note: pq15}->(1:15),(1:15)-{_LABEL: LIKES, _ID: 7:15, w: 22}->(0:30),(0:30)-{_LABEL: LIKES, _ID: 6:6, note: pq30}->(1:30)]}",True,True
 (15 tuples)
 (6 columns)
-Time: 10.27ms (compiling), 7.09ms (executing)
+Time: 9.39ms (compiling), 6.09ms (executing)

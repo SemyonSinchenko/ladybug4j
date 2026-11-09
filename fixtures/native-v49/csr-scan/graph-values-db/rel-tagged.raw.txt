@@ -2,7 +2,7 @@ Opening the database at path: /var/home/sem/github/ladybug4j/fixtures/native-v49
 Enter ":help" for usage hints.
 (0 tuples)
 (0 columns)
-Time: 3.24ms (compiling), 0.02ms (executing)
+Time: 3.18ms (compiling), 0.02ms (executing)
 mode set as csv
 r
 "(0:0)-{_LABEL: TAGGED, _ID: 9:0}->(3:0)"
@@ -13,4 +13,4 @@ r
 "(0:5)-{_LABEL: TAGGED, _ID: 9:5}->(3:2)"
 (6 tuples)
 (1 column)
-Time: 4.85ms (compiling), 0.51ms (executing)
+Time: 4.90ms (compiling), 0.51ms (executing)

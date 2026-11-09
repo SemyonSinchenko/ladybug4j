@@ -1,0 +1,30 @@
+Opening the database at path: /var/home/sem/github/ladybug4j/fixtures/native-v49/csr-scan/graph-values-db/graph-values-db in read-only mode.
+Enter ":help" for usage hints.
+(0 tuples)
+(0 columns)
+Time: 3.18ms (compiling), 0.02ms (executing)
+mode set as csv
+a.id,q
+0,"{_ID: 1:0, _LABEL: Q, id: 1000, born: 1990-01-01, name: q0, flag: True}"
+1,""
+2,""
+3,""
+4,""
+5,"{_ID: 1:5, _LABEL: Q, id: 1005, name: q5, flag: False}"
+6,""
+7,""
+8,""
+9,""
+10,"{_ID: 1:10, _LABEL: Q, id: 1010, born: 1990-01-11, name: q10, flag: True}"
+11,""
+12,""
+13,""
+14,""
+15,"{_ID: 1:15, _LABEL: Q, id: 1015, born: 1990-01-16, flag: False}"
+16,""
+17,""
+18,""
+19,""
+(20 tuples)
+(2 columns)
+Time: 7.08ms (compiling), 1.39ms (executing)

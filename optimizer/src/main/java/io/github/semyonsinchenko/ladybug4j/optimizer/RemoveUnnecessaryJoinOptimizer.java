@@ -1,7 +1,12 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
+import io.github.semyonsinchenko.ladybug4j.planner.JoinCondition;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
@@ -12,7 +17,9 @@ import io.github.semyonsinchenko.ladybug4j.planner.ScanNodeTableType;
  * probe side, is a bare plain scan of no property only re-binds the key node, so that side is
  * dropped. Native skips only {@code MARK} and {@code LEFT} joins and does not check the scan type,
  * because every scan is plain at its position; requiring {@code INNER} and {@code SCAN} keeps a
- * {@code COUNT} join or a primary-key scan, whose lookup filters rows, from being dropped.
+ * {@code COUNT} join or a primary-key scan, whose lookup filters rows, from being dropped. As
+ * native {@code keptSideKeysCanBeNull}, a side is dropped only when the kept side's join keys can
+ * never be null: joining with the full scan would drop the null-keyed rows an optional match left.
  */
 final class RemoveUnnecessaryJoinOptimizer extends NativePass {
 
@@ -29,16 +36,55 @@ final class RemoveUnnecessaryJoinOptimizer extends NativePass {
           if (!(operator instanceof HashJoin join) || join.joinType() != JoinType.INNER) {
             return operator;
           }
-          if (bare(join.build())) {
+          if (bare(join.build()) && !keptSideKeysCanBeNull(join, join.probe(), true)) {
             context.reason(Describe.operator(join) + ": build side is a bare scan; dropped");
             return join.probe();
           }
-          if (bare(join.probe())) {
+          if (bare(join.probe()) && !keptSideKeysCanBeNull(join, join.build(), false)) {
             context.reason(Describe.operator(join) + ": probe side is a bare scan; dropped");
             return join.build();
           }
           return operator;
         });
+  }
+
+  private static boolean keptSideKeysCanBeNull(
+      HashJoin join, LogicalOperator kept, boolean probeKept) {
+    for (JoinCondition condition : join.conditions()) {
+      if (canBeNull(kept, probeKept ? condition.probeKey() : condition.buildKey())) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Native {@code canBeNull}: {@code key} comes from the build side of a left join, or from an
+   * {@code OPTIONAL_} cross product's build side or accumulate, somewhere in {@code operator}.
+   */
+  static boolean canBeNull(LogicalOperator operator, BoundExpression key) {
+    if (operator instanceof HashJoin join
+        && join.joinType() == JoinType.LEFT
+        && !join.probe().schema().inScope(key)
+        && join.build().schema().inScope(key)) {
+      return true;
+    }
+    if (operator instanceof CrossProduct crossProduct
+        && crossProduct.accumulateType() == AccumulateType.OPTIONAL_
+        && crossProduct.build().schema().inScope(key)) {
+      return true;
+    }
+    if (operator instanceof Accumulate accumulate
+        && accumulate.accumulateType() == AccumulateType.OPTIONAL_
+        && accumulate.child().schema().inScope(key)) {
+      return true;
+    }
+    for (LogicalOperator child : operator.children()) {
+      if (canBeNull(child, key)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static boolean bare(LogicalOperator side) {

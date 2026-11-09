@@ -29,6 +29,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.DummyScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.EmptyResult;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ExpressionsScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
@@ -129,6 +130,9 @@ public final class CardinalityEstimator {
   /** Node domains by internal-ID unique name; {@link #rectifyDomain} lowers them. */
   private final Map<String, Long> nodeDomains;
 
+  /** Outer cardinalities of correlated expressions; see {@link #rectifyCorrelated}. */
+  private final Map<String, Long> outerCardinalities = new HashMap<>();
+
   private final Mode mode;
   private final Map<LogicalOperator, Estimate> cache = new IdentityHashMap<>();
   private final Map<LogicalOperator, Long> planningCardinalities = new IdentityHashMap<>();
@@ -190,7 +194,10 @@ public final class CardinalityEstimator {
    * empty caches: native {@code CardinalityUpdater} reads the domains planning rectified.
    */
   public CardinalityEstimator withMode(Mode mode) {
-    return new CardinalityEstimator(statistics, new HashMap<>(nodeDomains), mode);
+    CardinalityEstimator copy =
+        new CardinalityEstimator(statistics, new HashMap<>(nodeDomains), mode);
+    copy.outerCardinalities.putAll(outerCardinalities);
+    return copy;
   }
 
   /**
@@ -200,6 +207,14 @@ public final class CardinalityEstimator {
    */
   public void rectifyDomain(String nodeIdUniqueName, long cardinality) {
     nodeDomains.computeIfPresent(nodeIdUniqueName, (name, domain) -> Math.min(domain, cardinality));
+  }
+
+  /**
+   * Records the cardinality of the plan before a correlated optional leg for one of its correlated
+   * expressions: native sets the leg's expressions scan to it ({@code corrExprsCard}).
+   */
+  public void rectifyCorrelated(String expressionUniqueName, long cardinality) {
+    outerCardinalities.merge(expressionUniqueName, cardinality, Math::min);
   }
 
   public Mode mode() {
@@ -594,6 +609,7 @@ public final class CardinalityEstimator {
           case QueryPrimaryKeyLookup lookup -> lookup(lookup);
           case CountRelTable ignored -> new Estimate(1, 0, Map.of());
           case DummyScan ignored -> new Estimate(1, 0, Map.of());
+          case ExpressionsScan scan -> new Estimate(expressionsScan(scan), 0, Map.of());
           case EmptyResult ignored -> new Estimate(1, 0, Map.of());
           case NodeLabelFilter _,
               Projection _,
@@ -609,6 +625,18 @@ public final class CardinalityEstimator {
         };
     cache.put(operator, result);
     return result;
+  }
+
+  /** The recorded outer cardinality of the scan's expressions, or one when none is recorded. */
+  private long expressionsScan(ExpressionsScan scan) {
+    long result = Long.MAX_VALUE;
+    for (BoundExpression expression : scan.expressions()) {
+      Long outer = outerCardinalities.get(expression.uniqueName());
+      if (outer != null) {
+        result = Math.min(result, outer);
+      }
+    }
+    return result == Long.MAX_VALUE ? 1 : atLeastOne(result);
   }
 
   /**

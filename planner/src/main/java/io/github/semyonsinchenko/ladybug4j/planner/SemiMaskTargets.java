@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.DummyScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.EmptyResult;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ExpressionsScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
@@ -155,6 +156,7 @@ public final class SemiMaskTargets {
           CountRelTable _,
           QueryPrimaryKeyLookup _,
           DummyScan _,
+          ExpressionsScan _,
           EmptyResult _ ->
           throw new PlannerInvariantException("SEMI_MASKER is not chained from a join root");
     }

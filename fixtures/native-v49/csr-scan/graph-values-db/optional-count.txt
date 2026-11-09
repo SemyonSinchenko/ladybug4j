@@ -1,0 +1,9 @@
+(0 tuples)
+(0 columns)
+Time: <nondeterministic timings stripped>
+mode set as csv
+COUNT_STAR(),COUNT(b.id)
+2858,716
+(1 tuple)
+(2 columns)
+Time: <nondeterministic timings stripped>

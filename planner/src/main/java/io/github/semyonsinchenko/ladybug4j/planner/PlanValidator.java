@@ -21,6 +21,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.DummyScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.EmptyResult;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ExpressionsScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
@@ -119,6 +120,7 @@ public final class PlanValidator {
           LogicalOperatorType.EMPTY_RESULT,
           LogicalOperatorType.SEMI_MASKER,
           LogicalOperatorType.ACCUMULATE,
+          LogicalOperatorType.EXPRESSIONS_SCAN,
           LogicalOperatorType.COUNT_REL_TABLE,
           LogicalOperatorType.QUERY_PRIMARY_KEY_LOOKUP,
           LogicalOperatorType.RECURSIVE_EXTEND,
@@ -262,7 +264,8 @@ public final class PlanValidator {
    */
   static void validateGraphPlan(
       LogicalOperator plan, QueryGraph graph, List<BoundExpression> conjuncts) {
-    validateOperators(new LogicalPlan(plan, NO_RESULT), Checkpoint.PLANNER_OUTPUT);
+    // A correlated leg's graph plan reads an accumulate of the plan around it.
+    validateOperators(new LogicalPlan(plan, NO_RESULT), Checkpoint.PLANNER_OUTPUT, false);
     try {
       List<EmptyResult> emptyResults = new ArrayList<>();
       collectEmptyResults(plan, emptyResults);
@@ -284,10 +287,19 @@ public final class PlanValidator {
   // Per-operator rules.
 
   static void validateOperators(LogicalPlan plan, Checkpoint checkpoint) {
+    validateOperators(plan, checkpoint, true);
+  }
+
+  private static void validateOperators(
+      LogicalPlan plan, Checkpoint checkpoint, boolean completePlan) {
     List<LogicalOperator> operators = plan.operators();
     for (LogicalOperator operator : operators) {
       requireSupportedKind(operator);
     }
+    if (completePlan) {
+      CorrelatedScans.link(plan.root());
+    }
+    Set<LogicalOperator> plannerAccumulates = plannerAccumulates(operators);
     if (!checkpoint.allowsRewriteShape() && plan.estimates().isPresent()) {
       throw new PlannerInvariantException(
           checkpoint + " checkpoint: the plan carries estimates, a rewrite-only shape");
@@ -301,7 +313,7 @@ public final class PlanValidator {
     for (int id = 0; id < operators.size(); id++) {
       LogicalOperator operator = operators.get(id);
       try {
-        checkOperator(plan, id, operator, checkpoint, filtered);
+        checkOperator(plan, id, operator, checkpoint, filtered, plannerAccumulates);
       } catch (PlannerInvariantException e) {
         throw new PlannerInvariantException(
             checkpoint
@@ -322,17 +334,19 @@ public final class PlanValidator {
     }
     switch (operator) {
       case HashJoin join -> {
-        if (join.joinType() != JoinType.INNER) {
+        if (join.joinType() != JoinType.INNER && join.joinType() != JoinType.LEFT) {
           throw UnsupportedPlans.reject(join.joinType() + " join");
+        }
+        if (!join.valueConditions().isEmpty() && join.joinType() != JoinType.LEFT) {
+          throw new PlannerInvariantException(
+              "HASH_JOIN value conditions come only from an optional leg");
         }
         requireSupportedSip(join.sipInfo());
       }
       case Intersect intersect -> requireSupportedSip(intersect.sipInfo());
-      case Accumulate accumulate -> {
-        if (accumulate.accumulateType() != AccumulateType.REGULAR) {
-          throw UnsupportedPlans.reject("optional match (" + accumulate.accumulateType() + ")");
-        }
-      }
+      // A logical accumulate carries no mark, so the marked accumulates native MERGE plans are
+      // unrepresentable; REGULAR and OPTIONAL_ are both supported (change 116).
+      case Accumulate _ -> {}
       case SemiMasker masker -> {
         if (masker.keyType() != SemiMaskKeyType.NODE) {
           throw UnsupportedPlans.reject(masker.keyType() + " semi-mask key");
@@ -366,6 +380,7 @@ public final class PlanValidator {
           CountRelTable _,
           QueryPrimaryKeyLookup _,
           DummyScan _,
+          ExpressionsScan _,
           EmptyResult _ -> {}
     }
   }
@@ -376,13 +391,35 @@ public final class PlanValidator {
     }
   }
 
+  /**
+   * The accumulates the planner itself emits for optional matches: every {@code OPTIONAL_}
+   * accumulate, and the {@code REGULAR} accumulate on the probe side of a correlated leg's left
+   * join.
+   */
+  private static Set<LogicalOperator> plannerAccumulates(List<LogicalOperator> operators) {
+    Set<LogicalOperator> result = Collections.newSetFromMap(new IdentityHashMap<>());
+    for (LogicalOperator operator : operators) {
+      if (operator instanceof Accumulate accumulate
+          && accumulate.accumulateType() == AccumulateType.OPTIONAL_) {
+        result.add(accumulate);
+      }
+      if (operator instanceof HashJoin join && CorrelatedScans.outerAccumulate(join) != null) {
+        result.add(CorrelatedScans.outerAccumulate(join));
+      }
+    }
+    return result;
+  }
+
   private static void checkOperator(
       LogicalPlan plan,
       int id,
       LogicalOperator operator,
       Checkpoint checkpoint,
-      Set<String> filtered) {
-    if (!checkpoint.allowsRewriteShape() && rewriteShape(operator)) {
+      Set<String> filtered,
+      Set<LogicalOperator> plannerAccumulates) {
+    if (!checkpoint.allowsRewriteShape()
+        && rewriteShape(operator)
+        && !plannerAccumulates.contains(operator)) {
       throw new PlannerInvariantException("rewrite-only shape in planner output");
     }
     switch (operator) {
@@ -453,7 +490,9 @@ public final class PlanValidator {
           requireInScope(join.probe().schema(), key);
           requireInScope(join.build().schema(), key);
         }
-        checkSip(join.sipInfo(), join.probe(), List.of(join.build()), false);
+        if (!isSolvedCorrelatedLeg(join)) {
+          checkSip(join.sipInfo(), join.probe(), List.of(join.build()), false);
+        }
       }
       case Intersect intersect -> {
         if (intersect.builds().size() != intersect.keyNodeIds().size()) {
@@ -478,6 +517,7 @@ public final class PlanValidator {
           Accumulate _,
           CountRelTable _,
           DummyScan _,
+          ExpressionsScan _,
           EmptyResult _ -> {}
     }
     if (checkpoint.checksFlatness()) {
@@ -522,6 +562,7 @@ public final class PlanValidator {
           CrossProduct _,
           QueryPrimaryKeyLookup _,
           DummyScan _,
+          ExpressionsScan _,
           EmptyResult _ ->
           false;
     };
@@ -619,6 +660,20 @@ public final class PlanValidator {
   }
 
   /**
+   * A correlated optional leg after native {@code CorrelatedSubqueryUnnestSolver}: its SIP orders
+   * the pipelines (the build side reads the probe's accumulate) and places no semi masker; its
+   * position stays {@code NONE} or the planner's prohibition.
+   */
+  private static boolean isSolvedCorrelatedLeg(HashJoin join) {
+    SipInfo sip = join.sipInfo();
+    return CorrelatedScans.outerAccumulate(join) != null
+        && sip.dependency() == SipDependency.BUILD_DEPENDS_ON_PROBE
+        && sip.direction() == SipDirection.PROBE_TO_BUILD
+        && (sip.position() == SemiMaskPosition.NONE
+            || sip.position() == SemiMaskPosition.PROHIBIT_PROBE_TO_BUILD);
+  }
+
+  /**
    * Native placements: maskers on a build root, or under an accumulated probe root, each possibly
    * below the flattens factorization appends. A hash join has one build; a {@code v0.22.1}
    * intersection marked build-to-probe carries maskers on at least one of its builds.
@@ -688,6 +743,7 @@ public final class PlanValidator {
                 CountRelTable _,
                 QueryPrimaryKeyLookup _,
                 DummyScan _,
+                ExpressionsScan _,
                 EmptyResult _ ->
                 throw new PlannerInvariantException("unexpected mask target");
           };
@@ -892,6 +948,16 @@ public final class PlanValidator {
         addOnce(result, List.of(intersectNode));
         yield result;
       }
+      case ExpressionsScan scan -> {
+        // A correlated leg rebinds the outer nodes whose internal IDs it reads back.
+        Set<String> result = new LinkedHashSet<>();
+        for (BoundExpression expression : scan.expressions()) {
+          if (expression instanceof PropertyExpression property && property.isInternalId()) {
+            result.add(property.variableUniqueName());
+          }
+        }
+        yield result;
+      }
       case QueryPrimaryKeyLookup lookup -> {
         // The key node is the outer side's binding; the lookup only fetches its properties.
         Set<String> result = boundNodes(lookup.child());
@@ -1063,6 +1129,7 @@ public final class PlanValidator {
               CountRelTable _,
               QueryPrimaryKeyLookup _,
               DummyScan _,
+              ExpressionsScan _,
               EmptyResult _ ->
               throw new PlannerInvariantException(
                   "the plan root is not a final projection or distinct");
@@ -1110,6 +1177,7 @@ public final class PlanValidator {
           Accumulate _,
           QueryPrimaryKeyLookup _,
           DummyScan _,
+          ExpressionsScan _,
           EmptyResult _ -> {}
     }
     for (LogicalOperator child : operator.children()) {

@@ -34,6 +34,9 @@ final class NodeState {
   /** Whether the creating pattern named labels (native {@code getOriginalLabels} non-empty). */
   final boolean labelled;
 
+  /** Whether an {@code OPTIONAL MATCH} created the node, so it may be null-extended. */
+  final boolean optional;
+
   List<CatalogEntry> entries;
 
   /** Native {@code propertyDataExprs}: inline map values by case-folded property name. */
@@ -47,7 +50,8 @@ final class NodeState {
       List<PropertyExpression> properties,
       PropertyExpression internalId,
       BoundExpression label,
-      SourceSpan span) {
+      SourceSpan span,
+      boolean optional) {
     this.uniqueName = uniqueName;
     this.variableName = variableName;
     this.entries = new ArrayList<>(entries);
@@ -57,6 +61,7 @@ final class NodeState {
     this.nodeType = BoundExpression.nodeValueType(this.properties);
     this.label = label;
     this.span = span;
+    this.optional = optional;
   }
 
   NodeExpression snapshot() {
@@ -74,7 +79,8 @@ final class NodeState {
         nodeType,
         label,
         alias,
-        referenceSpan);
+        referenceSpan,
+        optional);
   }
 
   /** One inline property map value: the property name as written and its cast value. */

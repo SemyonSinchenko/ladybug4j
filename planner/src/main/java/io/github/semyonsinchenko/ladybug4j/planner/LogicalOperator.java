@@ -1067,11 +1067,15 @@ public sealed interface LogicalOperator {
   }
 
   /**
-   * Native {@code LogicalHashJoin} on node internal IDs; probe is the first child. Several keys
-   * close a cycle. Every native join type is representable, but only {@code INNER} is supported.
+   * Native {@code LogicalHashJoin}; probe is the first child. Its join conditions are {@link
+   * #valueConditions} followed by one {@code (id, id)} condition per {@link #joinNodeIds} entry, in
+   * native order. Several keys close a cycle. Value conditions come only from an optional leg
+   * correlated through a non-ID expression (change 116); no such join is mapped. Every native join
+   * type is representable; {@code INNER} and {@code LEFT} are supported.
    */
   record HashJoin(
       List<PropertyExpression> joinNodeIds,
+      List<JoinCondition> valueConditions,
       JoinType joinType,
       SipInfo sipInfo,
       LogicalOperator probe,
@@ -1082,6 +1086,7 @@ public sealed interface LogicalOperator {
 
     public HashJoin {
       joinNodeIds = List.copyOf(joinNodeIds);
+      valueConditions = List.copyOf(valueConditions);
       Objects.requireNonNull(joinType, "joinType");
       Objects.requireNonNull(sipInfo, "sipInfo");
       Objects.requireNonNull(probe, "probe");
@@ -1095,8 +1100,21 @@ public sealed interface LogicalOperator {
       schema =
           checked(
               schema,
-              OperatorSchemas.hashJoin(probe.schema(), build.schema(), joinNodeIds),
+              OperatorSchemas.hashJoin(
+                  probe.schema(), build.schema(), conditions(joinNodeIds, valueConditions)),
               LogicalOperatorType.HASH_JOIN);
+    }
+
+    /** A join on node internal IDs only. */
+    public HashJoin(
+        List<PropertyExpression> joinNodeIds,
+        JoinType joinType,
+        SipInfo sipInfo,
+        LogicalOperator probe,
+        LogicalOperator build,
+        List<PhysicalAlternative> alternatives,
+        Schema schema) {
+      this(joinNodeIds, List.of(), joinType, sipInfo, probe, build, alternatives, schema);
     }
 
     public HashJoin(
@@ -1104,7 +1122,27 @@ public sealed interface LogicalOperator {
         LogicalOperator probe,
         LogicalOperator build,
         List<PhysicalAlternative> alternatives) {
-      this(joinNodeIds, JoinType.INNER, SipInfo.NONE, probe, build, alternatives, null);
+      this(joinNodeIds, List.of(), JoinType.INNER, SipInfo.NONE, probe, build, alternatives, null);
+    }
+
+    /** Every join condition in native order: value conditions, then node-ID conditions. */
+    public List<JoinCondition> conditions() {
+      return conditions(joinNodeIds, valueConditions);
+    }
+
+    private static List<JoinCondition> conditions(
+        List<PropertyExpression> joinNodeIds, List<JoinCondition> valueConditions) {
+      List<JoinCondition> result = new ArrayList<>(valueConditions);
+      for (PropertyExpression id : joinNodeIds) {
+        result.add(new JoinCondition(id, id));
+      }
+      return result;
+    }
+
+    /** This join with another SIP decision, keeping everything else. */
+    public HashJoin withSipInfo(SipInfo newSipInfo) {
+      return new HashJoin(
+          joinNodeIds, valueConditions, joinType, newSipInfo, probe, build, alternatives, null);
     }
 
     @Override
@@ -1123,12 +1161,29 @@ public sealed interface LogicalOperator {
         return this;
       }
       return new HashJoin(
-          joinNodeIds, joinType, sipInfo, children.get(0), children.get(1), alternatives, null);
+          joinNodeIds,
+          valueConditions,
+          joinType,
+          sipInfo,
+          children.get(0),
+          children.get(1),
+          alternatives,
+          null);
     }
 
-    /** Native node-ID-only joins print their ID renderings sorted ({@code toStringOrdered}). */
+    /**
+     * Native node-ID-only joins print their ID renderings sorted ({@code toStringOrdered}); other
+     * joins print every condition in order ({@code ExpressionUtil::toString} of the pairs).
+     */
     @Override
     public String printExpressions() {
+      if (!valueConditions.isEmpty()) {
+        List<String> pairs = new ArrayList<>();
+        for (JoinCondition condition : conditions()) {
+          pairs.add(condition.render());
+        }
+        return String.join(",", pairs);
+      }
       List<String> rendered = new ArrayList<>();
       for (PropertyExpression key : joinNodeIds) {
         rendered.add(key.render());
@@ -1206,11 +1261,17 @@ public sealed interface LogicalOperator {
     }
   }
 
-  /** Native {@code LogicalCrossProduct} of two disconnected subplans. */
-  record CrossProduct(LogicalOperator probe, LogicalOperator build, Schema schema)
+  /**
+   * Native {@code LogicalCrossProduct} of two disconnected subplans. An {@code OPTIONAL_} cross
+   * product joins an uncorrelated optional leg (change 116): its build side null-extends when
+   * empty.
+   */
+  record CrossProduct(
+      AccumulateType accumulateType, LogicalOperator probe, LogicalOperator build, Schema schema)
       implements LogicalOperator {
 
     public CrossProduct {
+      Objects.requireNonNull(accumulateType, "accumulateType");
       Objects.requireNonNull(probe, "probe");
       Objects.requireNonNull(build, "build");
       schema =
@@ -1221,7 +1282,12 @@ public sealed interface LogicalOperator {
     }
 
     public CrossProduct(LogicalOperator probe, LogicalOperator build) {
-      this(probe, build, null);
+      this(AccumulateType.REGULAR, probe, build, null);
+    }
+
+    public CrossProduct(
+        AccumulateType accumulateType, LogicalOperator probe, LogicalOperator build) {
+      this(accumulateType, probe, build, null);
     }
 
     @Override
@@ -1239,7 +1305,7 @@ public sealed interface LogicalOperator {
       if (sameChildren(children(), children)) {
         return this;
       }
-      return new CrossProduct(children.get(0), children.get(1));
+      return new CrossProduct(accumulateType, children.get(0), children.get(1));
     }
 
     @Override
@@ -1603,6 +1669,59 @@ public sealed interface LogicalOperator {
     @Override
     public String printExpressions() {
       return "";
+    }
+  }
+
+  /**
+   * Native {@code LogicalExpressionsScan}: the leaf of a correlated optional leg's build side that
+   * reads {@code expressions} back from the outer accumulate (change 116), one unflat group. The
+   * accumulate it reads is the one the {@code CorrelatedSubqueryUnnestSolver} links it to, found by
+   * {@link CorrelatedScans}; the operator itself holds no reference to it, so the plan stays a
+   * tree.
+   */
+  record ExpressionsScan(List<BoundExpression> expressions, Schema schema)
+      implements LogicalOperator {
+
+    public ExpressionsScan {
+      expressions = List.copyOf(expressions);
+      if (expressions.isEmpty()) {
+        throw new PlannerInvariantException("EXPRESSIONS_SCAN without expressions");
+      }
+      schema =
+          checked(
+              schema,
+              OperatorSchemas.expressionsScan(expressions),
+              LogicalOperatorType.EXPRESSIONS_SCAN);
+    }
+
+    public ExpressionsScan(List<BoundExpression> expressions) {
+      this(expressions, null);
+    }
+
+    @Override
+    public LogicalOperatorType type() {
+      return LogicalOperatorType.EXPRESSIONS_SCAN;
+    }
+
+    @Override
+    public List<LogicalOperator> children() {
+      return List.of();
+    }
+
+    @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      sameChildren(List.of(), children);
+      return this;
+    }
+
+    /** Native {@code ExpressionUtil::toString}. */
+    @Override
+    public String printExpressions() {
+      List<String> rendered = new ArrayList<>();
+      for (BoundExpression expression : expressions) {
+        rendered.add(expression.render());
+      }
+      return String.join(",", rendered);
     }
   }
 

@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -28,6 +29,20 @@ final class VectorLayouts {
           : VectorLayout.unsupported(type.toString());
     }
     return of(type.id());
+  }
+
+  /**
+   * The layout of {@code expression}'s values: {@link #of(LogicalType)}, except that the internal
+   * ID of an expression that may be null (an optional match's null extension, change 116) carries a
+   * validity bitmap.
+   */
+  static VectorLayout of(BoundExpression expression) {
+    VectorLayout layout = of(expression.type());
+    return expression.nullable()
+            && layout.form() == VectorLayout.Form.INTERNAL_ID
+            && !layout.nullable()
+        ? VectorLayout.internalId(true)
+        : layout;
   }
 
   /** The layout, or an unsupported layout naming the type when execution cannot hold it. */

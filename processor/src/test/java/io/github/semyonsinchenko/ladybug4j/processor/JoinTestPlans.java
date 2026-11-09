@@ -6,6 +6,8 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionWriter;
@@ -254,29 +256,97 @@ final class JoinTestPlans {
           LogicalTypeId.STRING,
           LogicalTypeId.INTERNAL_ID);
 
+  /**
+   * The nested payload columns an {@link AllPayloadIdSource} with nested payloads adds after the
+   * eight scalar ones: a list, a struct, a node value, and a relationship value.
+   */
+  static final List<LogicalType> NESTED_PAYLOAD_TYPES =
+      List.of(
+          LogicalType.list(LogicalType.INT64),
+          LogicalType.struct(
+              List.of(
+                  new LogicalType.StructField("a", LogicalType.INT64),
+                  new LogicalType.StructField("b", LogicalType.STRING))),
+          LogicalType.node(
+              List.of(
+                  new LogicalType.StructField("_ID", LogicalType.INTERNAL_ID),
+                  new LogicalType.StructField("_LABEL", LogicalType.STRING),
+                  new LogicalType.StructField("name", LogicalType.STRING))),
+          LogicalType.rel(
+              List.of(
+                  new LogicalType.StructField("_SRC", LogicalType.INTERNAL_ID),
+                  new LogicalType.StructField("_DST", LogicalType.INTERNAL_ID),
+                  new LogicalType.StructField("_LABEL", LogicalType.STRING),
+                  new LogicalType.StructField("_ID", LogicalType.INTERNAL_ID),
+                  new LogicalType.StructField("w", LogicalType.INT64))));
+
+  /** The complete payload types: {@link #ALL_PAYLOAD_TYPES}, then the nested ones if asked. */
+  static List<LogicalType> allPayloadTypes(boolean nested) {
+    List<LogicalType> types = new ArrayList<>();
+    for (LogicalTypeId type : ALL_PAYLOAD_TYPES) {
+      types.add(LogicalType.of(type));
+    }
+    if (nested) {
+      types.addAll(NESTED_PAYLOAD_TYPES);
+    }
+    return types;
+  }
+
   /** The vector layouts of {@link #ALL_PAYLOAD_TYPES}. */
   static List<VectorLayout> allPayloadLayouts() {
+    return allPayloadLayouts(false);
+  }
+
+  /** The vector layouts of {@link #allPayloadTypes}. */
+  static List<VectorLayout> allPayloadLayouts(boolean nested) {
     List<VectorLayout> layouts = new ArrayList<>();
-    for (LogicalTypeId type : ALL_PAYLOAD_TYPES) {
+    for (LogicalType type : allPayloadTypes(nested)) {
       layouts.add(VectorLayouts.of(type));
     }
     return layouts;
   }
 
-  /** The names of the eight payload columns. */
-  static List<String> allPayloadNames() {
+  /** The names of the payload columns. */
+  static List<String> allPayloadNames(boolean nested) {
     List<String> names = new ArrayList<>();
-    for (int i = 0; i < ALL_PAYLOAD_TYPES.size(); i++) {
+    for (int i = 0; i < allPayloadTypes(nested).size(); i++) {
       names.add("p" + i);
     }
     return names;
   }
 
   /**
+   * The nested payload values of a build row at {@code offset} of {@code table}, in {@link
+   * #NESTED_PAYLOAD_TYPES} order; all null every fifth offset, as the scalar payloads are. The list
+   * is empty every third offset, the struct's {@code b} field null at even offsets, and the node's
+   * {@code name} null every fourth offset, so a valid value with null fields differs from a null
+   * value.
+   */
+  static List<Object> nestedPayloads(long table, long offset) {
+    if (offset % 5 == 0) {
+      return java.util.Arrays.asList(null, null, null, null);
+    }
+    return List.of(
+        offset % 3 == 0
+            ? NestedTestValues.list()
+            : NestedTestValues.list(offset * 10, offset * 10 + 1),
+        NestedTestValues.struct(offset, offset % 2 == 0 ? null : "s" + offset),
+        NestedTestValues.struct(
+            new InternalId(table, offset + 2000), "Person", offset % 4 == 0 ? null : "n" + offset),
+        NestedTestValues.struct(
+            new InternalId(table, offset),
+            new InternalId(table, offset + 1),
+            "knows",
+            new InternalId(9, offset),
+            offset * 2));
+  }
+
+  /**
    * Emits internal-ID keys plus one payload column of every value form, derived from the row's
    * offset: fixed widths from the offset, a Boolean by parity, a string {@code v<table>:<offset>}
    * (empty every third offset, null every fifth, as are all payloads of that row), and an internal
-   * ID {@code (tableId, offset + 1000)}.
+   * ID {@code (tableId, offset + 1000)}. With {@code nested}, the {@link #nestedPayloads} columns
+   * follow; they are written through {@link NestedTestValues}, which allocates per value.
    */
   static final class AllPayloadIdSource implements PhysicalOperator {
     final int id;
@@ -284,14 +354,27 @@ final class JoinTestPlans {
     final SelectionForm form;
     final boolean payloads;
     final int total;
-    private final List<VectorLayout> payloadLayouts = allPayloadLayouts();
+    final boolean nested;
+    private final List<VectorLayout> payloadLayouts;
 
     AllPayloadIdSource(int id, long[][][] script, SelectionForm form, boolean payloads, int total) {
+      this(id, script, form, payloads, total, false);
+    }
+
+    AllPayloadIdSource(
+        int id,
+        long[][][] script,
+        SelectionForm form,
+        boolean payloads,
+        int total,
+        boolean nested) {
       this.id = id;
       this.script = script;
       this.form = form;
       this.payloads = payloads;
       this.total = total;
+      this.nested = nested;
+      this.payloadLayouts = allPayloadLayouts(nested);
     }
 
     @Override
@@ -326,7 +409,7 @@ final class JoinTestPlans {
       DataChunk chunk = worker.chunk(0);
       ValueVector ids = install(worker, chunk, 0, ID);
       ValueVector[] values =
-          this.payloads ? new ValueVector[ALL_PAYLOAD_TYPES.size()] : new ValueVector[0];
+          this.payloads ? new ValueVector[payloadLayouts.size()] : new ValueVector[0];
       for (int c = 0; c < values.length; c++) {
         values[c] = install(worker, chunk, c + 1, payloadLayouts.get(c));
       }
@@ -411,6 +494,23 @@ final class JoinTestPlans {
             strings.appendUtf8(i, text);
             internalId.setId(i, table, offset + 1000);
           }
+          for (int c = ALL_PAYLOAD_TYPES.size(); c < vectors.length; c++) {
+            int k = c - ALL_PAYLOAD_TYPES.size();
+            List<Object> column = new ArrayList<>();
+            for (long[] row : rows) {
+              Object value = nestedPayloads(row[0], row[1]).get(k);
+              // A node or relationship value's internal-ID fields have no validity, so a null
+              // value is written over placeholder fields and then nulled as a whole.
+              column.add(value == null && k >= 2 ? nestedPayloads(row[0], 1).get(k) : value);
+            }
+            vectors[c].resetForReuse();
+            NestedTestValues.write(vectors[c], column);
+            for (int i = 0; i < rows.length; i++) {
+              if (k >= 2 && nestedPayloads(rows[i][0], rows[i][1]).get(k) == null) {
+                vectors[c].setNull(i);
+              }
+            }
+          }
         }
       };
     }
@@ -433,19 +533,33 @@ final class JoinTestPlans {
       boolean flatProbe,
       long rowLimit,
       TopFactory top) {
+    return singleKeyAllPayloads(build, probe, flatProbe, rowLimit, top, false);
+  }
+
+  /** {@link #singleKeyAllPayloads} as a left join when {@code leftJoin} (flat probe only). */
+  static PhysicalPlan singleKeyAllPayloads(
+      AllPayloadIdSource build,
+      AllPayloadIdSource probe,
+      boolean flatProbe,
+      long rowLimit,
+      TopFactory top,
+      boolean leftJoin) {
     int sinkId = build.id + 1;
     if (probe.id != sinkId + 1) {
       throw new IllegalArgumentException("the probe source must have ID " + (sinkId + 1));
     }
+    List<LogicalType> payloadTypes = allPayloadTypes(build.nested);
     List<LogicalTypeId> types = new ArrayList<>();
     types.add(LogicalTypeId.INTERNAL_ID);
-    types.addAll(ALL_PAYLOAD_TYPES);
+    for (LogicalType type : payloadTypes) {
+      types.add(type.id());
+    }
     LogicalTypeId[] typeArray = types.toArray(LogicalTypeId[]::new);
     ResultSetDescriptor buildDescriptor = new ResultSetDescriptor(List.of(chunk(false, typeArray)));
     ResultSetDescriptor probeDescriptor =
         new ResultSetDescriptor(List.of(chunk(flatProbe, typeArray)));
     List<DataPos> payloadPositions = new ArrayList<>();
-    for (int c = 0; c < ALL_PAYLOAD_TYPES.size(); c++) {
+    for (int c = 0; c < payloadTypes.size(); c++) {
       payloadPositions.add(new DataPos(0, c + 1));
     }
     int joinId = probe.id + (flatProbe ? 2 : 1);
@@ -456,9 +570,9 @@ final class JoinTestPlans {
             build,
             List.of("k"),
             List.of(new DataPos(0, 0)),
-            allPayloadNames(),
+            allPayloadNames(build.nested),
             payloadPositions,
-            allPayloadLayouts(),
+            allPayloadLayouts(build.nested),
             List.of(),
             List.of(),
             buildDescriptor,
@@ -485,7 +599,8 @@ final class JoinTestPlans {
             -1,
             false,
             "NONE",
-            new int[] {0});
+            new int[] {0},
+            leftJoin);
     List<DataPos> outputs = new ArrayList<>();
     for (int i = 0; i < types.size(); i++) {
       outputs.add(new DataPos(0, i));
@@ -593,6 +708,35 @@ final class JoinTestPlans {
       boolean payloads,
       long rowLimit,
       TopFactory top) {
+    return singleKey(buildChain, probe, flatProbe, payloads, rowLimit, top, false);
+  }
+
+  /** {@link #singleKey} as a left join when {@code leftJoin}, which needs a flat probe key. */
+  static PhysicalPlan singleKey(
+      List<PhysicalOperator> buildChain,
+      IdSource probe,
+      boolean flatProbe,
+      boolean payloads,
+      long rowLimit,
+      TopFactory top,
+      boolean leftJoin) {
+    return singleKey(buildChain, probe, flatProbe, payloads, rowLimit, top, leftJoin, 1);
+  }
+
+  /**
+   * {@link #singleKey(List, IdSource, boolean, boolean, long, TopFactory, boolean)} whose probe
+   * batches pass through {@link #multiplicity} with {@code probeMultiplicity} just below the probe
+   * operator, when it is not 1; that operator takes the ID before the probe's.
+   */
+  static PhysicalPlan singleKey(
+      List<PhysicalOperator> buildChain,
+      IdSource probe,
+      boolean flatProbe,
+      boolean payloads,
+      long rowLimit,
+      TopFactory top,
+      boolean leftJoin,
+      long probeMultiplicity) {
     int sinkId = buildChain.size();
     if (probe.id != sinkId + 1) {
       throw new IllegalArgumentException("the probe source must have ID " + (sinkId + 1));
@@ -607,7 +751,8 @@ final class JoinTestPlans {
     ResultSetDescriptor probeDescriptor = new ResultSetDescriptor(List.of(chunk(flatProbe, types)));
     List<DataPos> payloadPositions =
         payloads ? List.of(new DataPos(0, 1), new DataPos(0, 2)) : List.of();
-    int joinId = probe.id + (flatProbe ? 2 : 1);
+    boolean multiplied = probeMultiplicity != 1;
+    int joinId = probe.id + (flatProbe ? 2 : 1) + (multiplied ? 1 : 0);
     HashJoinBuild sink =
         new HashJoinBuild(
             sinkId,
@@ -631,6 +776,10 @@ final class JoinTestPlans {
       input = new Flatten(next++, probe, 0, new int[] {0});
       probeChain.add(input);
     }
+    if (multiplied) {
+      input = multiplicity(next++, input, probeMultiplicity);
+      probeChain.add(input);
+    }
     HashJoinProbe join =
         new HashJoinProbe(
             next++,
@@ -644,7 +793,8 @@ final class JoinTestPlans {
             -1,
             false,
             "NONE",
-            new int[] {0});
+            new int[] {0},
+            leftJoin);
     List<DataPos> outputs = new ArrayList<>();
     for (int i = 0; i < types.length; i++) {
       outputs.add(new DataPos(0, i));
@@ -683,6 +833,24 @@ final class JoinTestPlans {
       }
       return new ResultCollector(
           id, child, true, names, types, outputs, chunks.toArray(), descriptor);
+    };
+  }
+
+  /**
+   * A root collector over the complete column types {@code types}, which a nested column needs; the
+   * type IDs the plan passes are ignored. Internal-ID columns flagged in {@code nullableIds} keep
+   * their nulls, as the mapper's collector does for a nullable expression.
+   */
+  static TopFactory collector(List<LogicalType> types, boolean[] nullableIds) {
+    return (child, id, ignoredIds, outputs, descriptor) -> {
+      List<String> names = new ArrayList<>();
+      TreeSetOfChunks chunks = new TreeSetOfChunks();
+      for (int i = 0; i < types.size(); i++) {
+        names.add("v" + i);
+        chunks.add(outputs.get(i).chunkPosition());
+      }
+      return ResultCollector.withTypes(
+          id, child, true, names, types, outputs, chunks.toArray(), descriptor, nullableIds);
     };
   }
 
@@ -746,16 +914,39 @@ final class JoinTestPlans {
    * match.
    */
   static PhysicalPlan twoKeys(BuildKeys arrangement, IdSource build, IdSource probe) {
+    return twoKeys(arrangement, build, probe, false);
+  }
+
+  /**
+   * {@link #twoKeys(BuildKeys, IdSource, IdSource)} as a left join whose build stores the build
+   * source's payloads (chunk 0 slots 1 and 2, which {@code build} must write), written at the same
+   * slots of the probe's chunk 0. The collector returns {@code a|number|label|b} per output tuple.
+   */
+  static PhysicalPlan twoKeysLeft(BuildKeys arrangement, IdSource build, IdSource probe) {
+    if (!build.payloads) {
+      throw new IllegalArgumentException("the build source must write payloads");
+    }
+    return twoKeys(arrangement, build, probe, true);
+  }
+
+  private static PhysicalPlan twoKeys(
+      BuildKeys arrangement, IdSource build, IdSource probe, boolean leftJoin) {
     boolean flatA = arrangement != BuildKeys.UNFLAT_FIRST;
     boolean flatB = arrangement != BuildKeys.FLAT_FIRST;
+    LogicalTypeId[] keyChunk =
+        leftJoin
+            ? new LogicalTypeId[] {
+              LogicalTypeId.INTERNAL_ID, LogicalTypeId.INT64, LogicalTypeId.STRING
+            }
+            : new LogicalTypeId[] {LogicalTypeId.INTERNAL_ID};
     ResultSetDescriptor buildDescriptor =
         new ResultSetDescriptor(
-            List.of(
-                chunk(flatA, LogicalTypeId.INTERNAL_ID), chunk(flatB, LogicalTypeId.INTERNAL_ID)));
+            List.of(chunk(flatA, keyChunk), chunk(flatB, LogicalTypeId.INTERNAL_ID)));
     ResultSetDescriptor probeDescriptor =
         new ResultSetDescriptor(
-            List.of(
-                chunk(true, LogicalTypeId.INTERNAL_ID), chunk(true, LogicalTypeId.INTERNAL_ID)));
+            List.of(chunk(true, keyChunk), chunk(true, LogicalTypeId.INTERNAL_ID)));
+    List<DataPos> payloadPositions =
+        leftJoin ? List.of(new DataPos(0, 1), new DataPos(0, 2)) : List.of();
     List<PhysicalOperator> buildChain = new ArrayList<>(List.of(build));
     int next = build.id + 1;
     if (flatA) {
@@ -777,9 +968,9 @@ final class JoinTestPlans {
             buildChain.getLast(),
             List.of("a", "b"),
             keys,
-            List.of(),
-            List.of(),
-            List.of(),
+            leftJoin ? List.of("n", "s") : List.of(),
+            payloadPositions,
+            leftJoin ? List.of(INT64, STRING) : List.of(),
             List.of(),
             List.of(),
             buildDescriptor,
@@ -796,30 +987,45 @@ final class JoinTestPlans {
             List.of("a", "b"),
             keys,
             false,
-            List.of(),
+            payloadPositions,
             List.of(),
             -1,
             false,
             "NONE",
-            new int[] {0, 1});
-    ResultCollector collector =
-        new ResultCollector(
-            joinId + 1,
-            join,
-            true,
-            List.of("a", "b"),
-            List.of(LogicalTypeId.INTERNAL_ID, LogicalTypeId.INTERNAL_ID),
-            keys,
             new int[] {0, 1},
-            probeDescriptor);
+            leftJoin);
+    List<String> names = leftJoin ? List.of("a", "n", "s", "b") : List.of("a", "b");
+    ResultCollector collector =
+        leftJoin
+            ? new ResultCollector(
+                joinId + 1,
+                join,
+                true,
+                names,
+                List.of(
+                    LogicalTypeId.INTERNAL_ID,
+                    LogicalTypeId.INT64,
+                    LogicalTypeId.STRING,
+                    LogicalTypeId.INTERNAL_ID),
+                List.of(new DataPos(0, 0), new DataPos(0, 1), new DataPos(0, 2), new DataPos(1, 0)),
+                new int[] {0, 1},
+                probeDescriptor)
+            : new ResultCollector(
+                joinId + 1,
+                join,
+                true,
+                names,
+                List.of(LogicalTypeId.INTERNAL_ID, LogicalTypeId.INTERNAL_ID),
+                keys,
+                new int[] {0, 1},
+                probeDescriptor);
     PhysicalPlan plan =
         twoPipelines(
             buildChain,
             buildDescriptor,
             List.of(probe, first, second, join, collector),
             probeDescriptor);
-    return new PhysicalPlan(
-        collector, plan.pipelines(), TestPlans.byId(allOperators(plan)), List.of("a", "b"));
+    return new PhysicalPlan(collector, plan.pipelines(), TestPlans.byId(allOperators(plan)), names);
   }
 
   /**
@@ -863,7 +1069,8 @@ final class JoinTestPlans {
             -1,
             false,
             "NONE",
-            new int[] {0});
+            new int[] {0},
+            false);
     ResultCollector collector =
         new ResultCollector(
             5,
@@ -951,7 +1158,8 @@ final class JoinTestPlans {
             -1,
             false,
             "NONE",
-            new int[] {0, 1});
+            new int[] {0, 1},
+            false);
     ResultCollector collector =
         new ResultCollector(
             sinkId + 4,

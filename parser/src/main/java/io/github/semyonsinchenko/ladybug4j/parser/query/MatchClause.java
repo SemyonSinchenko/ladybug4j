@@ -7,9 +7,9 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Native {@code MatchClause}: comma-separated pattern elements in source order and an optional
- * {@code WHERE} predicate. This stage rejects {@code OPTIONAL MATCH} and join hints, so the type is
- * always {@link MatchClauseType#MATCH}.
+ * Native {@code MatchClause}: comma-separated pattern elements in source order, the clause type
+ * ({@code MATCH} or {@code OPTIONAL MATCH}), and the clause's own {@code WHERE} predicate. Join
+ * hints are rejected by the transformer.
  */
 public record MatchClause(
     List<PatternElement> patternElements,

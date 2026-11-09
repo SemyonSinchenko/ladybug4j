@@ -207,7 +207,12 @@ class ProposalPlaceholderAuditTest {
         "planner subqueries",
         "planner",
         "LBJ-planner-unsupported-plans",
-        () -> Planner.requireSupported(LogicalOperatorType.EXPRESSIONS_SCAN)),
+        () -> validateJoin(JoinType.MARK)),
+    new Row(
+        "planner optional-match primary-key lookup",
+        "planner",
+        "LBJ-planner-unsupported-plans",
+        ProposalPlaceholderAuditTest::planPrimaryKeyLookupLeg),
     new Row(
         "planner UNWIND",
         "planner",
@@ -239,14 +244,25 @@ class ProposalPlaceholderAuditTest {
         "LBJ-planner-unsupported-plans",
         () -> Planner.requireSupported(LogicalOperatorType.SEMI_MASKER)),
     new Row(
-        "planner non-inner joins",
+        "planner count joins",
         "planner",
         "LBJ-planner-unsupported-plans",
-        ProposalPlaceholderAuditTest::validateLeftJoin),
+        () -> validateJoin(JoinType.COUNT)),
   };
 
-  /** Query 2's reference plan with its hash join turned into a left join. */
-  private static void validateLeftJoin() {
+  /** An optional leg native plans as a primary-key lookup (change 116, P1). */
+  private static void planPrimaryKeyLookupLeg() {
+    Planner.plan(
+        Binder.bind(
+            BinderFixtures.parse(
+                "MATCH (a:Person) OPTIONAL MATCH (b:Person) WHERE b.ID = a.ID RETURN b.ID"),
+            BinderFixtures.benchmarkSnapshot(),
+            FunctionRegistry.builtIn(),
+            TestConstants.evaluator()));
+  }
+
+  /** Query 2's reference plan with its hash join turned into a join of {@code type}. */
+  private static void validateJoin(JoinType type) {
     BoundStatement statement =
         Binder.bind(
             BinderFixtures.parse("MATCH (p:Person)<-[:postHasCreator]-(post:Post) RETURN post.ID"),
@@ -262,7 +278,7 @@ class ProposalPlaceholderAuditTest {
     HashJoin left =
         new HashJoin(
             join.joinNodeIds(),
-            JoinType.LEFT,
+            type,
             join.sipInfo(),
             join.probe(),
             join.build(),
@@ -308,7 +324,6 @@ class ProposalPlaceholderAuditTest {
    */
   private static final java.util.List<String> OPTIMIZER_PLACEHOLDER_PASSES =
       java.util.List.of(
-          "CorrelatedSubqueryUnnestSolver",
           "UnwindDedupOptimizer",
           "ForeignJoinPushDownOptimizer",
           "OrderByPushDownOptimizer",

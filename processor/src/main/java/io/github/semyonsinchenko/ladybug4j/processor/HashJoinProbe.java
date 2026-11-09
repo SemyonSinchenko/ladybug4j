@@ -49,6 +49,10 @@ import java.util.List;
  * before the next, as native {@code saveSelVector}/{@code restoreSelVector} do. Batches without a
  * match are skipped.
  *
+ * <p>A left join (change 116) always has flat keys. A probe tuple without a match, including one
+ * with a null key or over an empty table, emits one batch whose payload columns are null, as native
+ * {@code getLeftJoinResult} does; its internal-ID payload vectors are therefore nullable.
+ *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); scratch vectors and arrays are
  * worker-local, sized once to the vector capacity and reused for every batch.
  */
@@ -66,6 +70,7 @@ final class HashJoinProbe implements PhysicalOperator {
   private final boolean flatGroupSingleState;
   private final String sipDirection;
   private final int[] outputScope;
+  private final boolean leftJoin;
   private final int hash;
 
   /**
@@ -77,6 +82,7 @@ final class HashJoinProbe implements PhysicalOperator {
    * @param flatGroupChunk the chunk of the new group holding flat payloads of non-key build groups,
    *     or -1
    * @param flatGroupSingleState whether that group is single-state (otherwise unflat with one row)
+   * @param leftJoin whether an unmatched probe tuple emits one null-extended batch
    */
   HashJoinProbe(
       int id,
@@ -90,7 +96,11 @@ final class HashJoinProbe implements PhysicalOperator {
       int flatGroupChunk,
       boolean flatGroupSingleState,
       String sipDirection,
-      int[] outputScope) {
+      int[] outputScope,
+      boolean leftJoin) {
+    if (leftJoin && unflatKey) {
+      throw new IllegalArgumentException("a left join probes flat keys");
+    }
     this.id = id;
     this.probe = probe;
     this.build = build;
@@ -107,6 +117,7 @@ final class HashJoinProbe implements PhysicalOperator {
     this.flatGroupSingleState = flatGroupSingleState;
     this.sipDirection = sipDirection;
     this.outputScope = outputScope.clone();
+    this.leftJoin = leftJoin;
     this.hash = 31 * id + PhysicalOperatorType.HASH_JOIN_PROBE.stableCode();
   }
 
@@ -163,7 +174,15 @@ final class HashJoinProbe implements PhysicalOperator {
             ? " flatGroup=chunk " + flatGroupChunk + (flatGroupSingleState ? " single-state" : "")
             : "")
         + " sip="
-        + sipDirection;
+        + sipDirection
+        + (leftJoin ? " join=LEFT" : "");
+  }
+
+  /** The output layout of a payload: a left join null-extends, so its internal IDs are nullable. */
+  private VectorLayout outputLayout(VectorLayout payload) {
+    return leftJoin && payload.form() == VectorLayout.Form.INTERNAL_ID && !payload.nullable()
+        ? VectorLayout.internalId(true)
+        : payload;
   }
 
   @Override
@@ -204,7 +223,8 @@ final class HashJoinProbe implements PhysicalOperator {
       for (int c = 0; c < payloadVectors.length; c++) {
         DataPos position = payloadOutputs.get(c);
         payloadChunks[c] = worker.chunk(position.chunkPosition());
-        payloadVectors[c] = install(payloadChunks[c], position.vectorPosition(), layouts.get(c));
+        payloadVectors[c] =
+            install(payloadChunks[c], position.vectorPosition(), outputLayout(layouts.get(c)));
         payloadForms[c] = ValueForm.of(layouts.get(c));
         payloadNested[c] = TableColumnGather.nested(layouts.get(c), worker.governor());
       }
@@ -586,6 +606,10 @@ final class HashJoinProbe implements PhysicalOperator {
     private int matchIndex;
     private long cursor = HashTable.NO_ENTRY;
     private long probeHash;
+    // The current probe tuple has not finished its chain yet, and whether it matched; a left join
+    // null-extends a finished tuple without a match.
+    private boolean tupleOpen;
+    private boolean tupleMatched;
 
     FlatKeyState(WorkerContext worker, OperatorLocalState input, HashTable table) {
       super(worker, input, table);
@@ -609,7 +633,9 @@ final class HashJoinProbe implements PhysicalOperator {
         for (int column = 0; column < outputs.size(); column++) {
           listVectors[g][column] =
               install(
-                  listChunks[g], outputs.get(column).vectorPosition(), layouts.get(g).get(column));
+                  listChunks[g],
+                  outputs.get(column).vectorPosition(),
+                  outputLayout(layouts.get(g).get(column)));
         }
       }
       this.listReaders = new NestedValues[listChunks.length][];
@@ -651,9 +677,20 @@ final class HashJoinProbe implements PhysicalOperator {
           collect();
           continue;
         }
+        if (tupleOpen) {
+          tupleOpen = false;
+          if (leftJoin && !tupleMatched) {
+            emitNullExtended();
+            return true;
+          }
+        }
         if (!input.getNextTuple()) {
           return false;
         }
+        tupleOpen = true;
+        tupleMatched = false;
+        matchCount = 0;
+        matchIndex = 0;
         if (!readKeys()) {
           continue;
         }
@@ -721,6 +758,7 @@ final class HashJoinProbe implements PhysicalOperator {
     }
 
     private void emit(long row) {
+      tupleMatched = true;
       if (flatGroup != null && !flatGroupSingleState) {
         flatGroup.reset(1);
       }
@@ -746,6 +784,34 @@ final class HashJoinProbe implements PhysicalOperator {
       profile.add(QueryProfile.Metric.FLATTENED_ROWS, operatorId, 1);
       profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, 1);
       profile.add(QueryProfile.Metric.BYTES_COPIED, operatorId, copied);
+      profile.add(
+          QueryProfile.Metric.OUTPUT_ROWS,
+          operatorId,
+          SelectionEdits.tupleCount(chunks, outputScope, worker.resultSet().multiplicity()));
+    }
+
+    /**
+     * Native {@code getLeftJoinResult} without a match: the probe tuple as it is, every flat
+     * payload null at its output position and every list payload group one null entry ({@code
+     * setAsSingleNullEntry}). A node or relationship value payload is null as a whole.
+     */
+    private void emitNullExtended() {
+      if (flatGroup != null && !flatGroupSingleState) {
+        flatGroup.reset(1);
+      }
+      for (int c = 0; c < payloadVectors.length; c++) {
+        DataChunk chunk = payloadChunks[c];
+        int position = chunk == flatGroup ? 0 : chunk.state().selection().lastPosition();
+        payloadVectors[c].setNull(position);
+      }
+      for (int g = 0; g < listChunks.length; g++) {
+        listChunks[g].reset(1);
+        for (ValueVector vector : listVectors[g]) {
+          vector.setNull(0);
+        }
+      }
+      profile.add(QueryProfile.Metric.FLATTENED_ROWS, operatorId, 1);
+      profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, 1);
       profile.add(
           QueryProfile.Metric.OUTPUT_ROWS,
           operatorId,

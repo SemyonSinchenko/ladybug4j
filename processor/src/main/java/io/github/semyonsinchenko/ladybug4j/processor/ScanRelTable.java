@@ -4,11 +4,13 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.RelTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.RelTableSource;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -230,7 +232,16 @@ public final class ScanRelTable implements PhysicalOperator {
         if (!input.getNextTuple()) {
           return false;
         }
-        long boundTable = boundIds.tableIdAt(firstSelected(boundChunk.state().selection()));
+        int boundPosition = firstSelected(boundChunk.state().selection());
+        // A node an optional match null-extended has no neighbours, as native skips a null bound
+        // node ID (change 116); the bound group is flat, so this is one check per input tuple.
+        VectorView boundView = boundIds.view();
+        if (boundView.mayHaveNulls() && !boundView.isValid(boundPosition)) {
+          Arrays.fill(active, false);
+          current = states.length;
+          continue;
+        }
+        long boundTable = boundIds.tableIdAt(boundPosition);
         for (int i = 0; i < states.length; i++) {
           active[i] = scans.get(i).boundTableId() == boundTable;
           if (active[i]) {

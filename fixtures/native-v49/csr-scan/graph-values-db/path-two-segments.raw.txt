@@ -2,7 +2,7 @@ Opening the database at path: /var/home/sem/github/ladybug4j/fixtures/native-v49
 Enter ":help" for usage hints.
 (0 tuples)
 (0 columns)
-Time: 3.27ms (compiling), 0.02ms (executing)
+Time: 3.55ms (compiling), 0.03ms (executing)
 mode set as csv
 a.id,b.id,c.id,SIZE(RELS(p)),p
 0,1000,0,2,"{_NODES: [{_ID: 0:0, _LABEL: P, id: 0, name: p0, age: 20, born: 2000-01-01, score: 0, tags: [t0,]},{_ID: 1:0, _LABEL: Q, id: 1000, name: q0, born: 1990-01-01, flag: True},{_ID: 0:0, _LABEL: P, id: 0, name: p0, age: 20, born: 2000-01-01, score: 0, tags: [t0,]}], _RELS: [(0:0)-{_LABEL: LIKES, _ID: 6:0, note: pq0}->(1:0),(1:0)-{_LABEL: LIKES, _ID: 7:0, w: 7, note: qp0}->(0:0)]}"
@@ -31,4 +31,4 @@ a.id,b.id,c.id,SIZE(RELS(p)),p
 55,1015,1015,1,"{_NODES: [{_ID: 0:55, _LABEL: P, id: 55, name: p55, age: 25, born: 2000-08-28, score: 55, tags: [t1,u]},{_ID: 1:15, _LABEL: Q, id: 1015, born: 1990-01-16, flag: False},{_ID: 1:15, _LABEL: Q, id: 1015, born: 1990-01-16, flag: False}], _RELS: [(0:55)-{_LABEL: LIKES, _ID: 6:11, w: 55, note: pq55}->(1:15)]}"
 (24 tuples)
 (5 columns)
-Time: 11.78ms (compiling), 5.16ms (executing)
+Time: 11.49ms (compiling), 4.65ms (executing)

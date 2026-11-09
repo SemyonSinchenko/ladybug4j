@@ -52402,7 +52402,7 @@
    "size": 79325
   },
   "graph-values-db/distinct-node.raw.txt": {
-   "sha256": "c6c4075c3f17d8a1db6aeb8dce5c405a70a98ad3fafaf97728f9e5a46c94f94c",
+   "sha256": "8427986e30843109eed4dd881215fb1708e590984fb04a43cf6bd3fd8eb63579",
    "size": 66719
   },
   "graph-values-db/distinct-node.txt": {
@@ -52410,7 +52410,7 @@
    "size": 66541
   },
   "graph-values-db/graph-values-db": {
-   "sha256": "5bc9c81ca79c6484e2ee79bd93d912a00140e462cc968f390dd0756935e381ab",
+   "sha256": "b0c8e6b395ab344d53bc0e9f676c2829060d72cb18f45530fc99875761378f3d",
    "size": 3239936
   },
   "graph-values-db/grouped-node.expected.json": {
@@ -52418,7 +52418,7 @@
    "size": 13520
   },
   "graph-values-db/grouped-node.raw.txt": {
-   "sha256": "f80e8a369ce646e65c4e9d879c591531c1c12501742ed2cd613e49bc6dd66278",
+   "sha256": "242257ddda7e4d8b54c2321744aaa41058983b41021b31342a900d33a4b45811",
    "size": 11013
   },
   "graph-values-db/grouped-node.txt": {
@@ -52430,7 +52430,7 @@
    "size": 3322
   },
   "graph-values-db/node-next-to-property.raw.txt": {
-   "sha256": "1fa820b4790f9ccbc9e8024f4d758b94722e11637636c2973ca17e8c3858f8bd",
+   "sha256": "258ac31a88f76c8f7945d3b35673c8c4367485b6df9d9c22594c011b35cb0677",
    "size": 3063
   },
   "graph-values-db/node-next-to-property.txt": {
@@ -52442,7 +52442,7 @@
    "size": 365
   },
   "graph-values-db/node-p-limit.raw.txt": {
-   "sha256": "5148171324d1cb8557de17a630f5fcd6133fbd0321afcebd45d57fadb4a12a58",
+   "sha256": "ef3ade5b0867c993a07bdd479a43178115ddf2fba69f7e02635c4657797fadbf",
    "size": 613
   },
   "graph-values-db/node-p-limit.txt": {
@@ -52454,7 +52454,7 @@
    "size": 261735
   },
   "graph-values-db/node-p.raw.txt": {
-   "sha256": "b7ba9741758a9b8d391e903028649edfd71da46b59d5a012ec22220e0260eedb",
+   "sha256": "6c9d41802828b7e717bb7bb001ad15f7b40ecc95f53ad1e737a9e5acf8f47fda",
    "size": 232022
   },
   "graph-values-db/node-p.txt": {
@@ -52466,7 +52466,7 @@
    "size": 10593
   },
   "graph-values-db/node-pq.raw.txt": {
-   "sha256": "e7dfb71de2e0270163dd1145cb80de90e739771b304645bac741e8ec3b95fc56",
+   "sha256": "dcf14837c9dd704d38d8f65d7747ea3e8db0bb60d8877a814078689e7d3951e2",
    "size": 9559
   },
   "graph-values-db/node-pq.txt": {
@@ -52478,7 +52478,7 @@
    "size": 3245
   },
   "graph-values-db/node-q.raw.txt": {
-   "sha256": "82cffba8638375ec53a27ee07f7a14e7987687e1aecdc35b46215541fbfdc45d",
+   "sha256": "f4449286d3198f880b3c74211fd06f2ba7666822ba5b9c78f92f47e49a81c9c3",
    "size": 3050
   },
   "graph-values-db/node-q.txt": {
@@ -52490,19 +52490,151 @@
    "size": 2099
   },
   "graph-values-db/node-s.raw.txt": {
-   "sha256": "f646abc3d5773f25b00b4c0e0b75399236f072ea80d3efab7af53c3d20bc0da0",
+   "sha256": "517fecb3721e7fede1de115e08e3c59ef7af03629f1106f213658cf71205fb1a",
    "size": 2192
   },
   "graph-values-db/node-s.txt": {
    "sha256": "b011ee3d582679274fa8bc9446ad9b7a7fc3506e0907b6d248d1fd0ed68afbe7",
    "size": 2014
   },
+  "graph-values-db/optional-chained.expected.json": {
+   "sha256": "4f69002d1d35ec71ec4b1a8465c4ccbd85068169509c599f5fd055727790b0ac",
+   "size": 2162
+  },
+  "graph-values-db/optional-chained.raw.txt": {
+   "sha256": "5df1c369da063ed1e0212ddab2c2db76c495ecb70efa1a26af63041685f94914",
+   "size": 879
+  },
+  "graph-values-db/optional-chained.txt": {
+   "sha256": "a277a996a49f488f2ca08f59ac186ae750978abbfcae9b2b454134f4755ae9e0",
+   "size": 700
+  },
+  "graph-values-db/optional-correlated.expected.json": {
+   "sha256": "522c3e9f0b44436429140e1d9e1610a7f0e13c8fd8218585acf85a3d47939d82",
+   "size": 1833
+  },
+  "graph-values-db/optional-correlated.raw.txt": {
+   "sha256": "9c4e575f7b4115922da27bd1978061e47e99b539c94f29580064dd1d24eb0464",
+   "size": 734
+  },
+  "graph-values-db/optional-correlated.txt": {
+   "sha256": "2c790dd47e74796c091ba71cbb42ebb36ea76466f9eccbbaffd5b44841e25b7b",
+   "size": 556
+  },
+  "graph-values-db/optional-count.expected.json": {
+   "sha256": "c890538fef4155a4617b1228f4d35a6c7ccbc3f6787208bc66567fc8de407616",
+   "size": 98
+  },
+  "graph-values-db/optional-count.raw.txt": {
+   "sha256": "0fc2b2e5419185a5ed2dbf530696a8999e803fd47de9f9e43ec5611f3d4fe339",
+   "size": 357
+  },
+  "graph-values-db/optional-count.txt": {
+   "sha256": "8fc41b9f6be1bf4184cfede89b611fcb0923a02746b48af13888b1279370d2e3",
+   "size": 179
+  },
+  "graph-values-db/optional-first-empty.expected.json": {
+   "sha256": "2fcd8ff81960ede130904671df628ee029a52a8cd0471be371bc40100c3fe9e0",
+   "size": 93
+  },
+  "graph-values-db/optional-first-empty.raw.txt": {
+   "sha256": "3ef2427bc69f1b0c89e72eb1349fda8d9eb5e66b1fb6e80dd19973b855525564",
+   "size": 352
+  },
+  "graph-values-db/optional-first-empty.txt": {
+   "sha256": "cce23ad8a66ada2758d9a0d86f41714a0efbd197704b362ac0f0be749998a991",
+   "size": 174
+  },
+  "graph-values-db/optional-first-rows.expected.json": {
+   "sha256": "ff28bffd8296da7a5a8e7a895f8566b53e96378fe4e1b35c603be3e5ba2d48ed",
+   "size": 124
+  },
+  "graph-values-db/optional-first-rows.raw.txt": {
+   "sha256": "7299cb5c7b8053d9243d2f8f5d57f0bbf245aa95152a5ed326ed8763521b82f0",
+   "size": 338
+  },
+  "graph-values-db/optional-first-rows.txt": {
+   "sha256": "6dfdf05ab830f3d496397d4b6b24d7dc668439a930f36cc3cae00f38b2ddc790",
+   "size": 160
+  },
+  "graph-values-db/optional-later-match.expected.json": {
+   "sha256": "7b13ca702c83419be9c5135cda248b51380b91172848cfeb5a64daf74a0d4619",
+   "size": 516
+  },
+  "graph-values-db/optional-later-match.raw.txt": {
+   "sha256": "fc3f28c126df45ae18b4553034143de40f4b27ebfe70c79002578ac499e30c3e",
+   "size": 480
+  },
+  "graph-values-db/optional-later-match.txt": {
+   "sha256": "15211e88c5bdcbaae374e273c31347cd04ce40d57ad2e66736da64f3b1d168e7",
+   "size": 302
+  },
+  "graph-values-db/optional-lsqb-q7-shape.expected.json": {
+   "sha256": "fce2ed020f0af4646927a7a25ade214c260fa2e724d16fe05f0d8a254e8bd471",
+   "size": 71
+  },
+  "graph-values-db/optional-lsqb-q7-shape.raw.txt": {
+   "sha256": "3ad9358ec629e171180326f8adad32ae264dba4f10dbc1eab287373f86196db9",
+   "size": 340
+  },
+  "graph-values-db/optional-lsqb-q7-shape.txt": {
+   "sha256": "c5689b55d24aa78b6420294283d278059ffd5ab8589adce4a3252ef8367add20",
+   "size": 162
+  },
+  "graph-values-db/optional-node-values.expected.json": {
+   "sha256": "ca7ba6ac864b80bcc8a46c0736dfc1cf60003ab087ff6cf68892da79cd9ef6ca",
+   "size": 814
+  },
+  "graph-values-db/optional-node-values.raw.txt": {
+   "sha256": "807cdfb5edbebc7f5b6630ad9c4154794aff99c0f387e110ac6ebf292b54cc00",
+   "size": 703
+  },
+  "graph-values-db/optional-node-values.txt": {
+   "sha256": "0fec80d1f030eb42fbc78a9dac6ed87e5f477eafe893201e017b315e39ab1ae4",
+   "size": 525
+  },
+  "graph-values-db/optional-unnested.expected.json": {
+   "sha256": "7bbe7470987a7d078c7dcd13ed95a1a693533f422f53fac7d0ae8a9cdfa57f64",
+   "size": 848
+  },
+  "graph-values-db/optional-unnested.raw.txt": {
+   "sha256": "3fd8d94f6d16b07874cc754d7b9a2ac5c30ba0f0cb1ebe02d1a59652e9b7d633",
+   "size": 510
+  },
+  "graph-values-db/optional-unnested.txt": {
+   "sha256": "90d2290d4b0ef51d717dbc8bf6c88729c7df0e394cb186fd490a6431cabde18b",
+   "size": 331
+  },
+  "graph-values-db/optional-where.expected.json": {
+   "sha256": "7fd451e62ff7e222e2d3d6379d85f81aa2ff92672002627fd27b4f4729e61807",
+   "size": 1682
+  },
+  "graph-values-db/optional-where.raw.txt": {
+   "sha256": "ff8fb0ccd9e21a8be45debc1d9eff3d112a288e75e7678aeab0252dac0475e99",
+   "size": 703
+  },
+  "graph-values-db/optional-where.txt": {
+   "sha256": "7154503efb56e3b3b84362f1649799ac1ce6b52e6d8254c020b3009722a22079",
+   "size": 525
+  },
+  "graph-values-db/optional-with-between.expected.json": {
+   "sha256": "74359f93ab05206fd0fa52f2a10a41bd1bde06a6a57b5b9c535bf10ac10be831",
+   "size": 2492
+  },
+  "graph-values-db/optional-with-between.raw.txt": {
+   "sha256": "e48d68c277a6f0ef5784e532bc24af32d48ea885f35c9f92ca7ecf9df589d0a6",
+   "size": 974
+  },
+  "graph-values-db/optional-with-between.txt": {
+   "sha256": "1ab1590375d2fe11969876b48b6d003015873c342eda5829faa3dedc3f6df220",
+   "size": 796
+  },
   "graph-values-db/path-backward.expected.json": {
    "sha256": "69d9aaf7d7e37c1fa43ddda682d8c1025b8937c2329d1b214b9674bb1f176dda",
    "size": 943
   },
   "graph-values-db/path-backward.raw.txt": {
-   "sha256": "a7682157d8f6d136717debfe040371867184bbfeb87b64af1d2189b80a1a611b",
+   "sha256": "99ed88825084f4fa6b24c59645d2a62d08eba0f021fcb9825c27e28dcc0206ff",
    "size": 1101
   },
   "graph-values-db/path-backward.txt": {
@@ -52514,7 +52646,7 @@
    "size": 1665
   },
   "graph-values-db/path-fixed.raw.txt": {
-   "sha256": "bab42f024bbbf2aa15315fec021a8a85ff5b984d46cfd67af5ac618a45f4df83",
+   "sha256": "1cc383c3e31e9b22fa98c7a57160d95d2af32bca86d0968aeb07efcfbbe93974",
    "size": 1877
   },
   "graph-values-db/path-fixed.txt": {
@@ -52526,7 +52658,7 @@
    "size": 5599
   },
   "graph-values-db/path-functions.raw.txt": {
-   "sha256": "331eea9af31979636256fa06f9e255102ea2f2fa6bd86d5e536c3c6ee664716a",
+   "sha256": "75a9a73184ed89f6cf2f3c8533555054be00b3470ea9a9e100afcecabe60f0f6",
    "size": 5196
   },
   "graph-values-db/path-functions.txt": {
@@ -52538,7 +52670,7 @@
    "size": 2677
   },
   "graph-values-db/path-knows-zero.raw.txt": {
-   "sha256": "78a54b71fcc099359e60e687d6d4d6a56e34857d57b416279794784f518a5814",
+   "sha256": "87c0e4ab7edf01d40fff9e540a5008c57f386670802ac20a85560462396f225b",
    "size": 2530
   },
   "graph-values-db/path-knows-zero.txt": {
@@ -52550,7 +52682,7 @@
    "size": 2880
   },
   "graph-values-db/path-knows.raw.txt": {
-   "sha256": "71119afb822dce020ea386906f2314ed7c56f2d24508471a3bcd8264e14bbc13",
+   "sha256": "ab27b85abb3ee1d2f697df856b9dc88d79c44c335f32a684a532fcfaba2c111a",
    "size": 2916
   },
   "graph-values-db/path-knows.txt": {
@@ -52562,8 +52694,8 @@
    "size": 7450
   },
   "graph-values-db/path-likes-acyclic.raw.txt": {
-   "sha256": "9ccb465c2aafbf99296826f3332357e02220f61591a969f77f40f128f1282439",
-   "size": 7084
+   "sha256": "ea9d6e862dacebb36cabf2e3d365427dd9008c86c23d8718537305a62d5c2203",
+   "size": 7083
   },
   "graph-values-db/path-likes-acyclic.txt": {
    "sha256": "2f81a5ffd1880a7cd1bebd489ce5383371f4c02bbcc82e54b926562b31c2a104",
@@ -52574,8 +52706,8 @@
    "size": 1899
   },
   "graph-values-db/path-likes-knows.raw.txt": {
-   "sha256": "c78a6c8abb62fad73395df4b348eb5a92bb85915f211af5139d269ff61105c9c",
-   "size": 1662
+   "sha256": "b67bc9503869fce0b751640b66d64f92712f671e2e47fb8a69a11aa3040b41f8",
+   "size": 1661
   },
   "graph-values-db/path-likes-knows.txt": {
    "sha256": "5f69f29ea0e644c4be5ca03259d064b0a5a6a8203bcbd8591ffbc3434b5f6d77",
@@ -52586,8 +52718,8 @@
    "size": 6885
   },
   "graph-values-db/path-likes-trail.raw.txt": {
-   "sha256": "5cf60b788999fa3b1123c2ebc940a3b58c8a74f010e0e831f95f06780cbe66a1",
-   "size": 6561
+   "sha256": "a439e11a8cc71d0974fc940c108ef3eb7667aa3ab780dbd61a5d0b90285ea12b",
+   "size": 6560
   },
   "graph-values-db/path-likes-trail.txt": {
    "sha256": "f168a29dc3be2795ace9c401203681a9527955670371bcc38f39d4114f9a7d40",
@@ -52598,8 +52730,8 @@
    "size": 5014
   },
   "graph-values-db/path-likes.raw.txt": {
-   "sha256": "2e0630190049465f1725eda056ab4dd88715ed82d129bbff6c04f8253c3df089",
-   "size": 4928
+   "sha256": "87bab454da063411048fa90c8bb19cbbfc59f68ebefd34cbbd89fe21d972635d",
+   "size": 4927
   },
   "graph-values-db/path-likes.txt": {
    "sha256": "0de4ab39c13e2a5b7fce535fc018129003ca90c32a0f5390023208c03abdbad6",
@@ -52610,7 +52742,7 @@
    "size": 1205
   },
   "graph-values-db/path-projection-lists.raw.txt": {
-   "sha256": "361ee0df029296db0d84be8894c5eedf0acbd9581a395f441bb638fdc3dc276f",
+   "sha256": "ac9b28869a679e9d682b80a92d3adb2b7e66c68c9d8f0555587acc4bc53a3694",
    "size": 1236
   },
   "graph-values-db/path-projection-lists.txt": {
@@ -52622,7 +52754,7 @@
    "size": 497
   },
   "graph-values-db/path-quantifier-filter.raw.txt": {
-   "sha256": "695ca62b6863c893c09485314cbeaa6101b47e08be2c2e2374c2cc3737aaffe6",
+   "sha256": "27399f32fa925626c5336803ab00faed7fa781d1302781555a378f2f3f045881",
    "size": 464
   },
   "graph-values-db/path-quantifier-filter.txt": {
@@ -52634,7 +52766,7 @@
    "size": 996
   },
   "graph-values-db/path-quantifiers.raw.txt": {
-   "sha256": "df9044ab09daeca59bf9cf4e04268f0ab80347bd310452edb74f1df3015d0623",
+   "sha256": "05ff16028bc8106e46440a8bd466656f744cdc7c8029d50dc6e202cf03379224",
    "size": 738
   },
   "graph-values-db/path-quantifiers.txt": {
@@ -52646,8 +52778,8 @@
    "size": 1447
   },
   "graph-values-db/path-recursive-rel.raw.txt": {
-   "sha256": "7e3d44c420cd4e13d8c4266ee1893b4d9ff0ed3ad97b08babaedb4037efbd347",
-   "size": 1354
+   "sha256": "867712847054910cccbf12088a5cd87af3d326f79f9c926452f9206073bbf89d",
+   "size": 1353
   },
   "graph-values-db/path-recursive-rel.txt": {
    "sha256": "7e53ed977fad081d62d7e844de80105785be6c68c84511347f3250f629b97187",
@@ -52658,7 +52790,7 @@
    "size": 9455
   },
   "graph-values-db/path-two-segments.raw.txt": {
-   "sha256": "7f29a97d06d490423c28bcd58f49e8cac1c9521e510ec5c457baadf296916b99",
+   "sha256": "a29b3b47d97fcf50b1863e0d209ac11dee3db453bc07b5354d353ac91f8cdf05",
    "size": 8858
   },
   "graph-values-db/path-two-segments.txt": {
@@ -52666,15 +52798,15 @@
    "size": 8679
   },
   "graph-values-db/queries.json": {
-   "sha256": "561b812e4a5a15ef8abe4114bc4f15e7ae848f4b239dd70240529bb7e1edae2f",
-   "size": 10974
+   "sha256": "ba80ad2b2df15bf53ab99b230c7fea2e5af6996557752b6f173cc8e5094fa2d3",
+   "size": 13663
   },
   "graph-values-db/rel-knows-reversed.expected.json": {
    "sha256": "93ff8c28d4ea0ed0fb365c4002050592b9740f6e80631a0a444b1fe3199c9440",
    "size": 61187
   },
   "graph-values-db/rel-knows-reversed.raw.txt": {
-   "sha256": "6f73c1bcdd287ff534525f3e82162046766d11f10482a19efaa0d92421e661bb",
+   "sha256": "2a47baacc20330f3c492a7076fb74394ede787bf2c30d6504ac4cdecaefe2b5c",
    "size": 52881
   },
   "graph-values-db/rel-knows-reversed.txt": {
@@ -52686,7 +52818,7 @@
    "size": 61187
   },
   "graph-values-db/rel-knows.raw.txt": {
-   "sha256": "11b41c9568d302c9ce339b460d78179b35d862eaf89591aacd2b9ca8875579cb",
+   "sha256": "0e02ee05f2b921c86ef011022f491d1f7b896bc5d7a3b89f05ee28cb7bfebce7",
    "size": 52881
   },
   "graph-values-db/rel-knows.txt": {
@@ -52698,7 +52830,7 @@
    "size": 3850
   },
   "graph-values-db/rel-likes-knows-reversed.raw.txt": {
-   "sha256": "0054d72e807d02c7bf65a3ee1af641b958950e0a23cfdf5bf66b3d025a14d757",
+   "sha256": "8b1d5e57c41fc5eab213cdcbf733e28e8964b067a6b2b9fa0176de4dfadc7448",
    "size": 3535
   },
   "graph-values-db/rel-likes-knows-reversed.txt": {
@@ -52710,7 +52842,7 @@
    "size": 3850
   },
   "graph-values-db/rel-likes-knows.raw.txt": {
-   "sha256": "387c681c78e043f4e1aa534590ff26de088c2cd8a80daf1c886115736c9c0cad",
+   "sha256": "6a3570a6a536bfe3bb2db62d2e8a482abf74229bce0108e7908365dedf559817",
    "size": 3535
   },
   "graph-values-db/rel-likes-knows.txt": {
@@ -52722,7 +52854,7 @@
    "size": 5698
   },
   "graph-values-db/rel-likes.raw.txt": {
-   "sha256": "b76d7dcd276f109df454d03421b82a413fa2510239127e2b31e670257cf25de1",
+   "sha256": "f22ca1a3159b8621755002cf41237b1e2a8d1ddaabf8740cc7b5dfa9933c040b",
    "size": 5023
   },
   "graph-values-db/rel-likes.txt": {
@@ -52734,7 +52866,7 @@
    "size": 1178
   },
   "graph-values-db/rel-rated.raw.txt": {
-   "sha256": "aeb85297bc3f55e8838e9ad97cb1a417e496d20c95c270b39024f78a02d86c8d",
+   "sha256": "28765f7cdc75f8fb2b37cac53b5495270a07e3b67a9df4a1d02b94051744b1da",
    "size": 1319
   },
   "graph-values-db/rel-rated.txt": {
@@ -52746,7 +52878,7 @@
    "size": 365
   },
   "graph-values-db/rel-tagged.raw.txt": {
-   "sha256": "5944a97e8d09f1b0238de5a9cfff20e085109f2c0beed8ef59c42907b55e4a9b",
+   "sha256": "7d0c81b42c26f402de756373b7990de8c91117ea1098f0d16bad496b61fc2072",
    "size": 577
   },
   "graph-values-db/rel-tagged.txt": {
@@ -52758,7 +52890,7 @@
    "size": 1894
   },
   "graph-values-db/return-star.raw.txt": {
-   "sha256": "cce963c6ec4356b5bd076a9cb5a01cfca8834779f7b3a39c80c1cd4baef8ece5",
+   "sha256": "f0f57206869b6ffbb18c1b3107d7d94f48a68ae4cb59ff3e72b2b66d80d4d055",
    "size": 2015
   },
   "graph-values-db/return-star.txt": {
@@ -52786,7 +52918,7 @@
    "size": 267
   },
   "graph-values-db/with-aggregate-where.raw.txt": {
-   "sha256": "89ecc2527eba85fae6cb27c7673363c686fbb8061c86c1258198bfed6ad25e26",
+   "sha256": "60814121e6cc67c7241554bd0a5126036a1c0776f3accbeaa2adb32e5d29b779",
    "size": 387
   },
   "graph-values-db/with-aggregate-where.txt": {
@@ -52798,7 +52930,7 @@
    "size": 20890
   },
   "graph-values-db/with-carried-node-match.raw.txt": {
-   "sha256": "8a1aa9b20313db81d20a544ab98ccbb83b88ad2a77ffc65010d547df5d41fe36",
+   "sha256": "ee8afa32ee63fc2a14dfc81da099238ec6752da53f785ca053e55a9fc88ff354",
    "size": 6852
   },
   "graph-values-db/with-carried-node-match.txt": {
@@ -52810,7 +52942,7 @@
    "size": 196
   },
   "graph-values-db/with-distinct.raw.txt": {
-   "sha256": "aa680c3f9f379ae22b7c0f6c9d8218edcb2c794eff6332778809e6034642adbd",
+   "sha256": "6b291d6da10e19588f6e87dfc82837fe71b19f9dcdbf3efaa0391fa8a5b42122",
    "size": 368
   },
   "graph-values-db/with-distinct.txt": {
@@ -52822,7 +52954,7 @@
    "size": 648
   },
   "graph-values-db/with-group-key-predicate.raw.txt": {
-   "sha256": "d99fb47bfa74c90b97348515e01c2e9c95b83db8fb4f79b12a13ec8ac4ab5a2b",
+   "sha256": "648fda5c92136b2ae467ac6ac15a1f886768eba907a3cfd96014e1b1c26162e4",
    "size": 469
   },
   "graph-values-db/with-group-key-predicate.txt": {
@@ -52834,7 +52966,7 @@
    "size": 94
   },
   "graph-values-db/with-nested-limit.raw.txt": {
-   "sha256": "1aca55b34ef68e11ca69cff23cf9028de5c60d65ffb8169b817f1a9ad4263953",
+   "sha256": "a3ee05372c4d96d2da1c7b2a2df387c4d394f6e86a254a20a8ce2fab1baf37a6",
    "size": 336
   },
   "graph-values-db/with-nested-limit.txt": {
@@ -52846,7 +52978,7 @@
    "size": 3023
   },
   "graph-values-db/with-node-value.raw.txt": {
-   "sha256": "b00c512f5bc1bdd44172c90c6b30e3d155684fbc82c6a303228718ae614dfd97",
+   "sha256": "7e5e223a0f1faae62114683ac7a4acd3beb3a91d38e0a72673cc9cfeb8a54746",
    "size": 2948
   },
   "graph-values-db/with-node-value.txt": {
@@ -52858,7 +52990,7 @@
    "size": 902
   },
   "graph-values-db/with-order-limit-match.raw.txt": {
-   "sha256": "d84d5562460e7ec16308e18fb75aef23517cf2c0deb031b48086488a00a50b2f",
+   "sha256": "c52668650086730a035d48c8c20678170ff9f6126f00d866f80f8fc8734a88fd",
    "size": 583
   },
   "graph-values-db/with-order-limit-match.txt": {
@@ -52870,7 +53002,7 @@
    "size": 1192
   },
   "graph-values-db/with-renamed-node.raw.txt": {
-   "sha256": "5a0946185e6abb97e3dc540acb71850da6ed1664fd14e641412bc021f8b59e30",
+   "sha256": "65ca9d56c0c11bfba52c7711b5f2f3955c99aee1778c12efeba3adc4e652221e",
    "size": 673
   },
   "graph-values-db/with-renamed-node.txt": {
@@ -52882,7 +53014,7 @@
    "size": 841
   },
   "graph-values-db/with-star.raw.txt": {
-   "sha256": "59966aa3c8aee328e3974ea780566ac175820e32a77f1d532a9da0c9bb48fed8",
+   "sha256": "5665c90575a28c2dfa783e3a43f3e47befe6b827d310468660f5203c33af079f",
    "size": 522
   },
   "graph-values-db/with-star.txt": {
@@ -52894,7 +53026,7 @@
    "size": 313
   },
   "graph-values-db/with-two-parts.raw.txt": {
-   "sha256": "ed99e49c1f553e68bf874a411ca19bc6cf28d253ffe758b1561df178bb6d7bf5",
+   "sha256": "f43a169f86cf7285f30bccf5d821fd0ceda47087c1193c6cbcf9f6bc1fabf2f0",
    "size": 394
   },
   "graph-values-db/with-two-parts.txt": {
@@ -53076,7 +53208,7 @@
  ],
  "graphValues": {
   "database": "graph-values-db/graph-values-db",
-  "databaseSha256": "5bc9c81ca79c6484e2ee79bd93d912a00140e462cc968f390dd0756935e381ab",
+  "databaseSha256": "b0c8e6b395ab344d53bc0e9f676c2829060d72cb18f45530fc99875761378f3d",
   "generator": "python3 tools/generate-csr-scan-fixtures.py --database graph-values-db",
   "generatedAt": "2026-11-08",
   "change": "113-add-node-and-rel-values; path captures 114-add-path-values; WITH captures 115-add-with-clause",
@@ -53679,6 +53811,139 @@
     "rawFile": "graph-values-db/return-star.raw.txt",
     "normalizedFile": "graph-values-db/return-star.txt",
     "expectedRowsFile": "graph-values-db/return-star.expected.json"
+   },
+   {
+    "label": "optional-first-empty",
+    "statement": "OPTIONAL MATCH (a:P) WHERE a.id < 0 RETURN count(*), count(a.id);",
+    "columns": [
+     "COUNT_STAR()",
+     "COUNT(a.id)"
+    ],
+    "tuples": 1,
+    "rawFile": "graph-values-db/optional-first-empty.raw.txt",
+    "normalizedFile": "graph-values-db/optional-first-empty.txt",
+    "expectedRowsFile": "graph-values-db/optional-first-empty.expected.json"
+   },
+   {
+    "label": "optional-first-rows",
+    "statement": "OPTIONAL MATCH (a:P) WHERE a.id < 5 RETURN a.id ORDER BY a.id;",
+    "columns": [
+     "a.id"
+    ],
+    "tuples": 5,
+    "rawFile": "graph-values-db/optional-first-rows.raw.txt",
+    "normalizedFile": "graph-values-db/optional-first-rows.txt",
+    "expectedRowsFile": "graph-values-db/optional-first-rows.expected.json"
+   },
+   {
+    "label": "optional-correlated",
+    "statement": "MATCH (a:P) WHERE a.id < 60 OPTIONAL MATCH (a)-[:KNOWS]->(b:P) RETURN a.id, b.id ORDER BY a.id, b.id;",
+    "columns": [
+     "a.id",
+     "b.id"
+    ],
+    "tuples": 69,
+    "rawFile": "graph-values-db/optional-correlated.raw.txt",
+    "normalizedFile": "graph-values-db/optional-correlated.txt",
+    "expectedRowsFile": "graph-values-db/optional-correlated.expected.json"
+   },
+   {
+    "label": "optional-where",
+    "statement": "MATCH (a:P) WHERE a.id < 60 OPTIONAL MATCH (a)-[:KNOWS]->(b:P) WHERE b.age > 30 RETURN a.id, b.id ORDER BY a.id, b.id;",
+    "columns": [
+     "a.id",
+     "b.id"
+    ],
+    "tuples": 63,
+    "rawFile": "graph-values-db/optional-where.raw.txt",
+    "normalizedFile": "graph-values-db/optional-where.txt",
+    "expectedRowsFile": "graph-values-db/optional-where.expected.json"
+   },
+   {
+    "label": "optional-unnested",
+    "statement": "MATCH (a:P) WHERE a.id < 30 OPTIONAL MATCH (a)-[:KNOWS]->(b:P) WHERE a.id = 7 RETURN a.id, b.id ORDER BY a.id, b.id;",
+    "columns": [
+     "a.id",
+     "b.id"
+    ],
+    "tuples": 31,
+    "rawFile": "graph-values-db/optional-unnested.raw.txt",
+    "normalizedFile": "graph-values-db/optional-unnested.txt",
+    "expectedRowsFile": "graph-values-db/optional-unnested.expected.json"
+   },
+   {
+    "label": "optional-chained",
+    "statement": "MATCH (a:P) WHERE a.id < 60 OPTIONAL MATCH (a)<-[:KNOWS]-(b:P) OPTIONAL MATCH (b)-[:LIKES]->(q:Q) RETURN a.id, b.id, q.id ORDER BY a.id, b.id, q.id;",
+    "columns": [
+     "a.id",
+     "b.id",
+     "q.id"
+    ],
+    "tuples": 60,
+    "rawFile": "graph-values-db/optional-chained.raw.txt",
+    "normalizedFile": "graph-values-db/optional-chained.txt",
+    "expectedRowsFile": "graph-values-db/optional-chained.expected.json"
+   },
+   {
+    "label": "optional-with-between",
+    "statement": "MATCH (a:P) WHERE a.id < 60 OPTIONAL MATCH (a)-[:KNOWS]->(b:P) WITH a, b OPTIONAL MATCH (a)-[:LIKES]->(q:Q) RETURN a.id, b.id, q.id ORDER BY a.id, b.id, q.id;",
+    "columns": [
+     "a.id",
+     "b.id",
+     "q.id"
+    ],
+    "tuples": 69,
+    "rawFile": "graph-values-db/optional-with-between.raw.txt",
+    "normalizedFile": "graph-values-db/optional-with-between.txt",
+    "expectedRowsFile": "graph-values-db/optional-with-between.expected.json"
+   },
+   {
+    "label": "optional-later-match",
+    "statement": "MATCH (a:P) WHERE a.id < 200 OPTIONAL MATCH (a)<-[:KNOWS]-(b:P) MATCH (b)-[:LIKES]->(q:Q) RETURN a.id, b.id, q.id ORDER BY a.id, b.id, q.id;",
+    "columns": [
+     "a.id",
+     "b.id",
+     "q.id"
+    ],
+    "tuples": 12,
+    "rawFile": "graph-values-db/optional-later-match.raw.txt",
+    "normalizedFile": "graph-values-db/optional-later-match.txt",
+    "expectedRowsFile": "graph-values-db/optional-later-match.expected.json"
+   },
+   {
+    "label": "optional-count",
+    "statement": "MATCH (a:P) OPTIONAL MATCH (a)-[:KNOWS]->(b:P) RETURN count(*), count(b.id);",
+    "columns": [
+     "COUNT_STAR()",
+     "COUNT(b.id)"
+    ],
+    "tuples": 1,
+    "rawFile": "graph-values-db/optional-count.raw.txt",
+    "normalizedFile": "graph-values-db/optional-count.txt",
+    "expectedRowsFile": "graph-values-db/optional-count.expected.json"
+   },
+   {
+    "label": "optional-node-values",
+    "statement": "MATCH (a:P) WHERE a.id < 20 OPTIONAL MATCH (a)-[:LIKES]->(q:Q) RETURN a.id, q ORDER BY a.id;",
+    "columns": [
+     "a.id",
+     "q"
+    ],
+    "tuples": 20,
+    "rawFile": "graph-values-db/optional-node-values.raw.txt",
+    "normalizedFile": "graph-values-db/optional-node-values.txt",
+    "expectedRowsFile": "graph-values-db/optional-node-values.expected.json"
+   },
+   {
+    "label": "optional-lsqb-q7-shape",
+    "statement": "MATCH (a:P) OPTIONAL MATCH (a)<-[:KNOWS]-(k:P) OPTIONAL MATCH (a)-[:LIKES]->(q:Q) RETURN count(*);",
+    "columns": [
+     "COUNT_STAR()"
+    ],
+    "tuples": 1,
+    "rawFile": "graph-values-db/optional-lsqb-q7-shape.raw.txt",
+    "normalizedFile": "graph-values-db/optional-lsqb-q7-shape.txt",
+    "expectedRowsFile": "graph-values-db/optional-lsqb-q7-shape.expected.json"
    }
   ],
   "refusals": [
@@ -53748,7 +54013,8 @@
   "provenance": [
    "fixtures/native-v49/provenance/graph-values-native-facts.md",
    "fixtures/native-v49/provenance/path-values-native-facts.md",
-   "fixtures/native-v49/provenance/with-clause-native-facts.md"
+   "fixtures/native-v49/provenance/with-clause-native-facts.md",
+   "fixtures/native-v49/provenance/optional-match-native-facts.md"
   ]
  }
 }

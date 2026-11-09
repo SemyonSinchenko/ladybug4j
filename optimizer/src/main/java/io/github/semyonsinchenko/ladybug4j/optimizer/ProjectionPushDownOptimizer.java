@@ -7,6 +7,8 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
+import io.github.semyonsinchenko.ladybug4j.planner.JoinCondition;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
@@ -15,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.DummyScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.EmptyResult;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ExpressionsScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
@@ -113,13 +116,19 @@ final class ProjectionPushDownOptimizer extends NativePass {
       }
       case HashJoin join -> {
         Set<String> inUse = new HashSet<>(used);
-        for (PropertyExpression key : join.joinNodeIds()) {
-          collect(key, inUse);
+        Set<String> buildKeys = new HashSet<>(used);
+        for (JoinCondition condition : join.conditions()) {
+          collect(condition.probeKey(), inUse);
+          collect(condition.buildKey(), inUse);
+          collect(condition.buildKey(), buildKeys);
         }
         LogicalOperator probe = prune(join.probe(), inUse, context);
         LogicalOperator build = prune(join.build(), inUse, context);
-        yield join.withChildren(List.of(probe, prunedPayload(join, build, used, context)));
+        yield join.withChildren(List.of(probe, prunedPayload(join, build, buildKeys, context)));
       }
+      // Native visitAccumulate leaves a non-regular accumulate alone.
+      case Accumulate accumulate when accumulate.accumulateType() != AccumulateType.REGULAR ->
+          operator;
       case NodeLabelFilter _,
           Flatten _,
           Filter _,
@@ -137,6 +146,7 @@ final class ProjectionPushDownOptimizer extends NativePass {
           CountRelTable _,
           QueryPrimaryKeyLookup _,
           DummyScan _,
+          ExpressionsScan _,
           EmptyResult _ -> {
         Set<String> inUse = new HashSet<>(used);
         for (BoundExpression expression : expressions(operator)) {
@@ -218,6 +228,7 @@ final class ProjectionPushDownOptimizer extends NativePass {
           Accumulate _,
           CountRelTable _,
           DummyScan _,
+          ExpressionsScan _,
           EmptyResult _ -> {}
     }
     return result;

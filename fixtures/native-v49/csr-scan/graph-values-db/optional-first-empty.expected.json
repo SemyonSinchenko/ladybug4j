@@ -1,0 +1,12 @@
+{
+ "columns": [
+  "COUNT_STAR()",
+  "COUNT(a.id)"
+ ],
+ "rows": [
+  [
+   "1",
+   "0"
+  ]
+ ]
+}

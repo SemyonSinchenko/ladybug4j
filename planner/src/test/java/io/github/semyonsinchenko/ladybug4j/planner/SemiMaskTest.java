@@ -218,14 +218,12 @@ class SemiMaskTest {
   }
 
   @Test
-  void optionalAccumulateFailsAsOptionalMatch() {
-    HashJoin join =
-        join(
-            SipInfo.PROBE_TO_BUILD,
-            new Accumulate(
-                AccumulateType.OPTIONAL_, masker(SemiMaskTargetType.SCAN_NODE, extendAToB())),
-            scanB());
-    assertUnsupported(join, "optional match");
+  void optionalAccumulate() {
+    LogicalOperator optional = new Accumulate(AccumulateType.OPTIONAL_, scanB());
+    for (Checkpoint checkpoint : Checkpoint.values()) {
+      assertDoesNotThrow(() -> validate(optional, checkpoint), checkpoint.name());
+    }
+    assertTrue(new LogicalPlan(optional, NO_RESULT).explain().contains("accumulate: OPTIONAL_"));
   }
 
   @Test
@@ -243,6 +241,53 @@ class SemiMaskTest {
     // A hash-join PROHIBIT comes from filter push-down, an optimizer pass.
     assertThrows(
         PlannerInvariantException.class, () -> validate(prohibited, Checkpoint.PLANNER_OUTPUT));
+  }
+
+  /**
+   * Scenario "Optional match accumulates are planner output", rejection half: a {@code REGULAR}
+   * accumulate is planner output only as the probe child of a left join. The same accumulate as a
+   * plan root, as an inner join's probe, or as a left join's build passes the factorized checkpoint
+   * and is rejected at the planner-output checkpoint.
+   */
+  @Test
+  void plannerOutputRejectsARegularAccumulateOutsideTheOptionalPositions() {
+    LogicalOperator correlatedLeg =
+        FlattenRules.flattenChildren(
+            new HashJoin(
+                List.of(b.internalId()),
+                JoinType.LEFT,
+                SipInfo.NONE,
+                new Accumulate(AccumulateType.REGULAR, scanB()),
+                extendAToB(),
+                List.of(),
+                null));
+    assertDoesNotThrow(() -> validate(correlatedLeg, Checkpoint.PLANNER_OUTPUT));
+    List<LogicalOperator> elsewhere =
+        List.of(
+            new Accumulate(AccumulateType.REGULAR, scanB()),
+            FlattenRules.flattenChildren(
+                join(SipInfo.NONE, new Accumulate(AccumulateType.REGULAR, scanB()), extendAToB())),
+            FlattenRules.flattenChildren(
+                new HashJoin(
+                    List.of(b.internalId()),
+                    JoinType.LEFT,
+                    SipInfo.NONE,
+                    scanB(),
+                    new Accumulate(AccumulateType.REGULAR, extendAToB()),
+                    List.of(),
+                    null)));
+    for (LogicalOperator root : elsewhere) {
+      String explain = new LogicalPlan(root, NO_RESULT).explain();
+      assertDoesNotThrow(() -> validate(root, Checkpoint.FACTORIZED), explain);
+      PlannerInvariantException failure =
+          assertThrows(
+              PlannerInvariantException.class,
+              () -> validate(root, Checkpoint.PLANNER_OUTPUT),
+              explain);
+      assertTrue(
+          failure.getMessage().contains("ACCUMULATE: rewrite-only shape in planner output"),
+          failure.getMessage());
+    }
   }
 
   @Test

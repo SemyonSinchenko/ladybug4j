@@ -139,7 +139,6 @@ class WithTransformTest {
   @Test
   void unsupportedStructureInsideAWithPart() {
     String[][] cases = {
-      {"OPTIONAL MATCH (a) WITH a RETURN a", "OPTIONAL_MATCH", "OPTIONAL MATCH (a)"},
       {"MATCH (a) WITH a UNWIND [1] AS x RETURN x", "UNWIND", "UNWIND [1] AS x"},
       {"UNWIND [1] AS x WITH x AS y RETURN y", "UNWIND", "UNWIND [1] AS x"},
       {"MATCH (a) WITH a CALL show_tables() RETURN name", "IN_QUERY_CALL", "CALL show_tables()"},

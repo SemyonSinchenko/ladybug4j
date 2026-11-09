@@ -49,18 +49,18 @@ final class JoinOrderStep implements OptimizerPass {
     List<LogicalOperator> chosen = new ArrayList<>();
     if (context.statement() instanceof BoundRegularQuery query
         && query.singleQueries().size() == 1) {
-      // Part by part: a later part's correlated nodes are estimated with their domains capped by
-      // the plan of the parts before it, as native planRegularMatch rectifies them.
-      for (int part = 0; part < Planner.partCount(context.statement()); part++) {
-        if (part > 0) {
-          rectifyCarried(context, estimator, chosen, part);
+      // Clause by clause: a clause's correlated nodes are estimated with their domains capped by
+      // the plan before it, as native planRegularMatch and planOptionalMatch rectify them.
+      for (int clause = 0; clause < Planner.clauseCount(context.statement()); clause++) {
+        if (clause > 0) {
+          rectifyCorrelated(context, estimator, chosen, clause);
         }
         choose(
             context,
             model,
             reference,
-            JoinOrderEnumerator.enumeratePart(
-                context.statement(), part, new CostBasedRetention(model), model),
+            JoinOrderEnumerator.enumerateClause(
+                context.statement(), clause, new CostBasedRetention(model), model),
             chosen);
       }
     } else {
@@ -76,20 +76,28 @@ final class JoinOrderStep implements OptimizerPass {
   }
 
   /**
-   * Native {@code rectifyCardinality} for the correlated nodes of part {@code part}: each carried
-   * node of its query graphs gets a domain of at most the cardinality of the plan before it.
+   * Native {@code rectifyCardinality} for the correlated nodes of match clause {@code clause}: each
+   * node of its query graphs that the plan before binds gets a domain of at most that plan's
+   * cardinality, and a correlated optional leg's expressions scan is estimated at it.
    */
-  private static void rectifyCarried(
-      PassContext context, CardinalityEstimator estimator, List<LogicalOperator> chosen, int part) {
-    Set<String> correlated = Planner.correlatedNodeIds(context.statement(), part);
-    if (correlated.isEmpty()) {
+  private static void rectifyCorrelated(
+      PassContext context,
+      CardinalityEstimator estimator,
+      List<LogicalOperator> chosen,
+      int clause) {
+    Set<String> correlated = Planner.correlatedClauseNodeIds(context.statement(), clause);
+    List<String> scanned = Planner.correlatedClauseExpressions(context.statement(), clause);
+    if (correlated.isEmpty() && scanned.isEmpty()) {
       return;
     }
-    long outer = estimator.cardinality(Planner.planPrefix(context.statement(), chosen, part));
+    long outer = estimator.cardinality(Planner.clausePrefix(context.statement(), chosen, clause));
     for (String nodeId : correlated) {
       estimator.rectifyDomain(nodeId, outer);
     }
-    context.reason("part " + part + ": correlated node domains capped at " + outer);
+    for (String expression : scanned) {
+      estimator.rectifyCorrelated(expression, outer);
+    }
+    context.reason("clause " + clause + ": correlated node domains capped at " + outer);
   }
 
   /** Appends the cheapest enumerated plan of each graph, numbering graphs after {@code chosen}. */

@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.DummyScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.EmptyResult;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ExpressionsScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
@@ -89,6 +90,25 @@ final class PlanPrinter {
 
   /** The {@code sip:}, {@code scan:}, {@code predicates:}, and {@code limit:} lines when set. */
   private static void rewriteFields(LogicalOperator operator, String padding, StringBuilder out) {
+    // The kinds an optional match adds (change 116); inner joins and regular operators print as
+    // before.
+    if (operator instanceof HashJoin join && join.joinType() != JoinType.INNER) {
+      out.append(padding).append("  join: ").append(join.joinType().name()).append('\n');
+    }
+    if (operator instanceof CrossProduct crossProduct
+        && crossProduct.accumulateType() != AccumulateType.REGULAR) {
+      out.append(padding)
+          .append("  accumulate: ")
+          .append(crossProduct.accumulateType().name())
+          .append('\n');
+    }
+    if (operator instanceof Accumulate accumulate
+        && accumulate.accumulateType() != AccumulateType.REGULAR) {
+      out.append(padding)
+          .append("  accumulate: ")
+          .append(accumulate.accumulateType().name())
+          .append('\n');
+    }
     SipInfo sip =
         switch (operator) {
           case HashJoin join -> join.sipInfo();
@@ -112,6 +132,7 @@ final class PlanPrinter {
               CountRelTable _,
               QueryPrimaryKeyLookup _,
               DummyScan _,
+              ExpressionsScan _,
               EmptyResult _ ->
               SipInfo.NONE;
         };
@@ -152,6 +173,7 @@ final class PlanPrinter {
               CountRelTable _,
               QueryPrimaryKeyLookup _,
               DummyScan _,
+              ExpressionsScan _,
               EmptyResult _ ->
               List.of();
         };
@@ -250,6 +272,7 @@ final class PlanPrinter {
           Accumulate _,
           CountRelTable _,
           DummyScan _,
+          ExpressionsScan _,
           EmptyResult _ -> {
         for (LogicalOperator child : operator.children()) {
           encode(child, out);

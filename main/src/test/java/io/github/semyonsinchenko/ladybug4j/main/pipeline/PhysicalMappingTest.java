@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.main.pipeline;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -11,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.FactorizationGroup;
 import io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode;
@@ -81,8 +83,8 @@ class PhysicalMappingTest {
           Map.entry("EMPTY_RESULT", "implemented"),
           Map.entry("ACCUMULATE(REGULAR, flat)", "implemented"),
           Map.entry("ACCUMULATE(REGULAR, unflat)", "implemented"),
-          Map.entry("ACCUMULATE(OPTIONAL_, flat)", "LBJ-processor-accumulate-factorized"),
-          Map.entry("ACCUMULATE(OPTIONAL_, unflat)", "LBJ-processor-accumulate-factorized"),
+          Map.entry("ACCUMULATE(OPTIONAL_, flat)", "implemented"),
+          Map.entry("ACCUMULATE(OPTIONAL_, unflat)", "implemented"),
           Map.entry(
               "HASH_JOIN(INNER, keys=1, probeKey=unflat, build=unique, sip=BUILD_TO_PROBE)",
               "implemented"),
@@ -102,7 +104,7 @@ class PhysicalMappingTest {
           Map.entry(
               "HASH_JOIN(INNER, keys=2, probeKey=flat, build=non-unique, sip=NONE)", "implemented"),
           Map.entry("QUERY_PRIMARY_KEY_LOOKUP", "implemented"),
-          Map.entry("HASH_JOIN(LEFT)", "LBJ-processor-hash-join"),
+          Map.entry("HASH_JOIN(LEFT)", "implemented"),
           Map.entry("HASH_JOIN(MARK)", "LBJ-processor-hash-join"),
           Map.entry("HASH_JOIN(COUNT)", "LBJ-processor-hash-join"),
           Map.entry("SEMI_MASKER(NODE, SCAN_NODE, tables=1)", "implemented"),
@@ -312,7 +314,6 @@ class PhysicalMappingTest {
         (LogicalOperator.HashJoin) subtree(1, LogicalOperatorType.HASH_JOIN);
     for (io.github.semyonsinchenko.ladybug4j.planner.JoinType type :
         List.of(
-            io.github.semyonsinchenko.ladybug4j.planner.JoinType.LEFT,
             io.github.semyonsinchenko.ladybug4j.planner.JoinType.MARK,
             io.github.semyonsinchenko.ladybug4j.planner.JoinType.COUNT)) {
       LogicalOperator.HashJoin other =
@@ -349,11 +350,10 @@ class PhysicalMappingTest {
         find(orderedAggregate, operator -> operator.type() == LogicalOperatorType.AGGREGATE));
     assertRejectedWithoutSideEffects(orderedAggregate, "LBJ-processor-intersect");
     LogicalOperator scan = subtree(1, LogicalOperatorType.SCAN_NODE_TABLE);
-    // "Optional accumulate stays deferred" (change 115): a regular accumulate maps unflat payloads,
-    // a non-regular one keeps the placeholder.
-    assertRejectedWithoutSideEffects(
-        new LogicalOperator.Accumulate(AccumulateType.OPTIONAL_, scan),
-        "LBJ-processor-accumulate-factorized");
+    // Change 116: an unmarked optional accumulate maps like a regular one; a marked accumulate is
+    // not representable in the logical plan.
+    assertDoesNotThrow(
+        () -> fixture.mapFragment(new LogicalOperator.Accumulate(AccumulateType.OPTIONAL_, scan)));
     LogicalOperator other =
         find(
             fixture.optimize(PipelineFixture.benchmarkQuery(1)).root(),
@@ -980,6 +980,58 @@ class PhysicalMappingTest {
     for (int threads : new int[] {1, 4}) {
       assertEquals(direct, sorted(fixture.execute(plan, threads).rows()), threads + " workers");
     }
+  }
+
+  /**
+   * "Optional accumulate stays deferred" and "Accumulate carries no mark": a logical accumulate has
+   * only its type, child and schema, so a marked accumulate never reaches mapping and needs no
+   * rejection (change 116).
+   */
+  @Test
+  void accumulateCarriesNoMark() {
+    List<String> components = new ArrayList<>();
+    for (var component : LogicalOperator.Accumulate.class.getRecordComponents()) {
+      components.add(component.getName());
+    }
+    assertEquals(List.of("accumulateType", "child", "schema"), components);
+  }
+
+  /**
+   * Scenario "Left probe keys are flat": a left join whose probe key is unflat is a planner
+   * invariant violation, never a user diagnostic, and the mapper rejects it before it allocates.
+   */
+  @Test
+  void leftJoinWithAnUnflatProbeKeyIsAPlannerInvariantViolation() {
+    BoundExpression.PropertyExpression key =
+        new BoundExpression.PropertyExpression(
+            BoundExpression.PropertyExpression.INTERNAL_ID,
+            "a",
+            "a",
+            LogicalType.INTERNAL_ID,
+            List.of(new BoundExpression.PropertyInfo(7, false, false, -1)),
+            null,
+            new SourceSpan(0, 0, 1, 0),
+            false);
+    // An expressions scan puts the key into one unflat group on each side.
+    LogicalOperator.HashJoin join =
+        new LogicalOperator.HashJoin(
+            List.of(key),
+            JoinType.LEFT,
+            SipInfo.NONE,
+            new LogicalOperator.ExpressionsScan(List.of(key)),
+            new LogicalOperator.ExpressionsScan(List.of(key)),
+            List.of(),
+            null);
+    assertFalse(
+        join.probe().schema().group(join.probe().schema().groupPos(key)).flat(),
+        "the probe key is unflat");
+    long reserved = fixture.governor.outstandingBytes();
+    RuntimeException failure =
+        assertThrows(RuntimeException.class, () -> fixture.mapFragment(join));
+    assertInstanceOf(PlannerInvariantException.class, failure);
+    assertFalse(failure instanceof UnsupportedFeatureException, "no user diagnostic");
+    assertTrue(failure.getMessage().contains("needs flat probe keys"), failure.getMessage());
+    assertEquals(reserved, fixture.governor.outstandingBytes(), "nothing allocated");
   }
 
   static List<List<Object>> sorted(List<List<Object>> rows) {

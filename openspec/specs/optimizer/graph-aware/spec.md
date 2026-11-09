@@ -59,7 +59,7 @@ A native pass not yet implemented SHALL be present in the sequence as a placehol
 
 #### Scenario: Placeholders listed
 - **WHEN** the optimizer support entries are read
-- **THEN** each native pass has exactly one entry, marked implemented, partial, or placeholder, matching the status the pass reports in the trace, where a partial entry lists its placeholder sub-rules, the placeholder entries include the correlated-subquery, unwind, foreign-join, order-by pushdown, and aggregate-key dependency passes, and the group-key predicate pass is implemented
+- **THEN** each native pass has exactly one entry, marked implemented, partial, or placeholder, matching the status the pass reports in the trace, where a partial entry lists its placeholder sub-rules, the placeholder entries include the unwind, foreign-join, order-by pushdown, and aggregate-key dependency passes, and the group-key predicate and correlated-subquery passes are implemented
 
 #### Scenario: Placeholder preserves results
 - **WHEN** a benchmark plan is optimized with every placeholder pass
@@ -225,7 +225,7 @@ When a literal limit sits above a distinct through projections, multiplicity red
 - **THEN** its distinct carries limit 10, the `LIMIT 10` operator remains, and the interpreter returns a result that the naive evaluator accepts
 
 ### Requirement: Semi-mask SIP selection
-For each inner hash join not marked `PROHIBIT`, the optimizer SHALL apply native build-to-probe SIP when the build side has a filter or index scan or the probe cardinality exceeds `SIP_RATIO` times the build's. Otherwise, unless marked `PROHIBIT_PROBE_TO_BUILD`, it SHALL apply probe-to-build SIP when native probe qualification holds and the probe is the smaller side. An intersection marked `PROHIBIT_PROBE_TO_BUILD` SHALL get `v0.22.1` build-to-probe maskers on its probe side's node scans.
+For each hash join not marked `PROHIBIT` whose probe child is not an accumulate, the optimizer SHALL apply native build-to-probe SIP to an inner join when the build side has a filter or index scan or the probe cardinality exceeds `SIP_RATIO` times the build's. Otherwise, unless marked `PROHIBIT_PROBE_TO_BUILD`, it SHALL apply probe-to-build SIP to an inner or left join when native probe qualification holds and the probe is the smaller side. A left join SHALL never get build-to-probe SIP. An intersection marked `PROHIBIT_PROBE_TO_BUILD` SHALL get `v0.22.1` build-to-probe maskers on its probe side's node scans.
 
 #### Scenario: Filtered build masks the probe
 - **WHEN** benchmark query 1 is optimized with fixture statistics
@@ -242,6 +242,18 @@ For each inner hash join not marked `PROHIBIT`, the optimizer SHALL apply native
 #### Scenario: Intersection build-to-probe masks
 - **WHEN** a cyclic benchmark query is optimized and its chosen plan has an intersection marked `PROHIBIT_PROBE_TO_BUILD`
 - **THEN** the intersection's probe-side node scans carry the build-to-probe semi maskers native `v0.22.1` places, as recorded in the optimizer fixture manifest
+
+#### Scenario: Left join with a filtered build side
+- **WHEN** an unnested optional leg whose build side filters is optimized with statistics
+- **THEN** no semi masker is placed on the left join's probe side, and the result equals the plan without SIP
+
+#### Scenario: Left join with a small probe side
+- **WHEN** an unnested optional leg whose probe side is estimated smaller than its build side is optimized with statistics
+- **THEN** it gets native probe-to-build SIP, and the result equals the plan without SIP for 1 and 3 workers
+
+#### Scenario: Correlated leg keeps the solver's SIP
+- **WHEN** a correlated expressions-scan optional leg is optimized
+- **THEN** the SIP pass adds no semi masker for its join
 
 ### Requirement: Semi-mask targets and thresholds
 Semi-mask targets SHALL be plain node scans of the key node and extensions whose neighbour is the key node, in the opposite subtree. Primary-key scans MUST NOT be targets. For probe-to-build SIP, extension targets SHALL be dropped when the cardinality native compares with `MIN_EXTEND_OUTPUT_FOR_PROBE_TO_BUILD_SIP` (`10000`) is below it, and a dropped extension MUST NOT be targeted by the recorded semi masker. Intersections SHALL get only probe-to-build node-scan masks.
@@ -307,7 +319,7 @@ The optimizer SHALL rewrite a keyless aggregate with one non-distinct `COUNT(*)`
 - **THEN** no `COUNT_REL_TABLE` is created
 
 ### Requirement: Existence rewrite
-For a keyless aggregate with one `COUNT` or `COUNT(DISTINCT)` consumed only as `> 0`, whose counted expression is `*` or provably non-null, the optimizer SHALL insert a limit of one row below the aggregate. It SHALL then remove the existence candidate. It MUST NOT apply when the counted expression may be null.
+For a keyless aggregate with one `COUNT` or `COUNT(DISTINCT)` consumed only as `> 0`, whose counted expression is `*` or provably non-null, the optimizer SHALL insert a limit of one row below the aggregate. It SHALL then remove the existence candidate. It MUST NOT apply when the counted expression may be null, including a node, relationship or property introduced by an optional match.
 
 #### Scenario: Query 30 early exit
 - **WHEN** benchmark query 30 is optimized
@@ -324,6 +336,10 @@ For a keyless aggregate with one `COUNT` or `COUNT(DISTINCT)` consumed only as `
 #### Scenario: Nullable count
 - **WHEN** an aggregate counts a nullable property and is consumed as `> 0`
 - **THEN** no limit is inserted and the trace states that the counted expression may be null
+
+#### Scenario: Count of an optional node
+- **WHEN** `MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) RETURN COUNT(b) > 0` is optimized
+- **THEN** no limit is inserted, and the trace states that the counted expression may be null
 
 ### Requirement: Factorization after rewrites
 The optimizer SHALL strip every flatten first and reconstruct factorization after the rewrites, as native does. A flatten SHALL appear only where an operator's native flatten rule requires it. Flattens that factorization appends above SIP roots are allowed.
@@ -428,3 +444,40 @@ The hash-join semi-mask pass MUST NOT place a mask on a scan or extension below 
 #### Scenario: Skip and limit of a WITH followed by a join
 - **WHEN** `MATCH (a:P) WITH a ORDER BY a.id SKIP 5 LIMIT 10 MATCH (a)-[:L]->(o:O) RETURN a.id` runs over an in-memory graph where only every fifth person has an `L` edge, with statistics that choose a build-to-probe semi mask
 - **THEN** the result is the persons 5 and 10, with 1 and 3 workers
+
+### Requirement: Correlated subquery unnest solver
+The `CorrelatedSubqueryUnnestSolver` pass SHALL run at its native position, as native does. For each hash join whose probe child is an accumulate, it SHALL set the dependency to `BUILD_DEPENDS_ON_PROBE` and the direction to `PROBE_TO_BUILD`. It SHALL link every expressions scan in the build side to that accumulate, then solve the accumulate's child with the enclosing accumulate. An expressions scan left without an accumulate SHALL fail as a planner invariant violation.
+
+#### Scenario: Correlated optional leg is linked
+- **WHEN** `MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) RETURN a.ID, b.ID` is optimized
+- **THEN** the left join carries `BUILD_DEPENDS_ON_PROBE` and `PROBE_TO_BUILD`, its build side's expressions scan reads the probe side's accumulate, and the trace reports the pass as implemented
+
+#### Scenario: Chained correlated legs
+- **WHEN** two chained correlated optional legs are optimized
+- **THEN** each expressions scan is linked to the accumulate of its own join, never to the other's
+
+#### Scenario: Unlinked expressions scan
+- **WHEN** a hand-built plan has an expressions scan outside the build side of a hash join over an accumulate
+- **THEN** the pass fails with a planner invariant error, never a user diagnostic
+
+### Requirement: Optional cross products stop filter push-down
+Filter push-down SHALL treat an `OPTIONAL_` cross product as a barrier: predicates above it stay above it, and its children restart push-down with no predicates. It MUST NOT push a predicate into either child of an `OPTIONAL_` cross product, and MUST NOT replace one with a hash join. A `REGULAR` cross product keeps its native push-down and replacement.
+
+#### Scenario: Predicate over the optional side stays above
+- **WHEN** a plan with a filter on the build side's variable directly above an `OPTIONAL_` cross product is optimized
+- **THEN** the filter stays above the cross product, and the cross product keeps its `OPTIONAL_` type
+
+### Requirement: Rewrites respect null extension
+Every rewrite SHALL treat a build column of a `LEFT` join, and a column of an `OPTIONAL_` accumulate or cross product, as possibly null, as native `canBeNull` does. The removal of a bare inner-join side MUST NOT apply when the kept side's join key may be null. Limit push-down SHALL stop at a `LEFT` join. Projection push-down SHALL prune unused `LEFT` build properties but not node internal IDs, keep what an expressions scan reads in its accumulate, and leave `OPTIONAL_` accumulates unchanged.
+
+#### Scenario: Bare side over an optional key kept
+- **WHEN** a hand-built plan whose inner hash join has a bare node scan of `b` as one side, and a left join that adds `b._ID` as a build column as the other, is optimized
+- **THEN** the inner join is not removed, and the result equals the unoptimized plan's
+
+#### Scenario: Limit stops at a left join
+- **WHEN** `MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) RETURN a.ID, b.ID LIMIT 3` is optimized
+- **THEN** no limit is pushed below the left join
+
+#### Scenario: Unused optional payload pruned
+- **WHEN** `MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) RETURN a.ID` is optimized
+- **THEN** the left join carries no build property payload, its node internal IDs stay, and the result still holds one row per match and one per unmatched person

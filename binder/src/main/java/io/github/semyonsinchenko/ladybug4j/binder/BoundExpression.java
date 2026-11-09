@@ -145,7 +145,9 @@ public sealed interface BoundExpression {
   /**
    * A node pattern ({@code PATTERN} of type {@code NODE}): bound table entries sorted by table ID,
    * every property the entries define, the internal-ID property {@code _ID}, and the complete
-   * native value type built once for the snapshot.
+   * native value type built once for the snapshot. {@code optional} marks a node first bound by an
+   * {@code OPTIONAL MATCH}: it, its value and its internal ID may be null. Native tracks no binder
+   * nullability, so the flag changes no type.
    */
   record NodeExpression(
       String uniqueName,
@@ -156,8 +158,33 @@ public sealed interface BoundExpression {
       LogicalType nodeType,
       BoundExpression label,
       String alias,
-      SourceSpan span)
+      SourceSpan span,
+      boolean optional)
       implements BoundExpression {
+
+    /** A node bound by a plain {@code MATCH}. */
+    public NodeExpression(
+        String uniqueName,
+        String variableName,
+        List<CatalogEntry> entries,
+        List<PropertyExpression> properties,
+        PropertyExpression internalId,
+        LogicalType nodeType,
+        BoundExpression label,
+        String alias,
+        SourceSpan span) {
+      this(
+          uniqueName,
+          variableName,
+          entries,
+          properties,
+          internalId,
+          nodeType,
+          label,
+          alias,
+          span,
+          false);
+    }
 
     public NodeExpression {
       Objects.requireNonNull(uniqueName, "uniqueName");
@@ -182,7 +209,7 @@ public sealed interface BoundExpression {
 
     @Override
     public boolean nullable() {
-      return false;
+      return optional;
     }
 
     @Override
@@ -193,7 +220,16 @@ public sealed interface BoundExpression {
     @Override
     public NodeExpression withAlias(String alias) {
       return new NodeExpression(
-          uniqueName, variableName, entries, properties, internalId, nodeType, label, alias, span);
+          uniqueName,
+          variableName,
+          entries,
+          properties,
+          internalId,
+          nodeType,
+          label,
+          alias,
+          span,
+          optional);
     }
 
     @Override
@@ -217,7 +253,9 @@ public sealed interface BoundExpression {
    * unique names after arrow normalization, the left and right node unique names as written, the
    * direction type, the undirected {@code _DIRECTION} variable's unique name, and every property
    * including {@code _ID}. A variable-length pattern additionally carries {@link RecursiveInfo} and
-   * has its native {@code RECURSIVE_REL} value type, {@link RecursiveInfo#valueType()}.
+   * has its native {@code RECURSIVE_REL} value type, {@link RecursiveInfo#valueType()}. {@code
+   * optional} marks a relationship first bound by an {@code OPTIONAL MATCH}, as for {@link
+   * NodeExpression}.
    */
   record RelExpression(
       String uniqueName,
@@ -235,8 +273,47 @@ public sealed interface BoundExpression {
       BoundExpression label,
       Optional<RecursiveInfo> recursive,
       String alias,
-      SourceSpan span)
+      SourceSpan span,
+      boolean optional)
       implements BoundExpression {
+
+    /** A relationship bound by a plain {@code MATCH}. */
+    public RelExpression(
+        String uniqueName,
+        String variableName,
+        List<CatalogEntry> entries,
+        String srcNodeName,
+        String dstNodeName,
+        String leftNodeName,
+        String rightNodeName,
+        boolean undirected,
+        String directionVariableName,
+        List<PropertyExpression> properties,
+        PropertyExpression internalId,
+        LogicalType relType,
+        BoundExpression label,
+        Optional<RecursiveInfo> recursive,
+        String alias,
+        SourceSpan span) {
+      this(
+          uniqueName,
+          variableName,
+          entries,
+          srcNodeName,
+          dstNodeName,
+          leftNodeName,
+          rightNodeName,
+          undirected,
+          directionVariableName,
+          properties,
+          internalId,
+          relType,
+          label,
+          recursive,
+          alias,
+          span,
+          false);
+    }
 
     public RelExpression {
       Objects.requireNonNull(uniqueName, "uniqueName");
@@ -274,7 +351,7 @@ public sealed interface BoundExpression {
 
     @Override
     public boolean nullable() {
-      return false;
+      return optional;
     }
 
     @Override
@@ -300,7 +377,8 @@ public sealed interface BoundExpression {
           label,
           recursive,
           alias,
-          span);
+          span,
+          optional);
     }
 
     @Override
@@ -464,7 +542,8 @@ public sealed interface BoundExpression {
   /**
    * A node or relationship property: unique name {@code <variableUniqueName>.<propertyName>}, the
    * catalog spelling of the property, and one {@link PropertyInfo} per bound table in table-ID
-   * order. A table without the property reads it as null.
+   * order. A table without the property reads it as null. {@code optionalVariable} marks a property
+   * of a variable first bound by an {@code OPTIONAL MATCH}, whose internal ID may then be null.
    */
   record PropertyExpression(
       String propertyName,
@@ -473,8 +552,21 @@ public sealed interface BoundExpression {
       LogicalType type,
       List<PropertyInfo> infos,
       String alias,
-      SourceSpan span)
+      SourceSpan span,
+      boolean optionalVariable)
       implements BoundExpression {
+
+    /** A property of a variable bound by a plain {@code MATCH}. */
+    public PropertyExpression(
+        String propertyName,
+        String variableUniqueName,
+        String rawVariableName,
+        LogicalType type,
+        List<PropertyInfo> infos,
+        String alias,
+        SourceSpan span) {
+      this(propertyName, variableUniqueName, rawVariableName, type, infos, alias, span, false);
+    }
 
     /** Native {@code InternalKeyword::ID}. */
     public static final String INTERNAL_ID = "_ID";
@@ -498,14 +590,20 @@ public sealed interface BoundExpression {
       return ExpressionType.PROPERTY;
     }
 
-    /** Whether this is the internal-ID property, which is never null. */
+    /** Whether this is the internal-ID property, null only for an optional variable. */
     public boolean isInternalId() {
       return propertyName.equals(INTERNAL_ID);
     }
 
     @Override
     public boolean nullable() {
-      return !isInternalId();
+      return optionalVariable || !isInternalId();
+    }
+
+    /** The same property of a variable first bound by an {@code OPTIONAL MATCH}. */
+    public PropertyExpression ofOptionalVariable() {
+      return new PropertyExpression(
+          propertyName, variableUniqueName, rawVariableName, type, infos, alias, span, true);
     }
 
     @Override
@@ -516,13 +614,27 @@ public sealed interface BoundExpression {
     @Override
     public PropertyExpression withAlias(String alias) {
       return new PropertyExpression(
-          propertyName, variableUniqueName, rawVariableName, type, infos, alias, span);
+          propertyName,
+          variableUniqueName,
+          rawVariableName,
+          type,
+          infos,
+          alias,
+          span,
+          optionalVariable);
     }
 
     /** The same property bound at another source location. */
     public PropertyExpression at(SourceSpan newSpan) {
       return new PropertyExpression(
-          propertyName, variableUniqueName, rawVariableName, type, infos, alias, newSpan);
+          propertyName,
+          variableUniqueName,
+          rawVariableName,
+          type,
+          infos,
+          alias,
+          newSpan,
+          optionalVariable);
     }
 
     @Override

@@ -111,11 +111,14 @@ final class ExistenceRewriter implements OptimizerPass {
   }
 
   /**
-   * The design D6 non-null proof. Internal IDs and existing primary keys are non-null only because
-   * the planner rejects {@code OPTIONAL MATCH}; an optional binding's ID or key can be null.
+   * The design D6 non-null proof. Internal IDs and existing primary keys are non-null unless their
+   * variable was first bound by an {@code OPTIONAL MATCH}, whose null extension nulls both.
    */
   private static boolean nonNull(BoundExpression expression) {
     if (expression instanceof PropertyExpression property) {
+      if (property.optionalVariable()) {
+        return false;
+      }
       if (property.isInternalId()) {
         return true;
       }

@@ -2,7 +2,7 @@ Opening the database at path: /var/home/sem/github/ladybug4j/fixtures/native-v49
 Enter ":help" for usage hints.
 (0 tuples)
 (0 columns)
-Time: 3.15ms (compiling), 0.04ms (executing)
+Time: 3.19ms (compiling), 0.03ms (executing)
 mode set as csv
 a,b
 "{_ID: 0:0, _LABEL: P, id: 0, name: p0, age: 20, born: 2000-01-01, score: 0, tags: [t0,]}","{_ID: 0:1, _LABEL: P, id: 1, name: p1, born: 2000-02-02, score: 1, tags: [t1,u]}"
@@ -17,4 +17,4 @@ a,b
 "{_ID: 0:28, _LABEL: P, id: 28, name: p28, age: 48, born: 2000-05-01, tags: [t1,]}","{_ID: 0:31, _LABEL: P, id: 31, score: 31, tags: [t1,u]}"
 (10 tuples)
 (2 columns)
-Time: 5.68ms (compiling), 0.80ms (executing)
+Time: 5.72ms (compiling), 0.80ms (executing)

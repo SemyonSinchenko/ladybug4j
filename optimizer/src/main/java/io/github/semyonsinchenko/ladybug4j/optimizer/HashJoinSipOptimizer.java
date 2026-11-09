@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.optimizer;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyInfo;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
+import io.github.semyonsinchenko.ladybug4j.planner.CorrelatedScans;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
@@ -12,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.DummyScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.EmptyResult;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ExpressionsScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
@@ -111,6 +113,7 @@ final class HashJoinSipOptimizer extends NativePass {
                   CountRelTable _,
                   QueryPrimaryKeyLookup _,
                   DummyScan _,
+                  ExpressionsScan _,
                   EmptyResult _ ->
                   operator;
             });
@@ -118,7 +121,12 @@ final class HashJoinSipOptimizer extends NativePass {
 
   private static LogicalOperator hashJoin(HashJoin join, PassContext context) {
     String what = Describe.operator(join);
-    if (join.joinType() != JoinType.INNER) {
+    // Native skips an acc hash join: a correlated optional leg keeps the solver's SIP.
+    if (CorrelatedScans.outerAccumulate(join) != null) {
+      context.reason(what + ": SIP declined, correlated optional leg");
+      return join;
+    }
+    if (join.joinType() != JoinType.INNER && join.joinType() != JoinType.LEFT) {
       context.reason(what + ": SIP declined, " + join.joinType() + " join");
       return join;
     }
@@ -133,7 +141,8 @@ final class HashJoinSipOptimizer extends NativePass {
     boolean buildQualified = containsFilterOrIndexScan(join.build());
     boolean buildSmall =
         estimator != null && probeCardinality / CardinalityEstimator.SIP_RATIO > buildCardinality;
-    if (buildQualified || buildSmall) {
+    // Native tryBuildToProbeHJSIP needs an inner join: a left join keeps every probe row.
+    if (join.joinType() == JoinType.INNER && (buildQualified || buildSmall)) {
       LogicalOperator build = join.build();
       LogicalOperator probe = join.probe();
       for (PropertyExpression key : join.joinNodeIds()) {
@@ -148,6 +157,7 @@ final class HashJoinSipOptimizer extends NativePass {
                 + (buildQualified ? "the build side filters" : "the build side is small"));
         return new HashJoin(
             join.joinNodeIds(),
+            join.valueConditions(),
             join.joinType(),
             SipInfo.BUILD_TO_PROBE,
             probe,
@@ -194,6 +204,7 @@ final class HashJoinSipOptimizer extends NativePass {
         what + ": PROBE_TO_BUILD, probe " + probeCardinality + " < build " + buildCardinality);
     return new HashJoin(
         join.joinNodeIds(),
+        join.valueConditions(),
         join.joinType(),
         SipInfo.PROBE_TO_BUILD,
         new Accumulate(AccumulateType.REGULAR, probe),

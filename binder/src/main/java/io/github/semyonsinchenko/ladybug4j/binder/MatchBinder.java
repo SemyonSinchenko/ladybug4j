@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.binder;
 
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClauseType;
+import io.github.semyonsinchenko.ladybug4j.parser.query.PatternElement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -37,12 +38,40 @@ final class MatchBinder {
   }
 
   Bound bindMatchClause(MatchClause clause) {
-    QueryGraphState.Collection collection = patterns.bindGraphPattern(clause.patternElements());
+    QueryGraphState.Collection collection =
+        patterns.bindGraphPattern(
+            clause.patternElements(), clause.matchClauseType() == MatchClauseType.OPTIONAL_MATCH);
     BoundExpression where = clause.where().map(expressions::bindWhere).orElse(null);
     if (where != null) {
       RecursivePath.requireEvaluable(where, "WHERE predicate");
     }
+    if (clause.matchClauseType() == MatchClauseType.OPTIONAL_MATCH) {
+      requireFixedLengthOptionalPattern(clause, collection);
+    }
     return new Bound(collection, rewriteMatchPattern(collection, where), clause.matchClauseType());
+  }
+
+  /**
+   * Native plans an optional leg with a recursive relationship as a correlated subquery, and an
+   * unmatched named path is a non-null empty path; neither is specified here (design P4 of change
+   * 116). Checked after the clause binds, so a native error inside it takes precedence.
+   */
+  private static void requireFixedLengthOptionalPattern(
+      MatchClause clause, QueryGraphState.Collection collection) {
+    for (PatternElement element : clause.patternElements()) {
+      if (element.pathName().isPresent()) {
+        UnsupportedPatterns.reject(
+            "named path " + element.pathName().get() + " in OPTIONAL MATCH " + element.span());
+      }
+    }
+    for (QueryGraphState graph : collection.graphs) {
+      for (RelState rel : graph.rels) {
+        if (rel.recursive != null) {
+          UnsupportedPatterns.reject(
+              "recursive relationship " + rel.variableName + " in OPTIONAL MATCH " + rel.span);
+        }
+      }
+    }
   }
 
   private BoundExpression rewriteMatchPattern(
@@ -54,7 +83,8 @@ final class MatchBinder {
           continue;
         }
         NodeState newDst =
-            patterns.createQueryNode(rel.dst.variableName, rel.dst.entries, false, rel.span);
+            patterns.createQueryNode(
+                rel.dst.variableName, rel.dst.entries, false, rel.span, rel.optional);
         graph.addNode(newDst);
         rel.dst = newDst;
         selfLoopPredicates.add(

@@ -496,6 +496,10 @@ final class RowBuffer implements AutoCloseable {
   long copyRows(long start, int count, ValueVector[] vectors, NestedValues[] readers) {
     long copied = 0;
     for (int c = 0; c < columns.length; c++) {
+      // A scan of some columns only (an expressions scan, change 116) passes no vector for others.
+      if (vectors[c] == null) {
+        continue;
+      }
       Column column = columns[c];
       switch (column.form) {
         case FIXED_1, FIXED_2, FIXED_4, FIXED_8, FIXED_16 -> {

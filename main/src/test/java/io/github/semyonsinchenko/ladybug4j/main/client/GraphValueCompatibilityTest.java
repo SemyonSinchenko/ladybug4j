@@ -9,9 +9,11 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.main.Connection;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
+import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures.MiniJson;
 import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
+import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -63,8 +65,13 @@ class GraphValueCompatibilityTest {
 
   /** Every row of {@code query} in native shell text, with the batch count. */
   private static List<List<String>> rows(String query, int[] batches) {
+    return rows(connection, query, batches);
+  }
+
+  /** Every row of {@code query} through {@code through} in native shell text. */
+  private static List<List<String>> rows(Connection through, String query, int[] batches) {
     List<List<String>> out = new ArrayList<>();
-    try (QueryResult result = connection.query(query)) {
+    try (QueryResult result = through.query(query)) {
       for (ResultBatch next = result.next(); next != null; next = result.next()) {
         try (ResultBatch batch = next) {
           batches[0]++;
@@ -107,6 +114,12 @@ class GraphValueCompatibilityTest {
    * number of result batches.
    */
   private static int assertCaptured(String label, String query, boolean unordered) {
+    return assertCaptured(connection, label, query, unordered);
+  }
+
+  /** {@link #assertCaptured(String, String, boolean)} through {@code through}. */
+  private static int assertCaptured(
+      Connection through, String label, String query, boolean unordered) {
     Map<?, ?> capture = capture(label);
     List<?> expected =
         (List<?>)
@@ -121,7 +134,7 @@ class GraphValueCompatibilityTest {
       want.add(values);
     }
     int[] batches = {0};
-    List<List<String>> actual = rows(query, batches);
+    List<List<String>> actual = rows(through, query, batches);
     assertEquals(want.size(), actual.size(), label);
     if (unordered) {
       java.util.Comparator<List<String>> text = java.util.Comparator.comparing(Object::toString);
@@ -173,12 +186,14 @@ class GraphValueCompatibilityTest {
 
   /**
    * Captures whose rows may tie on their captured {@code ORDER BY}: {@code node-pq}, the change-114
-   * paths and the change-115 WITH captures.
+   * paths, the change-115 WITH captures and the change-116 optional-match captures, whose
+   * null-extended rows tie.
    */
   private static boolean unordered(String label) {
     return label.equals("node-pq")
         || label.startsWith("path-")
         || label.startsWith("with-")
+        || label.startsWith("optional-")
         || label.equals("return-star");
   }
 
@@ -236,6 +251,66 @@ class GraphValueCompatibilityTest {
                 "with-nested-limit",
                 "return-star")),
         labels.toString());
+  }
+
+  /** Change 116: every optional-match capture is among the compared captures. */
+  @Test
+  void optionalCapturesAreCompared() {
+    List<String> labels = new ArrayList<>();
+    for (Object entry : (List<?>) manifest().get("captures")) {
+      labels.add((String) ((Map<?, ?>) entry).get("label"));
+    }
+    assertTrue(
+        labels.containsAll(
+            List.of(
+                "optional-first-empty",
+                "optional-first-rows",
+                "optional-correlated",
+                "optional-where",
+                "optional-unnested",
+                "optional-chained",
+                "optional-with-between",
+                "optional-later-match",
+                "optional-count",
+                "optional-node-values",
+                "optional-lsqb-q7-shape")),
+        labels.toString());
+  }
+
+  /**
+   * Change 116 scenario "Captured optional queries": every optional-match capture runs through a
+   * {@code Connection} of a database opened with 1 and with 3 workers and equals its capture as a
+   * multiset.
+   */
+  @Test
+  void optionalCapturesAgreeWithOneAndThreeWorkers() {
+    List<String> labels = new ArrayList<>();
+    for (Object entry : (List<?>) manifest().get("captures")) {
+      String label = (String) ((Map<?, ?>) entry).get("label");
+      if (label.startsWith("optional-")) {
+        labels.add(label);
+      }
+    }
+    assertEquals(11, labels.size(), labels.toString());
+    for (int threads : new int[] {1, 3}) {
+      DatabaseOptions options =
+          DatabaseOptions.defaults().withExecution(ExecutionOptions.withThreads(threads));
+      try (Database workers =
+              Database.open(ROOT.resolve("graph-values-db/graph-values-db"), options);
+          Connection through = workers.connect()) {
+        assertEquals(threads, workers.options().execution().maxThreads());
+        for (String label : labels) {
+          String statement = (String) capture(label).get("statement");
+          try {
+            assertCaptured(
+                through, label, statement.substring(0, statement.length() - 1), unordered(label));
+          } catch (RuntimeException | AssertionError failure) {
+            throw new AssertionError(
+                "capture " + label + " with " + threads + " workers failed", failure);
+          }
+        }
+      }
+    }
   }
 
   /**

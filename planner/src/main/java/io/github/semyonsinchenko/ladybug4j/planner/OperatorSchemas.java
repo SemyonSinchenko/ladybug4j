@@ -86,8 +86,8 @@ final class OperatorSchemas {
     if (!requireFlatProbeKeys(join)) {
       return result;
     }
-    for (PropertyExpression key : join.joinNodeIds()) {
-      int pos = probe.groupPos(key);
+    for (JoinCondition condition : join.conditions()) {
+      int pos = probe.groupPos(condition.probeKey());
       if (pos >= 0 && !probe.group(pos).flat()) {
         result.add(pos);
       }
@@ -95,10 +95,10 @@ final class OperatorSchemas {
     return result;
   }
 
-  static SortedSet<Integer> hashJoinBuildFlattens(Schema build, List<PropertyExpression> keys) {
+  static SortedSet<Integer> hashJoinBuildFlattens(Schema build, LogicalOperator.HashJoin join) {
     SortedSet<Integer> keyGroups = new TreeSet<>();
-    for (PropertyExpression key : keys) {
-      keyGroups.add(build.groupPos(key));
+    for (JoinCondition condition : join.conditions()) {
+      keyGroups.add(build.groupPos(condition.buildKey()));
     }
     return GroupDependencyAnalyzer.flattenAllButOne(build, keyGroups);
   }
@@ -108,11 +108,12 @@ final class OperatorSchemas {
    * count join, or a build key that is not the node ID of the scan at the build side's root chain.
    */
   static boolean requireFlatProbeKeys(LogicalOperator.HashJoin join) {
-    List<PropertyExpression> keys = join.joinNodeIds();
-    return keys.size() > 1
+    List<JoinCondition> conditions = join.conditions();
+    return conditions.size() > 1
         || join.joinType() == JoinType.LEFT
         || join.joinType() == JoinType.COUNT
-        || !isUnique(join.build(), keys.getFirst());
+        || !conditions.getFirst().isNodeId()
+        || !isUnique(join.build(), join.joinNodeIds().getFirst());
   }
 
   /** Native {@code JoinNodeIDUniquenessAnalyzer::isUnique}. */
@@ -139,6 +140,7 @@ final class OperatorSchemas {
           LogicalOperator.RecursiveExtend _,
           LogicalOperator.PathPropertyProbe _,
           LogicalOperator.DummyScan _,
+          LogicalOperator.ExpressionsScan _,
           LogicalOperator.EmptyResult _ ->
           false;
     };
@@ -329,15 +331,15 @@ final class OperatorSchemas {
    * into the probe's key group, the rest are materialized like a sink's payloads. A key missing on
    * either side maps no group; validation reports it.
    */
-  static Schema hashJoin(Schema probe, Schema build, List<PropertyExpression> keys) {
-    if (keys.isEmpty()) {
+  static Schema hashJoin(Schema probe, Schema build, List<JoinCondition> conditions) {
+    if (conditions.isEmpty()) {
       throw new PlannerInvariantException("HASH_JOIN without join keys");
     }
     SchemaBuilder schema = new SchemaBuilder(probe);
     Map<Integer, Integer> buildToProbeKeyGroup = new LinkedHashMap<>();
-    for (PropertyExpression key : keys) {
-      int buildPos = build.groupPos(key);
-      int probePos = probe.groupPos(key);
+    for (JoinCondition condition : conditions) {
+      int buildPos = build.groupPos(condition.buildKey());
+      int probePos = probe.groupPos(condition.probeKey());
       if (buildPos >= 0 && probePos >= 0) {
         buildToProbeKeyGroup.putIfAbsent(buildPos, probePos);
       }
@@ -410,6 +412,16 @@ final class OperatorSchemas {
   /** Native {@code FactorizationRewriter}: {@code FlattenAll} over the lookup key. */
   static SortedSet<Integer> queryPrimaryKeyLookupFlattens(Schema child, PropertyExpression key) {
     return GroupDependencyAnalyzer.flattenAll(child, List.of(key));
+  }
+
+  /** Native {@code LogicalExpressionsScan::computeSchema}: one unflat group of the expressions. */
+  static Schema expressionsScan(List<BoundExpression> expressions) {
+    SchemaBuilder schema = new SchemaBuilder();
+    int pos = schema.createGroup();
+    for (BoundExpression expression : expressions) {
+      schema.insertToGroupAndScope(expression, pos);
+    }
+    return schema.build();
   }
 
   static Schema dummyScan() {

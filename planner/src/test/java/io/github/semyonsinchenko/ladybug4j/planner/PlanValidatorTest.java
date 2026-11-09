@@ -187,7 +187,57 @@ class PlanValidatorTest {
   @Test
   void nonInnerJoinIsPrintableButUnsupported() {
     LogicalOperator nbrScan = new ScanNodeTable(b, List.of(1L), List.of(), List.of());
-    HashJoin left =
+    HashJoin mark =
+        new HashJoin(
+            List.of(b.internalId()),
+            JoinType.MARK,
+            SipInfo.NONE,
+            extended(scanA()),
+            nbrScan,
+            List.of(),
+            null);
+    assertTrue(new LogicalPlan(mark, NO_RESULT).explain().startsWith("#0 HASH_JOIN[b._ID]\n"));
+    for (Checkpoint checkpoint : Checkpoint.values()) {
+      UnsupportedFeatureException e =
+          assertThrows(UnsupportedFeatureException.class, () -> validate(mark, checkpoint));
+      assertTrue(e.getMessage().contains("MARK join"), e.getMessage());
+    }
+  }
+
+  @Test
+  void leftJoinIsPrintableAndValid() {
+    LogicalOperator nbrScan = new ScanNodeTable(b, List.of(1L), List.of(), List.of());
+    LogicalOperator left =
+        FlattenRules.flattenChildren(
+            new HashJoin(
+                List.of(b.internalId()),
+                JoinType.LEFT,
+                SipInfo.NONE,
+                extended(scanA()),
+                nbrScan,
+                List.of(),
+                null));
+    String explain = new LogicalPlan(left, NO_RESULT).explain();
+    assertTrue(explain.startsWith("#0 HASH_JOIN[b._ID]\n"), explain);
+    assertTrue(explain.contains("  join: LEFT\n"), explain);
+    // FLATTEN_FREE rejects every flatten, so it validates the same join with its flattens
+    // stripped; every other checkpoint validates the factorized join.
+    LogicalOperator flattenFree = Factorization.strip(left);
+    assertTrue(
+        new LogicalPlan(flattenFree, NO_RESULT)
+            .operators().stream().noneMatch(Flatten.class::isInstance));
+    for (Checkpoint checkpoint : Checkpoint.values()) {
+      LogicalOperator validated = checkpoint == Checkpoint.FLATTEN_FREE ? flattenFree : left;
+      assertDoesNotThrow(() -> validate(validated, checkpoint), checkpoint.name());
+    }
+  }
+
+  @Test
+  void flatProbeKeys() {
+    // A left join needs its probe key group flat: without the flatten every flatness checkpoint
+    // rejects it.
+    LogicalOperator nbrScan = new ScanNodeTable(b, List.of(1L), List.of(), List.of());
+    HashJoin unflattened =
         new HashJoin(
             List.of(b.internalId()),
             JoinType.LEFT,
@@ -196,12 +246,9 @@ class PlanValidatorTest {
             nbrScan,
             List.of(),
             null);
-    assertTrue(new LogicalPlan(left, NO_RESULT).explain().startsWith("#0 HASH_JOIN[b._ID]\n"));
-    for (Checkpoint checkpoint : Checkpoint.values()) {
-      UnsupportedFeatureException e =
-          assertThrows(UnsupportedFeatureException.class, () -> validate(left, checkpoint));
-      assertTrue(e.getMessage().contains("LEFT join"), e.getMessage());
-    }
+    assertTrue(FlattenRules.flattenChildren(unflattened).children().getFirst() instanceof Flatten);
+    assertThrows(
+        PlannerInvariantException.class, () -> validate(unflattened, Checkpoint.FACTORIZED));
   }
 
   @Test

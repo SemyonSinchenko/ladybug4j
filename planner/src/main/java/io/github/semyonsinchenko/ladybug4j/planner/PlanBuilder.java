@@ -53,17 +53,92 @@ final class PlanBuilder {
    */
   private final Set<String> idOnlyNodes;
 
+  /**
+   * The correlated expressions of a correlated optional leg (native {@code CORRELATED} planning,
+   * change 116), empty otherwise. The leg's correlated nodes are not scanned: an expressions scan
+   * of these expressions binds them.
+   */
+  private final List<BoundExpression> correlatedExpressions;
+
+  /** Unique names of the nodes the expressions scan binds. */
+  private final Set<String> expressionsScanNodes;
+
   PlanBuilder(
       QueryGraphContext context,
       List<BoundExpression> conjuncts,
       Map<String, List<PropertyExpression>> properties,
       Set<String> valueVariables,
       Set<String> idOnlyNodes) {
+    this(context, conjuncts, properties, valueVariables, idOnlyNodes, List.of(), Set.of());
+  }
+
+  PlanBuilder(
+      QueryGraphContext context,
+      List<BoundExpression> conjuncts,
+      Map<String, List<PropertyExpression>> properties,
+      Set<String> valueVariables,
+      Set<String> idOnlyNodes,
+      List<BoundExpression> correlatedExpressions,
+      Set<String> expressionsScanNodes) {
     this.context = context;
     this.conjuncts = List.copyOf(conjuncts);
     this.properties = properties;
     this.valueVariables = Set.copyOf(valueVariables);
     this.idOnlyNodes = Set.copyOf(idOnlyNodes);
+    this.correlatedExpressions = List.copyOf(correlatedExpressions);
+    this.expressionsScanNodes = Set.copyOf(expressionsScanNodes);
+  }
+
+  /** Whether an expressions scan binds this graph's correlated nodes. */
+  boolean hasCorrelatedBase() {
+    return !expressionsScanNodes.isEmpty();
+  }
+
+  /** Whether {@code node} is bound by the correlated expressions scan rather than scanned. */
+  boolean boundByExpressionsScan(NodeExpression node) {
+    return expressionsScanNodes.contains(node.uniqueName());
+  }
+
+  /**
+   * The storage directions a relationship scan of {@code rel} is planned in. In a correlated leg, a
+   * relationship with exactly one endpoint bound by the expressions scan is anchored on that
+   * endpoint, as native {@code planRelScan} does for correlated planning.
+   */
+  List<ExtendDirection> relScanDirections(RelExpression rel) {
+    List<ExtendDirection> storage = storageDirections(rel);
+    if (!hasCorrelatedBase() || rel.isRecursive()) {
+      return storage;
+    }
+    boolean srcCorrelated = boundByExpressionsScan(node(rel.srcNodeName()));
+    boolean dstCorrelated = boundByExpressionsScan(node(rel.dstNodeName()));
+    if (srcCorrelated == dstCorrelated) {
+      return storage;
+    }
+    ExtendDirection anchored = srcCorrelated ? ExtendDirection.FWD : ExtendDirection.BWD;
+    return storage.contains(anchored) ? List.of(anchored) : storage;
+  }
+
+  /** The subgraph of the nodes the expressions scan binds. */
+  SubqueryGraph correlatedSubgraph() {
+    SubqueryGraph result = SubqueryGraph.empty(context);
+    for (int pos = 0; pos < context.graph().nodes().size(); pos++) {
+      if (boundByExpressionsScan(context.graph().nodes().get(pos))) {
+        result = result.withNode(pos);
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Native {@code planCorrelatedExpressionsScan}: the expressions scan of the correlated
+   * expressions, the conjuncts it newly matches, and a distinct on the correlated expressions.
+   */
+  LogicalOperator correlatedBase() {
+    LogicalOperator plan = new LogicalOperator.ExpressionsScan(correlatedExpressions);
+    SubqueryGraph empty = SubqueryGraph.empty(context);
+    plan = filters(plan, newlyMatched(List.of(empty), correlatedSubgraph()));
+    return FlattenRules.flattenChildren(
+        new LogicalOperator.Distinct(correlatedExpressions, List.of(), plan));
   }
 
   /** Whether {@code node} is a correlated node scanned by internal ID only. */
@@ -423,6 +498,25 @@ final class PlanBuilder {
       all.add(new SemiMaskCandidate(keys.getFirst()));
     }
     return FlattenRules.flattenChildren(new HashJoin(keys, probe, build, all));
+  }
+
+  /**
+   * Native {@code appendHashJoin(..., JoinType::LEFT, ...)} of an optional leg: {@code previous} is
+   * the probe side and the leg the build side, joined on its node-ID conditions and value
+   * conditions; flattens follow the left-join rules.
+   */
+  static LogicalOperator leftJoin(
+      LogicalOperator previous,
+      LogicalOperator leg,
+      List<PropertyExpression> keys,
+      List<JoinCondition> valueConditions) {
+    List<PhysicalAlternative> alternatives = new ArrayList<>();
+    if (valueConditions.isEmpty() && keys.size() == 1 && rootScan(leg) != null) {
+      alternatives.add(new SemiMaskCandidate(keys.getFirst()));
+    }
+    return FlattenRules.flattenChildren(
+        new HashJoin(
+            keys, valueConditions, JoinType.LEFT, SipInfo.NONE, previous, leg, alternatives, null));
   }
 
   /** The cycle-closing join of {@code rel}, offering an intersection at {@code intersectNode}. */

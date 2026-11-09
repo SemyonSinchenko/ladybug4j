@@ -60,24 +60,27 @@ final class GraphPatternBinder {
     this.expressions = expressions;
   }
 
-  /** Native {@code Binder::bindGraphPattern}. */
-  QueryGraphState.Collection bindGraphPattern(List<PatternElement> elements) {
+  /**
+   * Native {@code Binder::bindGraphPattern}. Nodes and relationships the pattern creates are marked
+   * {@code optional} when an {@code OPTIONAL MATCH} binds it; reused nodes keep their mark.
+   */
+  QueryGraphState.Collection bindGraphPattern(List<PatternElement> elements, boolean optional) {
     QueryGraphState.Collection collection = new QueryGraphState.Collection();
     for (PatternElement element : elements) {
-      collection.addAndMergeIfConnected(bindPatternElement(element));
+      collection.addAndMergeIfConnected(bindPatternElement(element, optional));
     }
     collection.finish();
     return collection;
   }
 
-  private QueryGraphState bindPatternElement(PatternElement element) {
+  private QueryGraphState bindPatternElement(PatternElement element, boolean optional) {
     QueryGraphState graph = new QueryGraphState();
-    NodeState left = bindQueryNode(element.firstNode(), graph);
+    NodeState left = bindQueryNode(element.firstNode(), graph, optional);
     List<BoundExpression> nodeAndRels = new ArrayList<>();
     nodeAndRels.add(left.snapshot());
     for (PatternElementChain chain : element.chains()) {
-      NodeState right = bindQueryNode(chain.node(), graph);
-      RelState rel = bindQueryRel(chain.relationship(), left, right, graph);
+      NodeState right = bindQueryNode(chain.node(), graph, optional);
+      RelState rel = bindQueryRel(chain.relationship(), left, right, graph, optional);
       nodeAndRels.add(rel.snapshot());
       nodeAndRels.add(right.snapshot());
       left = right;
@@ -92,7 +95,7 @@ final class GraphPatternBinder {
     return graph;
   }
 
-  private NodeState bindQueryNode(NodePattern pattern, QueryGraphState graph) {
+  private NodeState bindQueryNode(NodePattern pattern, QueryGraphState graph, boolean optional) {
     String parsedName = pattern.variable().orElse("");
     NodeState node;
     if (!parsedName.isEmpty() && state.scope.contains(parsedName)) {
@@ -122,7 +125,8 @@ final class GraphPatternBinder {
               parsedName,
               bindNodeTableEntries(pattern.tableNames(), pattern.span()),
               !pattern.tableNames().isEmpty(),
-              pattern.span());
+              pattern.span(),
+              optional);
       if (!parsedName.isEmpty()) {
         state.scope.add(parsedName, node.snapshot());
       }
@@ -142,11 +146,28 @@ final class GraphPatternBinder {
     return node;
   }
 
+  private static List<PropertyExpression> optionalVariable(
+      List<PropertyExpression> properties, boolean optional) {
+    if (!optional) {
+      return properties;
+    }
+    List<PropertyExpression> marked = new ArrayList<>(properties.size());
+    for (PropertyExpression property : properties) {
+      marked.add(property.ofOptionalVariable());
+    }
+    return marked;
+  }
+
   /** Native {@code Binder::createQueryNode}. */
   NodeState createQueryNode(
-      String parsedName, List<CatalogEntry> entries, boolean labelled, SourceSpan span) {
+      String parsedName,
+      List<CatalogEntry> entries,
+      boolean labelled,
+      SourceSpan span,
+      boolean optional) {
     String uniqueName = state.uniqueName(parsedName);
-    List<PropertyExpression> properties = properties(uniqueName, parsedName, entries, span);
+    List<PropertyExpression> properties =
+        optionalVariable(properties(uniqueName, parsedName, entries, span), optional);
     List<PropertyInfo> idInfos = new ArrayList<>();
     for (CatalogEntry entry : entries) {
       idInfos.add(new PropertyInfo(entry.oid().value(), false, false, -1));
@@ -160,17 +181,32 @@ final class GraphPatternBinder {
             idInfos,
             null,
             span);
+    if (optional) {
+      internalId = internalId.ofOptionalVariable();
+    }
     // Native builds the _LABEL expression here, spending one expression ID.
     BoundExpression label = labelExpression(entries, internalId, false, span);
     NodeState node =
         new NodeState(
-            uniqueName, parsedName, entries, labelled, properties, internalId, label, span);
+            uniqueName,
+            parsedName,
+            entries,
+            labelled,
+            properties,
+            internalId,
+            label,
+            span,
+            optional);
     state.nodes.put(uniqueName, node);
     return node;
   }
 
   private RelState bindQueryRel(
-      RelPattern pattern, NodeState left, NodeState right, QueryGraphState graph) {
+      RelPattern pattern,
+      NodeState left,
+      NodeState right,
+      QueryGraphState graph,
+      boolean optional) {
     String parsedName = pattern.variable().orElse("");
     if (!parsedName.isEmpty() && state.scope.contains(parsedName)) {
       BoundExpression previous = state.scope.get(parsedName);
@@ -199,7 +235,10 @@ final class GraphPatternBinder {
     boolean undirected = pattern.direction() == ArrowDirection.BOTH;
     String uniqueName = state.uniqueName(parsedName);
     List<PropertyExpression> properties =
-        entries.isEmpty() ? List.of() : properties(uniqueName, parsedName, entries, pattern.span());
+        entries.isEmpty()
+            ? List.of()
+            : optionalVariable(
+                properties(uniqueName, parsedName, entries, pattern.span()), optional);
     PropertyExpression internalId = null;
     for (PropertyExpression property : properties) {
       if (property.propertyName().equals(PropertyExpression.INTERNAL_ID)) {
@@ -215,7 +254,8 @@ final class GraphPatternBinder {
               LogicalType.INTERNAL_ID,
               List.of(),
               null,
-              pattern.span());
+              pattern.span(),
+              optional);
       properties = List.of(internalId);
     }
     String directionVariable = undirected ? state.uniqueName(uniqueName + "_DIRECTION") : null;
@@ -234,7 +274,8 @@ final class GraphPatternBinder {
             properties,
             internalId,
             label,
-            pattern.span());
+            pattern.span(),
+            optional);
     state.rels.put(uniqueName, rel);
     for (PropertyEntry entry : pattern.properties()) {
       PropertyExpression lhs =
@@ -280,7 +321,7 @@ final class GraphPatternBinder {
     try {
       state.scope.clear();
       String nodeName = details.nodeName().orElse("");
-      node = createQueryNode(nodeName, nodeEntries, false, pattern.span());
+      node = createQueryNode(nodeName, nodeEntries, false, pattern.span(), false);
       state.scope.add(nodeName, node.snapshot());
       nodeProperties =
           details.hasProjectionLists()
@@ -371,7 +412,8 @@ final class GraphPatternBinder {
             List.of(),
             relInternalId,
             label,
-            pattern.span());
+            pattern.span(),
+            false);
     // Native bindVariableLengthRelBound converts both texts first, then checks lower > upper, then
     // the maximum depth. An inverted pair that also exceeds the maximum reports the inversion.
     int lowerBound = bound(details.lowerBound(), details.span());

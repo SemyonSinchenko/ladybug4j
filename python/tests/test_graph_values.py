@@ -111,12 +111,28 @@ def test_grid_cells_equal_the_native_shell_text(graph, label):
         rows = [row for row in rows if int(row[0]) < 30]
         assert len(rows) == 6
         assert sorted(shell_text(table), key=str) == sorted(rows, key=str)
-    elif label in {"node-pq", "return-star"} or label.startswith(("path-", "with-")):
+    elif label in {"node-pq", "return-star"} or label.startswith(("path-", "with-", "optional-")):
         # P and Q rows tie on the captured ORDER BY n.id, walks tie on their endpoints and
-        # length, and WITH rows may tie on their ordering columns, so their order is not fixed.
+        # length, and WITH and null-extended optional rows may tie on their ordering columns, so
+        # their order is not fixed.
         assert sorted(shell_text(table), key=str) == sorted(rows, key=str)
     else:
         assert shell_text(table) == rows
+
+
+OPTIONAL_LABELS = [label for label in CAPTURE_LABELS if label.startswith("optional-")]
+
+
+@pytest.mark.parametrize("threads", [1, 3])
+def test_optional_captures_agree_with_one_and_three_workers(jvm, threads):
+    # Change 116 "Captured optional queries": null-extended rows may tie on their ordering
+    # columns, so they compare as multisets.
+    assert len(OPTIONAL_LABELS) == 11, OPTIONAL_LABELS
+    with ladybug4j.Database(GRAPH_DB, threads=threads) as database, ladybug4j.Connection(database) as connection:
+        for label in OPTIONAL_LABELS:
+            query, rows = captured(label)
+            table = connection.execute(query).get_as_arrow()
+            assert sorted(shell_text(table), key=str) == sorted(rows, key=str), (label, threads)
 
 
 def test_a_path_cell_reads_the_native_shell_text(graph):

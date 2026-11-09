@@ -32,10 +32,12 @@ public final class PlannerContracts {
               + " IDs with ID-only scans of the carried nodes (an uncorrelated one as a cross"
               + " product), including recursive extends planned as native's "
               + "appendRecursiveExtend, with path tracking and a path-property probe with its node"
-              + " and relationship build sides exactly when a path value is used, and assembly of a"
-              + " complete"
-              + " plan from chosen query-graph plans; cost-based join order and access selection"
-              + " are optimizer scope");
+              + " and relationship build sides exactly when a path value is used, OPTIONAL MATCH"
+              + " planned as native planOptionalMatch (an OPTIONAL_ accumulate as the first clause,"
+              + " an OPTIONAL_ cross product when uncorrelated, and a left join of an unnested or"
+              + " an expressions-scan correlated leg; a primary-key lookup leg is unsupported), and"
+              + " assembly of a complete plan from chosen query-graph plans; cost-based join order"
+              + " and access selection are optimizer scope");
 
   /** Native planning errors. */
   public static final SupportEntry PLANNER_EXCEPTION =
@@ -163,7 +165,27 @@ public final class PlannerContracts {
           "JoinType",
           "LBJ-planner-join-type",
           Set.of(),
-          "native codes; every kind is representable, only INNER is supported");
+          "native codes; every kind is representable, INNER and LEFT are supported");
+
+  /** Hash-join conditions. */
+  public static final SupportEntry JOIN_CONDITION =
+      implemented(
+          "planner",
+          "JoinCondition",
+          "LBJ-planner-join-condition",
+          Set.of(),
+          "native probe/build key pairs; node-ID pairs map, value pairs of optional legs correlated"
+              + " through a non-ID expression are planned and fail at mapping");
+
+  /** Expressions-scan links of correlated optional legs. */
+  public static final SupportEntry CORRELATED_SCANS =
+      implemented(
+          "planner",
+          "CorrelatedScans",
+          "LBJ-planner-correlated-scans",
+          Set.of(),
+          "native CorrelatedSubqueryUnnestSolver links: each expressions scan in a left join's"
+              + " build side reads the accumulate on its probe side");
 
   /** Scan type vocabulary. */
   public static final SupportEntry SCAN_NODE_TABLE_TYPE =
@@ -318,7 +340,7 @@ public final class PlannerContracts {
           "AccumulateType",
           "LBJ-planner-accumulate-type",
           Set.of(),
-          "native codes; REGULAR is supported");
+          "native codes; REGULAR and OPTIONAL_ without a mark are supported");
 
   /** Index mode of a chosen primary-key scan. */
   public static final SupportEntry INDEX_ACCESS_MODE =
@@ -397,6 +419,8 @@ public final class PlannerContracts {
         PHYSICAL_ALTERNATIVE,
         EXTEND_DIRECTION,
         JOIN_TYPE,
+        JOIN_CONDITION,
+        CORRELATED_SCANS,
         SCAN_NODE_TABLE_TYPE,
         SEMI_MASK_TARGET_TYPE,
         PLAN_VALIDATOR,

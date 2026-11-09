@@ -26,7 +26,7 @@ class UnsupportedPlansTest {
   }
 
   @Test
-  void optionalMatchIsRejected() {
+  void optionalMatchIsPlanned() {
     BoundRegularQuery bound =
         (BoundRegularQuery) PlannerFixtures.bind(PlannerFixtures.benchmarkQuery(1));
     NormalizedSingleQuery single = bound.singleQueries().getFirst();
@@ -44,7 +44,16 @@ class UnsupportedPlansTest {
                     single.statementResult())),
             bound.statementResult(),
             bound.dependencies());
-    assertUnsupported("optional match", () -> Planner.plan(rewritten));
+    assertTrue(Planner.plan(rewritten).explain().contains("accumulate: OPTIONAL_"));
+  }
+
+  @Test
+  void optionalMatchPlaceholder() {
+    assertUnsupported(
+        "optional match primary-key lookup",
+        () ->
+            PlannerFixtures.plan(
+                "MATCH (a:Person) OPTIONAL MATCH (b:Person) WHERE b.ID = a.ID RETURN b.ID"));
   }
 
   @Test

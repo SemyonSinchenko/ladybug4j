@@ -86,7 +86,16 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
       List<DataPos> payloads,
       int[] expandedChunks,
       ResultSetDescriptor descriptor) {
-    this(id, child, root, names, scalarTypes(types), payloads, expandedChunks, descriptor);
+    this(
+        id,
+        child,
+        root,
+        names,
+        scalarTypes(types),
+        payloads,
+        expandedChunks,
+        descriptor,
+        new boolean[types.size()]);
   }
 
   /**
@@ -104,6 +113,32 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
       List<DataPos> payloads,
       int[] expandedChunks,
       ResultSetDescriptor descriptor) {
+    return withTypes(
+        id,
+        child,
+        root,
+        names,
+        types,
+        payloads,
+        expandedChunks,
+        descriptor,
+        new boolean[types.size()]);
+  }
+
+  /**
+   * {@link #withTypes} whose internal-ID columns are nullable where {@code nullableIds} says so: an
+   * optional match's null extension reaches an accumulate or the result (change 116).
+   */
+  static ResultCollector withTypes(
+      int id,
+      PhysicalOperator child,
+      boolean root,
+      List<String> names,
+      List<LogicalType> types,
+      List<DataPos> payloads,
+      int[] expandedChunks,
+      ResultSetDescriptor descriptor,
+      boolean[] nullableIds) {
     return new ResultCollector(
         id,
         child,
@@ -112,7 +147,8 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
         types.toArray(new LogicalType[0]),
         payloads,
         expandedChunks,
-        descriptor);
+        descriptor,
+        nullableIds);
   }
 
   private ResultCollector(
@@ -123,7 +159,8 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
       LogicalType[] types,
       List<DataPos> payloads,
       int[] expandedChunks,
-      ResultSetDescriptor descriptor) {
+      ResultSetDescriptor descriptor,
+      boolean[] nullableIds) {
     this.id = id;
     this.child = child;
     this.root = root;
@@ -131,9 +168,13 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
     this.types = List.of(types);
     List<LogicalTypeId> ids = new ArrayList<>(types.length);
     List<VectorLayout> resolved = new ArrayList<>(types.length);
-    for (LogicalType type : types) {
-      ids.add(type.id());
-      resolved.add(layoutOf(type));
+    for (int i = 0; i < types.length; i++) {
+      ids.add(types[i].id());
+      VectorLayout layout = layoutOf(types[i]);
+      resolved.add(
+          nullableIds[i] && layout.form() == VectorLayout.Form.INTERNAL_ID
+              ? VectorLayout.internalId(true)
+              : layout);
     }
     this.typeIds = List.copyOf(ids);
     this.layouts = List.copyOf(resolved);

@@ -26,7 +26,9 @@ public final class BinderContracts {
           "Binder",
           "LBJ-binder-binder",
           Set.of(),
-          "v0.22.1 binding of MATCH ... [WHERE] queries with WITH parts (native projection checks"
+          "v0.22.1 binding of MATCH and OPTIONAL MATCH ... [WHERE] queries (an optional clause"
+              + " binds like MATCH, blocks match merging in its part, skips label pruning and makes"
+              + " its new variables nullable) with WITH parts (native projection checks"
               + " and messages, star expansion, the scope reset to the projected names, WITH ..."
               + " WHERE, fresh names for colliding aggregates, and the WITH projection rewrite of"
               + " carried nodes and relationships) closed by RETURN, over NODE, REL,"
@@ -142,8 +144,9 @@ public final class BinderContracts {
           "LBJ-binder-normalized-query-part",
           PLAN,
           "reading clauses, the projection body, and the optional projection-body predicate of "
-              + "one part; MATCH clauses merge inside a part, a WITH part carries its WHERE as the "
-              + "predicate, and the final part is closed by RETURN");
+              + "one part; MATCH clauses merge inside a part made only of MATCH clauses, a part "
+              + "with an OPTIONAL MATCH keeps every clause with its own predicate, a WITH part "
+              + "carries its WHERE as the predicate, and the final part is closed by RETURN");
 
   /** The closed set of bound reading clauses. */
   public static final SupportEntry BOUND_READING_CLAUSE =
@@ -162,7 +165,9 @@ public final class BinderContracts {
           "LBJ-binder-bound-match-clause",
           PLAN,
           "query graph collection plus the native-ordered self-loop, inline-map, and WHERE "
-              + "predicate");
+              + "predicate, of type MATCH or OPTIONAL_MATCH; an optional clause keeps its labels "
+              + "unpruned, its new variables are nullable, and recursive relationships and named "
+              + "paths in it fail with the unsupported-patterns diagnostic");
 
   /** A bound projection body. */
   public static final SupportEntry BOUND_PROJECTION_BODY =

@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.optimizer;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTableStatistics;
+import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
@@ -12,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.DummyScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.EmptyResult;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ExpressionsScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
@@ -81,6 +83,16 @@ final class FilterPushDownOptimizer extends NativePass {
         LogicalOperator pushed = push(filter.child(), collected, context);
         yield predicates.isEmpty() && sameFilterChain(filter, pushed) ? filter : pushed;
       }
+      // An optional cross product null-extends its build side, so a predicate above it must stay
+      // above it (design P5 of change 116): its children restart with no predicates.
+      case CrossProduct crossProduct
+          when crossProduct.accumulateType() == AccumulateType.OPTIONAL_ -> {
+        List<LogicalOperator> children = new ArrayList<>();
+        for (LogicalOperator child : crossProduct.children()) {
+          children.add(push(child, new ArrayList<>(), context));
+        }
+        yield reapply(crossProduct.withChildren(children), predicates, context);
+      }
       case CrossProduct crossProduct -> {
         List<BoundExpression> probe = new ArrayList<>();
         List<BoundExpression> build = new ArrayList<>();
@@ -146,6 +158,7 @@ final class FilterPushDownOptimizer extends NativePass {
           CountRelTable _,
           QueryPrimaryKeyLookup _,
           DummyScan _,
+          ExpressionsScan _,
           EmptyResult _ -> {
         List<LogicalOperator> children = new ArrayList<>();
         for (LogicalOperator child : operator.children()) {

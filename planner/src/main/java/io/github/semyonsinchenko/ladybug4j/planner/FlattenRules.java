@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.DummyScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.EmptyResult;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ExpressionsScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
@@ -69,7 +70,7 @@ final class FlattenRules {
       case HashJoin join ->
           childIndex == 0
               ? OperatorSchemas.hashJoinProbeFlattens(childSchema, join)
-              : OperatorSchemas.hashJoinBuildFlattens(childSchema, join.joinNodeIds());
+              : OperatorSchemas.hashJoinBuildFlattens(childSchema, join);
       case Intersect intersect ->
           OperatorSchemas.keyGroupFlattens(
               childSchema,
@@ -89,6 +90,7 @@ final class FlattenRules {
           Accumulate _,
           CountRelTable _,
           DummyScan _,
+          ExpressionsScan _,
           EmptyResult _ ->
           new TreeSet<>();
     };

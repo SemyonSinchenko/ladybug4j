@@ -489,11 +489,24 @@
 - id: parsed-with-star-and-item
   intent: parsed
   query: "MATCH (a:Person) WITH *, a.ID AS id RETURN *"
-- id: unsupported-optional-match
-  intent: unsupported
+- id: parsed-optional-match-first-clause
+  intent: parsed
   query: "OPTIONAL MATCH (a:Person) RETURN a.ID"
-  feature: OPTIONAL_MATCH
-  span: "OPTIONAL MATCH (a:Person)"
+- id: parsed-optional-match-after-match
+  intent: parsed
+  query: "MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) RETURN a.ID, b.ID"
+- id: parsed-optional-match-chained
+  intent: parsed
+  query: "MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) OPTIONAL MATCH (b)-[:knows]->(c:Person) RETURN COUNT(*)"
+- id: parsed-optional-match-in-with-part
+  intent: parsed
+  query: "MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) WITH a, b OPTIONAL MATCH (b)-[:knows]->(c:Person) RETURN a.ID, c.ID"
+- id: parsed-optional-match-where
+  intent: parsed
+  query: "MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) WHERE b.ID > 3 RETURN a.ID, b.ID"
+- id: parsed-optional-match-inline-property
+  intent: parsed
+  query: "MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person {ID: 3}) RETURN b.ID"
 - id: unsupported-unwind
   intent: unsupported
   query: "UNWIND [1, 2] AS x RETURN x"

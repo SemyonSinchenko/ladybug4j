@@ -199,6 +199,61 @@
    "label": "return-star",
    "statement": "MATCH (a:P)-[:KNOWS]->(b:P) WHERE a.id < 30 RETURN * ORDER BY a.id, b.id;",
    "expectedRowsFile": "graph-values-db/return-star.expected.json"
+  },
+  {
+   "label": "optional-first-empty",
+   "statement": "OPTIONAL MATCH (a:P) WHERE a.id < 0 RETURN count(*), count(a.id);",
+   "expectedRowsFile": "graph-values-db/optional-first-empty.expected.json"
+  },
+  {
+   "label": "optional-first-rows",
+   "statement": "OPTIONAL MATCH (a:P) WHERE a.id < 5 RETURN a.id ORDER BY a.id;",
+   "expectedRowsFile": "graph-values-db/optional-first-rows.expected.json"
+  },
+  {
+   "label": "optional-correlated",
+   "statement": "MATCH (a:P) WHERE a.id < 60 OPTIONAL MATCH (a)-[:KNOWS]->(b:P) RETURN a.id, b.id ORDER BY a.id, b.id;",
+   "expectedRowsFile": "graph-values-db/optional-correlated.expected.json"
+  },
+  {
+   "label": "optional-where",
+   "statement": "MATCH (a:P) WHERE a.id < 60 OPTIONAL MATCH (a)-[:KNOWS]->(b:P) WHERE b.age > 30 RETURN a.id, b.id ORDER BY a.id, b.id;",
+   "expectedRowsFile": "graph-values-db/optional-where.expected.json"
+  },
+  {
+   "label": "optional-unnested",
+   "statement": "MATCH (a:P) WHERE a.id < 30 OPTIONAL MATCH (a)-[:KNOWS]->(b:P) WHERE a.id = 7 RETURN a.id, b.id ORDER BY a.id, b.id;",
+   "expectedRowsFile": "graph-values-db/optional-unnested.expected.json"
+  },
+  {
+   "label": "optional-chained",
+   "statement": "MATCH (a:P) WHERE a.id < 60 OPTIONAL MATCH (a)<-[:KNOWS]-(b:P) OPTIONAL MATCH (b)-[:LIKES]->(q:Q) RETURN a.id, b.id, q.id ORDER BY a.id, b.id, q.id;",
+   "expectedRowsFile": "graph-values-db/optional-chained.expected.json"
+  },
+  {
+   "label": "optional-with-between",
+   "statement": "MATCH (a:P) WHERE a.id < 60 OPTIONAL MATCH (a)-[:KNOWS]->(b:P) WITH a, b OPTIONAL MATCH (a)-[:LIKES]->(q:Q) RETURN a.id, b.id, q.id ORDER BY a.id, b.id, q.id;",
+   "expectedRowsFile": "graph-values-db/optional-with-between.expected.json"
+  },
+  {
+   "label": "optional-later-match",
+   "statement": "MATCH (a:P) WHERE a.id < 200 OPTIONAL MATCH (a)<-[:KNOWS]-(b:P) MATCH (b)-[:LIKES]->(q:Q) RETURN a.id, b.id, q.id ORDER BY a.id, b.id, q.id;",
+   "expectedRowsFile": "graph-values-db/optional-later-match.expected.json"
+  },
+  {
+   "label": "optional-count",
+   "statement": "MATCH (a:P) OPTIONAL MATCH (a)-[:KNOWS]->(b:P) RETURN count(*), count(b.id);",
+   "expectedRowsFile": "graph-values-db/optional-count.expected.json"
+  },
+  {
+   "label": "optional-node-values",
+   "statement": "MATCH (a:P) WHERE a.id < 20 OPTIONAL MATCH (a)-[:LIKES]->(q:Q) RETURN a.id, q ORDER BY a.id;",
+   "expectedRowsFile": "graph-values-db/optional-node-values.expected.json"
+  },
+  {
+   "label": "optional-lsqb-q7-shape",
+   "statement": "MATCH (a:P) OPTIONAL MATCH (a)<-[:KNOWS]-(k:P) OPTIONAL MATCH (a)-[:LIKES]->(q:Q) RETURN count(*);",
+   "expectedRowsFile": "graph-values-db/optional-lsqb-q7-shape.expected.json"
   }
  ],
  "refusals": [

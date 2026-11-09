@@ -35,7 +35,6 @@ public enum UnsupportedSyntax implements StableCode {
   PROFILE(23, Category.STATEMENT),
 
   UNION(40, Category.CLAUSE),
-  OPTIONAL_MATCH(42, Category.CLAUSE),
   UNWIND(43, Category.CLAUSE),
   IN_QUERY_CALL(44, Category.CLAUSE),
   LOAD_FROM(45, Category.CLAUSE),

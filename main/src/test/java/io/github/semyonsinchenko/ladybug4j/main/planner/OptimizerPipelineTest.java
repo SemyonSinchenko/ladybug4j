@@ -48,7 +48,6 @@ class OptimizerPipelineTest {
 
   private static final List<String> REQUIRED_PLACEHOLDERS =
       List.of(
-          "CorrelatedSubqueryUnnestSolver",
           "UnwindDedupOptimizer",
           "ForeignJoinPushDownOptimizer",
           "OrderByPushDownOptimizer",
@@ -102,6 +101,8 @@ class OptimizerPipelineTest {
     // Change 115 implements the group-key predicate pushdown.
     assertEquals(
         SupportStatus.IMPLEMENTED, entries.get("GroupKeyPredicatePushDownOptimizer").status());
+    // Change 116 implements the correlated-subquery unnest solver.
+    assertEquals(SupportStatus.IMPLEMENTED, entries.get("CorrelatedSubqueryUnnestSolver").status());
   }
 
   @Test
@@ -122,10 +123,7 @@ class OptimizerPipelineTest {
       }
     }
     assertTrue(
-        optimized
-            .trace()
-            .render()
-            .contains("4 CorrelatedSubqueryUnnestSolver PLACEHOLDER unchanged\n"),
+        optimized.trace().render().contains("6 UnwindDedupOptimizer PLACEHOLDER unchanged\n"),
         optimized.trace().render());
   }
 

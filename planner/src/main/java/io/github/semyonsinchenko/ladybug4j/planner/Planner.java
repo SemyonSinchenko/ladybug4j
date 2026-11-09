@@ -70,7 +70,9 @@ public final class Planner {
           LogicalOperatorType.DUMMY_SCAN,
           LogicalOperatorType.EMPTY_RESULT,
           LogicalOperatorType.RECURSIVE_EXTEND,
-          LogicalOperatorType.PATH_PROPERTY_PROBE);
+          LogicalOperatorType.PATH_PROPERTY_PROBE,
+          LogicalOperatorType.ACCUMULATE,
+          LogicalOperatorType.EXPRESSIONS_SCAN);
 
   /** The chosen plan of every query graph, consumed in planning order. */
   private final List<LogicalOperator> graphPlans;
@@ -79,14 +81,25 @@ public final class Planner {
   private Map<String, List<PropertyExpression>> properties = Map.of();
   private Set<String> valueNodes = Set.of();
 
-  /** The internal IDs the plan before the current part projects. */
-  private Set<String> carried = Set.of();
+  /** Planning inputs given up front for a prefix plan, or {@code null} to compute them. */
+  private final List<MatchPlanning> precomputed;
+
+  /** The planning inputs of the current single query's match clauses, in planning order. */
+  private List<MatchPlanning> plannings = List.of();
+
+  private int nextClause;
 
   private PlanningContext context = new PlanningContext();
 
   /** A planner that consumes {@code graphPlans}, one per query graph, in planning order. */
   Planner(List<LogicalOperator> graphPlans) {
+    this(graphPlans, null);
+  }
+
+  /** A planner over precomputed {@code plannings} of the clauses it plans, for prefix plans. */
+  private Planner(List<LogicalOperator> graphPlans, List<MatchPlanning> plannings) {
     this.graphPlans = List.copyOf(graphPlans);
+    this.precomputed = plannings == null ? null : List.copyOf(plannings);
   }
 
   /**
@@ -151,23 +164,11 @@ public final class Planner {
     return new Planner(graphPlans).planRegularQuery(query, statement);
   }
 
-  /**
-   * The regular query of {@code statement} after rejecting the shapes no plan supports yet: an
-   * {@code OPTIONAL MATCH}.
-   */
+  /** The regular query of {@code statement}. */
   static BoundRegularQuery supportedQuery(BoundStatement statement) {
-    BoundRegularQuery query =
-        switch (statement) {
-          case BoundRegularQuery regular -> regular;
-        };
-    for (NormalizedSingleQuery single : query.singleQueries()) {
-      for (BoundMatchClause clause : matchClauses(single)) {
-        if (clause.matchClauseType() == MatchClauseType.OPTIONAL_MATCH) {
-          throw UnsupportedPlans.reject("optional match");
-        }
-      }
-    }
-    return query;
+    return switch (statement) {
+      case BoundRegularQuery regular -> regular;
+    };
   }
 
   /**
@@ -207,19 +208,137 @@ public final class Planner {
   }
 
   /**
-   * One match clause in planning order with its part and the internal IDs the plan before the
-   * clause projects.
+   * One match clause in planning order with its part, the internal IDs the plan before the clause
+   * binds, and, for an {@code OPTIONAL MATCH}, its analysed leg ({@code null} otherwise).
    */
-  record MatchPlanning(BoundMatchClause clause, int partIndex, Set<String> carried) {}
+  record MatchPlanning(
+      BoundMatchClause clause, int partIndex, Set<String> carried, OptionalLegs.OptionalLeg leg) {}
 
-  /** The match clauses of every part of {@code single} with their planning inputs. */
+  /**
+   * The match clauses of every part of {@code single} with their planning inputs. A clause's inputs
+   * depend on the scope of the plan before it, which is the same for every join order, so each is
+   * computed over the reference plans of the clauses before it.
+   *
+   * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException for an
+   *     optional leg native plans as a primary-key lookup
+   */
   static List<MatchPlanning> matchPlannings(NormalizedSingleQuery single) {
+    Map<String, List<PropertyExpression>> collected = PropertyCollector.collect(single);
+    Set<String> values = PropertyCollector.valueNodes(single);
     List<MatchPlanning> result = new ArrayList<>();
+    List<LogicalOperator> referencePlans = new ArrayList<>();
     for (int i = 0; i < single.queryParts().size(); i++) {
-      Set<String> carried = carriedIds(single, i);
       for (BoundReadingClause reading : single.queryParts().get(i).readingClauses()) {
         switch (reading) {
-          case BoundMatchClause match -> result.add(new MatchPlanning(match, i, carried));
+          case BoundMatchClause match -> {
+            LogicalOperator prefix =
+                result.isEmpty()
+                    ? null
+                    : new Planner(referencePlans, result).planClausePrefix(single, result.size());
+            Set<String> carried = prefix == null ? Set.of() : internalIdsInScope(prefix.schema());
+            OptionalLegs.OptionalLeg leg =
+                match.matchClauseType() == MatchClauseType.OPTIONAL_MATCH
+                    ? OptionalLegs.analyze(match, prefix == null ? null : prefix.schema())
+                    : null;
+            if (leg != null && leg.strategy() == OptionalLegs.Strategy.PRIMARY_KEY_LOOKUP) {
+              throw UnsupportedPlans.reject("optional match primary-key lookup");
+            }
+            MatchPlanning planning = new MatchPlanning(match, i, carried, leg);
+            result.add(planning);
+            for (PlanBuilder builder : graphBuilders(planning, collected, values)) {
+              referencePlans.add(QueryGraphPlanner.plan(builder));
+            }
+          }
+        }
+      }
+    }
+    return List.copyOf(result);
+  }
+
+  private static Set<String> internalIdsInScope(Schema schema) {
+    Set<String> result = new HashSet<>();
+    for (BoundExpression expression : schema.expressionsInScope()) {
+      if (expression.type().id() == LogicalTypeId.INTERNAL_ID) {
+        result.add(expression.uniqueName());
+      }
+    }
+    return result;
+  }
+
+  /**
+   * The plan of {@code single} before its match clause number {@code clauseIndex} (in planning
+   * order), or {@code null} when that clause opens the query. Earlier parts are complete, with
+   * their projection bodies.
+   */
+  LogicalOperator planClausePrefix(NormalizedSingleQuery single, int clauseIndex) {
+    beginSingleQuery(single);
+    LogicalOperator plan = null;
+    for (NormalizedQueryPart part : single.queryParts()) {
+      for (BoundReadingClause clause : part.readingClauses()) {
+        if (nextClause == clauseIndex) {
+          return plan;
+        }
+        plan = planReadingClause(clause, plan);
+      }
+      if (nextClause == clauseIndex) {
+        return plan;
+      }
+      plan = planProjectionBody(part.projectionBody(), plan);
+      if (part.projectionBodyPredicate().isPresent()) {
+        plan = PlanBuilder.filters(plan, List.of(part.projectionBodyPredicate().get()));
+      }
+    }
+    throw new PlannerInvariantException("no match clause " + clauseIndex);
+  }
+
+  /** The number of match clauses of the first single query of {@code statement}. */
+  public static int clauseCount(BoundStatement statement) {
+    return matchClauses(supportedQuery(statement).singleQueries().getFirst()).size();
+  }
+
+  /**
+   * The plan of the first single query of {@code statement} before its match clause number {@code
+   * clauseIndex}, from the chosen plans of the query graphs of the clauses before it, or {@code
+   * null} when the clause opens the query. The join-order step estimates it to cap the correlated
+   * nodes of that clause.
+   */
+  public static LogicalOperator clausePrefix(
+      BoundStatement statement, List<LogicalOperator> graphPlans, int clauseIndex) {
+    NormalizedSingleQuery single = supportedQuery(statement).singleQueries().getFirst();
+    return new Planner(graphPlans).planClausePrefix(single, clauseIndex);
+  }
+
+  /**
+   * The unique names of the correlated expressions of match clause {@code clauseIndex} of the first
+   * single query of {@code statement} when it is a correlated optional leg, whose expressions scan
+   * native estimates at the cardinality of the plan before it; empty otherwise.
+   */
+  public static List<String> correlatedClauseExpressions(
+      BoundStatement statement, int clauseIndex) {
+    MatchPlanning match =
+        matchPlannings(supportedQuery(statement).singleQueries().getFirst()).get(clauseIndex);
+    List<String> result = new ArrayList<>();
+    if (match.leg() != null && match.leg().strategy() == OptionalLegs.Strategy.CORRELATED) {
+      for (BoundExpression expression : match.leg().correlatedExpressions()) {
+        result.add(expression.uniqueName());
+      }
+    }
+    return result;
+  }
+
+  /**
+   * The internal-ID unique names of the correlated nodes of match clause {@code clauseIndex} of the
+   * first single query of {@code statement}: nodes of its query graphs whose internal ID the plan
+   * before the clause binds (native {@code QueryGraphPlanningInfo::corrExprs}).
+   */
+  public static Set<String> correlatedClauseNodeIds(BoundStatement statement, int clauseIndex) {
+    MatchPlanning match =
+        matchPlannings(supportedQuery(statement).singleQueries().getFirst()).get(clauseIndex);
+    Set<String> result = new LinkedHashSet<>();
+    for (QueryGraph graph : match.clause().collection().graphs()) {
+      for (NodeExpression node : graph.nodes()) {
+        if (match.carried().contains(node.internalId().uniqueName())) {
+          result.add(node.internalId().uniqueName());
         }
       }
     }
@@ -269,7 +388,6 @@ public final class Planner {
     beginSingleQuery(single);
     LogicalOperator plan = null;
     for (int i = 0; i < parts; i++) {
-      carried = carriedIds(single, i);
       plan = planQueryPart(single.queryParts().get(i), plan);
     }
     return plan;
@@ -305,10 +423,15 @@ public final class Planner {
     return result;
   }
 
-  /** Resets the planning state for {@code single}: its properties and a fresh context. */
+  /**
+   * Resets the planning state for {@code single}: its properties, its clauses' planning inputs, and
+   * a fresh context.
+   */
   void beginSingleQuery(NormalizedSingleQuery single) {
     properties = PropertyCollector.collect(single);
     valueNodes = PropertyCollector.valueNodes(single);
+    plannings = precomputed != null ? precomputed : matchPlannings(single);
+    nextClause = 0;
     context = new PlanningContext();
   }
 
@@ -339,15 +462,56 @@ public final class Planner {
 
   /**
    * Native {@code planMatchClause}: the first clause plans its query-graph collection directly; a
-   * clause over a previous plan is a regular match.
+   * clause over a previous plan is a regular match; an optional clause is an optional match.
    */
   private LogicalOperator planMatchClause(BoundMatchClause clause, LogicalOperator previous) {
+    MatchPlanning planning = plannings.get(nextClause++);
+    if (planning.clause() != clause) {
+      throw new PlannerInvariantException("match clauses planned out of order");
+    }
     return switch (clause.matchClauseType()) {
       case MATCH ->
           previous == null
-              ? planQueryGraphCollection(clause, conjuncts(clause))
-              : planRegularMatch(clause, previous);
-      case OPTIONAL_MATCH -> throw UnsupportedPlans.reject("optional match");
+              ? planQueryGraphCollection(planning, conjuncts(clause))
+              : planRegularMatch(planning, previous);
+      case OPTIONAL_MATCH -> planOptionalMatch(planning, previous);
+    };
+  }
+
+  /**
+   * Native {@code planOptionalMatch} without a mark or hint, following the leg's strategy (change
+   * 116, design D3). A primary-key lookup leg was rejected while its inputs were computed.
+   */
+  private LogicalOperator planOptionalMatch(MatchPlanning planning, LogicalOperator previous) {
+    OptionalLegs.OptionalLeg leg = planning.leg();
+    return switch (leg.strategy()) {
+      case FIRST_CLAUSE ->
+          new LogicalOperator.Accumulate(
+              AccumulateType.OPTIONAL_, planQueryGraphCollection(planning, leg.legPredicates()));
+      case UNCORRELATED ->
+          new CrossProduct(
+              AccumulateType.OPTIONAL_,
+              previous,
+              planQueryGraphCollection(planning, leg.legPredicates()));
+      case PRIMARY_KEY_LOOKUP -> throw UnsupportedPlans.reject("optional match primary-key lookup");
+      case UNNEST_LEFT_JOIN ->
+          PlanBuilder.leftJoin(
+              previous,
+              planQueryGraphCollectionInNewContext(planning, leg.legPredicates()),
+              leg.joinNodeIds(),
+              leg.valueConditions());
+      case CORRELATED -> {
+        // Native appendAccumulate(correlatedExprs): their groups are flattened first.
+        LogicalOperator outer =
+            FlattenRules.flattens(
+                previous,
+                GroupDependencyAnalyzer.flattenAll(previous.schema(), leg.correlatedExpressions()));
+        yield PlanBuilder.leftJoin(
+            new LogicalOperator.Accumulate(AccumulateType.REGULAR, outer),
+            planQueryGraphCollectionInNewContext(planning, leg.legPredicates()),
+            leg.joinNodeIds(),
+            leg.valueConditions());
+      }
     };
   }
 
@@ -359,7 +523,8 @@ public final class Planner {
    *
    * <p>Not ported: native's primary-key lookup and seeded-chain shortcuts on a non-empty left plan.
    */
-  private LogicalOperator planRegularMatch(BoundMatchClause clause, LogicalOperator previous) {
+  private LogicalOperator planRegularMatch(MatchPlanning planning, LogicalOperator previous) {
+    BoundMatchClause clause = planning.clause();
     List<BoundExpression> pushedDown = new ArrayList<>();
     List<BoundExpression> pulledUp = new ArrayList<>();
     for (BoundExpression conjunct : conjuncts(clause)) {
@@ -373,7 +538,7 @@ public final class Planner {
     // Only planned graphs join: a skipped all-carried graph has no plan to join on (native
     // v0.22.1 still keys on its node and fails with an internal error).
     List<PropertyExpression> joinNodeIds = new ArrayList<>();
-    for (PlanBuilder builder : graphBuilders(clause, carried, properties, valueNodes)) {
+    for (PlanBuilder builder : graphBuilders(planning, properties, valueNodes)) {
       for (NodeExpression node : builder.context().graph().nodes()) {
         PropertyExpression id = node.internalId();
         if (previous.schema().inScope(id) && !joinNodeIds.contains(id)) {
@@ -381,7 +546,7 @@ public final class Planner {
         }
       }
     }
-    LogicalOperator right = planQueryGraphCollectionInNewContext(clause, pushedDown);
+    LogicalOperator right = planQueryGraphCollectionInNewContext(planning, pushedDown);
     LogicalOperator plan =
         joinNodeIds.isEmpty()
             ? new CrossProduct(previous, right)
@@ -394,10 +559,10 @@ public final class Planner {
    * the enclosing one, whose recorded plans stay exactly as they were.
    */
   LogicalOperator planQueryGraphCollectionInNewContext(
-      BoundMatchClause clause, List<BoundExpression> predicates) {
+      MatchPlanning planning, List<BoundExpression> predicates) {
     PlanningContext saved = enterNewContext();
     try {
-      return planQueryGraphCollection(clause, predicates);
+      return planQueryGraphCollection(planning, predicates);
     } finally {
       exitContext(saved);
     }
@@ -422,13 +587,17 @@ public final class Planner {
 
   /**
    * Native {@code planQueryGraphCollection}: the next chosen plan per query graph, combined by
-   * cross products left to right, then the {@code predicates} no graph took as filters.
+   * cross products left to right, then the {@code predicates} no graph took as filters. A
+   * correlated leg whose graphs bind no correlated node (its correlation is an outer property only)
+   * appends a distinct over the expressions scan as the last cross-product input, as native's
+   * fallback does when no query graph connects to the correlated expressions.
    */
   private LogicalOperator planQueryGraphCollection(
-      BoundMatchClause clause, List<BoundExpression> predicates) {
-    List<PlanBuilder> builders = graphBuilders(clause, carried, properties, valueNodes);
+      MatchPlanning planning, List<BoundExpression> predicates) {
+    List<PlanBuilder> builders = graphBuilders(planning, properties, valueNodes);
     LogicalOperator plan = null;
     List<BoundExpression> assigned = new ArrayList<>();
+    boolean expressionsScanPlanned = false;
     for (PlanBuilder builder : builders) {
       LogicalOperator graphPlan = graphPlans.get(nextGraphPlan++);
       PlanValidator.validateGraphPlan(graphPlan, builder.context().graph(), builder.conjuncts());
@@ -436,6 +605,18 @@ public final class Planner {
       context.addSubgraphPlan(SubqueryGraph.full(builder.context()), graphPlan);
       plan = plan == null ? graphPlan : new CrossProduct(plan, graphPlan);
       assigned.addAll(builder.conjuncts());
+      expressionsScanPlanned |= builder.hasCorrelatedBase();
+    }
+    OptionalLegs.OptionalLeg leg = planning.leg();
+    if (leg != null
+        && leg.strategy() == OptionalLegs.Strategy.CORRELATED
+        && !expressionsScanPlanned) {
+      List<BoundExpression> correlated = leg.correlatedExpressions();
+      LogicalOperator scan =
+          FlattenRules.flattenChildren(
+              new LogicalOperator.Distinct(
+                  correlated, List.of(), new LogicalOperator.ExpressionsScan(correlated)));
+      plan = plan == null ? scan : new CrossProduct(plan, scan);
     }
     List<BoundExpression> remaining = new ArrayList<>();
     for (BoundExpression conjunct : predicates) {
@@ -471,9 +652,9 @@ public final class Planner {
           DROP,
           ALTER ->
           "DDL";
-      case EXPRESSIONS_SCAN -> "subqueries";
-      case SEMI_MASKER, ACCUMULATE -> "operator " + type.printName() + " (optimizer rewrites only)";
-      case AGGREGATE,
+      case SEMI_MASKER -> "operator " + type.printName() + " (optimizer rewrites only)";
+      case ACCUMULATE,
+          AGGREGATE,
           ANALYZE,
           ATTACH_DATABASE,
           COPY_TO,
@@ -513,6 +694,7 @@ public final class Planner {
           TRANSACTION,
           USE_DATABASE,
           USE_GRAPH,
+          EXPRESSIONS_SCAN,
           EXTENSION_CLAUSE ->
           "operator " + type.printName() + " (not emitted by the planner)";
     };
@@ -522,11 +704,42 @@ public final class Planner {
     return clause.predicate().map(PropertyCollector::splitOnAnd).orElse(List.of());
   }
 
+  /**
+   * The plan builders of {@code match}'s query graphs. A plain match correlates the nodes whose IDs
+   * the plan before binds. An optional leg follows its strategy: an unnested leg correlates its
+   * correlated nodes and plans only the conjuncts that are not join conditions; a correlated leg
+   * binds its correlated nodes by an expressions scan; the other legs plan standalone.
+   */
   static List<PlanBuilder> graphBuilders(
       MatchPlanning match,
       Map<String, List<PropertyExpression>> properties,
       Set<String> valueNodes) {
-    return graphBuilders(match.clause(), match.carried(), properties, valueNodes);
+    OptionalLegs.OptionalLeg leg = match.leg();
+    if (leg == null) {
+      return graphBuilders(
+          match.clause(), match.carried(), conjuncts(match.clause()), properties, valueNodes, null);
+    }
+    return switch (leg.strategy()) {
+      case FIRST_CLAUSE, UNCORRELATED, PRIMARY_KEY_LOOKUP ->
+          graphBuilders(
+              match.clause(), Set.of(), leg.legPredicates(), properties, valueNodes, null);
+      case UNNEST_LEFT_JOIN ->
+          graphBuilders(
+              match.clause(),
+              leg.correlatedIdNames(),
+              leg.legPredicates(),
+              properties,
+              valueNodes,
+              null);
+      case CORRELATED ->
+          graphBuilders(
+              match.clause(),
+              leg.correlatedIdNames(),
+              leg.legPredicates(),
+              properties,
+              valueNodes,
+              leg.correlatedExpressions());
+    };
   }
 
   /**
@@ -540,12 +753,13 @@ public final class Planner {
    * first is kept (native {@code planQueryGraphCollection}); its conjuncts then remain for the
    * filters above the graphs.
    */
-  static List<PlanBuilder> graphBuilders(
+  private static List<PlanBuilder> graphBuilders(
       BoundMatchClause clause,
       Set<String> carried,
+      List<BoundExpression> conjuncts,
       Map<String, List<PropertyExpression>> properties,
-      Set<String> valueNodes) {
-    List<BoundExpression> conjuncts = conjuncts(clause);
+      Set<String> valueNodes,
+      List<BoundExpression> correlatedExpressions) {
     List<QueryGraph> graphs = clause.collection().graphs();
     boolean[] skip = new boolean[graphs.size()];
     boolean anyPlanned = false;
@@ -573,16 +787,35 @@ public final class Planner {
         }
       }
       Set<String> idOnly = new HashSet<>();
+      Set<String> scanned = new HashSet<>();
       for (NodeExpression node : graph.nodes()) {
-        if (carried.contains(node.internalId().uniqueName())
-            && !hasConstantPredicate(node, conjuncts)) {
+        if (!carried.contains(node.internalId().uniqueName())) {
+          continue;
+        }
+        if (correlatedExpressions != null) {
+          scanned.add(node.uniqueName());
+        } else if (!hasConstantPredicate(node, conjuncts)) {
           idOnly.add(node.uniqueName());
         }
       }
-      QueryGraphContext context =
-          new QueryGraphContext(
-              graph, PlanBuilder.trivialNodes(graph.nodes(), properties, valueNodes, idOnly));
-      result.add(new PlanBuilder(context, assigned, properties, valueNodes, idOnly));
+      // A node the expressions scan binds is never trivial: as in native, a complete plan of a
+      // correlated leg covers it through the expressions scan, not as a relationship endpoint.
+      long trivial = PlanBuilder.trivialNodes(graph.nodes(), properties, valueNodes, idOnly);
+      for (int pos = 0; pos < graph.nodes().size(); pos++) {
+        if (scanned.contains(graph.nodes().get(pos).uniqueName())) {
+          trivial &= ~(1L << pos);
+        }
+      }
+      QueryGraphContext context = new QueryGraphContext(graph, trivial);
+      result.add(
+          new PlanBuilder(
+              context,
+              assigned,
+              properties,
+              valueNodes,
+              idOnly,
+              scanned.isEmpty() ? List.of() : correlatedExpressions,
+              scanned));
     }
     return result;
   }

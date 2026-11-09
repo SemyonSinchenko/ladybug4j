@@ -982,7 +982,7 @@ class RewritePassesTest {
 
           @Override
           public LogicalOperator apply(LogicalOperator root, PassContext context) {
-            // Left joins are unsupported downstream: SIP runs on a stand-in and reports into this
+            // Mark joins are unsupported downstream: SIP runs on a stand-in and reports into this
             // step's trace, and the pipeline continues with the unchanged root.
             LogicalOperator left =
                 PlanRewrites.transformUp(
@@ -991,7 +991,7 @@ class RewritePassesTest {
                         operator instanceof HashJoin join
                             ? new HashJoin(
                                 join.joinNodeIds(),
-                                JoinType.LEFT,
+                                JoinType.MARK,
                                 join.sipInfo(),
                                 join.probe(),
                                 join.build(),
@@ -999,7 +999,7 @@ class RewritePassesTest {
                                 null)
                             : operator);
             LogicalOperator after = pass("HashJoinSIPOptimizer").apply(left, context);
-            assertSame(left, after, "a left join gets no SIP");
+            assertSame(left, after, "a mark join gets no SIP");
             return root;
           }
         };
@@ -1013,7 +1013,7 @@ class RewritePassesTest {
     List<String> reasons = reasons(optimized, "LeftJoinSip");
     assertFalse(reasons.isEmpty());
     for (String reason : reasons) {
-      assertTrue(reason.endsWith(": SIP declined, LEFT join"), reason);
+      assertTrue(reason.endsWith(": SIP declined, MARK join"), reason);
     }
     assertEquals(all(optimized.plan().root(), HashJoin.class).size(), reasons.size());
   }

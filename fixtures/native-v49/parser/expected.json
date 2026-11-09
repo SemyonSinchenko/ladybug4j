@@ -1856,17 +1856,90 @@
       }
     },
     {
-      "id": "unsupported-optional-match",
-      "intent": "unsupported",
+      "id": "parsed-optional-match-first-clause",
+      "intent": "parsed",
       "query": "OPTIONAL MATCH (a:Person) RETURN a.ID",
-      "feature": "OPTIONAL_MATCH",
-      "span": "OPTIONAL MATCH (a:Person)",
       "oracle": {
         "outcome": "parsed",
         "message": null,
         "line": 0,
         "offset": 0,
-        "columns": null
+        "columns": [
+          "a.ID"
+        ]
+      }
+    },
+    {
+      "id": "parsed-optional-match-after-match",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) RETURN a.ID, b.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "a.ID",
+          "b.ID"
+        ]
+      }
+    },
+    {
+      "id": "parsed-optional-match-chained",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) OPTIONAL MATCH (b)-[:knows]->(c:Person) RETURN COUNT(*)",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "COUNT_STAR()"
+        ]
+      }
+    },
+    {
+      "id": "parsed-optional-match-in-with-part",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) WITH a, b OPTIONAL MATCH (b)-[:knows]->(c:Person) RETURN a.ID, c.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "a.ID",
+          "c.ID"
+        ]
+      }
+    },
+    {
+      "id": "parsed-optional-match-where",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) WHERE b.ID > 3 RETURN a.ID, b.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "a.ID",
+          "b.ID"
+        ]
+      }
+    },
+    {
+      "id": "parsed-optional-match-inline-property",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person {ID: 3}) RETURN b.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "b.ID"
+        ]
       }
     },
     {

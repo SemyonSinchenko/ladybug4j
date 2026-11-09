@@ -723,4 +723,4 @@ a.id,b.id
 2499,2
 (716 tuples)
 (2 columns)
-Time: 5.44ms (compiling), 1.17ms (executing)
+Time: 5.37ms (compiling), 1.09ms (executing)

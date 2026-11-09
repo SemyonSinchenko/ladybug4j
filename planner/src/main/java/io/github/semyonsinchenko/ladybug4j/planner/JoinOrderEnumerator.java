@@ -14,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.DummyScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.EmptyResult;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ExpressionsScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
@@ -156,15 +157,44 @@ public final class JoinOrderEnumerator {
     return result;
   }
 
+  /**
+   * The legal complete plans of the query graphs of match clause {@code clauseIndex} (in planning
+   * order) of the first single query of {@code statement}. The join-order step enumerates clause by
+   * clause, because a clause's correlated nodes are estimated with domains capped by the plan
+   * before it.
+   */
+  public static List<EnumeratedPlans> enumerateClause(
+      BoundStatement statement,
+      int clauseIndex,
+      SubgraphPlanRetention retention,
+      LookupJoinEstimates lookupEstimates) {
+    NormalizedSingleQuery single = Planner.supportedQuery(statement).singleQueries().getFirst();
+    Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(single);
+    Planner.MatchPlanning match = Planner.matchPlannings(single).get(clauseIndex);
+    List<EnumeratedPlans> result = new ArrayList<>();
+    for (PlanBuilder graphBuilder :
+        Planner.graphBuilders(match, properties, PropertyCollector.valueNodes(single))) {
+      result.add(new JoinOrderEnumerator(graphBuilder, retention, lookupEstimates).run());
+    }
+    return result;
+  }
+
   private EnumeratedPlans run() {
     QueryGraph graph = context.graph();
     // The reference plan's steps are the first canonical plans of the subgraphs they cover.
     QueryGraphPlanner.plan(builder, this::add);
     for (int nodePos = 0; nodePos < graph.nodes().size(); nodePos++) {
-      add(SubqueryGraph.empty(context).withNode(nodePos), builder.nodeScan(nodePos));
+      // A correlated optional leg's correlated nodes are bound by one expressions-scan base plan
+      // (native planCorrelatedExpressionsScan), never scanned.
+      if (!builder.boundByExpressionsScan(graph.nodes().get(nodePos))) {
+        add(SubqueryGraph.empty(context).withNode(nodePos), builder.nodeScan(nodePos));
+      }
+    }
+    if (builder.hasCorrelatedBase()) {
+      add(builder.correlatedSubgraph(), builder.correlatedBase());
     }
     for (int relPos = 0; relPos < graph.rels().size(); relPos++) {
-      for (ExtendDirection direction : PlanBuilder.storageDirections(graph.rels().get(relPos))) {
+      for (ExtendDirection direction : builder.relScanDirections(graph.rels().get(relPos))) {
         add(SubqueryGraph.empty(context).withRel(relPos), builder.relScan(relPos, direction));
       }
     }
@@ -362,6 +392,7 @@ public final class JoinOrderEnumerator {
             CountRelTable _,
             QueryPrimaryKeyLookup _,
             DummyScan _,
+            ExpressionsScan _,
             EmptyResult _ -> {
           return false;
         }
@@ -577,6 +608,7 @@ public final class JoinOrderEnumerator {
           Accumulate _,
           CountRelTable _,
           DummyScan _,
+          ExpressionsScan _,
           EmptyResult _ -> {
         analysis.trusted = false;
         return;

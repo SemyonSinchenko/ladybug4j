@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.common.types.TypeAdmission;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.parser.UnsupportedSyntax;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClause;
+import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClauseType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.QueryPart;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ReadingClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
@@ -126,16 +127,21 @@ final class QueryBinder {
     }
     List<BoundProjectionBody> rewritten = WithProjectionRewriter.rewrite(rewriterInput, state);
 
-    List<MatchBinder.Bound> matches = new ArrayList<>();
+    List<List<MatchBinder.Bound>> matches = new ArrayList<>();
     for (BoundPart part : parts) {
-      MatchBinder.Bound match = mergeMatchClauses(part.clauses());
-      if (match != null) {
-        for (QueryGraphState graph : match.collection.graphs) {
-          pruneLabels(graph);
+      List<MatchBinder.Bound> normalized = normalizeMatchClauses(part.clauses());
+      for (MatchBinder.Bound match : normalized) {
+        // Native MatchClausePatternLabelRewriter skips optional clauses.
+        if (match.type != MatchClauseType.OPTIONAL_MATCH) {
+          for (QueryGraphState graph : match.collection.graphs) {
+            pruneLabels(graph);
+          }
         }
+      }
+      for (MatchBinder.Bound match : normalized) {
         match.predicate = match.predicate == null ? null : republishPatterns(match.predicate);
       }
-      matches.add(match);
+      matches.add(normalized);
     }
     List<OptionalLong> skips = new ArrayList<>();
     List<OptionalLong> limits = new ArrayList<>();
@@ -144,7 +150,10 @@ final class QueryBinder {
       limits.add(rowCount(part.projection().limit()));
     }
     for (int i = 0; i < parts.size(); i++) {
-      requireNoAggregateToEvaluate(matches.get(i), rewritten.get(i), parts.get(i).predicate());
+      for (MatchBinder.Bound match : matches.get(i)) {
+        requireNoAggregateToEvaluate(match, rewritten.get(i), Optional.empty());
+      }
+      requireNoAggregateToEvaluate(null, rewritten.get(i), parts.get(i).predicate());
     }
     List<BoundProjectionBody> bodies = new ArrayList<>();
     List<Optional<BoundExpression>> predicates = new ArrayList<>();
@@ -157,9 +166,10 @@ final class QueryBinder {
       if (i < parts.size() - 1) {
         requireCarriable(parts.get(i).projection().body());
       }
-      MatchBinder.Bound match = matches.get(i);
-      if (match != null && match.predicate != null) {
-        requireEvaluableValues(match.predicate, "WHERE predicate");
+      for (MatchBinder.Bound match : matches.get(i)) {
+        if (match.predicate != null) {
+          requireEvaluableValues(match.predicate, "WHERE predicate");
+        }
       }
       if (predicates.get(i).isPresent()) {
         requireEvaluableValues(predicates.get(i).get(), "WITH predicate");
@@ -177,15 +187,12 @@ final class QueryBinder {
     }
     List<NormalizedQueryPart> normalized = new ArrayList<>();
     for (int i = 0; i < parts.size(); i++) {
-      MatchBinder.Bound match = matches.get(i);
-      List<BoundReadingClause> readingClauses =
-          match == null
-              ? List.of()
-              : List.of(
-                  new BoundMatchClause(
-                      match.collection.snapshot(),
-                      Optional.ofNullable(match.predicate),
-                      match.type));
+      List<BoundReadingClause> readingClauses = new ArrayList<>();
+      for (MatchBinder.Bound match : matches.get(i)) {
+        readingClauses.add(
+            new BoundMatchClause(
+                match.collection.snapshot(), Optional.ofNullable(match.predicate), match.type));
+      }
       normalized.add(new NormalizedQueryPart(readingClauses, bodies.get(i), predicates.get(i)));
     }
     return new NormalizedSingleQuery(normalized, new BoundStatementResult(columns));
@@ -269,10 +276,19 @@ final class QueryBinder {
     };
   }
 
-  /** Native {@code NormalizedQueryPartMatchRewriter}: one leading clause absorbs the others. */
-  private MatchBinder.Bound mergeMatchClauses(List<MatchBinder.Bound> clauses) {
+  /**
+   * Native {@code NormalizedQueryPartMatchRewriter}: when every reading clause of the part is a
+   * plain {@code MATCH}, one leading clause absorbs the others; a part with an optional clause
+   * keeps every clause.
+   */
+  private List<MatchBinder.Bound> normalizeMatchClauses(List<MatchBinder.Bound> clauses) {
     if (clauses.isEmpty()) {
-      return null;
+      return List.of();
+    }
+    for (MatchBinder.Bound clause : clauses) {
+      if (clause.type != MatchClauseType.MATCH) {
+        return clauses;
+      }
     }
     MatchBinder.Bound leading = clauses.get(0);
     for (int i = 1; i < clauses.size(); i++) {
@@ -280,7 +296,7 @@ final class QueryBinder {
       leading.collection.merge(other.collection);
       leading.predicate = expressions.combineAnd(leading.predicate, other.predicate);
     }
-    return leading;
+    return List.of(leading);
   }
 
   /**

@@ -221,8 +221,12 @@ Input the grammar accepts but whose construct is not yet transformed (a `PLACEHO
 - **THEN** parsing fails with a feature identifier for that expression kind and the expression's span
 
 #### Scenario: Unsupported query structure
-- **WHEN** a read query uses `OPTIONAL MATCH`, `UNION`, `UNWIND`, in-query `CALL`, or a `SHORTEST`, `ALL SHORTEST`, `WSHORTEST` or `ALL WSHORTEST` relationship, including inside a `WITH` query part
+- **WHEN** a read query uses `UNION`, `UNWIND`, in-query `CALL`, or a `SHORTEST`, `ALL SHORTEST`, `WSHORTEST` or `ALL WSHORTEST` relationship, including inside a `WITH` query part or an `OPTIONAL MATCH` pattern
 - **THEN** parsing fails with a feature identifier for that construct and its span
+
+#### Scenario: Join hint on an optional match
+- **WHEN** an `OPTIONAL MATCH` clause carries a join hint
+- **THEN** parsing fails with the same join-hint feature identifier and span as for a hinted `MATCH`
 
 #### Scenario: Failure before later work
 - **WHEN** any statement in the input is unsupported
@@ -394,3 +398,22 @@ The parser SHALL transform each `iC_QueryPart` of a multi-part query into a quer
 #### Scenario: Query ending with WITH
 - **WHEN** `MATCH (a:Person) WITH a` is parsed
 - **THEN** it fails with the native syntax error recorded by the `v0.22.1` oracle in the syntax-error corpus
+
+### Requirement: Optional match clauses
+`OPTIONAL MATCH` SHALL become a match clause of type `OPTIONAL_MATCH` (native code 1) with its pattern elements, its own WHERE and its span, in any query part and in any position among the reading clauses, as native `transformMatch` does. The parser SHALL NOT merge, reorder or drop reading clauses. Its unsupported-syntax entry SHALL be removed and its code 42 retired, not reused.
+
+#### Scenario: Optional match after a match
+- **WHEN** `MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) WHERE b.ID > 3 RETURN a.ID, b.ID` is parsed
+- **THEN** the single query has two reading clauses in source order, the first of type `MATCH` without WHERE and the second of type `OPTIONAL_MATCH` whose WHERE is the comparison
+
+#### Scenario: Optional match as the first clause
+- **WHEN** `OPTIONAL MATCH (a:Person) RETURN a.ID` is parsed
+- **THEN** it parses to one reading clause of type `OPTIONAL_MATCH`, where it previously failed with `LBJ-parser-unsupported-clauses`
+
+#### Scenario: Optional match inside a WITH part
+- **WHEN** `MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) WITH a, b OPTIONAL MATCH (b)-[:knows]->(c:Person) RETURN a.ID, c.ID` is parsed
+- **THEN** the first part holds a `MATCH` and an `OPTIONAL_MATCH` clause, and the final reading clauses hold one `OPTIONAL_MATCH` clause
+
+#### Scenario: Retired code
+- **WHEN** the unsupported-syntax entries are listed
+- **THEN** no entry is named `OPTIONAL_MATCH`, and no entry uses code 42

@@ -89,6 +89,57 @@ final class GroupDependencyAnalyzer {
     }
   }
 
+  /**
+   * Native {@code GroupDependencyAnalyzer} with {@code collectDependentExpr}: the in-scope
+   * expressions {@code expression} reads, in visit order, each once.
+   */
+  static List<BoundExpression> dependentExpressions(Schema schema, BoundExpression expression) {
+    List<BoundExpression> result = new ArrayList<>();
+    collect(schema, expression, result);
+    return result;
+  }
+
+  private static void collect(
+      Schema schema, BoundExpression expression, List<BoundExpression> out) {
+    if (schema.inScope(expression)) {
+      if (!out.contains(expression)) {
+        out.add(expression);
+      }
+      return;
+    }
+    switch (expression) {
+      case NodeExpression node -> {
+        for (PropertyExpression property : node.properties()) {
+          collect(schema, property, out);
+        }
+        collect(schema, node.internalId(), out);
+      }
+      case RelExpression rel -> {
+        for (PropertyExpression property : rel.properties()) {
+          collect(schema, property, out);
+        }
+        collect(schema, rel.internalId(), out);
+        for (BoundExpression inScope : schema.expressionsInScope()) {
+          String name = inScope.uniqueName();
+          if ((name.equals(rel.srcNodeName() + "." + PropertyExpression.INTERNAL_ID)
+                  || name.equals(rel.dstNodeName() + "." + PropertyExpression.INTERNAL_ID))
+              && !out.contains(inScope)) {
+            out.add(inScope);
+          }
+        }
+      }
+      case PropertyExpression _, LiteralExpression _, BoundExpression.VariableExpression _ -> {}
+      case ScalarFunctionExpression _,
+          AggregateFunctionExpression _,
+          BoundExpression.PathExpression _,
+          BoundExpression.LambdaExpression _ -> {
+        for (BoundExpression child : expression.children()) {
+          collect(schema, child, out);
+        }
+      }
+    }
+  }
+
   private static void visitName(Schema schema, String uniqueName, SortedSet<Integer> out) {
     int pos = schema.groupPos(uniqueName);
     if (pos >= 0) {

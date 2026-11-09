@@ -215,9 +215,6 @@ final class Transformer {
   }
 
   private MatchClause transformMatch(CypherParser.OC_MatchContext ctx) {
-    if (ctx.OPTIONAL() != null) {
-      throw unsupported(UnsupportedSyntax.OPTIONAL_MATCH, ctx);
-    }
     List<PatternElement> patternElements = transformPattern(ctx.oC_Pattern());
     Optional<ParsedExpression> where =
         ctx.oC_Where() == null
@@ -226,7 +223,9 @@ final class Transformer {
     if (ctx.iC_Hint() != null) {
       throw unsupported(UnsupportedSyntax.JOIN_HINT, ctx.iC_Hint());
     }
-    return new MatchClause(patternElements, MatchClauseType.MATCH, where, span(ctx));
+    MatchClauseType type =
+        ctx.OPTIONAL() == null ? MatchClauseType.MATCH : MatchClauseType.OPTIONAL_MATCH;
+    return new MatchClause(patternElements, type, where, span(ctx));
   }
 
   // Graph patterns

@@ -41,12 +41,27 @@ final class QueryGraphPlanner {
       PlanBuilder builder, BiConsumer<SubqueryGraph, LogicalOperator> steps) {
     SubqueryGraph.QueryGraphContext context = builder.context();
     QueryGraph graph = context.graph();
-    SubqueryGraph covered = SubqueryGraph.empty(context).withNode(0);
-    LogicalOperator plan = builder.nodeScan(0);
+    SubqueryGraph covered;
+    LogicalOperator plan;
+    List<NodeExpression> boundOrder = new ArrayList<>();
+    if (builder.hasCorrelatedBase()) {
+      // A correlated optional leg starts from its expressions scan. Its nodes are not sequential
+      // there, so no relationship extends from them (native tryPlanINLJoin): each joins its scan.
+      covered = builder.correlatedSubgraph();
+      plan = builder.correlatedBase();
+      for (NodeExpression node : graph.nodes()) {
+        if (builder.boundByExpressionsScan(node)) {
+          boundOrder.add(node);
+        }
+      }
+    } else {
+      covered = SubqueryGraph.empty(context).withNode(0);
+      plan = builder.nodeScan(0);
+      boundOrder.add(graph.nodes().getFirst());
+    }
     steps.accept(covered, plan);
-    List<NodeExpression> boundOrder = new ArrayList<>(List.of(graph.nodes().getFirst()));
 
-    boolean progress = true;
+    boolean progress = !builder.hasCorrelatedBase();
     while (progress) {
       progress = false;
       for (int relPos = 0; relPos < graph.rels().size(); relPos++) {
@@ -92,7 +107,7 @@ final class QueryGraphPlanner {
         if (!boundOrder.contains(src) && !boundOrder.contains(dst)) {
           continue;
         }
-        ExtendDirection storage = PlanBuilder.storageDirections(rel).getFirst();
+        ExtendDirection storage = builder.relScanDirections(rel).getFirst();
         SubqueryGraph relGraph = SubqueryGraph.empty(context).withRel(relPos);
         LogicalOperator build = builder.relScan(relPos, storage);
         List<PropertyExpression> keys = new ArrayList<>();
@@ -115,7 +130,7 @@ final class QueryGraphPlanner {
       }
     }
 
-    for (int nodePos = 1; nodePos < graph.nodes().size(); nodePos++) {
+    for (int nodePos = 0; nodePos < graph.nodes().size(); nodePos++) {
       if (covered.coversNode(nodePos)) {
         continue;
       }

@@ -1703,6 +1703,40 @@ GRAPH_QUERIES = [
      "LIMIT 3;"),
     ("return-star",
      "MATCH (a:P)-[:KNOWS]->(b:P) WHERE a.id < 30 RETURN * ORDER BY a.id, b.id;"),
+    # Change 116 OPTIONAL MATCH. KNOWS leaves six of seven persons without an edge and LIKES all
+    # but every fifth person below 200, so most rows null-extend. Readers compare these captures as
+    # multisets, because null-extended rows tie on their ordering columns.
+    ("optional-first-empty",
+     "OPTIONAL MATCH (a:P) WHERE a.id < 0 RETURN count(*), count(a.id);"),
+    ("optional-first-rows",
+     "OPTIONAL MATCH (a:P) WHERE a.id < 5 RETURN a.id ORDER BY a.id;"),
+    ("optional-correlated",
+     "MATCH (a:P) WHERE a.id < 60 OPTIONAL MATCH (a)-[:KNOWS]->(b:P) RETURN a.id, b.id "
+     "ORDER BY a.id, b.id;"),
+    ("optional-where",
+     "MATCH (a:P) WHERE a.id < 60 OPTIONAL MATCH (a)-[:KNOWS]->(b:P) WHERE b.age > 30 "
+     "RETURN a.id, b.id ORDER BY a.id, b.id;"),
+    ("optional-unnested",
+     "MATCH (a:P) WHERE a.id < 30 OPTIONAL MATCH (a)-[:KNOWS]->(b:P) WHERE a.id = 7 "
+     "RETURN a.id, b.id ORDER BY a.id, b.id;"),
+    ("optional-chained",
+     "MATCH (a:P) WHERE a.id < 60 OPTIONAL MATCH (a)<-[:KNOWS]-(b:P) OPTIONAL MATCH "
+     "(b)-[:LIKES]->(q:Q) RETURN a.id, b.id, q.id ORDER BY a.id, b.id, q.id;"),
+    ("optional-with-between",
+     "MATCH (a:P) WHERE a.id < 60 OPTIONAL MATCH (a)-[:KNOWS]->(b:P) WITH a, b OPTIONAL MATCH "
+     "(a)-[:LIKES]->(q:Q) RETURN a.id, b.id, q.id ORDER BY a.id, b.id, q.id;"),
+    ("optional-later-match",
+     "MATCH (a:P) WHERE a.id < 200 OPTIONAL MATCH (a)<-[:KNOWS]-(b:P) MATCH (b)-[:LIKES]->(q:Q) "
+     "RETURN a.id, b.id, q.id ORDER BY a.id, b.id, q.id;"),
+    ("optional-count",
+     "MATCH (a:P) OPTIONAL MATCH (a)-[:KNOWS]->(b:P) RETURN count(*), count(b.id);"),
+    ("optional-node-values",
+     "MATCH (a:P) WHERE a.id < 20 OPTIONAL MATCH (a)-[:LIKES]->(q:Q) RETURN a.id, q "
+     "ORDER BY a.id;"),
+    # The shape of LSQB q7: two optional legs around one node, counted.
+    ("optional-lsqb-q7-shape",
+     "MATCH (a:P) OPTIONAL MATCH (a)<-[:KNOWS]-(k:P) OPTIONAL MATCH (a)-[:LIKES]->(q:Q) "
+     "RETURN count(*);"),
 ]
 
 GRAPH_REFUSALS = [
@@ -1839,6 +1873,7 @@ def generate_graph_values() -> int:
             "fixtures/native-v49/provenance/graph-values-native-facts.md",
             "fixtures/native-v49/provenance/path-values-native-facts.md",
             "fixtures/native-v49/provenance/with-clause-native-facts.md",
+            "fixtures/native-v49/provenance/optional-match-native-facts.md",
         ],
     }
     files = record_files(fixture_files())
