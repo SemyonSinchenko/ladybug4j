@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenBackend;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
@@ -17,6 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationException;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluator;
@@ -31,7 +33,9 @@ import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.RandomBatch;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.RowReferenceEvaluator;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.UnaryOperator;
@@ -66,6 +70,29 @@ final class Differential {
       boolean invalidDates,
       int seeds,
       UnaryOperator<ExpressionDescription> tamper) {
+    return check(
+        shape, unflat, flat, invalidDates, seeds, tamper, List.of(), ParameterValues.empty());
+  }
+
+  /**
+   * {@link #check} for a shape over query parameters: the vector evaluator and the generated legs
+   * read {@code values} by the index of each name in {@code names}, and the row oracle reads the
+   * same values as row entries under the parameters' unique names.
+   */
+  static Stats check(
+      BoundExpression shape,
+      List<RandomBatch.Column> unflat,
+      List<RandomBatch.Column> flat,
+      boolean invalidDates,
+      int seeds,
+      UnaryOperator<ExpressionDescription> tamper,
+      List<String> names,
+      ParameterValues values) {
+    ExecutionParameters parameters = ExpressionMapper.executionParameters(names, values);
+    Map<String, Object> parameterRow = new HashMap<>();
+    for (String name : names) {
+      parameterRow.put("$" + name, RowReferenceEvaluator.literal(values.get(name)));
+    }
     long compared = 0;
     long failedSeeds = 0;
     ExpressionDescription description =
@@ -76,8 +103,10 @@ final class Differential {
           RandomBatch batch =
               RandomBatch.generate(seed, unflat, flat, invalidDates, governor, scope);
           ExpressionEvaluator evaluator =
-              ExpressionEvaluators.create(description, batch.chunks(), governor, scope)) {
-        long rows = compare(shape, batch, evaluator, "seed " + seed + " " + shape.render());
+              ExpressionEvaluators.create(
+                  description, batch.chunks(), parameters, governor, scope)) {
+        long rows =
+            compare(shape, batch, parameterRow, evaluator, "seed " + seed + " " + shape.render());
         compared += Math.max(rows, 0);
         failedSeeds += rows < 0 ? 1 : 0;
       }
@@ -91,6 +120,8 @@ final class Differential {
             shape,
             description,
             batch,
+            parameterRow,
+            parameters,
             unflat.size(),
             governor,
             scope,
@@ -114,6 +145,8 @@ final class Differential {
       BoundExpression shape,
       ExpressionDescription description,
       RandomBatch batch,
+      Map<String, Object> parameterRow,
+      ExecutionParameters parameters,
       int unflatColumns,
       MemoryGovernor governor,
       MemoryScope scope,
@@ -123,7 +156,7 @@ final class Differential {
       return;
     }
     RowReferenceEvaluator.BatchOutcome oracle =
-        RowReferenceEvaluator.evaluateBatch(shape, batch.rows());
+        RowReferenceEvaluator.evaluateBatch(shape, rows(batch, parameterRow));
     int[] positions = batch.positions();
     boolean flat = !readsChunk(description, 0);
     Set<Integer> flatChunks = Set.of(1, 2);
@@ -141,7 +174,8 @@ final class Differential {
       DataChunk chunk = batch.chunks().get(0);
       SelectionVector before = chunk.state().selection();
       long beforeCount = before.selectedCount();
-      WorkerContext worker = RegionHarness.workerOver(batch.chunks(), governor, scope, 3);
+      WorkerContext worker =
+          RegionHarness.workerOver(batch.chunks(), governor, scope, 3, parameters);
       try (OperatorLocalState state = stage.createLocalState(worker, oneBatch())) {
         boolean passed;
         try {
@@ -195,7 +229,7 @@ final class Differential {
                     List.of(0))),
             flatChunks);
     RegionStage stage = codegen.compile(projection).orElseThrow(() -> new AssertionError(context));
-    WorkerContext worker = RegionHarness.workerOver(batch.chunks(), governor, scope, 3);
+    WorkerContext worker = RegionHarness.workerOver(batch.chunks(), governor, scope, 3, parameters);
     try (OperatorLocalState state = stage.createLocalState(worker, oneBatch())) {
       try {
         state.getNextTuple();
@@ -250,6 +284,21 @@ final class Differential {
     };
   }
 
+  /** The batch's rows, each also holding the query parameters under their unique names. */
+  private static List<Map<String, Object>> rows(
+      RandomBatch batch, Map<String, Object> parameterRow) {
+    if (parameterRow.isEmpty()) {
+      return batch.rows();
+    }
+    List<Map<String, Object>> rows = new ArrayList<>(batch.rows().size());
+    for (Map<String, Object> row : batch.rows()) {
+      Map<String, Object> extended = new HashMap<>(row);
+      extended.putAll(parameterRow);
+      rows.add(extended);
+    }
+    return rows;
+  }
+
   private static Optional<DataPos> resolve(
       String name, List<RandomBatch.Column> unflat, List<RandomBatch.Column> flat) {
     for (int i = 0; i < unflat.size(); i++) {
@@ -267,9 +316,13 @@ final class Differential {
 
   /** The number of compared rows, or {@code -1} when the batch failed as the oracle did. */
   private static long compare(
-      BoundExpression shape, RandomBatch batch, ExpressionEvaluator evaluator, String context) {
+      BoundExpression shape,
+      RandomBatch batch,
+      Map<String, Object> parameterRow,
+      ExpressionEvaluator evaluator,
+      String context) {
     RowReferenceEvaluator.BatchOutcome oracle =
-        RowReferenceEvaluator.evaluateBatch(shape, batch.rows());
+        RowReferenceEvaluator.evaluateBatch(shape, rows(batch, parameterRow));
     int[] positions = batch.positions();
     long compared = 0;
     ExpressionEvaluationException failure = null;

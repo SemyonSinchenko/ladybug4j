@@ -89,7 +89,9 @@ class BinderModelTest {
             FunctionRegistry.builtIn(),
             (constant, pool) -> {
               throw new AssertionError("no list constants here");
-            });
+            },
+            List.of(),
+            ParameterValues.empty());
     QueryBinder binder = new QueryBinder(state);
     ExpressionBinder expressions = new ExpressionBinder(state);
     PropertyExpression p = property(null, A);
@@ -114,7 +116,9 @@ class BinderModelTest {
             FunctionRegistry.builtIn(),
             (constant, pool) -> {
               throw new AssertionError("no list constants here");
-            });
+            },
+            List.of(),
+            ParameterValues.empty());
     QueryBinder binder = new QueryBinder(state);
     LiteralExpression a = literal("_0_a", 1);
     LiteralExpression b = literal("_1_b", 2);

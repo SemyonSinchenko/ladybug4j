@@ -1,0 +1,104 @@
+package io.github.semyonsinchenko.ladybug4j.binder;
+
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * The query parameter values of one bind or execution, by parameter name: an untyped null ({@link
+ * BoundValue.NullValue}, typed {@code ANY}), {@code BOOL}, {@code INT64}, {@code DATE} or {@code
+ * STRING}. Other value kinds are rejected at construction.
+ *
+ * <p>Lifetime: immutable; safe to share between threads.
+ */
+public final class ParameterValues {
+
+  private static final ParameterValues EMPTY = new ParameterValues(Map.of());
+
+  private final Map<String, BoundValue> values;
+
+  private ParameterValues(Map<String, BoundValue> values) {
+    this.values = values;
+  }
+
+  public static ParameterValues empty() {
+    return EMPTY;
+  }
+
+  /** The values of {@code values}, keyed by non-empty names. */
+  public static ParameterValues of(Map<String, BoundValue> values) {
+    Map<String, BoundValue> copy = new LinkedHashMap<>();
+    for (Map.Entry<String, BoundValue> entry : values.entrySet()) {
+      String name = Objects.requireNonNull(entry.getKey(), "name");
+      if (name.isEmpty()) {
+        throw new IllegalArgumentException("a parameter name must not be empty");
+      }
+      BoundValue value = Objects.requireNonNull(entry.getValue(), "value");
+      typeOf(value);
+      copy.put(name, value);
+    }
+    return copy.isEmpty() ? EMPTY : new ParameterValues(Map.copyOf(copy));
+  }
+
+  /** The value of {@code name}, or {@code null} when none was supplied. */
+  public BoundValue get(String name) {
+    return values.get(name);
+  }
+
+  public boolean contains(String name) {
+    return values.containsKey(name);
+  }
+
+  public Map<String, BoundValue> asMap() {
+    return values;
+  }
+
+  /**
+   * The bound type of a supplied value: {@code ANY} for an untyped null, as native gives a null
+   * parameter value.
+   */
+  public static LogicalType typeOf(BoundValue value) {
+    return switch (value) {
+      case BoundValue.NullValue _ -> LogicalType.ANY;
+      case BoundValue.BooleanValue _ -> LogicalType.BOOL;
+      case BoundValue.Int64Value _ -> LogicalType.INT64;
+      case BoundValue.DateValue _ -> LogicalType.DATE;
+      case BoundValue.StringValue _ -> LogicalType.STRING;
+      case BoundValue.Int128Value _, BoundValue.StringListValue _ ->
+          throw new IllegalArgumentException("not a parameter value type: " + value);
+    };
+  }
+
+  /**
+   * The parameter signature of {@code names} under these values: the supplied type of each name, in
+   * the order of {@code names}. Every name must have a value.
+   */
+  public List<LogicalType> signature(List<String> names) {
+    LogicalType[] types = new LogicalType[names.size()];
+    for (int i = 0; i < types.length; i++) {
+      BoundValue value = values.get(names.get(i));
+      if (value == null) {
+        throw new IllegalArgumentException("no value for parameter " + names.get(i));
+      }
+      types[i] = typeOf(value);
+    }
+    return List.of(types);
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof ParameterValues that && values.equals(that.values);
+  }
+
+  @Override
+  public int hashCode() {
+    return values.hashCode();
+  }
+
+  @Override
+  public String toString() {
+    return "ParameterValues" + values.keySet();
+  }
+}

@@ -118,6 +118,7 @@ final class StageIRBuilder {
     return switch (description) {
       case ExpressionDescription.Reference reference -> reference(reference);
       case ExpressionDescription.Literal literal -> literal(literal);
+      case ExpressionDescription.Parameter parameter -> parameter(parameter);
       case ExpressionDescription.Function function ->
           function.kernel().capability() == VectorCapability.STRUCTURAL
               ? structural(function.kernel(), function.type(), function.source())
@@ -212,6 +213,35 @@ final class StageIRBuilder {
         ErrorBehavior.NEVER,
         SideEffect.NONE,
         literal.source());
+  }
+
+  /**
+   * A query parameter: its own slot, filled per execution from the parameter's index, never shared
+   * with a literal or another parameter node. An untyped null parameter ({@code ANY}) has no slot
+   * type and runs scalar.
+   */
+  private int parameter(ExpressionDescription.Parameter parameter) {
+    PhysicalTypeId physical = parameter.type().physicalType();
+    StageIR.SlotType type = physical == null ? null : StageIR.valueSlotType(physical);
+    if (type == null) {
+      return unsupported(parameter.type(), parameter.source());
+    }
+    int slot = slots.size();
+    slots.add(new StageIR.Slot(type, null, parameter.index()));
+    return node(
+        StageIR.Op.PARAMETER,
+        List.of(),
+        null,
+        slot,
+        -1,
+        parameter.type(),
+        physical,
+        true,
+        StageIR.Encoding.FLAT,
+        StageIR.FLAT,
+        ErrorBehavior.NEVER,
+        SideEffect.NONE,
+        parameter.source());
   }
 
   private int call(ExpressionDescription.Function function) {

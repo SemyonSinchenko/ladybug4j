@@ -634,6 +634,7 @@ final class GraphPatternBinder {
         }
       }
       case LiteralExpression _,
+          io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ParameterExpression _,
           io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression _,
           io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression _,
           io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LambdaExpression _,

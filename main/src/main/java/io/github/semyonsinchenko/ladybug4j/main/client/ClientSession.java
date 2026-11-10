@@ -3,14 +3,11 @@ package io.github.semyonsinchenko.ladybug4j.main.client;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
-import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
-import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
-import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.main.Connection;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
-import io.github.semyonsinchenko.ladybug4j.main.MainContracts;
 import io.github.semyonsinchenko.ladybug4j.main.PreparedStatement;
+import io.github.semyonsinchenko.ladybug4j.main.QueryParameters;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
 import io.github.semyonsinchenko.ladybug4j.parser.Completions;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
@@ -18,12 +15,14 @@ import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.UnaryOperator;
 import org.apache.arrow.c.ArrowArrayStream;
 import org.apache.arrow.c.Data;
 
@@ -76,6 +75,10 @@ public final class ClientSession implements AutoCloseable {
   private final boolean ownsDatabase;
   private final AtomicLong sequences = new AtomicLong();
   private final ConcurrentHashMap<Long, Entry> entries = new ConcurrentHashMap<>();
+
+  /** Parameter sets not yet consumed; their handles share the result handles' sequence. */
+  private final ConcurrentHashMap<Long, ParameterSet> parameterSets = new ConcurrentHashMap<>();
+
   private final AtomicBoolean closing = new AtomicBoolean();
   private volatile boolean closed;
 
@@ -205,19 +208,84 @@ public final class ClientSession implements AutoCloseable {
   }
 
   /**
-   * Parses, binds, plans, optimizes, maps, and lowers {@code query} on the calling thread and
-   * returns a handle in the prepared state; nothing runs until {@link #run}. A failed preparation
-   * creates no handle.
-   *
-   * @param paramsArrowStreamAddress zero for no parameters; any other value fails with {@code
-   *     LBJ-main-client-parameters} before parsing and is never dereferenced
+   * Creates an empty parameter set and returns its handle. A set lives until a {@link #prepare}
+   * consumes it, {@link #closeParameters} closes it, or the session closes.
    */
-  public long prepare(String query, long paramsArrowStreamAddress) {
+  public long createParameters() {
     requireOpen();
-    if (paramsArrowStreamAddress != 0) {
-      throw unsupported(
-          MainContracts.CLIENT_PARAMETERS,
-          "query parameters need parameter binding and Arrow import");
+    ParameterSet set = new ParameterSet(nextHandle());
+    parameterSets.put(set.handle, set);
+    // Pairs with close(), as in prepare: at least one side drops the set.
+    if (closed) {
+      parameterSets.remove(set.handle);
+      throw sessionClosed();
+    }
+    return set.handle;
+  }
+
+  /** Sets {@code name} to an untyped null in {@code parameters}, replacing any value. */
+  public void setNullParameter(long parameters, String name) {
+    resolveParameters(parameters).set(name, values -> values.withNull(name));
+  }
+
+  /** Sets {@code name} to a {@code BOOL} in {@code parameters}, replacing any value. */
+  public void setBoolParameter(long parameters, String name, boolean value) {
+    resolveParameters(parameters).set(name, values -> values.withBool(name, value));
+  }
+
+  /** Sets {@code name} to an {@code INT64} in {@code parameters}, replacing any value. */
+  public void setInt64Parameter(long parameters, String name, long value) {
+    resolveParameters(parameters).set(name, values -> values.withInt64(name, value));
+  }
+
+  /**
+   * Sets {@code name} to a {@code DATE} of {@code days} since 1970-01-01 in {@code parameters},
+   * replacing any value.
+   */
+  public void setDateParameter(long parameters, String name, int days) {
+    resolveParameters(parameters)
+        .set(name, values -> values.withDate(name, LocalDate.ofEpochDay(days)));
+  }
+
+  /**
+   * Sets {@code name} to a {@code STRING} in {@code parameters}, replacing any value.
+   *
+   * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a null value or one that
+   *     is not valid UTF-16; the set is unchanged
+   */
+  public void setStringParameter(long parameters, String name, String value) {
+    ParameterSet set = resolveParameters(parameters);
+    if (value == null) {
+      throw new ClientException(
+          ClientErrorCodes.INVALID_ARGUMENT, "the value of parameter " + name + " is null");
+    }
+    set.set(name, values -> values.withString(name, value));
+  }
+
+  /** Closes the parameter set {@code parameters}, which no prepare consumed. */
+  public void closeParameters(long parameters) {
+    ParameterSet set = resolveParameters(parameters);
+    parameterSets.remove(set.handle, set);
+  }
+
+  /**
+   * Parses, binds, plans, optimizes, maps, and lowers {@code query} with the values of the
+   * parameter set {@code parameters} on the calling thread and returns a handle in the prepared
+   * state; nothing runs until {@link #run}. A failed preparation creates no handle.
+   *
+   * @param parameters a parameter set handle, or zero for no values; a set is removed from the
+   *     session before anything else happens, so it is consumed whether preparation succeeds or
+   *     fails
+   */
+  public long prepare(String query, long parameters) {
+    requireOpen();
+    QueryParameters values = QueryParameters.empty();
+    if (parameters != 0) {
+      ParameterSet set = resolveParameters(parameters);
+      if (!parameterSets.remove(set.handle, set)) {
+        throw stale(parameters);
+      }
+      values = set.values();
     }
     if (query == null) {
       throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, "query is null");
@@ -225,13 +293,8 @@ public final class ClientSession implements AutoCloseable {
     Connection connection = null;
     try {
       connection = database.connect();
-      PreparedStatement statement = connection.prepare(query);
-      long sequence = sequences.incrementAndGet();
-      if (sequence > SEQUENCE_MASK) {
-        throw new ClientException(
-            ClientErrorCodes.INTERNAL, "client handle sequence of session is exhausted");
-      }
-      Entry entry = new Entry((sessionId << SEQUENCE_BITS) | sequence, connection, statement);
+      PreparedStatement statement = connection.prepare(query, values);
+      Entry entry = new Entry(nextHandle(), connection, statement);
       entries.put(entry.handle, entry);
       // Pairs with close(): it writes closed and then reads the table, while this writes the table
       // and then reads closed, so at least one side closes the entry.
@@ -250,6 +313,16 @@ public final class ClientSession implements AutoCloseable {
       }
       throw ClientErrors.map(failure);
     }
+  }
+
+  /** The next handle of this session's one sequence. */
+  private long nextHandle() {
+    long sequence = sequences.incrementAndGet();
+    if (sequence > SEQUENCE_MASK) {
+      throw new ClientException(
+          ClientErrorCodes.INTERNAL, "client handle sequence of session is exhausted");
+    }
+    return (sessionId << SEQUENCE_BITS) | sequence;
   }
 
   /**
@@ -650,6 +723,7 @@ public final class ClientSession implements AutoCloseable {
         failure = failure == null ? entryFailure : failure;
       }
     }
+    parameterSets.clear();
     if (ownsDatabase) {
       try {
         database.close();
@@ -734,9 +808,14 @@ public final class ClientSession implements AutoCloseable {
     return System.nanoTime() + database.options().execution().joinTimeout().toNanos();
   }
 
-  /** The number of handles in the table; for tests in this package. */
+  /** The number of result handles in the table; for tests in this package. */
   int openHandleCount() {
     return entries.size();
+  }
+
+  /** The number of parameter sets no prepare consumed and nobody closed. */
+  public int openParameterSetCount() {
+    return parameterSets.size();
   }
 
   /** Whether {@code handle} still holds its connection or its plan; for tests in this package. */
@@ -750,8 +829,30 @@ public final class ClientSession implements AutoCloseable {
     return database;
   }
 
-  /** The entry of {@code handle}, or the client error classifying it. */
+  /** The entry of result {@code handle}, or the client error classifying it. */
   private Entry resolve(long handle) {
+    requireIssued(handle);
+    Entry entry = entries.get(handle);
+    if (entry == null) {
+      throw parameterSets.containsKey(handle)
+          ? wrongKind(handle, "a parameter set")
+          : stale(handle);
+    }
+    return entry;
+  }
+
+  /** The parameter set of {@code handle}, or the client error classifying it. */
+  private ParameterSet resolveParameters(long handle) {
+    requireIssued(handle);
+    ParameterSet set = parameterSets.get(handle);
+    if (set == null) {
+      throw entries.containsKey(handle) ? wrongKind(handle, "a result") : stale(handle);
+    }
+    return set;
+  }
+
+  /** Fails unless this session issued {@code handle}. */
+  private void requireIssued(long handle) {
     requireOpen();
     if (handle <= 0) {
       throw invalid(handle);
@@ -768,25 +869,11 @@ public final class ClientSession implements AutoCloseable {
     if (sequence == 0 || sequence > sequences.get()) {
       throw invalid(handle);
     }
-    Entry entry = entries.get(handle);
-    if (entry == null) {
-      throw stale(handle);
-    }
-    return entry;
   }
 
   private void requireOpen() {
     if (closed) {
       throw sessionClosed();
-    }
-  }
-
-  /** The client error of the placeholder {@code entry}. */
-  private static ClientException unsupported(SupportEntry entry, String detail) {
-    try {
-      throw Placeholder.fail(entry, detail);
-    } catch (UnsupportedFeatureException failure) {
-      return ClientErrors.map(failure);
     }
   }
 
@@ -799,6 +886,11 @@ public final class ClientSession implements AutoCloseable {
         ClientErrorCodes.INVALID_HANDLE, "handle " + handle + " was never issued");
   }
 
+  private static ClientException wrongKind(long handle, String kind) {
+    return new ClientException(
+        ClientErrorCodes.INVALID_HANDLE, "handle " + handle + " is " + kind + " handle");
+  }
+
   private static ClientException stale(long handle) {
     return new ClientException(
         ClientErrorCodes.STALE_HANDLE, "handle " + handle + " was already closed");
@@ -808,6 +900,36 @@ public final class ClientSession implements AutoCloseable {
     return new ClientException(
         QueryExecutionException.CANCELLED,
         QueryExecutionException.CANCELLED + ": the run of handle " + handle + " was cancelled");
+  }
+
+  /**
+   * One parameter set: values by name, replaced as a whole under the set's lock, so a setter that
+   * fails leaves the set unchanged.
+   */
+  private static final class ParameterSet {
+
+    final long handle;
+    private QueryParameters values = QueryParameters.empty();
+
+    ParameterSet(long handle) {
+      this.handle = handle;
+    }
+
+    synchronized QueryParameters values() {
+      return values;
+    }
+
+    synchronized void set(String name, UnaryOperator<QueryParameters> update) {
+      if (name == null || name.isEmpty()) {
+        throw new ClientException(
+            ClientErrorCodes.INVALID_ARGUMENT, "a parameter name must not be null or empty");
+      }
+      try {
+        values = update.apply(values);
+      } catch (IllegalArgumentException invalid) {
+        throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, invalid.getMessage());
+      }
+    }
   }
 
   /** The lifecycle of one handle; every transition is a compare-and-set or a final get-and-set. */
@@ -861,7 +983,7 @@ public final class ClientSession implements AutoCloseable {
       try {
         PreparedStatement prepared = statement;
         if (ended.productionSucceeded() && prepared != null) {
-          profile = ClientTables.profile(prepared.plan(), ended.profile());
+          profile = ClientTables.profile(ended.plan(), ended.profile());
         }
       } catch (RuntimeException renderFailure) {
         // The handle then reports no profile; the stream is unaffected.

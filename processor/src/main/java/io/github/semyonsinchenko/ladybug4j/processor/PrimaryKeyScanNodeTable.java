@@ -145,7 +145,8 @@ public final class PrimaryKeyScanNodeTable implements PhysicalOperator {
       this.morsel = (SingleMorsel) worker.execution().sharedState(id);
       this.chunk = worker.chunk(chunkPosition);
       this.keyEvaluator =
-          ExpressionEvaluators.create(key, List.of(), worker.governor(), worker.scope());
+          ExpressionEvaluators.create(
+              key, List.of(), worker.parameters(), worker.governor(), worker.scope());
       try {
         keyEvaluator.evaluate();
         keyPosition = keyEvaluator.resultVector().state().selection().positionAt(0);
@@ -184,6 +185,10 @@ public final class PrimaryKeyScanNodeTable implements PhysicalOperator {
       }
       profile.add(QueryProfile.Metric.MORSELS, operatorId, 1);
       worker.morsels().morselClaimed(operatorId, 0, 1, rows == null ? null : rows.metrics());
+      // A null key, such as an untyped null parameter, equals no primary key.
+      if (keyEvaluator.resultVector().isNull(keyPosition)) {
+        return false;
+      }
       long offset = table.lookupPrimaryKey(keyEvaluator.resultVector(), keyPosition, readContext);
       IndexMetrics.Snapshot metrics = readContext.metrics().snapshot();
       profile.recordIndexMode(

@@ -15,6 +15,7 @@ import java.util.Map;
  *
  * @param names the query names, in query file order
  * @param cyphers the query texts, in query file order
+ * @param parameters each query's parameter values as query file JSON, in query file order
  * @param mode the execution mode
  * @param database the database file
  * @param threads the engine's workers per query; 0 for the engine default
@@ -28,6 +29,7 @@ import java.util.Map;
 record LoadSpec(
     List<String> names,
     List<String> cyphers,
+    List<Map<String, Object>> parameters,
     CodegenOptions.Mode mode,
     Path database,
     int threads,
@@ -41,7 +43,11 @@ record LoadSpec(
   LoadSpec {
     names = List.copyOf(names);
     cyphers = List.copyOf(cyphers);
-    if (names.isEmpty() || names.size() != cyphers.size() || clients < 1) {
+    parameters = List.copyOf(parameters);
+    if (names.isEmpty()
+        || names.size() != cyphers.size()
+        || names.size() != parameters.size()
+        || clients < 1) {
       throw new IllegalArgumentException(
           names.size() + " names, " + cyphers.size() + " texts, " + clients + " clients");
     }
@@ -56,6 +62,7 @@ record LoadSpec(
     Map<String, Object> json = new LinkedHashMap<>();
     json.put("names", new ArrayList<Object>(names));
     json.put("cyphers", new ArrayList<Object>(cyphers));
+    json.put("parameters", new ArrayList<Object>(parameters));
     json.put("mode", mode.name());
     json.put("database", database.toString());
     json.put("threads", threads);
@@ -68,6 +75,7 @@ record LoadSpec(
     return json;
   }
 
+  @SuppressWarnings("unchecked")
   static LoadSpec fromJson(Map<?, ?> json) {
     List<String> names = new ArrayList<>();
     for (Object name : (List<?>) json.get("names")) {
@@ -77,9 +85,14 @@ record LoadSpec(
     for (Object cypher : (List<?>) json.get("cyphers")) {
       cyphers.add((String) cypher);
     }
+    List<Map<String, Object>> parameters = new ArrayList<>();
+    for (Object values : (List<?>) json.get("parameters")) {
+      parameters.add((Map<String, Object>) values);
+    }
     return new LoadSpec(
         names,
         cyphers,
+        parameters,
         CodegenOptions.Mode.valueOf((String) json.get("mode")),
         Path.of((String) json.get("database")),
         ((Number) json.get("threads")).intValue(),

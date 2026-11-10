@@ -1,6 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ParameterExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import java.util.Objects;
 
@@ -18,21 +20,31 @@ public sealed interface PhysicalAlternative {
   String render();
 
   /**
-   * A single-table primary-key equality with a non-null constant: the scan may become a primary-key
-   * index lookup. Whether the index is native, rebuilt, or unavailable is decided later.
+   * A single-table primary-key equality with a non-null literal or a query parameter, which
+   * native's filter push-down treats as a constant: the scan may become a primary-key index lookup.
+   * A parameter key is read per execution, so the plan holds no value. Whether the index is native,
+   * rebuilt, or unavailable is decided later.
    */
-  record PrimaryKeyLookupCandidate(PropertyExpression key, LiteralExpression value)
+  record PrimaryKeyLookupCandidate(PropertyExpression key, BoundExpression value)
       implements PhysicalAlternative {
 
     public PrimaryKeyLookupCandidate {
       Objects.requireNonNull(key, "key");
-      Objects.requireNonNull(value, "value");
+      if (!isLookupKey(value)) {
+        throw new IllegalArgumentException("not a lookup key: " + value);
+      }
     }
 
     @Override
     public String render() {
       return "PrimaryKeyLookup(" + key.uniqueName() + "=" + value.render() + ")";
     }
+  }
+
+  /** Whether {@code value} can key a primary-key lookup: a non-null literal or a parameter. */
+  static boolean isLookupKey(BoundExpression value) {
+    return value instanceof LiteralExpression literal && !literal.isNull()
+        || value instanceof ParameterExpression;
   }
 
   /** The extension may read packed CSR adjacency (native {@code LogicalPackedExtend}). */

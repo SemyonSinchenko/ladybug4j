@@ -132,7 +132,9 @@ final class LoadWorker {
         entry.put("latency", null);
         entries[q] = entry;
         try {
-          PreparedStatement statement = connection.prepare(spec.cyphers().get(q));
+          PreparedStatement statement =
+              connection.prepare(
+                  spec.cyphers().get(q), BenchmarkParameters.values(spec.parameters().get(q)));
           drain.drain(connection.execute(statement), database);
           referenceRows[q] = drain.rows();
           referenceUnordered[q] = drain.unordered();
@@ -304,7 +306,9 @@ final class LoadWorker {
         PreparedStatement[] statements = new PreparedStatement[queries];
         for (int q = 0; q < queries; q++) {
           if (runnable[q]) {
-            statements[q] = connection.prepare(spec.cyphers().get(q));
+            statements[q] =
+                connection.prepare(
+                    spec.cyphers().get(q), BenchmarkParameters.values(spec.parameters().get(q)));
           }
         }
         counted = true;

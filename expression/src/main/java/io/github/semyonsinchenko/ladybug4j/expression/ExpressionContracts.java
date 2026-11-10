@@ -49,8 +49,19 @@ public final class ExpressionContracts {
           "ExpressionDescription",
           "LBJ-expression-description",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "literal, reference, function, CASE, lambda variable, and list lambda descriptions with"
-              + " complete logical types, structural equality, and cached hash codes");
+          "literal, query parameter, reference, function, CASE, lambda variable, and list lambda"
+              + " descriptions with complete logical types, structural equality, and cached hash"
+              + " codes");
+
+  /** Query parameter values of one execution. */
+  public static final SupportEntry EXECUTION_PARAMETERS =
+      implemented(
+          "expression",
+          "ExecutionParameters",
+          "LBJ-expression-execution-parameters",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "one execution's parameter values by index as literal constants (BOOL, INT64, DATE days,"
+              + " UTF-8 STRING, null), resolved once per evaluator into a flat literal");
 
   /** Input vector position. */
   public static final SupportEntry DATA_POS =
@@ -160,6 +171,7 @@ public final class ExpressionContracts {
         EXPRESSION_EVALUATOR,
         EXPRESSION_EVALUATORS,
         EXPRESSION_DESCRIPTION,
+        EXECUTION_PARAMETERS,
         DATA_POS,
         SOURCE_REF,
         EVALUATOR_FAMILY,

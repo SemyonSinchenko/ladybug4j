@@ -2297,7 +2297,10 @@ public final class PhysicalMapper {
           }
           yield -1;
         }
-        case ExpressionDescription.Literal _, ExpressionDescription.LambdaVariable _ -> -1;
+        case ExpressionDescription.Literal _,
+            ExpressionDescription.Parameter _,
+            ExpressionDescription.LambdaVariable _ ->
+            -1;
       };
     }
 
@@ -2336,7 +2339,9 @@ public final class PhysicalMapper {
           collectReferences(child, inputs, outputs);
         }
       }
-      case ExpressionDescription.Literal _, ExpressionDescription.LambdaVariable _ -> {}
+      case ExpressionDescription.Literal _,
+          ExpressionDescription.Parameter _,
+          ExpressionDescription.LambdaVariable _ -> {}
     }
   }
 

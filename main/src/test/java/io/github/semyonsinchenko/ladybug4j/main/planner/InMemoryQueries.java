@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.main.planner;
 
 import io.github.semyonsinchenko.ladybug4j.binder.Binder;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -40,6 +41,15 @@ public final class InMemoryQueries {
   /** The physical plan of {@code cypher}, mapped over the in-memory view. */
   public static PhysicalPlan map(
       InMemoryStorage storage, PlannerStatistics statistics, String cypher) {
+    return map(storage, statistics, cypher, ParameterValues.empty());
+  }
+
+  /** The physical plan of {@code cypher} bound with the parameter values {@code values}. */
+  public static PhysicalPlan map(
+      InMemoryStorage storage,
+      PlannerStatistics statistics,
+      String cypher,
+      ParameterValues values) {
     List<Statement> statements = Parser.parseQuery(cypher);
     if (statements.size() != 1) {
       throw new IllegalArgumentException("one statement, got " + statements.size());
@@ -49,7 +59,8 @@ public final class InMemoryQueries {
             statements.getFirst(),
             storage.catalog(),
             FunctionRegistry.builtIn(),
-            TestConstants.evaluator());
+            TestConstants.evaluator(),
+            values);
     LogicalPlan reference = Planner.plan(bound);
     LogicalPlan plan =
         Optimizer.optimize(bound, reference, Optional.of(statistics), statistics.snapshotId())

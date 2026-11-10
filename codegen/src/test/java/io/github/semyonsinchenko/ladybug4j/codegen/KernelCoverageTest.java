@@ -14,10 +14,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
+import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import io.github.semyonsinchenko.ladybug4j.processor.RegionHarness;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
@@ -108,6 +110,64 @@ class KernelCoverageTest {
     assertEquals(43 * 2, checked);
   }
 
+  /**
+   * Change 120: every fusable descriptor of two or more inputs whose last input type has a constant
+   * slot compiles with a query parameter as that operand, flat and unflat, and equals the scalar
+   * evaluators under the same execution values.
+   */
+  @Test
+  void everyFusableDescriptorWithAParameterOperandEqualsScalar() {
+    Utf8ConstantPool strings = new Utf8ConstantPool();
+    int checked = 0;
+    for (KernelDescriptor descriptor : KernelDescriptors.all()) {
+      if (descriptor.definition().isNone() || !descriptor.unfusableReason().isEmpty()) {
+        continue;
+      }
+      List<PhysicalTypeId> inputs = descriptor.inputTypes();
+      // A parameter as the only input would make the predicate flat; another test covers that.
+      if (inputs.size() < 2) {
+        continue;
+      }
+      PhysicalTypeId last =
+          inputs.getLast() == PhysicalTypeId.ANY ? PhysicalTypeId.INT64 : inputs.getLast();
+      Object value =
+          switch (logical(last)) {
+            case INT64 -> 3L;
+            case DATE -> 5;
+            case BOOL -> true;
+            case STRING -> strings.encode("a");
+            default -> null;
+          };
+      if (value == null) {
+        continue;
+      }
+      ExecutionParameters parameters = ExecutionParameters.of(new Object[] {value});
+      for (boolean flat : new boolean[] {false, true}) {
+        ExpressionStageRegion region = filterRegion(descriptor, flat, logical(last));
+        RegionCompilation compiled = TestStages.compile(region);
+        RegionHarness.Spec spec =
+            new RegionHarness.Spec(region, CHUNKS, List.of(batch(descriptor, flat)), List.of());
+        RegionHarness.Run scalar = RegionHarness.run(spec, StageBindings.NONE, 1, -1, parameters);
+        RegionHarness.Run generated =
+            RegionHarness.run(spec, TestStages.bind(compiled), 1, -1, parameters);
+        assertNull(scalar.failure(), () -> descriptor + " scalar: " + scalar.failure());
+        assertNull(generated.failure(), () -> descriptor + " generated: " + generated.failure());
+        assertEquals(scalar.snapshots(), generated.snapshots(), descriptor + " flat " + flat);
+        assertTrue(
+            generated
+                    .profile()
+                    .get(
+                        io.github.semyonsinchenko.ladybug4j.processor.QueryProfile.Metric
+                            .GENERATED_BATCHES,
+                        1)
+                > 0,
+            descriptor + " flat " + flat);
+        checked++;
+      }
+    }
+    assertTrue(checked >= 40, "checked " + checked);
+  }
+
   /** A fixed-width CASE compiles as a one-node region, flat and unflat, and equals scalar. */
   @Test
   void aFixedWidthCaseCompilesFlatAndUnflatAndEqualsScalar() {
@@ -158,12 +218,29 @@ class KernelCoverageTest {
 
   /** A one-node filter region over the descriptor's physical input types. */
   private static ExpressionStageRegion filterRegion(KernelDescriptor descriptor, boolean flat) {
+    return filterRegion(descriptor, flat, null);
+  }
+
+  /**
+   * A one-node filter region over the descriptor's physical input types; with {@code parameter}
+   * non-null, the last input is query parameter 0 of that type instead of a column.
+   */
+  private static ExpressionStageRegion filterRegion(
+      KernelDescriptor descriptor, boolean flat, LogicalTypeId parameter) {
     List<ExpressionDescription> children = new ArrayList<>();
     List<PhysicalTypeId> inputs = descriptor.inputTypes();
     for (int i = 0; i < inputs.size(); i++) {
       PhysicalTypeId type =
           inputs.get(i) == PhysicalTypeId.ANY ? PhysicalTypeId.INT64 : inputs.get(i);
       LogicalTypeId logical = logical(type);
+      if (parameter != null && i == inputs.size() - 1) {
+        children.add(
+            new ExpressionDescription.Parameter(
+                io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.of(logical),
+                0,
+                TestRegions.source("$p")));
+        continue;
+      }
       int chunk = flat ? 1 : 0;
       int slot = slot(logical);
       children.add(ref(logical, chunk, slot));

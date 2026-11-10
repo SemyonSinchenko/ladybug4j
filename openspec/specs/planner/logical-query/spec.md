@@ -130,7 +130,7 @@ Every operator SHALL publish a schema of factorization groups. Each group record
 
 ### Requirement: Physical alternatives are annotations
 The plan SHALL record, without choosing, which physical access forms are legal:
-- node scan, or primary-key index lookup for a single-table primary-key equality with a constant;
+- node scan, or primary-key index lookup for a single-table primary-key equality with a literal or a query parameter;
 - extension, or packed CSR extension;
 - hash join, or intersection for cycle closure;
 - semi-mask eligibility;
@@ -153,6 +153,15 @@ AST and bound nodes MUST NOT carry these choices. The planner never chooses a fo
 #### Scenario: Chosen form replaces its candidate
 - **WHEN** a test turns the `post` scan of benchmark query 3 into a chosen primary-key scan and keeps the lookup candidate on it
 - **THEN** every checkpoint rejects the plan
+
+
+#### Scenario: Parameter lookup candidate
+- **WHEN** `MATCH (p:Post) WHERE p.ID = $id RETURN p.ID` is planned with `id` as an `INT64`
+- **THEN** the scan of `p` is annotated with a primary-key lookup candidate whose key is the parameter, and the plan is the same for every `INT64` value of `id`
+
+#### Scenario: Untyped null parameter lookup
+- **WHEN** the same query is planned and executed with `id` as an untyped null
+- **THEN** the parameter takes the key's type, the scan is annotated with the same lookup candidate, and the query returns no rows
 
 ### Requirement: Join-order alternatives
 The planner SHALL enumerate legal plans for each query graph. Each plan uses a start scan, extensions, multi-key hash joins, intersections, and primary-key lookup joins, within the native enumeration limits. Every enumerated plan SHALL satisfy the same schema and coverage rules as the reference plan. Truncation at a limit SHALL be reported, never silent. Intersection candidates SHALL treat a node as connected when it is an endpoint of a selected relationship, as `v0.22.1` does.

@@ -117,7 +117,47 @@ def load(library_path: str):
     lib.lbug_value_to_string.restype = ctypes.c_void_p
     lib.lbug_query_result_get_num_tuples.restype = ctypes.c_uint64
     lib.lbug_connection_set_max_num_thread_for_exec.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
+    statement = ctypes.POINTER(PreparedStatement)
+    lib.lbug_prepared_statement_bind_bool.argtypes = [statement, ctypes.c_char_p, ctypes.c_bool]
+    lib.lbug_prepared_statement_bind_int64.argtypes = [statement, ctypes.c_char_p, ctypes.c_int64]
+    lib.lbug_prepared_statement_bind_date.argtypes = [statement, ctypes.c_char_p, Date]
+    lib.lbug_prepared_statement_bind_string.argtypes = [statement, ctypes.c_char_p, ctypes.c_char_p]
+    lib.lbug_prepared_statement_bind_value.argtypes = [
+        statement, ctypes.c_char_p, ctypes.POINTER(Value)
+    ]
+    for name in ("bool", "int64", "date", "string", "value"):
+        getattr(lib, f"lbug_prepared_statement_bind_{name}").restype = ctypes.c_int
+    lib.lbug_value_create_null.restype = ctypes.POINTER(Value)
+    lib.lbug_value_destroy.argtypes = [ctypes.POINTER(Value)]
     return lib
+
+
+def bind_parameters(lib, statement: PreparedStatement, parameters: dict) -> None:
+    """Bind `{name: {type: value}}` through the typed C API calls; `ANY` is an untyped null."""
+    import datetime
+
+    for name, typed in parameters.items():
+        ((type_name, value),) = typed.items()
+        key = name.encode()
+        if type_name == "BOOL":
+            state = lib.lbug_prepared_statement_bind_bool(ctypes.byref(statement), key, value)
+        elif type_name == "INT64":
+            state = lib.lbug_prepared_statement_bind_int64(ctypes.byref(statement), key, value)
+        elif type_name == "DATE":
+            days = (datetime.date.fromisoformat(value) - datetime.date(1970, 1, 1)).days
+            state = lib.lbug_prepared_statement_bind_date(ctypes.byref(statement), key, Date(days))
+        elif type_name == "STRING":
+            state = lib.lbug_prepared_statement_bind_string(
+                ctypes.byref(statement), key, value.encode()
+            )
+        elif type_name == "ANY":
+            null = lib.lbug_value_create_null()
+            state = lib.lbug_prepared_statement_bind_value(ctypes.byref(statement), key, null)
+            lib.lbug_value_destroy(null)
+        else:
+            raise SystemExit(f"parameter {name}: unknown type {type_name}")
+        if state != 0:
+            raise SystemExit(f"binding parameter {name} failed")
 
 
 def column_types(lib, result: QueryResult) -> list[str]:

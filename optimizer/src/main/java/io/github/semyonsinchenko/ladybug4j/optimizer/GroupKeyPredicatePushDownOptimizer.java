@@ -110,7 +110,8 @@ final class GroupKeyPredicatePushDownOptimizer extends NativePass {
     if (keyNames.contains(expression.uniqueName())) {
       return true;
     }
-    if (expression instanceof LiteralExpression) {
+    if (expression instanceof LiteralExpression
+        || expression instanceof BoundExpression.ParameterExpression) {
       return true;
     }
     if (expression instanceof AggregateFunctionExpression) {

@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedFunctionExpre
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLambdaExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedOperatorExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedParameterExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedPropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedSubqueryExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedVariableExpression;
@@ -34,8 +35,11 @@ import io.github.semyonsinchenko.ladybug4j.parser.query.SingleQuery;
 import io.github.semyonsinchenko.ladybug4j.parser.query.SortItem;
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.TokenStream;
@@ -56,6 +60,9 @@ final class Transformer {
 
   private final InputPositions positions;
   private final TokenStream tokens;
+
+  /** Parameters of the statement being transformed, in transformation order. */
+  private final List<ParsedParameterExpression> parameters = new ArrayList<>();
 
   Transformer(InputPositions positions, TokenStream tokens) {
     this.positions = positions;
@@ -138,6 +145,7 @@ final class Transformer {
   // Queries and clauses
 
   private RegularQuery transformQuery(CypherParser.OC_QueryContext ctx) {
+    parameters.clear();
     CypherParser.OC_RegularQueryContext regularQuery = ctx.oC_RegularQuery();
     if (!regularQuery.oC_Return().isEmpty()) {
       throw new IllegalStateException("RETURN-not-at-end must have been reported by the parser");
@@ -146,7 +154,24 @@ final class Transformer {
     if (!regularQuery.oC_Union().isEmpty()) {
       throw unsupported(UnsupportedSyntax.UNION, regularQuery.oC_Union(0));
     }
-    return new RegularQuery(List.of(singleQuery), List.of(), span(ctx));
+    return new RegularQuery(List.of(singleQuery), List.of(), firstParameters(), span(ctx));
+  }
+
+  /**
+   * The first occurrence of each parameter name of the statement, in source order. Clauses are not
+   * always transformed in source order, so the order comes from the spans.
+   */
+  private List<ParsedParameterExpression> firstParameters() {
+    List<ParsedParameterExpression> bySource = new ArrayList<>(parameters);
+    bySource.sort(Comparator.comparingInt(parameter -> parameter.span().startOffset()));
+    Set<String> names = new HashSet<>();
+    List<ParsedParameterExpression> first = new ArrayList<>();
+    for (ParsedParameterExpression parameter : bySource) {
+      if (names.add(parameter.name())) {
+        first.add(parameter);
+      }
+    }
+    return first;
   }
 
   private SingleQuery transformSingleQuery(CypherParser.OC_SingleQueryContext ctx) {
@@ -774,6 +799,18 @@ final class Transformer {
     return result;
   }
 
+  /** Native {@code transformParameterExpression}: the name keeps backquotes, as native's does. */
+  private ParsedExpression transformParameter(CypherParser.OC_ParameterContext ctx) {
+    String name =
+        ctx.oC_SymbolicName() != null
+            ? ctx.oC_SymbolicName().getText()
+            : ctx.DecimalInteger().getText();
+    ParsedParameterExpression parameter =
+        new ParsedParameterExpression(name, ctx.getText(), span(ctx));
+    parameters.add(parameter);
+    return parameter;
+  }
+
   private ParsedExpression transformAtom(CypherParser.OC_AtomContext ctx) {
     if (ctx.oC_Literal() != null) {
       if (ctx.oC_Literal().iC_StructLiteral() != null) {
@@ -782,7 +819,7 @@ final class Transformer {
       }
       return transformLiteral(ctx.oC_Literal());
     } else if (ctx.oC_Parameter() != null) {
-      throw unsupported(UnsupportedSyntax.PARAMETER, ctx);
+      return transformParameter(ctx.oC_Parameter());
     } else if (ctx.oC_CaseExpression() != null) {
       return transformCaseExpression(ctx.oC_CaseExpression());
     } else if (ctx.oC_ParenthesizedExpression() != null) {

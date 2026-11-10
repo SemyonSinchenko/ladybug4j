@@ -164,8 +164,47 @@ def open_session(path: str, memory_budget: int, threads: int, codegen: str) -> S
     return Session(call(lambda: _client_session().open(path, memory_budget, threads, codegen)))
 
 
-def prepare(session: Session, query: str) -> int:
-    return int(call(lambda: session._java.prepare(query, 0)))
+def prepare(session: Session, query: str, parameters: list[tuple[str, str, object]] | None = None) -> int:
+    """Prepares ``query`` with ``parameters``, ``(kind, name, value)`` triples of the kinds
+    ``null``, ``bool``, ``int64``, ``date`` (days since 1970-01-01) and ``string``.
+
+    The values travel in a Java parameter set, which the Java prepare consumes whether it
+    succeeds or fails; the set is closed here if anything fails before that.
+    """
+    if not parameters:
+        return int(call(lambda: session._java.prepare(query, 0)))
+    handle = int(call(lambda: session._java.createParameters()))
+    try:
+        for kind, name, value in parameters:
+            _set_parameter(session, handle, kind, name, value)
+    except BaseException:
+        try:
+            call(lambda: session._java.closeParameters(handle))
+        except Exception:  # noqa: BLE001 - the original failure is the one to report
+            pass
+        raise
+    return int(call(lambda: session._java.prepare(query, handle)))
+
+
+def _set_parameter(session: Session, handle: int, kind: str, name: str, value: object) -> None:
+    java = session._java
+    if kind == "null":
+        call(lambda: java.setNullParameter(handle, name))
+    elif kind == "bool":
+        call(lambda: java.setBoolParameter(handle, name, value))
+    elif kind == "int64":
+        call(lambda: java.setInt64Parameter(handle, name, value))
+    elif kind == "date":
+        call(lambda: java.setDateParameter(handle, name, value))
+    elif kind == "string":
+        call(lambda: java.setStringParameter(handle, name, value))
+    else:
+        raise ValueError(f"unknown parameter kind {kind!r}")
+
+
+def open_parameter_sets(session: Session) -> int:
+    """The number of parameter sets the session holds; for tests."""
+    return int(call(lambda: session._java.openParameterSetCount()))
 
 
 def run(session: Session, handle: int) -> None:

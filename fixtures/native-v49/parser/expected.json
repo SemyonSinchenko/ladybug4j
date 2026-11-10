@@ -2483,16 +2483,96 @@
       }
     },
     {
-      "id": "unsupported-parameter",
-      "intent": "unsupported",
-      "query": "MATCH (a:Person) WHERE a.x = $p RETURN a.ID",
-      "feature": "PARAMETER",
-      "span": "$p",
+      "id": "parameter-named",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) WHERE a.ID = $id RETURN a.ID",
       "oracle": {
         "outcome": "parsed",
         "message": null,
         "line": 0,
         "offset": 0,
+        "columns": [
+          "a.ID"
+        ]
+      }
+    },
+    {
+      "id": "parameter-numbered",
+      "intent": "parsed",
+      "query": "RETURN $1 + 1",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "$_0_"
+        ]
+      }
+    },
+    {
+      "id": "parameter-backquoted",
+      "intent": "parsed",
+      "query": "RETURN $`my p`",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "$_0_"
+        ]
+      }
+    },
+    {
+      "id": "parameter-in-property-map",
+      "intent": "parsed",
+      "query": "MATCH (p:Person {ID: $id}) RETURN p.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "p.ID"
+        ]
+      }
+    },
+    {
+      "id": "parameter-in-subquery",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) WHERE b.ID = $id } RETURN a.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "a.ID"
+        ]
+      }
+    },
+    {
+      "id": "parameter-skip-limit",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) RETURN a.ID ORDER BY a.ID SKIP $s LIMIT $n",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "error-parameter-as-property-map",
+      "intent": "parser-error",
+      "query": "MATCH (n $p) RETURN n",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: Invalid input <MATCH (n $>: expected rule oC_SingleQuery (line: 1, offset: 9)\n\"MATCH (n $p) RETURN n\"\n          ^",
+        "line": 1,
+        "offset": 9,
         "columns": null
       }
     },
@@ -2745,12 +2825,12 @@
     {
       "id": "unsupported-first-in-source-order",
       "intent": "unsupported",
-      "query": "MATCH (a:Person) WHERE a.x = $p RETURN a.ID + 1",
-      "feature": "PARAMETER",
-      "span": "$p",
+      "query": "MATCH (a:Person) WHERE a.x & 1 = 0 RETURN a.ID!",
+      "feature": "BITWISE_OPERATOR",
+      "span": "a.x & 1",
       "oracle": {
         "outcome": "parsed",
-        "message": null,
+        "message": "Binder exception: Cannot find property x for a.",
         "line": 0,
         "offset": 0,
         "columns": null

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
+import io.github.semyonsinchenko.ladybug4j.main.QueryParameters;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -13,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -223,6 +225,29 @@ class RunnerArgumentsTest {
     assertEquals("second", file.entries().get(1).name());
     assertEquals("MATCH (p:Person)\nRETURN p.ID", file.entries().get(1).cypher());
     assertEquals(42L, file.entries().get(1).parameters().get("id"));
+  }
+
+  @Test
+  void typedParameterValues() throws IOException {
+    QueryFile file =
+        QueryFile.read(
+            queries(
+                "{\"name\": \"typed\", \"cypher\": \"RETURN $id, $name, $flag, $none, $since\","
+                    + " \"parameters\": {\"id\": 42, \"name\": \"Ann\", \"flag\": true,"
+                    + " \"none\": null, \"since\": {\"date\": \"2011-01-01\"}}},"
+                    + "{\"name\": \"fraction\", \"cypher\": \"RETURN $x\","
+                    + " \"parameters\": {\"x\": 0.5}}"));
+    QueryFile.Entry typed = file.entries().get(0);
+    assertEquals(null, typed.unmappable());
+    assertEquals(
+        QueryParameters.empty()
+            .withInt64("id", 42)
+            .withString("name", "Ann")
+            .withBool("flag", true)
+            .withNull("none")
+            .withDate("since", LocalDate.of(2011, 1, 1)),
+        BenchmarkParameters.values(typed.parameters()));
+    assertTrue(file.entries().get(1).unmappable().contains("parameter x"));
   }
 
   @Test

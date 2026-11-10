@@ -2077,3 +2077,139 @@
 - id: case-whitespace-raw-name
   intent: bound
   query: "MATCH (p:Person) RETURN CASE  WHEN p.ID > 1 THEN 1 END AS c, CASE  WHEN p.ID > 1 THEN 1 END"
+
+# Change 120: query parameters, bound through the C API's typed bind calls before execution.
+# `parameters` maps each name to {type: value}; ANY is an untyped null, DATE an ISO date.
+- id: param-types
+  intent: bound
+  query: "RETURN $b, $i, $s, $d"
+  parameters: {"b": {"BOOL": true}, "i": {"INT64": -7}, "s": {"STRING": "x"}, "d": {"DATE": "2011-01-01"}}
+- id: param-numbered
+  intent: bound
+  query: "RETURN $1 + 1"
+  parameters: {"1": {"INT64": 2}}
+- id: param-backquoted
+  intent: bound
+  query: "RETURN $`my p`"
+  parameters: {"`my p`": {"INT64": 2}}
+- id: param-untyped-null-comparison
+  intent: bound
+  query: "MATCH (a:Person) WHERE a.ID = $n RETURN a.ID"
+  parameters: {"n": {"ANY": null}}
+- id: param-untyped-null-return
+  intent: bound
+  query: "RETURN $n"
+  parameters: {"n": {"ANY": null}}
+- id: param-untyped-null-retyped-for-later-uses
+  intent: bound
+  query: "RETURN $n = 1, $n"
+  parameters: {"n": {"ANY": null}}
+- id: param-untyped-null-retyped-by-is-null
+  intent: binder-error
+  query: "RETURN $n IS NULL, $n + 1"
+  parameters: {"n": {"ANY": null}}
+  span: "$n + 1"
+- id: param-typed-comparisons
+  intent: bound
+  query: "MATCH (a:Person) WHERE a.birthday = $d AND a.firstName = $s AND a.ID = $i RETURN a.ID"
+  parameters: {"d": {"DATE": "2011-01-01"}, "s": {"STRING": "A"}, "i": {"INT64": 1}}
+- id: param-ill-typed-list
+  intent: binder-error
+  query: "RETURN [1, $s]"
+  parameters: {"s": {"STRING": "1"}}
+  span: "$s"
+- id: param-ill-typed-comparison
+  intent: binder-error
+  query: "MATCH (a:Person) WHERE a.ID = $b RETURN a.ID"
+  parameters: {"b": {"BOOL": true}}
+  span: "a.ID = $b"
+- id: param-ill-typed-function
+  intent: binder-error
+  query: "RETURN $s + 1"
+  parameters: {"s": {"STRING": "1"}}
+  span: "$s + 1"
+- id: param-runtime-cast-comparison
+  intent: unsupported
+  feature: LBJ-binder-unsupported-casts
+  query: "MATCH (a:Person) WHERE a.ID = $s RETURN a.ID"
+  parameters: {"s": {"STRING": "1"}}
+- id: param-runtime-cast-contains
+  intent: unsupported
+  feature: LBJ-binder-unsupported-casts
+  query: "RETURN $i CONTAINS 'a'"
+  parameters: {"i": {"INT64": 1}}
+- id: param-missing
+  intent: plain-error
+  query: "MATCH (a:Person) WHERE a.ID = $n RETURN a.ID"
+  span: "$n"
+- id: param-unused-value
+  intent: bound
+  query: "RETURN $a"
+  parameters: {"a": {"INT64": 1}, "z": {"STRING": "u"}}
+- id: param-not-folded
+  intent: bound
+  query: "RETURN $a + 1"
+  parameters: {"a": {"INT64": 1}}
+- id: param-not-simplified
+  intent: bound
+  query: "MATCH (a:Person) WHERE $flag AND a.ID > 0 RETURN a.ID"
+  parameters: {"flag": {"BOOL": true}}
+- id: param-in-property-map
+  intent: bound
+  query: "MATCH (p:Person {ID: $id}) RETURN p.ID"
+  parameters: {"id": {"INT64": 1}}
+- id: param-in-exists
+  intent: bound
+  query: "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) WHERE b.ID = $id } RETURN a.ID"
+  parameters: {"id": {"INT64": 1}}
+- id: param-in-count
+  intent: bound
+  query: "MATCH (a:Person) RETURN COUNT { MATCH (a)-[:knows]->(b:Person) WHERE b.ID > $id } AS c"
+  parameters: {"id": {"INT64": 1}}
+- id: param-in-with
+  intent: bound
+  query: "MATCH (a:Person) WITH a, $x AS x RETURN a.ID, x"
+  parameters: {"x": {"STRING": "s"}}
+- id: param-in-case
+  intent: bound
+  query: "RETURN CASE WHEN $f THEN $a ELSE 0 END"
+  parameters: {"f": {"BOOL": true}, "a": {"INT64": 4}}
+- id: param-in-lambda-body
+  intent: beyond-native
+  native-failure: assertion
+  query: "RETURN list_filter([1, 2, 3], x -> x > $min)"
+  parameters: {"min": {"INT64": 1}}
+- id: param-in-quantifier-body
+  intent: beyond-native
+  native-failure: assertion
+  query: "RETURN all(x IN [1, 2] WHERE x > $p)"
+  parameters: {"p": {"INT64": 0}}
+- id: param-limit
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.ID ORDER BY p.ID LIMIT $n"
+  parameters: {"n": {"INT64": 3}}
+- id: param-skip-negative
+  intent: runtime-error
+  query: "MATCH (p:Person) RETURN p.ID ORDER BY p.ID SKIP $n"
+  parameters: {"n": {"INT64": -1}}
+  span: "$n"
+- id: param-limit-string
+  intent: runtime-error
+  query: "MATCH (p:Person) RETURN p.ID ORDER BY p.ID LIMIT $n"
+  parameters: {"n": {"STRING": "3"}}
+  span: "$n"
+- id: param-limit-untyped-null
+  intent: runtime-error
+  query: "MATCH (p:Person) RETURN p.ID ORDER BY p.ID LIMIT $n"
+  parameters: {"n": {"ANY": null}}
+  span: "$n"
+- id: param-top-k-checks-limit-first
+  intent: runtime-error
+  query: "MATCH (p:Person) RETURN p.ID ORDER BY p.ID SKIP $s LIMIT $l"
+  parameters: {"s": {"ANY": null}, "l": {"ANY": null}}
+  span: "$l"
+- id: param-limit-checks-skip-first
+  intent: runtime-error
+  query: "MATCH (p:Person) RETURN p.ID SKIP $s LIMIT $l"
+  parameters: {"s": {"ANY": null}, "l": {"ANY": null}}
+  span: "$s"

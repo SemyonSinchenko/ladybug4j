@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedFunctionExpre
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLambdaExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedOperatorExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedParameterExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedPropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedSubqueryExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedVariableExpression;
@@ -217,6 +218,7 @@ final class AstRenderer {
           case ParsedLambdaExpression lambda ->
               "Lambda variables=" + quote(String.join(",", lambda.variableNames()));
           case ParsedSubqueryExpression subquery -> "Subquery type=" + subquery.subqueryType();
+          case ParsedParameterExpression parameter -> "Parameter name=" + quote(parameter.name());
           case ParsedCaseExpression caseExpression ->
               "Case operand="
                   + caseExpression.caseOperand().isPresent()

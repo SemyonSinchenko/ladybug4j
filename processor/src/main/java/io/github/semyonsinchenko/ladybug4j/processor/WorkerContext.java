@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
 import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
 import java.util.ArrayList;
 import java.util.List;
@@ -95,6 +96,10 @@ public final class WorkerContext {
   }
 
   /** The worker's scope; owners registered here are released when the task's worker ends. */
+  public ExecutionParameters parameters() {
+    return execution.parameters();
+  }
+
   public MemoryScope scope() {
     return scope;
   }

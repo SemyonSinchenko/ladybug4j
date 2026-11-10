@@ -81,7 +81,11 @@ public final class Projection implements PhysicalOperator {
       for (Computed expression : computed) {
         ExpressionEvaluator evaluator =
             ExpressionEvaluators.create(
-                expression.description(), worker.chunks(), worker.governor(), worker.scope());
+                expression.description(),
+                worker.chunks(),
+                worker.parameters(),
+                worker.governor(),
+                worker.scope());
         evaluators.add(evaluator);
         DataPos target = expression.target();
         if (expression.flat()) {

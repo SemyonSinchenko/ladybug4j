@@ -1,10 +1,12 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -48,12 +50,35 @@ final class BindingState {
    */
   Map<String, String> projectionAggregateNames = new HashMap<>();
 
+  /** The statement's parameter names in source order; a parameter's index is its position. */
+  final List<String> parameterNames;
+
+  /** The supplied parameter values; only {@code SKIP}/{@code LIMIT} read a value. */
+  final ParameterValues parameters;
+
+  /**
+   * The current type of each untyped-null parameter a static cast retyped. Native's occurrences of
+   * one parameter share one value object, and {@code ParameterExpression::cast} retypes it, so a
+   * later occurrence binds with the new type.
+   */
+  final Map<String, LogicalType> retypedParameters = new HashMap<>();
+
+  /** Whether binding read a parameter value ({@link BoundStatement#valueDependent()}). */
+  boolean valueDependent;
+
   private int lastExpressionId;
 
-  BindingState(Catalog catalog, FunctionRegistry registry, ConstantEvaluator constantEvaluator) {
+  BindingState(
+      Catalog catalog,
+      FunctionRegistry registry,
+      ConstantEvaluator constantEvaluator,
+      List<String> parameterNames,
+      ParameterValues parameters) {
     this.catalog = catalog;
     this.registry = registry;
     this.constantEvaluator = constantEvaluator;
+    this.parameterNames = List.copyOf(parameterNames);
+    this.parameters = parameters;
   }
 
   /** Native {@code Binder::getUniqueExpressionName}: {@code "_" + id++ + "_" + name}. */

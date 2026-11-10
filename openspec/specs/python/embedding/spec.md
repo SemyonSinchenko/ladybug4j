@@ -209,8 +209,8 @@ The package SHALL offer `Database(path, *, threads=None, codegen=None)` with `me
 - **THEN** the result, connection, and database are closed, the session's `CLIENT_RESULTS` holders are gone, and a table read inside the blocks stays readable
 
 #### Scenario: Parameters
-- **WHEN** `execute` is called with a non-empty `parameters` mapping
-- **THEN** it fails with the client-session parameter diagnostic `LBJ-main-client-parameters` and nothing is prepared, while `None` and an empty mapping run the query
+- **WHEN** `execute("MATCH (p:Person) WHERE p.ID = $id RETURN p.ID", {"id": 42})` is called on a committed fixture database
+- **THEN** the result holds the row for `ID` 42, while `None` and an empty mapping run a query without parameters as before
 
 ### Requirement: Database engine options
 `Database` SHALL accept the keyword options `threads` and `codegen`. `threads` SHALL be a positive worker count, by default the engine default. `codegen` SHALL be one of `interpreted`, `eager`, `tiered`, and `verify`, by default `interpreted`, where `verify` is eager compilation with scalar verification. Invalid values SHALL fail with `LBJ-python-invalid-argument` before anything is opened.
@@ -440,3 +440,30 @@ The pytest suite SHALL exercise, with fixed seeds and bounded timeouts: arrays r
 #### Scenario: Profile memory is released
 - **WHEN** a profiled query is read to its end and the result and every table read from it are released
 - **THEN** `CLIENT_RESULTS` current bytes return to their value before the query
+
+### Requirement: Parameter value mapping
+`execute` SHALL map each parameter value by its Python type: `None` to an untyped null, `bool` to `BOOL`, `int` to `INT64`, `str` to `STRING`, and `datetime.date` that is not a `datetime.datetime` to `DATE`. Other types SHALL fail with the parameter-type unsupported-feature error before anything is prepared. Keys MUST be `str`.
+
+#### Scenario: Supported values round-trip
+- **WHEN** `RETURN $b, $i, $s, $d, $n` is executed with `True`, `-7`, `"Grüße"`, `date(2011, 1, 1)` and `None`
+- **THEN** the Arrow table has columns `$b`, `$i`, `$s`, `$d` and `$n` holding those values as `bool`, `int64`, `large_utf8`, `date32` and a null
+
+#### Scenario: Boolean is not an integer
+- **WHEN** `True` is passed where an `INT64` comparison is needed
+- **THEN** it is sent as `BOOL`, and binding fails with native's message for that comparison
+
+#### Scenario: Integer out of range
+- **WHEN** an `int` outside the `INT64` range is passed
+- **THEN** `execute` raises a query error naming the parameter before anything is prepared
+
+#### Scenario: Unsupported value type
+- **WHEN** a `float`, `datetime.datetime`, `list`, `dict` or `Decimal` value is passed
+- **THEN** `execute` raises `UnsupportedFeatureError` with the parameter-type diagnostic naming the parameter and the Python type, and nothing is prepared
+
+#### Scenario: Non-string key
+- **WHEN** a mapping with a non-`str` key is passed
+- **THEN** `execute` raises `TypeError` before anything is prepared
+
+#### Scenario: One parameter set per execute
+- **WHEN** `execute` with parameters succeeds or fails at any step
+- **THEN** the session holds no parameter set afterwards

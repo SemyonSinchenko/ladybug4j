@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProcessor;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
@@ -48,6 +49,7 @@ final class StreamingExecution implements QueryProcessor.ProductionEnd {
   private final Database database;
   private final Connection connection;
   private final PreparedStatement statement;
+  private final PhysicalPlan plan;
   private final QueryEvent event;
   private final CallerTiming callerTiming;
   private final ReadOnlyTransaction transaction;
@@ -59,6 +61,7 @@ final class StreamingExecution implements QueryProcessor.ProductionEnd {
       Database database,
       Connection connection,
       PreparedStatement statement,
+      PhysicalPlan plan,
       QueryEvent event,
       CallerTiming callerTiming,
       ReadOnlyTransaction transaction,
@@ -68,6 +71,7 @@ final class StreamingExecution implements QueryProcessor.ProductionEnd {
     this.database = database;
     this.connection = connection;
     this.statement = statement;
+    this.plan = plan;
     this.event = event;
     this.callerTiming = callerTiming;
     this.transaction = transaction;
@@ -138,7 +142,7 @@ final class StreamingExecution implements QueryProcessor.ProductionEnd {
       return;
     }
     QueryProfile profile = context.profile();
-    int pipelines = statement.plan().pipelines().size();
+    int pipelines = plan.pipelines().size();
     int workers = 0;
     for (int pipeline = 0; profile != null && pipeline < pipelines; pipeline++) {
       workers = Math.max(workers, profile.pipelineWorkers(pipeline));
@@ -150,7 +154,7 @@ final class StreamingExecution implements QueryProcessor.ProductionEnd {
     event.pipelines = pipelines;
     event.rows =
         succeeded && profile != null
-            ? profile.get(QueryProfile.Metric.OUTPUT_ROWS, statement.plan().root().id())
+            ? profile.get(QueryProfile.Metric.OUTPUT_ROWS, plan.root().id())
             : 0;
     event.memoryHighWaterBytes = memory.highWaterBytes();
     event.arenasCreated = memory.arenasCreated();

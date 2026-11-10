@@ -110,6 +110,43 @@ class EvaluatorLifecycleTest {
   }
 
   @Test
+  void aParameterIsAFlatLiteralOfItsExecutionsValue() {
+    try (Batch batch = new Batch()) {
+      int chunk = batch.addChunk(8);
+      batch.add(
+          chunk,
+          TestVectors.int64(batch.chunk(chunk).state(), batch.governor, batch.scope, 1L, 5L, 3L));
+      batch.chunk(chunk).selectAll(3);
+      ExpressionDescription greater =
+          call(
+              "GREATER_THAN",
+              ref(LogicalTypeId.INT64, chunk, 0),
+              new ExpressionDescription.Parameter(
+                  io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.INT64,
+                  0,
+                  Descriptions.source("$min")));
+      for (long min : new long[] {2L, 4L}) {
+        try (ExpressionEvaluator evaluator =
+            ExpressionEvaluators.create(
+                greater,
+                batch.chunks,
+                ExecutionParameters.of(new Object[] {min}),
+                batch.governor,
+                batch.scope)) {
+          evaluator.evaluate();
+          ValueVector result = evaluator.resultVector();
+          assertFalse(result.getBoolean(0));
+          assertTrue(result.getBoolean(1));
+          assertEquals(min < 3L, result.getBoolean(2));
+        }
+      }
+      assertThrows(
+          IllegalStateException.class,
+          () -> ExpressionEvaluators.create(greater, batch.chunks, batch.governor, batch.scope));
+    }
+  }
+
+  @Test
   void evaluatorsCloseOnceAfterSuccessFailureOrNoEvaluation() {
     Batch batch = new Batch();
     int chunk = batch.addChunk(4);

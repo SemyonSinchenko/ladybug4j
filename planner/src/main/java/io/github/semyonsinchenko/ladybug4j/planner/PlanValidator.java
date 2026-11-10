@@ -2,7 +2,6 @@ package io.github.semyonsinchenko.ladybug4j.planner;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
@@ -630,8 +629,36 @@ public final class PlanValidator {
         || sip.equals(new SipInfo(prohibition, SipDependency.NONE, SipDirection.NONE));
   }
 
+  /**
+   * Whether {@code expression} reads only inputs in {@code schema}. A query parameter reads no
+   * input; native's {@code Schema::evaluable}, which placement decisions use, still treats it as
+   * unevaluable, so only this check accepts it.
+   */
   static boolean evaluable(Schema schema, BoundExpression expression) {
-    return schema.evaluable(expression);
+    if (schema.evaluable(expression) || expression instanceof BoundExpression.ParameterExpression) {
+      return true;
+    }
+    if (expression.children().isEmpty() || !containsParameter(expression)) {
+      return false;
+    }
+    for (BoundExpression child : expression.children()) {
+      if (!evaluable(schema, child)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static boolean containsParameter(BoundExpression expression) {
+    if (expression instanceof BoundExpression.ParameterExpression) {
+      return true;
+    }
+    for (BoundExpression child : expression.children()) {
+      if (containsParameter(child)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static void requireEvaluable(Schema schema, BoundExpression expression) {
@@ -831,7 +858,7 @@ public final class PlanValidator {
       throw new PlannerInvariantException(
           "PRIMARY_KEY_SCAN key " + key.uniqueName() + " is not the node's primary key");
     }
-    if (!(primaryKey.value() instanceof LiteralExpression literal) || literal.isNull()) {
+    if (!PhysicalAlternative.isLookupKey(primaryKey.value())) {
       throw new PlannerInvariantException(
           "PRIMARY_KEY_SCAN value " + primaryKey.value().uniqueName() + " is not a constant");
     }

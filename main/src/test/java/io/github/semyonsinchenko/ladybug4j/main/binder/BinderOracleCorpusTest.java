@@ -64,7 +64,9 @@ class BinderOracleCorpusTest {
           "Binder exception: Multiple result columns with the same name ",
           "Binder exception: In WITH clause, ORDER BY must be followed by SKIP or LIMIT.",
           "Binder exception: RETURN or WITH * is not allowed when there are no variables in"
-              + " scope.");
+              + " scope.",
+          "Parameter ",
+          "Runtime exception: Cannot evaluate ");
 
   /**
    * Non-implemented binder contracts that never raise their own diagnostic while binding: the
@@ -85,9 +87,12 @@ class BinderOracleCorpusTest {
               BinderFixtures.parse(entry.query()),
               BinderFixtures.benchmarkSnapshot(),
               REGISTRY,
-              TestConstants.evaluator());
+              TestConstants.evaluator(),
+              entry.parameters());
     } catch (BinderException e) {
-      if (entry.intent().equals("bound") || entry.intent().equals("unsupported")) {
+      if (entry.intent().equals("bound")
+          || entry.intent().equals("unsupported")
+          || entry.intent().equals("beyond-native")) {
         return "unexpected binder error: " + e.getMessage();
       }
       if (!e.getMessage().equals(entry.message())) {
@@ -117,6 +122,10 @@ class BinderOracleCorpusTest {
           ? null
           : "feature " + e.diagnosticId() + " but expected " + entry.feature();
     }
+    // Native fails internally; Ladybug4j binds on purpose, and unit tests pin the result.
+    if (entry.intent().equals("beyond-native")) {
+      return null;
+    }
     if (!entry.intent().equals("bound")) {
       return "bound, but native intent is " + entry.intent();
     }
@@ -134,7 +143,10 @@ class BinderOracleCorpusTest {
     }
     BoundRegularQuery query = (BoundRegularQuery) bound;
     NormalizedQueryPart part = query.singleQueries().get(0).queryParts().get(0);
-    if (part.readingClauses().isEmpty() && entry.rows().size() == 1) {
+    // A parameter projection is never folded; its values are execution tests.
+    if (part.readingClauses().isEmpty()
+        && entry.rows().size() == 1
+        && entry.parameters().asMap().isEmpty()) {
       List<String> values = new ArrayList<>();
       for (BoundExpression expression : part.projectionBody().projectionExpressions()) {
         if (!(expression instanceof LiteralExpression literal)) {
@@ -182,7 +194,8 @@ class BinderOracleCorpusTest {
             q1.outcome(),
             q1.message(),
             List.of(new BinderFixtures.Column("p.firstNameX", 50), q1.columns().get(1)),
-            q1.rows());
+            q1.rows(),
+            q1.parameters());
     assertNotNull(mismatch(renamed));
     BinderFixtures.Entry error = BinderFixtures.entry("variable-unknown");
     BinderFixtures.Entry reworded =
@@ -197,7 +210,8 @@ class BinderOracleCorpusTest {
             error.outcome(),
             error.message() + "!",
             error.columns(),
-            error.rows());
+            error.rows(),
+            error.parameters());
     assertNotNull(mismatch(reworded));
   }
 
@@ -220,7 +234,8 @@ class BinderOracleCorpusTest {
                     BinderFixtures.parse(entry.query()),
                     BinderFixtures.benchmarkSnapshot(),
                     REGISTRY,
-                    TestConstants.evaluator());
+                    TestConstants.evaluator(),
+                    entry.parameters());
         for (NormalizedSingleQuery single : query.singleQueries()) {
           for (NormalizedQueryPart part : single.queryParts()) {
             for (BoundReadingClause reading : part.readingClauses()) {

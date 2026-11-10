@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntFunction;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -29,6 +30,8 @@ class ExecutionAllocationBudgetTest {
 
   private static final String TWO_HOP =
       "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person) WHERE a.ID = 1000034 RETURN c.ID";
+  private static final String TWO_HOP_PARAMETER =
+      "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person) WHERE a.ID = $id RETURN c.ID";
   private static final int WARMUP = 2_000;
   private static final int EXECUTIONS = 200;
   private static final int ROUNDS = 10;
@@ -42,42 +45,71 @@ class ExecutionAllocationBudgetTest {
                 TestDatabases.options(1, 1L << 30, Duration.ofSeconds(20)));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(TWO_HOP);
-      long rows = drain(connection, statement);
-      assertTrue(rows > 0 && rows < 100, "a few rows, got " + rows);
-      int operators = operatorCount(statement.plan());
-      long budget = Connection.EXECUTION_BUDGET_BYTES_PER_OPERATOR * operators;
-      for (int i = 0; i < WARMUP; i++) {
-        drain(connection, statement);
-      }
-      com.sun.management.ThreadMXBean bean =
-          (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
-      long caller = Thread.currentThread().threadId();
-      List<Long> perRound = new ArrayList<>();
-      long best = Long.MAX_VALUE;
-      for (int round = 0; round < ROUNDS && best > budget; round++) {
-        long before = bean.getThreadAllocatedBytes(caller);
-        long workersBefore = database.scheduler().workerAllocatedBytes();
-        for (int i = 0; i < EXECUTIONS; i++) {
-          drain(connection, statement);
-        }
-        long bytes =
-            bean.getThreadAllocatedBytes(caller)
-                - before
-                + database.scheduler().workerAllocatedBytes()
-                - workersBefore;
-        long perExecution = bytes / EXECUTIONS;
-        perRound.add(perExecution);
-        best = Math.min(best, perExecution);
-      }
-      assertTrue(
-          best <= budget,
-          "per-execution heap "
-              + perRound
-              + " bytes over "
-              + operators
-              + " operators; budget "
-              + budget);
+      assertWarmBudget(database, connection, statement, i -> QueryParameters.empty());
     }
+  }
+
+  /**
+   * Change 120: a warm execution with parameter values, alternating between two values of one type,
+   * reuses the plan and stays within the same per-operator allowance; building the execution's
+   * parameter values is per-query setup.
+   */
+  @Test
+  @Timeout(300)
+  void aWarmParameterizedQueryAllocatesAConstantPerOperator() {
+    try (Database database =
+            Database.open(
+                TestDatabases.benchmark(),
+                TestDatabases.options(1, 1L << 30, Duration.ofSeconds(20)));
+        Connection connection = database.connect()) {
+      QueryParameters first = QueryParameters.empty().withInt64("id", 1000034L);
+      QueryParameters second = QueryParameters.empty().withInt64("id", 1000035L);
+      PreparedStatement statement = connection.prepare(TWO_HOP_PARAMETER, first);
+      assertWarmBudget(database, connection, statement, i -> i % 2 == 0 ? first : second);
+      assertEquals(1, statement.plannings(), "every execution reuses the prepared plan");
+    }
+  }
+
+  private static void assertWarmBudget(
+      Database database,
+      Connection connection,
+      PreparedStatement statement,
+      IntFunction<QueryParameters> values) {
+    long rows = drain(connection, statement, values.apply(0));
+    assertTrue(rows > 0 && rows < 100, "a few rows, got " + rows);
+    int operators = operatorCount(statement.plan());
+    long budget = Connection.EXECUTION_BUDGET_BYTES_PER_OPERATOR * operators;
+    for (int i = 0; i < WARMUP; i++) {
+      drain(connection, statement, values.apply(i));
+    }
+    com.sun.management.ThreadMXBean bean =
+        (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+    long caller = Thread.currentThread().threadId();
+    List<Long> perRound = new ArrayList<>();
+    long best = Long.MAX_VALUE;
+    for (int round = 0; round < ROUNDS && best > budget; round++) {
+      long before = bean.getThreadAllocatedBytes(caller);
+      long workersBefore = database.scheduler().workerAllocatedBytes();
+      for (int i = 0; i < EXECUTIONS; i++) {
+        drain(connection, statement, values.apply(i));
+      }
+      long bytes =
+          bean.getThreadAllocatedBytes(caller)
+              - before
+              + database.scheduler().workerAllocatedBytes()
+              - workersBefore;
+      long perExecution = bytes / EXECUTIONS;
+      perRound.add(perExecution);
+      best = Math.min(best, perExecution);
+    }
+    assertTrue(
+        best <= budget,
+        "per-execution heap "
+            + perRound
+            + " bytes over "
+            + operators
+            + " operators; budget "
+            + budget);
   }
 
   /**
@@ -114,9 +146,10 @@ class ExecutionAllocationBudgetTest {
     }
   }
 
-  private static long drain(Connection connection, PreparedStatement statement) {
+  private static long drain(
+      Connection connection, PreparedStatement statement, QueryParameters values) {
     long rows = 0;
-    try (QueryResult result = connection.execute(statement)) {
+    try (QueryResult result = connection.execute(statement, values)) {
       for (ResultBatch batch = result.next(); batch != null; batch = result.next()) {
         rows += batch.rowCount();
         batch.close();

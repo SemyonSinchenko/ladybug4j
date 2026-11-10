@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.function.ErrorBehavior;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
@@ -234,7 +235,7 @@ class StageIRTest {
       StageIR.ValiditySource expected =
           switch (node.op()) {
             case COLUMN -> StageIR.ValiditySource.INPUT_VALIDITY;
-            case LITERAL -> StageIR.ValiditySource.CONSTANT;
+            case LITERAL, PARAMETER -> StageIR.ValiditySource.CONSTANT;
             case CALL ->
                 node.kernel().implementation()
                         == io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation.AND
@@ -260,6 +261,80 @@ class StageIRTest {
     assertEquals(five.canonical(), seven.canonical());
     assertNotEquals(five.slots(), seven.slots());
     assertTrue(!five.canonical().contains("Jamaica") && !five.canonical().contains("5,"));
+  }
+
+  private static ExpressionDescription.Parameter parameter(LogicalTypeId type, int index) {
+    return new ExpressionDescription.Parameter(
+        io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.of(type),
+        index,
+        TestRegions.source("$p" + index));
+  }
+
+  /** {@link #benchmarkLike} with parameters 0 ({@code INT64}) and 1 ({@code STRING}). */
+  private static ExpressionStageRegion parameterized(LogicalTypeId secondType) {
+    return region(
+        filter(
+            1,
+            call(
+                "AND",
+                call(
+                    "GREATER_THAN",
+                    ref(LogicalTypeId.INT64, 0, 0),
+                    parameter(LogicalTypeId.INT64, 0)),
+                call("IS_NOT_NULL", parameter(secondType, 1))),
+            0));
+  }
+
+  @Test
+  void parametersAreSlotsFilledPerExecutionNamedByIndexNeverByValue() {
+    StageIR ir = StageIRBuilder.build(parameterized(LogicalTypeId.STRING));
+    List<StageIR.Node> parameters =
+        ir.nodes().stream().filter(node -> node.op() == StageIR.Op.PARAMETER).toList();
+    assertEquals(2, parameters.size(), ir.canonical());
+    StageIR.Slot first = ir.slots().get(parameters.get(0).slot());
+    assertEquals(StageIR.SlotType.LONG, first.type());
+    assertEquals(0, first.parameter());
+    assertEquals(null, first.value());
+    assertEquals(StageIR.SlotType.UTF8, ir.slots().get(parameters.get(1).slot()).type());
+    assertTrue(
+        ir.canonical().contains("PARAMETER s" + parameters.get(0).slot() + " p0"), ir.canonical());
+    assertEquals(StageIR.ValiditySource.CONSTANT, parameters.get(0).validitySource());
+    // A literal of the same value and a parameter of another type are other regions.
+    StageIR literal =
+        StageIRBuilder.build(
+            region(
+                filter(
+                    1,
+                    call(
+                        "AND",
+                        call(
+                            "GREATER_THAN",
+                            ref(LogicalTypeId.INT64, 0, 0),
+                            literal(LogicalTypeId.INT64, 3L)),
+                        call("IS_NOT_NULL", string("x"))),
+                    0)));
+    assertNotEquals(ir.canonical(), literal.canonical());
+    assertNotEquals(
+        ir.canonical(), StageIRBuilder.build(parameterized(LogicalTypeId.INT64)).canonical());
+    assertEquals(
+        ir.canonical(), StageIRBuilder.build(parameterized(LogicalTypeId.STRING)).canonical());
+  }
+
+  @Test
+  void anUntypedNullParameterIsUnsupported() {
+    StageIR ir =
+        StageIRBuilder.build(
+            region(filter(1, call("IS_NOT_NULL", parameter(LogicalTypeId.ANY, 0)), -1)));
+    assertTrue(
+        ir.nodes().stream().noneMatch(node -> node.op() == StageIR.Op.PARAMETER), ir.canonical());
+    assertTrue(
+        ir.nodes().stream().anyMatch(node -> node.op() == StageIR.Op.UNSUPPORTED), ir.canonical());
+  }
+
+  @Test
+  void aParameterSlotHoldsNoValue() {
+    assertThrows(
+        IllegalArgumentException.class, () -> new StageIR.Slot(StageIR.SlotType.LONG, 1L, 0));
   }
 
   private static ExpressionStageRegion benchmarkLike(long value, String text) {

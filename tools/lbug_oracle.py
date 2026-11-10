@@ -50,8 +50,9 @@ def sha(path: Path) -> str:
 def read_restricted_yaml(path: Path, fields: set[str]) -> list[dict]:
     """Read a corpus file: a restricted YAML subset of `- key: value` maps.
 
-    Values are bare tokens (ids, intents, features, paths) or JSON strings, so
-    queries keep exact whitespace and escapes. Lines starting with `#` are comments.
+    Values are bare tokens (ids, intents, features, paths), JSON strings, so
+    queries keep exact whitespace and escapes, or one-line JSON objects. Lines
+    starting with `#` are comments.
     """
     entries: list[dict] = []
     for number, raw in enumerate(path.read_text().splitlines(), 1):
@@ -67,7 +68,7 @@ def read_restricted_yaml(path: Path, fields: set[str]) -> list[dict]:
         if not sep or key not in fields or key in entries[-1]:
             raise SystemExit(f"{path.name}:{number}: bad or repeated key {key!r}")
         value = value.strip()
-        if value.startswith('"'):
+        if value.startswith('"') or value.startswith("{"):
             value = json.loads(value)
         elif not re.fullmatch(r"[A-Za-z0-9_./-]+", value):
             raise SystemExit(f"{path.name}:{number}: bare values must be simple tokens, quote others")

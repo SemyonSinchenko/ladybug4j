@@ -35,18 +35,37 @@ public final class ExpressionEvaluators {
       List<DataChunk> inputChunks,
       MemoryGovernor governor,
       MemoryScope scope) {
-    return build(description, inputChunks, Map.of(), governor, scope);
+    return create(description, inputChunks, ExecutionParameters.NONE, governor, scope);
+  }
+
+  /**
+   * {@link #create(ExpressionDescription, List, MemoryGovernor, MemoryScope)} for one execution
+   * whose query parameters are {@code parameters}: every {@link ExpressionDescription.Parameter}
+   * becomes a literal evaluator over its value.
+   *
+   * @throws IllegalStateException for a parameter {@code parameters} has no value of its type for
+   */
+  public static ExpressionEvaluator create(
+      ExpressionDescription description,
+      List<DataChunk> inputChunks,
+      ExecutionParameters parameters,
+      MemoryGovernor governor,
+      MemoryScope scope) {
+    return build(description, inputChunks, Map.of(), parameters, governor, scope);
   }
 
   private static ExpressionEvaluator build(
       ExpressionDescription description,
       List<DataChunk> inputChunks,
       Map<String, ValueVector> variables,
+      ExecutionParameters parameters,
       MemoryGovernor governor,
       MemoryScope scope) {
     return switch (description) {
       case ExpressionDescription.Literal literal ->
           LiteralExpressionEvaluator.create(literal, governor, scope);
+      case ExpressionDescription.Parameter parameter ->
+          LiteralExpressionEvaluator.create(parameter.resolve(parameters), governor, scope);
       case ExpressionDescription.Reference reference ->
           ReferenceExpressionEvaluator.create(reference, inputChunks);
       case ExpressionDescription.LambdaVariable variable -> {
@@ -58,12 +77,12 @@ public final class ExpressionEvaluators {
         yield new LambdaParamEvaluator(variable, elements);
       }
       case ExpressionDescription.ListLambda lambda ->
-          listLambda(lambda, inputChunks, variables, governor, scope);
+          listLambda(lambda, inputChunks, variables, parameters, governor, scope);
       case ExpressionDescription.Function function -> {
         List<ExpressionEvaluator> children = new ArrayList<>(function.children().size());
         try {
           for (ExpressionDescription child : function.children()) {
-            children.add(build(child, inputChunks, variables, governor, scope));
+            children.add(build(child, inputChunks, variables, parameters, governor, scope));
           }
           yield switch (function.family()) {
             case NODE_REL ->
@@ -85,7 +104,7 @@ public final class ExpressionEvaluators {
         }
       }
       case ExpressionDescription.Case caseExpression ->
-          caseEvaluator(caseExpression, inputChunks, variables, governor, scope);
+          caseEvaluator(caseExpression, inputChunks, variables, parameters, governor, scope);
     };
   }
 
@@ -94,6 +113,7 @@ public final class ExpressionEvaluators {
       ExpressionDescription.Case description,
       List<DataChunk> inputChunks,
       Map<String, ValueVector> variables,
+      ExecutionParameters parameters,
       MemoryGovernor governor,
       MemoryScope scope) {
     List<ExpressionEvaluator> built = new ArrayList<>();
@@ -102,16 +122,16 @@ public final class ExpressionEvaluators {
       List<ExpressionEvaluator> thens = new ArrayList<>(description.thens().size());
       for (int i = 0; i < description.whens().size(); i++) {
         ExpressionEvaluator when =
-            build(description.whens().get(i), inputChunks, variables, governor, scope);
+            build(description.whens().get(i), inputChunks, variables, parameters, governor, scope);
         built.add(when);
         whens.add(when);
         ExpressionEvaluator then =
-            build(description.thens().get(i), inputChunks, variables, governor, scope);
+            build(description.thens().get(i), inputChunks, variables, parameters, governor, scope);
         built.add(then);
         thens.add(then);
       }
       ExpressionEvaluator elseEvaluator =
-          build(description.elseExpression(), inputChunks, variables, governor, scope);
+          build(description.elseExpression(), inputChunks, variables, parameters, governor, scope);
       built.add(elseEvaluator);
       return CaseExpressionEvaluator.create(
           description, whens, thens, elseEvaluator, inputChunks, governor, scope);
@@ -133,12 +153,13 @@ public final class ExpressionEvaluators {
       ExpressionDescription.ListLambda lambda,
       List<DataChunk> inputChunks,
       Map<String, ValueVector> variables,
+      ExecutionParameters parameters,
       MemoryGovernor governor,
       MemoryScope scope) {
     ListLambdaEvaluator.Parts parts = new ListLambdaEvaluator.Parts();
     parts.description = lambda;
     try {
-      parts.list = build(lambda.list(), inputChunks, variables, governor, scope);
+      parts.list = build(lambda.list(), inputChunks, variables, parameters, governor, scope);
       Captures captures = new Captures(inputChunks, variables, lambda.variables());
       ExpressionDescription body = captures.rewrite(lambda.body(), inputChunks.size());
       ListLambdaEvaluator.allocateDomain(parts, captures.types, governor, scope);
@@ -150,7 +171,7 @@ public final class ExpressionEvaluators {
       for (String variable : lambda.variables()) {
         bodyVariables.put(variable, parts.parameter);
       }
-      parts.body = build(body, bodyChunks, bodyVariables, governor, scope);
+      parts.body = build(body, bodyChunks, bodyVariables, parameters, governor, scope);
       return ListLambdaEvaluator.complete(parts, governor, scope);
     } catch (RuntimeException | Error failure) {
       parts.close();
@@ -182,6 +203,7 @@ public final class ExpressionEvaluators {
     ExpressionDescription rewrite(ExpressionDescription description, int domainChunk) {
       return switch (description) {
         case ExpressionDescription.Literal literal -> literal;
+        case ExpressionDescription.Parameter parameter -> parameter;
         case ExpressionDescription.Case caseExpression -> {
           List<ExpressionDescription> whens = new ArrayList<>();
           List<ExpressionDescription> thens = new ArrayList<>();

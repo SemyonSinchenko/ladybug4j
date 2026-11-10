@@ -234,11 +234,9 @@ class ClientSessionTest {
       assertTrue(syntax.spanStart() >= 0 && syntax.spanEnd() >= syntax.spanStart());
       assertTrue(syntax.spanEnd() <= query.codePointCount(0, query.length()));
 
-      ClientException parameters =
-          fails("LBJ-main-client-parameters", () -> session.prepare(FILTER_QUERY, 0xDEADBEEFL));
-      assertEquals(-1, parameters.spanStart());
-      // A parameter address fails before parsing: even malformed text reports the parameters.
-      fails("LBJ-main-client-parameters", () -> session.prepare("not cypher", 8));
+      // A parameter set handle is resolved before parsing: even malformed text reports it.
+      fails(ClientErrorCodes.INVALID_HANDLE, () -> session.prepare(FILTER_QUERY, 0xDEADBEEFL));
+      fails(ClientErrorCodes.INVALID_HANDLE, () -> session.prepare("not cypher", 8));
       fails(ClientErrorCodes.BINDER, () -> session.prepare("MATCH (x:Nope) RETURN x", 0));
       fails(
           "LBJ-processor-intersect",

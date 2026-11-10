@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.CaseExpression
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LambdaExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ParameterExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PathExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
@@ -36,6 +37,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedFunctionExpre
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLambdaExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedOperatorExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedParameterExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedPropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedSubqueryExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedVariableExpression;
@@ -88,6 +90,7 @@ final class ExpressionBinder {
           case ParsedLambdaExpression lambda -> bindLambdaPlaceholder(lambda);
           case ParsedSubqueryExpression subquery -> bindSubquery(subquery);
           case ParsedCaseExpression caseExpression -> bindCase(caseExpression);
+          case ParsedParameterExpression parameter -> bindParameter(parameter);
         };
     expression = simplify(expression);
     if (needsFold(expression)) {
@@ -1317,6 +1320,35 @@ final class ExpressionBinder {
         BINDER + "Cannot find property " + propertyName + " for " + pattern.render() + ".", span);
   }
 
+  /**
+   * Native {@code bindParameterExpression}: the parameter typed by its supplied value, or by the
+   * type an earlier static cast gave the same untyped-null parameter. It takes no expression ID.
+   */
+  private BoundExpression bindParameter(ParsedParameterExpression parsed) {
+    BoundValue value = state.parameters.get(parsed.name());
+    int index = state.parameterNames.indexOf(parsed.name());
+    if (value == null || index < 0) {
+      // Binder.bind checks every parameter of a parsed statement; a hand-built one may lack it.
+      throw new BinderException("Parameter " + parsed.name() + " not found.", parsed.span());
+    }
+    LogicalType type =
+        state.retypedParameters.getOrDefault(parsed.name(), ParameterValues.typeOf(value));
+    return new ParameterExpression(
+        parsed.name(), index, type, value instanceof BoundValue.NullValue, null, parsed.span());
+  }
+
+  /**
+   * Native {@code Expression::cast} of a type-changeable expression: a null literal, or an untyped
+   * null parameter, whose later occurrences then bind with {@code target}.
+   */
+  private BoundExpression castStatically(BoundExpression expression, LogicalType target) {
+    if (expression instanceof ParameterExpression parameter) {
+      state.retypedParameters.put(parameter.name(), target);
+      return parameter.withType(target);
+    }
+    return ((LiteralExpression) expression).withType(target);
+  }
+
   /** Native {@code bindLiteralExpression}: a typed constant named by its value rendering. */
   private BoundExpression bindLiteral(ParsedLiteralExpression parsed) {
     return switch (parsed.value()) {
@@ -1381,7 +1413,7 @@ final class ExpressionBinder {
       return expression;
     }
     if (canCastStatically(expression)) {
-      return ((LiteralExpression) expression).withType(target);
+      return castStatically(expression, target);
     }
     if (CastRules.nativeTypeEquals(expression.type(), target)) {
       // Native type equality ignores struct field names, so native passes the value on under the
@@ -1423,7 +1455,7 @@ final class ExpressionBinder {
       return expression;
     }
     if (canCastStatically(expression)) {
-      return ((LiteralExpression) expression).withType(target);
+      return castStatically(expression, target);
     }
     if (expression instanceof LiteralExpression literal
         && literal.value() instanceof BoundValue.Int64Value integer
@@ -1444,9 +1476,14 @@ final class ExpressionBinder {
         "runtime cast of " + expression.render() + " from " + expression.type() + " to " + target);
   }
 
-  /** Native {@code ExpressionUtil::canCastStatically}: only a type-changeable literal (NULL). */
-  private static boolean canCastStatically(BoundExpression expression) {
-    return isNullLiteral(expression);
+  /**
+   * Native {@code ExpressionUtil::canCastStatically} over the values this tranche binds: a null
+   * literal, or an untyped null parameter not yet retyped.
+   */
+  static boolean canCastStatically(BoundExpression expression) {
+    return isNullLiteral(expression)
+        || expression instanceof ParameterExpression parameter
+            && parameter.type().id() == LogicalTypeId.ANY;
   }
 
   /**
@@ -1660,6 +1697,8 @@ final class ExpressionBinder {
   static boolean isConstant(BoundExpression expression) {
     return switch (expression) {
       case LiteralExpression ignored -> true;
+      // Native ConstantExpressionVisitor never folds over a parameter.
+      case ParameterExpression ignored -> false;
       case ScalarFunctionExpression function ->
           function.children().stream().allMatch(ExpressionBinder::isConstant);
       case CaseExpression caseExpression ->

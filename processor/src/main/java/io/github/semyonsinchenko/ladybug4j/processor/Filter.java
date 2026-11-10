@@ -60,7 +60,8 @@ public final class Filter implements PhysicalOperator {
   @Override
   public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
     ExpressionEvaluator evaluator =
-        ExpressionEvaluators.create(predicate, worker.chunks(), worker.governor(), worker.scope());
+        ExpressionEvaluators.create(
+            predicate, worker.chunks(), worker.parameters(), worker.governor(), worker.scope());
     DataChunk[] chunks = worker.chunks().toArray(DataChunk[]::new);
     DataChunk selected = null;
     if (!evaluator.isResultFlat()) {

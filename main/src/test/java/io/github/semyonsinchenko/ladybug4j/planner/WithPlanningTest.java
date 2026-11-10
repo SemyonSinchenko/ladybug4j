@@ -252,7 +252,9 @@ class WithPlanningTest {
                 new NormalizedSingleQuery(
                     List.of(narrowed, single.queryParts().get(1)), single.statementResult())),
             statement.statementResult(),
-            statement.dependencies());
+            statement.dependencies(),
+            statement.parameterSignature(),
+            statement.valueDependent());
     assertThrows(PlannerInvariantException.class, () -> Planner.plan(handBuilt));
   }
 }

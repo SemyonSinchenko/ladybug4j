@@ -251,21 +251,45 @@ class BenchmarkRunnerTest {
   // Parameters, statistics, consistency, exit codes (task 6.2)
 
   @Test
-  void parameterizedQueriesAreUnsupportedWithoutAFork() throws IOException {
+  void parameterizedQueryIsMeasuredWithItsValues() throws IOException {
     RecordingLauncher launcher = new RecordingLauncher(spec -> null);
     Result result =
         run(
             launcher,
             queries(
-                "{\"name\": \"p\", \"cypher\": \"MATCH (p:Person {ID: $id}) RETURN p.ID\","
-                    + " \"parameters\": {\"id\": 1}}"));
+                "{\"name\": \"p\", \"cypher\": \"MATCH (p:Person) WHERE p.ID = $id AND p.firstName"
+                    + " = $name AND $flag AND $nothing IS NULL AND p.birthday > $since RETURN"
+                    + " p.ID\", \"parameters\": {\"id\": 1000042, \"name\": \"First001\", \"flag\":"
+                    + " true, \"nothing\": null, \"since\": {\"date\": \"1900-01-01\"}}}"));
+    assertEquals(0, result.exitCode(), String.valueOf(result.document()));
+    assertEquals(List.of("p/interpreted"), launcher.order);
+    Map<String, Object> entry = entries(result.document()).getFirst();
+    assertEquals("ok", entry.get("status"), String.valueOf(entry));
+    assertEquals(1L, ((Number) entry.get("rows")).longValue());
+  }
+
+  @Test
+  void unmappableParameterValuesAreUnsupportedWithoutAFork() throws IOException {
+    RecordingLauncher launcher = new RecordingLauncher(spec -> null);
+    Result result =
+        run(
+            launcher,
+            queries(
+                "{\"name\": \"fraction\", \"cypher\": \"RETURN $x\","
+                    + " \"parameters\": {\"x\": 1.5}},"
+                    + "{\"name\": \"array\", \"cypher\": \"RETURN $x\","
+                    + " \"parameters\": {\"x\": [1]}},"
+                    + "{\"name\": \"object\", \"cypher\": \"RETURN $x\","
+                    + " \"parameters\": {\"x\": {\"a\": 1}}}"));
     assertEquals(0, result.exitCode());
     assertEquals(List.of(), launcher.order);
-    Map<String, Object> entry = entries(result.document()).getFirst();
-    assertEquals("unsupported", entry.get("status"));
-    assertEquals("LBJ-main-client-parameters", entry.get("diagnosticId"));
-    assertNull(entry.get("warm"));
-    assertNull(entry.get("cold"));
+    for (Map<String, Object> entry : entries(result.document())) {
+      assertEquals("unsupported", entry.get("status"));
+      assertEquals("LBJ-main-client-parameter-types", entry.get("diagnosticId"));
+      assertTrue(((String) entry.get("message")).contains("parameter x"), entry.toString());
+      assertNull(entry.get("warm"));
+      assertNull(entry.get("cold"));
+    }
   }
 
   @Test
@@ -500,14 +524,14 @@ class BenchmarkRunnerTest {
   }
 
   @Test
-  void loadModeRejectsParameterizedQueriesBeforeAnyWorker() throws IOException {
+  void loadModeRejectsUnmappableParameterValuesBeforeAnyWorker() throws IOException {
     RecordingLauncher launcher = new RecordingLauncher(spec -> null);
     Result result =
         run(
             launcher,
             queries(
                 "{\"name\": \"p\", \"cypher\": \"MATCH (p:Person) WHERE p.ID = $id RETURN p.ID\","
-                    + " \"parameters\": {\"id\": 1}}"),
+                    + " \"parameters\": {\"id\": 1.5}}"),
             "--clients",
             "2");
     assertEquals(2, result.exitCode());
@@ -516,11 +540,34 @@ class BenchmarkRunnerTest {
   }
 
   @Test
+  void loadModeRunsParameterizedQueriesWithTheirValues() {
+    LoadSpec spec =
+        new LoadSpec(
+            List.of("by-id"),
+            List.of("MATCH (p:Person) WHERE p.ID = $id RETURN p.ID"),
+            List.of(Map.of("id", 1000042L)),
+            CodegenOptions.Mode.INTERPRETED,
+            BenchmarkWorkerTest.database(),
+            2,
+            0,
+            false,
+            2,
+            1,
+            Duration.ofMillis(100),
+            Duration.ofMillis(300));
+    Map<String, Object> run = LoadWorker.run(spec);
+    Map<String, Object> query = map(((List<?>) run.get("queries")).getFirst());
+    assertEquals("ok", query.get("status"), query.toString());
+    assertEquals(1L, ((Number) query.get("rows")).longValue());
+  }
+
+  @Test
   void aMismatchUnderLoadReportsNoStatistics() {
     LoadSpec spec =
         new LoadSpec(
             List.of("filter"),
             List.of(BenchmarkWorkerTest.FILTER),
+            List.of(Map.of()),
             CodegenOptions.Mode.INTERPRETED,
             BenchmarkWorkerTest.database(),
             2,

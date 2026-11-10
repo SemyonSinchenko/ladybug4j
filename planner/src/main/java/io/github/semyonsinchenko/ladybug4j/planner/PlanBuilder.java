@@ -203,6 +203,7 @@ final class PlanBuilder {
       case RelExpression rel -> out.add(rel.uniqueName());
       case BoundExpression.PathExpression path -> out.add(path.uniqueName());
       case LiteralExpression _,
+          BoundExpression.ParameterExpression _,
           ScalarFunctionExpression _,
           AggregateFunctionExpression _,
           BoundExpression.LambdaExpression _,
@@ -554,7 +555,9 @@ final class PlanBuilder {
 
   // Annotations.
 
-  /** Design D7: single-table primary-key equalities with a non-null constant. */
+  /**
+   * Design D7: single-table primary-key equalities with a non-null literal or a query parameter.
+   */
   private List<PhysicalAlternative> primaryKeyCandidates(NodeExpression node) {
     List<PhysicalAlternative> result = new ArrayList<>();
     if (node.entries().size() != 1) {
@@ -583,9 +586,8 @@ final class PlanBuilder {
         && property.variableUniqueName().equals(node.uniqueName())
         && !property.infos().isEmpty()
         && property.infos().getFirst().primaryKey()
-        && value instanceof LiteralExpression literal
-        && !literal.isNull()) {
-      return new PrimaryKeyLookupCandidate(property, literal);
+        && PhysicalAlternative.isLookupKey(value)) {
+      return new PrimaryKeyLookupCandidate(property, value);
     }
     return null;
   }

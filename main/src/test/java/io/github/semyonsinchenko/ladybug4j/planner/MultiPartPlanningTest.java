@@ -99,7 +99,12 @@ class MultiPartPlanningTest {
     NormalizedSingleQuery single =
         new NormalizedSingleQuery(
             List.of(parts), last.singleQueries().getFirst().statementResult());
-    return new BoundRegularQuery(List.of(single), last.statementResult(), last.dependencies());
+    return new BoundRegularQuery(
+        List.of(single),
+        last.statementResult(),
+        last.dependencies(),
+        last.parameterSignature(),
+        last.valueDependent());
   }
 
   private static <T extends LogicalOperator> List<T> collect(LogicalOperator root, Class<T> type) {

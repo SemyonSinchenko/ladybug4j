@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -40,6 +41,29 @@ class ExpressionDescriptionTest {
     assertNotEquals(string("ab"), string("abc"));
     assertEquals(EvaluatorFamily.FUNCTION, first.family());
     assertEquals(LogicalTypeId.BOOL, first.type());
+  }
+
+  @Test
+  void parametersCompareByTypeAndIndexAndResolvePerExecution() {
+    ExpressionDescription.Parameter first =
+        new ExpressionDescription.Parameter(LogicalType.INT64, 0, source("$a"));
+    assertEquals(first, new ExpressionDescription.Parameter(LogicalType.INT64, 0, source("$a")));
+    assertNotEquals(first, new ExpressionDescription.Parameter(LogicalType.INT64, 1, source("$a")));
+    assertNotEquals(
+        first, new ExpressionDescription.Parameter(LogicalType.STRING, 0, source("$a")));
+    assertNotEquals(first, literal(LogicalTypeId.INT64, 3L));
+    assertEquals(EvaluatorFamily.LITERAL, first.family());
+    assertEquals(3L, first.resolve(ExecutionParameters.of(new Object[] {3L})).value());
+    assertEquals(null, first.resolve(ExecutionParameters.of(new Object[] {null})).value());
+    // A value of another type, or no value at the index, is a plan that is not the execution's.
+    assertThrows(
+        IllegalStateException.class,
+        () -> first.resolve(ExecutionParameters.of(new Object[] {true})));
+    assertThrows(IllegalStateException.class, () -> first.resolve(ExecutionParameters.NONE));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new ExpressionDescription.Parameter(LogicalType.INT64, -1, source("$a")));
+    assertThrows(IllegalArgumentException.class, () -> ExecutionParameters.of(new Object[] {1.5}));
   }
 
   @Test

@@ -17,7 +17,8 @@ benchmark passes values as parameters. No other change schedules them.
 - Prepared statements take parameter values at execution, so one prepared plan runs
   with different values.
 - The plan, and any generated-stage cache key, depend on parameter types, never on
-  values. Values travel in typed constant slots.
+  values, except SKIP/LIMIT, which plan per execution as native does. Values travel
+  in typed constant slots.
 - **Client surfaces:** `Connection`/`PreparedStatement`, `ClientSession` (primitive
   typed setters per supported type), the Python API (a dict of Python values mapped to
   the supported types), and the benchmark runner (change 102).
@@ -36,9 +37,12 @@ Parameter lists for `UNWIND` (change 145); parameters inside DDL.
 None.
 
 ### Modified Capabilities
-- `binder/query-binding`, `main/client-session`, `python/embedding`.
+- `parser/cypher`, `binder/query-binding`, `planner/logical-query`,
+  `codegen/query-specific-simd`, `main/client-session`, `python/embedding`,
+  `benchmark/perf-harness`.
 
 ## Impact
 
-`binder`, `expression`, `main`, `python`. Support-matrix: `ClientParameters` moves
+`parser`, `binder`, `planner`, `processor`, `codegen`, `main`, `python`, `benchmark`.
+Support-matrix: `ClientParameters` moves
 from PLACEHOLDER to IMPLEMENTED, and the binder scope text lists parameters.

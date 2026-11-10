@@ -28,54 +28,56 @@ public final class BinderContracts {
           Set.of(),
           "v0.22.1 binding of MATCH and OPTIONAL MATCH ... [WHERE] queries (an optional clause"
               + " binds like MATCH, blocks match merging in its part, skips label pruning and makes"
-              + " its new variables nullable) with WITH parts (native projection checks"
-              + " and messages, star expansion, the scope reset to the projected names, WITH ..."
-              + " WHERE, fresh names for colliding aggregates, and the WITH projection rewrite of"
-              + " carried nodes and relationships) closed by RETURN, over NODE, REL,"
-              + " INTERNAL_ID, BOOL, INT64, STRING, and DATE, and LIST, ARRAY, STRUCT, MAP and"
-              + " UNION values whose every descendant is admitted, node and relationship values of"
-              + " directed patterns with the native field order and the LABEL rewrite for _LABEL,"
-              + " keyed by their internal ID for DISTINCT and grouping, RECURSIVE_REL values of"
-              + " named paths and recursive relationships over directed segments (comprehension"
-              + " projection lists, the native field union, intermediate nodes only for a"
-              + " recursive relationship), the path functions nodes, rels/relationships, is_trail,"
-              + " is_acyclic and two-argument properties, graph lists through size, extraction,"
-              + " slices, list_reverse, list_transform, list_filter and the quantifiers all, any,"
-              + " none and single, field access on node and relationship values that are not"
-              + " pattern variables, with struct literals, named"
-              + " arguments, struct field access and id() over structs, the list functions and"
-              + " lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP,"
-              + " MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP,"
-              + " UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native bind errors, the six"
-              + " comparisons over nested values (native's name-sensitive struct equality when two"
-              + " struct or union types differ only in their own names; names differing below the"
-              + " top level are unsupported), grouping, DISTINCT and COUNT keys, native unique"
-              + " names, scoping, label pruning, three-valued NOT and OR, IS NULL, native"
-              + " simplification of NOT, AND, OR, CASE and the arithmetic identities before"
-              + " folding (folding errors fail binding with native's message), + - * / % ^ and"
-              + " NEGATE over every native overload with the INT64 overloads bound and the rest"
-              + " failing with stable diagnostics, simple and searched CASE with native result"
-              + " types and unique names (a simple CASE with a null WHEN value fails with the"
-              + " unsupported-expressions diagnostic), EXISTS and COUNT subqueries and"
+              + " its new variables nullable) with WITH parts (native projection checks and"
+              + " messages, star expansion, the scope reset to the projected names, WITH ... WHERE,"
+              + " fresh names for colliding aggregates, and the WITH projection rewrite of carried"
+              + " nodes and relationships) closed by RETURN, over NODE, REL, INTERNAL_ID, BOOL,"
+              + " INT64, STRING, and DATE, and LIST, ARRAY, STRUCT, MAP and UNION values whose"
+              + " every descendant is admitted, node and relationship values of directed patterns"
+              + " with the native field order and the LABEL rewrite for _LABEL, keyed by their"
+              + " internal ID for DISTINCT and grouping, RECURSIVE_REL values of named paths and"
+              + " recursive relationships over directed segments (comprehension projection lists,"
+              + " the native field union, intermediate nodes only for a recursive relationship),"
+              + " the path functions nodes, rels/relationships, is_trail, is_acyclic and"
+              + " two-argument properties, graph lists through size, extraction, slices,"
+              + " list_reverse, list_transform, list_filter and the quantifiers all, any, none and"
+              + " single, field access on node and relationship values that are not pattern"
+              + " variables, with struct literals, named arguments, struct field access and id()"
+              + " over structs, the list functions and lambdas, the struct, map and union functions"
+              + " (STRUCT_PACK, STRUCT_EXTRACT, MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES,"
+              + " SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native"
+              + " bind errors, the six comparisons over nested values (native's name-sensitive"
+              + " struct equality when two struct or union types differ only in their own names;"
+              + " names differing below the top level are unsupported), grouping, DISTINCT and"
+              + " COUNT keys, native unique names, scoping, label pruning, three-valued NOT and OR,"
+              + " IS NULL, native simplification of NOT, AND, OR, CASE and the arithmetic"
+              + " identities before folding (folding errors fail binding with native's message), +"
+              + " - * / % ^ and NEGATE over every native overload with the INT64 overloads bound"
+              + " and the rest failing with stable diagnostics, simple and searched CASE with"
+              + " native result types and unique names (a simple CASE with a null WHEN value fails"
+              + " with the unsupported-expressions diagnostic), EXISTS and COUNT subqueries and"
               + " pattern expressions (native binding order, saved scope, unique names, the"
               + " COUNT_STAR projection; excluded in an OPTIONAL MATCH WHERE, a lambda or"
-              + " quantifier body, an unprojected ORDER BY key, and with recursive relationships"
-              + " or named paths inside), constant folding (nested constants through the"
-              + " caller's constant evaluator), variable-length patterns with native bounds, TRAIL"
-              + " and ACYCLIC semantics, comprehension predicates and the length rewrite with its"
-              + " + chain, and error"
-              + " text; nested runtime casts and field-name relabeling fail with the"
-              + " unsupported-cast diagnostic, untyped NULL struct, map and union arguments native"
-              + " cannot bind with the unsupported-types diagnostic; node and relationship values"
-              + " of undirected patterns, inside other values or list functions, or with a property"
-              + " that is unreadable, has no common type, or is declared with a different type by"
-              + " one bound table fail with the unsupported-types diagnostic; COLLECT and the user"
-              + " functions label() and labels(), the one-argument properties() and the named-path"
-              + " cost() stay unsupported built-ins; path values over undirected segments or with"
-              + " conflicting field types, and comparisons, keys, DISTINCT, grouping and aggregates"
-              + " over paths, graph lists and graph values that are not pattern variables fail"
-              + " with the unsupported-types diagnostic; quantifier predicates that do not use"
-              + " their variable fail with the unsupported-expressions diagnostic; recursive"
+              + " quantifier body, an unprojected ORDER BY key, and with recursive relationships or"
+              + " named paths inside), constant folding (nested constants through the caller's"
+              + " constant evaluator), query parameters ($name and $<n>) typed by their BOOL,"
+              + " INT64, DATE, STRING or untyped-null value with native names, an untyped null"
+              + " retyped by its context, never folded or simplified, native's missing parameter"
+              + " error, and parameter SKIP/LIMIT read at binding, variable-length patterns with"
+              + " native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the"
+              + " length rewrite with its + chain, and error text; nested runtime casts and"
+              + " field-name relabeling fail with the unsupported-cast diagnostic, untyped NULL"
+              + " struct, map and union arguments native cannot bind with the unsupported-types"
+              + " diagnostic; node and relationship values of undirected patterns, inside other"
+              + " values or list functions, or with a property that is unreadable, has no common"
+              + " type, or is declared with a different type by one bound table fail with the"
+              + " unsupported-types diagnostic; COLLECT and the user functions label() and"
+              + " labels(), the one-argument properties() and the named-path cost() stay"
+              + " unsupported built-ins; path values over undirected segments or with conflicting"
+              + " field types, and comparisons, keys, DISTINCT, grouping and aggregates over paths,"
+              + " graph lists and graph values that are not pattern variables fail with the"
+              + " unsupported-types diagnostic; quantifier predicates that do not use their"
+              + " variable fail with the unsupported-expressions diagnostic; recursive"
               + " relationships and named paths carried through WITH fail with the"
               + " unsupported-expressions diagnostic and undirected carried relationships with the"
               + " unsupported-types diagnostic; other valid constructs fail with stable"
@@ -238,6 +240,24 @@ public final class BinderContracts {
           "NULL, BOOL, INT64, INT128 (two 64-bit words), DATE day counts, and pooled UTF-8 STRING"
               + " constants");
 
+  /** Query parameter values of one bind. */
+  public static final SupportEntry PARAMETER_VALUES =
+      implemented(
+          "binder",
+          "ParameterValues",
+          "LBJ-binder-parameter-values",
+          PLAN,
+          "parameter values by name: untyped null (ANY), BOOL, INT64, DATE and STRING");
+
+  /** Parameter names and supplied types of a bound statement. */
+  public static final SupportEntry PARAMETER_SIGNATURE =
+      implemented(
+          "binder",
+          "ParameterSignature",
+          "LBJ-binder-parameter-signature",
+          PLAN,
+          "parameter names in source order with their supplied types, the plan reuse key");
+
   /** Path semantics of a variable-length pattern. */
   public static final SupportEntry PATH_SEMANTIC =
       implemented(
@@ -317,6 +337,8 @@ public final class BinderContracts {
         QUERY_GRAPH_COLLECTION,
         BOUND_EXPRESSION,
         BOUND_VALUE,
+        PARAMETER_VALUES,
+        PARAMETER_SIGNATURE,
         PATH_SEMANTIC,
         RECURSIVE_INFO,
         RECURSIVE_PATH,

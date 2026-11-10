@@ -143,8 +143,8 @@ record RunnerOptions(
              "parameters": {"id": 42}}
           ]
         }
-      Names must be unique. A path is relative to the query file. Queries with
-      parameters are reported as unsupported for now.
+      Names must be unique. A path is relative to the query file. Parameter
+      values: a JSON integer, string, true/false, null, or {"date": "YYYY-MM-DD"}.
 
       Result file fields:
         schema, engine, engineVersion, startedAt, settings, engineOptions, jvm, os,

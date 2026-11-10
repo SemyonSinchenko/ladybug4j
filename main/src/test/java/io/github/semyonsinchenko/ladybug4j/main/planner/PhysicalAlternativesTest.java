@@ -5,6 +5,9 @@ import static io.github.semyonsinchenko.ladybug4j.main.planner.ReferencePlanTest
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
@@ -52,6 +55,32 @@ class PhysicalAlternativesTest {
         assertEquals(List.of(), candidates, "q" + q);
       }
     }
+  }
+
+  private static ParameterValues id(BoundValue value) {
+    return ParameterValues.of(Map.of("id", value));
+  }
+
+  @Test
+  void parameterLookupCandidate() {
+    String query = "MATCH (p:Post) WHERE p.ID = $id RETURN p.ID";
+    LogicalPlan one = PlannerFixtures.plan(query, id(new BoundValue.Int64Value(1)));
+    assertEquals(List.of("p.ID=$id"), primaryKeyCandidates(one));
+    LogicalPlan other = PlannerFixtures.plan(query, id(new BoundValue.Int64Value(962077547172L)));
+    assertEquals(one, other);
+    assertEquals(one.explain(), other.explain());
+  }
+
+  @Test
+  void untypedNullParameterLookup() {
+    LogicalPlan plan =
+        PlannerFixtures.plan(
+            "MATCH (p:Post) WHERE p.ID = $id RETURN p.ID", id(new BoundValue.NullValue()));
+    assertEquals(List.of("p.ID=$id"), primaryKeyCandidates(plan));
+    ScanNodeTable scan = all(plan, ScanNodeTable.class).getFirst();
+    PrimaryKeyLookupCandidate candidate =
+        (PrimaryKeyLookupCandidate) scan.alternatives().getFirst();
+    assertEquals(LogicalType.INT64, candidate.value().type());
   }
 
   @Test

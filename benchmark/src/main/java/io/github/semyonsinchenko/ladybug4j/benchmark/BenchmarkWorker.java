@@ -186,7 +186,8 @@ final class BenchmarkWorker {
     database = Database.open(spec.database(), options);
     long opened = System.nanoTime();
     connection = database.connect();
-    statement = connection.prepare(spec.cypher());
+    // The values become the statement's defaults, so every execution runs with them.
+    statement = connection.prepare(spec.cypher(), BenchmarkParameters.values(spec.parameters()));
     long prepared = System.nanoTime();
     QueryResult result = connection.execute(statement);
     List<Object> columnTypes = new ArrayList<>();

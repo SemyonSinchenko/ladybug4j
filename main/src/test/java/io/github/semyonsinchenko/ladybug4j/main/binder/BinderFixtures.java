@@ -1,8 +1,11 @@
 package io.github.semyonsinchenko.ladybug4j.main.binder;
 
+import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
 import io.github.semyonsinchenko.ladybug4j.storage.CatalogReader;
@@ -43,7 +46,37 @@ public final class BinderFixtures {
       String outcome,
       String message,
       List<Column> columns,
-      List<List<String>> rows) {}
+      List<List<String>> rows,
+      ParameterValues parameters) {}
+
+  private static final Utf8ConstantPool PARAMETER_STRINGS = new Utf8ConstantPool();
+
+  /** The corpus form {@code {name: {type: value}}} as parameter values; ANY is an untyped null. */
+  @SuppressWarnings("unchecked")
+  private static ParameterValues parameters(Object recorded) {
+    if (recorded == null) {
+      return ParameterValues.empty();
+    }
+    Map<String, BoundValue> values = new LinkedHashMap<>();
+    for (Map.Entry<String, Object> entry : ((Map<String, Object>) recorded).entrySet()) {
+      Map.Entry<String, Object> typed =
+          ((Map<String, Object>) entry.getValue()).entrySet().iterator().next();
+      Object value = typed.getValue();
+      values.put(
+          entry.getKey(),
+          switch (typed.getKey()) {
+            case "ANY" -> new BoundValue.NullValue();
+            case "BOOL" -> new BoundValue.BooleanValue((Boolean) value);
+            case "INT64" -> new BoundValue.Int64Value(((Number) value).longValue());
+            case "DATE" ->
+                new BoundValue.DateValue(
+                    Math.toIntExact(java.time.LocalDate.parse((String) value).toEpochDay()));
+            case "STRING" -> new BoundValue.StringValue(PARAMETER_STRINGS.encode((String) value));
+            default -> throw new IllegalArgumentException("parameter type " + typed.getKey());
+          });
+    }
+    return ParameterValues.of(values);
+  }
 
   private static CatalogSnapshot benchmarkSnapshot;
   private static List<Entry> entries;
@@ -208,7 +241,8 @@ public final class BinderFixtures {
               (String) oracle.get("outcome"),
               (String) oracle.get("message"),
               columns,
-              rows));
+              rows,
+              parameters(entry.get("parameters"))));
     }
     return result;
   }

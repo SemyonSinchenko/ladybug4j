@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogVersion;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
@@ -28,6 +29,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -73,11 +75,16 @@ class BinderAuditAndDeterminismTest {
   }
 
   private static BoundStatement bind(String query) {
+    return bind(query, ParameterValues.empty());
+  }
+
+  private static BoundStatement bind(String query, ParameterValues values) {
     return Binder.bind(
         BinderFixtures.parse(query),
         BinderFixtures.benchmarkSnapshot(),
         FunctionRegistry.builtIn(),
-        TestConstants.evaluator());
+        TestConstants.evaluator(),
+        values);
   }
 
   @Test
@@ -91,15 +98,19 @@ class BinderAuditAndDeterminismTest {
 
   @Test
   void everyPatternReferenceCarriesTheFinalPatternState() throws IOException {
-    List<String> statements = new ArrayList<>(queries());
+    Map<String, ParameterValues> statements = new LinkedHashMap<>();
+    for (String query : queries()) {
+      statements.put(query, ParameterValues.empty());
+    }
     for (BinderFixtures.Entry entry : BinderFixtures.entries()) {
       if (entry.intent().equals("bound")) {
-        statements.add(entry.query());
+        statements.put(entry.query(), entry.parameters());
       }
     }
-    for (String query : statements) {
+    for (Map.Entry<String, ParameterValues> statement : statements.entrySet()) {
+      String query = statement.getKey();
       Map<Object, Boolean> seen = new IdentityHashMap<>();
-      walk(bind(query), seen, "statement");
+      walk(bind(query, statement.getValue()), seen, "statement");
       Map<String, List<Object>> states = new HashMap<>();
       for (Object value : seen.keySet()) {
         List<Object> state = patternState(value);

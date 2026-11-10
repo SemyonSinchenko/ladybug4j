@@ -14,6 +14,8 @@ import java.util.Map;
  * @param queryIndex the query's position in the query file
  * @param name the query's entry name
  * @param cypher the query text
+ * @param parameters the query's parameter values as query file JSON, mapped by {@link
+ *     BenchmarkParameters}
  * @param mode the execution mode
  * @param fork the fork index of this query and mode, from 0
  * @param database the database file
@@ -31,6 +33,7 @@ record WorkerSpec(
     int queryIndex,
     String name,
     String cypher,
+    Map<String, Object> parameters,
     CodegenOptions.Mode mode,
     int fork,
     Path database,
@@ -54,6 +57,7 @@ record WorkerSpec(
     json.put("queryIndex", queryIndex);
     json.put("name", name);
     json.put("cypher", cypher);
+    json.put("parameters", parameters);
     json.put("mode", mode.name());
     json.put("fork", fork);
     json.put("database", database.toString());
@@ -69,11 +73,13 @@ record WorkerSpec(
     return json;
   }
 
+  @SuppressWarnings("unchecked")
   static WorkerSpec fromJson(Map<?, ?> json) {
     return new WorkerSpec(
         ((Number) json.get("queryIndex")).intValue(),
         (String) json.get("name"),
         (String) json.get("cypher"),
+        (Map<String, Object>) json.get("parameters"),
         CodegenOptions.Mode.valueOf((String) json.get("mode")),
         ((Number) json.get("fork")).intValue(),
         Path.of((String) json.get("database")),

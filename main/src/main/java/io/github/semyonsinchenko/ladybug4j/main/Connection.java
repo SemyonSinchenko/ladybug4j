@@ -1,7 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
 import io.github.semyonsinchenko.ladybug4j.binder.Binder;
+import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.ParameterSignature;
+import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.codegen.StatementStages;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -9,16 +12,19 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.client.ArrowExport;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
+import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.processor.ConstantExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
+import io.github.semyonsinchenko.ladybug4j.processor.ExpressionMapper;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
@@ -76,8 +82,16 @@ public final class Connection implements AutoCloseable {
     this.database = database;
   }
 
+  /** Prepares {@code query} without parameter values. */
+  public PreparedStatement prepare(String query) {
+    return prepare(query, QueryParameters.empty());
+  }
+
   /**
-   * Prepares {@code query}: a single read-only statement.
+   * Prepares {@code query}: a single read-only statement. When {@code values} hold a value for
+   * every parameter, the statement binds and plans now with them, and they become its defaults;
+   * otherwise it is only parsed, and it binds and plans at its first execution with complete
+   * values.
    *
    * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException with the
    *     stable diagnostic of a deferred operator (for example {@code LBJ-processor-hash-join}), of
@@ -86,10 +100,11 @@ public final class Connection implements AutoCloseable {
    * @throws QueryExecutionException with {@link QueryExecutionException#CANCELLED} when the calling
    *     thread is interrupted while preparation reads pages; the interrupt status stays set
    */
-  public PreparedStatement prepare(String query) {
+  public PreparedStatement prepare(String query, QueryParameters values) {
     requireOpen();
     long statementId = database.nextStatementId();
     PreparePhaseEvent.Recorder phases = new PreparePhaseEvent.Recorder(statementId);
+    RegularQuery parsed;
     try {
       phases.begin(PreparePhaseEvent.Phase.PARSE);
       List<Statement> statements = Parser.parseQuery(query);
@@ -97,6 +112,32 @@ public final class Connection implements AutoCloseable {
         throw new IllegalArgumentException(
             "prepare takes exactly one statement, got " + statements.size());
       }
+      parsed = (RegularQuery) statements.getFirst();
+    } catch (RuntimeException | Error failure) {
+      phases.end(true);
+      throw failure;
+    }
+    ParameterValues bound = values.toParameterValues();
+    for (String name : parsed.parameterNames()) {
+      if (!bound.contains(name)) {
+        phases.end(false);
+        return new PreparedStatement(statementId, query, parsed, values, null);
+      }
+    }
+    PreparedStatement.Planned planned = plan(statementId, parsed, bound, phases);
+    return new PreparedStatement(statementId, query, parsed, values, planned);
+  }
+
+  /**
+   * Binds, plans, optimizes, maps and prepares code generation for {@code parsed} with {@code
+   * values}, each phase timed on {@code phases}, which this ends.
+   */
+  private PreparedStatement.Planned plan(
+      long statementId,
+      RegularQuery parsed,
+      ParameterValues values,
+      PreparePhaseEvent.Recorder phases) {
+    try {
       phases.begin(PreparePhaseEvent.Phase.BIND);
       BoundStatement bound;
       // List constants fold through the execution engine under a child of the database budget.
@@ -111,8 +152,7 @@ public final class Connection implements AutoCloseable {
                       0,
                       new MemoryMetrics()))) {
         bound =
-            Binder.bind(
-                statements.getFirst(), database.catalog(), FunctionRegistry.builtIn(), constants);
+            Binder.bind(parsed, database.catalog(), FunctionRegistry.builtIn(), constants, values);
       }
       phases.begin(PreparePhaseEvent.Phase.STATISTICS);
       PlannerStatistics statistics = database.statistics().collect(bound);
@@ -128,7 +168,8 @@ public final class Connection implements AutoCloseable {
       phases.begin(PreparePhaseEvent.Phase.CODEGEN);
       StatementStages stages = database.codegen().prepare(physical);
       phases.end(false);
-      return new PreparedStatement(statementId, query, physical, stages);
+      return new PreparedStatement.Planned(
+          bound.parameterSignature(), bound.valueDependent(), physical, stages);
     } catch (CancellationException cancelled) {
       phases.end(true);
       // A caller interrupted while preparation reads pages, such as planner statistics, fails
@@ -150,23 +191,70 @@ public final class Connection implements AutoCloseable {
     requireOpen();
     ArrowExport.requireExportable(physical.columnNames(), physical.columnLogicalTypes());
     return new PreparedStatement(
-        database.nextStatementId(), query, physical, database.codegen().prepare(physical));
+        database.nextStatementId(),
+        query,
+        null,
+        QueryParameters.empty(),
+        new PreparedStatement.Planned(
+            ParameterSignature.NONE, false, physical, database.codegen().prepare(physical)));
   }
 
   /** Prepares and executes {@code query}. */
   public QueryResult query(String query) {
-    return execute(prepare(query));
+    return query(query, QueryParameters.empty());
+  }
+
+  /** Prepares {@code query} with {@code values} and executes it with them. */
+  public QueryResult query(String query, QueryParameters values) {
+    return execute(prepare(query, values));
+  }
+
+  /** Executes {@code statement} with its prepare-time parameter values. */
+  public QueryResult execute(PreparedStatement statement) {
+    return execute(statement, QueryParameters.empty());
   }
 
   /**
-   * Executes {@code statement} in a fresh read-only transaction and query scope and returns its
-   * forward-only result once the first batch is ready, the stream ended, or the execution failed,
-   * bounded by the query timeout. Pipelines the root depends on run on the calling thread; the root
-   * pipeline streams its batches while the caller reads them. A connection runs one execution at a
-   * time, and its slot stays claimed until production ended, which may be before the result was
-   * read to its end. The statement's region bindings are read once, after the connection claimed
-   * the execution and before the snapshot is acquired; in tiered mode that is where a statement
-   * reaching its threshold compiles. A rejected concurrent call does not count as an execution.
+   * The planned form an execution with {@code values} runs: the statement's newest form when its
+   * parameter signature equals the values' types and it does not depend on values, otherwise a new
+   * form, bound and planned with the values and published as the newest.
+   *
+   * @throws BinderException with native's missing-parameter message for the first parameter in
+   *     source order with neither a value nor a default, and any binding or planning failure a
+   *     fresh prepare with these values would raise
+   */
+  private PreparedStatement.Planned plannedFor(
+      PreparedStatement statement, ParameterValues values) {
+    PreparedStatement.Planned newest = statement.newest();
+    RegularQuery parsed = statement.parsed();
+    if (parsed == null) {
+      return newest;
+    }
+    Binder.requireParameterValues(parsed, values);
+    ParameterSignature signature = ParameterSignature.of(parsed.parameterNames(), values);
+    if (newest != null && newest.signature().equals(signature) && !newest.valueDependent()) {
+      return newest;
+    }
+    PreparedStatement.Planned planned =
+        plan(
+            statement.statementId(),
+            parsed,
+            values,
+            new PreparePhaseEvent.Recorder(statement.statementId()));
+    statement.publish(planned);
+    return planned;
+  }
+
+  /**
+   * Executes {@code statement} with its prepare-time parameter values overridden by {@code values}
+   * in a fresh read-only transaction and query scope and returns its forward-only result once the
+   * first batch is ready, the stream ended, or the execution failed, bounded by the query timeout.
+   * Pipelines the root depends on run on the calling thread; the root pipeline streams its batches
+   * while the caller reads them. A connection runs one execution at a time, and its slot stays
+   * claimed until production ended, which may be before the result was read to its end. The
+   * statement's region bindings are read once, after the connection claimed the execution and
+   * before the snapshot is acquired; in tiered mode that is where a statement reaching its
+   * threshold compiles. A rejected concurrent call does not count as an execution.
    *
    * <p>Before anything runs, the query's governor is created as an {@code EXECUTION} child of the
    * database budget named {@code query <executionId>}, and reserves its minimum of one worker
@@ -183,9 +271,13 @@ public final class Connection implements AutoCloseable {
    *     any operator runs
    * @throws IllegalStateException if this connection is already executing a statement
    */
-  public QueryResult execute(PreparedStatement statement) {
+  public QueryResult execute(PreparedStatement statement, QueryParameters values) {
     requireOpen();
     database.requireOpen();
+    ParameterValues merged = statement.defaults().overriddenBy(values).toParameterValues();
+    PreparedStatement.Planned planned = plannedFor(statement, merged);
+    ExecutionParameters parameters =
+        ExpressionMapper.executionParameters(statement.parameterNames(), merged);
     if (!executing.compareAndSet(false, true)) {
       throw new IllegalStateException("connection is already executing a statement");
     }
@@ -197,7 +289,7 @@ public final class Connection implements AutoCloseable {
       event.begin();
       StreamingExecution.CallerTiming callerTiming =
           StreamingExecution.CallerTiming.startIfEnabled(event);
-      StageBindings bindings = statement.stages().bindingsForExecution();
+      StageBindings bindings = planned.stages().bindingsForExecution();
       executionId = database.nextExecutionId();
       database.governorOpened();
       MemoryGovernor governor;
@@ -215,7 +307,16 @@ public final class Connection implements AutoCloseable {
         throw openFailure;
       }
       try {
-        execution = open(statement, event, callerTiming, bindings, executionId, governor);
+        execution =
+            open(
+                statement,
+                planned,
+                parameters,
+                event,
+                callerTiming,
+                bindings,
+                executionId,
+                governor);
       } catch (RuntimeException | Error openFailure) {
         governor.close();
         database.governorClosed();
@@ -245,9 +346,8 @@ public final class Connection implements AutoCloseable {
       throw failure;
     }
     ResultStream stream =
-        new QueryProcessor(database.scheduler())
-            .start(statement.plan(), context, results, execution);
-    QueryResult result = new QueryResult(stream, results, statement.plan(), executionId);
+        new QueryProcessor(database.scheduler()).start(planned.plan(), context, results, execution);
+    QueryResult result = new QueryResult(stream, results, planned.plan(), executionId);
     try {
       stream.awaitFirst();
     } catch (RuntimeException | Error failure) {
@@ -288,6 +388,8 @@ public final class Connection implements AutoCloseable {
   /** Opens the transaction and the query scope; on failure nothing stays open but the governor. */
   private StreamingExecution open(
       PreparedStatement statement,
+      PreparedStatement.Planned planned,
+      ExecutionParameters parameters,
       QueryEvent event,
       StreamingExecution.CallerTiming callerTiming,
       StageBindings bindings,
@@ -303,8 +405,9 @@ public final class Connection implements AutoCloseable {
               queryScope,
               database.options().execution(),
               bindings,
-              executionId);
-      statement.stages().attachExecutor(context);
+              executionId,
+              parameters);
+      planned.stages().attachExecutor(context);
       if (callerTiming != null) {
         context.timeResultWaits();
       }
@@ -312,6 +415,7 @@ public final class Connection implements AutoCloseable {
           database,
           this,
           statement,
+          planned.plan(),
           event,
           callerTiming,
           transaction,

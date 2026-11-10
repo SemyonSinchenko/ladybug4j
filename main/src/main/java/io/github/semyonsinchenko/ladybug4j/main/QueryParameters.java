@@ -1,0 +1,166 @@
+package io.github.semyonsinchenko.ladybug4j.main;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
+import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
+import java.time.LocalDate;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * Query parameter values by name: an untyped null, {@code BOOL}, {@code INT64}, {@code DATE} or
+ * {@code STRING}. Each {@code with} method returns a copy with one value set or replaced; a name is
+ * the text after {@code $}, so {@code $`my p`} is named {@code `my p`} with its backquotes, as
+ * native names it.
+ *
+ * <p>Values given to {@link Connection#prepare(String, QueryParameters)} bind the statement and are
+ * its defaults; values given to {@link Connection#execute(PreparedStatement, QueryParameters)}
+ * override them for that execution only. Values no parameter uses are ignored.
+ *
+ * <p>Lifetime: immutable; safe to share between threads.
+ */
+public final class QueryParameters {
+
+  private static final QueryParameters EMPTY = new QueryParameters(Map.of());
+
+  /** Values as {@code null} (untyped null), {@code Boolean}, {@code Long}, dates or strings. */
+  private final Map<String, Object> values;
+
+  private QueryParameters(Map<String, Object> values) {
+    this.values = values;
+  }
+
+  /** No values. */
+  public static QueryParameters empty() {
+    return EMPTY;
+  }
+
+  /** A copy with {@code name} set to an untyped null. */
+  public QueryParameters withNull(String name) {
+    return with(name, null);
+  }
+
+  public QueryParameters withBool(String name, boolean value) {
+    return with(name, value);
+  }
+
+  public QueryParameters withInt64(String name, long value) {
+    return with(name, value);
+  }
+
+  /**
+   * @throws IllegalArgumentException for a date whose day count since 1970-01-01 is outside the
+   *     {@code DATE} range
+   */
+  public QueryParameters withDate(String name, LocalDate value) {
+    Objects.requireNonNull(value, "value");
+    long days = value.toEpochDay();
+    if (days < Integer.MIN_VALUE || days > Integer.MAX_VALUE) {
+      throw new IllegalArgumentException("date out of range: " + value);
+    }
+    return with(name, value);
+  }
+
+  /**
+   * @throws IllegalArgumentException for a string that is not valid UTF-16, such as one holding an
+   *     unpaired surrogate, which has no UTF-8 encoding
+   */
+  public QueryParameters withString(String name, String value) {
+    Objects.requireNonNull(value, "value");
+    if (!isValidUtf16(value)) {
+      throw new IllegalArgumentException("parameter " + name + " is not valid UTF-16");
+    }
+    return with(name, value);
+  }
+
+  /** Whether {@code name} has a value. */
+  public boolean contains(String name) {
+    return values.containsKey(name);
+  }
+
+  /** The parameter names, in the order they were first set. */
+  public java.util.Set<String> names() {
+    return values.keySet();
+  }
+
+  /** These values with every value of {@code overrides} set or replaced. */
+  QueryParameters overriddenBy(QueryParameters overrides) {
+    if (overrides.values.isEmpty()) {
+      return this;
+    }
+    if (values.isEmpty()) {
+      return overrides;
+    }
+    Map<String, Object> merged = new LinkedHashMap<>(values);
+    merged.putAll(overrides.values);
+    return new QueryParameters(Collections.unmodifiableMap(merged));
+  }
+
+  /**
+   * The bound values, strings encoded to validated UTF-8 once, as one execution or bind needs them.
+   */
+  ParameterValues toParameterValues() {
+    if (values.isEmpty()) {
+      return ParameterValues.empty();
+    }
+    Map<String, BoundValue> bound = new LinkedHashMap<>();
+    try (Utf8ConstantPool strings = new Utf8ConstantPool()) {
+      for (Map.Entry<String, Object> entry : values.entrySet()) {
+        bound.put(
+            entry.getKey(),
+            switch (entry.getValue()) {
+              case null -> new BoundValue.NullValue();
+              case Boolean b -> new BoundValue.BooleanValue(b);
+              case Long l -> new BoundValue.Int64Value(l);
+              case LocalDate date -> new BoundValue.DateValue((int) date.toEpochDay());
+              case String text -> new BoundValue.StringValue(strings.encode(text));
+              default -> throw new IllegalStateException("parameter value " + entry.getValue());
+            });
+      }
+    }
+    return ParameterValues.of(bound);
+  }
+
+  private QueryParameters with(String name, Object value) {
+    Objects.requireNonNull(name, "name");
+    if (name.isEmpty()) {
+      throw new IllegalArgumentException("a parameter name must not be empty");
+    }
+    Map<String, Object> copy = new LinkedHashMap<>(values);
+    copy.put(name, value);
+    return new QueryParameters(Collections.unmodifiableMap(copy));
+  }
+
+  /** Whether every surrogate of {@code text} is half of a pair. */
+  static boolean isValidUtf16(String text) {
+    for (int i = 0; i < text.length(); i++) {
+      char c = text.charAt(i);
+      if (Character.isHighSurrogate(c)) {
+        if (i + 1 >= text.length() || !Character.isLowSurrogate(text.charAt(i + 1))) {
+          return false;
+        }
+        i++;
+      } else if (Character.isLowSurrogate(c)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof QueryParameters that && values.equals(that.values);
+  }
+
+  @Override
+  public int hashCode() {
+    return values.hashCode();
+  }
+
+  @Override
+  public String toString() {
+    return "QueryParameters" + values.keySet();
+  }
+}

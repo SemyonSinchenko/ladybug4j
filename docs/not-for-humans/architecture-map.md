@@ -125,6 +125,8 @@ native counterpart to claim.
 | `LBJ-binder-bound-statement` | `binder.BoundStatement` | `src/include/binder/bound_statement.h` | bound statement root |
 | `LBJ-binder-bound-statement-result` | `binder.BoundStatementResult` | `src/include/binder/bound_statement_result.h` | native column names, types, nullability |
 | `LBJ-binder-bound-value` | `binder.BoundValue` | `src/include/common/types/value/value.h` (`Value` of a literal) | typed constants without executable strings |
+| `LBJ-binder-parameter-values` | `binder.ParameterValues` | `parameterMap` of `src/include/main/prepared_statement.h` | parameter values of one bind or execution |
+| `LBJ-binder-parameter-signature` | `binder.ParameterSignature` | `canReuseCachedPlanWith` in `src/include/main/prepared_statement.h` | parameter names with their supplied types, the plan reuse key |
 | `LBJ-binder-exception` | `binder.BinderException` | `src/include/common/exception/binder.h` | exact native message plus span |
 | `LBJ-binder-constant-evaluator` | `binder.ConstantEvaluator` | `src/binder/expression_binder.cpp` | caller-supplied folding of list constants (`foldExpression`) |
 | `LBJ-binder-normalized-query-part` | `binder.NormalizedQueryPart` | `src/include/binder/query/normalized_query_part.h` | reading clauses, projection, and projection-body predicate |
@@ -236,6 +238,7 @@ native counterpart to claim.
 | `LBJ-expression-evaluator` | `expression.ExpressionEvaluator` | `src/include/expression_evaluator/expression_evaluator.h`, `literal_evaluator.h`, `reference_evaluator.h`, `function_evaluator.h` | renamed layer: scalar vector evaluator oracle; literal, reference, and function families with package-private per-family kernels |
 | `LBJ-expression-evaluators` | `expression.ExpressionEvaluators` | `ExpressionMapper::getEvaluator` in `src/processor/map/expression_mapper.cpp`, `ExpressionEvaluator::init` | worker-local evaluator trees from shared descriptions; replaces native `clone()` |
 | `LBJ-expression-description` | `expression.ExpressionDescription` | JVM-specific: native evaluators hold binder expressions | immutable binder-free description layer below the binder edge |
+| `LBJ-expression-execution-parameters` | `expression.ExecutionParameters` | parameter values read by `LiteralExpressionEvaluator` in `src/processor/expression_evaluator/literal_evaluator.cpp` | one execution's parameter values by index |
 | `LBJ-expression-data-pos` | `expression.DataPos` | `src/include/processor/data_pos.h` | input chunk and vector position |
 | `LBJ-expression-source-ref` | `expression.SourceRef` | JVM-specific (no native counterpart) | expression span and rendering captured at mapping for error context |
 | `LBJ-expression-evaluator-family` | `expression.EvaluatorFamily` | `EvaluatorType` in `src/include/expression_evaluator/expression_evaluator.h` | native evaluator family codes |
@@ -313,7 +316,8 @@ native counterpart to claim.
 | `LBJ-main-arrow-export-type` | `main.client.ArrowExportType` | `ArrowConverter` in `src/include/common/arrow/arrow_converter.h` | deferred: Arrow export of logical types without a mapping |
 | `LBJ-main-client-error-codes` | `main.client.ClientErrorCodes` | JVM-specific (native `c_api` is the closest surface) | stable codes of the client facade's own errors |
 | `LBJ-main-client-exception` | `main.client.ClientException` | JVM-specific (native `c_api` is the closest surface) | the only exception crossing the client boundary |
-| `LBJ-main-client-parameters` | `main.client.ClientParameters` | parameter binding of `src/include/c_api/lbug.h` prepared statements | deferred: query parameters placeholder |
+| `LBJ-main-client-parameters` | `main.client.ClientParameters` | parameter binding of `src/include/c_api/lbug.h` prepared statements | parameter-set handles with typed setters, consumed by prepare |
+| `LBJ-main-client-parameter-types` | `main.client.ClientParameterTypes` | the other `lbug_prepared_statement_bind_*` value types of `src/include/c_api/lbug.h` | deferred: parameter value types beyond BOOL, INT64, DATE and STRING |
 | `LBJ-main-client-session` | `main.client.ClientSession` | `src/include/c_api/lbug.h` | primitive-in facade for in-process foreign callers |
 | `LBJ-main-connection` | `main.Connection` | `src/include/main/connection.h` | per-session API |
 | `LBJ-main-database` | `main.Database` | `src/include/main/database.h` | opened read-only database entry |
@@ -325,6 +329,7 @@ native counterpart to claim.
 | `LBJ-storage-read-snapshot` | `storage.ReadSnapshot` | JVM-specific: no native counterpart (native reads run inside a transaction) | proof of one pending-artifact check per read, required by node and relationship scans, degree/count helpers, and index-store open |
 | `LBJ-storage-database-changed` | `storage.CheckpointFingerprint` | JVM-specific: native read-only processes take no main-file lock (`storage_manager.cpp` `initDataFileHandle`); checkpoints rewrite the main file (`checkpointer.cpp`) | open-time fingerprint of the main file (identity, size, modification time, header page), validated at snapshot acquisition, before root batch and end-of-stream publication, and before lazily built indexes and statistics publish; first mismatch marks the database stale |
 | `LBJ-main-prepared-statement` | `main.PreparedStatement` | `src/include/main/prepared_statement.h` | prepared statement |
+| `LBJ-main-query-parameters` | `main.QueryParameters` | the `std::unordered_map<std::string, std::unique_ptr<Value>>` of `Connection::executeWithParams` in `src/include/main/connection.h` | typed parameter values by name |
 | `LBJ-main-query-result` | `main.QueryResult` | `src/include/main/query_result.h` | client result owning retained leases until close |
 | `LBJ-main-startup-validator` | `main.StartupValidator` | JVM-specific (no native counterpart) | JDK/module/platform gate before native access |
 | `LBJ-main-support-matrix` | `main.SupportMatrix` | JVM-specific (no native counterpart) | deterministic registry-to-JSON serialization |
@@ -374,6 +379,7 @@ native counterpart to claim.
 | `LBJ-parser-parsed-property-expression` | `parser.expression.ParsedPropertyExpression` | `src/include/parser/expression/parsed_property_expression.h` | property lookup |
 | `LBJ-parser-parsed-subquery-expression` | `parser.expression.ParsedSubqueryExpression` | `src/include/parser/expression/parsed_subquery_expression.h` | EXISTS or COUNT subquery and pattern expression: type, pattern elements, WHERE |
 | `LBJ-parser-parsed-case-expression` | `parser.expression.ParsedCaseExpression` | `src/include/parser/expression/parsed_case_expression.h` | simple or searched CASE: optional operand, WHEN/THEN alternatives in source order, optional ELSE, raw text name |
+| `LBJ-parser-parsed-parameter-expression` | `parser.expression.ParsedParameterExpression` | `src/include/parser/expression/parsed_parameter_expression.h` | `$name` or `$<n>`: raw name after `$`, backquotes kept |
 | `LBJ-parser-parsed-variable-expression` | `parser.expression.ParsedVariableExpression` | `src/include/parser/expression/parsed_variable_expression.h` | variable reference |
 | `LBJ-parser-parser` | `parser.Parser` | `src/include/parser/parser.h`, `src/parser/parser.cpp` | partial: benchmark read subset; other syntax fails as unsupported |
 | `LBJ-parser-parser-exception` | `parser.ParserException` | `src/include/common/exception/parser.h` and `src/parser/antlr_parser/*` | native diagnostic text, line, and offset |

@@ -257,6 +257,7 @@ class SubqueryBindingTest {
                     single.returnClause(),
                     single.span())),
             List.of(),
+            parsed.parameters(),
             parsed.span());
     assertEquals(
         BoundStatementRenderer.render(bind(text)),

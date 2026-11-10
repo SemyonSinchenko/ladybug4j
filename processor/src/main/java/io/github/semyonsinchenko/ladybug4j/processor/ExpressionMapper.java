@@ -3,15 +3,18 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ParameterExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
@@ -35,7 +38,7 @@ import java.util.function.Function;
  *   <li>an expression whose unique name the caller resolves to an input position becomes a
  *       reference to it, even when it is a function: native reads an expression already computed
  *       into the schema instead of re-evaluating it;
- *   <li>a literal becomes a literal;
+ *   <li>a literal becomes a literal, and a query parameter a parameter of the literal family;
  *   <li>a scalar function with a scalar kernel for its children's physical types becomes a function
  *       over its mapped children;
  *   <li>a node or relationship value becomes the node/rel pattern evaluator over its fields;
@@ -70,6 +73,7 @@ public final class ExpressionMapper {
     }
     return switch (expression) {
       case LiteralExpression literal -> literal(literal, literal.type());
+      case ParameterExpression parameter -> parameter(parameter, parameter.type());
       case ScalarFunctionExpression function ->
           function.overload().scalarImplementation().isListLambda()
               ? listLambda(function, inputs)
@@ -198,6 +202,7 @@ public final class ExpressionMapper {
     }
     return switch (expression) {
       case LiteralExpression literal -> literal(literal, literal.type());
+      case ParameterExpression parameter -> parameter(parameter, parameter.type());
       case ScalarFunctionExpression function ->
           function(function, inputs, ExpressionMapper::mapEdgePredicate);
       case PropertyExpression property ->
@@ -256,9 +261,7 @@ public final class ExpressionMapper {
       java.util.function.BiFunction<
               BoundExpression, Function<String, Optional<DataPos>>, ExpressionDescription>
           mapper) {
-    return isUntypedNull(branch)
-        ? literal((LiteralExpression) branch, type)
-        : mapper.apply(branch, inputs);
+    return isUntypedNull(branch) ? untypedNull(branch, type) : mapper.apply(branch, inputs);
   }
 
   private static ExpressionDescription function(
@@ -284,8 +287,7 @@ public final class ExpressionMapper {
       BoundExpression child = children.get(i);
       mapped.add(
           isUntypedNull(child)
-              ? literal(
-                  (LiteralExpression) child, LogicalType.of(parameterType(overload, i, child)))
+              ? untypedNull(child, LogicalType.of(parameterType(overload, i, child)))
               : mapper.apply(child, inputs));
     }
     return new ExpressionDescription.Function(
@@ -344,7 +346,7 @@ public final class ExpressionMapper {
 
   /**
    * The logical type a child is evaluated as: its own type, except that an untyped {@code NULL}
-   * literal takes the overload's parameter type.
+   * literal or parameter takes the overload's parameter type.
    */
   private static LogicalTypeId parameterType(
       FunctionOverload overload, int index, BoundExpression child) {
@@ -354,22 +356,61 @@ public final class ExpressionMapper {
 
   private static boolean isUntypedNull(BoundExpression expression) {
     return expression instanceof LiteralExpression literal
-        && literal.isNull()
-        && literal.type().id() == LogicalTypeId.ANY;
+            && literal.isNull()
+            && literal.type().id() == LogicalTypeId.ANY
+        || expression instanceof ParameterExpression parameter
+            && parameter.type().id() == LogicalTypeId.ANY;
+  }
+
+  /** An untyped null literal or parameter evaluated as {@code type}. */
+  private static ExpressionDescription untypedNull(BoundExpression expression, LogicalType type) {
+    return expression instanceof ParameterExpression parameter
+        ? parameter(parameter, type)
+        : literal((LiteralExpression) expression, type);
+  }
+
+  /**
+   * A query parameter evaluated as {@code type}: its value comes from the execution, so the plan
+   * holds only its index.
+   */
+  private static ExpressionDescription parameter(ParameterExpression parameter, LogicalType type) {
+    return new ExpressionDescription.Parameter(type, parameter.index(), sourceOf(parameter));
+  }
+
+  /**
+   * The execution values of a statement's parameters, by parameter index, in the runtime constant
+   * forms of {@link #literal}: built once per execution from the values of {@code names}.
+   *
+   * @throws IllegalArgumentException when a name has no value
+   */
+  public static ExecutionParameters executionParameters(
+      List<String> names, ParameterValues values) {
+    Object[] constants = new Object[names.size()];
+    for (int i = 0; i < constants.length; i++) {
+      BoundValue value = values.get(names.get(i));
+      if (value == null) {
+        throw new IllegalArgumentException("no value for parameter " + names.get(i));
+      }
+      constants[i] = constant(value);
+    }
+    return ExecutionParameters.of(constants);
+  }
+
+  /** The runtime constant form of a bound value. */
+  private static Object constant(BoundValue value) {
+    return switch (value) {
+      case BoundValue.NullValue ignored -> null;
+      case BoundValue.BooleanValue b -> b.value();
+      case BoundValue.Int64Value i -> i.value();
+      case BoundValue.Int128Value i -> new Int128(i.low(), i.high());
+      case BoundValue.DateValue d -> d.days();
+      case BoundValue.StringValue s -> s.value();
+      case BoundValue.StringListValue s -> s.values();
+    };
   }
 
   private static ExpressionDescription literal(LiteralExpression literal, LogicalType type) {
-    Object value =
-        switch (literal.value()) {
-          case BoundValue.NullValue ignored -> null;
-          case BoundValue.BooleanValue b -> b.value();
-          case BoundValue.Int64Value i -> i.value();
-          case BoundValue.Int128Value i -> new Int128(i.low(), i.high());
-          case BoundValue.DateValue d -> d.days();
-          case BoundValue.StringValue s -> s.value();
-          case BoundValue.StringListValue s -> s.values();
-        };
-    return new ExpressionDescription.Literal(type, value, sourceOf(literal));
+    return new ExpressionDescription.Literal(type, constant(literal.value()), sourceOf(literal));
   }
 
   private static SourceRef sourceOf(BoundExpression expression) {

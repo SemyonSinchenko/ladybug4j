@@ -11077,6 +11077,732 @@
         ],
         "rows": []
       }
+    },
+    {
+      "id": "param-types",
+      "intent": "bound",
+      "query": "RETURN $b, $i, $s, $d",
+      "parameters": {
+        "b": {
+          "BOOL": true
+        },
+        "i": {
+          "INT64": -7
+        },
+        "s": {
+          "STRING": "x"
+        },
+        "d": {
+          "DATE": "2011-01-01"
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "$b",
+            "typeId": 22
+          },
+          {
+            "name": "$i",
+            "typeId": 23
+          },
+          {
+            "name": "$s",
+            "typeId": 50
+          },
+          {
+            "name": "$d",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            "True",
+            "-7",
+            "x",
+            "2011-01-01"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "param-numbered",
+      "intent": "bound",
+      "query": "RETURN $1 + 1",
+      "parameters": {
+        "1": {
+          "INT64": 2
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+($1,1)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "3"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "param-backquoted",
+      "intent": "bound",
+      "query": "RETURN $`my p`",
+      "parameters": {
+        "`my p`": {
+          "INT64": 2
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "$`my p`",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "param-untyped-null-comparison",
+      "intent": "bound",
+      "query": "MATCH (a:Person) WHERE a.ID = $n RETURN a.ID",
+      "parameters": {
+        "n": {
+          "ANY": null
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "param-untyped-null-return",
+      "intent": "bound",
+      "query": "RETURN $n",
+      "parameters": {
+        "n": {
+          "ANY": null
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "$n",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "param-untyped-null-retyped-for-later-uses",
+      "intent": "bound",
+      "query": "RETURN $n = 1, $n",
+      "parameters": {
+        "n": {
+          "ANY": null
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "EQUALS($n,1)",
+            "typeId": 22
+          },
+          {
+            "name": "$n",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            null,
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "param-untyped-null-retyped-by-is-null",
+      "intent": "binder-error",
+      "query": "RETURN $n IS NULL, $n + 1",
+      "parameters": {
+        "n": {
+          "ANY": null
+        }
+      },
+      "span": {
+        "text": "$n + 1",
+        "startOffset": 19
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "execute",
+        "message": "Binder exception: Cannot match a built-in function for given function +(BOOL,INT64). Supported inputs are\n(INT128,INT128) -> INT128\n(INT64,INT64) -> INT64\n(INT32,INT32) -> INT32\n(INT16,INT16) -> INT16\n(INT8,INT8) -> INT8\n(SERIAL,SERIAL) -> SERIAL\n(UINT128,UINT128) -> UINT128\n(UINT64,UINT64) -> UINT64\n(UINT32,UINT32) -> UINT32\n(UINT16,UINT16) -> UINT16\n(UINT8,UINT8) -> UINT8\n(DOUBLE,DOUBLE) -> DOUBLE\n(FLOAT,FLOAT) -> FLOAT\n(DECIMAL,DECIMAL) -> DECIMAL\n(LIST,LIST) -> LIST\n(STRING,STRING) -> STRING\n(INTERVAL,INTERVAL) -> INTERVAL\n(DATE,INT64) -> DATE\n(INT64,DATE) -> DATE\n(DATE,INTERVAL) -> DATE\n(INTERVAL,DATE) -> DATE\n(TIMESTAMP,INTERVAL) -> TIMESTAMP\n(INTERVAL,TIMESTAMP) -> TIMESTAMP\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "param-typed-comparisons",
+      "intent": "bound",
+      "query": "MATCH (a:Person) WHERE a.birthday = $d AND a.firstName = $s AND a.ID = $i RETURN a.ID",
+      "parameters": {
+        "d": {
+          "DATE": "2011-01-01"
+        },
+        "s": {
+          "STRING": "A"
+        },
+        "i": {
+          "INT64": 1
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "param-ill-typed-list",
+      "intent": "binder-error",
+      "query": "RETURN [1, $s]",
+      "parameters": {
+        "s": {
+          "STRING": "1"
+        }
+      },
+      "span": {
+        "text": "$s",
+        "startOffset": 11
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "execute",
+        "message": "Binder exception: Expression $s has data type STRING but expected INT64. Implicit cast is not supported.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "param-ill-typed-comparison",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person) WHERE a.ID = $b RETURN a.ID",
+      "parameters": {
+        "b": {
+          "BOOL": true
+        }
+      },
+      "span": {
+        "text": "a.ID = $b",
+        "startOffset": 23
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "execute",
+        "message": "Binder exception: Type Mismatch: Cannot compare types INT64 and BOOL",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "param-ill-typed-function",
+      "intent": "binder-error",
+      "query": "RETURN $s + 1",
+      "parameters": {
+        "s": {
+          "STRING": "1"
+        }
+      },
+      "span": {
+        "text": "$s + 1",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "execute",
+        "message": "Binder exception: Cannot match a built-in function for given function +(STRING,INT64). Supported inputs are\n(INT128,INT128) -> INT128\n(INT64,INT64) -> INT64\n(INT32,INT32) -> INT32\n(INT16,INT16) -> INT16\n(INT8,INT8) -> INT8\n(SERIAL,SERIAL) -> SERIAL\n(UINT128,UINT128) -> UINT128\n(UINT64,UINT64) -> UINT64\n(UINT32,UINT32) -> UINT32\n(UINT16,UINT16) -> UINT16\n(UINT8,UINT8) -> UINT8\n(DOUBLE,DOUBLE) -> DOUBLE\n(FLOAT,FLOAT) -> FLOAT\n(DECIMAL,DECIMAL) -> DECIMAL\n(LIST,LIST) -> LIST\n(STRING,STRING) -> STRING\n(INTERVAL,INTERVAL) -> INTERVAL\n(DATE,INT64) -> DATE\n(INT64,DATE) -> DATE\n(DATE,INTERVAL) -> DATE\n(INTERVAL,DATE) -> DATE\n(TIMESTAMP,INTERVAL) -> TIMESTAMP\n(INTERVAL,TIMESTAMP) -> TIMESTAMP\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "param-runtime-cast-comparison",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) WHERE a.ID = $s RETURN a.ID",
+      "parameters": {
+        "s": {
+          "STRING": "1"
+        }
+      },
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "param-runtime-cast-contains",
+      "intent": "unsupported",
+      "query": "RETURN $i CONTAINS 'a'",
+      "parameters": {
+        "i": {
+          "INT64": 1
+        }
+      },
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CONTAINS(CAST($i, STRING),a)",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "param-missing",
+      "intent": "plain-error",
+      "query": "MATCH (a:Person) WHERE a.ID = $n RETURN a.ID",
+      "span": {
+        "text": "$n",
+        "startOffset": 30
+      },
+      "oracle": {
+        "outcome": "plain-error",
+        "phase": "execute",
+        "message": "Parameter n not found.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "param-unused-value",
+      "intent": "bound",
+      "query": "RETURN $a",
+      "parameters": {
+        "a": {
+          "INT64": 1
+        },
+        "z": {
+          "STRING": "u"
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "$a",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "param-not-folded",
+      "intent": "bound",
+      "query": "RETURN $a + 1",
+      "parameters": {
+        "a": {
+          "INT64": 1
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+($a,1)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "param-not-simplified",
+      "intent": "bound",
+      "query": "MATCH (a:Person) WHERE $flag AND a.ID > 0 RETURN a.ID",
+      "parameters": {
+        "flag": {
+          "BOOL": true
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "param-in-property-map",
+      "intent": "bound",
+      "query": "MATCH (p:Person {ID: $id}) RETURN p.ID",
+      "parameters": {
+        "id": {
+          "INT64": 1
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "param-in-exists",
+      "intent": "bound",
+      "query": "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) WHERE b.ID = $id } RETURN a.ID",
+      "parameters": {
+        "id": {
+          "INT64": 1
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "param-in-count",
+      "intent": "bound",
+      "query": "MATCH (a:Person) RETURN COUNT { MATCH (a)-[:knows]->(b:Person) WHERE b.ID > $id } AS c",
+      "parameters": {
+        "id": {
+          "INT64": 1
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "c",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "param-in-with",
+      "intent": "bound",
+      "query": "MATCH (a:Person) WITH a, $x AS x RETURN a.ID, x",
+      "parameters": {
+        "x": {
+          "STRING": "s"
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          },
+          {
+            "name": "x",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "param-in-case",
+      "intent": "bound",
+      "query": "RETURN CASE WHEN $f THEN $a ELSE 0 END",
+      "parameters": {
+        "f": {
+          "BOOL": true
+        },
+        "a": {
+          "INT64": 4
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CASE WHEN $f THEN $a ELSE 0",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "4"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "param-in-lambda-body",
+      "intent": "beyond-native",
+      "query": "RETURN list_filter([1, 2, 3], x -> x > $min)",
+      "parameters": {
+        "min": {
+          "INT64": 1
+        }
+      },
+      "nativeFailure": "assertion",
+      "oracle": {
+        "outcome": "plain-error",
+        "phase": "execute",
+        "message": "Assertion failed in file \"/__w/ladybug/ladybug/src/include/parser/expression/parsed_parameter_expression.h\" on line 21: UNREACHABLE_CODE",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "param-in-quantifier-body",
+      "intent": "beyond-native",
+      "query": "RETURN all(x IN [1, 2] WHERE x > $p)",
+      "parameters": {
+        "p": {
+          "INT64": 0
+        }
+      },
+      "nativeFailure": "assertion",
+      "oracle": {
+        "outcome": "plain-error",
+        "phase": "execute",
+        "message": "Assertion failed in file \"/__w/ladybug/ladybug/src/include/parser/expression/parsed_parameter_expression.h\" on line 21: UNREACHABLE_CODE",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "param-limit",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.ID ORDER BY p.ID LIMIT $n",
+      "parameters": {
+        "n": {
+          "INT64": 3
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "param-skip-negative",
+      "intent": "runtime-error",
+      "query": "MATCH (p:Person) RETURN p.ID ORDER BY p.ID SKIP $n",
+      "parameters": {
+        "n": {
+          "INT64": -1
+        }
+      },
+      "span": {
+        "text": "$n",
+        "startOffset": 48
+      },
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "execute",
+        "message": "Runtime exception: The number of rows to skip/limit must be a non-negative integer.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "param-limit-string",
+      "intent": "runtime-error",
+      "query": "MATCH (p:Person) RETURN p.ID ORDER BY p.ID LIMIT $n",
+      "parameters": {
+        "n": {
+          "STRING": "3"
+        }
+      },
+      "span": {
+        "text": "$n",
+        "startOffset": 49
+      },
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "execute",
+        "message": "Runtime exception: The number of rows to skip/limit must be a non-negative integer.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "param-limit-untyped-null",
+      "intent": "runtime-error",
+      "query": "MATCH (p:Person) RETURN p.ID ORDER BY p.ID LIMIT $n",
+      "parameters": {
+        "n": {
+          "ANY": null
+        }
+      },
+      "span": {
+        "text": "$n",
+        "startOffset": 49
+      },
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "execute",
+        "message": "Runtime exception: Cannot evaluate $n as a valid limit number.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "param-top-k-checks-limit-first",
+      "intent": "runtime-error",
+      "query": "MATCH (p:Person) RETURN p.ID ORDER BY p.ID SKIP $s LIMIT $l",
+      "parameters": {
+        "s": {
+          "ANY": null
+        },
+        "l": {
+          "ANY": null
+        }
+      },
+      "span": {
+        "text": "$l",
+        "startOffset": 57
+      },
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "execute",
+        "message": "Runtime exception: Cannot evaluate $l as a valid limit number.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "param-limit-checks-skip-first",
+      "intent": "runtime-error",
+      "query": "MATCH (p:Person) RETURN p.ID SKIP $s LIMIT $l",
+      "parameters": {
+        "s": {
+          "ANY": null
+        },
+        "l": {
+          "ANY": null
+        }
+      },
+      "span": {
+        "text": "$s",
+        "startOffset": 34
+      },
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "execute",
+        "message": "Runtime exception: Cannot evaluate $s as a valid skip number.",
+        "columns": null,
+        "rows": null
+      }
     }
   ]
 }

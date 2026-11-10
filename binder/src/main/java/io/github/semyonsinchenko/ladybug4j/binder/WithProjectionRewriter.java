@@ -102,6 +102,7 @@ final class WithProjectionRewriter {
       }
       case BoundExpression.PathExpression _,
           BoundExpression.LiteralExpression _,
+          BoundExpression.ParameterExpression _,
           BoundExpression.ScalarFunctionExpression _,
           BoundExpression.AggregateFunctionExpression _,
           BoundExpression.VariableExpression _,
@@ -163,6 +164,7 @@ final class WithProjectionRewriter {
             BoundExpression.PathExpression _,
             PropertyExpression _,
             BoundExpression.LiteralExpression _,
+            BoundExpression.ParameterExpression _,
             BoundExpression.ScalarFunctionExpression _,
             BoundExpression.AggregateFunctionExpression _,
             BoundExpression.VariableExpression _,

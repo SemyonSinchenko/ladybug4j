@@ -129,6 +129,14 @@ public final class QueryResult implements AutoCloseable {
   }
 
   /**
+   * The physical plan this execution ran: the prepared statement's planned form for this
+   * execution's parameter types.
+   */
+  public PhysicalPlan plan() {
+    return plan;
+  }
+
+  /**
    * The profile rendered next to the physical plan's operators.
    *
    * @throws IllegalStateException until production ended

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import datetime
+import decimal
 import gc
 
 import _child
@@ -34,13 +36,79 @@ def test_no_parameters_run_the_query(connection, parameters):
     assert rows(connection.execute(SMOKE_QUERY, parameters).get_as_arrow()) == SMOKE_ROWS
 
 
-def test_parameters_are_unsupported_and_nothing_is_prepared(connection, monkeypatch):
+def test_parameters(connection):
+    table = connection.execute("MATCH (p:Person) WHERE p.ID = $id RETURN p.ID", {"id": 1000042}).get_as_arrow()
+    assert rows(table) == [(1000042,)]
+    assert _bridge.open_parameter_sets(connection._session) == 0
+
+
+def test_supported_values_round_trip(connection):
+    values = {"b": True, "i": -7, "s": "Grüße", "d": datetime.date(2011, 1, 1), "n": None}
+    table = connection.execute("RETURN $b, $i, $s, $d, $n", values).get_as_arrow()
+    assert table.column_names == ["$b", "$i", "$s", "$d", "$n"]
+    assert [field.type for field in table.schema][:4] == [pa.bool_(), pa.int64(), pa.large_utf8(), pa.date32()]
+    assert rows(table) == [(True, -7, "Grüße", datetime.date(2011, 1, 1), None)]
+
+
+def test_boolean_is_not_an_integer(connection):
+    with pytest.raises(ladybug4j.QueryError) as raised:
+        connection.execute("MATCH (p:Person) WHERE p.ID = $id RETURN p.ID", {"id": True})
+    assert "Cannot compare types INT64 and BOOL" in raised.value.message
+
+
+@pytest.mark.parametrize("value", [2**63, -(2**63) - 1])
+def test_integer_out_of_range(connection, monkeypatch, value):
+    prepared = []
+    monkeypatch.setattr(connection_module._bridge, "prepare", lambda *args: prepared.append(args))
+    with pytest.raises(ladybug4j.QueryError) as raised:
+        connection.execute("RETURN $big", {"big": value})
+    assert "big" in raised.value.message
+    assert prepared == []
+
+
+@pytest.mark.parametrize(
+    "value", [1.5, datetime.datetime(2011, 1, 1), [1], {"a": 1}, decimal.Decimal("1")]
+)
+def test_unsupported_value_type(connection, monkeypatch, value):
     prepared = []
     monkeypatch.setattr(connection_module._bridge, "prepare", lambda *args: prepared.append(args))
     with pytest.raises(ladybug4j.UnsupportedFeatureError) as raised:
-        connection.execute(SMOKE_QUERY, {"name": "First001"})
-    assert raised.value.code == "LBJ-main-client-parameters"
+        connection.execute("RETURN $v", {"v": value})
+    assert raised.value.code == "LBJ-main-client-parameter-types"
+    assert "v" in raised.value.message and type(value).__name__ in raised.value.message
     assert prepared == []
+
+
+def test_non_string_key(connection, monkeypatch):
+    prepared = []
+    monkeypatch.setattr(connection_module._bridge, "prepare", lambda *args: prepared.append(args))
+    with pytest.raises(TypeError):
+        connection.execute("RETURN 1", {1: 1})
+    assert prepared == []
+
+
+def test_one_parameter_set_per_execute(connection, monkeypatch):
+    session = connection._session
+    # Success, a binder failure, and a failing setter each leave no parameter set behind.
+    connection.execute("RETURN $x", {"x": 1}).close()
+    assert _bridge.open_parameter_sets(session) == 0
+    with pytest.raises(ladybug4j.QueryError):
+        connection.execute("RETURN [1, $x]", {"x": "s"})
+    assert _bridge.open_parameter_sets(session) == 0
+    with pytest.raises(ladybug4j.Ladybug4jError):
+        connection.execute("RETURN $x", {"x": "\ud800"})
+    assert _bridge.open_parameter_sets(session) == 0
+    real_set = _bridge._set_parameter
+
+    def failing_set(session, handle, kind, name, value):
+        if name == "y":
+            raise RuntimeError("injected setter failure")
+        real_set(session, handle, kind, name, value)
+
+    monkeypatch.setattr(_bridge, "_set_parameter", failing_set)
+    with pytest.raises(RuntimeError):
+        connection.execute("RETURN $x, $y", {"x": 1, "y": 2})
+    assert _bridge.open_parameter_sets(session) == 0
 
 
 def test_a_failing_import_releases_the_filled_stream(connection, monkeypatch):

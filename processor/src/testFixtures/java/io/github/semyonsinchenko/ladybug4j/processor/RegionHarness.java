@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionWriter;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
 import io.github.semyonsinchenko.ladybug4j.transaction.Snapshot;
 import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
 import java.lang.foreign.MemorySegment;
@@ -114,6 +115,12 @@ public final class RegionHarness {
    * (none for -1); the next pull of any operator then fails with the cancellation diagnostic.
    */
   public static Run run(Spec spec, StageBindings bindings, int threads, int cancelAt) {
+    return run(spec, bindings, threads, cancelAt, ExecutionParameters.NONE);
+  }
+
+  /** {@link #run(Spec, StageBindings, int, int)} with the query parameter values {@code values}. */
+  public static Run run(
+      Spec spec, StageBindings bindings, int threads, int cancelAt, ExecutionParameters values) {
     MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
     List<String> snapshots = Collections.synchronizedList(new ArrayList<>());
     Source source = new Source(spec);
@@ -130,7 +137,9 @@ public final class RegionHarness {
               governor,
               scope,
               new ExecutionOptions(threads, Duration.ofMinutes(2), Duration.ofSeconds(10)),
-              bindings);
+              bindings,
+              0,
+              values);
       try {
         context.start(plan);
         try {
@@ -377,6 +386,16 @@ public final class RegionHarness {
    */
   public static WorkerContext workerOver(
       List<DataChunk> chunks, MemoryGovernor governor, MemoryScope scope, int operatorCount) {
+    return workerOver(chunks, governor, scope, operatorCount, ExecutionParameters.NONE);
+  }
+
+  /** {@link #workerOver} for an execution whose query parameters have the values {@code values}. */
+  public static WorkerContext workerOver(
+      List<DataChunk> chunks,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      int operatorCount,
+      ExecutionParameters values) {
     List<PhysicalOperator> chain = new ArrayList<>();
     for (int id = 0; id < operatorCount; id++) {
       chain.add(new Placeholder(id));
@@ -386,7 +405,13 @@ public final class RegionHarness {
     PhysicalPlan plan = new PhysicalPlan(chain.getLast(), List.of(pipeline), chain, List.of("v"));
     ExecutionContext context =
         ExecutionContext.create(
-            noStorage(), governor, scope, ExecutionOptions.withThreads(1), StageBindings.NONE);
+            noStorage(),
+            governor,
+            scope,
+            ExecutionOptions.withThreads(1),
+            StageBindings.NONE,
+            0,
+            values);
     context.start(plan);
     return new WorkerContext(
         context,

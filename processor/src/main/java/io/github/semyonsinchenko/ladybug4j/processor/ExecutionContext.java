@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
 import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
 import java.util.Map;
@@ -33,6 +34,7 @@ public final class ExecutionContext {
   private final ExecutionOptions options;
   private final StageBindings stageBindings;
   private final long executionId;
+  private final ExecutionParameters parameters;
   private final AtomicReference<QueryExecutionException> firstError = new AtomicReference<>();
   private volatile boolean cancelled;
   private volatile int runningPipeline = QueryExecutionException.NO_PIPELINE;
@@ -57,13 +59,15 @@ public final class ExecutionContext {
       MemoryScope queryScope,
       ExecutionOptions options,
       StageBindings stageBindings,
-      long executionId) {
+      long executionId,
+      ExecutionParameters parameters) {
     this.transaction = transaction;
     this.governor = governor;
     this.queryScope = queryScope;
     this.options = options;
     this.stageBindings = stageBindings;
     this.executionId = executionId;
+    this.parameters = parameters;
   }
 
   /**
@@ -103,16 +107,45 @@ public final class ExecutionContext {
       ExecutionOptions options,
       StageBindings stageBindings,
       long executionId) {
+    return create(
+        transaction,
+        governor,
+        queryScope,
+        options,
+        stageBindings,
+        executionId,
+        ExecutionParameters.NONE);
+  }
+
+  /**
+   * Creates the context of one execution whose query parameters have the values {@code parameters},
+   * indexed as the plan's parameter descriptions index them. Nothing is allocated until {@link
+   * QueryProcessor#start} runs.
+   */
+  public static ExecutionContext create(
+      Transaction transaction,
+      MemoryGovernor governor,
+      MemoryScope queryScope,
+      ExecutionOptions options,
+      StageBindings stageBindings,
+      long executionId,
+      ExecutionParameters parameters) {
     if (transaction == null
         || governor == null
         || queryScope == null
         || options == null
-        || stageBindings == null) {
+        || stageBindings == null
+        || parameters == null) {
       throw new IllegalArgumentException(
-          "transaction, governor, scope, options, and stage bindings are required");
+          "transaction, governor, scope, options, stage bindings, and parameters are required");
     }
     return new ExecutionContext(
-        transaction, governor, queryScope, options, stageBindings, executionId);
+        transaction, governor, queryScope, options, stageBindings, executionId, parameters);
+  }
+
+  /** The query parameter values of this execution. */
+  public ExecutionParameters parameters() {
+    return parameters;
   }
 
   /** The execution ID every JFR event of this execution carries; 0 when unassigned. */

@@ -590,7 +590,7 @@ final class StageEmitter {
       switch (node.physicalType()) {
         case BOOL, INT64, INT32 -> arguments.add(value(node));
         case STRING -> {
-          if (node.op() == StageIR.Op.LITERAL) {
+          if (node.constant()) {
             arguments.add("f$.utf8[" + node.slot() + "]");
             arguments.add("0L");
             arguments.add("c$.utf8Length(" + node.slot() + ")");
@@ -649,7 +649,7 @@ final class StageEmitter {
     }
 
     private String value(StageIR.Node node) {
-      if (node.op() == StageIR.Op.LITERAL) {
+      if (node.constant()) {
         int slot = node.slot();
         return switch (node.physicalType()) {
           case BOOL -> "c$.booleanAt(" + slot + ")";
@@ -778,7 +778,7 @@ final class StageEmitter {
     }
 
     private String validity(StageIR.Node node) {
-      if (node.op() == StageIR.Op.LITERAL) {
+      if (node.constant()) {
         return "c$.isValid(" + node.slot() + ")";
       }
       if (node.op() == StageIR.Op.COLUMN) {

@@ -63,7 +63,15 @@ final class ProjectionBinder {
    * A bound {@code SKIP} or {@code LIMIT} literal whose value is validated after binding; {@code
    * value} is {@code null} for a {@code DOUBLE} literal, which Ladybug4j does not bind as a value.
    */
-  record RowCount(BoundValue value, SourceSpan span) {}
+  /**
+   * A bound row count: the literal's or parameter's value, and for a parameter its rendering, which
+   * native's message for an untyped null names.
+   */
+  record RowCount(BoundValue value, SourceSpan span, String parameter) {
+    RowCount(BoundValue value, SourceSpan span) {
+      this(value, span, null);
+    }
+  }
 
   /** The bound {@code RETURN}: body, columns, and the pending row counts. */
   record Bound(
@@ -207,6 +215,7 @@ final class ProjectionBinder {
             case BoundExpression.PathExpression _,
                 BoundExpression.PropertyExpression _,
                 LiteralExpression _,
+                BoundExpression.ParameterExpression _,
                 BoundExpression.ScalarFunctionExpression _,
                 AggregateFunctionExpression _,
                 BoundExpression.VariableExpression _,
@@ -394,7 +403,11 @@ final class ProjectionBinder {
     }
   }
 
-  /** Native {@code bindSkipLimitExpression}: the bound expression must be a literal. */
+  /**
+   * Native {@code bindSkipLimitExpression}: the bound expression must be a literal or a parameter.
+   * A parameter's value is read here, as native's {@code evaluateAsSkipLimit} reads it while
+   * planning, and the statement becomes value dependent.
+   */
   private RowCount bindRowCount(ParsedExpression parsed) {
     if (parsed instanceof ParsedLiteralExpression literal
         && literal.value() instanceof LiteralValue.DoubleValue) {
@@ -403,6 +416,11 @@ final class ProjectionBinder {
       return new RowCount(null, parsed.span());
     }
     BoundExpression expression = expressions.bind(parsed);
+    if (expression instanceof BoundExpression.ParameterExpression parameter) {
+      state.valueDependent = true;
+      return new RowCount(
+          state.parameters.get(parameter.name()), expression.span(), parameter.render());
+    }
     if (!(expression instanceof LiteralExpression literal)) {
       throw new BinderException(
           BINDER + "The number of rows to skip/limit must be a parameter/literal expression.",

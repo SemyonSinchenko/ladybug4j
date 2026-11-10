@@ -1,0 +1,214 @@
+package io.github.semyonsinchenko.ladybug4j.main;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+/**
+ * Change 120 "Java connection parameters" and "Plans follow parameter types" over the committed
+ * benchmark fixture.
+ */
+@Timeout(120)
+class QueryParametersTest {
+
+  private static final String BY_ID = "MATCH (p:Person) WHERE p.ID = $id RETURN p.ID";
+
+  private static Database database;
+  private static Connection connection;
+  private static List<Long> ids;
+
+  @BeforeAll
+  static void open() {
+    database =
+        Database.open(
+            TestDatabases.benchmark(), TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
+    connection = database.connect();
+    ids = new ArrayList<>();
+    for (Object[] row :
+        rows(connection.query("MATCH (p:Person) RETURN p.ID ORDER BY p.ID LIMIT 6"))) {
+      ids.add((Long) row[0]);
+    }
+    assertEquals(6, ids.size());
+  }
+
+  @AfterAll
+  static void close() {
+    connection.close();
+    database.close();
+  }
+
+  private static List<Object[]> rows(QueryResult result) {
+    return QueryResults.materialize(result).rows();
+  }
+
+  private static List<Object> column(QueryResult result) {
+    List<Object> values = new ArrayList<>();
+    for (Object[] row : rows(result)) {
+      values.add(row[0]);
+    }
+    return values;
+  }
+
+  private static QueryParameters id(long value) {
+    return QueryParameters.empty().withInt64("id", value);
+  }
+
+  @Test
+  void oneStatementManyValues() {
+    PreparedStatement statement = connection.prepare(BY_ID, id(ids.get(0)));
+    for (int i = 0; i < 3; i++) {
+      assertEquals(
+          List.of(ids.get(i)), column(connection.execute(statement, id(ids.get(i)))), "id " + i);
+    }
+    assertEquals(1, statement.plannings(), "all executions use the plan built at prepare");
+  }
+
+  @Test
+  void prepareTimeValuesAreDefaults() {
+    PreparedStatement statement = connection.prepare(BY_ID, id(ids.get(0)));
+    assertEquals(List.of(ids.get(1)), column(connection.execute(statement, id(ids.get(1)))));
+    assertEquals(List.of(ids.get(0)), column(connection.execute(statement)));
+  }
+
+  @Test
+  void prepareWithoutValues() {
+    PreparedStatement statement = connection.prepare(BY_ID);
+    assertEquals(0, statement.plannings(), "no plan without values");
+    BinderException explain = assertThrows(BinderException.class, statement::explain);
+    assertEquals("Parameter id not found.", explain.getMessage());
+    BinderException missing =
+        assertThrows(BinderException.class, () -> connection.execute(statement));
+    assertEquals("Parameter id not found.", missing.getMessage());
+    assertEquals(List.of(ids.get(2)), column(connection.execute(statement, id(ids.get(2)))));
+    assertEquals(1, statement.plannings());
+    assertTrue(!statement.explain().isEmpty());
+    BinderException query =
+        assertThrows(BinderException.class, () -> connection.query("RETURN $a, $b"));
+    assertEquals("Parameter a not found.", query.getMessage());
+  }
+
+  @Test
+  void typeChangePlansAgain() {
+    PreparedStatement statement =
+        connection.prepare("RETURN $x", QueryParameters.empty().withInt64("x", 4));
+    QueryResults.Rows int64 = QueryResults.materialize(connection.execute(statement));
+    assertEquals(List.of(LogicalTypeId.INT64), int64.types());
+    QueryResults.Rows string =
+        QueryResults.materialize(
+            connection.execute(statement, QueryParameters.empty().withString("x", "Grüße")));
+    assertEquals(List.of(LogicalTypeId.STRING), string.types());
+    assertEquals("Grüße", string.rows().getFirst()[0]);
+    assertEquals(2, statement.plannings());
+    QueryResults.Rows again =
+        QueryResults.materialize(
+            connection.execute(statement, QueryParameters.empty().withString("x", "b")));
+    assertEquals("b", again.rows().getFirst()[0]);
+    assertEquals(2, statement.plannings(), "the next STRING execution reuses that plan");
+    QueryResults.Rows date =
+        QueryResults.materialize(
+            connection.execute(
+                statement, QueryParameters.empty().withDate("x", LocalDate.of(2011, 1, 1))));
+    assertEquals(List.of(LogicalTypeId.DATE), date.types());
+    QueryResults.Rows nulled =
+        QueryResults.materialize(
+            connection.execute(statement, QueryParameters.empty().withNull("x")));
+    assertEquals(List.of(LogicalTypeId.STRING), nulled.types());
+    assertEquals(null, nulled.rows().getFirst()[0]);
+  }
+
+  @Test
+  void typeChangeThatCannotBind() {
+    PreparedStatement statement = connection.prepare(BY_ID, id(ids.get(0)));
+    BinderException mismatch =
+        assertThrows(
+            BinderException.class,
+            () -> connection.execute(statement, QueryParameters.empty().withBool("id", true)));
+    assertEquals(
+        "Binder exception: Type Mismatch: Cannot compare types INT64 and BOOL",
+        mismatch.getMessage());
+    assertEquals(List.of(ids.get(3)), column(connection.execute(statement, id(ids.get(3)))));
+    assertEquals(1, statement.plannings(), "the failed type change published no plan");
+  }
+
+  @Test
+  void parameterLimitPlansPerExecution() {
+    PreparedStatement statement =
+        connection.prepare(
+            "MATCH (p:Person) RETURN p.ID ORDER BY p.ID LIMIT $n",
+            QueryParameters.empty().withInt64("n", 2));
+    assertEquals(2, rows(connection.execute(statement)).size());
+    assertEquals(
+        5, rows(connection.execute(statement, QueryParameters.empty().withInt64("n", 5))).size());
+    assertEquals(3, statement.plannings(), "prepare and each execution plan");
+  }
+
+  @Test
+  void reuseDoesNoPlanning() {
+    PreparedStatement statement = connection.prepare(BY_ID, id(ids.get(0)));
+    int before = statement.plannings();
+    for (int i = 0; i < 4; i++) {
+      connection.execute(statement, id(ids.get(i))).close();
+    }
+    assertEquals(before, statement.plannings());
+  }
+
+  @Test
+  void invalidValuesAreRejectedWhenSet() {
+    assertThrows(IllegalArgumentException.class, () -> QueryParameters.empty().withNull(""));
+    assertThrows(
+        IllegalArgumentException.class, () -> QueryParameters.empty().withString("s", "a\uD800"));
+    assertEquals(
+        QueryParameters.empty().withInt64("a", 2),
+        QueryParameters.empty().withInt64("a", 1).withInt64("a", 2));
+  }
+
+  @Test
+  void concurrentExecutionsWithTwoSignaturesOnTwoConnections() throws Exception {
+    PreparedStatement statement =
+        connection.prepare("RETURN $x", QueryParameters.empty().withInt64("x", 0));
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    try (Connection first = database.connect();
+        Connection second = database.connect()) {
+      Future<?> numbers =
+          pool.submit(
+              () -> {
+                for (long i = 0; i < 40; i++) {
+                  List<Object[]> result =
+                      rows(first.execute(statement, QueryParameters.empty().withInt64("x", i)));
+                  assertEquals(i, result.getFirst()[0]);
+                }
+              });
+      Future<?> strings =
+          pool.submit(
+              () -> {
+                for (int i = 0; i < 40; i++) {
+                  List<Object[]> result =
+                      rows(
+                          second.execute(
+                              statement, QueryParameters.empty().withString("x", "s" + i)));
+                  assertEquals("s" + i, result.getFirst()[0]);
+                }
+              });
+      numbers.get(60, TimeUnit.SECONDS);
+      strings.get(60, TimeUnit.SECONDS);
+    } finally {
+      pool.shutdownNow();
+      assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS));
+    }
+  }
+}

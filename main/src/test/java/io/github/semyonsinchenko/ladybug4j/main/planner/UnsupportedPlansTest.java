@@ -43,7 +43,9 @@ class UnsupportedPlansTest {
                             List.of(optional), part.projectionBody(), Optional.empty())),
                     single.statementResult())),
             bound.statementResult(),
-            bound.dependencies());
+            bound.dependencies(),
+            bound.parameterSignature(),
+            bound.valueDependent());
     assertTrue(Planner.plan(rewritten).explain().contains("accumulate: OPTIONAL_"));
   }
 
@@ -62,7 +64,12 @@ class UnsupportedPlansTest {
         (BoundRegularQuery) PlannerFixtures.bind("MATCH (a:Person) RETURN a.ID");
     NormalizedSingleQuery single = one.singleQueries().getFirst();
     BoundRegularQuery union =
-        new BoundRegularQuery(List.of(single, single), one.statementResult(), one.dependencies());
+        new BoundRegularQuery(
+            List.of(single, single),
+            one.statementResult(),
+            one.dependencies(),
+            one.parameterSignature(),
+            one.valueDependent());
     assertEquals(2, Planner.referenceGraphPlans(union).size(), "both single queries plan");
     assertUnsupported("UNION", () -> Planner.plan(union));
   }

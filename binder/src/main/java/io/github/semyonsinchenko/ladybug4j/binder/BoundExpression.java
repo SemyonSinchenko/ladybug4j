@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.Determinism;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
@@ -929,6 +930,71 @@ public sealed interface BoundExpression {
     @Override
     public int hashCode() {
       return uniqueName.hashCode();
+    }
+  }
+
+  /**
+   * A query parameter, native {@code ParameterExpression}. It holds no value: the value travels per
+   * execution, indexed by {@code index}, the position of {@code name} in the parsed statement's
+   * parameter names. The type is the supplied value's type, or {@code ANY} for an untyped null
+   * until a static cast retypes it, as native {@code ParameterExpression::cast} does. {@code
+   * nullable} holds exactly for an untyped null, so it depends on the parameter signature only.
+   * Unique name and rendering are native's {@code $<name>}.
+   */
+  record ParameterExpression(
+      String name, int index, LogicalType type, boolean nullable, String alias, SourceSpan span)
+      implements BoundExpression {
+
+    public ParameterExpression {
+      Objects.requireNonNull(name, "name");
+      if (index < 0) {
+        throw new IllegalArgumentException("negative parameter index: " + index);
+      }
+      Objects.requireNonNull(type, "type");
+      Objects.requireNonNull(span, "span");
+    }
+
+    @Override
+    public String uniqueName() {
+      return "$" + name;
+    }
+
+    @Override
+    public ExpressionType expressionType() {
+      return ExpressionType.PARAMETER;
+    }
+
+    @Override
+    public List<BoundExpression> children() {
+      return List.of();
+    }
+
+    @Override
+    public ParameterExpression withAlias(String alias) {
+      return new ParameterExpression(name, index, type, nullable, alias, span);
+    }
+
+    /** Native {@code ParameterExpression::cast} of an {@code ANY} (untyped null) parameter. */
+    public ParameterExpression withType(LogicalType newType) {
+      if (type.id() != LogicalTypeId.ANY) {
+        throw new IllegalStateException("only an ANY parameter changes its type: " + this);
+      }
+      return new ParameterExpression(name, index, newType, nullable, alias, span);
+    }
+
+    @Override
+    public String renderInternal() {
+      return "$" + name;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof BoundExpression that && uniqueName().equals(that.uniqueName());
+    }
+
+    @Override
+    public int hashCode() {
+      return uniqueName().hashCode();
     }
   }
 

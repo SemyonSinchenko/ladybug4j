@@ -106,9 +106,9 @@ public final class BenchmarkRunner {
       queries = QueryFile.read(options.queries());
       if (options.load()) {
         for (QueryFile.Entry query : queries.entries()) {
-          if (!query.parameters().isEmpty()) {
+          if (query.unmappable() != null) {
             throw new IllegalArgumentException(
-                "load mode cannot run query " + query.name() + ", which has parameter values");
+                "load mode cannot run query " + query.name() + ": " + query.unmappable());
           }
         }
       }
@@ -194,7 +194,7 @@ public final class BenchmarkRunner {
         for (CodegenOptions.Mode mode : modes) {
           forks.put(mode, new ArrayList<>());
         }
-        if (query.parameters().isEmpty()) {
+        if (query.unmappable() == null) {
           for (int fork = 0; fork < options.forks(); fork++) {
             for (int m = 0; m < modes.size(); m++) {
               CodegenOptions.Mode mode = modes.get((m + q) % modes.size());
@@ -205,9 +205,9 @@ public final class BenchmarkRunner {
         List<Map<String, Object>> queryEntries = new ArrayList<>();
         for (CodegenOptions.Mode mode : modes) {
           queryEntries.add(
-              query.parameters().isEmpty()
+              query.unmappable() == null
                   ? merge(query.name(), mode, forks.get(mode))
-                  : parameterized(query.name(), mode));
+                  : unmappable(query, mode));
         }
         Boolean consistent = consistency(queryEntries);
         for (Map<String, Object> entry : queryEntries) {
@@ -233,6 +233,7 @@ public final class BenchmarkRunner {
               queryIndex,
               query.name(),
               query.cypher(),
+              query.parameters(),
               mode,
               fork,
               options.database(),
@@ -283,9 +284,11 @@ public final class BenchmarkRunner {
     private int runLoad(Instant startedAt, Map<String, Object> database) throws IOException {
       List<String> names = new ArrayList<>();
       List<String> cyphers = new ArrayList<>();
+      List<Map<String, Object>> parameters = new ArrayList<>();
       for (QueryFile.Entry query : queries.entries()) {
         names.add(query.name());
         cyphers.add(query.cypher());
+        parameters.add(query.parameters());
       }
       List<Map<String, Object>> runs = new ArrayList<>();
       boolean failed = false;
@@ -294,6 +297,7 @@ public final class BenchmarkRunner {
             new LoadSpec(
                 names,
                 cyphers,
+                parameters,
                 mode,
                 options.database(),
                 options.threads(),
@@ -477,11 +481,12 @@ public final class BenchmarkRunner {
       return any ? values : null;
     }
 
-    private static Map<String, Object> parameterized(String name, CodegenOptions.Mode mode) {
-      Map<String, Object> entry = emptyEntry(name, mode);
+    /** A query with a parameter value of no supported type, reported without forking. */
+    private static Map<String, Object> unmappable(QueryFile.Entry query, CodegenOptions.Mode mode) {
+      Map<String, Object> entry = emptyEntry(query.name(), mode);
       entry.put("status", "unsupported");
-      entry.put("diagnosticId", MainContracts.CLIENT_PARAMETERS.diagnosticId());
-      entry.put("message", "queries with parameter values cannot be bound yet");
+      entry.put("diagnosticId", MainContracts.CLIENT_PARAMETER_TYPES.diagnosticId());
+      entry.put("message", query.unmappable());
       return entry;
     }
 

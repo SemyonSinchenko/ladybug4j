@@ -158,7 +158,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-binder-binder",
         "ownership": [],
-        "supportedScope": "v0.22.1 binding of MATCH and OPTIONAL MATCH ... [WHERE] queries (an optional clause binds like MATCH, blocks match merging in its part, skips label pruning and makes its new variables nullable) with WITH parts (native projection checks and messages, star expansion, the scope reset to the projected names, WITH ... WHERE, fresh names for colliding aggregates, and the WITH projection rewrite of carried nodes and relationships) closed by RETURN, over NODE, REL, INTERNAL_ID, BOOL, INT64, STRING, and DATE, and LIST, ARRAY, STRUCT, MAP and UNION values whose every descendant is admitted, node and relationship values of directed patterns with the native field order and the LABEL rewrite for _LABEL, keyed by their internal ID for DISTINCT and grouping, RECURSIVE_REL values of named paths and recursive relationships over directed segments (comprehension projection lists, the native field union, intermediate nodes only for a recursive relationship), the path functions nodes, rels/relationships, is_trail, is_acyclic and two-argument properties, graph lists through size, extraction, slices, list_reverse, list_transform, list_filter and the quantifiers all, any, none and single, field access on node and relationship values that are not pattern variables, with struct literals, named arguments, struct field access and id() over structs, the list functions and lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native bind errors, the six comparisons over nested values (native's name-sensitive struct equality when two struct or union types differ only in their own names; names differing below the top level are unsupported), grouping, DISTINCT and COUNT keys, native unique names, scoping, label pruning, three-valued NOT and OR, IS NULL, native simplification of NOT, AND, OR, CASE and the arithmetic identities before folding (folding errors fail binding with native's message), + - * / % ^ and NEGATE over every native overload with the INT64 overloads bound and the rest failing with stable diagnostics, simple and searched CASE with native result types and unique names (a simple CASE with a null WHEN value fails with the unsupported-expressions diagnostic), EXISTS and COUNT subqueries and pattern expressions (native binding order, saved scope, unique names, the COUNT_STAR projection; excluded in an OPTIONAL MATCH WHERE, a lambda or quantifier body, an unprojected ORDER BY key, and with recursive relationships or named paths inside), constant folding (nested constants through the caller's constant evaluator), variable-length patterns with native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the length rewrite with its + chain, and error text; nested runtime casts and field-name relabeling fail with the unsupported-cast diagnostic, untyped NULL struct, map and union arguments native cannot bind with the unsupported-types diagnostic; node and relationship values of undirected patterns, inside other values or list functions, or with a property that is unreadable, has no common type, or is declared with a different type by one bound table fail with the unsupported-types diagnostic; COLLECT and the user functions label() and labels(), the one-argument properties() and the named-path cost() stay unsupported built-ins; path values over undirected segments or with conflicting field types, and comparisons, keys, DISTINCT, grouping and aggregates over paths, graph lists and graph values that are not pattern variables fail with the unsupported-types diagnostic; quantifier predicates that do not use their variable fail with the unsupported-expressions diagnostic; recursive relationships and named paths carried through WITH fail with the unsupported-expressions diagnostic and undirected carried relationships with the unsupported-types diagnostic; other valid constructs fail with stable diagnostics"
+        "supportedScope": "v0.22.1 binding of MATCH and OPTIONAL MATCH ... [WHERE] queries (an optional clause binds like MATCH, blocks match merging in its part, skips label pruning and makes its new variables nullable) with WITH parts (native projection checks and messages, star expansion, the scope reset to the projected names, WITH ... WHERE, fresh names for colliding aggregates, and the WITH projection rewrite of carried nodes and relationships) closed by RETURN, over NODE, REL, INTERNAL_ID, BOOL, INT64, STRING, and DATE, and LIST, ARRAY, STRUCT, MAP and UNION values whose every descendant is admitted, node and relationship values of directed patterns with the native field order and the LABEL rewrite for _LABEL, keyed by their internal ID for DISTINCT and grouping, RECURSIVE_REL values of named paths and recursive relationships over directed segments (comprehension projection lists, the native field union, intermediate nodes only for a recursive relationship), the path functions nodes, rels/relationships, is_trail, is_acyclic and two-argument properties, graph lists through size, extraction, slices, list_reverse, list_transform, list_filter and the quantifiers all, any, none and single, field access on node and relationship values that are not pattern variables, with struct literals, named arguments, struct field access and id() over structs, the list functions and lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native bind errors, the six comparisons over nested values (native's name-sensitive struct equality when two struct or union types differ only in their own names; names differing below the top level are unsupported), grouping, DISTINCT and COUNT keys, native unique names, scoping, label pruning, three-valued NOT and OR, IS NULL, native simplification of NOT, AND, OR, CASE and the arithmetic identities before folding (folding errors fail binding with native's message), + - * / % ^ and NEGATE over every native overload with the INT64 overloads bound and the rest failing with stable diagnostics, simple and searched CASE with native result types and unique names (a simple CASE with a null WHEN value fails with the unsupported-expressions diagnostic), EXISTS and COUNT subqueries and pattern expressions (native binding order, saved scope, unique names, the COUNT_STAR projection; excluded in an OPTIONAL MATCH WHERE, a lambda or quantifier body, an unprojected ORDER BY key, and with recursive relationships or named paths inside), constant folding (nested constants through the caller's constant evaluator), query parameters ($name and $<n>) typed by their BOOL, INT64, DATE, STRING or untyped-null value with native names, an untyped null retyped by its context, never folded or simplified, native's missing parameter error, and parameter SKIP/LIMIT read at binding, variable-length patterns with native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the length rewrite with its + chain, and error text; nested runtime casts and field-name relabeling fail with the unsupported-cast diagnostic, untyped NULL struct, map and union arguments native cannot bind with the unsupported-types diagnostic; node and relationship values of undirected patterns, inside other values or list functions, or with a property that is unreadable, has no common type, or is declared with a different type by one bound table fail with the unsupported-types diagnostic; COLLECT and the user functions label() and labels(), the one-argument properties() and the named-path cost() stay unsupported built-ins; path values over undirected segments or with conflicting field types, and comparisons, keys, DISTINCT, grouping and aggregates over paths, graph lists and graph values that are not pattern variables fail with the unsupported-types diagnostic; quantifier predicates that do not use their variable fail with the unsupported-expressions diagnostic; recursive relationships and named paths carried through WITH fail with the unsupported-expressions diagnostic and undirected carried relationships with the unsupported-types diagnostic; other valid constructs fail with stable diagnostics"
       },
       {
         "area": "binder",
@@ -285,6 +285,26 @@
           "IMMUTABLE_PLAN"
         ],
         "supportedScope": "one query part per WITH plus the final RETURN part, and the statement result"
+      },
+      {
+        "area": "binder",
+        "contract": "ParameterSignature",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-binder-parameter-signature",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "parameter names in source order with their supplied types, the plan reuse key"
+      },
+      {
+        "area": "binder",
+        "contract": "ParameterValues",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-binder-parameter-values",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "parameter values by name: untyped null (ANY), BOOL, INT64, DATE and STRING"
       },
       {
         "area": "binder",
@@ -1267,7 +1287,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "literal, reference, function, CASE, lambda variable, and list lambda descriptions with complete logical types, structural equality, and cached hash codes"
+        "supportedScope": "literal, query parameter, reference, function, CASE, lambda variable, and list lambda descriptions with complete logical types, structural equality, and cached hash codes"
       },
       {
         "area": "expression",
@@ -1304,6 +1324,16 @@
           "WORKER_LOCAL"
         ],
         "supportedScope": "native result-state resolution from children and cleanup of partially created trees"
+      },
+      {
+        "area": "expression",
+        "contract": "ExecutionParameters",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-expression-execution-parameters",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "one execution's parameter values by index as literal constants (BOOL, INT64, DATE days, UTF-8 STRING, null), resolved once per evaluator into a flat literal"
       },
       {
         "area": "expression",
@@ -1969,11 +1999,21 @@
       },
       {
         "area": "main",
-        "contract": "ClientParameters",
+        "contract": "ClientParameterTypes",
         "status": "PLACEHOLDER",
-        "diagnosticId": "LBJ-main-client-parameters",
+        "diagnosticId": "LBJ-main-client-parameter-types",
         "ownership": [],
         "supportedScope": ""
+      },
+      {
+        "area": "main",
+        "contract": "ClientParameters",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-main-client-parameters",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "parameter-set handles in the session table, validated like result handles, with setters for untyped null, BOOL, INT64, DATE days since the epoch and STRING; prepare consumes a set whether it succeeds or fails, and session close drops open sets"
       },
       {
         "area": "main",
@@ -1983,7 +2023,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "primitive-in facade over an owned or borrowed database: opaque generation-safe handles, prepare, run on the caller's thread, cancel from any thread, close ordering, Arrow C stream export of results and of the catalog, completions, explain, profile, and memory-status tables, and one embedded initialization of startup validation and file logging; parameters are a placeholder"
+        "supportedScope": "primitive-in facade over an owned or borrowed database: opaque generation-safe handles, prepare, run on the caller's thread, cancel from any thread, close ordering, Arrow C stream export of results and of the catalog, completions, explain, profile, and memory-status tables, and one embedded initialization of startup validation and file logging; query parameters through parameter-set handles with typed setters, consumed by prepare"
       },
       {
         "area": "main",
@@ -1993,7 +2033,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "prepare through parse, bind, optimize with statistics, physical mapping, and code generation lowering; execute in a fresh read-only transaction with one fixed stage binding per execution; interrupt; read-only, streaming operators and inner internal-ID hash joins; other joins and blocking operators unsupported"
+        "supportedScope": "prepare through parse, bind, optimize with statistics, physical mapping, and code generation lowering, with typed query parameter values bound at prepare when complete; execute with values overriding the prepare-time ones in a fresh read-only transaction with one fixed stage binding per execution; interrupt; read-only, streaming operators and inner internal-ID hash joins; other joins and blocking operators unsupported"
       },
       {
         "area": "main",
@@ -2050,7 +2090,15 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "immutable physical plan executable repeatedly, also from several connections, with its generated-stage state and explainCodegen report; read-only, streaming operators and inner internal-ID hash joins; other joins and blocking operators unsupported"
+        "supportedScope": "physical plan executable repeatedly, also from several connections, with its generated-stage state and explainCodegen report; one newest plan per parameter signature, reused for values of the same types and planned again for other types or a parameter SKIP/LIMIT, deferred until the first execution with every value; read-only, streaming operators and inner internal-ID hash joins; other joins and blocking operators unsupported"
+      },
+      {
+        "area": "main",
+        "contract": "QueryParameters",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-main-query-parameters",
+        "ownership": [],
+        "supportedScope": "immutable values by name: untyped null, BOOL, INT64, DATE and STRING (valid UTF-16)"
       },
       {
         "area": "main",
@@ -2447,6 +2495,14 @@
         "contract": "ParsedOperatorExpression",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-parser-parsed-operator-expression",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
+        "contract": "ParsedParameterExpression",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-parsed-parameter-expression",
         "ownership": [],
         "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
       },
@@ -3657,7 +3713,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "CPython 3.11 or newer on little-endian x86-64 Linux with a JDK 25 named by JAVA_HOME; one in-process JVM per process started from the vendored jar with the published JVM options and per-process log directory; one process memory limit, by default 80% of the container-aware physical memory, split into the JVM heap, a fixed JVM overhead, and the data budget of every database, checked before the JVM starts; Database with worker count and codegen mode options, and memory_status, catalog, and completions(text, cursor) as pyarrow tables, Connection with execute (with an opt-in profile=True), explain(query, codegen) as text, and interrupt (non-blocking cancel of its running queries from any thread), and QueryResult with get_as_arrow, get_as_df, get_as_pl, get_profile of a profiled result read to its end, and batch-by-batch read_next_batch over A0 zero-copy import of the exported result stream into pyarrow, closable from any thread during a read; Java calls without the GIL and KeyboardInterrupt as cancellation; pandas, polars, and Textual (tui) as optional extras; query parameters unsupported"
+        "supportedScope": "CPython 3.11 or newer on little-endian x86-64 Linux with a JDK 25 named by JAVA_HOME; one in-process JVM per process started from the vendored jar with the published JVM options and per-process log directory; one process memory limit, by default 80% of the container-aware physical memory, split into the JVM heap, a fixed JVM overhead, and the data budget of every database, checked before the JVM starts; Database with worker count and codegen mode options, and memory_status, catalog, and completions(text, cursor) as pyarrow tables, Connection with execute (with an opt-in profile=True), explain(query, codegen) as text, and interrupt (non-blocking cancel of its running queries from any thread), and QueryResult with get_as_arrow, get_as_df, get_as_pl, get_profile of a profiled result read to its end, and batch-by-batch read_next_batch over A0 zero-copy import of the exported result stream into pyarrow, closable from any thread during a read; Java calls without the GIL and KeyboardInterrupt as cancellation; pandas, polars, and Textual (tui) as optional extras; query parameters as a mapping of str keys to None, bool, int (INT64), str and datetime.date values, other value types failing with the parameter-type diagnostic"
       },
       {
         "area": "python",

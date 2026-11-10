@@ -21,12 +21,12 @@
   "catalogFixture": "Java tests bind against fixtures/native-v49/catalog/bench-schema-only-db, built from the same schema input",
   "files": {
     "corpus.yaml": {
-      "sha256": "ebbf039e07939806e0dee238adcb637c18754ef1af4deaec6993bbce57b4d300",
-      "size": 77584
+      "sha256": "2ab331c67394a797ebef4972f6763ecc76fdcdcf1148aa7b4f3c3185c48b36fa",
+      "size": 82247
     },
     "expected.json": {
-      "sha256": "e6c5ac9c4608e5e9ee10e7add884715a9f068108f370c96bc74aff655f50b869",
-      "size": 284666
+      "sha256": "3e790fcc96e80e2d62d21beae7a285c76c07baa7f1ff9b1256eba371ba7c35bc",
+      "size": 301671
     }
   },
   "schemaInput": {
@@ -207,6 +207,24 @@
       "path": "src/binder/bind/bind_projection_clause.cpp",
       "line": 393,
       "text": "\"The number of rows to skip/limit must be a parameter/literal expression.\");"
+    },
+    {
+      "fact": "parameter without a value",
+      "path": "src/main/client_context.cpp",
+      "line": 385,
+      "text": "throw Exception(\"Parameter \" + key + \" not found.\");"
+    },
+    {
+      "fact": "untyped null parameter SKIP/LIMIT",
+      "path": "src/common/exception/message.cpp",
+      "line": 66,
+      "text": "return std::format(\"Cannot evaluate {} as a valid {} number.\", exprName, skipOrLimit);"
+    },
+    {
+      "fact": "parameters inside a parsed lambda body cannot be copied",
+      "path": "src/include/parser/expression/parsed_parameter_expression.h",
+      "line": 21,
+      "text": "inline std::unique_ptr<ParsedExpression> copy() const override { UNREACHABLE_CODE; }"
     },
     {
       "fact": "SKIP/LIMIT value check at mapping",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import threading
 import weakref
 from collections.abc import Mapping
@@ -10,8 +11,52 @@ import pyarrow as pa
 
 from . import _bridge, _interrupt, _stream
 from .database import Database
-from .errors import Ladybug4jError, QueryCancelledError, UnsupportedFeatureError, error_for
+from .errors import Ladybug4jError, QueryCancelledError, QueryError, UnsupportedFeatureError, error_for
 from .query_result import QueryResult
+
+
+_INT64_MIN = -(2**63)
+_INT64_MAX = 2**63 - 1
+_EPOCH = datetime.date(1970, 1, 1)
+
+
+def _parameter_values(parameters: Mapping[str, object] | None) -> list[tuple[str, str, object]]:
+    """Maps parameter values to ``(kind, name, value)`` triples before anything is prepared."""
+    if not parameters:
+        return []
+    values = []
+    for name, value in parameters.items():
+        if not isinstance(name, str):
+            raise TypeError(f"parameter names must be str, got {type(name).__name__}")
+        # bool is a subclass of int, and datetime.datetime of datetime.date: test them first.
+        if value is None:
+            values.append(("null", name, None))
+        elif isinstance(value, bool):
+            values.append(("bool", name, value))
+        elif isinstance(value, int):
+            if not _INT64_MIN <= value <= _INT64_MAX:
+                raise QueryError(
+                    "LBJ-python-parameter-range",
+                    f"parameter {name} is {value}, which is outside the 64-bit integer range",
+                )
+            values.append(("int64", name, value))
+        elif isinstance(value, str):
+            try:
+                value.encode("utf-8")
+            except UnicodeEncodeError:
+                raise Ladybug4jError(
+                    "LBJ-python-invalid-argument", f"parameter {name} is not valid Unicode text"
+                ) from None
+            values.append(("string", name, value))
+        elif isinstance(value, datetime.date) and not isinstance(value, datetime.datetime):
+            values.append(("date", name, (value - _EPOCH).days))
+        else:
+            raise UnsupportedFeatureError(
+                "LBJ-main-client-parameter-types",
+                f"parameter {name} has the type {type(value).__name__}; supported are None, bool,"
+                " int, str and datetime.date",
+            )
+    return values
 
 
 class Connection:
@@ -41,21 +86,18 @@ class Connection:
     ) -> QueryResult:
         """Prepares and runs ``query`` and returns its forward-only result stream.
 
-        Query parameters are not supported yet: a non-empty ``parameters`` mapping raises
-        ``LBJ-main-client-parameters``; ``None`` and an empty mapping run the query. With
-        ``profile=True`` the result keeps the query's execution profile once it is read to its
-        end; see :meth:`QueryResult.get_profile`.
+        ``parameters`` maps names to values for ``$name`` in the query: ``None``, ``bool``,
+        ``int`` (64-bit), ``str`` and ``datetime.date``. ``None`` or an empty mapping runs the
+        query without values. With ``profile=True`` the result keeps the query's execution
+        profile once it is read to its end; see :meth:`QueryResult.get_profile`.
+
+        Example: ``connection.execute("MATCH (p:Person) WHERE p.ID = $id RETURN p.ID", {"id": 42})``
         """
-        if parameters:
-            raise UnsupportedFeatureError(
-                "LBJ-main-client-parameters",
-                "unsupported feature: main.ClientParameters (LBJ-main-client-parameters): "
-                "query parameters need parameter binding and Arrow import",
-            )
+        values = _parameter_values(parameters)
         if not isinstance(query, str):
             raise Ladybug4jError("LBJ-python-invalid-argument", f"query must be a str, got {type(query).__name__}")
         session = self._require_open()
-        handle = _bridge.prepare(session, query)
+        handle = _bridge.prepare(session, query, values)
         with self._lock:
             self._executing.add(handle)
         try:

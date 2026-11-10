@@ -76,7 +76,9 @@ final class QueryBinder {
     return new BoundRegularQuery(
         singleQueries,
         singleQueries.getFirst().statementResult(),
-        new BindingDependencies(snapshot.version(), state.registry.version()));
+        new BindingDependencies(snapshot.version(), state.registry.version()),
+        ParameterSignature.of(state.parameterNames, state.parameters),
+        state.valueDependent);
   }
 
   /** Native {@code saveScope}: an independent copy of the current variable scope. */
@@ -146,8 +148,17 @@ final class QueryBinder {
     List<OptionalLong> skips = new ArrayList<>();
     List<OptionalLong> limits = new ArrayList<>();
     for (BoundPart part : parts) {
-      skips.add(rowCount(part.projection().skip()));
-      limits.add(rowCount(part.projection().limit()));
+      // Native maps ORDER BY with LIMIT to a top-k, which checks the limit before the skip; a
+      // plain limit checks the skip first.
+      ProjectionBinder.Bound projection = part.projection();
+      if (!projection.body().orderByExpressions().isEmpty() && projection.limit().isPresent()) {
+        OptionalLong limit = rowCount(projection.limit(), "limit");
+        skips.add(rowCount(projection.skip(), "skip"));
+        limits.add(limit);
+      } else {
+        skips.add(rowCount(projection.skip(), "skip"));
+        limits.add(rowCount(projection.limit(), "limit"));
+      }
     }
     for (int i = 0; i < parts.size(); i++) {
       for (MatchBinder.Bound match : matches.get(i)) {
@@ -261,6 +272,7 @@ final class QueryBinder {
             NodeExpression _,
             PropertyExpression _,
             LiteralExpression _,
+            BoundExpression.ParameterExpression _,
             ScalarFunctionExpression _,
             AggregateFunctionExpression _,
             BoundExpression.VariableExpression _,
@@ -409,6 +421,7 @@ final class QueryBinder {
           caseExpression.withChildren(republishPatterns(caseExpression.children()));
       case PropertyExpression property -> property;
       case LiteralExpression literal -> literal;
+      case BoundExpression.ParameterExpression parameter -> parameter;
       case BoundExpression.VariableExpression variable -> variable;
       case BoundExpression.LambdaExpression lambda ->
           lambda.isBound()
@@ -448,12 +461,25 @@ final class QueryBinder {
         body.limit());
   }
 
-  /** Native {@code ExpressionUtil::evaluateAsSkipLimit}: a non-negative integer literal. */
-  private static OptionalLong rowCount(Optional<ProjectionBinder.RowCount> rowCount) {
+  /**
+   * Native {@code ExpressionUtil::evaluateAsSkipLimit}: a non-negative integer literal or
+   * parameter. An untyped null parameter fails native's {@code canEvaluateAsLiteral} check first.
+   */
+  private static OptionalLong rowCount(
+      Optional<ProjectionBinder.RowCount> rowCount, String skipOrLimit) {
     if (rowCount.isEmpty()) {
       return OptionalLong.empty();
     }
     BoundValue value = rowCount.get().value();
+    if (value instanceof BoundValue.NullValue && rowCount.get().parameter() != null) {
+      throw new BinderException(
+          "Runtime exception: Cannot evaluate "
+              + rowCount.get().parameter()
+              + " as a valid "
+              + skipOrLimit
+              + " number.",
+          rowCount.get().span());
+    }
     if (value instanceof BoundValue.NullValue) {
       // Native reaches an UNREACHABLE_CODE assertion for an untyped NULL row count.
       UnsupportedExpressions.reject("NULL as a SKIP/LIMIT row count");
@@ -481,8 +507,8 @@ final class QueryBinder {
 
   /**
    * Native {@code DefaultTypeSolver}: projected and ordering expressions still typed {@code ANY}
-   * (untyped NULL literals) become {@code STRING}. Native casts the shared object, so every list
-   * holding the same expression sees the new type.
+   * (untyped NULL literals and parameters) become {@code STRING}. Native casts the shared object,
+   * so every list holding the same expression sees the new type.
    */
   private static BoundProjectionBody solveDefaultTypes(
       BoundProjectionBody body, OptionalLong skip, OptionalLong limit) {
@@ -515,6 +541,10 @@ final class QueryBinder {
       if (solved.contains(expression.uniqueName())
           && expression instanceof LiteralExpression literal) {
         result.add(literal.withType(LogicalType.STRING));
+      } else if (solved.contains(expression.uniqueName())
+          && expression instanceof BoundExpression.ParameterExpression parameter
+          && parameter.type().id() == LogicalTypeId.ANY) {
+        result.add(parameter.withType(LogicalType.STRING));
       } else {
         result.add(expression);
       }

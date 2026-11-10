@@ -130,8 +130,8 @@ class SubqueryTransformTest {
   @Test
   void unsupportedContentInsideASubqueryIsStillRejected() {
     assertEquals(
-        UnsupportedSyntax.PARAMETER,
-        reject("MATCH (a) WHERE EXISTS { MATCH (a)-[:knows]->(b) WHERE b.x = $p } RETURN a")
+        UnsupportedSyntax.BITWISE_OPERATOR,
+        reject("MATCH (a) WHERE EXISTS { MATCH (a)-[:knows]->(b) WHERE b.x & 1 = 0 } RETURN a")
             .feature());
     assertEquals(
         UnsupportedSyntax.RECURSIVE_RELATIONSHIP,

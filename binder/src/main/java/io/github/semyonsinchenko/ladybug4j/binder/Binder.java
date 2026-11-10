@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.binder;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedParameterExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
 import java.util.Objects;
 
@@ -26,29 +27,64 @@ public final class Binder {
 
   private Binder() {}
 
-  /**
-   * Binds {@code statement} against {@code snapshot} and {@code registry}, folding constants that
-   * involve list values through {@code constants}.
-   */
+  /** Binds {@code statement} without parameter values. */
   public static BoundStatement bind(
       Statement statement,
       CatalogSnapshot snapshot,
       FunctionRegistry registry,
       ConstantEvaluator constants) {
+    return bind(statement, snapshot, registry, constants, ParameterValues.empty());
+  }
+
+  /**
+   * Binds {@code statement} against {@code snapshot} and {@code registry} with the query parameter
+   * values {@code parameters}, folding constants that involve list values through {@code
+   * constants}.
+   *
+   * <p>Before anything binds, the first parameter name in source order without a value fails with
+   * native's {@code Parameter <name> not found.}, which native raises before rebinding. Values no
+   * parameter uses are ignored. The bound statement depends on the parameter types only, except for
+   * a parameter {@code SKIP}/{@code LIMIT}, whose value binds and marks the statement {@link
+   * BoundStatement#valueDependent()}.
+   */
+  public static BoundStatement bind(
+      Statement statement,
+      CatalogSnapshot snapshot,
+      FunctionRegistry registry,
+      ConstantEvaluator constants,
+      ParameterValues parameters) {
     Objects.requireNonNull(statement, "statement");
     Objects.requireNonNull(snapshot, "snapshot");
     Objects.requireNonNull(registry, "registry");
     Objects.requireNonNull(constants, "constants");
+    Objects.requireNonNull(parameters, "parameters");
     if (!(statement instanceof RegularQuery query)) {
       throw new IllegalArgumentException(
           "only QUERY statements bind: " + statement.statementType());
     }
-    BindingState state = new BindingState(snapshot.catalog(), registry, constants);
+    requireParameterValues(query, parameters);
+    BindingState state =
+        new BindingState(
+            snapshot.catalog(), registry, constants, query.parameterNames(), parameters);
     try {
       return new QueryBinder(state).bind(query, snapshot);
     } finally {
       // Bound literals keep their immutable constants; the interning map is binding-local.
       state.constants.close();
+    }
+  }
+
+  /**
+   * Fails with native's message for the first parameter of {@code query} in source order that has
+   * no value in {@code parameters}. Native iterates an unordered set, so the reported name of
+   * several missing ones is unspecified there.
+   */
+  public static void requireParameterValues(RegularQuery query, ParameterValues parameters) {
+    for (ParsedParameterExpression parameter : query.parameters()) {
+      if (!parameters.contains(parameter.name())) {
+        throw new BinderException(
+            "Parameter " + parameter.name() + " not found.", parameter.span());
+      }
     }
   }
 }

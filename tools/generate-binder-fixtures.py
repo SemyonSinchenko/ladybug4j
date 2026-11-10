@@ -61,7 +61,10 @@ PREFIXES = {
 }
 # A native exception without a class prefix (plain `common::Exception`).
 PLAIN_ERROR = "plain-error"
-INTENTS = {"bound", "unsupported", PLAIN_ERROR, *PREFIXES.values()}
+# A query native fails on internally (native-failure) that Ladybug4j binds on purpose; unit tests
+# pin its result.
+BEYOND_NATIVE = "beyond-native"
+INTENTS = {"bound", "unsupported", BEYOND_NATIVE, PLAIN_ERROR, *PREFIXES.values()}
 FIELDS = {
     "id",
     "intent",
@@ -71,13 +74,19 @@ FIELDS = {
     "native-failure",
     "span",
     "span-occurrence",
+    "parameters",
     "note",
 }
+# Parameter value types a corpus entry may bind, as `{name: {type: value}}`; `ANY` is an
+# untyped null and a DATE value is an ISO date string.
+PARAMETER_TYPES = {"BOOL": bool, "INT64": int, "DATE": str, "STRING": str, "ANY": type(None)}
 # An `unsupported` entry whose native oracle crashes the process, or reports an internal error
 # (a message native's own text marks as unreachable), names that failure: Ladybug4j then fails
 # with the entry's stable feature instead of reproducing the defect.
 CRASH = "crash"
-NATIVE_FAILURES = {CRASH: CRASH, "internal-error": "runtime-error"}
+NATIVE_FAILURES = {CRASH: CRASH, "internal-error": "runtime-error", "assertion": PLAIN_ERROR}
+# The message prefix of a failed native assertion (UNREACHABLE_CODE, DASSERT).
+ASSERTION_PREFIX = "Assertion failed in file "
 UNSUPPORTED_FEATURES = {
     "LBJ-binder-unsupported-expressions",
     "LBJ-binder-unsupported-literals",
@@ -133,6 +142,7 @@ REQUIRED_ID_PREFIXES = [
     "is-null-",
     "arith-",
     "case-",
+    "param-",
 ]
 
 # Task 1.1: the v0.22.1 source lines the binder port relies on, as (fact, path, text[, occurrence]);
@@ -200,6 +210,13 @@ NATIVE_FACTS = [
      'std::format("Expression {} contains nested aggregation.", expr.toString()));'),
     ("SKIP/LIMIT must be literal", "src/binder/bind/bind_projection_clause.cpp",
      '"The number of rows to skip/limit must be a parameter/literal expression.");'),
+    ("parameter without a value", "src/main/client_context.cpp",
+     'throw Exception("Parameter " + key + " not found.");'),
+    ("untyped null parameter SKIP/LIMIT", "src/common/exception/message.cpp",
+     'return std::format("Cannot evaluate {} as a valid {} number.", exprName, skipOrLimit);'),
+    ("parameters inside a parsed lambda body cannot be copied",
+     "src/include/parser/expression/parsed_parameter_expression.h",
+     "inline std::unique_ptr<ParsedExpression> copy() const override { UNREACHABLE_CODE; }"),
     ("SKIP/LIMIT value check at mapping", "src/binder/expression/expression_util.cpp",
      'auto errorMsg = "The number of rows to skip/limit must be a non-negative integer.";'),
     ("comparison type mismatch message", "src/binder/bind_expression/bind_comparison_expression.cpp",
@@ -261,13 +278,21 @@ def resolve(entry: dict) -> dict:
     if "feature" in entry and entry["feature"] not in UNSUPPORTED_FEATURES:
         raise SystemExit(f"{ident}: unknown unsupported feature {entry['feature']}")
     if "native-failure" in entry and (
-        intent != "unsupported" or entry["native-failure"] not in NATIVE_FAILURES
+        intent not in {"unsupported", BEYOND_NATIVE}
+        or entry["native-failure"] not in NATIVE_FAILURES
     ):
-        raise SystemExit(f"{ident}: native-failure needs intent unsupported and one of {sorted(NATIVE_FAILURES)}")
-    is_error = intent not in {"bound", "unsupported"}
+        raise SystemExit(
+            f"{ident}: native-failure needs intent unsupported or {BEYOND_NATIVE} and one of "
+            f"{sorted(NATIVE_FAILURES)}"
+        )
+    if (intent == BEYOND_NATIVE) != ("native-failure" in entry and intent != "unsupported"):
+        raise SystemExit(f"{ident}: a {BEYOND_NATIVE} entry needs a native-failure")
+    is_error = intent not in {"bound", "unsupported", BEYOND_NATIVE}
     if is_error != ("span" in entry):
         raise SystemExit(f"{ident}: span is required exactly for error entries")
     result = {"id": ident, "intent": intent, "query": query}
+    if "parameters" in entry:
+        result["parameters"] = check_parameters(ident, entry["parameters"])
     if "query-file" in entry:
         result["queryFile"] = entry["query-file"]
     if "feature" in entry:
@@ -287,11 +312,33 @@ def resolve(entry: dict) -> dict:
     return result
 
 
+def check_parameters(ident: str, parameters) -> dict:
+    if not isinstance(parameters, dict):
+        raise SystemExit(f"{ident}: parameters must be a JSON object")
+    for name, typed in parameters.items():
+        if not name or not isinstance(typed, dict) or len(typed) != 1:
+            raise SystemExit(f"{ident}: parameter {name!r} needs exactly one {{type: value}}")
+        ((type_name, value),) = typed.items()
+        expected = PARAMETER_TYPES.get(type_name)
+        if expected is None or type(value) is not expected:
+            raise SystemExit(f"{ident}: parameter {name!r} has no valid {type_name} value")
+    return parameters
+
+
 def wanted_outcome(entry: dict) -> str:
     """The oracle outcome an entry's intent requires."""
-    if entry["intent"] != "unsupported":
+    if entry["intent"] not in {"unsupported", BEYOND_NATIVE}:
         return entry["intent"]
     return NATIVE_FAILURES.get(entry.get("nativeFailure"), "bound")
+
+
+def agrees(entry: dict, oracle: dict) -> bool:
+    """Whether the oracle record shows the outcome the entry's intent requires."""
+    if oracle["outcome"] != wanted_outcome(entry):
+        return False
+    if entry.get("nativeFailure") == "assertion":
+        return oracle["message"].startswith(ASSERTION_PREFIX)
+    return True
 
 
 def classify(answer: dict) -> dict:
@@ -328,6 +375,7 @@ def worker(library_path: str) -> None:
 
     from lbug_capi import (
         FlatTuple,
+        bind_parameters,
         LogicalType,
         PreparedStatement,
         QueryResult,
@@ -360,6 +408,7 @@ def worker(library_path: str) -> None:
             lib, lib.lbug_prepared_statement_get_error_message(ctypes.byref(statement))
         )
     else:
+        bind_parameters(lib, statement, request["parameters"])
         result = QueryResult()
         lib.lbug_connection_execute(
             ctypes.byref(connection), ctypes.byref(statement), ctypes.byref(result)
@@ -408,8 +457,8 @@ def worker(library_path: str) -> None:
     print(json.dumps(answer))
 
 
-def run_oracle(library: Path, query: str) -> dict:
-    request = {"query": query, "schema": benchmark_schema()}
+def run_oracle(library: Path, query: str, parameters: dict) -> dict:
+    request = {"query": query, "parameters": parameters, "schema": benchmark_schema()}
     with tempfile.TemporaryDirectory() as scratch:
         result = subprocess.run(
             [sys.executable, "-I", str(Path(__file__).resolve()), "--worker", str(library)],
@@ -475,7 +524,7 @@ def check_entries(corpus: list[dict], expected: list[dict]) -> None:
         oracle = entry.get("oracle")
         if {key: value for key, value in entry.items() if key != "oracle"} != skeleton:
             raise SystemExit(f"{entry['id']}: expected.json disagrees with corpus.yaml")
-        if not oracle or oracle["outcome"] != wanted_outcome(entry):
+        if not oracle or not agrees(entry, oracle):
             raise SystemExit(f"{entry['id']}: oracle outcome disagrees with intent {entry['intent']}")
         if (oracle["columns"] is None) != (oracle["outcome"] != "bound"):
             raise SystemExit(f"{entry['id']}: exactly the bound entries record columns")
@@ -512,8 +561,10 @@ def generate() -> None:
     entries = []
     for entry in corpus:
         skeleton = resolve(entry)
-        skeleton["oracle"] = classify(run_oracle(library, skeleton["query"]))
-        if skeleton["oracle"]["outcome"] != wanted_outcome(skeleton):
+        skeleton["oracle"] = classify(
+            run_oracle(library, skeleton["query"], skeleton.get("parameters", {}))
+        )
+        if not agrees(skeleton, skeleton["oracle"]):
             raise SystemExit(
                 f"{skeleton['id']}: oracle says {skeleton['oracle']} but intent is "
                 f"{skeleton['intent']}; fix the corpus entry"

@@ -14,7 +14,7 @@ final class PredicateEdgeStep implements EdgeStep, AutoCloseable {
   PredicateEdgeStep(ExpressionDescription predicate, DataChunk neighbours, WorkerContext worker) {
     evaluator =
         ExpressionEvaluators.create(
-            predicate, List.of(neighbours), worker.governor(), worker.scope());
+            predicate, List.of(neighbours), worker.parameters(), worker.governor(), worker.scope());
   }
 
   @Override

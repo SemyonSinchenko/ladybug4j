@@ -1,16 +1,24 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
+import io.github.semyonsinchenko.ladybug4j.codegen.runtime.StageConstants;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
+import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
 import io.github.semyonsinchenko.ladybug4j.processor.RegionStage;
 import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * A compiled region bound for execution: the stage IR and partition, the compiled stage bound to
  * the statement's constants, and the fallible nodes the deferred first-error protocol indexes. Each
  * worker creates its own {@link GeneratedRegionState} from it.
+ *
+ * <p>A region with parameter slots binds a stage instance per worker of each execution instead: the
+ * statement's constants with the parameter slots filled from the execution's values, over the same
+ * compiled class. A region without parameters shares its statement-level instance.
  *
  * <p>Lifetime: shared read-only by every worker of every execution of its prepared statement
  * ({@code IMMUTABLE_PLAN}).
@@ -21,13 +29,36 @@ final class GeneratedRegionStage implements RegionStage {
   final Partition partition;
   final CompiledStage stage;
 
+  /** Binds an instance of the compiled class to constants; used only for parameter regions. */
+  private final Function<StageConstants, CompiledStage> instances;
+
+  private final boolean hasParameters;
+
   /** The fallible node IDs in scalar evaluation order; index {@code k} is fail slot {@code k}. */
   final int[] fallibleNodes;
 
   GeneratedRegionStage(StageIR ir, Partition partition, CompiledStage stage) {
+    this(ir, partition, stage, constants -> stage);
+  }
+
+  /**
+   * {@code stage} is bound to the statement's constants; {@code instances} binds the compiled class
+   * to the constants of one execution.
+   */
+  GeneratedRegionStage(
+      StageIR ir,
+      Partition partition,
+      CompiledStage stage,
+      Function<StageConstants, CompiledStage> instances) {
     this.ir = ir;
     this.partition = partition;
     this.stage = stage;
+    this.instances = instances;
+    boolean parameters = false;
+    for (StageIR.Slot slot : ir.slots()) {
+      parameters |= slot.isParameter();
+    }
+    this.hasParameters = parameters;
     List<Integer> fallible = new ArrayList<>();
     for (StageIR.Node node : ir.nodes()) {
       if (node.fallible()) {
@@ -35,6 +66,33 @@ final class GeneratedRegionStage implements RegionStage {
       }
     }
     this.fallibleNodes = fallible.stream().mapToInt(Integer::intValue).toArray();
+  }
+
+  /**
+   * The slot values of one execution: the statement's constants, with every parameter slot holding
+   * its parameter's value.
+   */
+  List<Object> slotValues(ExecutionParameters parameters) {
+    List<Object> values = new ArrayList<>(ir.slots().size());
+    for (StageIR.Slot slot : ir.slots()) {
+      values.add(
+          slot.isParameter() ? parameters.value(slot.parameter(), sourceOf(slot)) : slot.value());
+    }
+    return values;
+  }
+
+  /** The stage instance for slot values {@code values} of {@link #slotValues}. */
+  CompiledStage stageFor(List<Object> values) {
+    return hasParameters ? instances.apply(new StageConstants(values)) : stage;
+  }
+
+  private SourceRef sourceOf(StageIR.Slot slot) {
+    for (StageIR.Node node : ir.nodes()) {
+      if (node.op() == StageIR.Op.PARAMETER && ir.slots().get(node.slot()) == slot) {
+        return node.source();
+      }
+    }
+    throw new IllegalStateException("no node reads parameter slot " + slot);
   }
 
   @Override

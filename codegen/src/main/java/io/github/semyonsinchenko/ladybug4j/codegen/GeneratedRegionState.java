@@ -61,6 +61,7 @@ import java.util.List;
 final class GeneratedRegionState implements OperatorLocalState {
 
   private final GeneratedRegionStage plan;
+  private final CompiledStage stage;
   private final StageIR ir;
   private final WorkerContext worker;
   private final OperatorLocalState input;
@@ -134,6 +135,8 @@ final class GeneratedRegionState implements OperatorLocalState {
       boolean adopt) {
     this.plan = plan;
     this.ir = plan.ir;
+    List<Object> slotValues = plan.slotValues(worker.parameters());
+    this.stage = plan.stageFor(slotValues);
     this.worker = worker;
     this.input = input;
     this.profile = worker.profile();
@@ -214,8 +217,8 @@ final class GeneratedRegionState implements OperatorLocalState {
       }
       long columnBytes = scratchBytes;
       boolean anyText = false;
-      for (StageIR.Slot slot : ir.slots()) {
-        if (slot.value() instanceof Utf8Constant text) {
+      for (Object value : slotValues) {
+        if (value instanceof Utf8Constant text) {
           scratchBytes = MemorySizes.checkedAdd(scratchBytes, text.length());
           anyText = true;
         }
@@ -237,8 +240,8 @@ final class GeneratedRegionState implements OperatorLocalState {
           offset += words;
         }
         offset = columnBytes;
-        for (int slot = 0; slot < ir.slots().size(); slot++) {
-          if (ir.slots().get(slot).value() instanceof Utf8Constant text) {
+        for (int slot = 0; slot < slotValues.size(); slot++) {
+          if (slotValues.get(slot) instanceof Utf8Constant text) {
             MemorySegment copy = lease.segment().asSlice(offset, text.length());
             copy.copyFrom(text.bytes());
             frame.utf8[slot] = copy;
@@ -476,7 +479,7 @@ final class GeneratedRegionState implements OperatorLocalState {
     failedOperator = -1;
     boolean passed;
     try {
-      passed = plan.stage.run(frame);
+      passed = stage.run(frame);
     } catch (RuntimeException | Error failure) {
       emptyOutputs();
       throw failure;

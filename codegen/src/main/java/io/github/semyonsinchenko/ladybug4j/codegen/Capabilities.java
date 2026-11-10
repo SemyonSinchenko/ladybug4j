@@ -71,7 +71,7 @@ final class Capabilities {
                 ? node.kernel().unfusableReason()
                 : "placeholder expression family or literal type");
       }
-      case LITERAL -> {
+      case LITERAL, PARAMETER -> {
         return new Classification(NodeClass.SCALAR_BATCH, "constant slot");
       }
       case COLUMN -> {

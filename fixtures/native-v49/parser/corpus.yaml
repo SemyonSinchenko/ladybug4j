@@ -652,11 +652,27 @@
   query: "RETURN CAST('1' AS INT64)"
   feature: CAST
   span: "CAST('1' AS INT64)"
-- id: unsupported-parameter
-  intent: unsupported
-  query: "MATCH (a:Person) WHERE a.x = $p RETURN a.ID"
-  feature: PARAMETER
-  span: "$p"
+- id: parameter-named
+  intent: parsed
+  query: "MATCH (a:Person) WHERE a.ID = $id RETURN a.ID"
+- id: parameter-numbered
+  intent: parsed
+  query: "RETURN $1 + 1"
+- id: parameter-backquoted
+  intent: parsed
+  query: "RETURN $`my p`"
+- id: parameter-in-property-map
+  intent: parsed
+  query: "MATCH (p:Person {ID: $id}) RETURN p.ID"
+- id: parameter-in-subquery
+  intent: parsed
+  query: "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) WHERE b.ID = $id } RETURN a.ID"
+- id: parameter-skip-limit
+  intent: parsed
+  query: "MATCH (a:Person) RETURN a.ID ORDER BY a.ID SKIP $s LIMIT $n"
+- id: error-parameter-as-property-map
+  intent: parser-error
+  query: "MATCH (n $p) RETURN n"
 - id: subquery-exists
   intent: parsed
   query: "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) WHERE b.ID > 3 } RETURN a.ID"
@@ -725,6 +741,6 @@
   span: "CREATE (b:Person {ID: 2})"
 - id: unsupported-first-in-source-order
   intent: unsupported
-  query: "MATCH (a:Person) WHERE a.x = $p RETURN a.ID + 1"
-  feature: PARAMETER
-  span: "$p"
+  query: "MATCH (a:Person) WHERE a.x & 1 = 0 RETURN a.ID!"
+  feature: BITWISE_OPERATOR
+  span: "a.x & 1"

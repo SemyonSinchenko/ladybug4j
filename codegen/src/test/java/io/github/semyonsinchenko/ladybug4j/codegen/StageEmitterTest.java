@@ -135,6 +135,27 @@ class StageEmitterTest {
   }
 
   @Test
+  void aStringParameterNeverEntersGeneratedSource() {
+    String hostile = "\"; } /* */ System.exit(1); //";
+    ExpressionStageRegion region =
+        TestRegions.region(
+            TestRegions.filter(
+                1,
+                TestRegions.call(
+                    "CONTAINS",
+                    TestRegions.ref(LogicalTypeId.STRING, 0, 0),
+                    new ExpressionDescription.Parameter(
+                        io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.STRING,
+                        0,
+                        TestRegions.source(hostile))),
+                0));
+    StageIR ir = StageIRBuilder.build(region);
+    String source = render(ir, "Stage_parameter");
+    assertTrue(!source.contains(hostile) && !source.contains("System.exit"), source);
+    assertTrue(source.contains("c$.utf8Length("), source);
+  }
+
+  @Test
   void everyShapeRendersTrustedPlainJavaAndCompiles() {
     int compiled = 0;
     for (ExpressionStageRegion region : templateRegions()) {

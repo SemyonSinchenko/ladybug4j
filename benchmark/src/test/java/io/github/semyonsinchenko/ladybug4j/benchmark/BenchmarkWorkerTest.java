@@ -47,6 +47,7 @@ class BenchmarkWorkerTest {
         0,
         "q",
         cypher,
+        Map.of(),
         mode,
         0,
         database(),

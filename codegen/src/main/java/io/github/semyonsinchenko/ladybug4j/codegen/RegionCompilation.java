@@ -168,11 +168,7 @@ final class RegionCompilation {
       return;
     }
     try {
-      CompiledStage compiled = outcome.factory().create(constants(ir));
-      if (options.fault() == CodegenOptions.Fault.WRONG_RESULT) {
-        compiled = new DroppingStage(compiled);
-      }
-      stage = new GeneratedRegionStage(ir, partition, compiled);
+      stage = bindStage(outcome.factory(), options);
       factory = outcome.factory();
     } catch (RuntimeException failure) {
       compileFailure = FallbackReason.COMPILE_FAILED;
@@ -206,11 +202,7 @@ final class RegionCompilation {
       return false;
     }
     try {
-      CompiledStage compiled = outcome.factory().create(constants(ir));
-      if (options.fault() == CodegenOptions.Fault.WRONG_RESULT) {
-        compiled = new DroppingStage(compiled);
-      }
-      stage = new GeneratedRegionStage(ir, partition, compiled);
+      stage = bindStage(outcome.factory(), options);
       factory = outcome.factory();
       return true;
     } catch (RuntimeException failure) {
@@ -249,7 +241,22 @@ final class RegionCompilation {
     return outcome;
   }
 
-  /** The constants of {@code ir}'s slots. */
+  /**
+   * The compiled class bound to the statement's constants, and, for a region with parameter slots,
+   * to each execution's constants.
+   */
+  private GeneratedRegionStage bindStage(
+      CompiledStageFactory compiledFactory, CodegenOptions options) {
+    boolean dropping = options.fault() == CodegenOptions.Fault.WRONG_RESULT;
+    java.util.function.Function<StageConstants, CompiledStage> instances =
+        constants -> {
+          CompiledStage instance = compiledFactory.create(constants);
+          return dropping ? new DroppingStage(instance) : instance;
+        };
+    return new GeneratedRegionStage(ir, partition, instances.apply(constants(ir)), instances);
+  }
+
+  /** The constants of {@code ir}'s slots; a parameter slot is null until an execution fills it. */
   static StageConstants constants(StageIR ir) {
     List<Object> values = new ArrayList<>(ir.slots().size());
     for (StageIR.Slot slot : ir.slots()) {

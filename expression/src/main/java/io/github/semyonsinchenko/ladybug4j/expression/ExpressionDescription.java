@@ -13,10 +13,10 @@ import java.util.Objects;
 
 /**
  * The immutable, binder-free description of one expression tree node, one variant per native
- * evaluator family: a {@link Literal}, a {@link Reference} to an input vector, a scalar {@link
- * Function} with its kernel descriptor, a {@link Case}, a {@link LambdaVariable} or a {@link
- * ListLambda}. Each worker creates its own evaluators from a shared description through {@link
- * ExpressionEvaluators#create}.
+ * evaluator family: a {@link Literal} or query {@link Parameter}, a {@link Reference} to an input
+ * vector, a scalar {@link Function} with its kernel descriptor, a {@link Case}, a {@link
+ * LambdaVariable} or a {@link ListLambda}. Each worker creates its own evaluators from a shared
+ * description through {@link ExpressionEvaluators#create}.
  *
  * <p>Descriptions compare structurally and cache their hash code, so plan-time code can key on them
  * without re-walking the tree.
@@ -186,6 +186,84 @@ public sealed interface ExpressionDescription {
         return true;
       }
       return Objects.equals(left, right);
+    }
+  }
+
+  /**
+   * A query parameter: a constant of the literal family whose value the evaluator reads from the
+   * execution's {@link ExecutionParameters} at {@code index} when it is created, as native's
+   * literal evaluator re-reads a parameter's current value. The description holds no value, so a
+   * plan is shared by every execution whose values have the same types.
+   */
+  final class Parameter implements ExpressionDescription {
+    private final LogicalType logicalType;
+    private final int index;
+    private final SourceRef source;
+    private final int hash;
+
+    public Parameter(LogicalType logicalType, int index, SourceRef source) {
+      this.logicalType = Objects.requireNonNull(logicalType, "logicalType");
+      if (index < 0) {
+        throw new IllegalArgumentException("negative parameter index " + index);
+      }
+      this.index = index;
+      this.source = Objects.requireNonNull(source, "source");
+      this.hash = Objects.hash(logicalType, index, source);
+    }
+
+    @Override
+    public EvaluatorFamily family() {
+      return EvaluatorFamily.LITERAL;
+    }
+
+    @Override
+    public LogicalType logicalType() {
+      return logicalType;
+    }
+
+    /** The parameter's position in the statement's parameter names. */
+    public int index() {
+      return index;
+    }
+
+    @Override
+    public SourceRef source() {
+      return source;
+    }
+
+    /**
+     * The literal this parameter is for one execution: its value from {@code parameters}, checked
+     * against the type like any literal's.
+     *
+     * @throws IllegalStateException when the execution has no value of this type at the index
+     */
+    public Literal resolve(ExecutionParameters parameters) {
+      Object value = parameters.value(index, source);
+      try {
+        return new Literal(logicalType, value, source);
+      } catch (IllegalArgumentException mismatch) {
+        throw new IllegalStateException(
+            "parameter " + source.renderedText() + " planned as " + logicalType, mismatch);
+      }
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof Parameter that
+          && hash == that.hash
+          && index == that.index
+          && logicalType.equals(that.logicalType)
+          && source.equals(that.source);
+    }
+
+    @Override
+    public int hashCode() {
+      return hash;
+    }
+
+    @Override
+    public String toString() {
+      return "Parameter[" + logicalType.id() + " " + index + " " + source.renderedText() + "]";
     }
   }
 

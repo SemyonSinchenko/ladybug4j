@@ -27,9 +27,10 @@ record QueryFile(List<Entry> entries) {
    *
    * @param name the unique, non-empty entry name
    * @param cypher the query text
-   * @param parameters the parameter values; empty when the entry has none
+   * @param parameters the parameter values as JSON; empty when the entry has none
+   * @param unmappable the first parameter value that maps to no supported type, or {@code null}
    */
-  record Entry(String name, String cypher, Map<String, Object> parameters) {}
+  record Entry(String name, String cypher, Map<String, Object> parameters, String unmappable) {}
 
   QueryFile {
     entries = List.copyOf(entries);
@@ -120,7 +121,8 @@ record QueryFile(List<Entry> entries) {
           throw new IllegalArgumentException(label + " has the unknown field '" + key + "'");
         }
       }
-      entries.add(new Entry(name, cypher, parameters));
+      entries.add(
+          new Entry(name, cypher, parameters, BenchmarkParameters.map(parameters).unmappable()));
     }
     return new QueryFile(entries);
   }

@@ -93,7 +93,9 @@ class BinderScenarioTest {
   void aHandBuiltUnionRejectsWithTheParserCode() {
     RegularQuery parsed = (RegularQuery) BinderFixtures.parse("MATCH (a:Person) RETURN a.ID");
     SingleQuery single = parsed.singleQueries().getFirst();
-    RegularQuery union = new RegularQuery(List.of(single, single), List.of(false), parsed.span());
+    RegularQuery union =
+        new RegularQuery(
+            List.of(single, single), List.of(false), parsed.parameters(), parsed.span());
     UnsupportedSyntaxException unionFailure =
         assertThrows(
             UnsupportedSyntaxException.class,
@@ -132,6 +134,7 @@ class BinderScenarioTest {
                 new SingleQuery(
                     List.of(part), single.readingClauses(), single.returnClause(), single.span())),
             List.of(),
+            parsed.parameters(),
             parsed.span());
     BoundStatement bound =
         Binder.bind(

@@ -52,6 +52,12 @@ public final class StageIR {
   /** The operation of a node. */
   public enum Op {
     LITERAL,
+    /**
+     * A query parameter: a constant slot filled for each execution from the parameter at the slot's
+     * {@link Slot#parameter()} index. Generated code reads it exactly like a literal slot; the
+     * canonical form names the parameter index, never its value.
+     */
+    PARAMETER,
     COLUMN,
     CALL,
     /**
@@ -145,7 +151,7 @@ public final class StageIR {
     public ValiditySource validitySource() {
       return switch (op) {
         case COLUMN -> ValiditySource.INPUT_VALIDITY;
-        case LITERAL -> ValiditySource.CONSTANT;
+        case LITERAL, PARAMETER -> ValiditySource.CONSTANT;
         case CALL ->
             kernel.nullRule() == NullRule.PROPAGATE
                 ? ValiditySource.PROPAGATED
@@ -155,9 +161,14 @@ public final class StageIR {
       };
     }
 
+    /** Whether the node reads a constant slot: a literal or a parameter. */
+    public boolean constant() {
+      return op == Op.LITERAL || op == Op.PARAMETER;
+    }
+
     /** Whether the node is a leaf, evaluated by no code of its own. */
     public boolean leaf() {
-      return op == Op.LITERAL || op == Op.COLUMN;
+      return op == Op.LITERAL || op == Op.PARAMETER || op == Op.COLUMN;
     }
 
     Node withLastUse(int use) {
@@ -210,8 +221,29 @@ public final class StageIR {
       int node, DataPos target, boolean flat, int step, int operatorId, int output)
       implements Action {}
 
-  /** One typed constant: a literal value (or {@code null}), a UTF-8 constant, or a source ref. */
-  public record Slot(SlotType type, Object value) {}
+  /**
+   * One typed constant: a literal value (or {@code null}), a UTF-8 constant, or a source ref. A
+   * parameter slot holds no value; {@code parameter} is the index of the query parameter that fills
+   * it for each execution, and -1 for every other slot.
+   */
+  public record Slot(SlotType type, Object value, int parameter) {
+
+    /** A slot holding {@code value}. */
+    public Slot(SlotType type, Object value) {
+      this(type, value, -1);
+    }
+
+    public Slot {
+      if (parameter >= 0 && value != null) {
+        throw new IllegalArgumentException("a parameter slot holds no value");
+      }
+    }
+
+    /** Whether the slot is filled per execution from a query parameter. */
+    public boolean isParameter() {
+      return parameter >= 0;
+    }
+  }
 
   /**
    * One evaluation event in order: a call node or an action. Leaves are not events; they are read
@@ -342,6 +374,7 @@ public final class StageIR {
       switch (node.op()) {
         case COLUMN -> validateColumn(node);
         case LITERAL -> validateLiteral(node);
+        case PARAMETER -> validateParameter(node);
         case CALL -> validateCall(node, nodes);
         case CASE -> validateCase(node, nodes);
         case UNSUPPORTED -> {}
@@ -468,11 +501,29 @@ public final class StageIR {
       throw invariant(
           name(node) + " of type " + node.physicalType() + " reads a " + slot.type() + " slot");
     }
-    if (!slotHolds(slot)) {
+    if (!slotHolds(slot) || slot.isParameter()) {
       throw invariant("slot s" + node.slot() + " of type " + slot.type() + " holds " + slot);
     }
     if (node.domain() != FLAT) {
       throw invariant(name(node) + " is a literal outside the flat domain");
+    }
+  }
+
+  private void validateParameter(Node node) {
+    if (node.slot() < 0 || node.slot() >= slots.size()) {
+      throw invariant(name(node) + " reads the missing slot s" + node.slot());
+    }
+    Slot slot = slots.get(node.slot());
+    SlotType expected = valueSlotType(node.physicalType());
+    if (slot.type() != expected || expected == null) {
+      throw invariant(
+          name(node) + " of type " + node.physicalType() + " reads a " + slot.type() + " slot");
+    }
+    if (!slot.isParameter()) {
+      throw invariant(name(node) + " reads the slot s" + node.slot() + ", which has no parameter");
+    }
+    if (node.domain() != FLAT) {
+      throw invariant(name(node) + " is a parameter outside the flat domain");
     }
   }
 
@@ -664,6 +715,11 @@ public final class StageIR {
       switch (node.op()) {
         case COLUMN -> out.append(" i").append(node.column());
         case LITERAL -> out.append(" s").append(node.slot());
+        case PARAMETER ->
+            out.append(" s")
+                .append(node.slot())
+                .append(" p")
+                .append(slots.get(node.slot()).parameter());
         case CALL -> {
           KernelDescriptor kernel = node.kernel();
           out.append(' ')

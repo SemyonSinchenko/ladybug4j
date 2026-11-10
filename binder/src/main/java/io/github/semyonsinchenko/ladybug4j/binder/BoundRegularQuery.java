@@ -12,13 +12,16 @@ import java.util.Objects;
 public record BoundRegularQuery(
     List<NormalizedSingleQuery> singleQueries,
     BoundStatementResult statementResult,
-    BindingDependencies dependencies)
+    BindingDependencies dependencies,
+    ParameterSignature parameterSignature,
+    boolean valueDependent)
     implements BoundStatement {
 
   public BoundRegularQuery {
     singleQueries = List.copyOf(singleQueries);
     Objects.requireNonNull(statementResult, "statementResult");
     Objects.requireNonNull(dependencies, "dependencies");
+    Objects.requireNonNull(parameterSignature, "parameterSignature");
     if (singleQueries.isEmpty()) {
       throw new IllegalArgumentException("a regular query needs a single query");
     }

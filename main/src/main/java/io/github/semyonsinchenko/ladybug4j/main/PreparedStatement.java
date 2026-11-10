@@ -1,31 +1,66 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
+import io.github.semyonsinchenko.ladybug4j.binder.Binder;
+import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
+import io.github.semyonsinchenko.ladybug4j.binder.ParameterSignature;
 import io.github.semyonsinchenko.ladybug4j.codegen.StatementStages;
+import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * A prepared read-only statement: its text, its immutable physical plan, and the code generation
- * state of its expression-stage regions, executable any number of times through {@link
+ * A prepared read-only statement: its text, its parsed form, the parameter values it was prepared
+ * with, and its newest planned form, executable any number of times through {@link
  * Connection#execute}, also from several connections at once.
  *
- * <p>Native counterpart: {@code src/include/main/prepared_statement.h}.
+ * <p>A planned form is the physical plan and the code generation state of its expression-stage
+ * regions for one parameter signature: the parameter names with the types of their values. An
+ * execution whose values have the planned signature reuses the form without binding or planning; an
+ * execution with another signature, or of a statement whose {@code SKIP}/{@code LIMIT} reads a
+ * parameter value, binds and plans again and stores its form as the newest (the last writer wins
+ * when executions with different signatures run concurrently). A statement prepared without a value
+ * for every parameter has no planned form until its first execution with complete values.
  *
- * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}); it holds no execution state. Its code
- * generation state counts executions and compiles once, as its mode requires.
+ * <p>Native counterpart: {@code src/include/main/prepared_statement.h}. Unlike native, a value an
+ * execution omits falls back to the prepare-time value, never to the previous execution's.
+ *
+ * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}) apart from the newest planned form,
+ * which is published atomically; it holds no execution state. A planned form's code generation
+ * state counts executions and compiles once, as its mode requires.
  */
 public final class PreparedStatement {
 
+  /** One physical plan with its code generation state, for one parameter signature. */
+  record Planned(
+      ParameterSignature signature,
+      boolean valueDependent,
+      PhysicalPlan plan,
+      StatementStages stages) {}
+
   private final long statementId;
   private final String query;
-  private final PhysicalPlan plan;
-  private final StatementStages stages;
+  private final RegularQuery parsed;
+  private final QueryParameters defaults;
+  private final AtomicReference<Planned> newest;
+  private final AtomicInteger plannings = new AtomicInteger();
 
-  PreparedStatement(long statementId, String query, PhysicalPlan plan, StatementStages stages) {
+  PreparedStatement(
+      long statementId,
+      String query,
+      RegularQuery parsed,
+      QueryParameters defaults,
+      Planned planned) {
     this.statementId = statementId;
     this.query = query;
-    this.plan = plan;
-    this.stages = stages;
+    this.parsed = parsed;
+    this.defaults = defaults;
+    this.newest = new AtomicReference<>(planned);
+    if (planned != null) {
+      plannings.incrementAndGet();
+    }
   }
 
   /** The prepared text. */
@@ -33,35 +68,46 @@ public final class PreparedStatement {
     return query;
   }
 
-  /** The physical plan. */
+  /**
+   * The newest physical plan.
+   *
+   * @throws BinderException with native's missing-parameter message when the statement has not been
+   *     planned yet because a parameter had no value
+   */
   public PhysicalPlan plan() {
-    return plan;
+    return planned().plan();
   }
 
   /**
-   * The physical explanation: pipelines, operators, and generated-block regions. It is identical
-   * with code generation on or off.
+   * The physical explanation of the newest plan: pipelines, operators, and generated-block regions.
+   * It is identical with code generation on or off.
+   *
+   * @throws BinderException as {@link #plan()} does
    */
   public String explain() {
-    return plan.explain();
+    return plan().explain();
   }
 
   /**
-   * The code generation report: per pipeline and region, its operators, row domains, vector blocks
-   * and scalar islands with their nodes and species, string paths, selection handling, materialized
-   * values, status or fallback reason, cache status, source size, and render and compile times on
-   * lines of their own starting with {@code time}.
+   * The code generation report of the newest plan: per pipeline and region, its operators, row
+   * domains, vector blocks and scalar islands with their nodes and species, string paths, selection
+   * handling, materialized values, status or fallback reason, cache status, source size, and render
+   * and compile times on lines of their own starting with {@code time}.
+   *
+   * @throws BinderException as {@link #plan()} does
    */
   public String explainCodegen() {
-    return stages.explain();
+    return planned().stages().explain();
   }
 
   /**
-   * Each region's code generation status by its first operator ID: {@code GENERATED}, {@code
-   * NOT_COMPILED}, or its fallback reason.
+   * Each region's code generation status in the newest plan by its first operator ID: {@code
+   * GENERATED}, {@code NOT_COMPILED}, or its fallback reason.
+   *
+   * @throws BinderException as {@link #plan()} does
    */
   public Map<Integer, String> codegenStatus() {
-    return stages.regionStatus();
+    return planned().stages().regionStatus();
   }
 
   /** The database-assigned statement ID that this statement's JFR events carry. */
@@ -69,7 +115,48 @@ public final class PreparedStatement {
     return statementId;
   }
 
+  /** The parsed statement, or {@code null} for a statement built over an already mapped plan. */
+  RegularQuery parsed() {
+    return parsed;
+  }
+
+  /** The values the statement was prepared with. */
+  QueryParameters defaults() {
+    return defaults;
+  }
+
+  /** The parameter names in source order of first occurrence. */
+  List<String> parameterNames() {
+    return parsed == null ? List.of() : parsed.parameterNames();
+  }
+
+  /** The newest planned form, or {@code null} before the first complete execution. */
+  Planned newest() {
+    return newest.get();
+  }
+
+  /** Publishes {@code planned} as the newest form. */
+  void publish(Planned planned) {
+    plannings.incrementAndGet();
+    newest.set(planned);
+  }
+
+  /** How many times the statement was bound and planned, for tests of plan reuse. */
+  int plannings() {
+    return plannings.get();
+  }
+
+  private Planned planned() {
+    Planned planned = newest.get();
+    if (planned == null) {
+      // Prepared without every value: no plan yet, so the missing-parameter error is the answer.
+      Binder.requireParameterValues(parsed, defaults.toParameterValues());
+      throw new IllegalStateException("a statement without a plan has an unbound parameter");
+    }
+    return planned;
+  }
+
   StatementStages stages() {
-    return stages;
+    return planned().stages();
   }
 }

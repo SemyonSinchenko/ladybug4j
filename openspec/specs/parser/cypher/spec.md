@@ -217,7 +217,7 @@ Input the grammar accepts but whose construct is not yet transformed (a `PLACEHO
 - **THEN** parsing fails with a feature identifier for that statement type and the statement's span
 
 #### Scenario: Unsupported expression
-- **WHEN** a read query uses a parameter, a factorial, a bitwise operator, or a cast
+- **WHEN** a read query uses a factorial, a bitwise operator, or a cast
 - **THEN** parsing fails with a feature identifier for that expression kind and the expression's span
 
 #### Scenario: Unsupported query structure
@@ -519,3 +519,26 @@ The unsupported-syntax entries `ARITHMETIC_OPERATOR` (code 80) and `CASE_EXPRESS
 #### Scenario: Corpus pins accepted shapes
 - **WHEN** the parser corpus runs
 - **THEN** its arithmetic, unary minus, power, searched CASE and simple CASE entries parse, and no entry expects an arithmetic or CASE rejection; the tree shapes and raw names of these forms are pinned by the transformation scenarios above
+
+### Requirement: Parameter expressions
+A `$name` or `$<decimal integer>` atom SHALL parse to a parameter expression of native expression type `PARAMETER` (100). Its name SHALL be the raw text after `$`, exactly as native `transformParameterExpression` takes it: a backquoted name keeps its backquotes. Its raw name SHALL be the whole atom text, and its span SHALL cover the atom.
+
+#### Scenario: Named parameter
+- **WHEN** `MATCH (a:Person) WHERE a.ID = $id RETURN a.ID` is parsed
+- **THEN** the right operand of the comparison is a parameter expression named `id` with raw name `$id` and the span of `$id`
+
+#### Scenario: Numbered parameter
+- **WHEN** `RETURN $1 + 1` is parsed
+- **THEN** the left operand of `+` is a parameter expression named `1`
+
+#### Scenario: Backquoted name keeps its quotes
+- **WHEN** ``RETURN $`my p` `` is parsed
+- **THEN** the parameter expression is named `` `my p` ``, as native names it
+
+#### Scenario: Parameter in a property map
+- **WHEN** `MATCH (p:Person {ID: $id}) RETURN p.ID` is parsed
+- **THEN** the inline property map holds a parameter expression for `ID`
+
+#### Scenario: Parameter as a whole property map
+- **WHEN** `MATCH (n $param) RETURN n` is parsed
+- **THEN** parsing fails with the native syntax error recorded in the parser corpus, as the grammar rejects it

@@ -49,9 +49,11 @@ public final class MainContracts {
           "LBJ-main-connection",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           "prepare through parse, bind, optimize with statistics, physical mapping, and code"
-              + " generation lowering; execute in a fresh read-only transaction with one fixed"
-              + " stage binding per execution; interrupt; read-only, streaming operators and inner"
-              + " internal-ID hash joins; other joins and blocking operators unsupported");
+              + " generation lowering, with typed query parameter values bound at prepare when"
+              + " complete; execute with values overriding the prepare-time ones in a fresh"
+              + " read-only transaction with one fixed stage binding per execution; interrupt;"
+              + " read-only, streaming operators and inner internal-ID hash joins; other joins and"
+              + " blocking operators unsupported");
 
   /** The prepared statement contract. */
   public static final SupportEntry PREPARED_STATEMENT =
@@ -60,10 +62,21 @@ public final class MainContracts {
           "PreparedStatement",
           "LBJ-main-prepared-statement",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "immutable physical plan executable repeatedly, also from several connections, with its"
-              + " generated-stage state and explainCodegen report; read-only, streaming operators"
-              + " and inner internal-ID hash joins; other joins and blocking operators"
-              + " unsupported");
+          "physical plan executable repeatedly, also from several connections, with its"
+              + " generated-stage state and explainCodegen report; one newest plan per parameter"
+              + " signature, reused for values of the same types and planned again for other types"
+              + " or a parameter SKIP/LIMIT, deferred until the first execution with every value;"
+              + " read-only, streaming operators and inner internal-ID hash joins; other joins and"
+              + " blocking operators unsupported");
+
+  /** Typed query parameter values. */
+  public static final SupportEntry QUERY_PARAMETERS =
+      implemented(
+          "main",
+          "QueryParameters",
+          "LBJ-main-query-parameters",
+          Set.of(),
+          "immutable values by name: untyped null, BOOL, INT64, DATE and STRING (valid UTF-16)");
 
   /** The query result contract. */
   public static final SupportEntry QUERY_RESULT =
@@ -150,7 +163,8 @@ public final class MainContracts {
               + " handles, prepare, run on the caller's thread, cancel from any thread, close"
               + " ordering, Arrow C stream export of results and of the catalog, completions,"
               + " explain, profile, and memory-status tables, and one embedded initialization of"
-              + " startup validation and file logging; parameters are a placeholder");
+              + " startup validation and file logging; query parameters through parameter-set"
+              + " handles with typed setters, consumed by prepare");
 
   /** The single exception type of the client facade. */
   public static final SupportEntry CLIENT_EXCEPTION =
@@ -210,7 +224,22 @@ public final class MainContracts {
 
   /** Query parameters through the client facade. */
   public static final SupportEntry CLIENT_PARAMETERS =
-      placeholder("main", "ClientParameters", "LBJ-main-client-parameters");
+      implemented(
+          "main",
+          "ClientParameters",
+          "LBJ-main-client-parameters",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "parameter-set handles in the session table, validated like result handles, with"
+              + " setters for untyped null, BOOL, INT64, DATE days since the epoch and STRING;"
+              + " prepare consumes a set whether it succeeds or fails, and session close drops"
+              + " open sets");
+
+  /**
+   * Parameter value types no client surface can pass yet: lists, structs, maps, unions, floating
+   * point, timestamps and the other scalar types beyond BOOL, INT64, DATE and STRING.
+   */
+  public static final SupportEntry CLIENT_PARAMETER_TYPES =
+      placeholder("main", "ClientParameterTypes", "LBJ-main-client-parameter-types");
 
   /** Arrow export of a column whose logical type has no export mapping. */
   public static final SupportEntry ARROW_EXPORT_TYPE =
@@ -241,7 +270,9 @@ public final class MainContracts {
               + " zero-copy import of the exported result stream into pyarrow, closable from any"
               + " thread during a read; Java calls without the GIL and KeyboardInterrupt as"
               + " cancellation; pandas, polars, and Textual (tui) as optional extras; query"
-              + " parameters unsupported");
+              + " parameters as a mapping of str keys to None, bool, int (INT64), str and"
+              + " datetime.date values, other value types failing with the parameter-type"
+              + " diagnostic");
 
   /** The {@code ladybug4j} console command of the Python package; listed like the embedding. */
   public static final SupportEntry PYTHON_CLI =
@@ -282,6 +313,7 @@ public final class MainContracts {
         DATABASE_OPTIONS,
         CONNECTION,
         PREPARED_STATEMENT,
+        QUERY_PARAMETERS,
         QUERY_RESULT,
         WRITE_PATH,
         DDL_EXECUTION,
@@ -303,6 +335,7 @@ public final class MainContracts {
   public static List<SupportEntry> all() {
     List<SupportEntry> entries = new ArrayList<>(contracts());
     entries.add(CLIENT_PARAMETERS);
+    entries.add(CLIENT_PARAMETER_TYPES);
     entries.add(ARROW_EXPORT_TYPE);
     entries.add(PYTHON_EMBEDDING);
     entries.add(PYTHON_CLI);
