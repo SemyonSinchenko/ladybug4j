@@ -102,7 +102,8 @@ public final class ArrowExport {
   /** The export mapping of {@code type}, or {@code null} when the type is not exportable. */
   public static Mapping mapping(LogicalTypeId type) {
     return switch (type) {
-      case INT64 -> new Mapping("l", new ArrowType.Int(64, true), Copy.ZERO_COPY);
+      // Native ArrowConverter exports SERIAL as int64: it is a stored INT64 column.
+      case INT64, SERIAL -> new Mapping("l", new ArrowType.Int(64, true), Copy.ZERO_COPY);
       case INT32 -> new Mapping("i", new ArrowType.Int(32, true), Copy.ZERO_COPY);
       case INT16 -> new Mapping("s", new ArrowType.Int(16, true), Copy.ZERO_COPY);
       case INT8 -> new Mapping("c", new ArrowType.Int(8, true), Copy.ZERO_COPY);
@@ -126,7 +127,6 @@ public final class ArrowExport {
           NODE,
           REL,
           RECURSIVE_REL,
-          SERIAL,
           TIMESTAMP,
           TIMESTAMP_SEC,
           TIMESTAMP_MS,

@@ -25,6 +25,9 @@ public final class FixedWidthValues {
   private static final ValueLayout.OfInt BE_INT =
       ValueLayout.JAVA_INT_UNALIGNED.withOrder(java.nio.ByteOrder.BIG_ENDIAN);
 
+  private static final ValueLayout.OfShort BE_SHORT =
+      ValueLayout.JAVA_SHORT_UNALIGNED.withOrder(java.nio.ByteOrder.BIG_ENDIAN);
+
   private FixedWidthValues() {}
 
   /** Appends {@code count} values of {@code view} at {@code positions} into {@code out}. */
@@ -268,12 +271,14 @@ public final class FixedWidthValues {
   }
 
   /**
-   * Encodes the signed 8- and 4-byte order keys of {@code positions} into {@code records}, each at
-   * {@code at + i * stride}: the null byte, then the sign-flipped big-endian value, all inverted
-   * when {@code desc}.
+   * Encodes the 8-, 4-, 2- and 1-byte integer order keys of {@code positions} into {@code records},
+   * each at {@code at + i * stride}: the null byte, then the big-endian value, sign-flipped for a
+   * signed type and unchanged for an {@code unsigned} one, all inverted when {@code desc}. The
+   * width and signedness are dispatched once per call; each case is one primitive loop.
    */
   public static void encodeOrderKeys(
       ValueForm form,
+      boolean unsigned,
       VectorView view,
       int[] positions,
       int count,
@@ -281,47 +286,133 @@ public final class FixedWidthValues {
       long at,
       long stride,
       boolean desc) {
+    byte flag = desc ? (byte) 0xFF : 0;
     switch (form) {
       case FIXED_8 -> {
-        byte flag = desc ? (byte) 0xFF : 0;
         long mask = desc ? -1L : 0L;
-        for (int i = 0; i < count; i++, at += stride) {
-          int position = positions[i];
-          if (view.mayHaveNulls() && !view.isValid(position)) {
-            records.set(ValueLayout.JAVA_BYTE, at, (byte) ~flag);
-            records.set(BE_LONG, at + 1, ~mask);
-          } else {
-            records.set(ValueLayout.JAVA_BYTE, at, flag);
-            records.set(
-                BE_LONG, at + 1, OrderKeyDefinitions.normalizeInt64(view.getLong(position), mask));
+        if (unsigned) {
+          for (int i = 0; i < count; i++, at += stride) {
+            int position = positions[i];
+            if (view.mayHaveNulls() && !view.isValid(position)) {
+              records.set(ValueLayout.JAVA_BYTE, at, (byte) ~flag);
+              records.set(BE_LONG, at + 1, ~mask);
+            } else {
+              records.set(ValueLayout.JAVA_BYTE, at, flag);
+              records.set(
+                  BE_LONG,
+                  at + 1,
+                  OrderKeyDefinitions.normalizeUInt64(view.getLong(position), mask));
+            }
+          }
+        } else {
+          for (int i = 0; i < count; i++, at += stride) {
+            int position = positions[i];
+            if (view.mayHaveNulls() && !view.isValid(position)) {
+              records.set(ValueLayout.JAVA_BYTE, at, (byte) ~flag);
+              records.set(BE_LONG, at + 1, ~mask);
+            } else {
+              records.set(ValueLayout.JAVA_BYTE, at, flag);
+              records.set(
+                  BE_LONG,
+                  at + 1,
+                  OrderKeyDefinitions.normalizeInt64(view.getLong(position), mask));
+            }
           }
         }
       }
       case FIXED_4 -> {
-        byte flag = desc ? (byte) 0xFF : 0;
         int mask = desc ? -1 : 0;
-        for (int i = 0; i < count; i++, at += stride) {
-          int position = positions[i];
-          if (view.mayHaveNulls() && !view.isValid(position)) {
-            records.set(ValueLayout.JAVA_BYTE, at, (byte) ~flag);
-            records.set(BE_INT, at + 1, ~mask);
-          } else {
-            records.set(ValueLayout.JAVA_BYTE, at, flag);
-            records.set(
-                BE_INT, at + 1, OrderKeyDefinitions.normalizeInt32(view.getInt(position), mask));
+        if (unsigned) {
+          for (int i = 0; i < count; i++, at += stride) {
+            int position = positions[i];
+            if (view.mayHaveNulls() && !view.isValid(position)) {
+              records.set(ValueLayout.JAVA_BYTE, at, (byte) ~flag);
+              records.set(BE_INT, at + 1, ~mask);
+            } else {
+              records.set(ValueLayout.JAVA_BYTE, at, flag);
+              records.set(
+                  BE_INT, at + 1, OrderKeyDefinitions.normalizeUInt32(view.getInt(position), mask));
+            }
+          }
+        } else {
+          for (int i = 0; i < count; i++, at += stride) {
+            int position = positions[i];
+            if (view.mayHaveNulls() && !view.isValid(position)) {
+              records.set(ValueLayout.JAVA_BYTE, at, (byte) ~flag);
+              records.set(BE_INT, at + 1, ~mask);
+            } else {
+              records.set(ValueLayout.JAVA_BYTE, at, flag);
+              records.set(
+                  BE_INT, at + 1, OrderKeyDefinitions.normalizeInt32(view.getInt(position), mask));
+            }
           }
         }
       }
-      case FIXED_1,
-          FIXED_2,
-          FIXED_16,
-          BOOLEAN,
-          UTF8,
-          INTERNAL_ID,
-          LIST,
-          FIXED_LIST,
-          STRUCT,
-          DENSE_UNION ->
+      case FIXED_2 -> {
+        int mask = desc ? 0xFFFF : 0;
+        if (unsigned) {
+          for (int i = 0; i < count; i++, at += stride) {
+            int position = positions[i];
+            if (view.mayHaveNulls() && !view.isValid(position)) {
+              records.set(ValueLayout.JAVA_BYTE, at, (byte) ~flag);
+              records.set(BE_SHORT, at + 1, (short) ~mask);
+            } else {
+              records.set(ValueLayout.JAVA_BYTE, at, flag);
+              records.set(
+                  BE_SHORT,
+                  at + 1,
+                  OrderKeyDefinitions.normalizeUInt16(view.getShort(position), mask));
+            }
+          }
+        } else {
+          for (int i = 0; i < count; i++, at += stride) {
+            int position = positions[i];
+            if (view.mayHaveNulls() && !view.isValid(position)) {
+              records.set(ValueLayout.JAVA_BYTE, at, (byte) ~flag);
+              records.set(BE_SHORT, at + 1, (short) ~mask);
+            } else {
+              records.set(ValueLayout.JAVA_BYTE, at, flag);
+              records.set(
+                  BE_SHORT,
+                  at + 1,
+                  OrderKeyDefinitions.normalizeInt16(view.getShort(position), mask));
+            }
+          }
+        }
+      }
+      case FIXED_1 -> {
+        int mask = desc ? 0xFF : 0;
+        if (unsigned) {
+          for (int i = 0; i < count; i++, at += stride) {
+            int position = positions[i];
+            if (view.mayHaveNulls() && !view.isValid(position)) {
+              records.set(ValueLayout.JAVA_BYTE, at, (byte) ~flag);
+              records.set(ValueLayout.JAVA_BYTE, at + 1, (byte) ~mask);
+            } else {
+              records.set(ValueLayout.JAVA_BYTE, at, flag);
+              records.set(
+                  ValueLayout.JAVA_BYTE,
+                  at + 1,
+                  OrderKeyDefinitions.normalizeUInt8(view.getByte(position), mask));
+            }
+          }
+        } else {
+          for (int i = 0; i < count; i++, at += stride) {
+            int position = positions[i];
+            if (view.mayHaveNulls() && !view.isValid(position)) {
+              records.set(ValueLayout.JAVA_BYTE, at, (byte) ~flag);
+              records.set(ValueLayout.JAVA_BYTE, at + 1, (byte) ~mask);
+            } else {
+              records.set(ValueLayout.JAVA_BYTE, at, flag);
+              records.set(
+                  ValueLayout.JAVA_BYTE,
+                  at + 1,
+                  OrderKeyDefinitions.normalizeInt8(view.getByte(position), mask));
+            }
+          }
+        }
+      }
+      case FIXED_16, BOOLEAN, UTF8, INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
           throw new IllegalArgumentException("no order key for " + form);
     }
   }

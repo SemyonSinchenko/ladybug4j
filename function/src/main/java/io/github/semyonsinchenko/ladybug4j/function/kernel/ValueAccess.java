@@ -34,6 +34,10 @@ public final class ValueAccess {
   private final MemorySegment memberNames;
   private final long[] memberNameStarts;
   private int selected = -1;
+
+  /** The {@link #selected} value of a union tag extraction. */
+  private static final int TAG = -2;
+
   private VectorLayout renamed;
   private VectorView view;
   // The last batch layout found to have the access's shape; batches reuse their layouts.
@@ -62,6 +66,22 @@ public final class ValueAccess {
       this.memberNames = null;
       this.memberNameStarts = null;
     }
+  }
+
+  /**
+   * Selects a union operand's tag as the extracted value, once at evaluator setup: native {@code
+   * UNION_EXTRACT(u, 'tag')} reads field 0, which is the tag, not a member.
+   */
+  public void selectTag() {
+    if (layout.form() != VectorLayout.Form.DENSE_UNION) {
+      throw new IllegalStateException("only union operands have a tag");
+    }
+    selected = TAG;
+  }
+
+  /** Whether the extraction reads the union's tag rather than a member. */
+  public boolean tagSelected() {
+    return selected == TAG;
   }
 
   /**

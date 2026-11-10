@@ -36,11 +36,12 @@ class ContractSurfaceTest {
   }
 
   /**
-   * Change 114 authorized only the RECURSIVE_REL row of {@code Types.java}; the hashes of every
-   * other human-owned file are the ones committed before that change.
+   * Changes 114 and 121 authorized only rows of {@code Types.java} (RECURSIVE_REL, then the support
+   * and provenance of the integer widths and SERIAL); the hashes of every other human-owned file
+   * are the ones committed before change 114.
    */
   @Test
-  void changeOneFourteenLeavesOtherContractFilesByteIdentical() throws IOException {
+  void typeRowChangesLeaveOtherContractFilesByteIdentical() throws IOException {
     assertEquals(
         "c2ff623d9389b683c795862ac824e880e9902f1f93b7808b4f16626942270629",
         ContractSurfaceRules.sha256(CONTRACT_DIRECTORY.resolve("HUMAN_OWNED")));

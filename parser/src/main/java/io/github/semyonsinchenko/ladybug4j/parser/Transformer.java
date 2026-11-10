@@ -920,13 +920,12 @@ final class Transformer {
     if (ctx.STAR() != null) {
       return new ParsedFunctionExpression("COUNT_STAR", false, List.of(), ctx.getText(), span(ctx));
     }
-    if (ctx.CAST() != null) {
-      throw unsupported(UnsupportedSyntax.CAST, ctx);
-    }
     String functionName =
         ctx.COUNT() != null
             ? "COUNT"
-            : transformSymbolicName(ctx.oC_FunctionName().oC_SymbolicName());
+            : ctx.CAST() != null
+                ? "CAST"
+                : transformSymbolicName(ctx.oC_FunctionName().oC_SymbolicName());
     List<ParsedExpression> children = new ArrayList<>();
     List<String> optionalArgumentNames = new ArrayList<>();
     List<String> childAliases = new ArrayList<>();
@@ -937,7 +936,13 @@ final class Transformer {
         continue;
       }
       children.add(transformExpression(parameter.oC_Expression()));
-      if (parameter.oC_SymbolicName() != null) {
+      if (ctx.CAST() != null) {
+        // Native adds every CAST parameter as a positional child, aliased by its name if any.
+        childAliases.add(
+            parameter.oC_SymbolicName() == null
+                ? ""
+                : transformSymbolicName(parameter.oC_SymbolicName()));
+      } else if (parameter.oC_SymbolicName() != null) {
         // Native's addOptionalParams appends the name, and transformFunctionParameterExpression
         // sets the same text as the child's alias.
         String name = transformSymbolicName(parameter.oC_SymbolicName());
@@ -947,6 +952,15 @@ final class Transformer {
         childAliases.add("");
       }
     }
+    if (ctx.iC_DataType() != null) {
+      // Native appends ParsedLiteralExpression(Value(typeName)), whose raw name is empty.
+      children.add(
+          new ParsedLiteralExpression(
+              new LiteralValue.StringValue(transformDataType(ctx.iC_DataType())),
+              "",
+              span(ctx.iC_DataType())));
+      childAliases.add("");
+    }
     return new ParsedFunctionExpression(
         functionName,
         ctx.DISTINCT() != null,
@@ -955,6 +969,45 @@ final class Transformer {
         childAliases,
         ctx.getText(),
         span(ctx));
+  }
+
+  /** Native {@code transformDataType}: the type-name text the binder parses into a type. */
+  private static String transformDataType(CypherParser.IC_DataTypeContext ctx) {
+    if (ctx.oC_SymbolicName() != null) {
+      return transformSymbolicName(ctx.oC_SymbolicName());
+    } else if (ctx.iC_UnionType() != null) {
+      return ctx.iC_UnionType().UNION().getText()
+          + "("
+          + columnDefinitions(ctx.iC_UnionType().iC_ColumnDefinitions())
+          + ")";
+    } else if (ctx.iC_StructType() != null) {
+      return ctx.iC_StructType().STRUCT().getText()
+          + "("
+          + columnDefinitions(ctx.iC_StructType().iC_ColumnDefinitions())
+          + ")";
+    } else if (ctx.iC_MapType() != null) {
+      return ctx.iC_MapType().MAP().getText()
+          + "("
+          + transformDataType(ctx.iC_MapType().iC_DataType(0))
+          + ","
+          + transformDataType(ctx.iC_MapType().iC_DataType(1))
+          + ")";
+    } else if (ctx.iC_DecimalType() != null) {
+      return ctx.iC_DecimalType().getText();
+    }
+    return transformDataType(ctx.iC_DataType()) + ctx.iC_ListIdentifiers().getText();
+  }
+
+  /** Native {@code convertColumnDefinitionsToString}: {@code name type} pairs joined by commas. */
+  private static String columnDefinitions(CypherParser.IC_ColumnDefinitionsContext ctx) {
+    List<String> definitions = new ArrayList<>();
+    for (CypherParser.IC_ColumnDefinitionContext definition : ctx.iC_ColumnDefinition()) {
+      definitions.add(
+          transformSymbolicName(definition.oC_PropertyKeyName().oC_SymbolicName())
+              + " "
+              + transformDataType(definition.iC_DataType()));
+    }
+    return String.join(",", definitions);
   }
 
   /**

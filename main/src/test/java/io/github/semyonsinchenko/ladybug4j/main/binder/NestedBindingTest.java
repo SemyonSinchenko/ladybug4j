@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.binder.Binder;
 import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.StructField;
@@ -201,9 +202,10 @@ class NestedBindingTest {
                 "Binder exception: Function UNION_VALUE did not receive correct arguments:\n"
                     + "Actual:   (INT64,INT64)\n"
                     + "Expected: (ANY) -> UNION"));
+    // Change 121: the tag is native's UINT16, now a query type.
     assertEquals(
-        "LBJ-binder-unsupported-types",
-        unsupported("RETURN union_extract(union_value(a := 1), 'tag')"));
+        List.of(LogicalType.of(LogicalTypeId.UINT16)),
+        types("RETURN union_extract(union_value(a := 1), 'tag')"));
   }
 
   @Test

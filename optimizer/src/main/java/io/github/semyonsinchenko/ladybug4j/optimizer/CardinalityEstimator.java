@@ -428,8 +428,12 @@ public final class CardinalityEstimator {
    */
   private static double literalToDouble(LiteralExpression literal) {
     return switch (literal.value()) {
-      case BoundValue.Int64Value value ->
-          RANGE_INTEGER_TYPES.contains(literal.type().id()) ? (double) value.value() : Double.NaN;
+      case BoundValue.IntegerValue value ->
+          !RANGE_INTEGER_TYPES.contains(literal.type().id())
+              ? Double.NaN
+              : value.type() == LogicalTypeId.UINT64
+                  ? Double.parseDouble(Long.toUnsignedString(value.value()))
+                  : (double) value.value();
       case BoundValue.DateValue value ->
           literal.type().id() == LogicalTypeId.DATE ? value.days() : Double.NaN;
       case BoundValue.NullValue _,

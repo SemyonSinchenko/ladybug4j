@@ -115,7 +115,7 @@ final class ArrowBatches {
   private static FieldVector empty(BufferAllocator allocator, String name, String type) {
     ArrowType arrowType =
         switch (type) {
-          case "INT64" -> new ArrowType.Int(64, true);
+          case "INT64", "SERIAL" -> new ArrowType.Int(64, true);
           case "INT32" -> new ArrowType.Int(32, true);
           case "INT16" -> new ArrowType.Int(16, true);
           case "INT8" -> new ArrowType.Int(8, true);

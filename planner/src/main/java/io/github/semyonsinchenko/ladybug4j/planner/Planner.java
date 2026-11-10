@@ -1116,7 +1116,7 @@ public final class Planner {
       if (expression.expressionType() != ExpressionType.GREATER_THAN
           || !expression.children().get(0).equals(aggregate)
           || !(expression.children().get(1) instanceof LiteralExpression literal)
-          || !(literal.value() instanceof BoundValue.Int64Value(long value))
+          || !(literal.value() instanceof BoundValue.IntegerValue(var integerType, long value))
           || value != 0) {
         return false;
       }

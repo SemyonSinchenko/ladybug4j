@@ -1,0 +1,38 @@
+mode set as csv
+property id,name,type,default expression,primary key
+0,id,SERIAL,"",True
+1,int64_pos,INT64,NULL,False
+2,int64_neg,INT64,NULL,False
+3,int64_mix,INT64,NULL,False
+4,int64_full,INT64,NULL,False
+5,int64_const,INT64,NULL,False
+6,int32_pos,INT32,NULL,False
+7,int32_neg,INT32,NULL,False
+8,int32_mix,INT32,NULL,False
+9,int32_full,INT32,NULL,False
+10,int32_const,INT32,NULL,False
+11,int16_pos,INT16,NULL,False
+12,int16_neg,INT16,NULL,False
+13,int16_mix,INT16,NULL,False
+14,int16_full,INT16,NULL,False
+15,int16_const,INT16,NULL,False
+16,int8_pos,INT8,NULL,False
+17,int8_neg,INT8,NULL,False
+18,int8_mix,INT8,NULL,False
+19,int8_full,INT8,NULL,False
+20,int8_const,INT8,NULL,False
+21,uint64_pos,UINT64,NULL,False
+22,uint64_full,UINT64,NULL,False
+23,uint64_const,UINT64,NULL,False
+24,uint32_pos,UINT32,NULL,False
+25,uint32_full,UINT32,NULL,False
+26,uint32_const,UINT32,NULL,False
+27,uint16_pos,UINT16,NULL,False
+28,uint16_full,UINT16,NULL,False
+29,uint16_const,UINT16,NULL,False
+30,uint8_pos,UINT8,NULL,False
+31,uint8_full,UINT8,NULL,False
+32,uint8_const,UINT8,NULL,False
+(33 tuples)
+(5 columns)
+Time: <nondeterministic timings stripped>

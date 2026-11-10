@@ -14,25 +14,28 @@
     "assetSizeBytes": 10462899,
     "library": "liblbug.so.0.22.1",
     "reportedVersion": "0.22.1",
-    "entryPoint": "lbug_connection_prepare, then lbug_connection_execute, on an in-memory database holding only the benchmark schema",
+    "entryPoint": "lbug_connection_prepare, then lbug_connection_execute, on an in-memory database holding only the entry's schema",
     "source": "released binary used as-is; no compilation performed"
   },
   "oracleChoice": "liblbug C API instead of lbug_cli: the v0.22.1 shell rewrites query text before Connection::query, and only the C API reports column LogicalTypeID codes",
-  "catalogFixture": "Java tests bind against fixtures/native-v49/catalog/bench-schema-only-db, built from the same schema input",
+  "catalogFixture": "Java tests bind against fixtures/native-v49/catalog/bench-schema-only-db, built from the same schema input, and entries with schema int-widths against fixtures/native-v49/catalog/int-widths-schema-only-db, built from intWidthsSchema",
   "files": {
     "corpus.yaml": {
-      "sha256": "2ab331c67394a797ebef4972f6763ecc76fdcdcf1148aa7b4f3c3185c48b36fa",
-      "size": 82247
+      "sha256": "f3104cb4a3b90ed7d6d0e0d7e43768b9e1d00976cbf222d69be62e05e8afbcd6",
+      "size": 93481
     },
     "expected.json": {
-      "sha256": "3e790fcc96e80e2d62d21beae7a285c76c07baa7f1ff9b1256eba371ba7c35bc",
-      "size": 301671
+      "sha256": "a9d34f67714af219d700cb6386a7823f249e13dbf999e701e5022031c1caa6a7",
+      "size": 347292
     }
   },
   "schemaInput": {
     "path": "benchmark/harness/workload/schema-generation/schema.cypher",
     "sha256": "612129c92c68c6e95775e50724bd2f8985f741cf49e107bf5439404f8852cea8"
   },
+  "intWidthsSchema": [
+    "CREATE NODE TABLE T(s SERIAL, id INT64, i32 INT32, i16 INT16, i8 INT8, u64 UINT64, u32 UINT32, u16 UINT16, u8 UINT8, PRIMARY KEY(s));"
+  ],
   "nativeFacts": [
     {
       "fact": "unique expression names",

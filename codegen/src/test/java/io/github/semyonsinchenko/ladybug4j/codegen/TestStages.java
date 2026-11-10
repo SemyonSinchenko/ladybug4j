@@ -56,6 +56,21 @@ final class TestStages {
                   default -> (long) random.nextInt(2000) - 500;
                 };
             case DATE -> random.nextInt(2000) - 500;
+            // Integer widths (change 121), with their extremes; unsigned values as bit patterns.
+            case INT32, UINT32 ->
+                switch (random.nextInt(20)) {
+                  case 0 -> Integer.MIN_VALUE;
+                  case 1 -> Integer.MAX_VALUE;
+                  default -> random.nextInt(2000) - 500;
+                };
+            case INT16, UINT16 -> (short) (random.nextInt(1 << 16) - (1 << 15));
+            case INT8, UINT8 -> (byte) (random.nextInt(1 << 8) - (1 << 7));
+            case UINT64 ->
+                switch (random.nextInt(20)) {
+                  case 0 -> -1L;
+                  case 1 -> Long.MIN_VALUE;
+                  default -> (long) random.nextInt(2000);
+                };
             case BOOL -> random.nextBoolean();
             case STRING -> STRINGS[random.nextInt(STRINGS.length)];
             case INTERNAL_ID -> new long[] {random.nextInt(3), random.nextInt(40)};

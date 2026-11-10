@@ -177,7 +177,9 @@ final class BinderOracleRecords {
       if (digits.contains(".") || digits.contains("e") || digits.contains("E")) {
         return Double.parseDouble(digits);
       }
-      return Long.parseLong(digits);
+      // UINT64 parameter values exceed the long range.
+      java.math.BigInteger value = new java.math.BigInteger(digits);
+      return value.bitLength() < 64 ? (Number) value.longValue() : value;
     }
 
     private Object literal(String word, Object value) {

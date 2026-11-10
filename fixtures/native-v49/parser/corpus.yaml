@@ -647,11 +647,18 @@
 - id: case-raw-name-keeps-whitespace
   intent: parsed
   query: "MATCH (a:Person) RETURN CASE  WHEN a.ID > 1 THEN 1 END"
-- id: unsupported-cast
-  intent: unsupported
+- id: cast-as
+  intent: parsed
   query: "RETURN CAST('1' AS INT64)"
-  feature: CAST
-  span: "CAST('1' AS INT64)"
+- id: cast-as-lowercase-type
+  intent: parsed
+  query: "RETURN cast(1 AS int8), CAST( 2 AS UINT16 )"
+- id: cast-comma-form
+  intent: parsed
+  query: "RETURN CAST(1, 'UINT16'), CAST(1,'INT8')"
+- id: cast-nested-type-names
+  intent: parsed
+  query: "RETURN CAST([1] AS INT8[]), CAST(NULL AS STRUCT(a INT64, b STRING[2])), CAST(NULL AS MAP(STRING, INT64)), CAST(NULL AS UNION(x INT64, y STRING)), CAST(1 AS DECIMAL(18, 3))"
 - id: parameter-named
   intent: parsed
   query: "MATCH (a:Person) WHERE a.ID = $id RETURN a.ID"

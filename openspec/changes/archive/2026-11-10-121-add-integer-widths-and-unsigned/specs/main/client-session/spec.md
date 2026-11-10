@@ -1,0 +1,49 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: Parameter sets
+A session SHALL create parameter sets as handles validated like result handles. Typed setters SHALL store a value under a non-empty name: untyped null, `BOOL`, `INT64`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `DATE` as days since the epoch, or `STRING`. A narrow or unsigned setter SHALL reject a value outside its type's range with the invalid-argument client error; the `UINT64` setter SHALL take the value's 64 bits. Setting a name again replaces its value. Prepare SHALL take a parameter set handle, or zero for none, and SHALL consume a non-zero set whether preparation succeeds or fails.
+
+#### Scenario: Prepare with a parameter set
+- **WHEN** a set holds `id` as an `INT64`, and `MATCH (p:Person) WHERE p.ID = $id RETURN p.ID` is prepared with it and run
+- **THEN** the result holds the rows for the supplied value, and the set handle is stale afterwards
+
+#### Scenario: Integer-width setters
+- **WHEN** a set holds `a` as `INT8` -5, `b` as `UINT16` 65535 and `c` as `UINT64` with all bits set, and `RETURN $a, $b, $c` is prepared with it and run
+- **THEN** the columns are typed `INT8`, `UINT16` and `UINT64` and hold -5, 65535 and 18446744073709551615
+
+#### Scenario: Failed prepare consumes the set
+- **WHEN** a query with a syntax error is prepared with a parameter set
+- **THEN** preparation fails with the native parser error, no result handle is created, and the set handle is stale
+
+#### Scenario: Zero means no parameters
+- **WHEN** a query without parameters is prepared with zero
+- **THEN** preparation succeeds as before, and a query with a parameter fails with the missing-parameter binder error
+
+#### Scenario: Invalid setter arguments
+- **WHEN** a setter is called with an empty or null name, a string value that is not valid UTF-16, or a narrow or unsigned value outside its type's range
+- **THEN** the call fails with the invalid-argument client error and the set is unchanged
+
+#### Scenario: Wrong handle kind
+- **WHEN** a result handle is passed where a parameter set is expected, or a parameter set where a result handle is expected
+- **THEN** the call fails with the invalid-handle client error and neither handle changes
+
+### Requirement: Java connection parameters
+`Connection` SHALL prepare, execute and query with an immutable typed parameter-value object that maps names to untyped null, `BOOL`, `INT64`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `DATE` or `STRING` values. Values given at prepare SHALL bind the statement and be its defaults. Values given at execute SHALL override the defaults for that execution only.
+
+#### Scenario: One statement, many values
+- **WHEN** `MATCH (p:Person) WHERE p.ID = $id RETURN p.ID` is prepared with `id` = 1 and executed with `id` = 1, 2 and 3
+- **THEN** each execution returns the row for its own value, and all executions use the plan built at prepare
+
+#### Scenario: Prepare-time values are defaults
+- **WHEN** a statement prepared with `id` = 1 is executed without values after an execution with `id` = 2
+- **THEN** it returns the row for `id` = 1
+
+#### Scenario: Prepare without values
+- **WHEN** a statement with a parameter is prepared without a value for it and executed with one
+- **THEN** preparation succeeds without a plan, the execution binds and plans for the supplied value, and explaining the statement before then fails with the missing-parameter binder error
+
+#### Scenario: Width change plans again
+- **WHEN** a statement is executed with `id` as an `INT64` and then as an `INT8`
+- **THEN** the second execution plans again, because the parameter signature differs, and both return native's rows

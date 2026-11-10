@@ -484,7 +484,7 @@ final class QueryBinder {
       // Native reaches an UNREACHABLE_CODE assertion for an untyped NULL row count.
       UnsupportedExpressions.reject("NULL as a SKIP/LIMIT row count");
     }
-    if (value instanceof BoundValue.Int64Value int64 && int64.value() >= 0) {
+    if (value instanceof BoundValue.IntegerValue int64 && int64.value() >= 0) {
       return OptionalLong.of(int64.value());
     }
     throw new BinderException(SKIP_LIMIT_VALUE, rowCount.get().span());

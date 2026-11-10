@@ -312,15 +312,11 @@ final class VerifyingRegionStage implements RegionStage {
             && (expectedNull
                 || switch (type) {
                   case BOOL -> expected.getBoolean(row) == actual.getBoolean(row);
-                  case INT32 -> expected.getInt(row) == actual.getInt(row);
+                  case INT32, UINT32 -> expected.getInt(row) == actual.getInt(row);
+                  case INT64, UINT64 -> expected.getLong(row) == actual.getLong(row);
+                  case INT16, UINT16 -> expected.getShort(row) == actual.getShort(row);
+                  case INT8, UINT8 -> expected.getByte(row) == actual.getByte(row);
                   case ANY,
-                      INT64,
-                      INT16,
-                      INT8,
-                      UINT64,
-                      UINT32,
-                      UINT16,
-                      UINT8,
                       INT128,
                       DOUBLE,
                       FLOAT,

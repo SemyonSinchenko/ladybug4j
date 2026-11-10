@@ -85,7 +85,7 @@ class BinderOracleCorpusTest {
       bound =
           Binder.bind(
               BinderFixtures.parse(entry.query()),
-              BinderFixtures.benchmarkSnapshot(),
+              BinderFixtures.snapshotFor(entry),
               REGISTRY,
               TestConstants.evaluator(),
               entry.parameters());
@@ -148,17 +148,35 @@ class BinderOracleCorpusTest {
         && entry.rows().size() == 1
         && entry.parameters().asMap().isEmpty()) {
       List<String> values = new ArrayList<>();
-      for (BoundExpression expression : part.projectionBody().projectionExpressions()) {
+      List<String> nativeValues = new ArrayList<>(entry.rows().get(0));
+      List<BoundExpression> items = part.projectionBody().projectionExpressions();
+      for (int i = items.size() - 1; i >= 0; i--) {
+        // A list-valued constant has no literal form and stays bound; execution tests pin it.
+        if (!(items.get(i) instanceof LiteralExpression) && isNested(items.get(i))) {
+          nativeValues.remove(i);
+        }
+      }
+      for (BoundExpression expression : items) {
         if (!(expression instanceof LiteralExpression literal)) {
+          if (isNested(expression)) {
+            continue;
+          }
           return "projection " + expression.render() + " is not folded to a constant";
         }
         values.add(literal.isNull() ? null : literal.value().render());
       }
-      if (!values.equals(entry.rows().get(0))) {
-        return "folded values " + values + " but native " + entry.rows().get(0);
+      if (!values.equals(nativeValues)) {
+        return "folded values " + values + " but native " + nativeValues;
       }
     }
     return null;
+  }
+
+  private static boolean isNested(BoundExpression expression) {
+    return switch (expression.type().id()) {
+      case LIST, ARRAY, STRUCT, MAP, UNION -> true;
+      default -> false;
+    };
   }
 
   @Test
@@ -232,7 +250,7 @@ class BinderOracleCorpusTest {
             (BoundRegularQuery)
                 Binder.bind(
                     BinderFixtures.parse(entry.query()),
-                    BinderFixtures.benchmarkSnapshot(),
+                    BinderFixtures.snapshotFor(entry),
                     REGISTRY,
                     TestConstants.evaluator(),
                     entry.parameters());

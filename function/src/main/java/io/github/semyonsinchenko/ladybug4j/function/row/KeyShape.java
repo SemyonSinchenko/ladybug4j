@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -147,7 +148,7 @@ public final class KeyShape {
 
   private static boolean orderableLeaf(LogicalTypeId id) {
     return id == LogicalTypeId.BOOL
-        || id == LogicalTypeId.INT64
+        || FunctionRegistry.isKernelInteger(id)
         || id == LogicalTypeId.DATE
         || id == LogicalTypeId.STRING
         || id == LogicalTypeId.INTERNAL_ID;

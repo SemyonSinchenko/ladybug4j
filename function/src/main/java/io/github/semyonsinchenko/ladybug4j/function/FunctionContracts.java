@@ -170,19 +170,22 @@ public final class FunctionContracts {
               + " LIST_POSITION/LIST_INDEXOF/ARRAY_POSITION/ARRAY_INDEXOF,"
               + " LIST_CONCAT/LIST_CAT/ARRAY_CONCAT/ARRAY_CAT,"
               + " LIST_APPEND/ARRAY_APPEND/ARRAY_PUSH_BACK,"
-              + " LIST_PREPEND/ARRAY_PREPEND/ARRAY_PUSH_FRONT, LIST_REVERSE, RANGE over INT64,"
-              + " LIST_TRANSFORM, LIST_FILTER, and the quantifiers ALL, ANY, None and Single with"
-              + " native overload order (string overloads, and RANGE over other integers,"
-              + " unimplemented); the path functions NODES, RELS/RELATIONSHIPS, IS_TRAIL,"
+              + " LIST_PREPEND/ARRAY_PREPEND/ARRAY_PUSH_FRONT, LIST_REVERSE, RANGE over every"
+              + " integer width, LIST_TRANSFORM, LIST_FILTER, and the quantifiers ALL, ANY, None"
+              + " and Single with native overload order (string overloads, and RANGE over other"
+              + " integers, unimplemented); the path functions NODES, RELS/RELATIONSHIPS, IS_TRAIL,"
               + " IS_ACYCLIC and the two-argument PROPERTIES (the one-argument PROPERTIES"
               + " unimplemented); three-valued AND, OR and NOT, IS_NULL, IS_NOT_NULL, CONTAINS,"
               + " TO_DATE/DATE, + - * / % ^ and NEGATE with every native overload in native order"
-              + " and native's + mismatch message (only the INT64 overloads of + - * / % and NEGATE"
-              + " implemented), COUNT, COUNT(DISTINCT), COUNT_STAR, SUM and AVG over INT64, and MIN"
-              + " and MAX over BOOL, INT64, DATE, and STRING, each aggregate with its DISTINCT form"
-              + " and native result type; other native overloads registered unimplemented; the ID"
-              + " rewrite over node and relationship patterns, the LENGTH rewrite over paths and"
-              + " the COST rewrite's native message; native function name list");
+              + " and native's + mismatch message (the overloads of + - * / % and NEGATE over every"
+              + " integer width from INT8 to UINT64 and SERIAL implemented), the CAST and"
+              + " TO_<integer> casts between those types, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM"
+              + " over the signed integer widths and SERIAL, AVG over every integer width and"
+              + " SERIAL, and MIN and MAX over BOOL, every integer width, SERIAL, DATE, and STRING,"
+              + " each aggregate with its DISTINCT form and native result type; other native"
+              + " overloads registered unimplemented; the ID rewrite over node and relationship"
+              + " patterns, the LENGTH rewrite over paths and the COST rewrite's native message;"
+              + " native function name list");
 
   /** Native implicit-cast cost and type-combination rules. */
   public static final SupportEntry CAST_RULES =
@@ -280,6 +283,27 @@ public final class FunctionContracts {
               + "three-valued AND, OR and NOT, CONTAINS, IS_NULL, IS_NOT_NULL, and checked INT64 "
               + "arithmetic with native overflow and zero-divisor errors for constant folding");
 
+  /** Per-value integer operations of every width, for constant folding (change 121). */
+  public static final SupportEntry INTEGER_SCALARS =
+      implemented(
+          "function",
+          "IntegerScalars",
+          "LBJ-function-integer-scalars",
+          Set.of(),
+          "v0.22.1 checked + - * / %, negation, comparisons and casts over every integer width from"
+              + " INT8 to UINT64 and SERIAL, through the width's definitions, with native overflow"
+              + " and zero-divisor errors, for constant folding");
+
+  /** The value ranges of the integer types with kernels (change 121). */
+  public static final SupportEntry INTEGER_RANGES =
+      implemented(
+          "function",
+          "IntegerRanges",
+          "LBJ-function-integer-ranges",
+          Set.of(),
+          "the minimum, maximum and signedness of every integer width from INT8 to UINT64 and"
+              + " SERIAL");
+
   /** Native date parsing and rendering. */
   public static final SupportEntry DATE_PARSER =
       implemented(
@@ -327,11 +351,13 @@ public final class FunctionContracts {
           "LBJ-function-kernel-descriptors",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "one descriptor per implemented overload's physical types: the six comparisons over BOOL,"
-              + " INT64, DATE, STRING, INTERNAL_ID, LIST, and ARRAY, AND, OR, NOT, IS_NULL,"
-              + " IS_NOT_NULL, CONTAINS, TO_DATE, the checked INT64 + - * / % and NEGATE, the list"
-              + " kernels per list form and element physical type, each naming its fusion boundary,"
-              + " COUNT, COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64,"
-              + " INT32, and STRING");
+              + " every integer width from INT8 to UINT64 (SERIAL as INT64, DATE as INT32), STRING,"
+              + " INTERNAL_ID, LIST, and ARRAY, AND, OR, NOT, IS_NULL, IS_NOT_NULL, CONTAINS,"
+              + " TO_DATE, the checked + - * / % and NEGATE and the casts of every integer width,"
+              + " the list kernels per list form and element physical type, each naming its fusion"
+              + " boundary, RANGE over every integer width, COUNT, COUNT_STAR, SUM over the signed"
+              + " widths, AVG over every integer width, and MIN and MAX over BOOL, every integer"
+              + " width, and STRING");
 
   /** Native vector key hashing. */
   public static final SupportEntry VECTOR_HASH_FUNCTIONS =
@@ -406,12 +432,13 @@ public final class FunctionContracts {
           "AggregateFunction",
           "LBJ-function-aggregate-function",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.22.1 COUNT, COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64,"
-              + " INT32, and STRING as Arrow-layout state columns (int64 counts, int128 sums,"
-              + " validity bitmaps, Utf8View string views); per-entry, all-rows, and combine"
-              + " kernels dispatched once per call, nulls skipped, multiplicity weighed for COUNT,"
-              + " SUM, and AVG, checked 128-bit sums with native overflow text, unsigned-byte"
-              + " string order, and AVG finalized through the x87 emulation");
+          "v0.22.1 COUNT, COUNT_STAR, SUM over the signed integer widths, AVG over every integer"
+              + " width (unsigned ones in an unsigned 128-bit sum), and MIN and MAX over BOOL,"
+              + " every integer width, and STRING as Arrow-layout state columns (int64 counts,"
+              + " int128 sums, validity bitmaps, Utf8View string views); per-entry, all-rows, and"
+              + " combine kernels dispatched once per call, nulls skipped, multiplicity weighed for"
+              + " COUNT, SUM, and AVG, checked 128-bit sums with native overflow text,"
+              + " unsigned-byte string order, and AVG finalized through the x87 emulation");
 
   /** Where each entry's aggregate state lives for one batch. */
   public static final SupportEntry AGGREGATE_ENTRIES =
@@ -500,6 +527,8 @@ public final class FunctionContracts {
         SCALAR_IMPLEMENTATION,
         VECTOR_CAPABILITY,
         SCALAR_FUNCTIONS,
+        INTEGER_SCALARS,
+        INTEGER_RANGES,
         DATE_PARSER,
         FUNCTION_CONVERSION_EXCEPTION,
         KERNEL_DESCRIPTOR,

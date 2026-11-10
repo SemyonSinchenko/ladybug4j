@@ -1614,8 +1614,7 @@
   feature: LBJ-binder-unsupported-types
   query: "MATCH (p:Person) RETURN [{a: p.ID}] = [{b: p.ID}]"
 - id: union-extract-tag
-  intent: unsupported
-  feature: LBJ-binder-unsupported-types
+  intent: bound
   query: "MATCH (p:Person) RETURN union_extract(union_value(a := p.ID), 'tag')"
 - id: struct-extract-untyped-null
   intent: unsupported
@@ -2213,3 +2212,290 @@
   query: "MATCH (p:Person) RETURN p.ID SKIP $s LIMIT $l"
   parameters: {"s": {"ANY": null}, "l": {"ANY": null}}
   span: "$s"
+# Integer widths and SERIAL (change 121), over the int-widths schema unless noted.
+- id: int-width-properties
+  intent: bound
+  query: "MATCH (n:T) RETURN n.s, n.id, n.i32, n.i16, n.i8, n.u64, n.u32, n.u16, n.u8"
+  schema: int-widths
+- id: int-width-compare-literal
+  intent: bound
+  query: "MATCH (n:T) WHERE n.i8 = 1 RETURN n.i8"
+  schema: int-widths
+- id: int-width-compare-literal-names
+  intent: bound
+  query: "MATCH (n:T) RETURN n.i8 = 1, n.u8 < 1, n.i32 >= -5"
+  schema: int-widths
+- id: int-width-compare-mixed-sign
+  intent: bound
+  query: "MATCH (n:T) RETURN n.i8 = n.u8, n.i32 = n.u32, n.u32 = n.id, n.i8 < n.i16, n.u16 > n.u8, n.i16 = n.u16"
+  schema: int-widths
+- id: int-width-compare-unsigned
+  intent: bound
+  query: "MATCH (n:T) RETURN n.u64 = n.u64, n.u64 = n.u8, n.u64 > n.u32, n.u8 <= n.u8"
+  schema: int-widths
+- id: int-width-compare-serial
+  intent: bound
+  query: "MATCH (n:T) RETURN n.s = n.i8, n.i8 = n.s, n.s <> n.id, n.id = n.s, n.s = 5, 5 = n.s"
+  schema: int-widths
+- id: int-width-compare-serial-key
+  intent: bound
+  query: "MATCH (n:T) WHERE n.s = 5 RETURN n.s"
+  schema: int-widths
+- id: int-width-compare-uint64-int64
+  intent: unsupported
+  feature: LBJ-binder-unsupported-types
+  query: "MATCH (n:T) RETURN n.u64 = 5"
+  schema: int-widths
+- id: int-width-compare-int8-uint64
+  intent: unsupported
+  feature: LBJ-binder-unsupported-types
+  query: "MATCH (n:T) RETURN n.i8 = n.u64"
+  schema: int-widths
+- id: int-width-arith-same-type
+  intent: bound
+  query: "MATCH (n:T) RETURN n.i8 + n.i8, n.u8 - n.u8, n.u16 * n.u16, n.u32 / n.u32, n.u64 % n.u64, -n.u8, -n.i16, n.i32 + n.i32"
+  schema: int-widths
+- id: int-width-arith-serial
+  intent: bound
+  query: "MATCH (n:T) RETURN n.s + n.s, n.s - 1, n.id + n.s, n.s * n.i8, n.i8 + n.s"
+  schema: int-widths
+- id: int-width-arith-mixed
+  intent: bound
+  query: "MATCH (n:T) RETURN n.i8 + 1, n.u32 * 2, n.i16 + n.i8, n.u8 + 1, n.u16 - n.i8, n.i32 * n.u16, n.u32 + n.u8"
+  schema: int-widths
+- id: int-width-arith-identity
+  intent: bound
+  query: "MATCH (n:T) RETURN n.i8 + 0, n.i8 * 1, n.u16 - 0"
+  schema: int-widths
+- id: int-width-arith-uint64-int64
+  intent: unsupported
+  feature: LBJ-binder-unsupported-types
+  query: "MATCH (n:T) RETURN n.u64 + 1"
+  schema: int-widths
+- id: int-width-arith-folded
+  intent: bound
+  query: "RETURN CAST(-7 AS INT8) / CAST(2 AS INT8), CAST(-7 AS INT8) % CAST(2 AS INT8), CAST(200 AS UINT8) / CAST(3 AS UINT8), -CAST(5 AS UINT8), -CAST(24 AS UINT8)"
+- id: int-width-arith-overflow-int8
+  intent: overflow-error
+  query: "RETURN CAST(127 AS INT8) + CAST(1 AS INT8)"
+  span: "CAST(127 AS INT8) + CAST(1 AS INT8)"
+- id: int-width-arith-overflow-uint8
+  intent: overflow-error
+  query: "RETURN CAST(255 AS UINT8) + CAST(1 AS UINT8)"
+  span: "CAST(255 AS UINT8) + CAST(1 AS UINT8)"
+- id: int-width-arith-overflow-uint64-subtract
+  intent: overflow-error
+  query: "RETURN CAST(0 AS UINT64) - CAST(1 AS UINT64)"
+  span: "CAST(0 AS UINT64) - CAST(1 AS UINT64)"
+- id: int-width-arith-overflow-uint64-multiply
+  intent: overflow-error
+  query: "RETURN CAST(4294967296 AS UINT64) * CAST(4294967296 AS UINT64)"
+  span: "CAST(4294967296 AS UINT64) * CAST(4294967296 AS UINT64)"
+- id: int-width-arith-overflow-int8-divide
+  intent: overflow-error
+  query: "RETURN CAST(-128 AS INT8) / CAST(-1 AS INT8)"
+  span: "CAST(-128 AS INT8) / CAST(-1 AS INT8)"
+- id: int-width-arith-overflow-int8-negate
+  intent: overflow-error
+  query: "RETURN -CAST(-128 AS INT8)"
+  span: "-CAST(-128 AS INT8)"
+- id: int-width-arith-overflow-serial
+  intent: overflow-error
+  query: "RETURN CAST(9223372036854775807 AS SERIAL) + 1"
+  span: "CAST(9223372036854775807 AS SERIAL) + 1"
+- id: int-width-arith-divide-by-zero
+  intent: runtime-error
+  query: "RETURN CAST(7 AS UINT8) / CAST(0 AS UINT8)"
+  span: "CAST(7 AS UINT8) / CAST(0 AS UINT8)"
+- id: int-width-arith-modulo-by-zero
+  intent: runtime-error
+  query: "RETURN CAST(7 AS INT8) % CAST(0 AS INT8)"
+  span: "CAST(7 AS INT8) % CAST(0 AS INT8)"
+- id: int-width-cast-columns
+  intent: bound
+  query: "MATCH (n:T) RETURN CAST(n.id AS INT8), to_uint16(n.i8), CAST(n.i8, 'UINT32'), to_int8(n.i8), to_serial(n.i8), to_int64(n.u8), to_int32(n.u64), to_uint64(n.id), to_int16(n.u16), to_uint8(n.u8), to_uint32(n.s), to_int64(n.s)"
+  schema: int-widths
+- id: int-width-cast-same-type
+  intent: bound
+  query: "MATCH (n:T) RETURN CAST(n.i8 AS INT8), CAST(n.s AS SERIAL), to_uint64(n.u64)"
+  schema: int-widths
+- id: int-width-cast-folded
+  intent: bound
+  query: "RETURN CAST(200 AS UINT8) AS u"
+- id: int-width-cast-folded-values
+  intent: bound
+  query: "RETURN CAST(5 AS SERIAL), to_serial(5), CAST(-3 AS INT16) AS a, to_uint64(18446744073709551615), CAST(1, 'INT8'), CAST(1, 'uint16'), CAST(1 AS int8)"
+- id: int-width-cast-overflow-int8
+  intent: overflow-error
+  query: "RETURN CAST(300 AS INT8)"
+  span: "CAST(300 AS INT8)"
+- id: int-width-cast-overflow-uint32
+  intent: overflow-error
+  query: "RETURN CAST(-1 AS UINT32)"
+  span: "CAST(-1 AS UINT32)"
+- id: int-width-cast-overflow-to-uint64
+  intent: overflow-error
+  query: "RETURN to_uint64(-1)"
+  span: "to_uint64(-1)"
+- id: int-width-cast-overflow-to-int8
+  intent: overflow-error
+  query: "RETURN to_int8(128)"
+  span: "to_int8(128)"
+- id: int-width-cast-overflow-nested
+  intent: overflow-error
+  query: "RETURN CAST(CAST(300 AS INT16) AS INT8)"
+  span: "CAST(CAST(300 AS INT16) AS INT8)"
+- id: int-width-cast-overflow-int8-to-uint64
+  intent: overflow-error
+  query: "RETURN CAST(CAST(-1 AS INT8) AS UINT64)"
+  span: "CAST(CAST(-1 AS INT8) AS UINT64)"
+- id: int-width-cast-overflow-uint64-to-int64
+  intent: overflow-error
+  query: "RETURN CAST(CAST(18446744073709551615 AS UINT64) AS INT64)"
+  span: "CAST(CAST(18446744073709551615 AS UINT64) AS INT64)"
+- id: int-width-cast-overflow-uint64-to-serial
+  intent: overflow-error
+  query: "RETURN CAST(CAST(18446744073709551615 AS UINT64) AS SERIAL)"
+  span: "CAST(CAST(18446744073709551615 AS UINT64) AS SERIAL)"
+- id: int-width-cast-unknown-type
+  intent: catalog-error
+  query: "RETURN CAST(1 AS TINYINT)"
+  span: "CAST(1 AS TINYINT)"
+- id: int-width-cast-string-to-int8
+  intent: unsupported
+  feature: LBJ-binder-unsupported-casts
+  query: "RETURN CAST('1' AS INT8)"
+- id: int-width-cast-int64-to-string
+  intent: unsupported
+  feature: LBJ-binder-unsupported-casts
+  query: "RETURN CAST(1 AS STRING)"
+- id: int-width-cast-int64-to-double
+  intent: unsupported
+  feature: LBJ-binder-unsupported-casts
+  query: "RETURN CAST(1 AS DOUBLE)"
+- id: int-width-cast-int64-to-int128
+  intent: unsupported
+  feature: LBJ-binder-unsupported-casts
+  query: "RETURN CAST(1 AS INT128)"
+- id: int-width-cast-uint8-to-int128
+  intent: unsupported
+  feature: LBJ-binder-unsupported-casts
+  query: "MATCH (n:T) RETURN CAST(n.u8 AS INT128)"
+  schema: int-widths
+- id: int-width-cast-int64-to-uint128
+  intent: unsupported
+  feature: LBJ-binder-unsupported-casts
+  query: "RETURN CAST(1 AS UINT128)"
+- id: int-width-aggregate-signed
+  intent: bound
+  query: "MATCH (n:T) RETURN SUM(n.i8), AVG(n.i8), MIN(n.i8), MAX(n.i8), SUM(n.i16), SUM(n.i32), SUM(n.id), SUM(n.s), AVG(n.s), MIN(n.s), MAX(n.s), SUM(DISTINCT n.i16), AVG(n.i16), AVG(n.i32), MIN(n.i16), MAX(n.i32)"
+  schema: int-widths
+- id: int-width-aggregate-unsigned
+  intent: bound
+  query: "MATCH (n:T) RETURN AVG(n.u64), MIN(n.u64), MAX(n.u64), AVG(n.u8), AVG(n.u16), AVG(n.u32), AVG(DISTINCT n.u32), MIN(n.u8), MIN(n.u16), MAX(n.u32), COUNT(n.i8), COUNT(DISTINCT n.u64)"
+  schema: int-widths
+- id: int-width-sum-u8
+  intent: unsupported
+  feature: LBJ-binder-unsupported-types
+  query: "MATCH (n:T) RETURN SUM(n.u8)"
+  schema: int-widths
+- id: int-width-sum-u16
+  intent: unsupported
+  feature: LBJ-binder-unsupported-types
+  query: "MATCH (n:T) RETURN SUM(n.u16)"
+  schema: int-widths
+- id: int-width-sum-u32
+  intent: unsupported
+  feature: LBJ-binder-unsupported-types
+  query: "MATCH (n:T) RETURN SUM(n.u32)"
+  schema: int-widths
+- id: int-width-sum-u64
+  intent: unsupported
+  feature: LBJ-binder-unsupported-types
+  query: "MATCH (n:T) RETURN SUM(n.u64)"
+  schema: int-widths
+- id: int-width-group-unsigned
+  intent: bound
+  query: "MATCH (n:T) RETURN n.u16, n.u64, COUNT(*)"
+  schema: int-widths
+- id: int-width-distinct-unsigned
+  intent: bound
+  query: "MATCH (n:T) RETURN DISTINCT n.u32, n.i8"
+  schema: int-widths
+- id: int-width-order-unsigned
+  intent: bound
+  query: "MATCH (n:T) RETURN n.u64, n.i8 ORDER BY n.u64 DESC, n.i8"
+  schema: int-widths
+- id: int-width-range-constants
+  intent: bound
+  query: "RETURN range(CAST(1 AS INT8), CAST(5 AS INT8), CAST(2 AS INT8)), range(CAST(1 AS UINT8), CAST(5 AS UINT8)), range(CAST(1 AS UINT64), CAST(3 AS UINT64)), range(CAST(1 AS SERIAL), CAST(3 AS SERIAL)), range(CAST(1 AS INT16), CAST(3 AS INT16)), range(CAST(1 AS INT32), CAST(3 AS INT32)), range(CAST(1 AS UINT16), CAST(3 AS UINT16)), range(CAST(1 AS UINT32), CAST(3 AS UINT32))"
+- id: int-width-range-element-types
+  intent: bound
+  query: "MATCH (n:T) RETURN range(n.i8, n.i8)[1], range(n.u8, n.u8)[1], range(n.s, n.s)[1], range(n.i16, n.i16, n.i16)[1], range(n.u64, n.u64)[1], range(n.i32, n.i32)[1], range(n.u16, n.u16)[1], range(n.u32, n.u32)[1]"
+  schema: int-widths
+- id: int-width-range-no-narrowing
+  intent: bound
+  query: "MATCH (n:T) RETURN range(n.i8, n.id), range(n.i8, n.id)[1], range(n.i8, n.i8, 2)"
+  schema: int-widths
+- id: int-width-range-uint64-int64
+  intent: unsupported
+  feature: LBJ-binder-unsupported-types
+  query: "MATCH (n:T) RETURN range(n.u64, n.id)"
+  schema: int-widths
+- id: int-width-union-extract-tag
+  intent: bound
+  query: "RETURN union_extract(union_value(a := 5), 'tag'), union_extract(union_value(b := 'x'), 'tag')"
+- id: int-width-param-int64
+  intent: bound
+  query: "RETURN $p"
+  parameters: {"p": {"INT64": -9223372036854775808}}
+- id: int-width-param-int32
+  intent: bound
+  query: "RETURN $p"
+  parameters: {"p": {"INT32": -2147483648}}
+- id: int-width-param-int16
+  intent: bound
+  query: "RETURN $p"
+  parameters: {"p": {"INT16": 32767}}
+- id: int-width-param-int8
+  intent: bound
+  query: "RETURN $p"
+  parameters: {"p": {"INT8": -128}}
+- id: int-width-param-uint64
+  intent: bound
+  query: "RETURN $p"
+  parameters: {"p": {"UINT64": 18446744073709551615}}
+- id: int-width-param-uint32
+  intent: bound
+  query: "RETURN $p"
+  parameters: {"p": {"UINT32": 4294967295}}
+- id: int-width-param-uint16
+  intent: bound
+  query: "RETURN $p"
+  parameters: {"p": {"UINT16": 65535}}
+- id: int-width-param-uint8
+  intent: bound
+  query: "RETURN $p"
+  parameters: {"p": {"UINT8": 255}}
+- id: int-width-param-compare
+  intent: bound
+  query: "MATCH (n:T) RETURN n.i8 = $p, n.id = $q, n.u8 = $r"
+  schema: int-widths
+  parameters: {"p": {"INT8": 1}, "q": {"UINT16": 1}, "r": {"INT8": 1}}
+- id: int-width-param-arith
+  intent: bound
+  query: "RETURN $a + 1"
+  parameters: {"a": {"INT8": 127}}
+- id: int-width-param-widens-in-where
+  intent: bound
+  query: "MATCH (a:Person) WHERE a.ID = $id RETURN a.ID"
+  parameters: {"id": {"INT8": 3}}
+- id: int-width-param-widens-names
+  intent: bound
+  query: "MATCH (a:Person) RETURN a.ID = $id"
+  parameters: {"id": {"INT8": 3}}
+- id: int-width-param-uint64-int64
+  intent: unsupported
+  feature: LBJ-binder-unsupported-types
+  query: "MATCH (a:Person) RETURN a.ID = $id"
+  parameters: {"id": {"UINT64": 3}}

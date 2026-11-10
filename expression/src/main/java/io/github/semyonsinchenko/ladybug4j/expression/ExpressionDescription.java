@@ -70,7 +70,12 @@ public sealed interface ExpressionDescription {
       boolean typed =
           switch (type) {
             case BOOL -> value == null || value instanceof Boolean;
-            case INT64 -> value == null || value instanceof Long;
+            // Integer constants are held in their width's primitive wrapper; unsigned widths hold
+            // their bit pattern.
+            case INT64, SERIAL, UINT64 -> value == null || value instanceof Long;
+            case INT32, UINT32 -> value == null || value instanceof Integer;
+            case INT16, UINT16 -> value == null || value instanceof Short;
+            case INT8, UINT8 -> value == null || value instanceof Byte;
             case INT128 -> value == null || value instanceof Int128;
             case DATE -> value == null || value instanceof Integer;
             case STRING -> value == null || value instanceof Utf8Constant;
@@ -81,14 +86,6 @@ public sealed interface ExpressionDescription {
             case NODE,
                 REL,
                 RECURSIVE_REL,
-                SERIAL,
-                INT32,
-                INT16,
-                INT8,
-                UINT64,
-                UINT32,
-                UINT16,
-                UINT8,
                 DOUBLE,
                 FLOAT,
                 TIMESTAMP,

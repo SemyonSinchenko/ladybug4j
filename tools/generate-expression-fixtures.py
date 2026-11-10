@@ -5,7 +5,8 @@ Stdlib-only. Three kinds of facts:
 
 * `nativeFacts`: the v0.22.1 source lines the scalar expression engine relies on (evaluator
   families, result-state resolution, eager child evaluation, select, the AND, OR and NOT truth
-  tables, checked INT64 arithmetic,
+  tables, checked INT64 arithmetic, checked and wrapping arithmetic and casts over the other
+  integer widths,
   comparison null and order rules, IS NOT NULL, the date conversion message, counts, hashing),
   each located with `git show v0.22.1:<path>` in the ladybug/ checkout.
 * `oracle`: results and exact error messages of a fixed query list, run by the released
@@ -147,6 +148,36 @@ NATIVE_FACTS = [
      "hashValue = lbug::function::combineHashScalar(hashValue, lbug::function::murmurhash64(last));"),
     ("keys-combine-left-to-right", "src/processor/result/base_hash_table.cpp",
      "VectorHashFunction::combineHash(*hashVector, hashVector->state->getSelVector(),"),
+    ("add-int8-overflow-message", "src/function/arithmetic/add.cpp",
+     'throw common::OverflowException{std::format("Value {} + {} is not within INT8 range.",'),
+    ("add-uint8-overflow-message", "src/function/arithmetic/add.cpp",
+     'throw common::OverflowException{std::format("Value {} + {} is not within UINT8 range.",'),
+    ("add-uint64-overflow-message", "src/function/arithmetic/add.cpp",
+     'throw common::OverflowException{std::format("Value {} + {} is not within UINT64 range.",'),
+    ("negate-int8-overflow-message", "src/function/arithmetic/negate.cpp",
+     'throw common::OverflowException{std::format("Value {} cannot be negated within INT8 range.",'),
+    ("negate-unsigned-wraps", "src/include/function/arithmetic/negate.h",
+     "result = -input;"),
+    ("cast-int8-overflow-message", "src/include/function/cast/functions/cast_functions.h",
+     'throw common::OverflowException{std::format("Value {} is not within INT8 range",'),
+    ("cast-uint64-overflow-message", "src/include/function/cast/functions/cast_functions.h",
+     'throw common::OverflowException{std::format("Value {} is not within UINT64 range",'),
+    ("cast-int64-overflow-message", "src/include/function/cast/functions/cast_functions.h",
+     'throw common::OverflowException{std::format("Value {} is not within INT64 range",', 1),
+    ("murmurhash64-takes-uint64", "src/include/function/hash/hash_functions.h",
+     "inline common::hash_t murmurhash64(uint64_t x) {"),
+    ("int16-hash", "src/include/function/hash/hash_functions.h",
+     "inline void Hash::operation(const int16_t& key, common::hash_t& result) {"),
+    ("int8-hash", "src/include/function/hash/hash_functions.h",
+     "inline void Hash::operation(const int8_t& key, common::hash_t& result) {"),
+    ("uint64-hash", "src/include/function/hash/hash_functions.h",
+     "inline void Hash::operation(const uint64_t& key, common::hash_t& result) {"),
+    ("uint32-hash", "src/include/function/hash/hash_functions.h",
+     "inline void Hash::operation(const uint32_t& key, common::hash_t& result) {"),
+    ("uint16-hash", "src/include/function/hash/hash_functions.h",
+     "inline void Hash::operation(const uint16_t& key, common::hash_t& result) {"),
+    ("uint8-hash", "src/include/function/hash/hash_functions.h",
+     "inline void Hash::operation(const uint8_t& key, common::hash_t& result) {"),
 ]
 
 
@@ -192,6 +223,55 @@ ARITHMETIC_VALUES = [-9223372036854775808, 9223372036854775807, 0, 1, -1, 2, -2,
 ARITHMETIC_OPERATORS = [("ADD", "+"), ("SUBTRACT", "-"), ("MULTIPLY", "*"), ("DIVIDE", "/"),
                         ("MODULO", "%")]
 ARITHMETIC_PAIRS = [(left, right) for left in ARITHMETIC_VALUES for right in ARITHMETIC_VALUES]
+# Integer widths other than INT64 (change 121), by native type name: (minimum, maximum). Each
+# width gets an operand pair table I_<type> holding every ordered pair of its values, captured
+# per comparison, arithmetic operator and negation.
+INTEGER_WIDTHS = {
+    "INT32": (-(2**31), 2**31 - 1),
+    "INT16": (-(2**15), 2**15 - 1),
+    "INT8": (-(2**7), 2**7 - 1),
+    "UINT64": (0, 2**64 - 1),
+    "UINT32": (0, 2**32 - 1),
+    "UINT16": (0, 2**16 - 1),
+    "UINT8": (0, 2**8 - 1),
+}
+INT64_RANGE = (-(2**63), 2**63 - 1)
+# Cast targets; a SERIAL target holds an INT64 value.
+CAST_TARGETS = ["INT64", *INTEGER_WIDTHS, "SERIAL"]
+
+
+def width_values(type_name: str) -> list:
+    """Minimum, maximum, 0, +-1, +-2 and null, within the type's range."""
+    low, high = INTEGER_WIDTHS[type_name]
+    values = []
+    for value in (low, high, 0, 1, -1, 2, -2):
+        if low <= value <= high and value not in values:
+            values.append(value)
+    return values + [None]
+
+
+def width_pairs(type_name: str) -> list:
+    values = width_values(type_name)
+    return [(left, right) for left in values for right in values]
+
+
+def cast_values(type_name: str) -> list:
+    """Each source value of a cast table C_<type>: every width's bounds and their neighbours,
+    0 and +-1, +-2, within the source range, then null."""
+    low, high = INTEGER_WIDTHS.get(type_name, INT64_RANGE)
+    candidates = [0, 1, -1, 2, -2]
+    for bound_low, bound_high in [INT64_RANGE, *INTEGER_WIDTHS.values()]:
+        candidates += [bound_low, bound_low - 1, bound_high, bound_high + 1]
+    values = []
+    for value in sorted(set(candidates)):
+        if low <= value <= high:
+            values.append(value)
+    return values + [None]
+
+
+# The SERIAL arithmetic overload, which native selects for an INT64 column with an INT8 column:
+# table SR pairs the INT64 operands of table A with the INT8 operands.
+SERIAL_PAIRS = [(left, right) for left in ARITHMETIC_VALUES for right in width_values("INT8")]
 OTHER_TABLE_ROWS = 3
 VALID_DATE_STRINGS = [
     "2020-01-01", " 2020-01-02 ", "2020/1/3", "2020 01 04", "2020\\01\\05", "1-1-1",
@@ -228,7 +308,13 @@ def setup_statements() -> list[str]:
         "CREATE NODE TABLE DS(id INT64 PRIMARY KEY, s STRING);",
         "CREATE NODE TABLE DI(id INT64 PRIMARY KEY, s STRING);",
         "CREATE NODE TABLE A(id INT64 PRIMARY KEY, l INT64, r INT64);",
+        "CREATE NODE TABLE SR(id SERIAL PRIMARY KEY, l INT64, r INT8);",
+        "CREATE NODE TABLE C_INT64(id INT64 PRIMARY KEY, v INT64);",
     ]
+    for type_name in INTEGER_WIDTHS:
+        statements.append(f"CREATE NODE TABLE I_{type_name}(id INT64 PRIMARY KEY, l {type_name}, "
+                          f"r {type_name});")
+        statements.append(f"CREATE NODE TABLE C_{type_name}(id INT64 PRIMARY KEY, v {type_name});")
     for row in VALUE_ROWS:
         fields = ", ".join(f"{name}: {literal(value, name)}"
                            for name, value in zip(("id", "i", "d", "s", "b"), row)
@@ -247,6 +333,21 @@ def setup_statements() -> list[str]:
             f", {name}: {int64_literal(value)}"
             for name, value in (("l", left), ("r", right)) if value is not None)
         statements.append(f"CREATE (:A {{{fields}}});")
+    # SERIAL ids are assigned in creation order, from 0.
+    for left, right in SERIAL_PAIRS:
+        fields = ", ".join(f"{name}: {int64_literal(value)}"
+                           for name, value in (("l", left), ("r", right)) if value is not None)
+        statements.append(f"CREATE (:SR {{{fields}}});")
+    for type_name in INTEGER_WIDTHS:
+        for index, (left, right) in enumerate(width_pairs(type_name)):
+            fields = f"id: {index}" + "".join(
+                f", {name}: {int64_literal(value)}"
+                for name, value in (("l", left), ("r", right)) if value is not None)
+            statements.append(f"CREATE (:I_{type_name} {{{fields}}});")
+    for type_name in ["INT64", *INTEGER_WIDTHS]:
+        for index, value in enumerate(cast_values(type_name)):
+            field = "" if value is None else f", v: {int64_literal(value)}"
+            statements.append(f"CREATE (:C_{type_name} {{id: {index}{field}}});")
     return statements
 
 
@@ -288,6 +389,29 @@ def queries() -> list[tuple[str, str]]:
         out.append((f"negate-{index}", f"MATCH (a:A) WHERE a.id = {index * len(ARITHMETIC_VALUES)} "
                                        "RETURN -a.l;"))
     out.append(("arith-first-error", "MATCH (a:A) RETURN a.l / a.r;"))
+    for type_name in INTEGER_WIDTHS:
+        table = f"I_{type_name}"
+        tests = ", ".join(f"a.l {symbol} a.r" for _, symbol in OPERATORS)
+        out.append((f"int-compare-{type_name}",
+                    f"MATCH (a:{table}) RETURN a.id, {tests} ORDER BY a.id;"))
+        for index in range(len(width_pairs(type_name))):
+            for operator, symbol in ARITHMETIC_OPERATORS:
+                out.append((f"int-arith-{type_name}-{operator}-{index}",
+                            f"MATCH (a:{table}) WHERE a.id = {index} RETURN a.l {symbol} a.r;"))
+        count = len(width_values(type_name))
+        for index in range(count):
+            out.append((f"int-negate-{type_name}-{index}",
+                        f"MATCH (a:{table}) WHERE a.id = {index * count} RETURN -a.l;"))
+    for index in range(len(SERIAL_PAIRS)):
+        for operator, symbol in ARITHMETIC_OPERATORS:
+            out.append((f"int-arith-SERIAL-{operator}-{index}",
+                        f"MATCH (a:SR) WHERE a.id = {index} RETURN a.l {symbol} a.r;"))
+    for source in ["INT64", *INTEGER_WIDTHS]:
+        for index in range(len(cast_values(source))):
+            for target in CAST_TARGETS:
+                out.append((f"int-cast-{source}-{target}-{index}",
+                            f"MATCH (c:C_{source}) WHERE c.id = {index} "
+                            f"RETURN CAST(c.v AS {target});"))
     # CASE results that cannot fail, so they do not depend on batch makeup (design D8).
     out.append(("case-string",
                 "MATCH (x:V) RETURN x.id, CASE WHEN x.i > 0 THEN 'pos' WHEN x.i > -5 THEN 'small' "
@@ -406,6 +530,11 @@ def derived_hashes() -> dict:
         keys.append({"type": "INT64", "value": value, "hash": f"{murmurhash64(value):016x}"})
     for value in (0, 1, -1, 10957, -25567, 2147483647, -2147483648):
         keys.append({"type": "DATE", "value": value, "hash": f"{murmurhash64(value):016x}"})
+    # murmurhash64 takes a uint64_t, so a signed key is sign-extended and an unsigned key is
+    # zero-extended to 64 bits; SERIAL hashes as its INT64 value.
+    for type_name in [*INTEGER_WIDTHS, "SERIAL"]:
+        for value in width_values(type_name)[:-1] if type_name != "SERIAL" else (0, 1, 42):
+            keys.append({"type": type_name, "value": value, "hash": f"{murmurhash64(value):016x}"})
     for table, offset in ((0, 0), (0, 1), (1, 0), (3, 12345), (2**64 - 1, 2**64 - 1)):
         keys.append({"type": "INTERNAL_ID", "value": [table, offset],
                      "hash": f"{murmurhash64(offset) ^ murmurhash64(table):016x}"})
@@ -426,7 +555,8 @@ def derived_hashes() -> dict:
         "nullHash": f"{MASK:016x}",
         "citations": ["murmurhash64", "null-hash", "null-key-hash", "combine-hash",
                       "internal-id-hash", "bool-hash", "int64-hash", "int32-hash",
-                      "keys-combine-left-to-right"],
+                      "keys-combine-left-to-right", "murmurhash64-takes-uint64", "int16-hash",
+                      "int8-hash", "uint64-hash", "uint32-hash", "uint16-hash", "uint8-hash"],
         "stringHashes": STRING_HASH_FIXTURES,
         "keys": keys,
         "combines": combines,
@@ -505,6 +635,7 @@ def cases(document: dict) -> list[str]:
             ((negated,),) = entry["rows"]
             lines.append("\t".join(["negate", operand, NULL if negated is None else negated]))
     lines.append("\t".join(["arith-first-error", results["arith-first-error"]["error"]]))
+    lines += integer_width_cases(results)
     for name in ("case-string", "case-int64"):
         for identifier, outcome in results[name]["rows"]:
             lines.append("\t".join([name, identifier, NULL if outcome is None else outcome]))
@@ -527,12 +658,64 @@ def cases(document: dict) -> list[str]:
         value = key["value"]
         rendered = (f"{value[0]}:{value[1]}" if key["type"] == "INTERNAL_ID"
                     else str(value).lower())
-        lines.append("\t".join(["hash", key["type"], rendered, key["hash"]]))
+        kind = "int-hash" if key["type"] in (*INTEGER_WIDTHS, "SERIAL") else "hash"
+        lines.append("\t".join([kind, key["type"], rendered, key["hash"]]))
     for entry in hashes["combines"]:
         rendered = [NULL if side["value"] is None else str(side["value"]).lower()
                     for side in (entry["left"], entry["right"])]
         lines.append("\t".join(["combine", entry["left"]["type"], rendered[0],
                                 entry["right"]["type"], rendered[1], entry["hash"]]))
+    return lines
+
+
+def operand(value) -> str:
+    return NULL if value is None else str(value)
+
+
+def single_value(entry: dict) -> str:
+    ((value,),) = entry["rows"]
+    return NULL if value is None else value
+
+
+def integer_width_cases(results: dict) -> list[str]:
+    """Integer-width records: `int-compare TYPE OP l r result`, `int-arith[-error] TYPE OP l r
+    value-or-message`, `int-negate[-error] TYPE v value-or-message` and `int-cast[-error] SOURCE
+    TARGET v value-or-message`; `int-hash TYPE v hash` follows with the other hashes. SERIAL
+    arithmetic operands are the INT64 and INT8 values native
+    casts to SERIAL."""
+    lines = []
+    for type_name in INTEGER_WIDTHS:
+        pairs = width_pairs(type_name)
+        for identifier, *outcomes in results[f"int-compare-{type_name}"]["rows"]:
+            left, right = pairs[int(identifier)]
+            for (operator, _), outcome in zip(OPERATORS, outcomes):
+                lines.append("\t".join(["int-compare", type_name, operator, operand(left),
+                                        operand(right), truth(outcome)]))
+    for type_name, pairs in [*((t, width_pairs(t)) for t in INTEGER_WIDTHS),
+                             ("SERIAL", SERIAL_PAIRS)]:
+        for index, (left, right) in enumerate(pairs):
+            for operator, _ in ARITHMETIC_OPERATORS:
+                entry = results[f"int-arith-{type_name}-{operator}-{index}"]
+                record = (["int-arith-error", type_name, operator, operand(left), operand(right),
+                           entry["error"]] if "error" in entry else
+                          ["int-arith", type_name, operator, operand(left), operand(right),
+                           single_value(entry)])
+                lines.append("\t".join(record))
+    for type_name in INTEGER_WIDTHS:
+        for index, value in enumerate(width_values(type_name)):
+            entry = results[f"int-negate-{type_name}-{index}"]
+            record = (["int-negate-error", type_name, operand(value), entry["error"]]
+                      if "error" in entry else
+                      ["int-negate", type_name, operand(value), single_value(entry)])
+            lines.append("\t".join(record))
+    for source in ["INT64", *INTEGER_WIDTHS]:
+        for index, value in enumerate(cast_values(source)):
+            for target in CAST_TARGETS:
+                entry = results[f"int-cast-{source}-{target}-{index}"]
+                record = (["int-cast-error", source, target, operand(value), entry["error"]]
+                          if "error" in entry else
+                          ["int-cast", source, target, operand(value), single_value(entry)])
+                lines.append("\t".join(record))
     return lines
 
 
@@ -570,17 +753,40 @@ def coverage(document: dict) -> list[str]:
     if [entry["name"] for entry in document["oracle"]["results"]] != [n for n, _ in queries()]:
         problems.append("oracle results differ from the generator's query list")
     for name, entry in results.items():
-        if name.startswith(("arith-", "negate-")):
+        if name.startswith(("arith-", "negate-", "int-arith-", "int-negate-", "int-cast-")):
             if name == "arith-first-error" and "error" not in entry:
                 problems.append(f"{name}: expected an error")
             continue
         expect_error = name.startswith("to-date-error-") or name == "to-date-first-error"
         if expect_error != ("error" in entry):
             problems.append(f"{name}: expected {'an error' if expect_error else 'rows'}")
+    problems += integer_width_coverage(results)
     if {row[4] for row in VALUE_ROWS} != {True, False, None}:
         problems.append("AND and NOT inputs do not cover true, false and null")
     if [fact["fact"] for fact in document["nativeFacts"]] != [fact[0] for fact in NATIVE_FACTS]:
         problems.append("nativeFacts do not match the generator's cited facts")
+    return problems
+
+
+def integer_width_coverage(results: dict) -> list[str]:
+    """Every width records its overflow, the SERIAL overload its INT64 overflow, and every
+    narrowing cast an out-of-range failure."""
+    problems = []
+    for type_name in [*INTEGER_WIDTHS, "SERIAL"]:
+        name = "INT64" if type_name == "SERIAL" else type_name
+        messages = [entry.get("error", "") for key, entry in results.items()
+                    if key.startswith(f"int-arith-{type_name}-")]
+        if not any(f"is not within {name} range." in message for message in messages):
+            problems.append(f"{type_name}: no captured arithmetic overflow")
+    for source in ["INT64", *INTEGER_WIDTHS]:
+        for target in CAST_TARGETS:
+            low, high = INTEGER_WIDTHS.get(source, INT64_RANGE)
+            target_low, target_high = INTEGER_WIDTHS.get(target, INT64_RANGE)
+            narrowing = low < target_low or high > target_high
+            failed = any("error" in entry for key, entry in results.items()
+                         if key.startswith(f"int-cast-{source}-{target}-"))
+            if narrowing != failed:
+                problems.append(f"cast {source} -> {target}: narrowing {narrowing}, failure {failed}")
     return problems
 
 

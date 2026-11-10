@@ -222,8 +222,8 @@ class ListBindingTest {
         projections("RETURN [10, 20][2], size([1, 2, 3]), 2 IN [1, 2], [1] < [2], [1, 2]");
     assertEquals(
         List.of(
-            new BoundValue.Int64Value(20),
-            new BoundValue.Int64Value(3),
+            BoundValue.IntegerValue.int64(20),
+            BoundValue.IntegerValue.int64(3),
             new BoundValue.BooleanValue(true),
             new BoundValue.BooleanValue(true)),
         folded.subList(0, 4).stream()

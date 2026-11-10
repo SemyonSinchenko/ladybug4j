@@ -160,15 +160,16 @@ public final class CommonContracts {
           "LogicalType",
           "LBJ-common-logical-type",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.22.1 logical types with native extra type info: decimal precision and scale, list "
-              + "and map children, array child and size, and struct, union, node, and rel fields, "
-              + "with maps and unions in native layout; structural identity with cached hashes, "
-              + "native type names, and physical types from the contract, decimals by precision; "
-              + "expression types NODE, REL, RECURSIVE_REL, INTERNAL_ID, INT64, STRING, DATE, and "
-              + "BOOL, and LIST, ARRAY, STRUCT, MAP and UNION types whose every descendant is one "
-              + "of them, where a NODE or REL must be a complete top-level value, the element of a "
-              + "top-level graph list, or the element of a path's list, and a RECURSIVE_REL a "
-              + "complete top-level path; other parameterized types are declarations only");
+          "v0.22.1 logical types with native extra type info: decimal precision and scale, list and"
+              + " map children, array child and size, and struct, union, node, and rel fields, with"
+              + " maps and unions in native layout; structural identity with cached hashes, native"
+              + " type names, and physical types from the contract, decimals by precision;"
+              + " expression types NODE, REL, RECURSIVE_REL, INTERNAL_ID, the integers INT64,"
+              + " INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8 and SERIAL, STRING, DATE, and"
+              + " BOOL, and LIST, ARRAY, STRUCT, MAP and UNION types whose every descendant is one"
+              + " of them, where a NODE or REL must be a complete top-level value, the element of a"
+              + " top-level graph list, or the element of a path's list, and a RECURSIVE_REL a"
+              + " complete top-level path; other parameterized types are declarations only");
 
   /** The one shared serialized native logical-type vocabulary. */
   public static final SupportEntry SERIALIZED_LOGICAL_TYPE =

@@ -343,11 +343,17 @@ class NestedValuesTest {
 
   @Test
   void unsupportedComparisonLeavesAndMismatchedSchemasAreRejected() {
+    // Change 121: integer-width leaves order; a DOUBLE leaf still has no ordered comparison.
     LogicalType ints = LogicalType.list(LogicalType.of(LogicalTypeId.INT32));
     ValueVector vector = batch(ints, list(list(1), list(2)));
     NestedValues ops = track(new NestedValues(KeyShape.of(ints), governor));
+    assertTrue(compareAt(ops, vector.view(), 0, vector.view(), 1) < 0);
+    LogicalType doubles = LogicalType.list(DOUBLE);
+    ValueVector doubleVector = batch(doubles, list(list(1.0), list(2.0)));
+    NestedValues doubleOps = track(new NestedValues(KeyShape.of(doubles), governor));
     assertThrows(
-        IllegalStateException.class, () -> compareAt(ops, vector.view(), 0, vector.view(), 1));
+        IllegalStateException.class,
+        () -> compareAt(doubleOps, doubleVector.view(), 0, doubleVector.view(), 1));
     ValueVector other = batch(LogicalType.array(INT64, 1), list(list(1L)));
     NestedValues listOps = track(new NestedValues(KeyShape.of(LIST_INT64), governor));
     assertThrows(

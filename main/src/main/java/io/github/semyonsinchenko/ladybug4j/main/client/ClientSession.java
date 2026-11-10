@@ -239,6 +239,74 @@ public final class ClientSession implements AutoCloseable {
   }
 
   /**
+   * Sets {@code name} to an {@code INT32} in {@code parameters}, replacing any value.
+   *
+   * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a value outside the
+   *     {@code INT32} range; the set is unchanged
+   */
+  public void setInt32Parameter(long parameters, String name, long value) {
+    resolveParameters(parameters).set(name, values -> values.withInt32(name, value));
+  }
+
+  /**
+   * Sets {@code name} to an {@code INT16} in {@code parameters}, replacing any value.
+   *
+   * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a value outside the
+   *     {@code INT16} range; the set is unchanged
+   */
+  public void setInt16Parameter(long parameters, String name, long value) {
+    resolveParameters(parameters).set(name, values -> values.withInt16(name, value));
+  }
+
+  /**
+   * Sets {@code name} to an {@code INT8} in {@code parameters}, replacing any value.
+   *
+   * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a value outside the
+   *     {@code INT8} range; the set is unchanged
+   */
+  public void setInt8Parameter(long parameters, String name, long value) {
+    resolveParameters(parameters).set(name, values -> values.withInt8(name, value));
+  }
+
+  /**
+   * Sets {@code name} to an {@code UINT32} in {@code parameters}, replacing any value.
+   *
+   * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a value outside the
+   *     {@code UINT32} range; the set is unchanged
+   */
+  public void setUInt32Parameter(long parameters, String name, long value) {
+    resolveParameters(parameters).set(name, values -> values.withUInt32(name, value));
+  }
+
+  /**
+   * Sets {@code name} to an {@code UINT16} in {@code parameters}, replacing any value.
+   *
+   * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a value outside the
+   *     {@code UINT16} range; the set is unchanged
+   */
+  public void setUInt16Parameter(long parameters, String name, long value) {
+    resolveParameters(parameters).set(name, values -> values.withUInt16(name, value));
+  }
+
+  /**
+   * Sets {@code name} to an {@code UINT8} in {@code parameters}, replacing any value.
+   *
+   * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a value outside the
+   *     {@code UINT8} range; the set is unchanged
+   */
+  public void setUInt8Parameter(long parameters, String name, long value) {
+    resolveParameters(parameters).set(name, values -> values.withUInt8(name, value));
+  }
+
+  /**
+   * Sets {@code name} to a {@code UINT64} given as its 64 bits in {@code parameters}, replacing any
+   * value: {@code -1} is 2^64 − 1.
+   */
+  public void setUInt64Parameter(long parameters, String name, long bits) {
+    resolveParameters(parameters).set(name, values -> values.withUInt64(name, bits));
+  }
+
+  /**
    * Sets {@code name} to a {@code DATE} of {@code days} since 1970-01-01 in {@code parameters},
    * replacing any value.
    */

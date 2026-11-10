@@ -33,6 +33,9 @@ class AggregateOperatorTest {
   private static final LogicalTypeId DATE = LogicalTypeId.DATE;
   private static final LogicalTypeId BOOL = LogicalTypeId.BOOL;
   private static final LogicalTypeId ID = LogicalTypeId.INTERNAL_ID;
+  private static final LogicalTypeId INT8 = LogicalTypeId.INT8;
+  private static final LogicalTypeId UINT8 = LogicalTypeId.UINT8;
+  private static final LogicalTypeId UINT64 = LogicalTypeId.UINT64;
 
   private final MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
 
@@ -210,6 +213,90 @@ class AggregateOperatorTest {
       assertEquals(
           List.of("4|10|2.5|1|4|4|a-much-longer-string-than-twelve|x"),
           run(AggregateTestPlans.plan(source, List.of(), distinct), threads).rows());
+    }
+  }
+
+  /**
+   * INT8, UINT8 and UINT64 arguments grouped by a string: row values share byte patterns across
+   * signedness (-1 and 255, 2^63 and INT64_MIN), and the UINT64 sums pass 2^64.
+   */
+  private static Source integerWidthSource() {
+    return new Source(
+        0,
+        List.of(ChunkSpec.unflat(STRING, INT8, UINT8, UINT64)),
+        List.of(
+            Batch.of(
+                new Object[][] {
+                  row("a", -128L, 255L, -1L),
+                  row("a", 127L, 1L, -3L),
+                  row("a", null, null, null),
+                  row("a", 127L, 255L, -1L),
+                  row("b", -1L, 128L, Long.MIN_VALUE),
+                  row("b", 5L, 0L, 1L)
+                })));
+  }
+
+  private static List<Agg> integerWidthFunctions(boolean distinct) {
+    List<Agg> aggregates = new ArrayList<>();
+    for (AggregateKind kind :
+        List.of(AggregateKind.SUM, AggregateKind.AVG, AggregateKind.MIN, AggregateKind.MAX)) {
+      aggregates.add(distinct ? Agg.distinct(kind, 0, 1, INT8) : Agg.of(kind, 0, 1, INT8));
+    }
+    for (LogicalTypeId type : List.of(UINT8, UINT64)) {
+      for (AggregateKind kind : List.of(AggregateKind.AVG, AggregateKind.MIN, AggregateKind.MAX)) {
+        aggregates.add(
+            distinct
+                ? Agg.distinct(kind, 0, type == UINT8 ? 2 : 3, type)
+                : Agg.of(kind, 0, type == UINT8 ? 2 : 3, type));
+      }
+    }
+    return aggregates;
+  }
+
+  /**
+   * The UINT64 averages are native's: the uint128 sum goes through {@code high * UINT64_MAX + low}
+   * in 64-bit long double arithmetic, then the quotient by the count is rounded to double.
+   */
+  @Test
+  void integerWidthArgumentsGroupedUngroupedAndDistinctMatchHandCheckedResults() {
+    String maxUInt64 = "18446744073709551615";
+    String twoPow63 = "9223372036854775808";
+    for (int threads : new int[] {1, 3}) {
+      assertEquals(
+          List.of(
+              "a|126|42.0|-128|127|170.33333333333334|1|255|1.8446744073709552E19|"
+                  + "18446744073709551613|"
+                  + maxUInt64,
+              "b|4|2.0|-1|5|64.0|0|128|4.611686018427388E18|1|" + twoPow63),
+          run(
+                  AggregateTestPlans.plan(
+                      integerWidthSource(), List.of(at(0, 0)), integerWidthFunctions(false)),
+                  threads)
+              .rows());
+      assertEquals(
+          List.of("130|26.0|-128|127|127.8|0|255|1.2912720851596685E19|1|" + maxUInt64),
+          run(
+                  AggregateTestPlans.plan(
+                      integerWidthSource(), List.of(), integerWidthFunctions(false)),
+                  threads)
+              .rows());
+      assertEquals(
+          List.of(
+              "a|-1|-0.5|-128|127|128.0|1|255|1.8446744073709552E19|18446744073709551613|"
+                  + maxUInt64,
+              "b|4|2.0|-1|5|64.0|0|128|4.611686018427388E18|1|" + twoPow63),
+          run(
+                  AggregateTestPlans.plan(
+                      integerWidthSource(), List.of(at(0, 0)), integerWidthFunctions(true)),
+                  threads)
+              .rows());
+      assertEquals(
+          List.of("3|0.75|-128|127|96.0|0|255|1.152921504606847E19|1|" + maxUInt64),
+          run(
+                  AggregateTestPlans.plan(
+                      integerWidthSource(), List.of(), integerWidthFunctions(true)),
+                  threads)
+              .rows());
     }
   }
 

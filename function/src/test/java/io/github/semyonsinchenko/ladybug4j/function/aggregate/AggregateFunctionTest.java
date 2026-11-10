@@ -20,7 +20,9 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
 import java.lang.foreign.MemorySegment;
+import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.math.MathContext;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -157,6 +159,8 @@ class AggregateFunctionTest {
                     ? (Object) view.getDouble(0)
                     : (Object) view.getLong(0);
             case 4 -> view.getInt(0);
+            case 2 -> view.getShort(0);
+            case 1 -> view.getByte(0);
             default -> throw new AssertionError(layout);
           };
       default -> throw new AssertionError(layout);
@@ -352,9 +356,22 @@ class AggregateFunctionTest {
     AggregateFunction avg = new AggregateFunction(AggregateKind.AVG, PhysicalTypeId.INT64, 10);
     assertEquals(2560, avg.columnStart(256, 0));
     assertEquals(256 * 26, avg.columnStart(256, 1));
+    assertEquals(17, AggregateFunction.stateBytes(AggregateKind.SUM, PhysicalTypeId.INT8));
+    assertEquals(24, AggregateFunction.stateBytes(AggregateKind.AVG, PhysicalTypeId.UINT64));
+    assertEquals(2, AggregateFunction.stateBytes(AggregateKind.MIN, PhysicalTypeId.UINT8));
+    assertEquals(3, AggregateFunction.stateBytes(AggregateKind.MAX, PhysicalTypeId.INT16));
+    assertEquals(5, AggregateFunction.stateBytes(AggregateKind.MAX, PhysicalTypeId.UINT32));
+    assertEquals(9, AggregateFunction.stateBytes(AggregateKind.MIN, PhysicalTypeId.UINT64));
+    // An unsigned SUM returns UINT128, which is no query type.
     assertThrows(
         IllegalArgumentException.class,
-        () -> new AggregateFunction(AggregateKind.SUM, PhysicalTypeId.INT32, 0));
+        () -> new AggregateFunction(AggregateKind.SUM, PhysicalTypeId.UINT32, 0));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new AggregateFunction(AggregateKind.SUM, PhysicalTypeId.BOOL, 0));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new AggregateFunction(AggregateKind.AVG, PhysicalTypeId.DOUBLE, 0));
     assertThrows(
         IllegalArgumentException.class,
         () -> new AggregateFunction(AggregateKind.MIN, PhysicalTypeId.INTERNAL_ID, 0));
@@ -383,6 +400,30 @@ class AggregateFunctionTest {
       }
       areas.add(area);
     }
+    Long[] bytes = new Long[CAPACITY];
+    Long[] unsigned = new Long[CAPACITY];
+    for (int i = 0; i < CAPACITY; i++) {
+      bytes[i] = i % 5 == 0 ? null : (long) (i * 37 % 256 - 128);
+      unsigned[i] = i % 6 == 0 ? null : -1L - i * 977L;
+    }
+    ValueVector int8s = keep(TestVectors.integers(state, governor, scope, 1, bytes));
+    ValueVector uint64s = keep(TestVectors.integers(state, governor, scope, 8, unsigned));
+    List<Area> widthAreas = new ArrayList<>();
+    List<ValueVector> widthArguments = new ArrayList<>();
+    for (AggregateKind kind :
+        List.of(AggregateKind.SUM, AggregateKind.AVG, AggregateKind.MIN, AggregateKind.MAX)) {
+      widthAreas.add(new Area(kind, PhysicalTypeId.INT8, CAPACITY));
+      widthArguments.add(int8s);
+      if (kind != AggregateKind.SUM) {
+        widthAreas.add(new Area(kind, PhysicalTypeId.UINT64, CAPACITY));
+        widthArguments.add(uint64s);
+      }
+    }
+    for (Area area : widthAreas) {
+      for (int i = 0; i < CAPACITY; i++) {
+        area.at(i, i % 4);
+      }
+    }
     Area stringMin = new Area(AggregateKind.MIN, PhysicalTypeId.STRING, CAPACITY);
     for (int i = 0; i < CAPACITY; i++) {
       stringMin.at(i, i % 4);
@@ -400,6 +441,13 @@ class AggregateFunctionTest {
                       area.function.kind() == AggregateKind.COUNT_STAR ? null : values;
                   area.function.updateEach(
                       area.entries, count, argument == null ? null : argument.view(), positions, 1);
+                  area.function.updateAll(
+                      area.entries, 0, argument, selection, positions, count, 1);
+                }
+                for (int a = 0; a < widthAreas.size(); a++) {
+                  Area area = widthAreas.get(a);
+                  ValueVector argument = widthArguments.get(a);
+                  area.function.updateEach(area.entries, count, argument.view(), positions, 1);
                   area.function.updateAll(
                       area.entries, 0, argument, selection, positions, count, 1);
                 }
@@ -583,5 +631,298 @@ class AggregateFunctionTest {
       text.append((char) ('a' + random.nextInt(4)));
     }
     return text.toString();
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Integer widths (change 121).
+
+  /** An integer argument width: its physical type, byte width, and signedness. */
+  private record Width(PhysicalTypeId type, int bytes, boolean signed) {
+    BigInteger min() {
+      return signed ? BigInteger.ONE.shiftLeft(bytes * 8 - 1).negate() : BigInteger.ZERO;
+    }
+
+    BigInteger max() {
+      return BigInteger.ONE.shiftLeft(signed ? bytes * 8 - 1 : bytes * 8).subtract(BigInteger.ONE);
+    }
+
+    /** The logical value of the width's bits in the low bits of {@code bits}. */
+    BigInteger value(long bits) {
+      int shift = 64 - bytes * 8;
+      return signed
+          ? BigInteger.valueOf((bits << shift) >> shift)
+          : new BigInteger(Long.toUnsignedString((bits << shift) >>> shift));
+    }
+
+    VectorLayout layout() {
+      return VectorLayout.fixedWidth(bytes, true);
+    }
+  }
+
+  private static final List<Width> WIDTHS =
+      List.of(
+          new Width(PhysicalTypeId.INT8, 1, true),
+          new Width(PhysicalTypeId.INT16, 2, true),
+          new Width(PhysicalTypeId.INT32, 4, true),
+          new Width(PhysicalTypeId.INT64, 8, true),
+          new Width(PhysicalTypeId.UINT8, 1, false),
+          new Width(PhysicalTypeId.UINT16, 2, false),
+          new Width(PhysicalTypeId.UINT32, 4, false),
+          new Width(PhysicalTypeId.UINT64, 8, false));
+
+  /** A MIN or MAX result of {@code width} as its logical value, or null. */
+  private BigInteger integerResult(Area area, Width width) {
+    Object value = result(area, 0, width.layout());
+    return value == null ? null : width.value(((Number) value).longValue());
+  }
+
+  private static double average(BigInteger sum, long count) {
+    return new BigDecimal(sum)
+        .divide(BigDecimal.valueOf(count), MathContext.DECIMAL128)
+        .doubleValue();
+  }
+
+  /**
+   * Every width's SUM (signed widths), AVG, MIN and MAX over the width's maximum, minimum and 3
+   * with nulls and a repeat: per entry, over a whole batch, combined, and over the distinct values.
+   */
+  @Test
+  void everyIntegerWidthSumsAveragesAndOrdersHandCheckedRows() {
+    for (Width width : WIDTHS) {
+      long max = width.max().longValue();
+      long min = width.min().longValue();
+      ValueVector values =
+          keep(TestVectors.integers(state, governor, scope, width.bytes(), max, null, min, 3L, 3L));
+      int[] positions = range(5);
+      List<AggregateKind> kinds =
+          width.signed()
+              ? List.of(AggregateKind.SUM, AggregateKind.AVG, AggregateKind.MIN, AggregateKind.MAX)
+              : List.of(AggregateKind.AVG, AggregateKind.MIN, AggregateKind.MAX);
+      // Rows 0, 2, 4 (max, min, 3) form group 0; rows 1, 3 (null, 3) form group 1.
+      BigInteger groupSum = width.max().add(width.min()).add(BigInteger.valueOf(3));
+      BigInteger allSum = groupSum.add(BigInteger.valueOf(3));
+      for (AggregateKind kind : kinds) {
+        String label = kind + " " + width.type();
+        Area each = new Area(kind, width.type(), 2);
+        for (int i = 0; i < 5; i++) {
+          each.at(i, i % 2);
+        }
+        each.function.updateEach(each.entries, 5, values.view(), positions, 3);
+        Area group0 = new Area(kind, width.type(), 1).at(0, 0);
+        group0.function.combine(group0.entries, 0, each.entries, 0);
+        Area group1 = new Area(kind, width.type(), 1).at(0, 0);
+        group1.function.combine(group1.entries, 0, each.entries, 1);
+        Area all = new Area(kind, width.type(), 1).at(0, 0);
+        all.function.updateAll(all.entries, 0, values, SelectionVector.all(0, 5), positions, 5, 3);
+        Area combined = new Area(kind, width.type(), 1).at(0, 0);
+        combined.function.combine(combined.entries, 0, group0.entries, 0);
+        combined.function.combine(combined.entries, 0, group1.entries, 0);
+        // The DISTINCT path passes narrow values sign-extended, as the hash-table reader does.
+        Area distinct = new Area(kind, width.type(), 1).at(0, 0);
+        for (long value : new long[] {max, min, 3}) {
+          long widened =
+              switch (width.bytes()) {
+                case 1 -> (byte) value;
+                case 2 -> (short) value;
+                case 4 -> (int) value;
+                default -> value;
+              };
+          distinct.function.addValue(distinct.entries, 0, widened);
+        }
+        switch (kind) {
+          case SUM -> {
+            assertEquals(
+                groupSum.multiply(BigInteger.valueOf(3)), result(group0, 0, INT128), label);
+            assertEquals(BigInteger.valueOf(9), result(group1, 0, INT128), label);
+            assertEquals(allSum.multiply(BigInteger.valueOf(3)), result(all, 0, INT128), label);
+            assertEquals(allSum.multiply(BigInteger.valueOf(3)), result(combined, 0, INT128));
+            assertEquals(groupSum, result(distinct, 0, INT128), label);
+          }
+          case AVG -> {
+            assertEquals(average(groupSum, 3), result(group0, 0, INT64), label);
+            assertEquals(3.0, result(group1, 0, INT64), label);
+            assertEquals(average(allSum, 4), result(all, 0, INT64), label);
+            assertEquals(average(allSum, 4), result(combined, 0, INT64), label);
+            assertEquals(average(groupSum, 3), result(distinct, 0, INT64), label);
+          }
+          case MIN, MAX -> {
+            BigInteger best = kind == AggregateKind.MIN ? width.min() : width.max();
+            assertEquals(best, integerResult(group0, width), label);
+            assertEquals(BigInteger.valueOf(3), integerResult(group1, width), label);
+            assertEquals(best, integerResult(all, width), label);
+            assertEquals(best, integerResult(combined, width), label);
+            assertEquals(best, integerResult(distinct, width), label);
+          }
+          default -> throw new AssertionError(kind);
+        }
+        Area empty = new Area(kind, width.type(), 1).at(0, 0);
+        assertEquals(null, result(empty, 0, kind == AggregateKind.SUM ? INT128 : width.layout()));
+      }
+    }
+  }
+
+  /**
+   * Native {@code AVG} over {@code UINT64} 2^64 - 1 and 2^64 - 3: the uint128 sum 2^65 - 4 becomes
+   * the long double {@code 1 * UINT64_MAX + (2^64 - 4)} = 2^65 - 5, rounded to 64 bits as 2^65 - 4
+   * (a tie to even), halved to 2^64 - 2, and rounded to the double 2^64.
+   */
+  @Test
+  void unsignedAverageAccumulatesWithoutOverflowAsNativeDoes() {
+    ValueVector uint64s = keep(TestVectors.integers(state, governor, scope, 8, -1L, -3L, null));
+    double twoPow64 = 0x1p64;
+    Area each = new Area(AggregateKind.AVG, PhysicalTypeId.UINT64, 1);
+    each.at(0, 0).at(1, 0).at(2, 0);
+    each.function.updateEach(each.entries, 3, uint64s.view(), range(3), 1);
+    assertEquals(twoPow64, result(each, 0, INT64));
+    Area all = new Area(AggregateKind.AVG, PhysicalTypeId.UINT64, 1).at(0, 0);
+    all.function.updateAll(all.entries, 0, uint64s, SelectionVector.all(0, 3), range(3), 3, 5);
+    assertEquals(twoPow64, result(all, 0, INT64));
+    Area distinct = new Area(AggregateKind.AVG, PhysicalTypeId.UINT64, 1).at(0, 0);
+    distinct.function.addValue(distinct.entries, 0, -1L);
+    distinct.function.addValue(distinct.entries, 0, -3L);
+    assertEquals(twoPow64, result(distinct, 0, INT64));
+    // Three times 2^61 rows of 2^64 - 1: the sum nears 2^127, the count stays below 2^63.
+    Area large = new Area(AggregateKind.AVG, PhysicalTypeId.UINT64, 1).at(0, 0);
+    for (int i = 0; i < 3; i++) {
+      large.function.updateEach(large.entries, 1, uint64s.view(), new int[] {0}, 1L << 61);
+    }
+    Area merged = new Area(AggregateKind.AVG, PhysicalTypeId.UINT64, 1).at(0, 0);
+    merged.function.combine(merged.entries, 0, large.entries, 0);
+    merged.function.combine(merged.entries, 0, all.entries, 0);
+    assertEquals(twoPow64, result(large, 0, INT64));
+    assertEquals(twoPow64, result(merged, 0, INT64));
+    // Narrow unsigned widths: 2^32 - 1 and 2^32 - 3, and 255, 254 and 1.
+    ValueVector uint32s =
+        keep(TestVectors.integers(state, governor, scope, 4, 0xFFFF_FFFFL, 0xFFFF_FFFDL));
+    Area uint32 = new Area(AggregateKind.AVG, PhysicalTypeId.UINT32, 1).at(0, 0);
+    uint32.function.updateAll(
+        uint32.entries, 0, uint32s, SelectionVector.all(0, 2), range(2), 2, 1);
+    assertEquals(4294967294.0, result(uint32, 0, INT64));
+    ValueVector uint8s = keep(TestVectors.integers(state, governor, scope, 1, 255L, 254L, 1L));
+    Area uint8 = new Area(AggregateKind.AVG, PhysicalTypeId.UINT8, 1).at(0, 0);
+    uint8.function.updateAll(uint8.entries, 0, uint8s, SelectionVector.all(0, 3), range(3), 3, 1);
+    assertEquals(170.0, result(uint8, 0, INT64));
+  }
+
+  @Test
+  void unsignedMinAndMaxOrderAboveTheSignedRange() {
+    ValueVector uint8s = keep(TestVectors.integers(state, governor, scope, 1, 1L, 128L, 255L));
+    Width uint8 = WIDTHS.get(4);
+    Width uint64 = WIDTHS.get(7);
+    ValueVector uint64s =
+        keep(TestVectors.integers(state, governor, scope, 8, Long.MIN_VALUE, -1L, 1L, -2L));
+    for (AggregateKind kind : List.of(AggregateKind.MIN, AggregateKind.MAX)) {
+      Area bytes = new Area(kind, PhysicalTypeId.UINT8, 1).at(0, 0);
+      bytes.function.updateAll(bytes.entries, 0, uint8s, SelectionVector.all(0, 3), range(3), 3, 1);
+      assertEquals(
+          BigInteger.valueOf(kind == AggregateKind.MIN ? 1 : 255), integerResult(bytes, uint8));
+      Area longs = new Area(kind, PhysicalTypeId.UINT64, 1).at(0, 0);
+      longs.function.updateAll(
+          longs.entries, 0, uint64s, SelectionVector.all(0, 4), range(4), 4, 1);
+      assertEquals(
+          kind == AggregateKind.MIN ? BigInteger.ONE : uint64.max(), integerResult(longs, uint64));
+    }
+  }
+
+  /**
+   * Seeded random values of every integer width, extremes and ties included, through every update
+   * path: MIN and MAX equal the minimum and maximum found pairwise with the comparison definitions.
+   */
+  @Test
+  void minAndMaxAgreeWithTheComparisonDefinitionsForEveryIntegerWidth() {
+    SplittableRandom random = new SplittableRandom(121);
+    for (Width width : WIDTHS) {
+      Long[] values = new Long[64];
+      for (int i = 0; i < values.length; i++) {
+        if (i % 9 == 4) {
+          continue;
+        }
+        long value =
+            switch (i) {
+              case 0 -> width.max().longValue();
+              case 1 -> width.min().longValue();
+              case 2, 3 -> 0L;
+              default -> i % 5 == 0 && values[i - 1] != null ? values[i - 1] : random.nextLong();
+            };
+        values[i] = value;
+      }
+      // Shuffle the extremes in, so neither stays first.
+      for (int i = values.length - 1; i > 0; i--) {
+        int j = random.nextInt(i + 1);
+        Long swap = values[i];
+        values[i] = values[j];
+        values[j] = swap;
+      }
+      ValueVector vector =
+          keep(TestVectors.integers(state, governor, scope, width.bytes(), values));
+      for (AggregateKind kind : List.of(AggregateKind.MIN, AggregateKind.MAX)) {
+        boolean minimum = kind == AggregateKind.MIN;
+        Long best = null;
+        for (Long value : values) {
+          if (value != null && (best == null || wins(width, minimum, value, best))) {
+            best = value;
+          }
+        }
+        BigInteger expected = width.value(best);
+        String label = kind + " " + width.type();
+        Area perRow = new Area(kind, width.type(), 1).at(0, 0);
+        int[] one = new int[1];
+        for (int i = 0; i < values.length; i++) {
+          one[0] = i;
+          perRow.function.updateEach(perRow.entries, 1, vector.view(), one, 1);
+        }
+        assertEquals(expected, integerResult(perRow, width), label + " updateEach");
+        Area batch = new Area(kind, width.type(), 1).at(0, 0);
+        batch.function.updateAll(
+            batch.entries, 0, vector, SelectionVector.all(0, 64), range(64), 64, 1);
+        assertEquals(expected, integerResult(batch, width), label + " updateAll");
+        Area distinct = new Area(kind, width.type(), 1).at(0, 0);
+        for (Long value : values) {
+          if (value != null) {
+            distinct.function.addValue(distinct.entries, 0, value);
+          }
+        }
+        assertEquals(expected, integerResult(distinct, width), label + " addValue");
+      }
+    }
+  }
+
+  /** Whether {@code candidate} beats {@code best} under the width's scalar comparison. */
+  private static boolean wins(Width width, boolean minimum, long candidate, long best) {
+    return switch (width.type()) {
+      case INT8 ->
+          minimum
+              ? ComparisonDefinitions.lessThanInt8((byte) candidate, (byte) best)
+              : ComparisonDefinitions.greaterThanInt8((byte) candidate, (byte) best);
+      case INT16 ->
+          minimum
+              ? ComparisonDefinitions.lessThanInt16((short) candidate, (short) best)
+              : ComparisonDefinitions.greaterThanInt16((short) candidate, (short) best);
+      case INT32 ->
+          minimum
+              ? ComparisonDefinitions.lessThanInt32((int) candidate, (int) best)
+              : ComparisonDefinitions.greaterThanInt32((int) candidate, (int) best);
+      case INT64 ->
+          minimum
+              ? ComparisonDefinitions.lessThanInt64(candidate, best)
+              : ComparisonDefinitions.greaterThanInt64(candidate, best);
+      case UINT8 ->
+          minimum
+              ? ComparisonDefinitions.lessThanUInt8((byte) candidate, (byte) best)
+              : ComparisonDefinitions.greaterThanUInt8((byte) candidate, (byte) best);
+      case UINT16 ->
+          minimum
+              ? ComparisonDefinitions.lessThanUInt16((short) candidate, (short) best)
+              : ComparisonDefinitions.greaterThanUInt16((short) candidate, (short) best);
+      case UINT32 ->
+          minimum
+              ? ComparisonDefinitions.lessThanUInt32((int) candidate, (int) best)
+              : ComparisonDefinitions.greaterThanUInt32((int) candidate, (int) best);
+      case UINT64 ->
+          minimum
+              ? ComparisonDefinitions.lessThanUInt64(candidate, best)
+              : ComparisonDefinitions.greaterThanUInt64(candidate, best);
+      default -> throw new AssertionError(width);
+    };
   }
 }

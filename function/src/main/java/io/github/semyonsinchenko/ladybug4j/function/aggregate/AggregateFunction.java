@@ -23,17 +23,26 @@ import java.lang.foreign.ValueLayout;
  * <ul>
  *   <li>{@code COUNT_STAR}, {@code COUNT}: {@code int64} count;
  *   <li>{@code SUM}: {@code int128} sum, then a validity bitmap ("seen");
- *   <li>{@code AVG}: {@code int128} sum, then the {@code int64} count; null while the count is 0;
- *   <li>{@code MIN}, {@code MAX}: the value in the argument's layout (a bit-packed Boolean, {@code
- *       int64}, {@code int32} days, or a 16-byte Arrow {@code Utf8View} view whose out-of-line
- *       bytes live in the entry's {@link ByteStore}), then a validity bitmap.
+ *   <li>{@code AVG}: a 128-bit sum, then the {@code int64} count; null while the count is 0. The
+ *       sum is a signed {@code int128} over the signed widths and an unsigned {@code uint128} over
+ *       the unsigned widths, native's {@code AvgState<int128_t>} and {@code AvgState<uint128_t>};
+ *   <li>{@code MIN}, {@code MAX}: the value in the argument's layout (a bit-packed Boolean, a 1-,
+ *       2-, 4- or 8-byte integer whose unsigned values keep their bit pattern, or a 16-byte Arrow
+ *       {@code Utf8View} view whose out-of-line bytes live in the entry's {@link ByteStore}), then
+ *       a validity bitmap.
  * </ul>
  *
  * <p>A bitmap column takes one byte per entry so that every column's width is a whole number of
  * bytes; its bits use the first eighth. Nulls are skipped. {@code COUNT_STAR}, {@code COUNT},
  * {@code SUM}, and {@code AVG} add a value {@code multiplicity} times; {@code MIN} and {@code MAX}
  * ignore multiplicity. {@code SUM} adds {@code value * multiplicity} as one checked 128-bit
- * multiply-add, which equals native's repeated adds whenever those succeed.
+ * multiply-add, which equals native's repeated adds whenever those succeed. Narrow signed values
+ * are sign-extended and unsigned values zero-extended into the 128-bit sum.
+ *
+ * <p>An unsigned {@code AVG} sum never overflows and never reaches {@code 2^127}: it adds values
+ * below {@code 2^64} at most {@code count} times, and the count stays below {@code 2^63}. A
+ * zero-extended narrow unsigned value is therefore added through the signed path unchanged, and
+ * only a {@code UINT64} value needs unsigned arithmetic.
  *
  * <p>Every kernel dispatches once per call on the kind and argument type and then loops over
  * primitives; nothing is allocated per value.
@@ -47,7 +56,9 @@ public final class AggregateFunction {
   private final int first;
   private final int second;
   private final int valueWidth;
-  private final KeyType minMax;
+
+  /** The value type {@code SUM}, {@code AVG}, {@code MIN} and {@code MAX} read; null otherwise. */
+  private final KeyType valueType;
 
   /**
    * @param argument the argument's physical type, or {@code null} for {@code COUNT_STAR}
@@ -58,8 +69,10 @@ public final class AggregateFunction {
     this.kind = kind;
     this.argument = argument;
     this.valueWidth = valueWidth(kind, argument);
-    this.minMax =
-        kind == AggregateKind.MIN || kind == AggregateKind.MAX ? minMaxType(kind, argument) : null;
+    this.valueType =
+        kind == AggregateKind.COUNT_STAR || kind == AggregateKind.COUNT
+            ? null
+            : valueType(kind, argument);
     this.first = offset;
     this.second = offset + valueWidth;
   }
@@ -90,46 +103,44 @@ public final class AggregateFunction {
         yield Long.BYTES;
       }
       case SUM, AVG -> {
-        if (argument != PhysicalTypeId.INT64) {
-          throw new IllegalArgumentException(kind + " over " + argument + " is not implemented");
-        }
+        valueType(kind, argument);
         yield 16;
       }
-      case MIN, MAX -> {
-        if (argument == null) {
-          throw new IllegalArgumentException(kind + " needs an argument");
-        }
-        yield switch (minMaxType(kind, argument)) {
-          case BOOL -> 1;
-          case INT64 -> Long.BYTES;
-          case INT32 -> Integer.BYTES;
-          case STRING -> 16;
-          case INT8, INT16, UINT8, UINT16, UINT32, UINT64, FLOAT, DOUBLE, INTERNAL_ID ->
-              throw new IllegalArgumentException(
-                  kind + " over " + argument + " is not implemented");
-        };
-      }
+      case MIN, MAX ->
+          switch (valueType(kind, argument)) {
+            case BOOL, INT8, UINT8 -> 1;
+            case INT16, UINT16 -> Short.BYTES;
+            case INT32, UINT32 -> Integer.BYTES;
+            case INT64, UINT64 -> Long.BYTES;
+            case STRING -> 16;
+            case FLOAT, DOUBLE, INTERNAL_ID -> throw new IllegalStateException("not a value type");
+          };
     };
   }
 
   /**
-   * The value type {@code MIN} and {@code MAX} hold: {@code BOOL}, {@code INT64}, {@code INT32} or
-   * {@code STRING}. Every other key type, and every physical type a key cannot have, fails with the
-   * diagnostic the mapper has always reported.
+   * The value type {@code kind} reads: every integer width for {@code AVG}, the signed widths for
+   * {@code SUM} (an unsigned sum is a {@code UINT128}, which is no query type), and additionally
+   * {@code BOOL} and {@code STRING} for {@code MIN} and {@code MAX}. Every other argument fails
+   * with the diagnostic the mapper has always reported.
    */
-  private static KeyType minMaxType(AggregateKind kind, PhysicalTypeId argument) {
+  private static KeyType valueType(AggregateKind kind, PhysicalTypeId argument) {
     if (argument == null) {
       throw new IllegalArgumentException(kind + " needs an argument");
     }
     KeyType type = KeyType.ofOrNull(argument);
-    if (type == null) {
+    boolean implemented =
+        type != null
+            && switch (type) {
+              case INT8, INT16, INT32, INT64 -> true;
+              case UINT8, UINT16, UINT32, UINT64 -> kind != AggregateKind.SUM;
+              case BOOL, STRING -> kind == AggregateKind.MIN || kind == AggregateKind.MAX;
+              case FLOAT, DOUBLE, INTERNAL_ID -> false;
+            };
+    if (!implemented) {
       throw new IllegalArgumentException(kind + " over " + argument + " is not implemented");
     }
-    return switch (type) {
-      case BOOL, INT64, INT32, STRING -> type;
-      case INT8, INT16, UINT8, UINT16, UINT32, UINT64, FLOAT, DOUBLE, INTERNAL_ID ->
-          throw new IllegalArgumentException(kind + " over " + argument + " is not implemented");
-    };
+    return type;
   }
 
   public AggregateKind kind() {
@@ -196,24 +207,107 @@ public final class AggregateFunction {
           }
         }
       }
-      case SUM, AVG -> {
-        boolean nullable = argument.mayHaveNulls();
+      case SUM, AVG -> sumEach(entries, count, argument, positions, multiplicity);
+      case MIN, MAX -> offerEach(entries, count, argument, positions);
+    }
+  }
+
+  /** Adds each valid argument row to its entry; one value-type dispatch per call, then a loop. */
+  private void sumEach(
+      AggregateEntries entries,
+      int count,
+      VectorView argument,
+      int[] positions,
+      long multiplicity) {
+    boolean nullable = argument.mayHaveNulls();
+    switch (valueType) {
+      case INT8 -> {
         for (int i = 0; i < count; i++) {
           int position = positions[i];
-          if (nullable && !argument.isValid(position)) {
-            continue;
-          }
-          long value = argument.getLong(position);
-          addSum(entries, i, value * multiplicity, Math.multiplyHigh(value, multiplicity));
-          if (kind == AggregateKind.SUM) {
-            setBit(entries, i, second);
-          } else {
-            addCount(entries, i, second, multiplicity);
+          if (!nullable || argument.isValid(position)) {
+            addWeighted(entries, i, argument.getByte(position), multiplicity);
           }
         }
       }
-      case MIN, MAX -> offerEach(entries, count, argument, positions);
+      case INT16 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            addWeighted(entries, i, argument.getShort(position), multiplicity);
+          }
+        }
+      }
+      case INT32 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            addWeighted(entries, i, argument.getInt(position), multiplicity);
+          }
+        }
+      }
+      case INT64 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            addWeighted(entries, i, argument.getLong(position), multiplicity);
+          }
+        }
+      }
+      case UINT8 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            addWeighted(entries, i, Byte.toUnsignedLong(argument.getByte(position)), multiplicity);
+          }
+        }
+      }
+      case UINT16 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            addWeighted(
+                entries, i, Short.toUnsignedLong(argument.getShort(position)), multiplicity);
+          }
+        }
+      }
+      case UINT32 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            addWeighted(
+                entries, i, Integer.toUnsignedLong(argument.getInt(position)), multiplicity);
+          }
+        }
+      }
+      case UINT64 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            addWeightedUnsigned(entries, i, argument.getLong(position), multiplicity);
+          }
+        }
+      }
+      case BOOL, FLOAT, DOUBLE, STRING, INTERNAL_ID ->
+          throw new IllegalStateException(kind + " over " + valueType);
     }
+  }
+
+  /** Adds the signed {@code value} times {@code multiplicity} to the entry's sum and count. */
+  private void addWeighted(AggregateEntries entries, int index, long value, long multiplicity) {
+    addSum(entries, index, value * multiplicity, Math.multiplyHigh(value, multiplicity));
+    if (kind == AggregateKind.SUM) {
+      setBit(entries, index, second);
+    } else {
+      addCount(entries, index, second, multiplicity);
+    }
+  }
+
+  /** {@code AVG} only: adds the unsigned {@code value} times {@code multiplicity}. */
+  private void addWeightedUnsigned(
+      AggregateEntries entries, int index, long value, long multiplicity) {
+    addUnsignedSum(
+        entries, index, value * multiplicity, Math.unsignedMultiplyHigh(value, multiplicity));
+    addCount(entries, index, second, multiplicity);
   }
 
   /**
@@ -235,38 +329,146 @@ public final class AggregateFunction {
     switch (kind) {
       case COUNT_STAR -> addCount(entries, index, first, countInput(selection, null, multiplicity));
       case COUNT -> addCount(entries, index, first, countInput(selection, argument, multiplicity));
-      case SUM, AVG -> {
-        VectorView view = argument.view();
-        boolean nullable = view.mayHaveNulls();
-        long low = 0;
-        long high = 0;
-        long valid = 0;
-        // At most 2^31 int64 values: the batch sum stays far inside the 128-bit range.
-        for (int i = 0; i < count; i++) {
-          int position = positions[i];
-          if (nullable && !view.isValid(position)) {
-            continue;
-          }
-          long value = view.getLong(position);
-          long next = low + value;
-          high += (value >> 63) + (Long.compareUnsigned(next, low) < 0 ? 1 : 0);
-          low = next;
-          valid++;
-        }
-        if (valid == 0) {
-          return;
-        }
-        long productLow = low * multiplicity;
-        long productHigh = multiplyHigh128(high, low, multiplicity);
-        addSum(entries, index, productLow, productHigh);
-        if (kind == AggregateKind.SUM) {
-          setBit(entries, index, second);
-        } else {
-          addCount(entries, index, second, timesValid(valid, multiplicity));
-        }
-      }
+      case SUM, AVG -> sumAll(entries, index, argument.view(), positions, count, multiplicity);
       case MIN, MAX -> offerAll(entries, index, argument.view(), positions, count);
     }
+  }
+
+  /**
+   * Sums the selected valid rows in one batch total, then adds it times {@code multiplicity} to
+   * entry {@code index}. A narrow width's batch total fits a {@code long}: at most 2^31 values
+   * below 2^32 in magnitude. The 8-byte widths keep a 128-bit total, far inside its range.
+   */
+  private void sumAll(
+      AggregateEntries entries,
+      int index,
+      VectorView view,
+      int[] positions,
+      int count,
+      long multiplicity) {
+    boolean nullable = view.mayHaveNulls();
+    long total = 0;
+    long valid = 0;
+    switch (valueType) {
+      case INT8 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || view.isValid(position)) {
+            total += view.getByte(position);
+            valid++;
+          }
+        }
+      }
+      case INT16 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || view.isValid(position)) {
+            total += view.getShort(position);
+            valid++;
+          }
+        }
+      }
+      case INT32 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || view.isValid(position)) {
+            total += view.getInt(position);
+            valid++;
+          }
+        }
+      }
+      case UINT8 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || view.isValid(position)) {
+            total += Byte.toUnsignedLong(view.getByte(position));
+            valid++;
+          }
+        }
+      }
+      case UINT16 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || view.isValid(position)) {
+            total += Short.toUnsignedLong(view.getShort(position));
+            valid++;
+          }
+        }
+      }
+      case UINT32 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || view.isValid(position)) {
+            total += Integer.toUnsignedLong(view.getInt(position));
+            valid++;
+          }
+        }
+      }
+      case INT64 -> {
+        long high = 0;
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || view.isValid(position)) {
+            long value = view.getLong(position);
+            long next = total + value;
+            high += (value >> 63) + (Long.compareUnsigned(next, total) < 0 ? 1 : 0);
+            total = next;
+            valid++;
+          }
+        }
+        addBatch(entries, index, total, high, valid, multiplicity);
+        return;
+      }
+      case UINT64 -> {
+        long high = 0;
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || view.isValid(position)) {
+            long next = total + view.getLong(position);
+            high += Long.compareUnsigned(next, total) < 0 ? 1 : 0;
+            total = next;
+            valid++;
+          }
+        }
+        addBatchUnsigned(entries, index, total, high, valid, multiplicity);
+        return;
+      }
+      case BOOL, FLOAT, DOUBLE, STRING, INTERNAL_ID ->
+          throw new IllegalStateException(kind + " over " + valueType);
+    }
+    addBatch(entries, index, total, total >> 63, valid, multiplicity);
+  }
+
+  /** Adds a signed 128-bit batch total of {@code valid} rows times {@code multiplicity}. */
+  private void addBatch(
+      AggregateEntries entries, int index, long low, long high, long valid, long multiplicity) {
+    if (valid == 0) {
+      return;
+    }
+    long productLow = low * multiplicity;
+    long productHigh = multiplyHigh128(high, low, multiplicity);
+    addSum(entries, index, productLow, productHigh);
+    if (kind == AggregateKind.SUM) {
+      setBit(entries, index, second);
+    } else {
+      addCount(entries, index, second, timesValid(valid, multiplicity));
+    }
+  }
+
+  /**
+   * {@code AVG} only: adds an unsigned 128-bit batch total of {@code valid} rows times {@code
+   * multiplicity}. The rows' count is checked first; once it is below 2^63 the product is below
+   * 2^127.
+   */
+  private void addBatchUnsigned(
+      AggregateEntries entries, int index, long low, long high, long valid, long multiplicity) {
+    if (valid == 0) {
+      return;
+    }
+    long rows = timesValid(valid, multiplicity);
+    long productHigh = high * multiplicity + Math.unsignedMultiplyHigh(low, multiplicity);
+    addUnsignedSum(entries, index, low * multiplicity, productHigh);
+    addCount(entries, index, second, rows);
   }
 
   private static long countInput(
@@ -315,8 +517,10 @@ public final class AggregateFunction {
 
   /**
    * Adds one non-null argument value with multiplicity 1, as a {@code DISTINCT} aggregate does for
-   * each distinct value: a {@code BOOL} as 0 or 1, an {@code INT32} or {@code INT64} sign-extended;
-   * {@code COUNT} ignores the value, so any argument type counts.
+   * each distinct value. A {@code BOOL} is 0 or 1. An integer is read from the low bits of its
+   * width, so a caller may pass a narrow value sign- or zero-extended: an unsigned width's bits are
+   * reinterpreted as unsigned here, and a {@code UINT64} is its bit pattern. {@code COUNT} ignores
+   * the value, so any argument type counts.
    *
    * @throws AggregateOverflowException when a count or a sum leaves its range
    */
@@ -324,40 +528,47 @@ public final class AggregateFunction {
     switch (kind) {
       case COUNT_STAR -> throw new IllegalStateException("COUNT_STAR has no distinct form");
       case COUNT -> addCount(entries, index, first, 1);
-      case SUM -> {
-        addSum(entries, index, value, value >> 63);
-        setBit(entries, index, second);
-      }
-      case AVG -> {
-        addSum(entries, index, value, value >> 63);
-        addCount(entries, index, second, 1);
+      case SUM, AVG -> {
+        if (valueType == KeyType.UINT64) {
+          addWeightedUnsigned(entries, index, value, 1);
+        } else {
+          addWeighted(entries, index, extended(value), 1);
+        }
       }
       case MIN, MAX -> {
-        boolean seen = bit(entries, index, second);
-        switch (minMax) {
-          case BOOL -> {
-            boolean candidate = value != 0;
-            if (!seen || winsBool(candidate, bit(entries, index, first))) {
-              assignBit(entries, index, first, candidate);
-            }
-          }
-          case INT64 -> {
-            if (!seen || winsLong(value, readLong(entries, index, first))) {
-              writeLong(entries, index, first, value);
-            }
-          }
-          case INT32 -> {
-            if (!seen || winsInt((int) value, readInt(entries, index, first))) {
-              writeInt(entries, index, first, (int) value);
-            }
-          }
+        switch (valueType) {
+          case BOOL -> offerBool(entries, index, value != 0);
+          case INT8 -> offerInt8(entries, index, (byte) value);
+          case INT16 -> offerInt16(entries, index, (short) value);
+          case INT32 -> offerInt32(entries, index, (int) value);
+          case INT64 -> offerInt64(entries, index, value);
+          case UINT8 -> offerUInt8(entries, index, (byte) value);
+          case UINT16 -> offerUInt16(entries, index, (short) value);
+          case UINT32 -> offerUInt32(entries, index, (int) value);
+          case UINT64 -> offerUInt64(entries, index, value);
           case STRING -> throw new IllegalStateException("a STRING value is added with addString");
-          case INT8, INT16, UINT8, UINT16, UINT32, UINT64, FLOAT, DOUBLE, INTERNAL_ID ->
-              throw new IllegalStateException(kind + " over " + minMax);
+          case FLOAT, DOUBLE, INTERNAL_ID ->
+              throw new IllegalStateException(kind + " over " + valueType);
         }
-        setBit(entries, index, second);
       }
     }
+  }
+
+  /**
+   * The value of an integer below 2^63 held in the low bits of {@code value}, as a {@code long}.
+   */
+  private long extended(long value) {
+    return switch (valueType) {
+      case INT8 -> (byte) value;
+      case INT16 -> (short) value;
+      case INT32 -> (int) value;
+      case INT64 -> value;
+      case UINT8 -> value & 0xFFL;
+      case UINT16 -> value & 0xFFFFL;
+      case UINT32 -> value & 0xFFFF_FFFFL;
+      case BOOL, UINT64, FLOAT, DOUBLE, STRING, INTERNAL_ID ->
+          throw new IllegalStateException(kind + " over " + valueType);
+    };
   }
 
   /**
@@ -368,13 +579,7 @@ public final class AggregateFunction {
       AggregateEntries entries, int index, MemorySegment data, long start, int length) {
     switch (kind) {
       case COUNT -> addCount(entries, index, first, 1);
-      case MIN, MAX -> {
-        if (!bit(entries, index, second)
-            || better(compareToStored(data, start, length, entries, index))) {
-          storeString(entries, index, data, start, length);
-        }
-        setBit(entries, index, second);
-      }
+      case MIN, MAX -> offerBytes(entries, index, data, start, length);
       case COUNT_STAR, SUM, AVG ->
           throw new IllegalStateException(kind + " takes no STRING argument");
     }
@@ -405,7 +610,13 @@ public final class AggregateFunction {
         if (count == 0) {
           return;
         }
-        addSum(target, to, readInt128(source, from, first, 0), readInt128(source, from, first, 8));
+        long low = readInt128(source, from, first, 0);
+        long high = readInt128(source, from, first, 8);
+        if (unsignedSum()) {
+          addUnsignedSum(target, to, low, high);
+        } else {
+          addSum(target, to, low, high);
+        }
         addCount(target, to, second, count);
       }
       case MIN, MAX -> {
@@ -414,6 +625,14 @@ public final class AggregateFunction {
         }
       }
     }
+  }
+
+  /** Whether the 128-bit sum is unsigned: an {@code AVG} over an unsigned width. */
+  private boolean unsignedSum() {
+    return switch (valueType) {
+      case UINT8, UINT16, UINT32, UINT64 -> true;
+      case BOOL, INT8, INT16, INT32, INT64, FLOAT, DOUBLE, STRING, INTERNAL_ID -> false;
+    };
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -444,22 +663,25 @@ public final class AggregateFunction {
       case SUM ->
           out.setInt128(
               row, readInt128(entries, index, first, 0), readInt128(entries, index, first, 8));
-      case AVG ->
-          out.setDouble(
-              row,
-              x87.average(
-                  readInt128(entries, index, first, 0),
-                  readInt128(entries, index, first, 8),
-                  readLong(entries, index, second)));
+      case AVG -> {
+        long low = readInt128(entries, index, first, 0);
+        long high = readInt128(entries, index, first, 8);
+        long count = readLong(entries, index, second);
+        out.setDouble(
+            row,
+            unsignedSum() ? x87.averageUnsigned(low, high, count) : x87.average(low, high, count));
+      }
       case MIN, MAX -> {
-        switch (minMax) {
+        switch (valueType) {
           case BOOL -> out.setBoolean(row, bit(entries, index, first));
-          case INT64 -> out.setLong(row, readLong(entries, index, first));
-          case INT32 -> out.setInt(row, readInt(entries, index, first));
+          case INT8, UINT8 -> out.setByte(row, readByte(entries, index, first));
+          case INT16, UINT16 -> out.setShort(row, readShort(entries, index, first));
+          case INT32, UINT32 -> out.setInt(row, readInt(entries, index, first));
+          case INT64, UINT64 -> out.setLong(row, readLong(entries, index, first));
           case STRING ->
               throw new IllegalStateException("a STRING result is copied with copyString");
-          case INT8, INT16, UINT8, UINT16, UINT32, UINT64, FLOAT, DOUBLE, INTERNAL_ID ->
-              throw new IllegalStateException(kind + " over " + minMax);
+          case FLOAT, DOUBLE, INTERNAL_ID ->
+              throw new IllegalStateException(kind + " over " + valueType);
         }
       }
     }
@@ -499,7 +721,7 @@ public final class AggregateFunction {
   private void offerEach(
       AggregateEntries entries, int count, VectorView argument, int[] positions) {
     boolean nullable = argument.mayHaveNulls();
-    switch (minMax) {
+    switch (valueType) {
       case BOOL -> {
         for (int i = 0; i < count; i++) {
           int position = positions[i];
@@ -508,11 +730,19 @@ public final class AggregateFunction {
           }
         }
       }
-      case INT64 -> {
+      case INT8 -> {
         for (int i = 0; i < count; i++) {
           int position = positions[i];
           if (!nullable || argument.isValid(position)) {
-            offerLong(entries, i, argument.getLong(position));
+            offerInt8(entries, i, argument.getByte(position));
+          }
+        }
+      }
+      case INT16 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            offerInt16(entries, i, argument.getShort(position));
           }
         }
       }
@@ -520,7 +750,47 @@ public final class AggregateFunction {
         for (int i = 0; i < count; i++) {
           int position = positions[i];
           if (!nullable || argument.isValid(position)) {
-            offerInt(entries, i, argument.getInt(position));
+            offerInt32(entries, i, argument.getInt(position));
+          }
+        }
+      }
+      case INT64 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            offerInt64(entries, i, argument.getLong(position));
+          }
+        }
+      }
+      case UINT8 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            offerUInt8(entries, i, argument.getByte(position));
+          }
+        }
+      }
+      case UINT16 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            offerUInt16(entries, i, argument.getShort(position));
+          }
+        }
+      }
+      case UINT32 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            offerUInt32(entries, i, argument.getInt(position));
+          }
+        }
+      }
+      case UINT64 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            offerUInt64(entries, i, argument.getLong(position));
           }
         }
       }
@@ -532,8 +802,8 @@ public final class AggregateFunction {
           }
         }
       }
-      case INT8, INT16, UINT8, UINT16, UINT32, UINT64, FLOAT, DOUBLE, INTERNAL_ID ->
-          throw new IllegalStateException(kind + " over " + minMax);
+      case FLOAT, DOUBLE, INTERNAL_ID ->
+          throw new IllegalStateException(kind + " over " + valueType);
     }
   }
 
@@ -541,7 +811,7 @@ public final class AggregateFunction {
   private void offerAll(
       AggregateEntries entries, int index, VectorView view, int[] positions, int count) {
     boolean nullable = view.mayHaveNulls();
-    switch (minMax) {
+    switch (valueType) {
       case BOOL -> {
         for (int i = 0; i < count; i++) {
           int position = positions[i];
@@ -550,11 +820,19 @@ public final class AggregateFunction {
           }
         }
       }
-      case INT64 -> {
+      case INT8 -> {
         for (int i = 0; i < count; i++) {
           int position = positions[i];
           if (!nullable || view.isValid(position)) {
-            offerLong(entries, index, view.getLong(position));
+            offerInt8(entries, index, view.getByte(position));
+          }
+        }
+      }
+      case INT16 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || view.isValid(position)) {
+            offerInt16(entries, index, view.getShort(position));
           }
         }
       }
@@ -562,7 +840,47 @@ public final class AggregateFunction {
         for (int i = 0; i < count; i++) {
           int position = positions[i];
           if (!nullable || view.isValid(position)) {
-            offerInt(entries, index, view.getInt(position));
+            offerInt32(entries, index, view.getInt(position));
+          }
+        }
+      }
+      case INT64 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || view.isValid(position)) {
+            offerInt64(entries, index, view.getLong(position));
+          }
+        }
+      }
+      case UINT8 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || view.isValid(position)) {
+            offerUInt8(entries, index, view.getByte(position));
+          }
+        }
+      }
+      case UINT16 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || view.isValid(position)) {
+            offerUInt16(entries, index, view.getShort(position));
+          }
+        }
+      }
+      case UINT32 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || view.isValid(position)) {
+            offerUInt32(entries, index, view.getInt(position));
+          }
+        }
+      }
+      case UINT64 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || view.isValid(position)) {
+            offerUInt64(entries, index, view.getLong(position));
           }
         }
       }
@@ -574,8 +892,8 @@ public final class AggregateFunction {
           }
         }
       }
-      case INT8, INT16, UINT8, UINT16, UINT32, UINT64, FLOAT, DOUBLE, INTERNAL_ID ->
-          throw new IllegalStateException(kind + " over " + minMax);
+      case FLOAT, DOUBLE, INTERNAL_ID ->
+          throw new IllegalStateException(kind + " over " + valueType);
     }
   }
 
@@ -586,16 +904,82 @@ public final class AggregateFunction {
     setBit(entries, index, second);
   }
 
-  private void offerLong(AggregateEntries entries, int index, long value) {
-    if (!bit(entries, index, second) || winsLong(value, readLong(entries, index, first))) {
+  private void offerInt8(AggregateEntries entries, int index, byte value) {
+    if (!bit(entries, index, second)
+        || (kind == AggregateKind.MIN
+            ? ComparisonDefinitions.lessThanInt8(value, readByte(entries, index, first))
+            : ComparisonDefinitions.greaterThanInt8(value, readByte(entries, index, first)))) {
+      writeByte(entries, index, first, value);
+    }
+    setBit(entries, index, second);
+  }
+
+  private void offerInt16(AggregateEntries entries, int index, short value) {
+    if (!bit(entries, index, second)
+        || (kind == AggregateKind.MIN
+            ? ComparisonDefinitions.lessThanInt16(value, readShort(entries, index, first))
+            : ComparisonDefinitions.greaterThanInt16(value, readShort(entries, index, first)))) {
+      writeShort(entries, index, first, value);
+    }
+    setBit(entries, index, second);
+  }
+
+  private void offerInt32(AggregateEntries entries, int index, int value) {
+    if (!bit(entries, index, second)
+        || (kind == AggregateKind.MIN
+            ? ComparisonDefinitions.lessThanInt32(value, readInt(entries, index, first))
+            : ComparisonDefinitions.greaterThanInt32(value, readInt(entries, index, first)))) {
+      writeInt(entries, index, first, value);
+    }
+    setBit(entries, index, second);
+  }
+
+  private void offerInt64(AggregateEntries entries, int index, long value) {
+    if (!bit(entries, index, second)
+        || (kind == AggregateKind.MIN
+            ? ComparisonDefinitions.lessThanInt64(value, readLong(entries, index, first))
+            : ComparisonDefinitions.greaterThanInt64(value, readLong(entries, index, first)))) {
       writeLong(entries, index, first, value);
     }
     setBit(entries, index, second);
   }
 
-  private void offerInt(AggregateEntries entries, int index, int value) {
-    if (!bit(entries, index, second) || winsInt(value, readInt(entries, index, first))) {
+  private void offerUInt8(AggregateEntries entries, int index, byte value) {
+    if (!bit(entries, index, second)
+        || (kind == AggregateKind.MIN
+            ? ComparisonDefinitions.lessThanUInt8(value, readByte(entries, index, first))
+            : ComparisonDefinitions.greaterThanUInt8(value, readByte(entries, index, first)))) {
+      writeByte(entries, index, first, value);
+    }
+    setBit(entries, index, second);
+  }
+
+  private void offerUInt16(AggregateEntries entries, int index, short value) {
+    if (!bit(entries, index, second)
+        || (kind == AggregateKind.MIN
+            ? ComparisonDefinitions.lessThanUInt16(value, readShort(entries, index, first))
+            : ComparisonDefinitions.greaterThanUInt16(value, readShort(entries, index, first)))) {
+      writeShort(entries, index, first, value);
+    }
+    setBit(entries, index, second);
+  }
+
+  private void offerUInt32(AggregateEntries entries, int index, int value) {
+    if (!bit(entries, index, second)
+        || (kind == AggregateKind.MIN
+            ? ComparisonDefinitions.lessThanUInt32(value, readInt(entries, index, first))
+            : ComparisonDefinitions.greaterThanUInt32(value, readInt(entries, index, first)))) {
       writeInt(entries, index, first, value);
+    }
+    setBit(entries, index, second);
+  }
+
+  private void offerUInt64(AggregateEntries entries, int index, long value) {
+    if (!bit(entries, index, second)
+        || (kind == AggregateKind.MIN
+            ? ComparisonDefinitions.lessThanUInt64(value, readLong(entries, index, first))
+            : ComparisonDefinitions.greaterThanUInt64(value, readLong(entries, index, first)))) {
+      writeLong(entries, index, first, value);
     }
     setBit(entries, index, second);
   }
@@ -618,28 +1002,16 @@ public final class AggregateFunction {
 
   /** Offers another entry's stored value to an entry; one value-type dispatch per call. */
   private void offerStored(AggregateEntries target, int to, AggregateEntries source, int from) {
-    switch (minMax) {
-      case BOOL -> {
-        if (!bit(target, to, second)
-            || winsBool(bit(source, from, first), bit(target, to, first))) {
-          assignBit(target, to, first, bit(source, from, first));
-        }
-        setBit(target, to, second);
-      }
-      case INT64 -> {
-        long value = readLong(source, from, first);
-        if (!bit(target, to, second) || winsLong(value, readLong(target, to, first))) {
-          writeLong(target, to, first, value);
-        }
-        setBit(target, to, second);
-      }
-      case INT32 -> {
-        int value = readInt(source, from, first);
-        if (!bit(target, to, second) || winsInt(value, readInt(target, to, first))) {
-          writeInt(target, to, first, value);
-        }
-        setBit(target, to, second);
-      }
+    switch (valueType) {
+      case BOOL -> offerBool(target, to, bit(source, from, first));
+      case INT8 -> offerInt8(target, to, readByte(source, from, first));
+      case INT16 -> offerInt16(target, to, readShort(source, from, first));
+      case INT32 -> offerInt32(target, to, readInt(source, from, first));
+      case INT64 -> offerInt64(target, to, readLong(source, from, first));
+      case UINT8 -> offerUInt8(target, to, readByte(source, from, first));
+      case UINT16 -> offerUInt16(target, to, readShort(source, from, first));
+      case UINT32 -> offerUInt32(target, to, readInt(source, from, first));
+      case UINT64 -> offerUInt64(target, to, readLong(source, from, first));
       case STRING -> {
         MemorySegment region = source.regions[from];
         long view = viewAt(source, from);
@@ -655,8 +1027,8 @@ public final class AggregateFunction {
         }
         offerBytes(target, to, data, start, length);
       }
-      case INT8, INT16, UINT8, UINT16, UINT32, UINT64, FLOAT, DOUBLE, INTERNAL_ID ->
-          throw new IllegalStateException(kind + " over " + minMax);
+      case FLOAT, DOUBLE, INTERNAL_ID ->
+          throw new IllegalStateException(kind + " over " + valueType);
     }
   }
 
@@ -664,18 +1036,6 @@ public final class AggregateFunction {
     return kind == AggregateKind.MIN
         ? ComparisonDefinitions.lessThanBool(candidate, stored)
         : ComparisonDefinitions.greaterThanBool(candidate, stored);
-  }
-
-  private boolean winsLong(long candidate, long stored) {
-    return kind == AggregateKind.MIN
-        ? ComparisonDefinitions.lessThanInt64(candidate, stored)
-        : ComparisonDefinitions.greaterThanInt64(candidate, stored);
-  }
-
-  private boolean winsInt(int candidate, int stored) {
-    return kind == AggregateKind.MIN
-        ? ComparisonDefinitions.lessThanInt32(candidate, stored)
-        : ComparisonDefinitions.greaterThanInt32(candidate, stored);
   }
 
   /** Whether a candidate comparing {@code compared} to the stored value replaces it. */
@@ -756,6 +1116,26 @@ public final class AggregateFunction {
         NativeLayouts.LE_LONG, column(entries, index, prefix) + (entries.rows[index] << 4) + word);
   }
 
+  private static byte readByte(AggregateEntries entries, int index, int prefix) {
+    return entries.regions[index].get(
+        ValueLayout.JAVA_BYTE, column(entries, index, prefix) + entries.rows[index]);
+  }
+
+  private static void writeByte(AggregateEntries entries, int index, int prefix, byte value) {
+    entries.regions[index].set(
+        ValueLayout.JAVA_BYTE, column(entries, index, prefix) + entries.rows[index], value);
+  }
+
+  private static short readShort(AggregateEntries entries, int index, int prefix) {
+    return entries.regions[index].get(
+        NativeLayouts.LE_SHORT, column(entries, index, prefix) + (entries.rows[index] << 1));
+  }
+
+  private static void writeShort(AggregateEntries entries, int index, int prefix, short value) {
+    entries.regions[index].set(
+        NativeLayouts.LE_SHORT, column(entries, index, prefix) + (entries.rows[index] << 1), value);
+  }
+
   private static int readInt(AggregateEntries entries, int index, int prefix) {
     return entries.regions[index].get(
         NativeLayouts.LE_INT, column(entries, index, prefix) + (entries.rows[index] << 2));
@@ -800,6 +1180,23 @@ public final class AggregateFunction {
           "count overflow: " + count + " plus " + amount + " exceeds the signed 64-bit range");
     }
     writeLong(entries, index, prefix, next);
+  }
+
+  /**
+   * Adds the unsigned 128-bit {@code (high, low)} to the entry's {@code uint128} sum in the first
+   * column. It cannot overflow: an unsigned sum stays below 2^127 (see the class comment).
+   */
+  private void addUnsignedSum(AggregateEntries entries, int index, long low, long high) {
+    MemorySegment region = entries.regions[index];
+    long at = column(entries, index, first) + (entries.rows[index] << 4);
+    long sumLow = region.get(NativeLayouts.LE_LONG, at);
+    long nextLow = sumLow + low;
+    long nextHigh =
+        region.get(NativeLayouts.LE_LONG, at + 8)
+            + high
+            + (Long.compareUnsigned(nextLow, sumLow) < 0 ? 1 : 0);
+    region.set(NativeLayouts.LE_LONG, at, nextLow);
+    region.set(NativeLayouts.LE_LONG, at + 8, nextHigh);
   }
 
   /**

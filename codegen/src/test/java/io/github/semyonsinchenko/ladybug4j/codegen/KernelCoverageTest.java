@@ -8,6 +8,7 @@ import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.ref;
 import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.region;
 import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.source;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -55,7 +56,14 @@ class KernelCoverageTest {
                   LogicalTypeId.STRING,
                   LogicalTypeId.DATE,
                   LogicalTypeId.BOOL,
-                  LogicalTypeId.INTERNAL_ID),
+                  LogicalTypeId.INTERNAL_ID,
+                  LogicalTypeId.INT32,
+                  LogicalTypeId.INT16,
+                  LogicalTypeId.INT8,
+                  LogicalTypeId.UINT64,
+                  LogicalTypeId.UINT32,
+                  LogicalTypeId.UINT16,
+                  LogicalTypeId.UINT8),
               List.of(),
               false),
           new RegionHarness.ChunkSpec(
@@ -65,7 +73,14 @@ class KernelCoverageTest {
                   LogicalTypeId.STRING,
                   LogicalTypeId.DATE,
                   LogicalTypeId.BOOL,
-                  LogicalTypeId.INTERNAL_ID),
+                  LogicalTypeId.INTERNAL_ID,
+                  LogicalTypeId.INT32,
+                  LogicalTypeId.INT16,
+                  LogicalTypeId.INT8,
+                  LogicalTypeId.UINT64,
+                  LogicalTypeId.UINT32,
+                  LogicalTypeId.UINT16,
+                  LogicalTypeId.UINT8),
               List.of(),
               false));
 
@@ -107,7 +122,7 @@ class KernelCoverageTest {
         checked++;
       }
     }
-    assertEquals(43 * 2, checked);
+    assertEquals(185 * 2, checked);
   }
 
   /**
@@ -133,7 +148,14 @@ class KernelCoverageTest {
       Object value =
           switch (logical(last)) {
             case INT64 -> 3L;
-            case DATE -> 5;
+            case DATE, INT32 -> 5;
+            case INT16 -> (short) 3;
+            case INT8 -> (byte) 3;
+            // The unsigned operands are at least 1, so x - 1 never underflows.
+            case UINT64 -> 1L;
+            case UINT32 -> 1;
+            case UINT16 -> (short) 1;
+            case UINT8 -> (byte) 1;
             case BOOL -> true;
             case STRING -> strings.encode("a");
             default -> null;
@@ -166,6 +188,71 @@ class KernelCoverageTest {
       }
     }
     assertTrue(checked >= 40, "checked " + checked);
+  }
+
+  /**
+   * Change 121: a CASE of every integer result width compiles, flat and unflat, and equals scalar,
+   * including the unsigned widths' values at and above the sign bit.
+   */
+  @Test
+  void aCaseOfEveryIntegerWidthCompilesFlatAndUnflatAndEqualsScalar() {
+    for (LogicalTypeId type :
+        List.of(
+            LogicalTypeId.INT32,
+            LogicalTypeId.INT16,
+            LogicalTypeId.INT8,
+            LogicalTypeId.UINT64,
+            LogicalTypeId.UINT32,
+            LogicalTypeId.UINT16,
+            LogicalTypeId.UINT8)) {
+      PhysicalTypeId physical = type.physicalType();
+      for (boolean flat : new boolean[] {false, true}) {
+        int chunk = flat ? 1 : 0;
+        ExpressionDescription x = ref(type, chunk, slot(type));
+        ExpressionDescription caseExpression =
+            new ExpressionDescription.Case(
+                List.of(call("GREATER_THAN", x, TestRegions.literal(type, zero(physical)))),
+                List.of(x),
+                TestRegions.literal(type, zero(physical)),
+                io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.of(type),
+                TestRegions.source("case"));
+        ExpressionStageRegion region =
+            region(
+                Set.of(1),
+                filter(
+                    1,
+                    call("GREATER_THAN", caseExpression, TestRegions.literal(type, zero(physical))),
+                    flat ? -1 : 0));
+        RegionCompilation compiled = TestStages.compile(region);
+        RegionHarness.Spec spec =
+            new RegionHarness.Spec(
+                region,
+                CHUNKS,
+                List.of(
+                    TestStages.batch(new Random(121), CHUNKS, 256, 0, SelectionForm.ALL, 100, 15)),
+                List.of());
+        RegionHarness.Run scalar = RegionHarness.run(spec, StageBindings.NONE, 1);
+        RegionHarness.Run generated = RegionHarness.run(spec, TestStages.bind(compiled), 1);
+        assertNull(scalar.failure(), () -> type + " scalar: " + scalar.failure());
+        assertNull(generated.failure(), () -> type + " generated: " + generated.failure());
+        assertEquals(scalar.snapshots(), generated.snapshots(), type + " flat " + flat);
+      }
+    }
+  }
+
+  /** Change 121: the same shape over a signed and an unsigned width is two cached stages. */
+  @Test
+  void signednessSeparatesCacheKeys() {
+    List<RegionCompilation> compiled = new ArrayList<>();
+    for (LogicalTypeId type : List.of(LogicalTypeId.INT8, LogicalTypeId.UINT8)) {
+      ExpressionDescription x = ref(type, 0, slot(type));
+      compiled.add(
+          TestStages.compile(
+              region(
+                  Set.of(1),
+                  filter(1, call("GREATER_THAN", x, TestRegions.literal(type, (byte) 100)), 0))));
+    }
+    assertNotEquals(compiled.get(0).key, compiled.get(1).key);
   }
 
   /** A fixed-width CASE compiles as a one-node region, flat and unflat, and equals scalar. */
@@ -256,12 +343,35 @@ class KernelCoverageTest {
                 "GREATER_THAN",
                 call,
                 TestRegions.literal(
-                    logical(descriptor.outputType()),
-                    descriptor.outputType() == PhysicalTypeId.INT64 ? (Object) 0L : (Object) 0));
+                    descriptor.implementation() == ScalarImplementation.TO_DATE
+                        ? LogicalTypeId.DATE
+                        : logical(descriptor.outputType()),
+                    zero(descriptor.outputType())));
     if (flat) {
       return region(Set.of(1), filter(1, predicate, -1));
     }
     return region(Set.of(1), filter(1, predicate, 0));
+  }
+
+  /** Zero in the runtime constant form of an integer width. */
+  private static Object zero(PhysicalTypeId type) {
+    return switch (type.width()) {
+      case 8 -> 0L;
+      case 4 -> 0;
+      case 2 -> (short) 0;
+      default -> (byte) 0;
+    };
+  }
+
+  /** A small non-zero value in the runtime form of an integer width, so no kernel fails. */
+  private static Object small(PhysicalTypeId type, int row) {
+    long value = row % 9 + 1;
+    return switch (type.width()) {
+      case 8 -> value;
+      case 4 -> (int) value;
+      case 2 -> (short) value;
+      default -> (byte) value;
+    };
   }
 
   private static RegionHarness.Batch batch(KernelDescriptor descriptor, boolean flat) {
@@ -282,6 +392,26 @@ class KernelCoverageTest {
         for (int row = 0; row < longs.length; row++) {
           if (longs[row] != null) {
             longs[row] = (long) (row % 97) - 48 == 0 ? 7L : (long) (row % 97) - 48;
+          }
+        }
+      }
+    }
+    // The other integer widths' arithmetic and casts read small positive values, which fit every
+    // width, so this coverage run never fails; the failure paths have their own tests.
+    if (descriptor.implementation() != ScalarImplementation.TO_DATE
+        && descriptor.outputType() != PhysicalTypeId.BOOL) {
+      for (PhysicalTypeId input : descriptor.inputTypes()) {
+        boolean cast = descriptor.implementation().name().startsWith("CAST_TO_");
+        if ((input == PhysicalTypeId.INT64 && !cast)
+            || !GeneratedRegionStage.isIntegerWidth(input)) {
+          continue;
+        }
+        for (RegionHarness.ChunkBatch chunk : batch.chunks()) {
+          Object[] values = chunk.values()[slot(logical(input))];
+          for (int row = 0; row < values.length; row++) {
+            if (values[row] != null) {
+              values[row] = small(input, row);
+            }
           }
         }
       }
@@ -307,6 +437,14 @@ class KernelCoverageTest {
       case MULTIPLY -> "*";
       case DIVIDE -> "/";
       case MODULO -> "%";
+      case CAST_TO_INT64 -> "TO_INT64";
+      case CAST_TO_INT32 -> "TO_INT32";
+      case CAST_TO_INT16 -> "TO_INT16";
+      case CAST_TO_INT8 -> "TO_INT8";
+      case CAST_TO_UINT64 -> "TO_UINT64";
+      case CAST_TO_UINT32 -> "TO_UINT32";
+      case CAST_TO_UINT16 -> "TO_UINT16";
+      case CAST_TO_UINT8 -> "TO_UINT8";
       case EQUALS,
           NOT_EQUALS,
           LESS_THAN,
@@ -370,7 +508,14 @@ class KernelCoverageTest {
     return switch (type) {
       case BOOL -> LogicalTypeId.BOOL;
       case INT64 -> LogicalTypeId.INT64;
-      case INT32 -> LogicalTypeId.DATE;
+      // A physical INT32 kernel serves both DATE and INT32 comparisons; INT32 also has arithmetic.
+      case INT32 -> LogicalTypeId.INT32;
+      case INT16 -> LogicalTypeId.INT16;
+      case INT8 -> LogicalTypeId.INT8;
+      case UINT64 -> LogicalTypeId.UINT64;
+      case UINT32 -> LogicalTypeId.UINT32;
+      case UINT16 -> LogicalTypeId.UINT16;
+      case UINT8 -> LogicalTypeId.UINT8;
       case STRING -> LogicalTypeId.STRING;
       case INTERNAL_ID -> LogicalTypeId.INTERNAL_ID;
       default -> throw new IllegalArgumentException("no logical type for " + type);
@@ -384,6 +529,13 @@ class KernelCoverageTest {
       case DATE -> 2;
       case BOOL -> 3;
       case INTERNAL_ID -> 4;
+      case INT32 -> 5;
+      case INT16 -> 6;
+      case INT8 -> 7;
+      case UINT64 -> 8;
+      case UINT32 -> 9;
+      case UINT16 -> 10;
+      case UINT8 -> 11;
       default -> throw new IllegalArgumentException("no slot for " + type);
     };
   }

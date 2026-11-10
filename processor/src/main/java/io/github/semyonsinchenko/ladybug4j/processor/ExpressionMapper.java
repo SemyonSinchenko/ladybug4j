@@ -401,11 +401,24 @@ public final class ExpressionMapper {
     return switch (value) {
       case BoundValue.NullValue ignored -> null;
       case BoundValue.BooleanValue b -> b.value();
-      case BoundValue.Int64Value i -> i.value();
+      case BoundValue.IntegerValue i -> integerConstant(i);
       case BoundValue.Int128Value i -> new Int128(i.low(), i.high());
       case BoundValue.DateValue d -> d.days();
       case BoundValue.StringValue s -> s.value();
       case BoundValue.StringListValue s -> s.values();
+    };
+  }
+
+  /**
+   * The runtime form of an integer constant: its width's primitive wrapper, holding the bit pattern
+   * of an unsigned value.
+   */
+  static Object integerConstant(BoundValue.IntegerValue value) {
+    return switch (value.type().physicalType().width()) {
+      case Long.BYTES -> value.value();
+      case Integer.BYTES -> (int) value.value();
+      case Short.BYTES -> (short) value.value();
+      default -> (byte) value.value();
     };
   }
 

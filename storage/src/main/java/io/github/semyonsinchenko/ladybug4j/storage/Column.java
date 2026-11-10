@@ -598,7 +598,8 @@ final class Column {
       return new Pairing(ValueForm.STRUCT, 0, false);
     }
     return switch (id) {
-      case INT64, INT32, INT16, INT8, DOUBLE, FLOAT, DATE -> {
+      // SERIAL is a stored INT64 column filled from a sequence; its values are read as stored.
+      case INT64, SERIAL, INT32, INT16, INT8, DOUBLE, FLOAT, DATE -> {
         requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
         yield new Pairing(ValueForm.INTEGER, id.physicalType().width(), true);
       }
@@ -623,7 +624,6 @@ final class Column {
           NODE,
           REL,
           RECURSIVE_REL,
-          SERIAL,
           INT128,
           TIMESTAMP,
           TIMESTAMP_SEC,

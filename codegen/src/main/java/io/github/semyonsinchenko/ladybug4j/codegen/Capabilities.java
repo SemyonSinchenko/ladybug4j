@@ -37,9 +37,7 @@ final class Capabilities {
           NodeClass.UNSUPPORTED,
           "CASE result is an internal ID, which generated stages do not write");
     }
-    if (type != PhysicalTypeId.BOOL
-        && type != PhysicalTypeId.INT32
-        && type != PhysicalTypeId.INT64) {
+    if (type != PhysicalTypeId.BOOL && !GeneratedRegionStage.isIntegerWidth(type)) {
       return new Classification(NodeClass.UNSUPPORTED, "CASE result is not fixed-width");
     }
     boolean guarded = false;

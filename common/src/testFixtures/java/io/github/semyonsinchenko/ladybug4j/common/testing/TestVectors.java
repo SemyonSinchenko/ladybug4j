@@ -59,6 +59,35 @@ public final class TestVectors {
     return vector;
   }
 
+  /**
+   * A nullable {@code fixedWidth(byteWidth)} vector of integer values given as {@code long}s and
+   * stored truncated to the width, so an unsigned value keeps its bit pattern.
+   */
+  public static ValueVector integers(
+      DataChunkState state,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      int byteWidth,
+      Long... values) {
+    ValueVector vector = allocate(VectorLayout.fixedWidth(byteWidth, true), state, governor, scope);
+    for (int row = 0; row < values.length; row++) {
+      if (values[row] == null) {
+        vector.setNull(row);
+        continue;
+      }
+      long value = values[row];
+      switch (byteWidth) {
+        case 8 -> vector.setLong(row, value);
+        case 4 -> vector.setInt(row, (int) value);
+        case 2 -> vector.setShort(row, (short) value);
+        case 1 -> vector.setByte(row, (byte) value);
+        default -> throw new IllegalArgumentException("integer width " + byteWidth);
+      }
+    }
+    vector.setBaseAndCount(0, values.length);
+    return vector;
+  }
+
   /** A nullable bit-packed Boolean vector of the values. */
   public static ValueVector bools(
       DataChunkState state, MemoryGovernor governor, MemoryScope scope, Boolean... values) {

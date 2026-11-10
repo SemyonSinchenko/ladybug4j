@@ -480,8 +480,10 @@ public final class RegionHarness {
   static VectorLayout layout(LogicalTypeId type) {
     return switch (type) {
       case BOOL -> VectorLayout.booleanLayout(true);
-      case INT64 -> VectorLayout.fixedWidth(8, true);
-      case DATE -> VectorLayout.fixedWidth(4, true);
+      case INT64, UINT64 -> VectorLayout.fixedWidth(8, true);
+      case DATE, INT32, UINT32 -> VectorLayout.fixedWidth(4, true);
+      case INT16, UINT16 -> VectorLayout.fixedWidth(2, true);
+      case INT8, UINT8 -> VectorLayout.fixedWidth(1, true);
       case STRING -> VectorLayout.utf8(true);
       case INTERNAL_ID -> VectorLayout.internalId(true);
       default -> throw new IllegalArgumentException("no harness layout for " + type);
@@ -639,6 +641,8 @@ public final class RegionHarness {
         case byte[] ignored -> {}
         case Long l -> vector.setLong(row, l);
         case Integer i -> vector.setInt(row, i);
+        case Short v -> vector.setShort(row, v);
+        case Byte v -> vector.setByte(row, v);
         case Boolean b -> vector.setBoolean(row, b);
         case String ignored -> {}
         case long[] id -> vector.openWriteView(row, row + 1).setId(0, id[0], id[1]);
@@ -780,9 +784,12 @@ public final class RegionHarness {
       return switch (vector.layout().form()) {
         case BOOLEAN -> String.valueOf(vector.getBoolean(row));
         case FIXED_WIDTH ->
-            vector.layout().byteWidth() == 4
-                ? String.valueOf(vector.getInt(row))
-                : String.valueOf(vector.getLong(row));
+            switch (vector.layout().byteWidth()) {
+              case 1 -> String.valueOf(vector.getByte(row));
+              case 2 -> String.valueOf(vector.getShort(row));
+              case 4 -> String.valueOf(vector.getInt(row));
+              default -> String.valueOf(vector.getLong(row));
+            };
         default -> "?";
       };
     }

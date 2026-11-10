@@ -8413,6 +8413,2665 @@
     "column": "u3",
     "note": "last padding byte of the S.u3 tag chunk's 16-byte compression-metadata max buffer; both the reference decoder and Column.packing metadata read only the UINT16 width"
    }
+  },
+  "int-widths-db": {
+   "description": "I node table (3000 rows, one node group) with a SERIAL primary key and one column per integer width and packing case (positive range with offset, all-negative range, mixed-sign range, full-width range, constant), nulls in every column, and checkpointed deletes; K holds one row so its SERIAL chunk is constant",
+   "generatedAt": "2026-11-10",
+   "recipe": {
+    "statements": [
+     "CREATE NODE TABLE I(id SERIAL, int64_pos INT64, int64_neg INT64, int64_mix INT64, int64_full INT64, int64_const INT64, int32_pos INT32, int32_neg INT32, int32_mix INT32, int32_full INT32, int32_const INT32, int16_pos INT16, int16_neg INT16, int16_mix INT16, int16_full INT16, int16_const INT16, int8_pos INT8, int8_neg INT8, int8_mix INT8, int8_full INT8, int8_const INT8, uint64_pos UINT64, uint64_full UINT64, uint64_const UINT64, uint32_pos UINT32, uint32_full UINT32, uint32_const UINT32, uint16_pos UINT16, uint16_full UINT16, uint16_const UINT16, uint8_pos UINT8, uint8_full UINT8, uint8_const UINT8, PRIMARY KEY(id));",
+     "CREATE NODE TABLE K(id SERIAL, v INT8, PRIMARY KEY(id));",
+     "COPY I(<every column but id>) FROM '<csv of int_rows()>' (parallel=false);",
+     "CREATE (:K {v: 7});",
+     "CHECKPOINT;",
+     "-- session 2",
+     "MATCH (n:I) WHERE (n.id >= 10 AND n.id < 20) OR (n.id >= 2040 AND n.id < 2060) OR (n.id >= 2990 AND n.id < 3000) DELETE n;",
+     "CHECKPOINT;"
+    ],
+    "rows": 3000,
+    "valueRule": "int_value in tools/generate-node-scan-fixtures.py; a cell is null when (row + column index) % 11 == 0",
+    "deletedIdRanges": [
+     [
+      10,
+      20
+     ],
+     [
+      2040,
+      2060
+     ],
+     [
+      2990,
+      3000
+     ]
+    ]
+   },
+   "rowOrderFacts": {
+    "int-widths-db.I": "offset == n.id: COPY assigns SERIAL ids in CSV order, and deleted offsets keep their slots, so live ids have gaps"
+   },
+   "serialFacts": "SERIAL is a stored INT64 column; a rolled-back CREATE does not advance the sequence at v0.22.1, so ids equal row offsets here and the gaps come from deletes",
+   "header": {
+    "storageVersion": 49,
+    "catalogStart": 612,
+    "catalogNumPages": 1,
+    "metadataStart": 616,
+    "metadataNumPages": 11,
+    "databaseId": "876178427cc84dbac94c126e6c423add",
+    "headerFormatVersion": 2,
+    "dataFileNumPages": 627,
+    "fileSize": 2568192,
+    "filePages": 627,
+    "dataFileNumPagesField": "u32 at offset 45; page-zero bytes 49+ are stale uninitialized bytes and must not be decoded"
+   },
+   "dbFile": {
+    "path": "int-widths-db/int-widths-db",
+    "size": 2568192,
+    "sha256": "c9b80a1b90ee453966b0096ca8d8443a60ca4162310de7b10d41d31ac6d3aa88"
+   },
+   "walOrShadowFiles": [],
+   "reproducibility": {
+    "excludedByteRanges": [
+     {
+      "range": [
+       28,
+       44
+      ],
+      "reason": "header databaseID UUID"
+     },
+     {
+      "range": [
+       49,
+       4096
+      ],
+      "reason": "stale uninitialized bytes of header page zero"
+     },
+     {
+      "range": [
+       2461696,
+       2465792
+      ],
+      "reason": "free page range [601, 602) on the page manager's free list"
+     },
+     {
+      "range": [
+       2465792,
+       2478080
+      ],
+      "reason": "free page range [602, 605) on the page manager's free list"
+     },
+     {
+      "range": [
+       2506752,
+       2510848
+      ],
+      "reason": "catalog pages: uninitialized compression-metadata padding for 16-bit fields"
+     },
+     {
+      "range": [
+       2510848,
+       2523136
+      ],
+      "reason": "free page range [613, 616) on the page manager's free list"
+     },
+     {
+      "range": [
+       2523136,
+       2568192
+      ],
+      "reason": "metadata pages: the same compression-metadata padding"
+     }
+    ],
+    "verifiedAtGeneration": "a second build from the same recipe matched every byte outside the excluded ranges"
+   },
+   "tables": {
+    "I": {
+     "tableID": 0,
+     "properties": [
+      {
+       "columnID": 0,
+       "propertyID": 0,
+       "name": "id",
+       "logicalType": "SERIAL",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 1,
+       "propertyID": 1,
+       "name": "int64_pos",
+       "logicalType": "INT64",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 2,
+       "propertyID": 2,
+       "name": "int64_neg",
+       "logicalType": "INT64",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 3,
+       "propertyID": 3,
+       "name": "int64_mix",
+       "logicalType": "INT64",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 4,
+       "propertyID": 4,
+       "name": "int64_full",
+       "logicalType": "INT64",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 5,
+       "propertyID": 5,
+       "name": "int64_const",
+       "logicalType": "INT64",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 6,
+       "propertyID": 6,
+       "name": "int32_pos",
+       "logicalType": "INT32",
+       "physicalType": "INT32"
+      },
+      {
+       "columnID": 7,
+       "propertyID": 7,
+       "name": "int32_neg",
+       "logicalType": "INT32",
+       "physicalType": "INT32"
+      },
+      {
+       "columnID": 8,
+       "propertyID": 8,
+       "name": "int32_mix",
+       "logicalType": "INT32",
+       "physicalType": "INT32"
+      },
+      {
+       "columnID": 9,
+       "propertyID": 9,
+       "name": "int32_full",
+       "logicalType": "INT32",
+       "physicalType": "INT32"
+      },
+      {
+       "columnID": 10,
+       "propertyID": 10,
+       "name": "int32_const",
+       "logicalType": "INT32",
+       "physicalType": "INT32"
+      },
+      {
+       "columnID": 11,
+       "propertyID": 11,
+       "name": "int16_pos",
+       "logicalType": "INT16",
+       "physicalType": "INT16"
+      },
+      {
+       "columnID": 12,
+       "propertyID": 12,
+       "name": "int16_neg",
+       "logicalType": "INT16",
+       "physicalType": "INT16"
+      },
+      {
+       "columnID": 13,
+       "propertyID": 13,
+       "name": "int16_mix",
+       "logicalType": "INT16",
+       "physicalType": "INT16"
+      },
+      {
+       "columnID": 14,
+       "propertyID": 14,
+       "name": "int16_full",
+       "logicalType": "INT16",
+       "physicalType": "INT16"
+      },
+      {
+       "columnID": 15,
+       "propertyID": 15,
+       "name": "int16_const",
+       "logicalType": "INT16",
+       "physicalType": "INT16"
+      },
+      {
+       "columnID": 16,
+       "propertyID": 16,
+       "name": "int8_pos",
+       "logicalType": "INT8",
+       "physicalType": "INT8"
+      },
+      {
+       "columnID": 17,
+       "propertyID": 17,
+       "name": "int8_neg",
+       "logicalType": "INT8",
+       "physicalType": "INT8"
+      },
+      {
+       "columnID": 18,
+       "propertyID": 18,
+       "name": "int8_mix",
+       "logicalType": "INT8",
+       "physicalType": "INT8"
+      },
+      {
+       "columnID": 19,
+       "propertyID": 19,
+       "name": "int8_full",
+       "logicalType": "INT8",
+       "physicalType": "INT8"
+      },
+      {
+       "columnID": 20,
+       "propertyID": 20,
+       "name": "int8_const",
+       "logicalType": "INT8",
+       "physicalType": "INT8"
+      },
+      {
+       "columnID": 21,
+       "propertyID": 21,
+       "name": "uint64_pos",
+       "logicalType": "UINT64",
+       "physicalType": "UINT64"
+      },
+      {
+       "columnID": 22,
+       "propertyID": 22,
+       "name": "uint64_full",
+       "logicalType": "UINT64",
+       "physicalType": "UINT64"
+      },
+      {
+       "columnID": 23,
+       "propertyID": 23,
+       "name": "uint64_const",
+       "logicalType": "UINT64",
+       "physicalType": "UINT64"
+      },
+      {
+       "columnID": 24,
+       "propertyID": 24,
+       "name": "uint32_pos",
+       "logicalType": "UINT32",
+       "physicalType": "UINT32"
+      },
+      {
+       "columnID": 25,
+       "propertyID": 25,
+       "name": "uint32_full",
+       "logicalType": "UINT32",
+       "physicalType": "UINT32"
+      },
+      {
+       "columnID": 26,
+       "propertyID": 26,
+       "name": "uint32_const",
+       "logicalType": "UINT32",
+       "physicalType": "UINT32"
+      },
+      {
+       "columnID": 27,
+       "propertyID": 27,
+       "name": "uint16_pos",
+       "logicalType": "UINT16",
+       "physicalType": "UINT16"
+      },
+      {
+       "columnID": 28,
+       "propertyID": 28,
+       "name": "uint16_full",
+       "logicalType": "UINT16",
+       "physicalType": "UINT16"
+      },
+      {
+       "columnID": 29,
+       "propertyID": 29,
+       "name": "uint16_const",
+       "logicalType": "UINT16",
+       "physicalType": "UINT16"
+      },
+      {
+       "columnID": 30,
+       "propertyID": 30,
+       "name": "uint8_pos",
+       "logicalType": "UINT8",
+       "physicalType": "UINT8"
+      },
+      {
+       "columnID": 31,
+       "propertyID": 31,
+       "name": "uint8_full",
+       "logicalType": "UINT8",
+       "physicalType": "UINT8"
+      },
+      {
+       "columnID": 32,
+       "propertyID": 32,
+       "name": "uint8_const",
+       "logicalType": "UINT8",
+       "physicalType": "UINT8"
+      }
+     ],
+     "numNodeGroups": 1,
+     "cardinality": 3000,
+     "columnStats": [
+      {
+       "columnID": 0,
+       "name": "id",
+       "logicalType": "SERIAL",
+       "hasHll": true,
+       "range": {
+        "minBits": "0000000000000000",
+        "maxBits": "40a76e0000000000",
+        "min": 0.0,
+        "max": 2999.0
+       }
+      },
+      {
+       "columnID": 1,
+       "name": "int64_pos",
+       "logicalType": "INT64",
+       "hasHll": true,
+       "range": {
+        "minBits": "43d8000000000000",
+        "maxBits": "43d8000000000003",
+        "min": 6.917529027641082e+18,
+        "max": 6.917529027641085e+18
+       },
+       "rangeMatchesDecodedValues": true
+      },
+      {
+       "columnID": 2,
+       "name": "int64_neg",
+       "logicalType": "INT64",
+       "hasHll": true,
+       "range": {
+        "minBits": "c049000000000000",
+        "maxBits": "bff0000000000000",
+        "min": -50.0,
+        "max": -1.0
+       },
+       "rangeMatchesDecodedValues": true
+      },
+      {
+       "columnID": 3,
+       "name": "int64_mix",
+       "logicalType": "INT64",
+       "hasHll": true,
+       "range": {
+        "minBits": "c08f400000000000",
+        "maxBits": "408f380000000000",
+        "min": -1000.0,
+        "max": 999.0
+       },
+       "rangeMatchesDecodedValues": true
+      },
+      {
+       "columnID": 4,
+       "name": "int64_full",
+       "logicalType": "INT64",
+       "hasHll": true,
+       "range": {
+        "minBits": "c3e0000000000000",
+        "maxBits": "43e0000000000000",
+        "min": -9.223372036854776e+18,
+        "max": 9.223372036854776e+18
+       },
+       "rangeMatchesDecodedValues": true
+      },
+      {
+       "columnID": 5,
+       "name": "int64_const",
+       "logicalType": "INT64",
+       "hasHll": true,
+       "range": {
+        "minBits": "43e0000000000000",
+        "maxBits": "43e0000000000000",
+        "min": 9.223372036854776e+18,
+        "max": 9.223372036854776e+18
+       },
+       "rangeMatchesDecodedValues": true
+      },
+      {
+       "columnID": 6,
+       "name": "int32_pos",
+       "logicalType": "INT32",
+       "hasHll": true,
+       "range": {
+        "minBits": "41d8000000000000",
+        "maxBits": "41d80002edc00000",
+        "min": 1610612736.0,
+        "max": 1610615735.0
+       }
+      },
+      {
+       "columnID": 7,
+       "name": "int32_neg",
+       "logicalType": "INT32",
+       "hasHll": true,
+       "range": {
+        "minBits": "c049000000000000",
+        "maxBits": "bff0000000000000",
+        "min": -50.0,
+        "max": -1.0
+       }
+      },
+      {
+       "columnID": 8,
+       "name": "int32_mix",
+       "logicalType": "INT32",
+       "hasHll": true,
+       "range": {
+        "minBits": "c08f400000000000",
+        "maxBits": "408f400000000000",
+        "min": -1000.0,
+        "max": 1000.0
+       }
+      },
+      {
+       "columnID": 9,
+       "name": "int32_full",
+       "logicalType": "INT32",
+       "hasHll": true,
+       "range": {
+        "minBits": "c1e0000000000000",
+        "maxBits": "41dfffffffc00000",
+        "min": -2147483648.0,
+        "max": 2147483647.0
+       }
+      },
+      {
+       "columnID": 10,
+       "name": "int32_const",
+       "logicalType": "INT32",
+       "hasHll": true,
+       "range": {
+        "minBits": "41dfffffff000000",
+        "maxBits": "41dfffffff000000",
+        "min": 2147483644.0,
+        "max": 2147483644.0
+       }
+      },
+      {
+       "columnID": 11,
+       "name": "int16_pos",
+       "logicalType": "INT16",
+       "hasHll": true,
+       "range": {
+        "minBits": "40d8000000000000",
+        "maxBits": "40daedc000000000",
+        "min": 24576.0,
+        "max": 27575.0
+       }
+      },
+      {
+       "columnID": 12,
+       "name": "int16_neg",
+       "logicalType": "INT16",
+       "hasHll": true,
+       "range": {
+        "minBits": "c049000000000000",
+        "maxBits": "bff0000000000000",
+        "min": -50.0,
+        "max": -1.0
+       }
+      },
+      {
+       "columnID": 13,
+       "name": "int16_mix",
+       "logicalType": "INT16",
+       "hasHll": true,
+       "range": {
+        "minBits": "c08f400000000000",
+        "maxBits": "408f400000000000",
+        "min": -1000.0,
+        "max": 1000.0
+       }
+      },
+      {
+       "columnID": 14,
+       "name": "int16_full",
+       "logicalType": "INT16",
+       "hasHll": true,
+       "range": {
+        "minBits": "c0e0000000000000",
+        "maxBits": "40dfffc000000000",
+        "min": -32768.0,
+        "max": 32767.0
+       }
+      },
+      {
+       "columnID": 15,
+       "name": "int16_const",
+       "logicalType": "INT16",
+       "hasHll": true,
+       "range": {
+        "minBits": "40dfff0000000000",
+        "maxBits": "40dfff0000000000",
+        "min": 32764.0,
+        "max": 32764.0
+       }
+      },
+      {
+       "columnID": 16,
+       "name": "int8_pos",
+       "logicalType": "INT8",
+       "hasHll": true,
+       "range": {
+        "minBits": "4058000000000000",
+        "maxBits": "405fc00000000000",
+        "min": 96.0,
+        "max": 127.0
+       }
+      },
+      {
+       "columnID": 17,
+       "name": "int8_neg",
+       "logicalType": "INT8",
+       "hasHll": true,
+       "range": {
+        "minBits": "c049000000000000",
+        "maxBits": "bff0000000000000",
+        "min": -50.0,
+        "max": -1.0
+       }
+      },
+      {
+       "columnID": 18,
+       "name": "int8_mix",
+       "logicalType": "INT8",
+       "hasHll": true,
+       "range": {
+        "minBits": "c03f000000000000",
+        "maxBits": "403f000000000000",
+        "min": -31.0,
+        "max": 31.0
+       }
+      },
+      {
+       "columnID": 19,
+       "name": "int8_full",
+       "logicalType": "INT8",
+       "hasHll": true,
+       "range": {
+        "minBits": "c060000000000000",
+        "maxBits": "405fc00000000000",
+        "min": -128.0,
+        "max": 127.0
+       }
+      },
+      {
+       "columnID": 20,
+       "name": "int8_const",
+       "logicalType": "INT8",
+       "hasHll": true,
+       "range": {
+        "minBits": "405f000000000000",
+        "maxBits": "405f000000000000",
+        "min": 124.0,
+        "max": 124.0
+       }
+      },
+      {
+       "columnID": 21,
+       "name": "uint64_pos",
+       "logicalType": "UINT64",
+       "hasHll": true,
+       "range": {
+        "minBits": "43e8000000000000",
+        "maxBits": "43e8000000000001",
+        "min": 1.3835058055282164e+19,
+        "max": 1.3835058055282166e+19
+       }
+      },
+      {
+       "columnID": 22,
+       "name": "uint64_full",
+       "logicalType": "UINT64",
+       "hasHll": true,
+       "range": {
+        "minBits": "0000000000000000",
+        "maxBits": "43f0000000000000",
+        "min": 0.0,
+        "max": 1.8446744073709552e+19
+       }
+      },
+      {
+       "columnID": 23,
+       "name": "uint64_const",
+       "logicalType": "UINT64",
+       "hasHll": true,
+       "range": {
+        "minBits": "43f0000000000000",
+        "maxBits": "43f0000000000000",
+        "min": 1.8446744073709552e+19,
+        "max": 1.8446744073709552e+19
+       }
+      },
+      {
+       "columnID": 24,
+       "name": "uint32_pos",
+       "logicalType": "UINT32",
+       "hasHll": true,
+       "range": {
+        "minBits": "41e8000000000000",
+        "maxBits": "41e8000176e00000",
+        "min": 3221225472.0,
+        "max": 3221228471.0
+       }
+      },
+      {
+       "columnID": 25,
+       "name": "uint32_full",
+       "logicalType": "UINT32",
+       "hasHll": true,
+       "range": {
+        "minBits": "0000000000000000",
+        "maxBits": "41efffffffe00000",
+        "min": 0.0,
+        "max": 4294967295.0
+       }
+      },
+      {
+       "columnID": 26,
+       "name": "uint32_const",
+       "logicalType": "UINT32",
+       "hasHll": true,
+       "range": {
+        "minBits": "41efffffff800000",
+        "maxBits": "41efffffff800000",
+        "min": 4294967292.0,
+        "max": 4294967292.0
+       }
+      },
+      {
+       "columnID": 27,
+       "name": "uint16_pos",
+       "logicalType": "UINT16",
+       "hasHll": true,
+       "range": {
+        "minBits": "40e8000000000000",
+        "maxBits": "40e976c000000000",
+        "min": 49152.0,
+        "max": 52150.0
+       }
+      },
+      {
+       "columnID": 28,
+       "name": "uint16_full",
+       "logicalType": "UINT16",
+       "hasHll": true,
+       "range": {
+        "minBits": "0000000000000000",
+        "maxBits": "40efffe000000000",
+        "min": 0.0,
+        "max": 65535.0
+       }
+      },
+      {
+       "columnID": 29,
+       "name": "uint16_const",
+       "logicalType": "UINT16",
+       "hasHll": true,
+       "range": {
+        "minBits": "40efff8000000000",
+        "maxBits": "40efff8000000000",
+        "min": 65532.0,
+        "max": 65532.0
+       }
+      },
+      {
+       "columnID": 30,
+       "name": "uint8_pos",
+       "logicalType": "UINT8",
+       "hasHll": true,
+       "range": {
+        "minBits": "4068000000000000",
+        "maxBits": "406fe00000000000",
+        "min": 192.0,
+        "max": 255.0
+       }
+      },
+      {
+       "columnID": 31,
+       "name": "uint8_full",
+       "logicalType": "UINT8",
+       "hasHll": true,
+       "range": {
+        "minBits": "0000000000000000",
+        "maxBits": "406fe00000000000",
+        "min": 0.0,
+        "max": 255.0
+       }
+      },
+      {
+       "columnID": 32,
+       "name": "uint8_const",
+       "logicalType": "UINT8",
+       "hasHll": true,
+       "range": {
+        "minBits": "406f800000000000",
+        "maxBits": "406f800000000000",
+        "min": 252.0,
+        "max": 252.0
+       }
+      }
+     ],
+     "indexInfos": [
+      {
+       "name": "_PK",
+       "type": "HASH",
+       "tableID": 0,
+       "columnIDs": [
+        0
+       ],
+       "keyDataTypes": [
+        2
+       ],
+       "isPrimary": true,
+       "isBuilt": true,
+       "storageInfoSize": 8
+      }
+     ],
+     "nodeGroups": [
+      {
+       "nodeGroupIdx": 0,
+       "startRowIdxInTable": 0,
+       "numRows": 3000,
+       "numColumns": 33,
+       "startRowIdxInGroup": 0,
+       "versionInfo": {
+        "numVectors": 2,
+        "entries": [
+         {
+          "vectorIdx": 0,
+          "present": true,
+          "insertionStatus": 2,
+          "insertionStatusName": "ALWAYS_INSERTED",
+          "deletionStatus": 1,
+          "deletionStatusName": "CHECK_VERSION",
+          "sameDeletionVersion": "INVALID_TRANSACTION",
+          "deletedSlots": [
+           {
+            "slot": 10,
+            "version": "0"
+           },
+           {
+            "slot": 11,
+            "version": "0"
+           },
+           {
+            "slot": 12,
+            "version": "0"
+           },
+           {
+            "slot": 13,
+            "version": "0"
+           },
+           {
+            "slot": 14,
+            "version": "0"
+           },
+           {
+            "slot": 15,
+            "version": "0"
+           },
+           {
+            "slot": 16,
+            "version": "0"
+           },
+           {
+            "slot": 17,
+            "version": "0"
+           },
+           {
+            "slot": 18,
+            "version": "0"
+           },
+           {
+            "slot": 19,
+            "version": "0"
+           },
+           {
+            "slot": 2040,
+            "version": "0"
+           },
+           {
+            "slot": 2041,
+            "version": "0"
+           },
+           {
+            "slot": 2042,
+            "version": "0"
+           },
+           {
+            "slot": 2043,
+            "version": "0"
+           },
+           {
+            "slot": 2044,
+            "version": "0"
+           },
+           {
+            "slot": 2045,
+            "version": "0"
+           },
+           {
+            "slot": 2046,
+            "version": "0"
+           },
+           {
+            "slot": 2047,
+            "version": "0"
+           }
+          ],
+          "deletedSlotCount": 18,
+          "arrayEntries": 2048
+         },
+         {
+          "vectorIdx": 1,
+          "present": true,
+          "insertionStatus": 2,
+          "insertionStatusName": "ALWAYS_INSERTED",
+          "deletionStatus": 1,
+          "deletionStatusName": "CHECK_VERSION",
+          "sameDeletionVersion": "INVALID_TRANSACTION",
+          "deletedSlots": [
+           {
+            "slot": 0,
+            "version": "0"
+           },
+           {
+            "slot": 1,
+            "version": "0"
+           },
+           {
+            "slot": 2,
+            "version": "0"
+           },
+           {
+            "slot": 3,
+            "version": "0"
+           },
+           {
+            "slot": 4,
+            "version": "0"
+           },
+           {
+            "slot": 5,
+            "version": "0"
+           },
+           {
+            "slot": 6,
+            "version": "0"
+           },
+           {
+            "slot": 7,
+            "version": "0"
+           },
+           {
+            "slot": 8,
+            "version": "0"
+           },
+           {
+            "slot": 9,
+            "version": "0"
+           },
+           {
+            "slot": 10,
+            "version": "0"
+           },
+           {
+            "slot": 11,
+            "version": "0"
+           },
+           {
+            "slot": 942,
+            "version": "0"
+           },
+           {
+            "slot": 943,
+            "version": "0"
+           },
+           {
+            "slot": 944,
+            "version": "0"
+           },
+           {
+            "slot": 945,
+            "version": "0"
+           },
+           {
+            "slot": 946,
+            "version": "0"
+           },
+           {
+            "slot": 947,
+            "version": "0"
+           },
+           {
+            "slot": 948,
+            "version": "0"
+           },
+           {
+            "slot": 949,
+            "version": "0"
+           },
+           {
+            "slot": 950,
+            "version": "0"
+           },
+           {
+            "slot": 951,
+            "version": "0"
+           }
+          ],
+          "deletedSlotCount": 22,
+          "arrayEntries": 2048
+         }
+        ]
+       },
+       "columns": [
+        {
+         "columnID": 0,
+         "name": "id",
+         "logicalType": "SERIAL",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 1,
+           "numPages": 2,
+           "numValues": 3000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "b70b0000000000000000000000000000",
+           "min": 0,
+           "max": 2999,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 3000,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 0,
+         "decodedMin": 0,
+         "decodedMax": 2999
+        },
+        {
+         "columnID": 1,
+         "name": "int64_pos",
+         "logicalType": "INT64",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 3,
+           "numPages": 2,
+           "numValues": 3000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "01000000000000600000000000000000",
+           "maxHex": "b70b0000000000600000000000000000",
+           "min": 6917529027641081857,
+           "max": 6917529027641084855,
+           "nullChunk": {
+            "startPageIdx": 5,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 273,
+         "decodedMin": 6917529027641081857,
+         "decodedMax": 6917529027641084855
+        },
+        {
+         "columnID": 2,
+         "name": "int64_neg",
+         "logicalType": "INT64",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 6,
+           "numPages": 1,
+           "numValues": 3000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "ceffffffffffffff0000000000000000",
+           "maxHex": "ffffffffffffffff0000000000000000",
+           "min": -50,
+           "max": -1,
+           "nullChunk": {
+            "startPageIdx": 7,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 272,
+         "decodedMin": -50,
+         "decodedMax": -1
+        },
+        {
+         "columnID": 3,
+         "name": "int64_mix",
+         "logicalType": "INT64",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 8,
+           "numPages": 2,
+           "numValues": 3000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "18fcffffffffffff0000000000000000",
+           "maxHex": "e7030000000000000000000000000000",
+           "min": -1000,
+           "max": 999,
+           "nullChunk": {
+            "startPageIdx": 10,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 272,
+         "decodedMin": -1000,
+         "decodedMax": 999
+        },
+        {
+         "columnID": 4,
+         "name": "int64_full",
+         "logicalType": "INT64",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 11,
+           "numPages": 6,
+           "numValues": 3000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000800000000000000000",
+           "maxHex": "ffffffffffffff7f0000000000000000",
+           "min": -9223372036854775808,
+           "max": 9223372036854775807,
+           "nullChunk": {
+            "startPageIdx": 17,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 272,
+         "decodedMin": -9223372036854775808,
+         "decodedMax": 9223372036854775807
+        },
+        {
+         "columnID": 5,
+         "name": "int64_const",
+         "logicalType": "INT64",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 3000,
+           "codec": 3,
+           "codecName": "CONSTANT",
+           "minHex": "fcffffffffffff7f0000000000000000",
+           "maxHex": "fcffffffffffff7f0000000000000000",
+           "min": 9223372036854775804,
+           "max": 9223372036854775804,
+           "nullChunk": {
+            "startPageIdx": 18,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 273,
+         "decodedMin": 9223372036854775804,
+         "decodedMax": 9223372036854775804
+        },
+        {
+         "columnID": 6,
+         "name": "int32_pos",
+         "logicalType": "INT32",
+         "physicalType": "INT32",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 19,
+           "numPages": 2,
+           "numValues": 3000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "00000060000000000000000000000000",
+           "maxHex": "b70b0060000000000000000000000000",
+           "min": 1610612736,
+           "max": 1610615735,
+           "nullChunk": {
+            "startPageIdx": 21,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 273,
+         "decodedMin": 1610612736,
+         "decodedMax": 1610615735
+        },
+        {
+         "columnID": 7,
+         "name": "int32_neg",
+         "logicalType": "INT32",
+         "physicalType": "INT32",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 22,
+           "numPages": 1,
+           "numValues": 3000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "ceffffffffffffff0000000000000000",
+           "maxHex": "ffffffffffffffff0000000000000000",
+           "min": -50,
+           "max": -1,
+           "nullChunk": {
+            "startPageIdx": 23,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 273,
+         "decodedMin": -50,
+         "decodedMax": -1
+        },
+        {
+         "columnID": 8,
+         "name": "int32_mix",
+         "logicalType": "INT32",
+         "physicalType": "INT32",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 24,
+           "numPages": 2,
+           "numValues": 3000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "18fcffffffffffff0000000000000000",
+           "maxHex": "e8030000000000000000000000000000",
+           "min": -1000,
+           "max": 1000,
+           "nullChunk": {
+            "startPageIdx": 26,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 273,
+         "decodedMin": -1000,
+         "decodedMax": 1000
+        },
+        {
+         "columnID": 9,
+         "name": "int32_full",
+         "logicalType": "INT32",
+         "physicalType": "INT32",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 27,
+           "numPages": 3,
+           "numValues": 3000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000080ffffffff0000000000000000",
+           "maxHex": "ffffff7f000000000000000000000000",
+           "min": -2147483648,
+           "max": 2147483647,
+           "nullChunk": {
+            "startPageIdx": 30,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 273,
+         "decodedMin": -2147483648,
+         "decodedMax": 2147483647
+        },
+        {
+         "columnID": 10,
+         "name": "int32_const",
+         "logicalType": "INT32",
+         "physicalType": "INT32",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 3000,
+           "codec": 3,
+           "codecName": "CONSTANT",
+           "minHex": "fcffff7f000000000000000000000000",
+           "maxHex": "fcffff7f000000000000000000000000",
+           "min": 2147483644,
+           "max": 2147483644,
+           "nullChunk": {
+            "startPageIdx": 31,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 273,
+         "decodedMin": 2147483644,
+         "decodedMax": 2147483644
+        },
+        {
+         "columnID": 11,
+         "name": "int16_pos",
+         "logicalType": "INT16",
+         "physicalType": "INT16",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 32,
+           "numPages": 2,
+           "numValues": 3000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "00600000000000000000000000000000",
+           "maxHex": "b76b0000000000000000000000000000",
+           "nullChunk": {
+            "startPageIdx": 34,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 273
+        },
+        {
+         "columnID": 12,
+         "name": "int16_neg",
+         "logicalType": "INT16",
+         "physicalType": "INT16",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 35,
+           "numPages": 1,
+           "numValues": 3000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "ceffffffffffffff0000000000000000",
+           "maxHex": "ffffffffffffffff0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 36,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 273
+        },
+        {
+         "columnID": 13,
+         "name": "int16_mix",
+         "logicalType": "INT16",
+         "physicalType": "INT16",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 37,
+           "numPages": 2,
+           "numValues": 3000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "18fcffffffffffff0000000000000000",
+           "maxHex": "e8030000000000000000000000000000",
+           "nullChunk": {
+            "startPageIdx": 39,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 272
+        },
+        {
+         "columnID": 14,
+         "name": "int16_full",
+         "logicalType": "INT16",
+         "physicalType": "INT16",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 40,
+           "numPages": 2,
+           "numValues": 3000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "0080ffffffffffff0000000000000000",
+           "maxHex": "ff7f0000000000000000000000000000",
+           "nullChunk": {
+            "startPageIdx": 42,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 272
+        },
+        {
+         "columnID": 15,
+         "name": "int16_const",
+         "logicalType": "INT16",
+         "physicalType": "INT16",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 3000,
+           "codec": 3,
+           "codecName": "CONSTANT",
+           "minHex": "fc7f0000000000000000000000000000",
+           "maxHex": "fc7f0000000000000000000000000000",
+           "nullChunk": {
+            "startPageIdx": 43,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 272
+        },
+        {
+         "columnID": 16,
+         "name": "int8_pos",
+         "logicalType": "INT8",
+         "physicalType": "INT8",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 44,
+           "numPages": 1,
+           "numValues": 3000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "60000000000000000000000000000000",
+           "maxHex": "7f000000000000000000000000000000",
+           "nullChunk": {
+            "startPageIdx": 45,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 273
+        },
+        {
+         "columnID": 17,
+         "name": "int8_neg",
+         "logicalType": "INT8",
+         "physicalType": "INT8",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 46,
+           "numPages": 1,
+           "numValues": 3000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "ceffffffffffffff0000000000000000",
+           "maxHex": "ffffffffffffffff0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 47,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 273
+        },
+        {
+         "columnID": 18,
+         "name": "int8_mix",
+         "logicalType": "INT8",
+         "physicalType": "INT8",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 48,
+           "numPages": 1,
+           "numValues": 3000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "e1ffffffffffffff0000000000000000",
+           "maxHex": "1f000000000000000000000000000000",
+           "nullChunk": {
+            "startPageIdx": 49,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 273
+        },
+        {
+         "columnID": 19,
+         "name": "int8_full",
+         "logicalType": "INT8",
+         "physicalType": "INT8",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 50,
+           "numPages": 1,
+           "numValues": 3000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "80ffffffffffffff0000000000000000",
+           "maxHex": "7f000000000000000000000000000000",
+           "nullChunk": {
+            "startPageIdx": 51,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 273
+        },
+        {
+         "columnID": 20,
+         "name": "int8_const",
+         "logicalType": "INT8",
+         "physicalType": "INT8",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 3000,
+           "codec": 3,
+           "codecName": "CONSTANT",
+           "minHex": "7c000000000000000000000000000000",
+           "maxHex": "7c000000000000000000000000000000",
+           "nullChunk": {
+            "startPageIdx": 52,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 273
+        },
+        {
+         "columnID": 21,
+         "name": "uint64_pos",
+         "logicalType": "UINT64",
+         "physicalType": "UINT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 53,
+           "numPages": 2,
+           "numValues": 3000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "00000000000000c00000000000000000",
+           "maxHex": "b70b0000000000c00000000000000000",
+           "min": 13835058055282163712,
+           "max": 13835058055282166711,
+           "nullChunk": {
+            "startPageIdx": 55,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 273
+        },
+        {
+         "columnID": 22,
+         "name": "uint64_full",
+         "logicalType": "UINT64",
+         "physicalType": "UINT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 56,
+           "numPages": 6,
+           "numValues": 3000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ffffffffffffffff0000000000000000",
+           "min": 0,
+           "max": 18446744073709551615,
+           "nullChunk": {
+            "startPageIdx": 62,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 273
+        },
+        {
+         "columnID": 23,
+         "name": "uint64_const",
+         "logicalType": "UINT64",
+         "physicalType": "UINT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 3000,
+           "codec": 3,
+           "codecName": "CONSTANT",
+           "minHex": "fcffffffffffffff0000000000000000",
+           "maxHex": "fcffffffffffffff0000000000000000",
+           "min": 18446744073709551612,
+           "max": 18446744073709551612,
+           "nullChunk": {
+            "startPageIdx": 63,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 273
+        },
+        {
+         "columnID": 24,
+         "name": "uint32_pos",
+         "logicalType": "UINT32",
+         "physicalType": "UINT32",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 64,
+           "numPages": 2,
+           "numValues": 3000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "000000c0000000000000000000000000",
+           "maxHex": "b70b00c0000000000000000000000000",
+           "min": 3221225472,
+           "max": 3221228471,
+           "nullChunk": {
+            "startPageIdx": 66,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 272
+        },
+        {
+         "columnID": 25,
+         "name": "uint32_full",
+         "logicalType": "UINT32",
+         "physicalType": "UINT32",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 67,
+           "numPages": 3,
+           "numValues": 3000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ffffffff000000000000000000000000",
+           "min": 0,
+           "max": 4294967295,
+           "nullChunk": {
+            "startPageIdx": 70,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 272
+        },
+        {
+         "columnID": 26,
+         "name": "uint32_const",
+         "logicalType": "UINT32",
+         "physicalType": "UINT32",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 3000,
+           "codec": 3,
+           "codecName": "CONSTANT",
+           "minHex": "fcffffff000000000000000000000000",
+           "maxHex": "fcffffff000000000000000000000000",
+           "min": 4294967292,
+           "max": 4294967292,
+           "nullChunk": {
+            "startPageIdx": 71,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 272
+        },
+        {
+         "columnID": 27,
+         "name": "uint16_pos",
+         "logicalType": "UINT16",
+         "physicalType": "UINT16",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 72,
+           "numPages": 2,
+           "numValues": 3000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "00c00000000000000000000000000000",
+           "maxHex": "b6cb0000000000000000000000000000",
+           "nullChunk": {
+            "startPageIdx": 74,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 273
+        },
+        {
+         "columnID": 28,
+         "name": "uint16_full",
+         "logicalType": "UINT16",
+         "physicalType": "UINT16",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 75,
+           "numPages": 2,
+           "numValues": 3000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ffff0000000000000000000000000000",
+           "nullChunk": {
+            "startPageIdx": 77,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 273
+        },
+        {
+         "columnID": 29,
+         "name": "uint16_const",
+         "logicalType": "UINT16",
+         "physicalType": "UINT16",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 3000,
+           "codec": 3,
+           "codecName": "CONSTANT",
+           "minHex": "fcff0000000000000000000000000000",
+           "maxHex": "fcff0000000000000000000000000000",
+           "nullChunk": {
+            "startPageIdx": 78,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 273
+        },
+        {
+         "columnID": 30,
+         "name": "uint8_pos",
+         "logicalType": "UINT8",
+         "physicalType": "UINT8",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 79,
+           "numPages": 1,
+           "numValues": 3000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "c0000000000000000000000000000000",
+           "maxHex": "ff000000000000000000000000000000",
+           "nullChunk": {
+            "startPageIdx": 80,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 273
+        },
+        {
+         "columnID": 31,
+         "name": "uint8_full",
+         "logicalType": "UINT8",
+         "physicalType": "UINT8",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 81,
+           "numPages": 1,
+           "numValues": 3000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ff000000000000000000000000000000",
+           "nullChunk": {
+            "startPageIdx": 82,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 273
+        },
+        {
+         "columnID": 32,
+         "name": "uint8_const",
+         "logicalType": "UINT8",
+         "physicalType": "UINT8",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 3000,
+           "codec": 3,
+           "codecName": "CONSTANT",
+           "minHex": "fc000000000000000000000000000000",
+           "maxHex": "fc000000000000000000000000000000",
+           "nullChunk": {
+            "startPageIdx": 83,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000,
+         "decodedNullCount": 273
+        }
+       ]
+      }
+     ]
+    },
+    "K": {
+     "tableID": 1,
+     "properties": [
+      {
+       "columnID": 0,
+       "propertyID": 0,
+       "name": "id",
+       "logicalType": "SERIAL",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 1,
+       "propertyID": 1,
+       "name": "v",
+       "logicalType": "INT8",
+       "physicalType": "INT8"
+      }
+     ],
+     "numNodeGroups": 1,
+     "cardinality": 1,
+     "columnStats": [
+      {
+       "columnID": 0,
+       "name": "id",
+       "logicalType": "SERIAL",
+       "hasHll": true,
+       "range": null
+      },
+      {
+       "columnID": 1,
+       "name": "v",
+       "logicalType": "INT8",
+       "hasHll": true,
+       "range": {
+        "minBits": "401c000000000000",
+        "maxBits": "401c000000000000",
+        "min": 7.0,
+        "max": 7.0
+       }
+      }
+     ],
+     "indexInfos": [
+      {
+       "name": "_PK",
+       "type": "HASH",
+       "tableID": 1,
+       "columnIDs": [
+        0
+       ],
+       "keyDataTypes": [
+        2
+       ],
+       "isPrimary": true,
+       "isBuilt": true,
+       "storageInfoSize": 8
+      }
+     ],
+     "nodeGroups": [
+      {
+       "nodeGroupIdx": 0,
+       "startRowIdxInTable": 0,
+       "numRows": 1,
+       "numColumns": 2,
+       "startRowIdxInGroup": 0,
+       "versionInfo": {
+        "numVectors": 0,
+        "entries": []
+       },
+       "columns": [
+        {
+         "columnID": 0,
+         "name": "id",
+         "logicalType": "SERIAL",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 1,
+           "codec": 3,
+           "codecName": "CONSTANT",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "00000000000000000000000000000000",
+           "min": 0,
+           "max": 0,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 1,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 1,
+         "decodedNullCount": 0,
+         "decodedMin": 0,
+         "decodedMax": 0
+        },
+        {
+         "columnID": 1,
+         "name": "v",
+         "logicalType": "INT8",
+         "physicalType": "INT8",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 1,
+           "codec": 3,
+           "codecName": "CONSTANT",
+           "minHex": "07000000000000000000000000000000",
+           "maxHex": "07000000000000000000000000000000",
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 1,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 1,
+         "decodedNullCount": 0
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "chunkFacts": {
+    "I": {
+     "id": {
+      "type": "SERIAL",
+      "case": null,
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "bitWidth": 12,
+        "offset": "0",
+        "hasNegative": false,
+        "min": "0",
+        "max": "2999"
+       }
+      ]
+     },
+     "int64_pos": {
+      "type": "INT64",
+      "case": "pos",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "bitWidth": 12,
+        "offset": "6917529027641081857",
+        "hasNegative": false,
+        "min": "6917529027641081857",
+        "max": "6917529027641084855"
+       }
+      ]
+     },
+     "int64_neg": {
+      "type": "INT64",
+      "case": "neg",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "bitWidth": 7,
+        "offset": "0",
+        "hasNegative": true,
+        "min": "-50",
+        "max": "-1"
+       }
+      ]
+     },
+     "int64_mix": {
+      "type": "INT64",
+      "case": "mix",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "bitWidth": 11,
+        "offset": "0",
+        "hasNegative": true,
+        "min": "-1000",
+        "max": "999"
+       }
+      ]
+     },
+     "int64_full": {
+      "type": "INT64",
+      "case": "full",
+      "segments": [
+       {
+        "codec": "UNCOMPRESSED",
+        "numValues": 3000,
+        "hasNullChunk": true
+       }
+      ]
+     },
+     "int64_const": {
+      "type": "INT64",
+      "case": "const",
+      "segments": [
+       {
+        "codec": "CONSTANT",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "value": "9223372036854775804"
+       }
+      ]
+     },
+     "int32_pos": {
+      "type": "INT32",
+      "case": "pos",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "bitWidth": 12,
+        "offset": "1610612736",
+        "hasNegative": false,
+        "min": "1610612736",
+        "max": "1610615735"
+       }
+      ]
+     },
+     "int32_neg": {
+      "type": "INT32",
+      "case": "neg",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "bitWidth": 7,
+        "offset": "0",
+        "hasNegative": true,
+        "min": "-50",
+        "max": "-1"
+       }
+      ]
+     },
+     "int32_mix": {
+      "type": "INT32",
+      "case": "mix",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "bitWidth": 11,
+        "offset": "0",
+        "hasNegative": true,
+        "min": "-1000",
+        "max": "1000"
+       }
+      ]
+     },
+     "int32_full": {
+      "type": "INT32",
+      "case": "full",
+      "segments": [
+       {
+        "codec": "UNCOMPRESSED",
+        "numValues": 3000,
+        "hasNullChunk": true
+       }
+      ]
+     },
+     "int32_const": {
+      "type": "INT32",
+      "case": "const",
+      "segments": [
+       {
+        "codec": "CONSTANT",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "value": "2147483644"
+       }
+      ]
+     },
+     "int16_pos": {
+      "type": "INT16",
+      "case": "pos",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "bitWidth": 12,
+        "offset": "24576",
+        "hasNegative": false,
+        "min": "24576",
+        "max": "27575"
+       }
+      ]
+     },
+     "int16_neg": {
+      "type": "INT16",
+      "case": "neg",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "bitWidth": 7,
+        "offset": "0",
+        "hasNegative": true,
+        "min": "-50",
+        "max": "-1"
+       }
+      ]
+     },
+     "int16_mix": {
+      "type": "INT16",
+      "case": "mix",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "bitWidth": 11,
+        "offset": "0",
+        "hasNegative": true,
+        "min": "-1000",
+        "max": "1000"
+       }
+      ]
+     },
+     "int16_full": {
+      "type": "INT16",
+      "case": "full",
+      "segments": [
+       {
+        "codec": "UNCOMPRESSED",
+        "numValues": 3000,
+        "hasNullChunk": true
+       }
+      ]
+     },
+     "int16_const": {
+      "type": "INT16",
+      "case": "const",
+      "segments": [
+       {
+        "codec": "CONSTANT",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "value": "32764"
+       }
+      ]
+     },
+     "int8_pos": {
+      "type": "INT8",
+      "case": "pos",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "bitWidth": 5,
+        "offset": "96",
+        "hasNegative": false,
+        "min": "96",
+        "max": "127"
+       }
+      ]
+     },
+     "int8_neg": {
+      "type": "INT8",
+      "case": "neg",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "bitWidth": 7,
+        "offset": "0",
+        "hasNegative": true,
+        "min": "-50",
+        "max": "-1"
+       }
+      ]
+     },
+     "int8_mix": {
+      "type": "INT8",
+      "case": "mix",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "bitWidth": 6,
+        "offset": "0",
+        "hasNegative": true,
+        "min": "-31",
+        "max": "31"
+       }
+      ]
+     },
+     "int8_full": {
+      "type": "INT8",
+      "case": "full",
+      "segments": [
+       {
+        "codec": "UNCOMPRESSED",
+        "numValues": 3000,
+        "hasNullChunk": true
+       }
+      ]
+     },
+     "int8_const": {
+      "type": "INT8",
+      "case": "const",
+      "segments": [
+       {
+        "codec": "CONSTANT",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "value": "124"
+       }
+      ]
+     },
+     "uint64_pos": {
+      "type": "UINT64",
+      "case": "pos",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "bitWidth": 12,
+        "offset": "13835058055282163712",
+        "hasNegative": false,
+        "min": "13835058055282163712",
+        "max": "13835058055282166711"
+       }
+      ]
+     },
+     "uint64_full": {
+      "type": "UINT64",
+      "case": "full",
+      "segments": [
+       {
+        "codec": "UNCOMPRESSED",
+        "numValues": 3000,
+        "hasNullChunk": true
+       }
+      ]
+     },
+     "uint64_const": {
+      "type": "UINT64",
+      "case": "const",
+      "segments": [
+       {
+        "codec": "CONSTANT",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "value": "18446744073709551612"
+       }
+      ]
+     },
+     "uint32_pos": {
+      "type": "UINT32",
+      "case": "pos",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "bitWidth": 12,
+        "offset": "3221225472",
+        "hasNegative": false,
+        "min": "3221225472",
+        "max": "3221228471"
+       }
+      ]
+     },
+     "uint32_full": {
+      "type": "UINT32",
+      "case": "full",
+      "segments": [
+       {
+        "codec": "UNCOMPRESSED",
+        "numValues": 3000,
+        "hasNullChunk": true
+       }
+      ]
+     },
+     "uint32_const": {
+      "type": "UINT32",
+      "case": "const",
+      "segments": [
+       {
+        "codec": "CONSTANT",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "value": "4294967292"
+       }
+      ]
+     },
+     "uint16_pos": {
+      "type": "UINT16",
+      "case": "pos",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "bitWidth": 12,
+        "offset": "49152",
+        "hasNegative": false,
+        "min": "49152",
+        "max": "52150"
+       }
+      ]
+     },
+     "uint16_full": {
+      "type": "UINT16",
+      "case": "full",
+      "segments": [
+       {
+        "codec": "UNCOMPRESSED",
+        "numValues": 3000,
+        "hasNullChunk": true
+       }
+      ]
+     },
+     "uint16_const": {
+      "type": "UINT16",
+      "case": "const",
+      "segments": [
+       {
+        "codec": "CONSTANT",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "value": "65532"
+       }
+      ]
+     },
+     "uint8_pos": {
+      "type": "UINT8",
+      "case": "pos",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "bitWidth": 6,
+        "offset": "192",
+        "hasNegative": false,
+        "min": "192",
+        "max": "255"
+       }
+      ]
+     },
+     "uint8_full": {
+      "type": "UINT8",
+      "case": "full",
+      "segments": [
+       {
+        "codec": "UNCOMPRESSED",
+        "numValues": 3000,
+        "hasNullChunk": true
+       }
+      ]
+     },
+     "uint8_const": {
+      "type": "UINT8",
+      "case": "const",
+      "segments": [
+       {
+        "codec": "CONSTANT",
+        "numValues": 3000,
+        "hasNullChunk": true,
+        "value": "252"
+       }
+      ]
+     }
+    },
+    "K": {
+     "id": {
+      "type": "SERIAL",
+      "case": null,
+      "segments": [
+       {
+        "codec": "CONSTANT",
+        "numValues": 1,
+        "hasNullChunk": true,
+        "value": "0"
+       }
+      ]
+     },
+     "v": {
+      "type": "INT8",
+      "case": null,
+      "segments": [
+       {
+        "codec": "CONSTANT",
+        "numValues": 1,
+        "hasNullChunk": true,
+        "value": "7"
+       }
+      ]
+     }
+    }
+   },
+   "valuesFile": "int-widths-db/expected-values.json",
+   "captures": [
+    {
+     "label": "count-I",
+     "statement": "MATCH (n:I) RETURN count(n);",
+     "outputMode": "csv",
+     "rawFile": "int-widths-db/count-I.raw.txt",
+     "normalizedFile": "int-widths-db/count-I.txt",
+     "expectedRowsFile": "int-widths-db/count-I.expected.json",
+     "columns": [
+      "COUNT(n._ID)"
+     ],
+     "tuples": 1
+    },
+    {
+     "label": "table-info-I",
+     "statement": "CALL table_info('I') RETURN *;",
+     "outputMode": "csv",
+     "rawFile": "int-widths-db/table-info-I.raw.txt",
+     "normalizedFile": "int-widths-db/table-info-I.txt",
+     "expectedRowsFile": "int-widths-db/table-info-I.expected.json",
+     "columns": [
+      "property id",
+      "name",
+      "type",
+      "default expression",
+      "primary key"
+     ],
+     "tuples": 33
+    },
+    {
+     "label": "full-projection-I",
+     "statement": "MATCH (n:I) RETURN id(n), n.id, n.int64_pos, n.int64_neg, n.int64_mix, n.int64_full, n.int64_const, n.int32_pos, n.int32_neg, n.int32_mix, n.int32_full, n.int32_const, n.int16_pos, n.int16_neg, n.int16_mix, n.int16_full, n.int16_const, n.int8_pos, n.int8_neg, n.int8_mix, n.int8_full, n.int8_const, n.uint64_pos, n.uint64_full, n.uint64_const, n.uint32_pos, n.uint32_full, n.uint32_const, n.uint16_pos, n.uint16_full, n.uint16_const, n.uint8_pos, n.uint8_full, n.uint8_const ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "int-widths-db/full-projection-I.raw.txt",
+     "normalizedFile": "int-widths-db/full-projection-I.txt",
+     "expectedRowsFile": "int-widths-db/full-projection-I.expected.json",
+     "columns": [
+      "n._ID",
+      "n.id",
+      "n.int64_pos",
+      "n.int64_neg",
+      "n.int64_mix",
+      "n.int64_full",
+      "n.int64_const",
+      "n.int32_pos",
+      "n.int32_neg",
+      "n.int32_mix",
+      "n.int32_full",
+      "n.int32_const",
+      "n.int16_pos",
+      "n.int16_neg",
+      "n.int16_mix",
+      "n.int16_full",
+      "n.int16_const",
+      "n.int8_pos",
+      "n.int8_neg",
+      "n.int8_mix",
+      "n.int8_full",
+      "n.int8_const",
+      "n.uint64_pos",
+      "n.uint64_full",
+      "n.uint64_const",
+      "n.uint32_pos",
+      "n.uint32_full",
+      "n.uint32_const",
+      "n.uint16_pos",
+      "n.uint16_full",
+      "n.uint16_const",
+      "n.uint8_pos",
+      "n.uint8_full",
+      "n.uint8_const"
+     ],
+     "tuples": 2960
+    },
+    {
+     "label": "full-projection-K",
+     "statement": "MATCH (n:K) RETURN id(n), n.id, n.v;",
+     "outputMode": "csv",
+     "rawFile": "int-widths-db/full-projection-K.raw.txt",
+     "normalizedFile": "int-widths-db/full-projection-K.txt",
+     "expectedRowsFile": "int-widths-db/full-projection-K.expected.json",
+     "columns": [
+      "n._ID",
+      "n.id",
+      "n.v"
+     ],
+     "tuples": 1
+    }
+   ]
   }
  },
  "negatives": [
@@ -9398,6 +12057,62 @@
   "scan-struct-db/union-tag-S-u3.txt": {
    "sha256": "7bd46c52a5df042cff7e41e6e39e20062abaa5cb962e7c07f36c137a777fb991",
    "size": 20150
+  },
+  "int-widths-db/count-I.expected.json": {
+   "sha256": "364c230822dfaf09532eab3a7bd31ff430789ea8efd9013e4d0afd0b516bda17",
+   "size": 71
+  },
+  "int-widths-db/count-I.raw.txt": {
+   "sha256": "1880ceb589409167b5fec942ed1f659c1bd43cb552d6f23a8bbb43816b1b9abf",
+   "size": 237
+  },
+  "int-widths-db/count-I.txt": {
+   "sha256": "d200194badccccd7090e14779312e37be88211ac6cc9f7283230f444eea3492c",
+   "size": 97
+  },
+  "int-widths-db/expected-values.json": {
+   "sha256": "05eb6fcb112d095e19ba437bb2526eaf9686561937c018f68aa5319be31d3dc5",
+   "size": 958986
+  },
+  "int-widths-db/full-projection-I.expected.json": {
+   "sha256": "5c8cdd9a9d10cb6de769cb01ee01873ca762f707a476fb7d1fff399865430e42",
+   "size": 1404641
+  },
+  "int-widths-db/full-projection-I.raw.txt": {
+   "sha256": "7b1ab59711241f2e8e8acff151b2a94d265be93c2b2278324937e3fb76cd2d51",
+   "size": 777142
+  },
+  "int-widths-db/full-projection-I.txt": {
+   "sha256": "13d20df63e02a32f65cd8836b1a4364321fe9459940993f1f7e6ec6b82193b71",
+   "size": 777002
+  },
+  "int-widths-db/full-projection-K.expected.json": {
+   "sha256": "690415ca388c4846244246a2313943adeb8ad7f9056c7463a044d33a6a5ef2f2",
+   "size": 98
+  },
+  "int-widths-db/full-projection-K.raw.txt": {
+   "sha256": "7787b9fe01b0b5eb119e568ce58c5bed6b4dabdebbb7c7e5dbc28e196269f029",
+   "size": 243
+  },
+  "int-widths-db/full-projection-K.txt": {
+   "sha256": "672408030eb4cee5cf6df5f514d2324af2a9c69dff057e3183728f7fd1cab870",
+   "size": 103
+  },
+  "int-widths-db/int-widths-db": {
+   "sha256": "c9b80a1b90ee453966b0096ca8d8443a60ca4162310de7b10d41d31ac6d3aa88",
+   "size": 2568192
+  },
+  "int-widths-db/table-info-I.expected.json": {
+   "sha256": "ec4ae825c07d6de162bd7131f65ef928fbd6306f561fe86cf92479ac6eae9912",
+   "size": 2369
+  },
+  "int-widths-db/table-info-I.raw.txt": {
+   "sha256": "20cd76d1a3b15e13fe7cf6a83a6701033b052bd85df86d0dbfcc957abd5acd7b",
+   "size": 1278
+  },
+  "int-widths-db/table-info-I.txt": {
+   "sha256": "f1b4db515fe500ebf9d1aeaa820b79b7ed607cd4638910fc5fb40c63b838e4aa",
+   "size": 1138
   }
  },
  "notes": [

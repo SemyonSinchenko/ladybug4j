@@ -59,6 +59,20 @@
       "unorderedChecksum": "2f8db55914abc59c"
     },
     {
+      "name": "serial",
+      "types": ["SERIAL"],
+      "rows": [
+        [0],
+        [1],
+        [2],
+        [9223372036854775807],
+        [null],
+        [42]
+      ],
+      "checksum": "1dd3664a92189c60",
+      "unorderedChecksum": "98e84c81417d6f5c"
+    },
+    {
       "name": "uint64",
       "types": ["UINT64"],
       "rows": [

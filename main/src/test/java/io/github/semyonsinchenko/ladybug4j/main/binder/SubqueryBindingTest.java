@@ -102,7 +102,7 @@ class SubqueryBindingTest {
     assertSame(exists.countStar(), projection.children().get(0));
     assertEquals(
         0L,
-        ((io.github.semyonsinchenko.ladybug4j.binder.BoundValue.Int64Value)
+        ((io.github.semyonsinchenko.ladybug4j.binder.BoundValue.IntegerValue)
                 ((LiteralExpression) projection.children().get(1)).value())
             .value());
     assertEquals(exists.uniqueName(), projection.uniqueName());

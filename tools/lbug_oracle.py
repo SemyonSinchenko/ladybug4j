@@ -1,7 +1,7 @@
 """Shared access to the released Ladybug v0.22.1 `liblbug` oracle for fixture generators.
 
 Stdlib-only and offline-safe: the pinned release assets (URL, size, SHA-256) of the
-library and of the `lbug_cli` shell, the library's download/extraction cache, the benchmark schema DDL, and the restricted YAML corpus reader.
+library and of the `lbug_cli` shell, the library's download/extraction cache, the benchmark and integer-width schema DDL, and the restricted YAML corpus reader.
 The ctypes C API layouts live in lbug_capi.py so that `--check` paths never import ctypes.
 """
 
@@ -41,6 +41,14 @@ CLI_ASSET = {
 CACHE = REPO / ".build-cache/liblbug-v0.22.1"
 # The benchmark DDL runs in every throwaway database so benchmark-shaped queries bind.
 SCHEMA_FILE = REPO / "benchmark/harness/workload/schema-generation/schema.cypher"
+
+# The integer-width schema: one node table with a property of every integer type and a SERIAL
+# primary key. Binder corpus entries name it as `schema: int-widths`, and the catalog fixture
+# int-widths-schema-only-db is built from the same statements.
+INT_WIDTHS_SCHEMA = [
+    "CREATE NODE TABLE T(s SERIAL, id INT64, i32 INT32, i16 INT16, i8 INT8, u64 UINT64, "
+    "u32 UINT32, u16 UINT16, u8 UINT8, PRIMARY KEY(s));",
+]
 
 
 def sha(path: Path) -> str:

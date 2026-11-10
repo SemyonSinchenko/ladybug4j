@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
 import java.lang.foreign.MemorySegment;
@@ -1439,6 +1440,109 @@ public final class NestedValues implements AutoCloseable {
                   : ComparisonDefinitions.greaterThanInternalId(lt, lo, rt, ro) ? 1 : 0;
         }
       }
+    } else if (FunctionRegistry.isKernelInteger(id)) {
+      // The other integer widths of change 121, signed or unsigned by their key type; SERIAL is
+      // an INT64 key. One dispatch per call, then one loop.
+      switch (leafKeys[node]) {
+        case INT64 -> {
+          for (int i = 0; i < n; i++) {
+            if (state[i] == UNRESOLVED) {
+              long a = lv.getLong(lp[i]);
+              long b = rv.getLong(rp[i]);
+              state[i] =
+                  ComparisonDefinitions.lessThanInt64(a, b)
+                      ? -1
+                      : ComparisonDefinitions.greaterThanInt64(a, b) ? 1 : 0;
+            }
+          }
+        }
+        case INT32 -> {
+          for (int i = 0; i < n; i++) {
+            if (state[i] == UNRESOLVED) {
+              int a = lv.getInt(lp[i]);
+              int b = rv.getInt(rp[i]);
+              state[i] =
+                  ComparisonDefinitions.lessThanInt32(a, b)
+                      ? -1
+                      : ComparisonDefinitions.greaterThanInt32(a, b) ? 1 : 0;
+            }
+          }
+        }
+        case INT16 -> {
+          for (int i = 0; i < n; i++) {
+            if (state[i] == UNRESOLVED) {
+              short a = lv.getShort(lp[i]);
+              short b = rv.getShort(rp[i]);
+              state[i] =
+                  ComparisonDefinitions.lessThanInt16(a, b)
+                      ? -1
+                      : ComparisonDefinitions.greaterThanInt16(a, b) ? 1 : 0;
+            }
+          }
+        }
+        case INT8 -> {
+          for (int i = 0; i < n; i++) {
+            if (state[i] == UNRESOLVED) {
+              byte a = lv.getByte(lp[i]);
+              byte b = rv.getByte(rp[i]);
+              state[i] =
+                  ComparisonDefinitions.lessThanInt8(a, b)
+                      ? -1
+                      : ComparisonDefinitions.greaterThanInt8(a, b) ? 1 : 0;
+            }
+          }
+        }
+        case UINT64 -> {
+          for (int i = 0; i < n; i++) {
+            if (state[i] == UNRESOLVED) {
+              long a = lv.getLong(lp[i]);
+              long b = rv.getLong(rp[i]);
+              state[i] =
+                  ComparisonDefinitions.lessThanUInt64(a, b)
+                      ? -1
+                      : ComparisonDefinitions.greaterThanUInt64(a, b) ? 1 : 0;
+            }
+          }
+        }
+        case UINT32 -> {
+          for (int i = 0; i < n; i++) {
+            if (state[i] == UNRESOLVED) {
+              int a = lv.getInt(lp[i]);
+              int b = rv.getInt(rp[i]);
+              state[i] =
+                  ComparisonDefinitions.lessThanUInt32(a, b)
+                      ? -1
+                      : ComparisonDefinitions.greaterThanUInt32(a, b) ? 1 : 0;
+            }
+          }
+        }
+        case UINT16 -> {
+          for (int i = 0; i < n; i++) {
+            if (state[i] == UNRESOLVED) {
+              short a = lv.getShort(lp[i]);
+              short b = rv.getShort(rp[i]);
+              state[i] =
+                  ComparisonDefinitions.lessThanUInt16(a, b)
+                      ? -1
+                      : ComparisonDefinitions.greaterThanUInt16(a, b) ? 1 : 0;
+            }
+          }
+        }
+        case UINT8 -> {
+          for (int i = 0; i < n; i++) {
+            if (state[i] == UNRESOLVED) {
+              byte a = lv.getByte(lp[i]);
+              byte b = rv.getByte(rp[i]);
+              state[i] =
+                  ComparisonDefinitions.lessThanUInt8(a, b)
+                      ? -1
+                      : ComparisonDefinitions.greaterThanUInt8(a, b) ? 1 : 0;
+            }
+          }
+        }
+        case BOOL, FLOAT, DOUBLE, STRING, INTERNAL_ID ->
+            throw new IllegalStateException("no native ordered comparison for leaf " + id);
+      }
     } else {
       throw new IllegalStateException("no native ordered comparison for leaf " + id);
     }
@@ -1480,7 +1584,7 @@ public final class NestedValues implements AutoCloseable {
       throw new IllegalStateException(
           "no native ordered comparison for "
               + shape.type()
-              + "; leaves must be BOOL, INT64,"
+              + "; leaves must be BOOL, an integer type,"
               + " DATE, STRING or INTERNAL_ID");
     }
   }

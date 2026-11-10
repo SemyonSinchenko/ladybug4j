@@ -531,7 +531,7 @@ class BinderScenarioTest {
     assertEquals(LogicalType.BOOL, q3.type());
     LiteralExpression id = (LiteralExpression) q3.children().get(1);
     assertEquals(LogicalType.INT64, id.type());
-    assertEquals(new BoundValue.Int64Value(962077547172L), id.value());
+    assertEquals(BoundValue.IntegerValue.int64(962077547172L), id.value());
     ScalarFunctionExpression q7 =
         (ScalarFunctionExpression) match(benchmark(7)).predicate().orElseThrow();
     assertEquals(ExpressionType.AND, q7.expressionType());

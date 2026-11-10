@@ -21,10 +21,11 @@ public final class ExpressionContracts {
           "LBJ-expression-evaluator",
           Set.of(StateOwnership.WORKER_LOCAL),
           "literal, reference, function, CASE, lambda parameter, and list lambda evaluators for"
-              + " the implemented overloads (the six comparisons over BOOL, INT64, DATE, STRING,"
-              + " INTERNAL_ID, and query-admitted LIST, ARRAY, STRUCT, MAP and UNION values,"
-              + " three-valued AND, OR and NOT, IS NULL, IS NOT NULL, CONTAINS, checked INT64 +, -,"
-              + " *, /, % and negation, string-to-date conversion, the"
+              + " the implemented overloads (the six comparisons over BOOL, every integer width,"
+              + " DATE, STRING, INTERNAL_ID, and query-admitted LIST, ARRAY, STRUCT, MAP and UNION"
+              + " values, three-valued AND, OR and NOT, IS NULL, IS NOT NULL, CONTAINS, checked +,"
+              + " -, *, /, % and negation and the casts of every integer width, string-to-date"
+              + " conversion, the"
               + " list functions of change 109, and the struct, map and union functions of change"
               + " 112, where map keys and values keep fixed-width nulls, extracting an inactive"
               + " union member is null, and a null map key never matches MAP_EXTRACT, three"

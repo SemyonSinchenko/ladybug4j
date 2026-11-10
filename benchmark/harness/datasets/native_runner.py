@@ -140,8 +140,8 @@ NULL_WORD = 0x6E756C6C6E756C6C
 CANONICAL_NAN = 0x7FF8000000000000
 FNV_OFFSET_BASIS = 0xCBF29CE484222325
 FNV_PRIME = 0x100000001B3
-SIGNED_TYPES = ("INT64", "INT32", "INT16", "INT8", "UINT64", "UINT32", "UINT16", "UINT8", "DATE",
-                "TIMESTAMP")
+SIGNED_TYPES = ("INT64", "SERIAL", "INT32", "INT16", "INT8", "UINT64", "UINT32", "UINT16", "UINT8",
+                "DATE", "TIMESTAMP")
 
 
 def mix(z: int) -> int:
@@ -1075,6 +1075,14 @@ class Native:
         }
         if type_name in simple:
             return scalar(*simple[type_name])
+        if type_name == "SERIAL":
+            # lbug_value_get_int64 rejects a SERIAL value at v0.22.1; its text is the int64.
+            def serial(value):
+                out = lib.lbug_value_to_string(ref(value))
+                raw = ctypes.string_at(out)
+                lib.lbug_destroy_string(ctypes.c_void_p(out))
+                return int(raw.decode())
+            return serial
         if type_name == "STRING":
             return text(lib.lbug_value_get_string, lambda raw: raw)
         if type_name == "DECIMAL":

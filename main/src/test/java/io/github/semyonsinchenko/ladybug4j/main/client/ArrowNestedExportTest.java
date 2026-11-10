@@ -362,10 +362,10 @@ class ArrowNestedExportTest {
     }
     for (LogicalType type :
         List.of(
-            LogicalType.list(LogicalType.of(LogicalTypeId.INT32)),
-            LogicalType.list(LogicalType.list(LogicalType.of(LogicalTypeId.INT32))),
+            LogicalType.list(LogicalType.of(LogicalTypeId.FLOAT)),
+            LogicalType.list(LogicalType.list(LogicalType.of(LogicalTypeId.FLOAT))),
             LogicalType.struct(
-                List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.INT32)))),
+                List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.FLOAT)))),
             LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.DOUBLE)),
             LogicalType.union(
                 List.of(

@@ -190,14 +190,15 @@ public final class ListWriter implements AutoCloseable {
    * Appends the {@code count} {@code INT64} elements {@code first, first + step, ...}, all valid.
    * The caller has checked that the sequence neither overflows nor exceeds the element limit.
    */
-  public void appendInt64Sequence(long first, long step, int count) {
+  public void appendIntegerSequence(long first, long step, int count) {
     if (count == 0) {
       return;
     }
+    int width = layout.child(0).byteWidth();
     if (layout.child(0).form() != VectorLayout.Form.FIXED_WIDTH
-        || layout.child(0).byteWidth() != Long.BYTES
+        || (width != Long.BYTES && width != Integer.BYTES && width != Short.BYTES && width != 1)
         || fixedSize >= 0) {
-      throw new IllegalStateException("an INT64 sequence needs an INT64 list: " + layout);
+      throw new IllegalStateException("an integer sequence needs an integer list: " + layout);
     }
     reserve(count);
     ValueVector values = target.child(0);
@@ -206,10 +207,31 @@ public final class ListWriter implements AutoCloseable {
     target.ensureChildCapacity(0, end);
     values.setBaseAndCount(0, end);
     MemorySegment data = values.dataSnapshot();
+    // Each element is the sequence value truncated to the list's width; the range count keeps
+    // every value inside the element type, so the truncation is exact. One loop per width keeps
+    // the width dispatch out of the element loop.
     long value = first;
-    for (int i = 0; i < count; i++) {
-      data.set(NativeLayouts.LE_LONG, (long) (start + i) << 3, value);
-      value += step;
+    switch (width) {
+      case Long.BYTES -> {
+        for (int i = start; i < end; i++, value += step) {
+          data.set(NativeLayouts.LE_LONG, (long) i << 3, value);
+        }
+      }
+      case Integer.BYTES -> {
+        for (int i = start; i < end; i++, value += step) {
+          data.set(NativeLayouts.LE_INT, (long) i << 2, (int) value);
+        }
+      }
+      case Short.BYTES -> {
+        for (int i = start; i < end; i++, value += step) {
+          data.set(NativeLayouts.LE_SHORT, (long) i << 1, (short) value);
+        }
+      }
+      default -> {
+        for (int i = start; i < end; i++, value += step) {
+          data.set(java.lang.foreign.ValueLayout.JAVA_BYTE, i, (byte) value);
+        }
+      }
     }
     // Synthesized values, not copied data: no copied bytes.
     Validity.fillRange(values.validityForCopy(), start, end, true);

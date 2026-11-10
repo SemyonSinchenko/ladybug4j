@@ -82,7 +82,7 @@ class InMemoryNestedPropertyBinderTest {
                 .build(),
             "T",
             "s",
-            LogicalType.list(LogicalType.of(LogicalTypeId.INT32)));
+            LogicalType.list(LogicalType.of(LogicalTypeId.FLOAT)));
     UnsupportedFeatureException failure =
         assertThrows(
             UnsupportedFeatureException.class,
@@ -100,9 +100,9 @@ class InMemoryNestedPropertyBinderTest {
   void structAndMapProjectionsFollowTheCompleteSchema() {
     LogicalType structInt64 =
         LogicalType.struct(List.of(new LogicalType.StructField("a", LogicalType.INT64)));
-    LogicalType structInt32 =
+    LogicalType structFloat =
         LogicalType.struct(
-            List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.INT32))));
+            List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.FLOAT))));
     CatalogSnapshot catalog =
         InMemoryTables.withPropertyType(
             new TestCatalog()
@@ -136,7 +136,7 @@ class InMemoryNestedPropertyBinderTest {
                 .build(),
             "T",
             "s",
-            structInt32);
+            structFloat);
     UnsupportedFeatureException failure =
         assertThrows(
             UnsupportedFeatureException.class,

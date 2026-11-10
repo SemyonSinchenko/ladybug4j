@@ -10,6 +10,8 @@ CSV query captures, mutation offsets for negative fixtures, and a required-case 
 Usage:
     python3 tools/generate-index-fixtures.py           # (re)generate fixtures + manifest
     python3 tools/generate-index-fixtures.py --check   # verify hashes, mutations, and coverage
+    python3 tools/generate-index-fixtures.py --database index-int-keys-db
+                                                       # rebuild only the integer-key database
 """
 
 from __future__ import annotations
@@ -919,9 +921,153 @@ def generate() -> int:
         }
         write_manifest(manifest, target_db)
         print(f"wrote {MANIFEST.relative_to(REPO)}")
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+    return generate_int_keys_only()
+
+
+
+# ---------------------------------------------------------------------------
+# index-int-keys-db (change 121): SERIAL, INT16 and UINT32 primary keys
+# ---------------------------------------------------------------------------
+
+INT_KEYS_DB = "index-int-keys-db"
+INT_KEYS_ROWS = 300
+# (table, key type, key of row r); every table also has `v INT64 = r`.
+INT_KEY_TABLES = [
+    ("T", "SERIAL", lambda r: r),
+    ("N16", "INT16", lambda r: r * 211 - 32000),
+    ("U32", "UINT32", lambda r: 4294967295 - r * 7),
+]
+# Ladybug4j reads only the INT64 hash layout, which SERIAL shares; the other widths are SCAN.
+INT_KEY_LADYBUG4J_FORM = {"SERIAL": "NATIVE", "INT16": "SCAN", "UINT32": "SCAN"}
+
+
+def int_keys_script(csv_dir: Path) -> str:
+    lines = []
+    for table, key_type, key in INT_KEY_TABLES:
+        lines.append(f"CREATE NODE TABLE {table}(id {key_type}, v INT64, PRIMARY KEY(id));")
+        path = csv_dir / f"{table}.csv"
+        if key_type == "SERIAL":
+            path.write_text("".join(f"{r}\n" for r in range(INT_KEYS_ROWS)))
+            lines.append(f"COPY {table}(v) FROM '{path}' (parallel=false);")
+        else:
+            path.write_text("".join(f"{key(r)},{r}\n" for r in range(INT_KEYS_ROWS)))
+            lines.append(f"COPY {table} FROM '{path}' (parallel=false);")
+    return "\n".join(lines + ["CHECKPOINT;", ":quit", ""])
+
+
+def int_keys_lookup_keys(table: str, key) -> list:
+    """Present keys at the first, a middle and the last row, plus one absent key."""
+    absent = {"T": INT_KEYS_ROWS + 5, "N16": 32767, "U32": 0}[table]
+    return [key(0), key(INT_KEYS_ROWS // 2), key(INT_KEYS_ROWS - 1), absent]
+
+
+def int_keys_record(binary: Path, db: Path, history: Path) -> dict:
+    decoder = load_decoder()
+    decoded = decoder.decode_database(db)
+    for index in decoded["indexes"]:
+        table = next(t for t in decoded["tables"].values() if t["tableId"] == index["tableId"])
+        info = next(i for i in table["indexes"] if i["name"] == index["name"])
+        index["_bufferHex"] = info["buffer"].hex()
+    tables = []
+    for table, key_type, key in INT_KEY_TABLES:
+        index = next((i for i in decoded["indexes"]
+                      if i["tableName"] == table and i["name"] == "_PK"), None)
+        if index is None or index["type"] != "HASH" or not index["primary"]:
+            die(f"{INT_KEYS_DB}.{table}: no primary HASH index")
+        content = index["content"]
+        by_key = {}
+        for entry in content["entries"]:
+            by_key.setdefault(entry["key"], []).append(entry["offset"])
+        if sorted(by_key) != sorted(key(r) for r in range(INT_KEYS_ROWS)) or \
+                any(by_key[key(r)] != [r] for r in range(INT_KEYS_ROWS)):
+            die(f"{INT_KEYS_DB}.{table}: decoded hash entries disagree with the recipe")
+        cases = [{"key": k, "expectedOffsets": by_key.get(k, [])}
+                 for k in int_keys_lookup_keys(table, key)]
+        captures = []
+        for case in cases:
+            statement = f"MATCH (n:{table}) WHERE n.id = {case['key']} RETURN n.id, n.v;"
+            header, rows = run_query(binary, db, history, statement)
+            if [int(row[1]) for row in rows] != case["expectedOffsets"]:
+                die(f"{INT_KEYS_DB}: {statement} returned {rows}, decoder offsets "
+                    f"{case['expectedOffsets']}")
+            captures.append({"statement": statement, "columns": header, "rows": rows})
+        tables.append({
+            "table": table,
+            "keyType": key_type,
+            "tableId": index["tableId"],
+            "keyTypeCodes": index["keyTypeCodes"],
+            "storageInfoHex": index["_bufferHex"],
+            "validEntryCount": content.get("validEntryCount", 0),
+            "ladybug4jForm": INT_KEY_LADYBUG4J_FORM[key_type],
+            "lookupCases": cases,
+            "captures": captures,
+        })
+    return {
+        "description": f"three node tables of {INT_KEYS_ROWS} rows with a SERIAL, an INT16 and a "
+                       "UINT32 primary key and v INT64 = row index, loaded by serial COPY; the "
+                       "native HASH index of each is decoded by tools/index-reference-decoder.py",
+        "statements": [f"CREATE NODE TABLE {t}(id {k}, v INT64, PRIMARY KEY(id));"
+                       for t, k, _ in INT_KEY_TABLES],
+        "keyRules": {"T": "id = row (SERIAL)", "N16": "id = row * 211 - 32000",
+                     "U32": "id = 4294967295 - row * 7"},
+        "dbFile": {"path": INT_KEYS_DB, "sha256": sha256_file(db), "size": db.stat().st_size},
+        "tables": tables,
+    }
+
+
+def generate_int_keys_only() -> int:
+    """Builds index-int-keys-db and merges its record into the manifest; index-db is untouched."""
+    binary = oracle_binary()
+    manifest = json.loads(MANIFEST.read_text())
+    temp_dir = Path(tempfile.mkdtemp(prefix="lbug-index-int-keys-"))
+    try:
+        db = temp_dir / INT_KEYS_DB
+        history = temp_dir / "cli-history"
+        history.mkdir()
+        script_path = temp_dir / "build.cypher"
+        script_path.write_text(int_keys_script(temp_dir))
+        run_script(binary, db, history, "")
+        leftovers = sorted(p.name for p in temp_dir.glob(INT_KEYS_DB + ".*"))
+        if leftovers:
+            die(f"{INT_KEYS_DB}: leftover artifacts after clean close: {leftovers}")
+        target = FIXTURE_ROOT / INT_KEYS_DB
+        shutil.copyfile(db, target)
+        record = int_keys_record(binary, target, history)
+        manifest["databases"][INT_KEYS_DB] = record
+        manifest["files"][INT_KEYS_DB] = {"sha256": sha256_file(target),
+                                          "size": target.stat().st_size}
+        MANIFEST.write_text(json.dumps(manifest, indent=2, sort_keys=False) + "\n")
+        print(f"wrote {INT_KEYS_DB} into {MANIFEST.relative_to(REPO)}")
         return 0
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def check_int_keys(manifest: dict) -> None:
+    record = manifest["databases"].get(INT_KEYS_DB)
+    if record is None:
+        die(f"manifest lacks {INT_KEYS_DB}")
+    db = FIXTURE_ROOT / INT_KEYS_DB
+    if sha256_file(db) != record["dbFile"]["sha256"]:
+        die(f"{INT_KEYS_DB}: database hash mismatch")
+    decoded = load_decoder().decode_database(db)
+    for table in record["tables"]:
+        key_type = table["keyType"]
+        index = next(i for i in decoded["indexes"]
+                     if i["tableName"] == table["table"] and i["name"] == "_PK")
+        by_key = {}
+        for entry in index["content"]["entries"]:
+            by_key.setdefault(entry["key"], []).append(entry["offset"])
+        for case in table["lookupCases"]:
+            if by_key.get(case["key"], []) != case["expectedOffsets"]:
+                die(f"{INT_KEYS_DB}.{table['table']}: decoded lookup of {case['key']} drifted")
+        if table["ladybug4jForm"] != INT_KEY_LADYBUG4J_FORM[key_type]:
+            die(f"{INT_KEYS_DB}.{table['table']}: recorded Ladybug4j form drifted")
+        for capture, case in zip(table["captures"], table["lookupCases"]):
+            if [int(row[1]) for row in capture["rows"]] != case["expectedOffsets"]:
+                die(f"{INT_KEYS_DB}.{table['table']}: capture disagrees with its lookup case")
 
 
 def check() -> int:
@@ -962,6 +1108,7 @@ def check() -> int:
         data[offset:offset + len(new)] = new
         if sha256_bytes(bytes(data)) != negative["sha256"]:
             die(f"negative {negative['name']}: mutation hash mismatch")
+    check_int_keys(manifest)
     print("index fixtures OK")
     return 0
 
@@ -969,8 +1116,14 @@ def check() -> int:
 def main(argv) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--database", choices=[INT_KEYS_DB],
+                        help="regenerate only this database and merge it into the manifest")
     args = parser.parse_args(argv)
-    return check() if args.check else generate()
+    if args.check:
+        return check()
+    if args.database == INT_KEYS_DB:
+        return generate_int_keys_only()
+    return generate()
 
 
 if __name__ == "__main__":

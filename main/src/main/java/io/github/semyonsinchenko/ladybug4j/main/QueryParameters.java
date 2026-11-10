@@ -2,6 +2,8 @@ package io.github.semyonsinchenko.ladybug4j.main;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.function.IntegerRanges;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
 import java.time.LocalDate;
 import java.util.Collections;
@@ -10,10 +12,10 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Query parameter values by name: an untyped null, {@code BOOL}, {@code INT64}, {@code DATE} or
- * {@code STRING}. Each {@code with} method returns a copy with one value set or replaced; a name is
- * the text after {@code $}, so {@code $`my p`} is named {@code `my p`} with its backquotes, as
- * native names it.
+ * Query parameter values by name: an untyped null, {@code BOOL}, an integer of any width from
+ * {@code INT8} to {@code UINT64}, {@code DATE} or {@code STRING}. Each {@code with} method returns
+ * a copy with one value set or replaced; a name is the text after {@code $}, so {@code $`my p`} is
+ * named {@code `my p`} with its backquotes, as native names it.
  *
  * <p>Values given to {@link Connection#prepare(String, QueryParameters)} bind the statement and are
  * its defaults; values given to {@link Connection#execute(PreparedStatement, QueryParameters)}
@@ -25,7 +27,7 @@ public final class QueryParameters {
 
   private static final QueryParameters EMPTY = new QueryParameters(Map.of());
 
-  /** Values as {@code null} (untyped null), {@code Boolean}, {@code Long}, dates or strings. */
+  /** Values as {@code null} (untyped null), {@code Boolean}, typed integers, dates or strings. */
   private final Map<String, Object> values;
 
   private QueryParameters(Map<String, Object> values) {
@@ -47,7 +49,62 @@ public final class QueryParameters {
   }
 
   public QueryParameters withInt64(String name, long value) {
-    return with(name, value);
+    return with(name, BoundValue.IntegerValue.int64(value));
+  }
+
+  /**
+   * @throws IllegalArgumentException for a value outside the {@code INT32} range
+   */
+  public QueryParameters withInt32(String name, long value) {
+    return withInteger(name, LogicalTypeId.INT32, value);
+  }
+
+  /**
+   * @throws IllegalArgumentException for a value outside the {@code INT16} range
+   */
+  public QueryParameters withInt16(String name, long value) {
+    return withInteger(name, LogicalTypeId.INT16, value);
+  }
+
+  /**
+   * @throws IllegalArgumentException for a value outside the {@code INT8} range
+   */
+  public QueryParameters withInt8(String name, long value) {
+    return withInteger(name, LogicalTypeId.INT8, value);
+  }
+
+  /** A {@code UINT64} value given as its 64 bits: {@code -1} is 2^64 − 1. */
+  public QueryParameters withUInt64(String name, long bits) {
+    return with(name, new BoundValue.IntegerValue(LogicalTypeId.UINT64, bits));
+  }
+
+  /**
+   * @throws IllegalArgumentException for a value outside the {@code UINT32} range
+   */
+  public QueryParameters withUInt32(String name, long value) {
+    return withInteger(name, LogicalTypeId.UINT32, value);
+  }
+
+  /**
+   * @throws IllegalArgumentException for a value outside the {@code UINT16} range
+   */
+  public QueryParameters withUInt16(String name, long value) {
+    return withInteger(name, LogicalTypeId.UINT16, value);
+  }
+
+  /**
+   * @throws IllegalArgumentException for a value outside the {@code UINT8} range
+   */
+  public QueryParameters withUInt8(String name, long value) {
+    return withInteger(name, LogicalTypeId.UINT8, value);
+  }
+
+  private QueryParameters withInteger(String name, LogicalTypeId type, long value) {
+    if (!IntegerRanges.contains(type, java.math.BigInteger.valueOf(value))) {
+      throw new IllegalArgumentException(
+          "parameter " + name + ": " + value + " is outside the " + type + " range");
+    }
+    return with(name, new BoundValue.IntegerValue(type, value));
   }
 
   /**
@@ -113,7 +170,7 @@ public final class QueryParameters {
             switch (entry.getValue()) {
               case null -> new BoundValue.NullValue();
               case Boolean b -> new BoundValue.BooleanValue(b);
-              case Long l -> new BoundValue.Int64Value(l);
+              case BoundValue.IntegerValue integer -> integer;
               case LocalDate date -> new BoundValue.DateValue((int) date.toEpochDay());
               case String text -> new BoundValue.StringValue(strings.encode(text));
               default -> throw new IllegalStateException("parameter value " + entry.getValue());

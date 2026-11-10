@@ -63,7 +63,7 @@ public final class ParameterValues {
     return switch (value) {
       case BoundValue.NullValue _ -> LogicalType.ANY;
       case BoundValue.BooleanValue _ -> LogicalType.BOOL;
-      case BoundValue.Int64Value _ -> LogicalType.INT64;
+      case BoundValue.IntegerValue integer -> LogicalType.of(integer.type());
       case BoundValue.DateValue _ -> LogicalType.DATE;
       case BoundValue.StringValue _ -> LogicalType.STRING;
       case BoundValue.Int128Value _, BoundValue.StringListValue _ ->

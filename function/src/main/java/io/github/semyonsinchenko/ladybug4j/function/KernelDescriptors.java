@@ -19,6 +19,39 @@ import java.util.Optional;
  */
 public final class KernelDescriptors {
 
+  /** The physical integer widths with kernels, signed then unsigned. */
+  private static final List<PhysicalTypeId> INTEGER_WIDTHS =
+      List.of(
+          PhysicalTypeId.INT64,
+          PhysicalTypeId.INT32,
+          PhysicalTypeId.INT16,
+          PhysicalTypeId.INT8,
+          PhysicalTypeId.UINT64,
+          PhysicalTypeId.UINT32,
+          PhysicalTypeId.UINT16,
+          PhysicalTypeId.UINT8);
+
+  /** The widths change 121 adds to the original {@code INT64} and {@code INT32} kernels. */
+  private static final List<PhysicalTypeId> NARROW_AND_UNSIGNED =
+      List.of(
+          PhysicalTypeId.INT16,
+          PhysicalTypeId.INT8,
+          PhysicalTypeId.UINT64,
+          PhysicalTypeId.UINT32,
+          PhysicalTypeId.UINT16,
+          PhysicalTypeId.UINT8);
+
+  /** The widths whose ranges change 121 adds next to the original {@code INT64} range. */
+  private static final List<PhysicalTypeId> NARROW_AND_UNSIGNED_AND_INT32 =
+      List.of(
+          PhysicalTypeId.INT32,
+          PhysicalTypeId.INT16,
+          PhysicalTypeId.INT8,
+          PhysicalTypeId.UINT64,
+          PhysicalTypeId.UINT32,
+          PhysicalTypeId.UINT16,
+          PhysicalTypeId.UINT8);
+
   private static final List<KernelDescriptor> ALL = build();
 
   private KernelDescriptors() {}
@@ -185,7 +218,26 @@ public final class KernelDescriptors {
             VectorCapability.SCALAR_ONLY,
             16,
             "src/common/types/date_t.cpp"));
+    // The integer widths of change 121 follow the original compared types, so earlier descriptors
+    // keep their table positions.
+    for (ScalarImplementation comparison : comparisons) {
+      for (PhysicalTypeId type : NARROW_AND_UNSIGNED) {
+        table.add(
+            descriptor(
+                comparison,
+                comparisonDefinition(comparison, type),
+                List.of(type, type),
+                PhysicalTypeId.BOOL,
+                NullRule.PROPAGATE,
+                ErrorBehavior.NEVER,
+                VectorCapability.PRIMITIVE_LANES,
+                1,
+                "src/include/function/comparison/comparison_functions.h"));
+      }
+    }
     arithmeticDescriptors(table);
+    integerArithmeticDescriptors(table);
+    castDescriptors(table);
     listDescriptors(table, comparisons);
     nestedDescriptors(table, comparisons);
     pathDescriptors(table);
@@ -204,6 +256,10 @@ public final class KernelDescriptors {
           aggregate(ScalarImplementation.COUNT, List.of(type), PhysicalTypeId.INT64, "count"));
     }
     table.add(aggregate(ScalarImplementation.COUNT, List.of(), PhysicalTypeId.INT64, "count_star"));
+    for (PhysicalTypeId type : NARROW_AND_UNSIGNED) {
+      table.add(
+          aggregate(ScalarImplementation.COUNT, List.of(type), PhysicalTypeId.INT64, "count"));
+    }
     table.add(
         aggregate(
             ScalarImplementation.SUM, List.of(PhysicalTypeId.INT64), PhysicalTypeId.INT128, "sum"));
@@ -218,6 +274,22 @@ public final class KernelDescriptors {
               PhysicalTypeId.INT64,
               PhysicalTypeId.INT32,
               PhysicalTypeId.STRING)) {
+        table.add(aggregate(minOrMax, List.of(type), type, "min_max"));
+      }
+    }
+    // Change 121: a signed width sums to INT128; an unsigned one's UINT128 sum is not a query type.
+    for (PhysicalTypeId type :
+        List.of(PhysicalTypeId.INT32, PhysicalTypeId.INT16, PhysicalTypeId.INT8)) {
+      table.add(aggregate(ScalarImplementation.SUM, List.of(type), PhysicalTypeId.INT128, "sum"));
+    }
+    for (PhysicalTypeId type : INTEGER_WIDTHS) {
+      if (type != PhysicalTypeId.INT64) {
+        table.add(aggregate(ScalarImplementation.AVG, List.of(type), PhysicalTypeId.DOUBLE, "avg"));
+      }
+    }
+    for (ScalarImplementation minOrMax :
+        List.of(ScalarImplementation.MIN, ScalarImplementation.MAX)) {
+      for (PhysicalTypeId type : NARROW_AND_UNSIGNED) {
         table.add(aggregate(minOrMax, List.of(type), type, "min_max"));
       }
     }
@@ -379,6 +451,25 @@ public final class KernelDescriptors {
             list,
             WRITES_LIST,
             "src/function/list/list_range_function.cpp"));
+    for (PhysicalTypeId type : NARROW_AND_UNSIGNED_AND_INT32) {
+      String suffix = integerSuffix(type);
+      table.add(
+          listDescriptor(
+              ScalarImplementation.RANGE,
+              "range" + suffix,
+              List.of(type, type),
+              list,
+              WRITES_LIST,
+              "src/function/list/list_range_function.cpp"));
+      table.add(
+          listDescriptor(
+              ScalarImplementation.RANGE,
+              "rangeWithStep" + suffix,
+              List.of(type, type, type),
+              list,
+              WRITES_LIST,
+              "src/function/list/list_range_function.cpp"));
+    }
     for (ScalarImplementation lambda :
         List.of(ScalarImplementation.LIST_TRANSFORM, ScalarImplementation.LIST_FILTER)) {
       table.add(
@@ -872,6 +963,165 @@ public final class KernelDescriptors {
             "src/function/arithmetic/negate.cpp"));
   }
 
+  private static boolean unsignedWidth(PhysicalTypeId type) {
+    return type == PhysicalTypeId.UINT64
+        || type == PhysicalTypeId.UINT32
+        || type == PhysicalTypeId.UINT16
+        || type == PhysicalTypeId.UINT8;
+  }
+
+  /**
+   * The checked arithmetic of every integer width other than {@code INT64} (change 121), over the
+   * width's own definitions. Unsigned negation wraps, so it never fails.
+   */
+  private static void integerArithmeticDescriptors(List<KernelDescriptor> table) {
+    record Arithmetic(ScalarImplementation implementation, String method, String source) {}
+    List<Arithmetic> binary =
+        List.of(
+            new Arithmetic(ScalarImplementation.ADD, "add", "src/function/arithmetic/add.cpp"),
+            new Arithmetic(
+                ScalarImplementation.SUBTRACT, "subtract", "src/function/arithmetic/subtract.cpp"),
+            new Arithmetic(
+                ScalarImplementation.MULTIPLY, "multiply", "src/function/arithmetic/multiply.cpp"),
+            new Arithmetic(
+                ScalarImplementation.DIVIDE, "divide", "src/function/arithmetic/divide.cpp"),
+            new Arithmetic(
+                ScalarImplementation.MODULO, "modulo", "src/function/arithmetic/modulo.cpp"));
+    for (PhysicalTypeId type : INTEGER_WIDTHS) {
+      if (type == PhysicalTypeId.INT64) {
+        continue;
+      }
+      String suffix = integerSuffix(type);
+      for (Arithmetic arithmetic : binary) {
+        boolean divides =
+            arithmetic.implementation() == ScalarImplementation.DIVIDE
+                || arithmetic.implementation() == ScalarImplementation.MODULO;
+        table.add(
+            descriptor(
+                arithmetic.implementation(),
+                new KernelMethod("ArithmeticDefinitions", arithmetic.method() + suffix),
+                List.of(type, type),
+                type,
+                NullRule.PROPAGATE,
+                divides ? ErrorBehavior.RUNTIME : ErrorBehavior.OVERFLOW,
+                VectorCapability.PRIMITIVE_LANES,
+                1,
+                arithmetic.source()));
+      }
+      table.add(
+          descriptor(
+              ScalarImplementation.NEGATE,
+              new KernelMethod("ArithmeticDefinitions", "negate" + suffix),
+              List.of(type),
+              type,
+              NullRule.PROPAGATE,
+              unsignedWidth(type) ? ErrorBehavior.NEVER : ErrorBehavior.OVERFLOW,
+              VectorCapability.PRIMITIVE_LANES,
+              1,
+              "src/function/arithmetic/negate.cpp"));
+    }
+  }
+
+  /**
+   * The casts between integer widths (change 121): one descriptor per source and target width, the
+   * target's cast implementation over the source's physical type. A narrowing cast fails as {@code
+   * OVERFLOW}. A same-width descriptor is the identity of {@code TO_<T>} over a {@code T} argument,
+   * and of the cast between {@code SERIAL} and {@code INT64}.
+   */
+  private static void castDescriptors(List<KernelDescriptor> table) {
+    for (PhysicalTypeId target : INTEGER_WIDTHS) {
+      ScalarImplementation implementation = castImplementation(target);
+      for (PhysicalTypeId source : INTEGER_WIDTHS) {
+        table.add(
+            descriptor(
+                implementation,
+                new KernelMethod(
+                    "CastDefinitions",
+                    "cast" + integerSuffix(source) + "To" + integerSuffix(target)),
+                List.of(source),
+                target,
+                NullRule.PROPAGATE,
+                narrows(source, target) ? ErrorBehavior.OVERFLOW : ErrorBehavior.NEVER,
+                VectorCapability.PRIMITIVE_LANES,
+                1,
+                "src/include/function/cast/functions/cast_functions.h"));
+      }
+    }
+  }
+
+  /** Whether some value of the {@code source} width is outside the {@code target} width. */
+  private static boolean narrows(PhysicalTypeId source, PhysicalTypeId target) {
+    if (source == target) {
+      return false;
+    }
+    if (unsignedWidth(source) == unsignedWidth(target)) {
+      return source.width() > target.width();
+    }
+    // Signed to unsigned loses the negatives; unsigned to signed needs a strictly wider target.
+    return unsignedWidth(target) || source.width() >= target.width();
+  }
+
+  private static ScalarImplementation castImplementation(PhysicalTypeId target) {
+    return switch (target) {
+      case INT64 -> ScalarImplementation.CAST_TO_INT64;
+      case INT32 -> ScalarImplementation.CAST_TO_INT32;
+      case INT16 -> ScalarImplementation.CAST_TO_INT16;
+      case INT8 -> ScalarImplementation.CAST_TO_INT8;
+      case UINT64 -> ScalarImplementation.CAST_TO_UINT64;
+      case UINT32 -> ScalarImplementation.CAST_TO_UINT32;
+      case UINT16 -> ScalarImplementation.CAST_TO_UINT16;
+      case UINT8 -> ScalarImplementation.CAST_TO_UINT8;
+      case ANY,
+          BOOL,
+          INT128,
+          DOUBLE,
+          FLOAT,
+          INTERVAL,
+          INTERNAL_ID,
+          ALP_EXCEPTION_FLOAT,
+          ALP_EXCEPTION_DOUBLE,
+          UINT128,
+          STRING,
+          JSON,
+          LIST,
+          ARRAY,
+          STRUCT,
+          POINTER ->
+          throw new IllegalArgumentException(target + " is not an integer width");
+    };
+  }
+
+  /** The definition-name suffix of an integer width. */
+  private static String integerSuffix(PhysicalTypeId type) {
+    return switch (type) {
+      case INT64 -> "Int64";
+      case INT32 -> "Int32";
+      case INT16 -> "Int16";
+      case INT8 -> "Int8";
+      case UINT64 -> "UInt64";
+      case UINT32 -> "UInt32";
+      case UINT16 -> "UInt16";
+      case UINT8 -> "UInt8";
+      case ANY,
+          BOOL,
+          INT128,
+          DOUBLE,
+          FLOAT,
+          INTERVAL,
+          INTERNAL_ID,
+          ALP_EXCEPTION_FLOAT,
+          ALP_EXCEPTION_DOUBLE,
+          UINT128,
+          STRING,
+          JSON,
+          LIST,
+          ARRAY,
+          STRUCT,
+          POINTER ->
+          throw new IllegalArgumentException(type + " is not an integer width");
+    };
+  }
+
   /** The definition method name of a comparison over one physical type. */
   private static KernelMethod comparisonDefinition(
       ScalarImplementation comparison, PhysicalTypeId type) {
@@ -895,6 +1145,14 @@ public final class KernelDescriptors {
               DIVIDE,
               MODULO,
               NEGATE,
+              CAST_TO_INT64,
+              CAST_TO_INT32,
+              CAST_TO_INT16,
+              CAST_TO_INT8,
+              CAST_TO_UINT64,
+              CAST_TO_UINT32,
+              CAST_TO_UINT16,
+              CAST_TO_UINT8,
               CONTAINS,
               TO_DATE,
               COUNT,
@@ -942,17 +1200,10 @@ public final class KernelDescriptors {
     String suffix =
         switch (type) {
           case BOOL -> "Bool";
-          case INT64 -> "Int64";
-          case INT32 -> "Int32";
+          case INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8 -> integerSuffix(type);
           case STRING -> "String";
           case INTERNAL_ID -> "InternalId";
           case ANY,
-              INT16,
-              INT8,
-              UINT64,
-              UINT32,
-              UINT16,
-              UINT8,
               INT128,
               DOUBLE,
               FLOAT,

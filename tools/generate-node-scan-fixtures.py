@@ -5,7 +5,7 @@ Stdlib-only. The databases are created by the released Ladybug v0.22.1 CLI oracl
 recorded in .build-cache/oracle-v0.22.1/oracle-identity.json; the generator asserts
 the oracle version, builds five databases under fixtures/native-v49/node-scan/
 (scan-db, scan-multi-group-db, scan-deletes-db, scan-multi-segment-string-db,
-scan-list-db),
+scan-list-db, scan-struct-db, int-widths-db),
 decodes their catalog and metadata sections with an embedded copy of the stage-06 reference decoder, captures expected
 oracle query outputs read-only (CSV output mode), derives negative fixtures by
 mutating copies of the database files at recorded byte offsets, and records
@@ -25,6 +25,7 @@ Usage:
     python3 tools/generate-node-scan-fixtures.py --database scan-multi-segment-string-db
                                                            # rebuild only that database
     python3 tools/generate-node-scan-fixtures.py --database scan-list-db
+    python3 tools/generate-node-scan-fixtures.py --database int-widths-db
 """
 
 from __future__ import annotations
@@ -705,15 +706,20 @@ def packing_info(comp: dict, physical: str) -> dict:
             "UINT64": 64, "UINT32": 32, "UINT16": 16, "UINT8": 8}.get(physical)
     if full is None:
         raise AssertionError(f"bitpacking not implemented here for {physical}")
+    # Native casts each difference and bound to the unsigned type U of the value width before
+    # measuring it. (U)(min - max) is never small when min < max, so the all-negative
+    # frame-of-reference branch is taken only for min == max; an all-negative range packs like a
+    # mixed-sign one.
+    mask = (1 << full) - 1
     has_negative = False
     offset = 0
     bit_width = 0
-    if mn > 0 and mx > 0 and bits_needed(mx - mn) < bits_needed(mx):
+    if mn > 0 and mx > 0 and bits_needed((mx - mn) & mask) < bits_needed(mx & mask):
         offset = mn
-        bit_width = bits_needed(mx - mn)
-    elif mn < 0 and mx < 0 and bits_needed(mn - mx) < bits_needed(mx & ((1 << 64) - 1)):
+        bit_width = bits_needed((mx - mn) & mask)
+    elif mn < 0 and mx < 0 and bits_needed((mn - mx) & mask) < bits_needed(mx & mask):
         offset = mx
-        bit_width = bits_needed(mn - mx) + 1
+        bit_width = bits_needed((mn - mx) & mask) + 1
         has_negative = True
     elif mn < 0:
         bit_width = bits_needed(max(abs(mn), abs(mx))) + 1
@@ -4404,6 +4410,368 @@ def generate_struct_only() -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------
+# int-widths-db (change 121): every integer width and SERIAL
+# ---------------------------------------------------------------------------
+
+INT_DB = "int-widths-db"
+INT_TABLE = "I"
+INT_CONSTANT_SERIAL_TABLE = "K"
+INT_ROWS = 3000
+INT_NULL_EVERY = 11
+INT_DELETES = [(10, 20), (2040, 2060), (2990, 3000)]
+INT_VALUES_FILE = f"{INT_DB}/expected-values.json"
+INT_VALUES_SCHEMA = "ladybug4j.int-widths-scan-expected-values/1"
+# (type, minimum, maximum) of every integer width.
+INT_WIDTH_RANGES = [
+    ("INT64", -(2**63), 2**63 - 1), ("INT32", -(2**31), 2**31 - 1),
+    ("INT16", -(2**15), 2**15 - 1), ("INT8", -(2**7), 2**7 - 1),
+    ("UINT64", 0, 2**64 - 1), ("UINT32", 0, 2**32 - 1),
+    ("UINT16", 0, 2**16 - 1), ("UINT8", 0, 2**8 - 1),
+]
+# Packing case -> the codec native must write for it, and for INTEGER_BITPACKING whether the
+# frame of reference uses an offset and sign extension (IntegerBitpacking<T>::getPackingInfo).
+INT_CASES = {
+    "pos": {"codec": "INTEGER_BITPACKING", "offset": "min", "hasNegative": False},
+    # Native's maximum-offset branch is unreachable for min < max (see packing_info), so an
+    # all-negative range is stored without an offset.
+    "neg": {"codec": "INTEGER_BITPACKING", "offset": "zero", "hasNegative": True},
+    "mix": {"codec": "INTEGER_BITPACKING", "offset": "zero", "hasNegative": True},
+    "full": {"codec": "UNCOMPRESSED"},
+    "const": {"codec": "CONSTANT"},
+}
+
+
+def int_columns() -> list:
+    """(column name, type, case) in declaration order after the SERIAL id."""
+    out = []
+    for type_name, low, _ in INT_WIDTH_RANGES:
+        for case in INT_CASES:
+            if low == 0 and case in ("neg", "mix"):
+                continue
+            out.append((f"{type_name.lower()}_{case}", type_name, case))
+    return out
+
+
+def int_value(type_name: str, case: str, column_index: int, row: int):
+    """The recipe value of one cell; None is null."""
+    if (row + column_index) % INT_NULL_EVERY == 0:
+        return None
+    _, low, high = next(r for r in INT_WIDTH_RANGES if r[0] == type_name)
+    if case == "pos":
+        start = high - high // 4
+        return start + row % (high - start + 1)
+    if case == "neg":
+        return -(row % 50) - 1
+    if case == "mix":
+        bound = min(high // 4, 1000)
+        return row % (2 * bound + 1) - bound
+    if case == "full":
+        return (low, high, low + row % 97, high - row % 97)[row % 4]
+    return high - 3
+
+
+def int_rows() -> list:
+    """Every row as [id, values...] in id order, before the deletes."""
+    columns = int_columns()
+    return [[row] + [int_value(t, case, i, row) for i, (_, t, case) in enumerate(columns)]
+            for row in range(INT_ROWS)]
+
+
+def int_deleted() -> set:
+    return {row for start, end in INT_DELETES for row in range(start, end)}
+
+
+def int_live_rows() -> list:
+    deleted = int_deleted()
+    return [row for row in int_rows() if row[0] not in deleted]
+
+
+def int_ddl() -> list:
+    columns = ", ".join(f"{name} {type_name}" for name, type_name, _ in int_columns())
+    return [f"CREATE NODE TABLE {INT_TABLE}(id SERIAL, {columns}, PRIMARY KEY(id));",
+            f"CREATE NODE TABLE {INT_CONSTANT_SERIAL_TABLE}(id SERIAL, v INT8, PRIMARY KEY(id));"]
+
+
+def int_delete_statement() -> str:
+    conditions = " OR ".join(f"(n.id >= {a} AND n.id < {b})" for a, b in INT_DELETES)
+    return f"MATCH (n:{INT_TABLE}) WHERE {conditions} DELETE n;"
+
+
+def build_int_db(binary: Path, db_path: Path, history_dir: Path, tmp_dir: Path) -> None:
+    """Session 1 creates both tables, loads I through a serial COPY (a parallel COPY assigns
+    rows to offsets in a nondeterministic order; SERIAL ids follow the offsets) and K with one
+    row; session 2 deletes INT_DELETES. Each session checkpoints."""
+    csv_path = tmp_dir / f"{db_path.parent.name}-{INT_TABLE}.csv"
+    with csv_path.open("w", newline="") as handle:
+        writer = csv.writer(handle)
+        for row in int_rows():
+            writer.writerow(["" if v is None else v for v in row[1:]])
+    names = ", ".join(name for name, _, _ in int_columns())
+    create = "\n".join(int_ddl() + [
+        f"COPY {INT_TABLE}({names}) FROM '{csv_path}' (parallel=false);",
+        f"CREATE (:{INT_CONSTANT_SERIAL_TABLE} {{v: 7}});",
+        "CHECKPOINT;", ":quit", ""])
+    tag = f"{db_path.parent.name}-{db_path.name}"
+    run_lbug_script(binary, db_path, create, history_dir, tmp_dir, f"{tag}-create")
+    assert_clean_close(db_path)
+    run_lbug_script(binary, db_path, int_delete_statement() + "\nCHECKPOINT;\n:quit\n",
+                    history_dir, tmp_dir, f"{tag}-delete")
+    assert_clean_close(db_path)
+
+
+def int_table_chunks(decoded: dict, table: str) -> list:
+    tid = tables_by_name(decoded)[table]
+    groups = decoded["walker"][tid]["groups"]
+    if len(groups) != 1:
+        die(f"{INT_DB}.{table}: expected one node group, got {len(groups)}")
+    return groups[0]["body"]["chunks"]
+
+
+def int_chunk_facts(decoded: dict) -> dict:
+    """Per column, each segment's codec, value count, null chunk, and for bit-packing the
+    BitpackInfo native derives from the segment's min/max."""
+    out = {}
+    for table, columns in ((INT_TABLE, [("id", "SERIAL", None)] + int_columns()),
+                           (INT_CONSTANT_SERIAL_TABLE, [("id", "SERIAL", None),
+                                                        ("v", "INT8", None)])):
+        chunks = int_table_chunks(decoded, table)
+        facts = {}
+        for (name, type_name, case), chunk in zip(columns, chunks):
+            physical = "INT64" if type_name == "SERIAL" else type_name
+            segments = []
+            for seg in chunk["segments"]:
+                comp = seg["meta"]["comp"]
+                record = {"codec": CODEC_NAMES.get(comp["alg"], f"UNKNOWN({comp['alg']})"),
+                          "numValues": seg["meta"]["numValues"],
+                          "hasNullChunk": seg["nullMeta"] is not None}
+                if comp["alg"] == 1:
+                    info = packing_info(comp, physical)
+                    record.update({"bitWidth": info["bitWidth"], "offset": str(info["offset"]),
+                                   "hasNegative": info["hasNegative"], "min": str(info["min"]),
+                                   "max": str(info["max"])})
+                elif comp["alg"] == 3:
+                    record["value"] = str(decode_storage_value(
+                        comp["min"], physical, signed=physical.startswith("INT")))
+                segments.append(record)
+            facts[name] = {"type": type_name, "case": case, "segments": segments}
+        out[table] = facts
+    return out
+
+
+def int_coverage_gaps(chunk_facts: dict) -> list:
+    """Every width needs a constant, a bit-packed and an uncompressed chunk with nulls, each case
+    its expected codec and frame of reference, and SERIAL a constant and a bit-packed chunk."""
+    gaps = []
+    by_type = {}
+    for table in chunk_facts.values():
+        for name, fact in table.items():
+            for seg in fact["segments"]:
+                by_type.setdefault(fact["type"], []).append(seg)
+            if fact["case"] is None:
+                continue
+            want = INT_CASES[fact["case"]]
+            for seg in fact["segments"]:
+                if seg["codec"] != want["codec"]:
+                    gaps.append(f"{name}: codec {seg['codec']}, expected {want['codec']}")
+                elif want["codec"] == "INTEGER_BITPACKING":
+                    expected_offset = {"min": seg["min"], "zero": "0"}[want["offset"]]
+                    if seg["offset"] != expected_offset or seg["hasNegative"] != \
+                            want["hasNegative"]:
+                        gaps.append(f"{name}: frame of reference {seg}")
+    for type_name, _, _ in INT_WIDTH_RANGES:
+        for codec in ("CONSTANT", "INTEGER_BITPACKING", "UNCOMPRESSED"):
+            if not any(s["codec"] == codec and s["hasNullChunk"] for s in by_type.get(type_name, [])):
+                gaps.append(f"{type_name}: no {codec} chunk with nulls")
+    for codec in ("CONSTANT", "INTEGER_BITPACKING"):
+        if not any(s["codec"] == codec for s in by_type.get("SERIAL", [])):
+            gaps.append(f"SERIAL: no {codec} chunk")
+    return gaps
+
+
+def int_decoded_rows(tfacts: dict) -> list:
+    """Live rows [id, values...] decoded from the bytes, skipping deleted offsets."""
+    columns = tfacts[INT_TABLE]["nodeGroups"][0]["columns"]
+    deleted = int_deleted()
+    rows = []
+    for offset in range(INT_ROWS):
+        if offset in deleted:
+            continue
+        rows.append([None if c["nulls"][offset] else c["values"][offset] for c in columns])
+    return rows
+
+
+def int_values_document(rows: list) -> bytes:
+    """Unsigned and 64-bit values are strings so JSON readers never round them."""
+    doc = {"schema": INT_VALUES_SCHEMA, "table": INT_TABLE,
+           "columns": [["id", "SERIAL"]] + [[n, t] for n, t, _ in int_columns()],
+           "rows": [[None if v is None else str(v) for v in row] for row in rows]}
+    return (json.dumps(doc, separators=(",", ":")) + "\n").encode()
+
+
+def int_captures(binary: Path, db_path: Path, history_dir: Path) -> list:
+    names = ", ".join(f"n.{name}" for name, _, _ in int_columns())
+    return [
+        capture_query(binary, db_path, history_dir, f"count-{INT_TABLE}",
+                      f"MATCH (n:{INT_TABLE}) RETURN count(n);"),
+        capture_query(binary, db_path, history_dir, f"table-info-{INT_TABLE}",
+                      f"CALL table_info('{INT_TABLE}') RETURN *;"),
+        capture_query(binary, db_path, history_dir, f"full-projection-{INT_TABLE}",
+                      f"MATCH (n:{INT_TABLE}) RETURN id(n), n.id, {names} ORDER BY n.id;"),
+        capture_query(binary, db_path, history_dir, f"full-projection-{INT_CONSTANT_SERIAL_TABLE}",
+                      f"MATCH (n:{INT_CONSTANT_SERIAL_TABLE}) RETURN id(n), n.id, n.v;"),
+    ]
+
+
+def int_cross_check(captures: list, rows: list, table_id: int) -> None:
+    by_label = {c["label"]: with_rows(c) for c in captures}
+    check_counts(by_label[f"count-{INT_TABLE}"], len(rows))
+    types = {r[1]: r[2] for r in by_label[f"table-info-{INT_TABLE}"]["rows"]}
+    want = {"id": "SERIAL", **{n: t for n, t, _ in int_columns()}}
+    if types != want:
+        die(f"{INT_DB}: table_info types {types} != declared {want}")
+    full = by_label[f"full-projection-{INT_TABLE}"]["rows"]
+    expected = [[f"{table_id}:{row[0]}"] + [None if v is None else str(v) for v in row]
+                for row in rows]
+    if full != expected:
+        die(f"{INT_DB}: native rows disagree with the recipe (SERIAL id == offset, live rows)")
+    constant = by_label[f"full-projection-{INT_CONSTANT_SERIAL_TABLE}"]["rows"]
+    if [r[1:] for r in constant] != [["0", "7"]]:
+        die(f"{INT_DB}: {INT_CONSTANT_SERIAL_TABLE} rows {constant} != [[0, 7]]")
+
+
+def generate_int(binary: Path, history_dir: Path, tmp_dir: Path) -> dict:
+    """Builds twice, verifies, and captures int-widths-db; returns its manifest entry."""
+    builds = []
+    for attempt in ("build", "rebuild"):
+        build_dir = tmp_dir / f"int-{attempt}"
+        build_dir.mkdir()
+        db_path = build_dir / INT_DB
+        build_int_db(binary, db_path, history_dir, tmp_dir)
+        builds.append(db_path)
+    data = builds[0].read_bytes()
+    again = builds[1].read_bytes()
+    decoded = decode_database(data, INT_DB)
+    excluded = struct_non_reproducible_ranges(decoded, data)
+    again_decoded = decode_database(again, INT_DB)
+    if struct_non_reproducible_ranges(again_decoded, again) != excluded:
+        die(f"{INT_DB}: rebuild has a different catalog, metadata, or free-page geometry")
+    differing = differing_outside(data, again, excluded)
+    if differing:
+        die(f"{INT_DB}: rebuild differs in {differing} bytes outside {excluded}")
+    tfacts = table_facts(decoded, data)
+    if public_table_facts(table_facts(again_decoded, again)) != public_table_facts(tfacts):
+        die(f"{INT_DB}: the rebuild decodes different table facts")
+    rows = int_live_rows()
+    if int_decoded_rows(tfacts) != rows:
+        die(f"{INT_DB}: decoded values disagree with the recipe")
+    chunk_facts = int_chunk_facts(decoded)
+    gaps = int_coverage_gaps(chunk_facts)
+    if gaps:
+        die(f"{INT_DB}: coverage gaps: " + "; ".join(gaps))
+
+    shutil.rmtree(FIXTURE_ROOT / INT_DB, ignore_errors=True)
+    (FIXTURE_ROOT / INT_DB).mkdir(parents=True)
+    (FIXTURE_ROOT / INT_DB / INT_DB).write_bytes(data)
+    (FIXTURE_ROOT / INT_VALUES_FILE).write_bytes(int_values_document(rows))
+    captures = int_captures(binary, builds[0], history_dir)
+    if builds[0].read_bytes() != data:
+        die(f"{INT_DB}: read-only captures changed the database")
+    int_cross_check(captures, rows, tfacts[INT_TABLE]["tableID"])
+    return {
+        "description": f"{INT_TABLE} node table ({INT_ROWS} rows, one node group) with a SERIAL "
+                       "primary key and one column per integer width and packing case (positive "
+                       "range with offset, all-negative range, mixed-sign range, full-width range, "
+                       "constant), nulls in every column, and checkpointed deletes; "
+                       f"{INT_CONSTANT_SERIAL_TABLE} holds one row so its SERIAL chunk is constant",
+        "generatedAt": date.today().isoformat(),
+        "recipe": {
+            "statements": int_ddl() + [
+                f"COPY {INT_TABLE}(<every column but id>) FROM '<csv of int_rows()>' "
+                "(parallel=false);",
+                f"CREATE (:{INT_CONSTANT_SERIAL_TABLE} {{v: 7}});", "CHECKPOINT;",
+                "-- session 2", int_delete_statement(), "CHECKPOINT;"],
+            "rows": INT_ROWS,
+            "valueRule": "int_value in tools/generate-node-scan-fixtures.py; a cell is null when "
+                         f"(row + column index) % {INT_NULL_EVERY} == 0",
+            "deletedIdRanges": INT_DELETES,
+        },
+        "rowOrderFacts": {f"{INT_DB}.{INT_TABLE}":
+                          "offset == n.id: COPY assigns SERIAL ids in CSV order, and deleted "
+                          "offsets keep their slots, so live ids have gaps"},
+        "serialFacts": "SERIAL is a stored INT64 column; a rolled-back CREATE does not advance "
+                       "the sequence at v0.22.1, so ids equal row offsets here and the gaps "
+                       "come from deletes",
+        "header": decoded["header"],
+        "dbFile": {"path": f"{INT_DB}/{INT_DB}", "size": len(data), "sha256": sha256_bytes(data)},
+        "walOrShadowFiles": [],
+        "reproducibility": {
+            "excludedByteRanges": excluded,
+            "verifiedAtGeneration": "a second build from the same recipe matched every byte "
+                                    "outside the excluded ranges",
+        },
+        "tables": public_table_facts(tfacts),
+        "chunkFacts": chunk_facts,
+        "valuesFile": INT_VALUES_FILE,
+        "captures": captures,
+    }
+
+
+def check_int(manifest: dict) -> None:
+    entry = manifest["databases"][INT_DB]
+    data = (FIXTURE_ROOT / entry["dbFile"]["path"]).read_bytes()
+    if entry["dbFile"]["sha256"] != sha256_bytes(data) or entry["dbFile"]["size"] != len(data):
+        die(f"{INT_DB}: shipped database bytes disagree with the manifest record")
+    leftovers = sorted(p.name for p in (FIXTURE_ROOT / INT_DB).glob(INT_DB + ".*"))
+    if leftovers or entry["walOrShadowFiles"]:
+        die(f"{INT_DB}: pending artifacts present: {leftovers}")
+    decoded = decode_database(data, INT_DB)
+    if entry["reproducibility"]["excludedByteRanges"] != struct_non_reproducible_ranges(decoded,
+                                                                                     data):
+        die(f"{INT_DB}: reproducibility exclusions drifted from the shipped geometry")
+    tfacts = table_facts(decoded, data)
+    if json.dumps(entry["tables"], sort_keys=True) != \
+            json.dumps(public_table_facts(tfacts), sort_keys=True):
+        die(f"{INT_DB}: recorded table facts drifted from the shipped bytes")
+    rows = int_live_rows()
+    if int_decoded_rows(tfacts) != rows:
+        die(f"{INT_DB}: decoded values disagree with the recipe")
+    if (FIXTURE_ROOT / entry["valuesFile"]).read_bytes() != int_values_document(rows):
+        die(f"{INT_DB}: {entry['valuesFile']} disagrees with the recipe")
+    chunk_facts = int_chunk_facts(decoded)
+    if entry["chunkFacts"] != chunk_facts:
+        die(f"{INT_DB}: recorded chunk facts drifted from the shipped bytes")
+    gaps = int_coverage_gaps(chunk_facts)
+    if gaps:
+        die(f"{INT_DB}: coverage gaps: " + "; ".join(gaps))
+    for capture in entry["captures"]:
+        check_capture_rows(capture)
+    int_cross_check([{**c, "rows": json.loads((FIXTURE_ROOT / c["expectedRowsFile"])
+                                              .read_text())["rows"]} for c in entry["captures"]],
+                    rows, tfacts[INT_TABLE]["tableID"])
+
+
+def generate_int_only() -> int:
+    """Regenerates only int-widths-db and merges its entry and files into the manifest."""
+    binary = oracle_binary()
+    verify_oracle(binary)
+    target_commit()
+    manifest = json.loads(MANIFEST.read_text())
+    tmp_dir = Path(tempfile.mkdtemp(prefix="lbug-node-scan-int-"))
+    history_dir = tmp_dir / "cli-history"
+    history_dir.mkdir()
+    entry = generate_int(binary, history_dir, tmp_dir)
+    manifest["databases"][INT_DB] = entry
+    files = {rel: rec for rel, rec in manifest["files"].items()
+             if (FIXTURE_ROOT / rel).is_file()}
+    record_tree_files(files)
+    manifest["files"] = files
+    MANIFEST.write_text(json.dumps(manifest, indent=1) + "\n")
+    shutil.rmtree(tmp_dir, ignore_errors=True)
+    print(f"generated {INT_DB}: {entry['dbFile']['size']} bytes")
+    return 0
+
+
 def generate() -> int:
     binary = oracle_binary()
     identity = verify_oracle(binary)
@@ -4450,6 +4818,7 @@ def generate() -> int:
     negatives.extend(list_negative_records)
     struct_entry, struct_negative_records = generate_struct(binary, history_dir, tmp_dir)
     negatives.extend(struct_negative_records)
+    int_entry = generate_int(binary, history_dir, tmp_dir)
 
     multi_size = len(db_bytes_by_name["scan-multi-group-db"])
     if multi_size > MULTI_GROUP_SIZE_BUDGET_BYTES:
@@ -4519,6 +4888,7 @@ def generate() -> int:
     databases[MSS_DB] = mss_entry
     databases[LIST_DB] = list_entry
     databases[STRUCT_DB] = struct_entry
+    databases[INT_DB] = int_entry
 
     manifest = {
         "schema": SCHEMA_ID,
@@ -4713,6 +5083,7 @@ def check() -> int:
             die(f"{name}: manifest records leftover artifacts")
 
     check_struct(manifest)
+    check_int(manifest)
 
     budget = manifest["databases"]["scan-multi-group-db"]["sizeBudget"]
     if budget["budgetBytes"] != MULTI_GROUP_SIZE_BUDGET_BYTES:
@@ -4812,7 +5183,7 @@ def main() -> int:
     parser.add_argument("--check", action="store_true", help="verify instead of generate")
     parser.add_argument("--profile", choices=["stage", "mid-scale"], default="stage",
                         help="stage: the stage fixtures; mid-scale: the shared mid-scale database")
-    parser.add_argument("--database", choices=[MSS_DB, LIST_DB, STRUCT_DB],
+    parser.add_argument("--database", choices=[MSS_DB, LIST_DB, STRUCT_DB, INT_DB],
                         help="regenerate only this database and merge it into the manifest")
     args = parser.parse_args()
     if args.profile == "mid-scale":
@@ -4829,6 +5200,8 @@ def main() -> int:
         return generate_list_only()
     if args.database == STRUCT_DB:
         return generate_struct_only()
+    if args.database == INT_DB:
+        return generate_int_only()
     return generate()
 
 

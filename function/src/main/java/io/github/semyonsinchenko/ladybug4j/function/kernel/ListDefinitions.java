@@ -168,6 +168,188 @@ public final class ListDefinitions {
     return ListKernels.rangeFailure(start, end, step);
   }
 
+  // Ranges over the other integer widths (change 121): the values are widened to long, and the
+  // list writes each element at the width's size; UINT64 values stay unsigned bit patterns.
+
+  public static boolean rangeInt32(
+      int start, int end, ListWriter out, int position, ErrorSink errors) {
+    return ListKernels.range(start, end, 1L, false, out, position, errors);
+  }
+
+  public static FunctionValueException rangeInt32Failure(
+      int start, int end, ListWriter out, int position) {
+    return ListKernels.rangeFailure(start, end, 1L, false);
+  }
+
+  public static boolean rangeWithStepInt32(
+      int start, int end, int step, ListWriter out, int position, ErrorSink errors) {
+    return ListKernels.range(start, end, step, false, out, position, errors);
+  }
+
+  public static FunctionValueException rangeWithStepInt32Failure(
+      int start, int end, int step, ListWriter out, int position) {
+    return ListKernels.rangeFailure(start, end, step, false);
+  }
+
+  public static boolean rangeInt16(
+      short start, short end, ListWriter out, int position, ErrorSink errors) {
+    return ListKernels.range(start, end, 1L, false, out, position, errors);
+  }
+
+  public static FunctionValueException rangeInt16Failure(
+      short start, short end, ListWriter out, int position) {
+    return ListKernels.rangeFailure(start, end, 1L, false);
+  }
+
+  public static boolean rangeWithStepInt16(
+      short start, short end, short step, ListWriter out, int position, ErrorSink errors) {
+    return ListKernels.range(start, end, step, false, out, position, errors);
+  }
+
+  public static FunctionValueException rangeWithStepInt16Failure(
+      short start, short end, short step, ListWriter out, int position) {
+    return ListKernels.rangeFailure(start, end, step, false);
+  }
+
+  public static boolean rangeInt8(
+      byte start, byte end, ListWriter out, int position, ErrorSink errors) {
+    return ListKernels.range(start, end, 1L, false, out, position, errors);
+  }
+
+  public static FunctionValueException rangeInt8Failure(
+      byte start, byte end, ListWriter out, int position) {
+    return ListKernels.rangeFailure(start, end, 1L, false);
+  }
+
+  public static boolean rangeWithStepInt8(
+      byte start, byte end, byte step, ListWriter out, int position, ErrorSink errors) {
+    return ListKernels.range(start, end, step, false, out, position, errors);
+  }
+
+  public static FunctionValueException rangeWithStepInt8Failure(
+      byte start, byte end, byte step, ListWriter out, int position) {
+    return ListKernels.rangeFailure(start, end, step, false);
+  }
+
+  public static boolean rangeUInt64(
+      long start, long end, ListWriter out, int position, ErrorSink errors) {
+    return ListKernels.range(start, end, 1L, true, out, position, errors);
+  }
+
+  public static FunctionValueException rangeUInt64Failure(
+      long start, long end, ListWriter out, int position) {
+    return ListKernels.rangeFailure(start, end, 1L, true);
+  }
+
+  public static boolean rangeWithStepUInt64(
+      long start, long end, long step, ListWriter out, int position, ErrorSink errors) {
+    return ListKernels.range(start, end, step, true, out, position, errors);
+  }
+
+  public static FunctionValueException rangeWithStepUInt64Failure(
+      long start, long end, long step, ListWriter out, int position) {
+    return ListKernels.rangeFailure(start, end, step, true);
+  }
+
+  public static boolean rangeUInt32(
+      int start, int end, ListWriter out, int position, ErrorSink errors) {
+    return ListKernels.range(
+        Integer.toUnsignedLong(start),
+        Integer.toUnsignedLong(end),
+        1L,
+        false,
+        out,
+        position,
+        errors);
+  }
+
+  public static FunctionValueException rangeUInt32Failure(
+      int start, int end, ListWriter out, int position) {
+    return ListKernels.rangeFailure(
+        Integer.toUnsignedLong(start), Integer.toUnsignedLong(end), 1L, false);
+  }
+
+  public static boolean rangeWithStepUInt32(
+      int start, int end, int step, ListWriter out, int position, ErrorSink errors) {
+    return ListKernels.range(
+        Integer.toUnsignedLong(start),
+        Integer.toUnsignedLong(end),
+        Integer.toUnsignedLong(step),
+        false,
+        out,
+        position,
+        errors);
+  }
+
+  public static FunctionValueException rangeWithStepUInt32Failure(
+      int start, int end, int step, ListWriter out, int position) {
+    return ListKernels.rangeFailure(
+        Integer.toUnsignedLong(start),
+        Integer.toUnsignedLong(end),
+        Integer.toUnsignedLong(step),
+        false);
+  }
+
+  public static boolean rangeUInt16(
+      short start, short end, ListWriter out, int position, ErrorSink errors) {
+    return ListKernels.range(
+        Short.toUnsignedLong(start), Short.toUnsignedLong(end), 1L, false, out, position, errors);
+  }
+
+  public static FunctionValueException rangeUInt16Failure(
+      short start, short end, ListWriter out, int position) {
+    return ListKernels.rangeFailure(
+        Short.toUnsignedLong(start), Short.toUnsignedLong(end), 1L, false);
+  }
+
+  public static boolean rangeWithStepUInt16(
+      short start, short end, short step, ListWriter out, int position, ErrorSink errors) {
+    return ListKernels.range(
+        Short.toUnsignedLong(start),
+        Short.toUnsignedLong(end),
+        Short.toUnsignedLong(step),
+        false,
+        out,
+        position,
+        errors);
+  }
+
+  public static FunctionValueException rangeWithStepUInt16Failure(
+      short start, short end, short step, ListWriter out, int position) {
+    return ListKernels.rangeFailure(
+        Short.toUnsignedLong(start), Short.toUnsignedLong(end), Short.toUnsignedLong(step), false);
+  }
+
+  public static boolean rangeUInt8(
+      byte start, byte end, ListWriter out, int position, ErrorSink errors) {
+    return ListKernels.range(
+        Byte.toUnsignedLong(start), Byte.toUnsignedLong(end), 1L, false, out, position, errors);
+  }
+
+  public static FunctionValueException rangeUInt8Failure(
+      byte start, byte end, ListWriter out, int position) {
+    return ListKernels.rangeFailure(
+        Byte.toUnsignedLong(start), Byte.toUnsignedLong(end), 1L, false);
+  }
+
+  public static boolean rangeWithStepUInt8(
+      byte start, byte end, byte step, ListWriter out, int position, ErrorSink errors) {
+    return ListKernels.range(
+        Byte.toUnsignedLong(start),
+        Byte.toUnsignedLong(end),
+        Byte.toUnsignedLong(step),
+        false,
+        out,
+        position,
+        errors);
+  }
+
+  public static FunctionValueException rangeWithStepUInt8Failure(
+      byte start, byte end, byte step, ListWriter out, int position) {
+    return ListKernels.rangeFailure(
+        Byte.toUnsignedLong(start), Byte.toUnsignedLong(end), Byte.toUnsignedLong(step), false);
+  }
+
   public static boolean equals(
       ValueAccess left, int leftRow, ValueAccess right, int rightRow, NestedComparator comparator) {
     return ListKernels.equal(left, leftRow, right, rightRow, comparator);

@@ -21,6 +21,8 @@ import io.github.semyonsinchenko.ladybug4j.function.CastRules;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionMismatchException;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.function.IntegerRanges;
 import io.github.semyonsinchenko.ladybug4j.function.NullRule;
 import io.github.semyonsinchenko.ladybug4j.function.RewriteFunctionSet;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
@@ -43,6 +45,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedSubqueryExpre
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedVariableExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.SubqueryType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.PatternElement;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -122,7 +125,7 @@ final class ExpressionBinder {
     BoundExpression projection = countStar;
     if (!count) {
       BoundExpression zero =
-          literal(new BoundValue.Int64Value(0), LogicalType.INT64, parsed.span());
+          literal(BoundValue.IntegerValue.int64(0), LogicalType.INT64, parsed.span());
       projection =
           ((ScalarFunctionExpression)
                   bindComparison(
@@ -556,6 +559,9 @@ final class ExpressionBinder {
       bindChildren(parsed);
       UnsupportedExpressions.reject(name + " operator: " + parsed.rawName());
     }
+    if (name.equals("CAST")) {
+      return bindCast(parsed);
+    }
     Optional<String> kind = state.registry.nativeEntryKind(name);
     if (kind.isEmpty()) {
       if (state.catalog.macros().entryByName(name) != null) {
@@ -645,7 +651,7 @@ final class ExpressionBinder {
         }
       }
       BoundExpression result =
-          literal(new BoundValue.Int64Value(fixedRels), LogicalType.INT64, parsed.span());
+          literal(BoundValue.IntegerValue.int64(fixedRels), LogicalType.INT64, parsed.span());
       FunctionDescriptor add = state.registry.lookup("+").orElseThrow();
       for (RelExpression recursive : recursives) {
         List<BoundExpression> operands =
@@ -788,7 +794,12 @@ final class ExpressionBinder {
     List<BoundExpression> children = new ArrayList<>();
     for (int i = 0; i < parsed.children().size(); i++) {
       BoundExpression bound = bind(parsed.children().get(i));
-      requireNotResultOnly(bound, upper(parsed.functionName()) + " argument");
+      String function = upper(parsed.functionName());
+      // An INT128 constant may be cast to an integer type: the cast folds at binding.
+      if (!(isWideConstant(bound)
+          && (function.equals("CAST") || FunctionRegistry.isIntegerCastFunction(function)))) {
+        requireNotResultOnly(bound, function + " argument");
+      }
       String alias = parsed.childAlias(i);
       children.add(alias == null ? bound : bound.withAlias(alias));
     }
@@ -824,9 +835,21 @@ final class ExpressionBinder {
       // Native's one-argument PROPERTIES(value) returns a struct of a value's properties.
       UnsupportedBuiltin.reject("one-argument PROPERTIES: " + parsed.rawName());
     }
+    if (FunctionRegistry.isIntegerCastFunction(name)
+        && children.size() == 1
+        && isWideConstant(children.get(0))) {
+      return foldWideConstant(
+          (LiteralExpression) children.get(0),
+          LogicalType.of(overload.returnType()),
+          name + "(" + children.get(0).render() + ")",
+          parsed.span());
+    }
     if (!overload.isImplemented()) {
       if (ARITHMETIC.contains(name)) {
         rejectArithmetic(overload, children, parsed);
+      }
+      if (FunctionRegistry.isIntegerCastFunction(name)) {
+        UnsupportedCasts.reject(name + " over " + types(children));
       }
       UnsupportedTypes.reject(name + " over " + types(children));
     }
@@ -868,6 +891,13 @@ final class ExpressionBinder {
    */
   private static void rejectArithmetic(
       FunctionOverload overload, List<BoundExpression> children, ParsedFunctionExpression parsed) {
+    // A common type that is no query type, such as INT128 for UINT64 with INT64, is an unsupported
+    // type rather than a cast.
+    for (LogicalTypeId parameter : overload.parameterTypes()) {
+      if (parameter == LogicalTypeId.INT128 || parameter == LogicalTypeId.UINT128) {
+        UnsupportedTypes.reject(overload.name() + " over " + parameter);
+      }
+    }
     for (BoundExpression child : children) {
       if (child.type().id() != LogicalTypeId.ANY && !TypeAdmission.isQueryAdmitted(child.type())) {
         UnsupportedTypes.reject(overload.name() + " over " + types(children));
@@ -1177,7 +1207,8 @@ final class ExpressionBinder {
           BINDER + completeActualTypes(e.getMessage(), children), parsed.span());
     }
     if (!overload.isImplemented()) {
-      UnsupportedTypes.reject(name + " over " + types(children));
+      UnsupportedTypes.reject(
+          name + " over " + types(children) + " returning " + overload.returnType());
     }
     List<BoundExpression> arguments = new ArrayList<>();
     for (BoundExpression child : children) {
@@ -1362,11 +1393,11 @@ final class ExpressionBinder {
       case LiteralValue.BooleanValue value ->
           literal(new BoundValue.BooleanValue(value.value()), LogicalType.BOOL, parsed.span());
       case LiteralValue.Int64Value value ->
-          literal(new BoundValue.Int64Value(value.value()), LogicalType.INT64, parsed.span());
+          literal(BoundValue.IntegerValue.int64(value.value()), LogicalType.INT64, parsed.span());
       // Only native's default slice endpoints are INT32 literals; the slice casts them to INT64.
       case LiteralValue.Int32Value value ->
           literal(
-              new BoundValue.Int64Value(value.value()),
+              new BoundValue.IntegerValue(LogicalTypeId.INT32, value.value()),
               LogicalType.of(LogicalTypeId.INT32),
               parsed.span());
       case LiteralValue.StringValue value ->
@@ -1450,20 +1481,47 @@ final class ExpressionBinder {
    * is unsupported.
    */
   BoundExpression forceCast(BoundExpression expression, LogicalType target) {
+    // Native's forceCast creates the type-name literal of its CAST call, which takes an ID.
     state.uniqueName(target.toString());
+    return castTo(expression, target, expression.span());
+  }
+
+  /**
+   * The cast of {@code expression} to {@code target}, as native's {@code CAST} binds it once the
+   * target is known: no cast to the same type, a static cast of a null, a cast between integer
+   * types over the internal {@code CAST} overload (folded for a constant, so a value outside the
+   * target fails with native's overflow message), and a {@code STRING} constant folded to a {@code
+   * DATE}. Any other runtime cast is unsupported.
+   */
+  private BoundExpression castTo(BoundExpression expression, LogicalType target, SourceSpan span) {
     if (expression.type().equals(target)) {
       return expression;
     }
     if (canCastStatically(expression)) {
       return castStatically(expression, target);
     }
-    if (expression instanceof LiteralExpression literal
-        && literal.value() instanceof BoundValue.Int64Value integer
-        && literal.type().id() == LogicalTypeId.INT32
-        && target.id() == LogicalTypeId.INT64) {
-      // Native folds CAST(<INT32 constant>, INT64), as it does for the slice endpoints.
-      return literal(integer, LogicalType.INT64, expression.span())
-          .withAlias("CAST(" + expression.render() + ", " + target + ")");
+    if (isWideConstant(expression) && isPlainInteger(target)) {
+      return foldWideConstant(
+          (LiteralExpression) expression,
+          target,
+          "CAST(" + expression.render() + ", " + target + ")",
+          span);
+    }
+    Optional<FunctionOverload> integerCast =
+        isPlainInteger(expression.type()) && isPlainInteger(target)
+            ? state.registry.integerCast(expression.type().id(), target.id())
+            : Optional.empty();
+    if (integerCast.isPresent()) {
+      BoundExpression cast =
+          new ScalarFunctionExpression(
+              ExpressionType.FUNCTION,
+              integerCast.get(),
+              List.of(expression),
+              target,
+              expression.nullable(),
+              null,
+              span);
+      return isConstant(cast) ? fold(cast) : cast;
     }
     if (expression instanceof LiteralExpression literal
         && literal.value() instanceof BoundValue.StringValue string
@@ -1474,6 +1532,106 @@ final class ExpressionBinder {
     }
     throw UnsupportedCasts.reject(
         "runtime cast of " + expression.render() + " from " + expression.type() + " to " + target);
+  }
+
+  /** A complete integer type with kernels: {@code INT8} to {@code UINT64}, or {@code SERIAL}. */
+  private static boolean isPlainInteger(LogicalType type) {
+    return FunctionRegistry.isKernelInteger(type.id()) && type.equals(LogicalType.of(type.id()));
+  }
+
+  /** An {@code INT128} constant: an integer literal outside the {@code INT64} range. */
+  private static boolean isWideConstant(BoundExpression expression) {
+    return expression instanceof LiteralExpression literal
+        && literal.value() instanceof BoundValue.Int128Value;
+  }
+
+  /**
+   * Native's folding of a cast of an {@code INT128} constant to an integer type: the only way to
+   * write a {@code UINT64} constant above the {@code INT64} range. No runtime {@code INT128} cast
+   * is needed. A value outside the target range fails with native's overflow message, which names
+   * {@code INT64} for a {@code SERIAL} target.
+   */
+  private BoundExpression foldWideConstant(
+      LiteralExpression literal, LogicalType target, String alias, SourceSpan span) {
+    BigInteger value = new BigInteger(literal.value().render());
+    if (!IntegerRanges.contains(target.id(), value)) {
+      String range =
+          target.id() == LogicalTypeId.SERIAL ? LogicalTypeId.INT64.name() : target.toString();
+      throw new BinderException(
+          FunctionValueException.overflow("Value " + value + " is not within " + range + " range")
+              .nativeMessage(),
+          span);
+    }
+    return literal(new BoundValue.IntegerValue(target.id(), value.longValue()), target, span)
+        .withAlias(alias);
+  }
+
+  /**
+   * Native {@code CAST(x AS T)} and {@code CAST(x, 'T')}: both children are bound, so the type-name
+   * literal takes its ID, then the name resolves case-insensitively to a type and {@link #castTo}
+   * binds the cast. A cast to the argument's own type is the argument.
+   */
+  private BoundExpression bindCast(ParsedFunctionExpression parsed) {
+    List<BoundExpression> children = bindChildren(parsed);
+    if (children.size() != 2
+        || !(children.get(1) instanceof LiteralExpression literal)
+        || !(literal.value() instanceof BoundValue.StringValue name)) {
+      throw UnsupportedCasts.reject("CAST without a constant type name: " + parsed.rawName());
+    }
+    return castTo(children.get(0), castTarget(name.render(), parsed), parsed.span());
+  }
+
+  /**
+   * Native {@code LogicalType::fromString} over the simple type names ({@code tryGetIDFromString}):
+   * a name it does not know, and that is no user-defined type, fails with native's catalog message.
+   * Parameterized and nested type names, and user-defined types, are unsupported cast targets here.
+   */
+  private LogicalType castTarget(String name, ParsedFunctionExpression parsed) {
+    String trimmed = name.strip();
+    String upper = trimmed.toUpperCase(java.util.Locale.ROOT);
+    if (upper.contains("(") || upper.contains("[")) {
+      throw UnsupportedCasts.reject("cast to " + trimmed + ": " + parsed.rawName());
+    }
+    LogicalTypeId id =
+        switch (upper) {
+          case "INTERNAL_ID" -> LogicalTypeId.INTERNAL_ID;
+          case "INT64" -> LogicalTypeId.INT64;
+          case "INT32", "INT" -> LogicalTypeId.INT32;
+          case "INT16" -> LogicalTypeId.INT16;
+          case "INT8" -> LogicalTypeId.INT8;
+          case "UINT64" -> LogicalTypeId.UINT64;
+          case "UINT32" -> LogicalTypeId.UINT32;
+          case "UINT16" -> LogicalTypeId.UINT16;
+          case "UINT8" -> LogicalTypeId.UINT8;
+          case "INT128" -> LogicalTypeId.INT128;
+          case "UINT128" -> LogicalTypeId.UINT128;
+          case "DOUBLE", "FLOAT8" -> LogicalTypeId.DOUBLE;
+          case "FLOAT", "FLOAT4", "REAL" -> LogicalTypeId.FLOAT;
+          case "DECIMAL", "NUMERIC" -> LogicalTypeId.DECIMAL;
+          case "BOOLEAN", "BOOL" -> LogicalTypeId.BOOL;
+          case "BYTEA", "BLOB" -> LogicalTypeId.BLOB;
+          case "UUID" -> LogicalTypeId.UUID;
+          case "STRING" -> LogicalTypeId.STRING;
+          case "DATE" -> LogicalTypeId.DATE;
+          case "TIMESTAMP" -> LogicalTypeId.TIMESTAMP;
+          case "TIMESTAMP_NS" -> LogicalTypeId.TIMESTAMP_NS;
+          case "TIMESTAMP_MS" -> LogicalTypeId.TIMESTAMP_MS;
+          case "TIMESTAMP_SEC", "TIMESTAMP_S" -> LogicalTypeId.TIMESTAMP_SEC;
+          case "TIMESTAMP_TZ" -> LogicalTypeId.TIMESTAMP_TZ;
+          case "INTERVAL", "DURATION" -> LogicalTypeId.INTERVAL;
+          case "SERIAL" -> LogicalTypeId.SERIAL;
+          case "JSON" -> LogicalTypeId.JSON;
+          default -> null;
+        };
+    if (id == null) {
+      if (state.catalog.types().entryByName(trimmed) != null) {
+        throw UnsupportedCasts.reject("cast to user-defined type " + trimmed);
+      }
+      throw new BinderException(
+          CATALOG + trimmed + " is neither an internal type nor a user defined type.",
+          parsed.span());
+    }
+    return LogicalType.of(id);
   }
 
   /**
@@ -1674,7 +1832,7 @@ final class ExpressionBinder {
       return false;
     }
     return switch (literal.value()) {
-      case BoundValue.Int64Value int64 -> int64.value() == value;
+      case BoundValue.IntegerValue int64 -> int64.value() == value;
       case BoundValue.Int128Value int128 -> int128.low() == value && int128.high() == 0;
       case BoundValue.NullValue _,
           BoundValue.BooleanValue _,

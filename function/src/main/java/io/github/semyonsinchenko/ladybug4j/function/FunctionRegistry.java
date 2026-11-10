@@ -47,7 +47,7 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change119";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change121";
 
   /**
    * The internal {@code LABEL} rewrite overload over {@code (_ID, labels)}. It is not in the
@@ -130,6 +130,36 @@ public final class FunctionRegistry {
           LogicalTypeId.UINT32,
           LogicalTypeId.UINT16,
           LogicalTypeId.UINT8);
+
+  /**
+   * The integer types with kernels (change 121): every width from {@code INT8} to {@code UINT64},
+   * and {@code SERIAL}, whose kernels are the {@code INT64} ones. {@code INT128} and {@code
+   * UINT128} stay result-only.
+   */
+  static final List<LogicalTypeId> KERNEL_INTEGERS =
+      List.of(
+          LogicalTypeId.INT64,
+          LogicalTypeId.INT32,
+          LogicalTypeId.INT16,
+          LogicalTypeId.INT8,
+          LogicalTypeId.SERIAL,
+          LogicalTypeId.UINT64,
+          LogicalTypeId.UINT32,
+          LogicalTypeId.UINT16,
+          LogicalTypeId.UINT8);
+
+  /** Native's cast functions to integer types, in {@code vector_cast_functions.cpp} order. */
+  private static final List<Map.Entry<String, LogicalTypeId>> INTEGER_CAST_FUNCTIONS =
+      List.of(
+          Map.entry("TO_SERIAL", LogicalTypeId.SERIAL),
+          Map.entry("TO_INT64", LogicalTypeId.INT64),
+          Map.entry("TO_INT32", LogicalTypeId.INT32),
+          Map.entry("TO_INT16", LogicalTypeId.INT16),
+          Map.entry("TO_INT8", LogicalTypeId.INT8),
+          Map.entry("TO_UINT64", LogicalTypeId.UINT64),
+          Map.entry("TO_UINT32", LogicalTypeId.UINT32),
+          Map.entry("TO_UINT16", LogicalTypeId.UINT16),
+          Map.entry("TO_UINT8", LogicalTypeId.UINT8));
 
   private static final List<LogicalTypeId> UNSIGNED =
       List.of(
@@ -287,6 +317,7 @@ public final class FunctionRegistry {
     // Native SCALAR_FUNCTION_ALIAS: the DATE entry reuses the TO_DATE function set.
     register(descriptors, new FunctionDescriptor("DATE", FunctionKind.SCALAR, List.of(toDate)));
     arithmetic(descriptors);
+    integerCasts(descriptors);
     List<FunctionOverload> count = new ArrayList<>();
     for (LogicalTypeId type : LogicalTypeUtils.ALL_VALID) {
       // Native COUNT counts a node or rel argument by its internal ID (paramRewriteFunc). A
@@ -420,7 +451,8 @@ public final class FunctionRegistry {
    * Native {@code vector_arithmetic_functions.cpp}: {@code + - * / % NEGATE} over every numerical
    * type in {@code getNumericalLogicalTypeIDs} order, then each operator's DECIMAL, LIST, STRING,
    * INTERVAL, DATE and TIMESTAMP overloads in native order, and {@code ^} over {@code DOUBLE} only.
-   * Only the {@code INT64} numerical overloads of {@code + - * / % NEGATE} are implemented.
+   * The numerical overloads of {@code + - * / % NEGATE} over {@link #KERNEL_INTEGERS} are
+   * implemented.
    */
   private static void arithmetic(Map<String, FunctionDescriptor> descriptors) {
     LogicalTypeId int64 = LogicalTypeId.INT64;
@@ -470,8 +502,8 @@ public final class FunctionRegistry {
 
   /**
    * Native {@code getBinaryFunction} or {@code getUnaryFunction} over each numerical type: the
-   * operand type repeated {@code arity} times, returning the operand type. The {@code INT64}
-   * overload carries {@code implementation}.
+   * operand type repeated {@code arity} times, returning the operand type. The overloads over
+   * {@link #KERNEL_INTEGERS} carry {@code implementation}.
    */
   private static List<FunctionOverload> numerical(
       String name, ScalarImplementation implementation, int arity) {
@@ -481,14 +513,18 @@ public final class FunctionRegistry {
             || implementation == ScalarImplementation.MODULO;
     for (LogicalTypeId type : NUMERICAL) {
       List<LogicalTypeId> parameters = java.util.Collections.nCopies(arity, type);
-      if (type == LogicalTypeId.INT64) {
+      if (KERNEL_INTEGERS.contains(type)) {
+        // Unsigned negation wraps, so it cannot fail.
+        boolean wraps = implementation == ScalarImplementation.NEGATE && UNSIGNED.contains(type);
         overloads.add(
             scalar(
                 name,
                 parameters,
                 type,
                 NullRule.PROPAGATE,
-                divides ? ErrorBehavior.RUNTIME : ErrorBehavior.OVERFLOW,
+                divides
+                    ? ErrorBehavior.RUNTIME
+                    : wraps ? ErrorBehavior.NEVER : ErrorBehavior.OVERFLOW,
                 implementation,
                 VectorCapability.PRIMITIVE_LANES));
       } else {
@@ -675,7 +711,9 @@ public final class FunctionRegistry {
     List<FunctionOverload> range = new ArrayList<>();
     for (LogicalTypeId type : INTEGER) {
       ScalarImplementation implementation =
-          type == int64 ? ScalarImplementation.RANGE : ScalarImplementation.UNIMPLEMENTED;
+          KERNEL_INTEGERS.contains(type)
+              ? ScalarImplementation.RANGE
+              : ScalarImplementation.UNIMPLEMENTED;
       range.add(listOverload("RANGE", List.of(type, type), list, implementation));
       range.add(listOverload("RANGE", List.of(type, type, type), list, implementation));
     }
@@ -974,7 +1012,9 @@ public final class FunctionRegistry {
   /**
    * Native {@code appendSumOrAvgFuncs} over {@code getNumericalLogicalTypeIDs}: a signed integer
    * sums to {@code INT128}, an unsigned one to {@code UINT128}, a floating-point one to {@code
-   * DOUBLE}, and {@code AVG} always returns {@code DOUBLE}. Only {@code INT64} is implemented.
+   * DOUBLE}, and {@code AVG} always returns {@code DOUBLE}. {@code AVG} is implemented over {@link
+   * #KERNEL_INTEGERS}; {@code SUM} only over the signed ones, because the {@code UINT128} sum of an
+   * unsigned type is not a query type.
    */
   private static void sumOrAvg(
       Map<String, FunctionDescriptor> descriptors,
@@ -995,10 +1035,128 @@ public final class FunctionRegistry {
                 List.of(type),
                 result,
                 distinct,
-                type == LogicalTypeId.INT64 ? implementation : ScalarImplementation.UNIMPLEMENTED));
+                implementedSumOrAvg(implementation, type)
+                    ? implementation
+                    : ScalarImplementation.UNIMPLEMENTED));
       }
     }
     register(descriptors, new FunctionDescriptor(name, FunctionKind.AGGREGATE, overloads));
+  }
+
+  private static boolean implementedSumOrAvg(
+      ScalarImplementation implementation, LogicalTypeId type) {
+    return KERNEL_INTEGERS.contains(type)
+        && (implementation == ScalarImplementation.AVG || !UNSIGNED.contains(type));
+  }
+
+  /**
+   * Native {@code CastTo<T>Function::getFunctionSet} for every integer target: one overload per
+   * numerical source type in {@code getNumericalLogicalTypeIDs} order, then {@code STRING},
+   * returning the target. The overloads between {@link #KERNEL_INTEGERS} are implemented by the
+   * target's cast; every other source stays unimplemented. The internal {@code CAST} descriptor
+   * holds the same implemented overloads under native's {@code CAST} name, for {@code CAST(x AS T)}
+   * and for the binder's implicit casts.
+   */
+  private static void integerCasts(Map<String, FunctionDescriptor> descriptors) {
+    List<FunctionOverload> cast = new ArrayList<>();
+    for (Map.Entry<String, LogicalTypeId> function : INTEGER_CAST_FUNCTIONS) {
+      String name = function.getKey();
+      LogicalTypeId target = function.getValue();
+      List<FunctionOverload> overloads = new ArrayList<>();
+      List<LogicalTypeId> sources = new ArrayList<>(NUMERICAL);
+      sources.add(LogicalTypeId.STRING);
+      for (LogicalTypeId source : sources) {
+        if (KERNEL_INTEGERS.contains(source)) {
+          overloads.add(integerCast(name, source, target));
+          // The binder drops a CAST to the argument's own type, as native does.
+          if (source != target) {
+            cast.add(integerCast("CAST", source, target));
+          }
+        } else {
+          overloads.add(unimplemented(name, List.of(source), target));
+        }
+      }
+      register(descriptors, new FunctionDescriptor(name, FunctionKind.SCALAR, overloads));
+    }
+    register(descriptors, new FunctionDescriptor("CAST", FunctionKind.SCALAR, cast));
+  }
+
+  /** The cast overload of {@code source} to the integer {@code target}. */
+  private static FunctionOverload integerCast(
+      String name, LogicalTypeId source, LogicalTypeId target) {
+    return scalar(
+        name,
+        List.of(source),
+        target,
+        NullRule.PROPAGATE,
+        IntegerRanges.contains(target, source) ? ErrorBehavior.NEVER : ErrorBehavior.OVERFLOW,
+        castImplementation(target),
+        VectorCapability.PRIMITIVE_LANES);
+  }
+
+  /**
+   * Whether {@code type} is an integer type with kernels: {@code INT8} to {@code UINT64}, or {@code
+   * SERIAL}.
+   */
+  public static boolean isKernelInteger(LogicalTypeId type) {
+    return KERNEL_INTEGERS.contains(type);
+  }
+
+  /** Whether {@code name} is one of native's {@code TO_<integer>} cast functions. */
+  public static boolean isIntegerCastFunction(String name) {
+    for (Map.Entry<String, LogicalTypeId> function : INTEGER_CAST_FUNCTIONS) {
+      if (function.getKey().equals(name)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * The internal {@code CAST} overload from one integer type to another, for {@code CAST(x AS T)}
+   * and the binder's implicit casts; empty for a same-type pair or a type without kernels.
+   */
+  public Optional<FunctionOverload> integerCast(LogicalTypeId source, LogicalTypeId target) {
+    return lookup("CAST")
+        .flatMap(
+            cast ->
+                cast.overloads().stream()
+                    .filter(
+                        overload ->
+                            overload.parameterTypes().equals(List.of(source))
+                                && overload.returnType() == target)
+                    .findFirst());
+  }
+
+  /** The cast implementation of an integer target; a {@code SERIAL} target is the INT64 cast. */
+  public static ScalarImplementation castImplementation(LogicalTypeId target) {
+    return switch (target.physicalType()) {
+      case INT64 -> ScalarImplementation.CAST_TO_INT64;
+      case INT32 -> ScalarImplementation.CAST_TO_INT32;
+      case INT16 -> ScalarImplementation.CAST_TO_INT16;
+      case INT8 -> ScalarImplementation.CAST_TO_INT8;
+      case UINT64 -> ScalarImplementation.CAST_TO_UINT64;
+      case UINT32 -> ScalarImplementation.CAST_TO_UINT32;
+      case UINT16 -> ScalarImplementation.CAST_TO_UINT16;
+      case UINT8 -> ScalarImplementation.CAST_TO_UINT8;
+      case ANY,
+          BOOL,
+          INT128,
+          DOUBLE,
+          FLOAT,
+          INTERVAL,
+          INTERNAL_ID,
+          ALP_EXCEPTION_FLOAT,
+          ALP_EXCEPTION_DOUBLE,
+          UINT128,
+          STRING,
+          JSON,
+          LIST,
+          ARRAY,
+          STRUCT,
+          POINTER ->
+          throw new IllegalArgumentException(target + " is not an integer cast target");
+    };
   }
 
   /**

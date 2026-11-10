@@ -109,7 +109,8 @@ public final class ProcessorContracts {
           "LBJ-processor-constant-expression-evaluator",
           Set.of(),
           "one-shot evaluation of a mapped constant through the generated kernels under a lazily"
-              + " opened child governor; BOOL, INT64, DATE and STRING results become bound values");
+              + " opened child governor; BOOL, integer, DATE and STRING results become bound"
+              + " values");
 
   /** ResultSetDescriptor. */
   public static final SupportEntry RESULT_SET_DESCRIPTOR =
@@ -621,8 +622,10 @@ public final class ProcessorContracts {
               StateOwnership.EXECUTION_GLOBAL,
               StateOwnership.WORKER_LOCAL),
           "grouped (HashAggregate, HashAggregateScan) and ungrouped (SimpleAggregate,"
-              + " SimpleAggregateScan) COUNT, COUNT(*), SUM and AVG over INT64, MIN and MAX over"
-              + " BOOL, INT64, DATE, and STRING, and the DISTINCT form of each, with native result"
+              + " SimpleAggregateScan) COUNT, COUNT(*), SUM over the signed integer widths and"
+              + " SERIAL, AVG over every integer width and SERIAL, MIN and MAX over BOOL, every"
+              + " integer width, SERIAL, DATE, and STRING, and the DISTINCT form of each, with"
+              + " native result"
               + " types, null and empty-input semantics, and multiplicity over factorized input;"
               + " group keys of the QUERY types with null as one group; a node or relationship"
               + " value grouped by its internal ID is a payload stored once per group, at its first"

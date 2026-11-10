@@ -50,7 +50,7 @@ public enum UnsupportedSyntax implements StableCode {
   UNARY_OPERATOR(81, Category.EXPRESSION),
   BITWISE_OPERATOR(82, Category.EXPRESSION),
   REGEX_MATCH(83, Category.EXPRESSION),
-  CAST(88, Category.EXPRESSION),
+  // Code 88 (CAST) is retired: change 121 transforms casts.
   STAR_PROPERTY_LOOKUP(95, Category.EXPRESSION),
   /**
    * A {@code \\u}/{@code \\U} string escape that is not a Unicode scalar value. Native emits CESU-8

@@ -304,7 +304,7 @@ class PlanEquivalenceTest {
           switch (literal.value()) {
             case BoundValue.StringValue s ->
                 new String(s.value().copyBytes(), StandardCharsets.UTF_8);
-            case BoundValue.Int64Value i -> i.value();
+            case BoundValue.IntegerValue i -> i.value();
             case BoundValue.DateValue d -> new RowReferenceEvaluator.Date(d.days());
             default -> null;
           };

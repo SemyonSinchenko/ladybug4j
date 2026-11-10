@@ -178,6 +178,14 @@ public final class ValueWriter implements AutoCloseable {
     out.setValid(position);
   }
 
+  /** Writes a valid two-byte fixed-width value, such as a union tag, at {@code position}. */
+  public void setShort(int position, short value) {
+    if (layout.form() != VectorLayout.Form.FIXED_WIDTH || layout.byteWidth() != Short.BYTES) {
+      throw new IllegalStateException("a two-byte value needs a two-byte layout: " + layout);
+    }
+    out.setShort(position, value);
+  }
+
   /** Writes a null at {@code position}. */
   public void setNull(int position) {
     switch (layout.form()) {

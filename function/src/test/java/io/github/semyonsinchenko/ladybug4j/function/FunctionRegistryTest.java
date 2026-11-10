@@ -49,6 +49,7 @@ class FunctionRegistryTest {
             "ARRAY_VALUE",
             "AVG",
             "CARDINALITY",
+            "CAST",
             "CONTAINS",
             "COST",
             "COUNT",
@@ -102,6 +103,15 @@ class FunctionRegistryTest {
             "STRUCT_PACK",
             "SUM",
             "TO_DATE",
+            "TO_INT16",
+            "TO_INT32",
+            "TO_INT64",
+            "TO_INT8",
+            "TO_SERIAL",
+            "TO_UINT16",
+            "TO_UINT32",
+            "TO_UINT64",
+            "TO_UINT8",
             "UNION_EXTRACT",
             "UNION_TAG",
             "UNION_VALUE",
@@ -135,8 +145,8 @@ class FunctionRegistryTest {
     String fingerprint = HexFormat.of().formatHex(digest.digest());
     assertEquals(
         List.of(
-            "ladybug4j-functions-v0.22.1-change119",
-            "b6fb4440e21ff121a4e5753df4164f6a6deba267260bcd70f9d322ba3c0bff8a"),
+            "ladybug4j-functions-v0.22.1-change121",
+            "b913520a5ad64ab28840e30f071af639241ef7bb9fb0dc99a509a1c0db6051a5"),
         List.of(FunctionRegistry.VERSION, fingerprint),
         "the registry changed: bump FunctionRegistry.VERSION and pin the new fingerprint");
   }
@@ -244,12 +254,27 @@ class FunctionRegistryTest {
         LogicalTypeId.DOUBLE, sum.matchAggregate(List.of(LogicalTypeId.FLOAT), true).returnType());
     assertEquals(
         LogicalTypeId.INT128, sum.matchAggregate(List.of(LogicalTypeId.SERIAL), true).returnType());
-    assertFalse(sum.matchAggregate(List.of(LogicalTypeId.INT32), false).isImplemented());
+    // Change 121: SUM is implemented over the signed widths; an unsigned width's UINT128 sum is not
+    // a query type.
+    assertTrue(sum.matchAggregate(List.of(LogicalTypeId.INT32), false).isImplemented());
+    assertTrue(sum.matchAggregate(List.of(LogicalTypeId.SERIAL), false).isImplemented());
+    assertFalse(sum.matchAggregate(List.of(LogicalTypeId.UINT8), false).isImplemented());
+    List<LogicalTypeId> integers =
+        List.of(
+            LogicalTypeId.INT64,
+            LogicalTypeId.INT32,
+            LogicalTypeId.INT16,
+            LogicalTypeId.INT8,
+            LogicalTypeId.SERIAL,
+            LogicalTypeId.UINT64,
+            LogicalTypeId.UINT32,
+            LogicalTypeId.UINT16,
+            LogicalTypeId.UINT8);
     FunctionDescriptor avg = registry.lookup("AVG").orElseThrow();
     for (FunctionOverload overload : avg.overloads()) {
       assertEquals(LogicalTypeId.DOUBLE, overload.returnType(), overload.toString());
       assertEquals(
-          overload.parameterTypes().equals(List.of(LogicalTypeId.INT64)),
+          integers.contains(overload.parameterTypes().getFirst()),
           overload.isImplemented(),
           overload.toString());
     }
@@ -261,12 +286,10 @@ class FunctionRegistryTest {
         LogicalTypeId type = overload.parameterTypes().getFirst();
         assertEquals(type, overload.returnType());
         assertEquals(
-            List.of(
-                    LogicalTypeId.BOOL,
-                    LogicalTypeId.INT64,
-                    LogicalTypeId.DATE,
-                    LogicalTypeId.STRING)
-                .contains(type),
+            type == LogicalTypeId.BOOL
+                || integers.contains(type)
+                || type == LogicalTypeId.DATE
+                || type == LogicalTypeId.STRING,
             overload.isImplemented(),
             overload.toString());
         assertEquals(ErrorBehavior.NEVER, overload.errorBehavior());
@@ -289,6 +312,14 @@ class FunctionRegistryTest {
                   LogicalTypeId.INTERNAL_ID,
                   LogicalTypeId.BOOL,
                   LogicalTypeId.INT64,
+                  LogicalTypeId.INT32,
+                  LogicalTypeId.INT16,
+                  LogicalTypeId.INT8,
+                  LogicalTypeId.SERIAL,
+                  LogicalTypeId.UINT64,
+                  LogicalTypeId.UINT32,
+                  LogicalTypeId.UINT16,
+                  LogicalTypeId.UINT8,
                   LogicalTypeId.STRING,
                   LogicalTypeId.DATE,
                   LogicalTypeId.LIST,

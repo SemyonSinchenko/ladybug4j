@@ -326,9 +326,9 @@ public final class StorageContracts {
           "StorageIndex",
           "LBJ-storage-index",
           Set.of(StateOwnership.DURABLE, StateOwnership.EXECUTION_GLOBAL),
-          "read-only native-shaped equality/range contract: INT64 primary HASH, and ART over "
-              + "INT64/DATE/STRING, with insert/delete/update/finalize/checkpoint placeholders; "
-              + "no durable index mutation");
+          "read-only native-shaped equality/range contract: INT64 (and SERIAL) primary HASH, and"
+              + " ART over INT64/DATE/STRING, with insert/delete/update/finalize/checkpoint"
+              + " placeholders; no durable index mutation");
 
   /** The native IndexInfo declaration record. */
   public static final SupportEntry INDEX_INFO =

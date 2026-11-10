@@ -105,7 +105,11 @@ final class StructuralContext implements AutoCloseable {
         || implementation == ScalarImplementation.UNION_EXTRACT) {
       LogicalType parent = childTypes.get(0);
       int field = NestedFields.fieldIndex(parent, literalKey(function));
-      accesses[0].selectChild(NestedFields.childIndex(parent, field));
+      if (parent.id() == LogicalTypeId.UNION && field == 0) {
+        accesses[0].selectTag();
+      } else {
+        accesses[0].selectChild(NestedFields.childIndex(parent, field));
+      }
     } else if (implementation == ScalarImplementation.PATH_NODES) {
       accesses[0].selectChild(0);
     } else if (implementation == ScalarImplementation.PATH_RELS) {
@@ -292,6 +296,14 @@ final class StructuralContext implements AutoCloseable {
           DIVIDE,
           MODULO,
           NEGATE,
+          CAST_TO_INT64,
+          CAST_TO_INT32,
+          CAST_TO_INT16,
+          CAST_TO_INT8,
+          CAST_TO_UINT64,
+          CAST_TO_UINT32,
+          CAST_TO_UINT16,
+          CAST_TO_UINT8,
           CONTAINS,
           TO_DATE,
           COUNT,

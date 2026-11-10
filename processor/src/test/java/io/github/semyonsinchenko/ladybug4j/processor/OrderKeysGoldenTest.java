@@ -49,12 +49,17 @@ class OrderKeysGoldenTest {
   }
 
   @Test
-  void admissionStaysBoolInt64DateAndString() {
+  void admissionIsBoolTheIntegerTypesDateAndString() {
     assertEquals(ValueForm.BOOLEAN, OrderKeys.formOf(LogicalTypeId.BOOL));
     assertEquals(ValueForm.FIXED_8, OrderKeys.formOf(LogicalTypeId.INT64));
     assertEquals(ValueForm.FIXED_4, OrderKeys.formOf(LogicalTypeId.DATE));
     assertEquals(ValueForm.UTF8, OrderKeys.formOf(LogicalTypeId.STRING));
-    assertEquals(null, OrderKeys.formOf(LogicalTypeId.INT32));
+    // Change 121: every integer width and SERIAL; other types stay rejected.
+    assertEquals(ValueForm.FIXED_4, OrderKeys.formOf(LogicalTypeId.INT32));
+    assertEquals(ValueForm.FIXED_8, OrderKeys.formOf(LogicalTypeId.SERIAL));
+    assertEquals(ValueForm.FIXED_2, OrderKeys.formOf(LogicalTypeId.UINT16));
+    assertEquals(ValueForm.FIXED_1, OrderKeys.formOf(LogicalTypeId.INT8));
+    assertEquals(null, OrderKeys.formOf(LogicalTypeId.INT128));
     assertEquals(null, OrderKeys.formOf(LogicalTypeId.DOUBLE));
     assertEquals(2, OrderKeys.orderKeyBytes(ValueForm.BOOLEAN));
     assertEquals(9, OrderKeys.orderKeyBytes(ValueForm.FIXED_8));

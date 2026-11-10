@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 
@@ -81,7 +82,7 @@ final class LiteralExpressionEvaluator implements ExpressionEvaluator {
     if (type == LogicalTypeId.INTERNAL_ID) {
       return VectorLayout.internalId(true);
     }
-    if (type != LogicalTypeId.INT64
+    if (!FunctionRegistry.isKernelInteger(type)
         && type != LogicalTypeId.INT128
         && type != LogicalTypeId.DATE
         && type != LogicalTypeId.STRING
@@ -114,8 +115,11 @@ final class LiteralExpressionEvaluator implements ExpressionEvaluator {
       }
       case Boolean b -> vector.setBoolean(0, b);
       case Long l -> vector.setLong(0, l);
+      case Short s -> vector.setShort(0, s);
+      case Byte b -> vector.setByte(0, b);
       case Int128 i -> vector.setInt128(0, i.low(), i.high());
-      case Integer days -> vector.setInt(0, days);
+      // A DATE day count or a 32-bit integer constant.
+      case Integer integer -> vector.setInt(0, integer);
       case Utf8Constant text -> vector.appendUtf8(0, text.bytes(), 0, text.length());
       default -> throw new AssertionError("unexpected literal value " + value.getClass());
     }

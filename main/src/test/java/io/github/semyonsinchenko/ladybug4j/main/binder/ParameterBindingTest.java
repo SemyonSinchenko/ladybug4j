@@ -76,7 +76,7 @@ class ParameterBindingTest {
           (String) namesAndValues[i],
           switch (value) {
             case null -> new BoundValue.NullValue();
-            case Long l -> new BoundValue.Int64Value(l);
+            case Long l -> BoundValue.IntegerValue.int64(l);
             case Boolean b -> new BoundValue.BooleanValue(b);
             case String s -> new BoundValue.StringValue(STRINGS.encode(s));
             case Integer days -> new BoundValue.DateValue(days);

@@ -178,6 +178,17 @@ class AggregateAllocationTest {
         List.of(KEY),
         List.of(Agg.of(AggregateKind.MIN, 0, 1, STRING), Agg.of(AggregateKind.MAX, 0, 1, STRING)));
     assertSinkBudget(
+        "INT8 and UINT64 arguments",
+        List.of(ChunkSpec.unflat(INT64, LogicalTypeId.INT8, LogicalTypeId.UINT64)),
+        Batch.of(rows(i -> row((long) (i % 100), (long) (i % 256 - 128), -1L - i))),
+        List.of(KEY),
+        List.of(
+            Agg.of(AggregateKind.SUM, 0, 1, LogicalTypeId.INT8),
+            Agg.of(AggregateKind.AVG, 0, 1, LogicalTypeId.INT8),
+            Agg.of(AggregateKind.MIN, 0, 1, LogicalTypeId.INT8),
+            Agg.of(AggregateKind.AVG, 0, 2, LogicalTypeId.UINT64),
+            Agg.of(AggregateKind.MAX, 0, 2, LogicalTypeId.UINT64)));
+    assertSinkBudget(
         "ungrouped",
         List.of(ChunkSpec.unflat(INT64, STRING)),
         Batch.of(rows(i -> row((long) i, "v" + (i % 9)))),

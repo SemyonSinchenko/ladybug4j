@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
@@ -67,7 +68,11 @@ public final class BinderFixtures {
           switch (typed.getKey()) {
             case "ANY" -> new BoundValue.NullValue();
             case "BOOL" -> new BoundValue.BooleanValue((Boolean) value);
-            case "INT64" -> new BoundValue.Int64Value(((Number) value).longValue());
+            case "INT64", "INT32", "INT16", "INT8", "UINT64", "UINT32", "UINT16", "UINT8" ->
+                // A UINT64 value above the long range is read as a BigInteger; its low 64 bits
+                // are the unsigned pattern IntegerValue holds.
+                new BoundValue.IntegerValue(
+                    LogicalTypeId.valueOf(typed.getKey()), ((Number) value).longValue());
             case "DATE" ->
                 new BoundValue.DateValue(
                     Math.toIntExact(java.time.LocalDate.parse((String) value).toEpochDay()));
@@ -79,7 +84,11 @@ public final class BinderFixtures {
   }
 
   private static CatalogSnapshot benchmarkSnapshot;
+  private static CatalogSnapshot intWidthsSnapshot;
   private static List<Entry> entries;
+
+  /** The schema of each entry that names one; the others bind against the benchmark schema. */
+  private static final Map<String, String> SCHEMAS = new java.util.HashMap<>();
 
   private BinderFixtures() {}
 
@@ -103,6 +112,30 @@ public final class BinderFixtures {
       benchmarkSnapshot = snapshot("bench-schema-only-db");
     }
     return benchmarkSnapshot;
+  }
+
+  /**
+   * The catalog an entry binds against: {@code int-widths-schema-only-db} for entries with {@code
+   * schema: int-widths}, else the benchmark schema.
+   */
+  public static synchronized CatalogSnapshot snapshotFor(Entry entry) {
+    entries();
+    return "int-widths".equals(SCHEMAS.get(entry.id())) ? intWidthsSnapshot() : benchmarkSnapshot();
+  }
+
+  /**
+   * The decoded catalog of {@code int-widths-schema-only-db}: node table {@code T} with a SERIAL
+   * primary key {@code s} and one property of every integer type.
+   */
+  public static synchronized CatalogSnapshot intWidthsSnapshot() {
+    if (intWidthsSnapshot == null) {
+      @SuppressWarnings("unchecked")
+      Map<String, Object> record = (Map<String, Object>) catalogManifest().get("integerWidths");
+      @SuppressWarnings("unchecked")
+      Map<String, Object> header = (Map<String, Object>) record.get("header");
+      intWidthsSnapshot = snapshot(String.valueOf(record.get("database")), header);
+    }
+    return intWidthsSnapshot;
   }
 
   /** A freshly decoded snapshot of one catalog fixture database. */
@@ -209,6 +242,9 @@ public final class BinderFixtures {
       Map<String, Object> entry = (Map<String, Object>) item;
       Map<String, Object> oracle = (Map<String, Object>) entry.get("oracle");
       Map<String, Object> span = (Map<String, Object>) entry.get("span");
+      if (entry.get("schema") != null) {
+        SCHEMAS.put((String) entry.get("id"), (String) entry.get("schema"));
+      }
       List<Column> columns = null;
       if (oracle.get("columns") != null) {
         columns = new ArrayList<>();
@@ -368,7 +404,8 @@ public final class BinderFixtures {
       if (digits.contains(".") || digits.contains("e") || digits.contains("E")) {
         return Double.parseDouble(digits);
       }
-      return Long.parseLong(digits);
+      java.math.BigInteger value = new java.math.BigInteger(digits);
+      return value.bitLength() < 64 ? (Number) value.longValue() : value;
     }
 
     private Object literal(String word, Object value) {

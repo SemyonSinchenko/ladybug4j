@@ -103,7 +103,7 @@ class ParameterQueriesTest {
     Map<String, BoundValue> values = new LinkedHashMap<>();
     for (int i = 0; i < namesAndValues.length; i += 2) {
       values.put(
-          (String) namesAndValues[i], new BoundValue.Int64Value((Long) namesAndValues[i + 1]));
+          (String) namesAndValues[i], BoundValue.IntegerValue.int64((Long) namesAndValues[i + 1]));
     }
     return ParameterValues.of(values);
   }

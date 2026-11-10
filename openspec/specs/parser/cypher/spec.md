@@ -217,7 +217,7 @@ Input the grammar accepts but whose construct is not yet transformed (a `PLACEHO
 - **THEN** parsing fails with a feature identifier for that statement type and the statement's span
 
 #### Scenario: Unsupported expression
-- **WHEN** a read query uses a factorial, a bitwise operator, or a cast
+- **WHEN** a read query uses a factorial or a bitwise operator
 - **THEN** parsing fails with a feature identifier for that expression kind and the expression's span
 
 #### Scenario: Unsupported query structure
@@ -542,3 +542,29 @@ A `$name` or `$<decimal integer>` atom SHALL parse to a parameter expression of 
 #### Scenario: Parameter as a whole property map
 - **WHEN** `MATCH (n $param) RETURN n` is parsed
 - **THEN** parsing fails with the native syntax error recorded in the parser corpus, as the grammar rejects it
+
+### Requirement: Cast transformation
+`CAST(x AS <type>)` and `CAST(x, y)` SHALL parse to a function expression named `CAST`, as native `transformFunctionInvocation` does. For the `AS` form the second child SHALL be a `STRING` literal holding native's type-name text of the data type; for the comma form the children SHALL be the two parsed arguments. The raw name SHALL be the whole invocation text as native takes it.
+
+#### Scenario: Cast with AS
+- **WHEN** `RETURN CAST(1 AS INT8)` is parsed
+- **THEN** the item is a function expression `CAST` with the children `1` and the `STRING` literal `INT8`, and its raw name equals native's
+
+#### Scenario: Cast with a type-name argument
+- **WHEN** `RETURN CAST(1, 'UINT16')` is parsed
+- **THEN** the item is a function expression `CAST` with the children `1` and the `STRING` literal `UINT16`
+
+#### Scenario: Nested type name
+- **WHEN** `RETURN CAST([1] AS INT8[])` is parsed
+- **THEN** the second child is the `STRING` literal of native's rendering of the list type, and binding decides whether the cast is supported
+
+### Requirement: Retired cast syntax code
+The unsupported-syntax entry `CAST` (code 88) SHALL be removed and its code retired, not reused. The parser corpus SHALL pin the accepted cast shapes in place of the rejection.
+
+#### Scenario: Retired code
+- **WHEN** the unsupported-syntax entries are listed
+- **THEN** no entry is named `CAST`, and no entry uses code 88
+
+#### Scenario: Corpus pins accepted casts
+- **WHEN** the parser corpus runs
+- **THEN** its `CAST ... AS` and comma-form entries parse, and no entry expects a cast rejection

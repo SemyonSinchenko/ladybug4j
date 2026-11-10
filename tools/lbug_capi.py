@@ -94,10 +94,19 @@ ArrowSchema._fields_ = [
 DATA_TYPE_NAMES = {
     0: "ANY", 10: "NODE", 11: "REL", 12: "RECURSIVE_REL", 13: "SERIAL", 22: "BOOL", 23: "INT64",
     24: "INT32", 25: "INT16", 26: "INT8", 27: "UINT64", 28: "UINT32", 29: "UINT16", 30: "UINT8",
-    31: "INT128", 32: "DOUBLE", 33: "FLOAT", 34: "DATE", 35: "TIMESTAMP", 36: "TIMESTAMP_SEC",
+    31: "INT128", 43: "UINT128", 32: "DOUBLE", 33: "FLOAT", 34: "DATE", 35: "TIMESTAMP", 36: "TIMESTAMP_SEC",
     37: "TIMESTAMP_MS", 38: "TIMESTAMP_NS", 39: "TIMESTAMP_TZ", 40: "INTERVAL", 41: "DECIMAL",
     42: "INTERNAL_ID", 50: "STRING", 51: "BLOB", 52: "LIST", 53: "ARRAY", 54: "STRUCT", 55: "MAP",
     56: "UNION", 58: "POINTER", 59: "UUID",
+}
+
+
+# The exact-width integer binds of the C API (c_api/prepared_statement.cpp at v0.22.1), by the
+# parameter type name a corpus entry uses. There is no SERIAL bind.
+INTEGER_BIND_TYPES = {
+    "INT64": ctypes.c_int64, "INT32": ctypes.c_int32, "INT16": ctypes.c_int16,
+    "INT8": ctypes.c_int8, "UINT64": ctypes.c_uint64, "UINT32": ctypes.c_uint32,
+    "UINT16": ctypes.c_uint16, "UINT8": ctypes.c_uint8,
 }
 
 
@@ -119,13 +128,16 @@ def load(library_path: str):
     lib.lbug_connection_set_max_num_thread_for_exec.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
     statement = ctypes.POINTER(PreparedStatement)
     lib.lbug_prepared_statement_bind_bool.argtypes = [statement, ctypes.c_char_p, ctypes.c_bool]
-    lib.lbug_prepared_statement_bind_int64.argtypes = [statement, ctypes.c_char_p, ctypes.c_int64]
+    for type_name, c_type in INTEGER_BIND_TYPES.items():
+        bind = getattr(lib, f"lbug_prepared_statement_bind_{type_name.lower()}")
+        bind.argtypes = [statement, ctypes.c_char_p, c_type]
+        bind.restype = ctypes.c_int
     lib.lbug_prepared_statement_bind_date.argtypes = [statement, ctypes.c_char_p, Date]
     lib.lbug_prepared_statement_bind_string.argtypes = [statement, ctypes.c_char_p, ctypes.c_char_p]
     lib.lbug_prepared_statement_bind_value.argtypes = [
         statement, ctypes.c_char_p, ctypes.POINTER(Value)
     ]
-    for name in ("bool", "int64", "date", "string", "value"):
+    for name in ("bool", "date", "string", "value"):
         getattr(lib, f"lbug_prepared_statement_bind_{name}").restype = ctypes.c_int
     lib.lbug_value_create_null.restype = ctypes.POINTER(Value)
     lib.lbug_value_destroy.argtypes = [ctypes.POINTER(Value)]
@@ -141,8 +153,12 @@ def bind_parameters(lib, statement: PreparedStatement, parameters: dict) -> None
         key = name.encode()
         if type_name == "BOOL":
             state = lib.lbug_prepared_statement_bind_bool(ctypes.byref(statement), key, value)
-        elif type_name == "INT64":
-            state = lib.lbug_prepared_statement_bind_int64(ctypes.byref(statement), key, value)
+        elif type_name in INTEGER_BIND_TYPES:
+            c_type = INTEGER_BIND_TYPES[type_name]
+            if c_type(value).value != value:
+                raise SystemExit(f"parameter {name}: {value} is outside the {type_name} range")
+            bind = getattr(lib, f"lbug_prepared_statement_bind_{type_name.lower()}")
+            state = bind(ctypes.byref(statement), key, value)
         elif type_name == "DATE":
             days = (datetime.date.fromisoformat(value) - datetime.date(1970, 1, 1)).days
             state = lib.lbug_prepared_statement_bind_date(ctypes.byref(statement), key, Date(days))

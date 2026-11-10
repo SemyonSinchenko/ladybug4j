@@ -87,6 +87,278 @@
         "sha256": "af217b18e82ecd5176417ed8b5cbea8b749a0904908dc644b2d821cb6c3c229d",
         "size": 2367488
       }
+    },
+    "index-int-keys-db": {
+      "description": "three node tables of 300 rows with a SERIAL, an INT16 and a UINT32 primary key and v INT64 = row index, loaded by serial COPY; the native HASH index of each is decoded by tools/index-reference-decoder.py",
+      "statements": [
+        "CREATE NODE TABLE T(id SERIAL, v INT64, PRIMARY KEY(id));",
+        "CREATE NODE TABLE N16(id INT16, v INT64, PRIMARY KEY(id));",
+        "CREATE NODE TABLE U32(id UINT32, v INT64, PRIMARY KEY(id));"
+      ],
+      "keyRules": {
+        "T": "id = row (SERIAL)",
+        "N16": "id = row * 211 - 32000",
+        "U32": "id = 4294967295 - row * 7"
+      },
+      "dbFile": {
+        "path": "index-int-keys-db",
+        "sha256": "fe9c5799b2fdef040444bf33c6383195fa849dd80d995023cbd53a13d326f37d",
+        "size": 4612096
+      },
+      "tables": [
+        {
+          "table": "T",
+          "keyType": "SERIAL",
+          "tableId": 0,
+          "keyTypeCodes": [
+            2
+          ],
+          "storageInfoHex": "65010000ffffffff",
+          "validEntryCount": 300,
+          "ladybug4jForm": "NATIVE",
+          "lookupCases": [
+            {
+              "key": 0,
+              "expectedOffsets": [
+                0
+              ]
+            },
+            {
+              "key": 150,
+              "expectedOffsets": [
+                150
+              ]
+            },
+            {
+              "key": 299,
+              "expectedOffsets": [
+                299
+              ]
+            },
+            {
+              "key": 305,
+              "expectedOffsets": []
+            }
+          ],
+          "captures": [
+            {
+              "statement": "MATCH (n:T) WHERE n.id = 0 RETURN n.id, n.v;",
+              "columns": [
+                "n.id",
+                "n.v"
+              ],
+              "rows": [
+                [
+                  "0",
+                  "0"
+                ]
+              ]
+            },
+            {
+              "statement": "MATCH (n:T) WHERE n.id = 150 RETURN n.id, n.v;",
+              "columns": [
+                "n.id",
+                "n.v"
+              ],
+              "rows": [
+                [
+                  "150",
+                  "150"
+                ]
+              ]
+            },
+            {
+              "statement": "MATCH (n:T) WHERE n.id = 299 RETURN n.id, n.v;",
+              "columns": [
+                "n.id",
+                "n.v"
+              ],
+              "rows": [
+                [
+                  "299",
+                  "299"
+                ]
+              ]
+            },
+            {
+              "statement": "MATCH (n:T) WHERE n.id = 305 RETURN n.id, n.v;",
+              "columns": [
+                "n.id",
+                "n.v"
+              ],
+              "rows": []
+            }
+          ]
+        },
+        {
+          "table": "N16",
+          "keyType": "INT16",
+          "tableId": 1,
+          "keyTypeCodes": [
+            4
+          ],
+          "storageInfoHex": "ed020000ffffffff",
+          "validEntryCount": 300,
+          "ladybug4jForm": "SCAN",
+          "lookupCases": [
+            {
+              "key": -32000,
+              "expectedOffsets": [
+                0
+              ]
+            },
+            {
+              "key": -350,
+              "expectedOffsets": [
+                150
+              ]
+            },
+            {
+              "key": 31089,
+              "expectedOffsets": [
+                299
+              ]
+            },
+            {
+              "key": 32767,
+              "expectedOffsets": []
+            }
+          ],
+          "captures": [
+            {
+              "statement": "MATCH (n:N16) WHERE n.id = -32000 RETURN n.id, n.v;",
+              "columns": [
+                "n.id",
+                "n.v"
+              ],
+              "rows": [
+                [
+                  "-32000",
+                  "0"
+                ]
+              ]
+            },
+            {
+              "statement": "MATCH (n:N16) WHERE n.id = -350 RETURN n.id, n.v;",
+              "columns": [
+                "n.id",
+                "n.v"
+              ],
+              "rows": [
+                [
+                  "-350",
+                  "150"
+                ]
+              ]
+            },
+            {
+              "statement": "MATCH (n:N16) WHERE n.id = 31089 RETURN n.id, n.v;",
+              "columns": [
+                "n.id",
+                "n.v"
+              ],
+              "rows": [
+                [
+                  "31089",
+                  "299"
+                ]
+              ]
+            },
+            {
+              "statement": "MATCH (n:N16) WHERE n.id = 32767 RETURN n.id, n.v;",
+              "columns": [
+                "n.id",
+                "n.v"
+              ],
+              "rows": []
+            }
+          ]
+        },
+        {
+          "table": "U32",
+          "keyType": "UINT32",
+          "tableId": 2,
+          "keyTypeCodes": [
+            7
+          ],
+          "storageInfoHex": "5e040000ffffffff",
+          "validEntryCount": 300,
+          "ladybug4jForm": "SCAN",
+          "lookupCases": [
+            {
+              "key": 4294967295,
+              "expectedOffsets": [
+                0
+              ]
+            },
+            {
+              "key": 4294966245,
+              "expectedOffsets": [
+                150
+              ]
+            },
+            {
+              "key": 4294965202,
+              "expectedOffsets": [
+                299
+              ]
+            },
+            {
+              "key": 0,
+              "expectedOffsets": []
+            }
+          ],
+          "captures": [
+            {
+              "statement": "MATCH (n:U32) WHERE n.id = 4294967295 RETURN n.id, n.v;",
+              "columns": [
+                "n.id",
+                "n.v"
+              ],
+              "rows": [
+                [
+                  "4294967295",
+                  "0"
+                ]
+              ]
+            },
+            {
+              "statement": "MATCH (n:U32) WHERE n.id = 4294966245 RETURN n.id, n.v;",
+              "columns": [
+                "n.id",
+                "n.v"
+              ],
+              "rows": [
+                [
+                  "4294966245",
+                  "150"
+                ]
+              ]
+            },
+            {
+              "statement": "MATCH (n:U32) WHERE n.id = 4294965202 RETURN n.id, n.v;",
+              "columns": [
+                "n.id",
+                "n.v"
+              ],
+              "rows": [
+                [
+                  "4294965202",
+                  "299"
+                ]
+              ]
+            },
+            {
+              "statement": "MATCH (n:U32) WHERE n.id = 0 RETURN n.id, n.v;",
+              "columns": [
+                "n.id",
+                "n.v"
+              ],
+              "rows": []
+            }
+          ]
+        }
+      ]
     }
   },
   "oracleCaptures": [
@@ -4015,6 +4287,10 @@
     "negatives/art-entry-list-storage-info": {
       "sha256": "6912590dee702e8e01a2362dfa5f9fac5cc9e5b04a1523c19626fd268f5c7750",
       "size": 2367488
+    },
+    "index-int-keys-db": {
+      "sha256": "fe9c5799b2fdef040444bf33c6383195fa849dd80d995023cbd53a13d326f37d",
+      "size": 4612096
     }
   }
 }

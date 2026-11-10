@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -252,6 +253,8 @@ public final class RandomBatch implements AutoCloseable {
                     random.nextInt(16) == 0
                         ? EXTREME_DAYS[random.nextInt(EXTREME_DAYS.length)]
                         : random.nextInt(9) - 4 + 18000);
+            case INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, SERIAL ->
+                integerValue(random, type);
             case BOOL -> random.nextBoolean();
             case STRING ->
                 new RowReferenceEvaluator.Str(
@@ -269,6 +272,27 @@ public final class RandomBatch implements AutoCloseable {
     return values;
   }
 
+  /**
+   * A value of an integer width other than {@code INT64} (change 121): one of the width's extremes
+   * now and then, else a small value, so arithmetic both succeeds and overflows.
+   */
+  private static RowReferenceEvaluator.Int integerValue(Random random, LogicalTypeId type) {
+    boolean unsigned = type.name().startsWith("UINT");
+    int bits = type.physicalType().width() * 8;
+    BigInteger min = unsigned ? BigInteger.ZERO : BigInteger.ONE.shiftLeft(bits - 1).negate();
+    BigInteger max =
+        (unsigned ? BigInteger.ONE.shiftLeft(bits) : BigInteger.ONE.shiftLeft(bits - 1))
+            .subtract(BigInteger.ONE);
+    BigInteger value =
+        switch (random.nextInt(16)) {
+          case 0 -> min;
+          case 1 -> max;
+          case 2 -> max.shiftRight(1).add(BigInteger.ONE);
+          default -> BigInteger.valueOf(unsigned ? random.nextInt(9) : random.nextInt(9) - 4);
+        };
+    return new RowReferenceEvaluator.Int(type, value);
+  }
+
   private static ValueVector vectorOf(
       LogicalTypeId type,
       Object[] values,
@@ -283,6 +307,17 @@ public final class RandomBatch implements AutoCloseable {
           days[i] = values[i] == null ? null : ((RowReferenceEvaluator.Date) values[i]).days();
         }
         yield TestVectors.int32(state, governor, scope, days);
+      }
+      case INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, SERIAL -> {
+        Long[] bits = new Long[values.length];
+        for (int i = 0; i < values.length; i++) {
+          // The low 64 bits: a UINT64 value above the long range keeps its bit pattern.
+          bits[i] =
+              values[i] == null
+                  ? null
+                  : ((RowReferenceEvaluator.Int) values[i]).value().longValue();
+        }
+        yield TestVectors.integers(state, governor, scope, type.physicalType().width(), bits);
       }
       case BOOL -> TestVectors.bools(state, governor, scope, cast(values, Boolean[]::new));
       case STRING -> {

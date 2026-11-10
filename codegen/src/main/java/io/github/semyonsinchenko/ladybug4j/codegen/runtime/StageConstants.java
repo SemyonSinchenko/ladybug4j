@@ -34,6 +34,8 @@ public final class StageConstants {
         case null -> {}
         case Long l -> longs[slot] = l;
         case Integer i -> longs[slot] = i;
+        case Short v -> longs[slot] = v;
+        case Byte v -> longs[slot] = v;
         case Boolean b -> longs[slot] = b ? 1 : 0;
         case Utf8Constant text -> objects[slot] = text;
         case SourceRef source -> objects[slot] = source;
@@ -62,6 +64,16 @@ public final class StageConstants {
   /** The {@code INT32} value of slot {@code slot}; zero for null. */
   public int intAt(int slot) {
     return (int) longs[slot];
+  }
+
+  /** The 16-bit value of slot {@code slot}; zero for null. */
+  public short shortAt(int slot) {
+    return (short) longs[slot];
+  }
+
+  /** The 8-bit value of slot {@code slot}; zero for null. */
+  public byte byteAt(int slot) {
+    return (byte) longs[slot];
   }
 
   /** The Boolean value of slot {@code slot}; {@code false} for null. */

@@ -396,7 +396,8 @@ class ArrowExportTest {
         exportable.add(type);
       }
     }
-    assertEquals(15, exportable.size(), exportable.toString());
+    // Change 121 adds SERIAL, exported as int64.
+    assertEquals(16, exportable.size(), exportable.toString());
   }
 
   @Test

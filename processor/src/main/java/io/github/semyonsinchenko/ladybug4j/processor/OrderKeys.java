@@ -3,6 +3,8 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.function.IntegerRanges;
 import io.github.semyonsinchenko.ladybug4j.function.row.BooleanValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.FixedWidthValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.Utf8Values;
@@ -22,6 +24,8 @@ import java.util.List;
  *   <li>{@code BOOL}: one byte, 0 or 1;
  *   <li>{@code INT64}: 8 bytes, big-endian with the sign bit flipped;
  *   <li>{@code DATE}: 4 bytes, the int32 days big-endian with the sign bit flipped;
+ *   <li>the other integer types and {@code SERIAL} (change 121): the type's byte width, big-endian,
+ *       with the sign bit flipped for a signed type and unchanged for an unsigned one;
  *   <li>{@code STRING}: 12 prefix bytes, zero-padded, then one length byte {@code min(length, 13)}.
  * </ul>
  *
@@ -53,14 +57,20 @@ final class OrderKeys {
 
   /**
    * The value form of the order-key type {@code type}, or {@code null} when it is not an order-key
-   * type. Admission stays exactly {@code BOOL}, {@code INT64}, {@code DATE} and {@code STRING}.
+   * type: {@code BOOL}, every integer type from {@code INT8} to {@code UINT64}, {@code SERIAL},
+   * {@code DATE} and {@code STRING}.
    */
   static ValueForm formOf(LogicalTypeId type) {
     if (type == LogicalTypeId.BOOL) {
       return ValueForm.BOOLEAN;
     }
-    if (type == LogicalTypeId.INT64) {
-      return ValueForm.FIXED_8;
+    if (FunctionRegistry.isKernelInteger(type)) {
+      return switch (type.physicalType().width()) {
+        case Long.BYTES -> ValueForm.FIXED_8;
+        case Integer.BYTES -> ValueForm.FIXED_4;
+        case Short.BYTES -> ValueForm.FIXED_2;
+        default -> ValueForm.FIXED_1;
+      };
     }
     if (type == LogicalTypeId.DATE) {
       return ValueForm.FIXED_4;
@@ -69,6 +79,11 @@ final class OrderKeys {
       return ValueForm.UTF8;
     }
     return null;
+  }
+
+  /** Whether the order-key type {@code type} orders as unsigned values. */
+  static boolean unsignedKey(LogicalTypeId type) {
+    return FunctionRegistry.isKernelInteger(type) && IntegerRanges.unsigned(type);
   }
 
   /**
@@ -81,14 +96,17 @@ final class OrderKeys {
       case BOOLEAN -> 2;
       case FIXED_8 -> 9;
       case FIXED_4 -> 5;
+      case FIXED_2 -> 3;
+      case FIXED_1 -> 2;
       case UTF8 -> 1 + STRING_PREFIX_BYTES + 1;
-      case FIXED_1, FIXED_2, FIXED_16, INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
+      case FIXED_16, INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
           throw new IllegalArgumentException("no order key for " + form);
     };
   }
 
   private final ValueForm[] forms;
   private final boolean[] descending;
+  private final boolean[] unsigned;
   private final int[] offsets;
   private final int[] payloadColumns;
   private final int[] stringKeys;
@@ -100,20 +118,35 @@ final class OrderKeys {
    *     read for a full comparison
    */
   OrderKeys(List<ValueForm> forms, List<Boolean> descending, int[] payloadColumns) {
-    if (forms.isEmpty() || forms.size() != descending.size()) {
-      throw new IllegalArgumentException("one direction per order key");
+    this(forms, descending, java.util.Collections.nCopies(forms.size(), false), payloadColumns);
+  }
+
+  /**
+   * @param unsigned whether each key orders as unsigned values
+   * @param payloadColumns each key's column in the run's payload buffer, where long strings are
+   *     read for a full comparison
+   */
+  OrderKeys(
+      List<ValueForm> forms,
+      List<Boolean> descending,
+      List<Boolean> unsigned,
+      int[] payloadColumns) {
+    if (forms.isEmpty() || forms.size() != descending.size() || forms.size() != unsigned.size()) {
+      throw new IllegalArgumentException("one direction and signedness per order key");
     }
     if (payloadColumns.length != forms.size()) {
       throw new IllegalArgumentException("one payload column per order key");
     }
     this.forms = forms.toArray(ValueForm[]::new);
     this.descending = new boolean[forms.size()];
+    this.unsigned = new boolean[forms.size()];
     this.offsets = new int[forms.size()];
     this.payloadColumns = payloadColumns.clone();
     int bytes = 0;
     int strings = 0;
     for (int k = 0; k < this.forms.length; k++) {
       this.descending[k] = descending.get(k);
+      this.unsigned[k] = unsigned.get(k);
       offsets[k] = bytes;
       bytes += orderKeyBytes(this.forms[k]);
       strings += this.forms[k] == ValueForm.UTF8 ? 1 : 0;
@@ -182,12 +215,12 @@ final class OrderKeys {
     switch (forms[key]) {
       case BOOLEAN ->
           BooleanValues.encodeOrderKeys(view, positions, count, records, at, stride, desc);
-      case FIXED_8, FIXED_4 ->
+      case FIXED_8, FIXED_4, FIXED_2, FIXED_1 ->
           FixedWidthValues.encodeOrderKeys(
-              forms[key], view, positions, count, records, at, stride, desc);
+              forms[key], unsigned[key], view, positions, count, records, at, stride, desc);
       case UTF8 -> Utf8Values.encodeOrderKeys(view, positions, count, records, at, stride, desc);
       // The constructor admits only order-key forms; nested values are payloads, never keys.
-      case FIXED_1, FIXED_2, FIXED_16, INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
+      case FIXED_16, INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
           throw new IllegalStateException("unreachable order-key form " + forms[key]);
     }
   }

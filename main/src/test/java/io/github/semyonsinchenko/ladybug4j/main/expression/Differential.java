@@ -23,6 +23,7 @@ import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationException;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluators;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionMapper;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
@@ -208,7 +209,9 @@ final class Differential {
       }
     }
     LogicalTypeId type = shape.type().id();
-    if (type != LogicalTypeId.BOOL && type != LogicalTypeId.DATE && type != LogicalTypeId.INT64) {
+    if (type != LogicalTypeId.BOOL
+        && type != LogicalTypeId.DATE
+        && !FunctionRegistry.isKernelInteger(type)) {
       return;
     }
     batch.reselect();
@@ -419,6 +422,26 @@ final class Differential {
     return switch (type) {
       case BOOL -> result.getBoolean(position);
       case INT64 -> result.getLong(position);
+      case INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, SERIAL -> {
+        boolean unsigned = type.name().startsWith("UINT");
+        long value =
+            switch (type.physicalType().width()) {
+              case 8 -> result.getLong(position);
+              case 4 ->
+                  unsigned
+                      ? Integer.toUnsignedLong(result.getInt(position))
+                      : result.getInt(position);
+              case 2 ->
+                  unsigned
+                      ? Short.toUnsignedLong(result.getShort(position))
+                      : result.getShort(position);
+              default ->
+                  unsigned
+                      ? Byte.toUnsignedLong(result.getByte(position))
+                      : result.getByte(position);
+            };
+        yield RowReferenceEvaluator.Int.of(type, value);
+      }
       case DATE -> new RowReferenceEvaluator.Date(result.getInt(position));
       case STRING ->
           new RowReferenceEvaluator.Str(

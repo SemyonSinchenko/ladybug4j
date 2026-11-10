@@ -277,14 +277,11 @@ final class GeneratedRegionState implements OperatorLocalState {
   }
 
   /**
-   * The value bytes of a scratch column: four or eight bytes per row for {@code INT32} and {@code
-   * INT64}, and whole bitmap words for a Boolean.
+   * The value bytes of a scratch column: the integer width's bytes per row, and whole bitmap words
+   * for a Boolean.
    */
   private static long valueBytes(PhysicalTypeId type, int rows, long words) {
-    if (type == PhysicalTypeId.INT32) {
-      return (long) rows << 2;
-    }
-    return type == PhysicalTypeId.INT64 ? (long) rows << 3 : words;
+    return GeneratedRegionStage.isIntegerWidth(type) ? (long) rows * type.width() : words;
   }
 
   /**

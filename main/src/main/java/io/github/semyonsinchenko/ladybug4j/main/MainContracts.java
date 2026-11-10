@@ -76,7 +76,8 @@ public final class MainContracts {
           "QueryParameters",
           "LBJ-main-query-parameters",
           Set.of(),
-          "immutable values by name: untyped null, BOOL, INT64, DATE and STRING (valid UTF-16)");
+          "immutable values by name: untyped null, BOOL, every integer width from INT8 to UINT64"
+              + " (range-checked; UINT64 as its 64 bits), DATE and STRING (valid UTF-16)");
 
   /** The query result contract. */
   public static final SupportEntry QUERY_RESULT =
@@ -194,8 +195,9 @@ public final class MainContracts {
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           CapabilityLevel.A0.publishedName()
               + " ArrowArrayStream export into a consumer-allocated struct, streamed from the"
-              + " running query with one array per result batch: INT64, INT32, INT16, INT8, UINT64,"
-              + " UINT32, UINT16, UINT8, DOUBLE, FLOAT, DATE (date32), INTERNAL_ID (struct<offset,"
+              + " running query with one array per result batch: INT64, SERIAL (int64), INT32,"
+              + " INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT, DATE (date32),"
+              + " INTERNAL_ID (struct<offset,"
               + " table>), and INT128 (decimal128(38, 0)) as whole-batch views of the batch's own"
               + " buffers, STRING as zero-copy large_utf8 with per-batch offsets and bytes, BOOL"
               + " bit-packed as one counted interop copy per batch; get_next has one consumer and"
@@ -230,13 +232,14 @@ public final class MainContracts {
           "LBJ-main-client-parameters",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           "parameter-set handles in the session table, validated like result handles, with"
-              + " setters for untyped null, BOOL, INT64, DATE days since the epoch and STRING;"
+              + " setters for untyped null, BOOL, every integer width from INT8 to UINT64"
+              + " (range-checked; UINT64 as its 64 bits), DATE days since the epoch and STRING;"
               + " prepare consumes a set whether it succeeds or fails, and session close drops"
               + " open sets");
 
   /**
    * Parameter value types no client surface can pass yet: lists, structs, maps, unions, floating
-   * point, timestamps and the other scalar types beyond BOOL, INT64, DATE and STRING.
+   * point, timestamps and the other scalar types beyond BOOL, the integer widths, DATE and STRING.
    */
   public static final SupportEntry CLIENT_PARAMETER_TYPES =
       placeholder("main", "ClientParameterTypes", "LBJ-main-client-parameter-types");

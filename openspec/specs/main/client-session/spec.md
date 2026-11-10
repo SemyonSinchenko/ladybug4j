@@ -340,11 +340,15 @@ When a session method maps an unexpected throwable to the internal client error,
 - **THEN** the caller receives the internal client error without a stack trace in its message, and the engine log contains the exception's type, message, and stack trace
 
 ### Requirement: Parameter sets
-A session SHALL create parameter sets as handles validated like result handles. Typed setters SHALL store a value under a non-empty name: untyped null, `BOOL`, `INT64`, `DATE` as days since the epoch, or `STRING`. Setting a name again replaces its value. Prepare SHALL take a parameter set handle, or zero for none, and SHALL consume a non-zero set whether preparation succeeds or fails.
+A session SHALL create parameter sets as handles validated like result handles. Typed setters SHALL store a value under a non-empty name: untyped null, `BOOL`, `INT64`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `DATE` as days since the epoch, or `STRING`. A narrow or unsigned setter SHALL reject a value outside its type's range with the invalid-argument client error; the `UINT64` setter SHALL take the value's 64 bits. Setting a name again replaces its value. Prepare SHALL take a parameter set handle, or zero for none, and SHALL consume a non-zero set whether preparation succeeds or fails.
 
 #### Scenario: Prepare with a parameter set
 - **WHEN** a set holds `id` as an `INT64`, and `MATCH (p:Person) WHERE p.ID = $id RETURN p.ID` is prepared with it and run
 - **THEN** the result holds the rows for the supplied value, and the set handle is stale afterwards
+
+#### Scenario: Integer-width setters
+- **WHEN** a set holds `a` as `INT8` -5, `b` as `UINT16` 65535 and `c` as `UINT64` with all bits set, and `RETURN $a, $b, $c` is prepared with it and run
+- **THEN** the columns are typed `INT8`, `UINT16` and `UINT64` and hold -5, 65535 and 18446744073709551615
 
 #### Scenario: Failed prepare consumes the set
 - **WHEN** a query with a syntax error is prepared with a parameter set
@@ -355,7 +359,7 @@ A session SHALL create parameter sets as handles validated like result handles. 
 - **THEN** preparation succeeds as before, and a query with a parameter fails with the missing-parameter binder error
 
 #### Scenario: Invalid setter arguments
-- **WHEN** a setter is called with an empty or null name, or a string value that is not valid UTF-16
+- **WHEN** a setter is called with an empty or null name, a string value that is not valid UTF-16, or a narrow or unsigned value outside its type's range
 - **THEN** the call fails with the invalid-argument client error and the set is unchanged
 
 #### Scenario: Wrong handle kind
@@ -370,7 +374,7 @@ Closing a parameter set that no prepare consumed SHALL remove it from the table.
 - **THEN** later calls with its handle fail with the stale-handle client error
 
 ### Requirement: Java connection parameters
-`Connection` SHALL prepare, execute and query with an immutable typed parameter-value object that maps names to untyped null, `BOOL`, `INT64`, `DATE` or `STRING` values. Values given at prepare SHALL bind the statement and be its defaults. Values given at execute SHALL override the defaults for that execution only.
+`Connection` SHALL prepare, execute and query with an immutable typed parameter-value object that maps names to untyped null, `BOOL`, `INT64`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `DATE` or `STRING` values. Values given at prepare SHALL bind the statement and be its defaults. Values given at execute SHALL override the defaults for that execution only.
 
 #### Scenario: One statement, many values
 - **WHEN** `MATCH (p:Person) WHERE p.ID = $id RETURN p.ID` is prepared with `id` = 1 and executed with `id` = 1, 2 and 3
@@ -383,6 +387,10 @@ Closing a parameter set that no prepare consumed SHALL remove it from the table.
 #### Scenario: Prepare without values
 - **WHEN** a statement with a parameter is prepared without a value for it and executed with one
 - **THEN** preparation succeeds without a plan, the execution binds and plans for the supplied value, and explaining the statement before then fails with the missing-parameter binder error
+
+#### Scenario: Width change plans again
+- **WHEN** a statement is executed with `id` as an `INT64` and then as an `INT8`
+- **THEN** the second execution plans again, because the parameter signature differs, and both return native's rows
 
 ### Requirement: Plans follow parameter types
 A prepared statement SHALL reuse its plan for every execution whose parameter types equal those it was planned for. An execution with other types SHALL bind and plan again, with the same errors a fresh prepare would raise, and the statement SHALL keep the newest plan. A statement with a parameter `SKIP` or `LIMIT` SHALL bind and plan for every execution.

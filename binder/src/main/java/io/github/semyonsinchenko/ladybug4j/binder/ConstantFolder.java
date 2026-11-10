@@ -3,8 +3,10 @@ package io.github.semyonsinchenko.ladybug4j.binder;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.CaseExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.IntegerScalars;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
 import java.util.ArrayList;
 import java.util.List;
@@ -58,6 +60,15 @@ final class ConstantFolder {
               ? new BoundValue.NullValue()
               : arithmetic(function, implementation, arguments.get(0), arguments.get(1));
       case NEGATE -> anyNull ? new BoundValue.NullValue() : negate(function, arguments.get(0));
+      case CAST_TO_INT64,
+          CAST_TO_INT32,
+          CAST_TO_INT16,
+          CAST_TO_INT8,
+          CAST_TO_UINT64,
+          CAST_TO_UINT32,
+          CAST_TO_UINT16,
+          CAST_TO_UINT8 ->
+          anyNull ? new BoundValue.NullValue() : cast(function, arguments.get(0));
       case CONTAINS ->
           anyNull
               ? new BoundValue.NullValue()
@@ -133,21 +144,37 @@ final class ConstantFolder {
       ScalarImplementation implementation,
       BoundValue left,
       BoundValue right) {
+    LogicalTypeId type = function.overload().returnType();
     try {
-      return new BoundValue.Int64Value(
-          ScalarFunctions.arithmetic(
+      return new BoundValue.IntegerValue(
+          type,
+          IntegerScalars.arithmetic(
               implementation,
-              ((BoundValue.Int64Value) left).value(),
-              ((BoundValue.Int64Value) right).value()));
+              type,
+              ((BoundValue.IntegerValue) left).value(),
+              ((BoundValue.IntegerValue) right).value()));
     } catch (FunctionValueException e) {
       throw new BinderException(e.nativeMessage(), function.span());
     }
   }
 
   private static BoundValue negate(ScalarFunctionExpression function, BoundValue operand) {
+    LogicalTypeId type = function.overload().returnType();
     try {
-      return new BoundValue.Int64Value(
-          ScalarFunctions.negate(((BoundValue.Int64Value) operand).value()));
+      return new BoundValue.IntegerValue(
+          type, IntegerScalars.negate(type, ((BoundValue.IntegerValue) operand).value()));
+    } catch (FunctionValueException e) {
+      throw new BinderException(e.nativeMessage(), function.span());
+    }
+  }
+
+  /** An integer cast, through the cast definitions; an out-of-range value fails binding. */
+  private static BoundValue cast(ScalarFunctionExpression function, BoundValue operand) {
+    BoundValue.IntegerValue value = (BoundValue.IntegerValue) operand;
+    LogicalTypeId target = function.overload().returnType();
+    try {
+      return new BoundValue.IntegerValue(
+          target, IntegerScalars.cast(value.type(), target, value.value()));
     } catch (FunctionValueException e) {
       throw new BinderException(e.nativeMessage(), function.span());
     }
@@ -155,9 +182,9 @@ final class ConstantFolder {
 
   private static boolean compare(ScalarImplementation operator, BoundValue left, BoundValue right) {
     return switch (left) {
-      case BoundValue.Int64Value l ->
-          ScalarFunctions.compareInt64(
-              operator, l.value(), ((BoundValue.Int64Value) right).value());
+      case BoundValue.IntegerValue l ->
+          IntegerScalars.compare(
+              operator, l.type(), l.value(), ((BoundValue.IntegerValue) right).value());
       case BoundValue.DateValue l ->
           ScalarFunctions.compareDate(operator, l.days(), ((BoundValue.DateValue) right).days());
       case BoundValue.BooleanValue l ->

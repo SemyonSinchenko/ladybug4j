@@ -8249,6 +8249,18 @@
     "typed-decl-db/native-table-info-T.csv": {
       "sha256": "52c82f1c993024658ab3a0e37a999997e268cd54629cfabc9242bcbcdfa79be0",
       "size": 186
+    },
+    "int-widths-schema-only-db/catalog.bin": {
+      "sha256": "4105ff9560fc9a731a77071f7204ba2decb747565a59ad94b93ca67f45a4a3b7",
+      "size": 4096
+    },
+    "int-widths-schema-only-db/metadata.bin": {
+      "sha256": "e84f7729f50ae0c73da9e92333fc206a37fbea95c4adadf73c58ef65fe377358",
+      "size": 8192
+    },
+    "int-widths-schema-only-db/native-table-info-T.csv": {
+      "sha256": "d1f2dc959d83019d4dd5b561d35b7b6d8a5e9a7d27dbd80bfc2e331d068ce36f",
+      "size": 98
     }
   },
   "notes": [
@@ -8490,5 +8502,55 @@
         ]
       }
     ]
+  },
+  "integerWidths": {
+    "database": "int-widths-schema-only-db",
+    "description": "the integer-width binder schema: one node table T with a SERIAL primary key and a property of every integer type, with no rows",
+    "statements": [
+      "CREATE NODE TABLE T(s SERIAL, id INT64, i32 INT32, i16 INT16, i8 INT8, u64 UINT64, u32 UINT32, u16 UINT16, u8 UINT8, PRIMARY KEY(s));"
+    ],
+    "header": {
+      "storageVersion": 49,
+      "catalogStart": 1,
+      "catalogNumPages": 1,
+      "metadataStart": 2,
+      "metadataNumPages": 2,
+      "databaseId": "5c97e89ae0f9268b7a468f54405a128e",
+      "headerFormatVersion": 2,
+      "dataFileNumPages": 4,
+      "fileSize": 16384,
+      "filePages": 4,
+      "trailingStalePages": 0,
+      "dataFileNumPagesField": "u32 at offset 45; page-zero bytes 49+ are stale uninitialized bytes and must not be decoded"
+    },
+    "dbFile": {
+      "size": 16384,
+      "sha256": "f41a411f167c09fc5d4add91afe0f467909e7678b6228574f33439282887b886"
+    },
+    "walOrShadowFiles": [],
+    "table": "T",
+    "nativeTypeNames": {
+      "s": "SERIAL",
+      "id": "INT64",
+      "i32": "INT32",
+      "i16": "INT16",
+      "i8": "INT8",
+      "u64": "UINT64",
+      "u32": "UINT32",
+      "u16": "UINT16",
+      "u8": "UINT8"
+    },
+    "nativeCapture": {
+      "statement": "CALL table_info('T') RETURN name, type;",
+      "cliFlags": [
+        "-m",
+        "csv",
+        "-s",
+        "-b",
+        "-r"
+      ],
+      "exitCode": 0,
+      "file": "int-widths-schema-only-db/native-table-info-T.csv"
+    }
   }
 }

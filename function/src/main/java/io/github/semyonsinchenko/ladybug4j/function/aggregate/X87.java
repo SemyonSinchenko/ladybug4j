@@ -32,6 +32,28 @@ public final class X87 {
   }
 
   /**
+   * Native {@code AVG} of a {@code uint128} sum and its count, for unsigned arguments: {@code
+   * UInt128_t::cast<long double>} of both, their quotient, then the {@code double}. The count's
+   * cast is exact.
+   */
+  public double averageUnsigned(long sumLow, long sumHigh, long count) {
+    loadUInt128(sumLow, sumHigh);
+    divideUnsigned(count);
+    return toDouble();
+  }
+
+  /**
+   * Native {@code CastUint128ToFloating<long double>} in {@code src/common/types/uint128_t.cpp}:
+   * {@code high * UINT64_MAX + low}, both words unsigned, multiplying by {@code 2^64 - 1} as native
+   * does.
+   */
+  public void loadUInt128(long low, long high) {
+    loadUnsigned(high);
+    multiplyUnsigned(-1L);
+    addUnsigned(low);
+  }
+
+  /**
    * Native {@code CastInt128ToFloating<long double>}: {@code -(UINT64_MAX - low) - 1} when {@code
    * high} is -1, otherwise {@code high * UINT64_MAX + low}. The second form multiplies by {@code
    * 2^64 - 1}, not {@code 2^64}, as native does.

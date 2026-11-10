@@ -93,7 +93,11 @@ Ladybug4j type support SHALL be one of five classes, each with a fixed `SupportS
 
 #### Scenario: Support today is unchanged
 - **WHEN** the table is read after this change
-- **THEN** exactly `NODE`, `REL`, `RECURSIVE_REL`, `INTERNAL_ID`, `BOOL`, `INT64`, `STRING`, `DATE`, `LIST`, `ARRAY`, `STRUCT`, `MAP`, and `UNION` are `QUERY`; RECURSIVE_REL has provenance `114`; NODE and REL have provenance `113`; LIST and ARRAY have provenance `109`; STRUCT, MAP, and UNION have provenance `112`; exactly the other scalar types the column decoder pairs before this change are `SCAN`; exactly `INT128` is `RESULT`, with provenance `42.1`; types the catalog declares but no decoder reads are `CATALOG`; and every other row is `NONE`
+- **THEN** exactly `NODE`, `REL`, `RECURSIVE_REL`, `INTERNAL_ID`, `BOOL`, `INT64`, `STRING`, `DATE`, `LIST`, `ARRAY`, `STRUCT`, `MAP`, `UNION`, `SERIAL`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16` and `UINT8` are `QUERY`; SERIAL, INT32, INT16, INT8, UINT64, UINT32, UINT16 and UINT8 have provenance `121`; RECURSIVE_REL has provenance `114`; NODE and REL have provenance `113`; LIST and ARRAY have provenance `109`; STRUCT, MAP, and UNION have provenance `112`; exactly the other scalar types the column decoder pairs before this change are `SCAN`; exactly `INT128` is `RESULT`, with provenance `42.1`; types the catalog declares but no decoder reads are `CATALOG`; and every other row is `NONE`
+
+#### Scenario: Limited contract authorization for integer widths
+- **WHEN** the contract hash and type table are compared with the state before change 121
+- **THEN** only the support and provenance fields of the SERIAL, INT32, INT16, INT8, UINT64, UINT32, UINT16 and UINT8 rows change, to `QUERY` and `121`; only the Types.java hash entry changes; and `Limits`, `NativeFormat`, `SupportStatus` and `HUMAN_OWNED` are byte-identical
 
 ### Requirement: Support provenance
 Each logical type row SHALL name the change that introduced its current support class, as the number of a change directory under `openspec/changes/archive/` or, while that change is in progress, under `openspec/changes/`.
@@ -276,8 +280,12 @@ Nested query support SHALL require a complete type whose every descendant is LIS
 - **WHEN** a property of type INT64[][], STRING[2][], STRUCT(a INT64, b STRING[]), MAP(STRING, INT64)[], or UNION(x INT64, y STRUCT(z DATE)) is projected
 - **THEN** it binds with its complete child types, field names, array sizes and members, executes, and exports successfully
 
+#### Scenario: Integer-width leaves in nested shapes
+- **WHEN** a property of type UINT8[], INT16[2], STRUCT(a INT32, b UINT64) or MAP(UINT32, INT8) is projected
+- **THEN** it binds with its complete child types, executes, and exports with the integer leaf Arrow formats
+
 #### Scenario: Child support remains independent
-- **WHEN** a query projects LIST(TIMESTAMP), STRUCT(a INT32), MAP(STRING, DOUBLE), UNION(a INT64, b NODE), or a STRUCT holding an INT128 value
+- **WHEN** a query projects LIST(TIMESTAMP), STRUCT(a FLOAT), MAP(STRING, DOUBLE), UNION(a INT64, b NODE), or a STRUCT holding an INT128 value
 - **THEN** binding rejects it with the stable unsupported-types diagnostic before execution, and the scalar support rows are unchanged
 
 #### Scenario: Union member limit
@@ -295,8 +303,12 @@ A NODE or REL type SHALL be query-admitted only as a complete type: fields `_ID`
 - **WHEN** `NODE(_ID INTERNAL_ID, _LABEL STRING, id INT64, score INT32, tags STRING[])` and `REL(_SRC INTERNAL_ID, _DST INTERNAL_ID, _LABEL STRING, _ID INTERNAL_ID, w DOUBLE)` are checked
 - **THEN** both are query-admitted
 
+#### Scenario: Integer-width property fields
+- **WHEN** a NODE with a `SERIAL` primary key and `INT8`, `UINT16` and `UINT64` property fields is checked
+- **THEN** it is query-admitted
+
 #### Scenario: Rejected value shapes
-- **WHEN** a NODE with a TIMESTAMP, SERIAL or INT128 property field, a NODE without fields, a NODE whose first field is not `_ID`, `NODE[][]`, `STRUCT(a NODE)`, `MAP(STRING, REL)` or `RECURSIVE_REL[]` is checked
+- **WHEN** a NODE with a TIMESTAMP or INT128 property field, a NODE without fields, a NODE whose first field is not `_ID`, `NODE[][]`, `STRUCT(a NODE)`, `MAP(STRING, REL)` or `RECURSIVE_REL[]` is checked
 - **THEN** each is rejected with a detail naming the rejected path, and the reason for the nested cases is a graph value below another type
 
 ### Requirement: Graph list admission

@@ -145,7 +145,8 @@ class CapabilitiesTest {
           kernel.toString());
       checked++;
     }
-    assertEquals(43, checked);
+    // Change 121 adds the comparison, arithmetic and cast kernels of every integer width.
+    assertEquals(185, checked);
   }
 
   @Test

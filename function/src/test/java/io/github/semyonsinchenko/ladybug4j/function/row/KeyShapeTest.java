@@ -116,10 +116,13 @@ class KeyShapeTest {
   }
 
   @Test
-  void orderedComparisonAdmitsOnlyBoolInt64DateAndStringLeaves() {
+  void orderedComparisonAdmitsBoolIntegerDateStringAndIdLeaves() {
     assertTrue(KeyShape.of(LogicalType.list(LogicalType.DATE)).orderable());
     assertTrue(KeyShape.of(LogicalType.list(LogicalType.BOOL)).orderable());
-    assertFalse(KeyShape.of(LogicalType.list(LogicalType.of(LogicalTypeId.INT32))).orderable());
+    // Change 121: every integer width and SERIAL orders.
+    assertTrue(KeyShape.of(LogicalType.list(LogicalType.of(LogicalTypeId.INT32))).orderable());
+    assertTrue(KeyShape.of(LogicalType.list(LogicalType.of(LogicalTypeId.UINT8))).orderable());
+    assertTrue(KeyShape.of(LogicalType.list(LogicalType.of(LogicalTypeId.SERIAL))).orderable());
     assertFalse(KeyShape.of(LogicalType.list(LogicalType.of(LogicalTypeId.DOUBLE))).orderable());
     assertTrue(KeyShape.of(LogicalType.list(LogicalType.INTERNAL_ID)).orderable());
   }

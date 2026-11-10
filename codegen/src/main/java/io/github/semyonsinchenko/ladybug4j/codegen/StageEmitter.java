@@ -588,7 +588,8 @@ final class StageEmitter {
 
     private void valueArguments(StageIR.Node node, List<String> arguments) {
       switch (node.physicalType()) {
-        case BOOL, INT64, INT32 -> arguments.add(value(node));
+        case BOOL, INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8 ->
+            arguments.add(value(node));
         case STRING -> {
           if (node.constant()) {
             arguments.add("f$.utf8[" + node.slot() + "]");
@@ -626,13 +627,7 @@ final class StageEmitter {
           arguments.add("VectorOps.longAt(f$.idOffsets[" + node.column() + "], " + at + ")");
         }
         case ANY -> {}
-        case INT16,
-            INT8,
-            UINT64,
-            UINT32,
-            UINT16,
-            UINT8,
-            INT128,
+        case INT128,
             DOUBLE,
             FLOAT,
             INTERVAL,
@@ -655,13 +650,11 @@ final class StageEmitter {
           case BOOL -> "c$.booleanAt(" + slot + ")";
           case INT32 -> "c$.intAt(" + slot + ")";
           case INT64 -> "c$.longAt(" + slot + ")";
+          case UINT64 -> "c$.longAt(" + slot + ")";
+          case UINT32 -> "c$.intAt(" + slot + ")";
+          case INT16, UINT16 -> "c$.shortAt(" + slot + ")";
+          case INT8, UINT8 -> "c$.byteAt(" + slot + ")";
           case ANY,
-              INT16,
-              INT8,
-              UINT64,
-              UINT32,
-              UINT16,
-              UINT8,
               INT128,
               DOUBLE,
               FLOAT,
@@ -686,13 +679,11 @@ final class StageEmitter {
           case BOOL -> "VectorOps.bit(f$.data[" + column + "], " + at + ")";
           case INT32 -> "VectorOps.intAt(f$.data[" + column + "], " + at + ")";
           case INT64 -> "VectorOps.longAt(f$.data[" + column + "], " + at + ")";
+          case UINT64 -> "VectorOps.longAt(f$.data[" + column + "], " + at + ")";
+          case UINT32 -> "VectorOps.intAt(f$.data[" + column + "], " + at + ")";
+          case INT16, UINT16 -> "VectorOps.shortAt(f$.data[" + column + "], " + at + ")";
+          case INT8, UINT8 -> "VectorOps.byteAt(f$.data[" + column + "], " + at + ")";
           case ANY,
-              INT16,
-              INT8,
-              UINT64,
-              UINT32,
-              UINT16,
-              UINT8,
               INT128,
               DOUBLE,
               FLOAT,
@@ -723,13 +714,11 @@ final class StageEmitter {
           case BOOL -> "(f$.batchValue[" + slot + "] != 0L)";
           case INT32 -> "((int) f$.batchValue[" + slot + "])";
           case INT64 -> "f$.batchValue[" + slot + "]";
+          case UINT64 -> "f$.batchValue[" + slot + "]";
+          case UINT32 -> "((int) f$.batchValue[" + slot + "])";
+          case INT16, UINT16 -> "((short) f$.batchValue[" + slot + "])";
+          case INT8, UINT8 -> "((byte) f$.batchValue[" + slot + "])";
           case ANY,
-              INT16,
-              INT8,
-              UINT64,
-              UINT32,
-              UINT16,
-              UINT8,
               INT128,
               DOUBLE,
               FLOAT,
@@ -752,13 +741,11 @@ final class StageEmitter {
         case BOOL -> "VectorOps.bit(" + stored[0] + ", " + row(node) + ")";
         case INT32 -> "VectorOps.intAt(" + stored[0] + ", " + row(node) + ")";
         case INT64 -> "VectorOps.longAt(" + stored[0] + ", " + row(node) + ")";
+        case UINT64 -> "VectorOps.longAt(" + stored[0] + ", " + row(node) + ")";
+        case UINT32 -> "VectorOps.intAt(" + stored[0] + ", " + row(node) + ")";
+        case INT16, UINT16 -> "VectorOps.shortAt(" + stored[0] + ", " + row(node) + ")";
+        case INT8, UINT8 -> "VectorOps.byteAt(" + stored[0] + ", " + row(node) + ")";
         case ANY,
-            INT16,
-            INT8,
-            UINT64,
-            UINT32,
-            UINT16,
-            UINT8,
             INT128,
             DOUBLE,
             FLOAT,
@@ -832,14 +819,12 @@ final class StageEmitter {
     return switch (node.physicalType()) {
       case INT32 -> "setInt";
       case INT64 -> "setLong";
+      case UINT64 -> "setLong";
+      case UINT32 -> "setInt";
+      case INT16, UINT16 -> "setShort";
+      case INT8, UINT8 -> "setByte";
       case BOOL,
           ANY,
-          INT16,
-          INT8,
-          UINT64,
-          UINT32,
-          UINT16,
-          UINT8,
           INT128,
           DOUBLE,
           FLOAT,
@@ -863,13 +848,11 @@ final class StageEmitter {
       case BOOL -> "boolean";
       case INT32 -> "int";
       case INT64 -> "long";
+      case UINT32 -> "int";
+      case UINT64 -> "long";
+      case INT16, UINT16 -> "short";
+      case INT8, UINT8 -> "byte";
       case ANY,
-          INT16,
-          INT8,
-          UINT64,
-          UINT32,
-          UINT16,
-          UINT8,
           INT128,
           DOUBLE,
           FLOAT,
@@ -893,13 +876,11 @@ final class StageEmitter {
       case BOOL -> "false";
       case INT32 -> "0";
       case INT64 -> "0L";
+      case UINT32 -> "0";
+      case UINT64 -> "0L";
+      case INT16, UINT16 -> "(short) 0";
+      case INT8, UINT8 -> "(byte) 0";
       case ANY,
-          INT16,
-          INT8,
-          UINT64,
-          UINT32,
-          UINT16,
-          UINT8,
           INT128,
           DOUBLE,
           FLOAT,

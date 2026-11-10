@@ -82,6 +82,121 @@ class ClientParametersTest {
     }
   }
 
+  /** Change 121 "Integer-width setters": the columns keep the parameters' types and values. */
+  @Test
+  void integerWidthSettersKeepTheirTypes() {
+    try (Database database = benchmark();
+        ClientSession session = ClientSession.over(database);
+        org.apache.arrow.memory.BufferAllocator allocator =
+            new org.apache.arrow.memory.RootAllocator();
+        org.apache.arrow.c.ArrowArrayStream stream =
+            org.apache.arrow.c.ArrowArrayStream.allocateNew(allocator)) {
+      long parameters = session.createParameters();
+      session.setInt8Parameter(parameters, "a", -5);
+      session.setUInt16Parameter(parameters, "b", 65535);
+      session.setUInt64Parameter(parameters, "c", -1L);
+      long handle = session.prepare("RETURN $a, $b, $c", parameters);
+      session.run(handle);
+      session.exportStream(handle, stream.memoryAddress());
+      try (org.apache.arrow.vector.ipc.ArrowReader reader =
+          org.apache.arrow.c.Data.importArrayStream(allocator, stream)) {
+        org.apache.arrow.vector.VectorSchemaRoot root = reader.getVectorSchemaRoot();
+        assertTrue(reader.loadNextBatch());
+        assertEquals(
+            new org.apache.arrow.vector.types.pojo.ArrowType.Int(8, true),
+            root.getVector(0).getField().getType());
+        assertEquals(
+            new org.apache.arrow.vector.types.pojo.ArrowType.Int(16, false),
+            root.getVector(1).getField().getType());
+        assertEquals(
+            new org.apache.arrow.vector.types.pojo.ArrowType.Int(64, false),
+            root.getVector(2).getField().getType());
+        assertEquals(-5, ((org.apache.arrow.vector.TinyIntVector) root.getVector(0)).get(0));
+        assertEquals(65535, ((org.apache.arrow.vector.UInt2Vector) root.getVector(1)).get(0));
+        assertEquals(
+            "18446744073709551615",
+            Long.toUnsignedString(
+                ((org.apache.arrow.vector.UInt8Vector) root.getVector(2)).get(0)));
+      } catch (java.io.IOException failure) {
+        throw new java.io.UncheckedIOException(failure);
+      }
+      session.closeResult(handle);
+    }
+  }
+
+  /**
+   * Change 121 contract-surface "Integer-width leaves in nested shapes": nested values with integer
+   * leaves bind, execute and export with the leaves' Arrow integer types.
+   */
+  @Test
+  void nestedIntegerLeavesExportWithTheirTypes() {
+    try (Database database = benchmark();
+        ClientSession session = ClientSession.over(database);
+        org.apache.arrow.memory.BufferAllocator allocator =
+            new org.apache.arrow.memory.RootAllocator();
+        org.apache.arrow.c.ArrowArrayStream stream =
+            org.apache.arrow.c.ArrowArrayStream.allocateNew(allocator)) {
+      long handle =
+          session.prepare(
+              "RETURN [CAST(1 AS UINT8)] AS l, array_value(CAST(1 AS INT16), CAST(2 AS INT16)) AS"
+                  + " a, {a: CAST(2 AS INT32), b: to_uint64(18446744073709551615)} AS s,"
+                  + " map([CAST(3 AS UINT32)], [CAST(-4 AS INT8)]) AS m",
+              0);
+      session.run(handle);
+      session.exportStream(handle, stream.memoryAddress());
+      try (org.apache.arrow.vector.ipc.ArrowReader reader =
+          org.apache.arrow.c.Data.importArrayStream(allocator, stream)) {
+        org.apache.arrow.vector.VectorSchemaRoot root = reader.getVectorSchemaRoot();
+        assertTrue(reader.loadNextBatch());
+        var fields = root.getSchema().getFields();
+        assertEquals(
+            new org.apache.arrow.vector.types.pojo.ArrowType.Int(8, false),
+            fields.get(0).getChildren().getFirst().getType());
+        assertEquals(
+            new org.apache.arrow.vector.types.pojo.ArrowType.Int(16, true),
+            fields.get(1).getChildren().getFirst().getType());
+        assertEquals(
+            new org.apache.arrow.vector.types.pojo.ArrowType.Int(32, true),
+            fields.get(2).getChildren().get(0).getType());
+        assertEquals(
+            new org.apache.arrow.vector.types.pojo.ArrowType.Int(64, false),
+            fields.get(2).getChildren().get(1).getType());
+        var entries = fields.get(3).getChildren().getFirst().getChildren();
+        assertEquals(
+            new org.apache.arrow.vector.types.pojo.ArrowType.Int(32, false),
+            entries.get(0).getType());
+        assertEquals(
+            new org.apache.arrow.vector.types.pojo.ArrowType.Int(8, true),
+            entries.get(1).getType());
+        var list = (org.apache.arrow.vector.complex.ListVector) root.getVector(0);
+        assertEquals(1, ((org.apache.arrow.vector.UInt1Vector) list.getDataVector()).get(0));
+      } catch (java.io.IOException failure) {
+        throw new java.io.UncheckedIOException(failure);
+      }
+      session.closeResult(handle);
+    }
+  }
+
+  /** Change 121 "Invalid setter arguments": an out-of-range value leaves the set unchanged. */
+  @Test
+  void outOfRangeIntegerSettersLeaveTheSetUnchanged() {
+    try (Database database = benchmark();
+        ClientSession session = ClientSession.over(database)) {
+      long parameters = session.createParameters();
+      session.setInt8Parameter(parameters, "a", 7);
+      fails(
+          ClientErrorCodes.INVALID_ARGUMENT, () -> session.setInt8Parameter(parameters, "a", 128));
+      fails(
+          ClientErrorCodes.INVALID_ARGUMENT, () -> session.setUInt8Parameter(parameters, "a", -1));
+      fails(
+          ClientErrorCodes.INVALID_ARGUMENT,
+          () -> session.setUInt32Parameter(parameters, "a", 1L << 32));
+      ClientTable rows =
+          result(session, session.prepare("RETURN CAST($a AS INT64) AS a", parameters));
+      assertEquals(7, rows.column("a").int64(0), "the set kept its value");
+    }
+  }
+
   @Test
   void failedPrepareConsumesTheSet() {
     try (Database database = benchmark();

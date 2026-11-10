@@ -1,0 +1,6 @@
+mode set as csv
+n._ID,n.id,n.v
+1:0,0,7
+(1 tuple)
+(3 columns)
+Time: <nondeterministic timings stripped>

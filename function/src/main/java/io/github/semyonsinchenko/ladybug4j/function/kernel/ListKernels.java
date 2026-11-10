@@ -238,32 +238,69 @@ public final class ListKernels {
    */
   public static boolean range(
       long start, long end, long step, ListWriter out, int position, ErrorSink errors) {
-    long count = rangeCount(start, end, step);
+    return range(start, end, step, false, out, position, errors);
+  }
+
+  /**
+   * The inclusive integer range over values widened to {@code long}: signed widths sign-extend,
+   * narrow unsigned widths zero-extend, and {@code UINT64} values are unsigned bit patterns ({@code
+   * unsigned}). The list writes each element at its own width.
+   */
+  public static boolean range(
+      long start,
+      long end,
+      long step,
+      boolean unsigned,
+      ListWriter out,
+      int position,
+      ErrorSink errors) {
+    long count = unsigned ? unsignedRangeCount(start, end, step) : rangeCount(start, end, step);
     if (count < 0) {
       errors.fail();
       return false;
     }
     out.begin(position);
-    out.appendInt64Sequence(start, step, (int) count);
+    out.appendIntegerSequence(start, step, (int) count);
     out.end(position);
     return true;
   }
 
   /** The native error of a failed range. */
   public static FunctionValueException rangeFailure(long start, long end, long step) {
+    return rangeFailure(start, end, step, false);
+  }
+
+  /** The native error of a failed range, with {@code UINT64} values printed unsigned. */
+  public static FunctionValueException rangeFailure(
+      long start, long end, long step, boolean unsigned) {
     if (step == 0) {
       return FunctionValueException.runtime("Step of range cannot be 0.");
     }
     return FunctionValueException.runtime(
         "range("
-            + start
+            + (unsigned ? Long.toUnsignedString(start) : Long.toString(start))
             + ", "
-            + end
+            + (unsigned ? Long.toUnsignedString(end) : Long.toString(end))
             + ", "
-            + step
+            + (unsigned ? Long.toUnsignedString(step) : Long.toString(step))
             + ") has more than "
             + Limits.MAX_VECTOR_CAPACITY
             + " elements.");
+  }
+
+  /** {@link #rangeCount} over {@code UINT64} values, whose step is never negative. */
+  static long unsignedRangeCount(long start, long end, long step) {
+    if (step == 0) {
+      return -1;
+    }
+    if (Long.compareUnsigned(end, start) < 0) {
+      return 0;
+    }
+    long steps = Long.divideUnsigned(end - start, step);
+    if (Long.compareUnsigned(steps, Limits.MAX_VECTOR_CAPACITY - 1L) > 0) {
+      return -1;
+    }
+    return steps + 1;
   }
 
   /**

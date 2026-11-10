@@ -137,12 +137,11 @@ class TypeAdmissionTest {
             node(
                 LogicalType.struct(
                     List.of(
-                        new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.INT32)))))));
+                        new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.FLOAT)))))));
     for (LogicalTypeId unreadable :
         List.of(
             LogicalTypeId.TIMESTAMP,
             LogicalTypeId.TIMESTAMP_TZ,
-            LogicalTypeId.SERIAL,
             LogicalTypeId.INT128,
             LogicalTypeId.DECIMAL)) {
       LogicalType property =
@@ -164,8 +163,36 @@ class TypeAdmissionTest {
         "field p4: TIMESTAMP is not a value property type in REL",
         TypeAdmission.firstRejectionPath(rel(LogicalType.TIMESTAMP)));
     assertEquals(
-        "field p2: INT32 is not a query type in NODE",
-        TypeAdmission.firstRejectionPath(node(struct("a", LogicalType.of(LogicalTypeId.INT32)))));
+        "field p2: FLOAT is not a query type in NODE",
+        TypeAdmission.firstRejectionPath(node(struct("a", LogicalType.of(LogicalTypeId.FLOAT)))));
+  }
+
+  @Test
+  void integerWidthPropertyFieldsAreAdmitted() {
+    LogicalType node =
+        node(
+            LogicalType.of(LogicalTypeId.SERIAL),
+            LogicalType.of(LogicalTypeId.INT8),
+            LogicalType.of(LogicalTypeId.UINT16),
+            LogicalType.of(LogicalTypeId.UINT64));
+    assertTrue(TypeAdmission.isQueryAdmitted(node));
+    assertTrue(TypeAdmission.isStorageReadable(node));
+    assertNull(TypeAdmission.firstRejectionPath(node));
+    assertTrue(
+        TypeAdmission.isQueryAdmitted(struct("a", LogicalType.of(LogicalTypeId.INT32))),
+        "a nested integer-width leaf is a query type");
+    for (LogicalType nested :
+        List.of(
+            LogicalType.list(LogicalType.of(LogicalTypeId.UINT8)),
+            LogicalType.array(LogicalType.of(LogicalTypeId.INT16), 2),
+            LogicalType.struct(
+                List.of(
+                    new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.INT32)),
+                    new LogicalType.StructField("b", LogicalType.of(LogicalTypeId.UINT64)))),
+            LogicalType.map(
+                LogicalType.of(LogicalTypeId.UINT32), LogicalType.of(LogicalTypeId.INT8)))) {
+      assertTrue(TypeAdmission.isQueryAdmitted(nested), nested.toString());
+    }
   }
 
   @Test
@@ -340,10 +367,10 @@ class TypeAdmissionTest {
   void theUnionTagIsSkippedSoScanOnlyMembersStillReadFromStorage() {
     LogicalType union =
         LogicalType.union(
-            List.of(new LogicalType.StructField("x", LogicalType.of(LogicalTypeId.INT32))));
+            List.of(new LogicalType.StructField("x", LogicalType.of(LogicalTypeId.FLOAT))));
     assertFalse(TypeAdmission.isQueryAdmitted(union), "the member is scan-only");
     assertTrue(TypeAdmission.isStorageReadable(union), "the UINT16 tag is not a member");
-    assertEquals(LogicalType.of(LogicalTypeId.INT32), TypeAdmission.firstNonQuery(union));
+    assertEquals(LogicalType.of(LogicalTypeId.FLOAT), TypeAdmission.firstNonQuery(union));
   }
 
   @Test
@@ -367,18 +394,18 @@ class TypeAdmissionTest {
 
   @Test
   void storageReadableButNotQueryableShapesNameTheOffendingLeaf() {
-    LogicalType structInt32 = struct("a", LogicalType.of(LogicalTypeId.INT32));
+    LogicalType structFloat = struct("a", LogicalType.of(LogicalTypeId.FLOAT));
     LogicalType mapDouble =
         LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.DOUBLE));
-    for (LogicalType type : List.of(structInt32, mapDouble)) {
+    for (LogicalType type : List.of(structFloat, mapDouble)) {
       assertFalse(TypeAdmission.isQueryAdmitted(type), type.toString());
       assertTrue(TypeAdmission.isStorageReadable(type), type.toString());
     }
-    assertEquals(LogicalType.of(LogicalTypeId.INT32), TypeAdmission.firstNonQuery(structInt32));
+    assertEquals(LogicalType.of(LogicalTypeId.FLOAT), TypeAdmission.firstNonQuery(structFloat));
     assertEquals(LogicalType.of(LogicalTypeId.DOUBLE), TypeAdmission.firstNonQuery(mapDouble));
     assertTrue(
-        TypeAdmission.firstRejectionPath(structInt32).contains("STRUCT(a INT32)"),
-        TypeAdmission.firstRejectionPath(structInt32));
+        TypeAdmission.firstRejectionPath(structFloat).contains("STRUCT(a FLOAT)"),
+        TypeAdmission.firstRejectionPath(structFloat));
   }
 
   @Test

@@ -50,6 +50,18 @@ class ScalarDifferentialTest {
           LogicalTypeId.BOOL,
           LogicalTypeId.INTERNAL_ID);
 
+  /** The integer widths of change 121 beside INT64, SERIAL included. */
+  private static final List<LogicalTypeId> INTEGER_WIDTHS =
+      List.of(
+          LogicalTypeId.INT32,
+          LogicalTypeId.INT16,
+          LogicalTypeId.INT8,
+          LogicalTypeId.SERIAL,
+          LogicalTypeId.UINT64,
+          LogicalTypeId.UINT32,
+          LogicalTypeId.UINT16,
+          LogicalTypeId.UINT8);
+
   private record Shape(
       String name,
       BoundExpression expression,
@@ -86,8 +98,54 @@ class ScalarDifferentialTest {
   @Test
   void theShapeListCoversEveryTypeOperatorAndInputForm() {
     // Per type: six comparisons in four input forms, and IS_NOT_NULL; then sixteen mixed shapes
-    // and change 119's twenty-two.
-    assertEquals(TYPES.size() * (COMPARISONS.size() * 4 + 1) + 16 + 22, shapes().size());
+    // and change 119's twenty-two; then per integer width of change 121 six comparisons in two
+    // input forms, five arithmetic operators, negation, and a narrowing and a widening cast.
+    assertEquals(
+        TYPES.size() * (COMPARISONS.size() * 4 + 1)
+            + 16
+            + 22
+            + INTEGER_WIDTHS.size() * (COMPARISONS.size() * 2 + 5 + 1 + 2),
+        shapes().size());
+  }
+
+  /**
+   * Change 121: per integer width, the comparisons unflat and flat, the checked arithmetic, the
+   * negation, and casts to a narrower and a wider type; the values reach each width's extremes, so
+   * overflow errors and their row order are compared too.
+   */
+  private static List<Shape> integerWidthShapes() {
+    List<Shape> shapes = new ArrayList<>();
+    for (LogicalTypeId type : INTEGER_WIDTHS) {
+      PropertyExpression a = column("u", "a", type);
+      PropertyExpression b = column("u", "b", type);
+      PropertyExpression f = column("f", "a", type);
+      for (String comparison : COMPARISONS) {
+        shapes.add(
+            new Shape(
+                comparison + " " + type + " unflat-unflat",
+                call(comparison, a, b),
+                List.of(a, b),
+                List.of(),
+                false));
+        shapes.add(
+            new Shape(
+                comparison + " " + type + " flat-unflat",
+                call(comparison, f, a),
+                List.of(a),
+                List.of(f),
+                false));
+      }
+      for (String operator : List.of("+", "-", "*", "/", "%")) {
+        shapes.add(
+            new Shape(
+                operator + " " + type, call(operator, a, b), List.of(a, b), List.of(), false));
+      }
+      shapes.add(new Shape("NEGATE " + type, call("NEGATE", a), List.of(a), List.of(), false));
+      String narrower = type.name().startsWith("UINT") ? "TO_INT8" : "TO_UINT8";
+      shapes.add(new Shape(narrower + " " + type, call(narrower, a), List.of(a), List.of(), false));
+      shapes.add(new Shape("TO_INT64 " + type, call("TO_INT64", a), List.of(a), List.of(), false));
+    }
+    return shapes;
   }
 
   @Test
@@ -130,6 +188,7 @@ class ScalarDifferentialTest {
 
   private static List<Shape> shapes() {
     List<Shape> shapes = new ArrayList<>();
+    shapes.addAll(integerWidthShapes());
     for (LogicalTypeId type : TYPES) {
       PropertyExpression a = column("u", "a", type);
       PropertyExpression b = column("u", "b", type);

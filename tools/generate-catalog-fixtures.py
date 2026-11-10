@@ -5,7 +5,7 @@ Stdlib-only. The databases are created by the released Ladybug v0.22.1 CLI oracl
 recorded in .build-cache/oracle-v0.22.1/oracle-identity.json; the generator asserts
 the oracle version, builds three small benchmark-schema databases (full schema,
 schema-only, schema+explicit index), one parameterized-type declaration database
-(typed-decl-db), and one LIST-partitioned database (partition-list-db), extracts the catalog and metadata page ranges
+(typed-decl-db), one integer-width schema-only database (int-widths-schema-only-db), and one LIST-partitioned database (partition-list-db), extracts the catalog and metadata page ranges
 named by the page-zero header, captures native `CALL show_tables()` /
 `CALL table_info()` output, derives negative fixtures by byte mutation, and records
 everything in fixtures/native-v49/catalog/catalog-manifest.json.
@@ -23,6 +23,8 @@ Usage:
     python3 tools/generate-catalog-fixtures.py --typed-decl-only
         # (re)generate only typed-decl-db and its manifest section, leaving the benchmark
         # fixtures byte-identical (their raw captures and padding bytes are not deterministic)
+    python3 tools/generate-catalog-fixtures.py --int-widths-only
+        # (re)generate only int-widths-schema-only-db and its manifest section, likewise
 """
 
 from __future__ import annotations
@@ -39,6 +41,8 @@ from datetime import date
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lbug_oracle import INT_WIDTHS_SCHEMA  # noqa: E402
 ORACLE_DIR = REPO / ".build-cache/oracle-v0.22.1"
 IDENTITY = ORACLE_DIR / "oracle-identity.json"
 FIXTURE_ROOT = REPO / "fixtures/native-v49/catalog"
@@ -934,7 +938,6 @@ TYPED_DECL_ROWS = [
     "m: map(['a', 'b'], [2, 3]), u: union_value(y := 'why'), n: []})",
     "CREATE (:T {id: 3})",
 ]
-TYPED_DECL_TYPE_NAMES_STATEMENT = f"CALL table_info('{TYPED_DECL_TABLE}') RETURN name, type;"
 
 
 def build_typed_decl_db(binary: Path, db_path: Path, history_dir: Path) -> None:
@@ -942,6 +945,16 @@ def build_typed_decl_db(binary: Path, db_path: Path, history_dir: Path) -> None:
         [TYPED_DECL_SCHEMA + ";"],
         [row + ";" for row in TYPED_DECL_ROWS],
     ])
+
+
+# The integer-width binder schema (lbug_oracle.INT_WIDTHS_SCHEMA) with no rows; the binder
+# corpus entries with `schema: int-widths` bind against its catalog.
+INT_WIDTHS_DB = "int-widths-schema-only-db"
+INT_WIDTHS_TABLE = "T"
+
+
+def build_int_widths_db(binary: Path, db_path: Path, history_dir: Path) -> None:
+    build_database(binary, db_path, history_dir, [list(INT_WIDTHS_SCHEMA)])
 
 
 # One LIST-partitioned node table: the first insert's partition creation leaves the initial
@@ -1111,7 +1124,7 @@ def decoded_type_names(cat_bin: bytes, table: str) -> dict:
 
 
 def parse_type_names_csv(text: str) -> dict:
-    """The `name,type` CSV the CLI prints for TYPED_DECL_TYPE_NAMES_STATEMENT."""
+    """The `name,type` CSV the CLI prints for `CALL table_info(...) RETURN name, type`."""
     import csv
     import io
     rows = list(csv.reader(io.StringIO(text)))
@@ -1120,20 +1133,22 @@ def parse_type_names_csv(text: str) -> dict:
     return {row[0]: row[1] for row in rows[1:] if row}
 
 
-def capture_type_names(binary: Path, db_path: Path, history_dir: Path, files: dict) -> dict:
+def capture_type_names(binary: Path, db_path: Path, history_dir: Path, files: dict,
+                       database: str = TYPED_DECL_DB, table: str = TYPED_DECL_TABLE) -> dict:
     """Runs table_info read-only in CSV mode without stats or progress output."""
+    statement = f"CALL table_info('{table}') RETURN name, type;"
     try:
         r = subprocess.run(
             [str(binary), str(db_path), "-p", str(history_dir), "-m", "csv", "-s", "-b", "-r"],
-            input=TYPED_DECL_TYPE_NAMES_STATEMENT + "\n:quit\n",
+            input=statement + "\n:quit\n",
             capture_output=True, text=True, timeout=180)
     except subprocess.TimeoutExpired:
         die(f"{db_path.name}: table_info capture timed out")
     if r.returncode != 0:
         die(f"{db_path.name}: table_info capture failed rc={r.returncode}: {r.stderr[:400]}")
-    rel = f"{TYPED_DECL_DB}/native-table-info-{TYPED_DECL_TABLE}.csv"
+    rel = f"{database}/native-table-info-{table}.csv"
     write_file(rel, r.stdout.encode(), files)
-    return {"statement": TYPED_DECL_TYPE_NAMES_STATEMENT,
+    return {"statement": statement,
             "cliFlags": ["-m", "csv", "-s", "-b", "-r"],
             "exitCode": r.returncode, "file": rel,
             "names": parse_type_names_csv(r.stdout)}
@@ -2149,6 +2164,35 @@ def typed_decl_record(binary: Path, db_path: Path, history_dir: Path, files: dic
     }
 
 
+def int_widths_record(binary: Path, db_path: Path, history_dir: Path, files: dict) -> dict:
+    """Ships int-widths-schema-only-db's sections and its native type names, cross-checked by
+    the decoder."""
+    db_bytes = db_path.read_bytes()
+    header = parse_db_header(db_bytes, INT_WIDTHS_DB)
+    cat_bin = section_slice(db_bytes, header["catalogStart"], header["catalogNumPages"])
+    met_bin = section_slice(db_bytes, header["metadataStart"], header["metadataNumPages"])
+    write_file(f"{INT_WIDTHS_DB}/catalog.bin", cat_bin, files)
+    write_file(f"{INT_WIDTHS_DB}/metadata.bin", met_bin, files)
+    capture = capture_type_names(binary, db_path, history_dir, files,
+                                 INT_WIDTHS_DB, INT_WIDTHS_TABLE)
+    assert_clean_close(db_path)
+    decoded = decoded_type_names(cat_bin, INT_WIDTHS_TABLE)
+    if decoded != capture["names"]:
+        die(f"reference decoder names {decoded} disagree with the oracle {capture['names']}")
+    return {
+        "database": INT_WIDTHS_DB,
+        "description": "the integer-width binder schema: one node table T with a SERIAL "
+                       "primary key and a property of every integer type, with no rows",
+        "statements": list(INT_WIDTHS_SCHEMA),
+        "header": header,
+        "dbFile": {"size": len(db_bytes), "sha256": sha256_bytes(db_bytes)},
+        "walOrShadowFiles": [],
+        "table": INT_WIDTHS_TABLE,
+        "nativeTypeNames": capture["names"],
+        "nativeCapture": {k: v for k, v in capture.items() if k != "names"},
+    }
+
+
 def generate() -> int:
     binary = oracle_binary()
     identity = verify_oracle(binary)
@@ -2172,6 +2216,8 @@ def generate() -> int:
     build_index_db(binary, db_paths["bench-index-db"], history_dir)
     typed_path = tmp_dir / TYPED_DECL_DB
     build_typed_decl_db(binary, typed_path, history_dir)
+    int_widths_path = tmp_dir / INT_WIDTHS_DB
+    build_int_widths_db(binary, int_widths_path, history_dir)
     partition_path = tmp_dir / PARTITION_DB
     build_partition_db(binary, partition_path, history_dir)
 
@@ -2267,6 +2313,7 @@ def generate() -> int:
     manifest = build_manifest(identity, commit, databases, index_probe, captures,
                               expected, negatives, files)
     manifest["parameterizedTypes"] = typed_decl_record(binary, typed_path, history_dir, files)
+    manifest["integerWidths"] = int_widths_record(binary, int_widths_path, history_dir, files)
     manifest["partitionedList"] = partition
     MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
 
@@ -2300,6 +2347,30 @@ def generate_typed_decl_only() -> int:
     manifest["files"] = files
     MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
     print(f"generated {TYPED_DECL_DB} under {FIXTURE_ROOT.relative_to(REPO)}")
+    return 0
+
+
+def generate_int_widths_only() -> int:
+    binary = oracle_binary()
+    verify_oracle(binary)
+    target_commit()
+    if not MANIFEST.is_file():
+        die(f"missing manifest: {MANIFEST}; run a full generation first")
+    manifest = json.loads(MANIFEST.read_text())
+    files = {rel: rec for rel, rec in manifest["files"].items()
+             if not rel.startswith(INT_WIDTHS_DB + "/")}
+    tmp_dir = Path(tempfile.mkdtemp(prefix="lbug-int-widths-fixture-"))
+    history_dir = tmp_dir / "cli-history"
+    history_dir.mkdir()
+    db_path = tmp_dir / INT_WIDTHS_DB
+    build_int_widths_db(binary, db_path, history_dir)
+    (FIXTURE_ROOT / INT_WIDTHS_DB).mkdir(exist_ok=True)
+    for stale in (FIXTURE_ROOT / INT_WIDTHS_DB).glob("*"):
+        stale.unlink()
+    manifest["integerWidths"] = int_widths_record(binary, db_path, history_dir, files)
+    manifest["files"] = files
+    MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
+    print(f"generated {INT_WIDTHS_DB} under {FIXTURE_ROOT.relative_to(REPO)}")
     return 0
 
 
@@ -2471,6 +2542,22 @@ def check() -> int:
     if decoded_type_names(typed_cat, typed["table"]) != typed["nativeTypeNames"]:
         die(f"{TYPED_DECL_DB}: decoded type names disagree with the recorded native names")
 
+    widths = manifest.get("integerWidths")
+    if widths is None or widths["database"] != INT_WIDTHS_DB \
+            or widths["statements"] != list(INT_WIDTHS_SCHEMA):
+        die(f"manifest lacks {INT_WIDTHS_DB} built from the integer-width schema")
+    if widths["header"]["storageVersion"] != STORAGE_VERSION or widths["walOrShadowFiles"]:
+        die(f"{INT_WIDTHS_DB}: recorded header or leftover artifacts are wrong")
+    widths_cat = (FIXTURE_ROOT / INT_WIDTHS_DB / "catalog.bin").read_bytes()
+    if len(widths_cat) != widths["header"]["catalogNumPages"] * PAGE_SIZE:
+        die(f"{INT_WIDTHS_DB}: shipped catalog.bin size disagrees with the recorded page range")
+    captured = parse_type_names_csv(
+        (FIXTURE_ROOT / widths["nativeCapture"]["file"]).read_text())
+    if captured != widths["nativeTypeNames"]:
+        die(f"{INT_WIDTHS_DB}: recorded native type names disagree with the shipped capture")
+    if decoded_type_names(widths_cat, widths["table"]) != widths["nativeTypeNames"]:
+        die(f"{INT_WIDTHS_DB}: decoded type names disagree with the recorded native names")
+
     print(f"catalog fixtures OK: {len(manifest['files'])} files match the manifest, "
           f"{len(manifest['negatives'])} negative cases verified, "
           f"{len(claims)} coverage claims verified")
@@ -2482,11 +2569,15 @@ def main() -> int:
     parser.add_argument("--check", action="store_true", help="verify instead of generate")
     parser.add_argument("--typed-decl-only", action="store_true",
                         help="regenerate only the parameterized-type declaration database")
+    parser.add_argument("--int-widths-only", action="store_true",
+                        help="regenerate only the integer-width schema-only database")
     args = parser.parse_args()
     if args.check:
         return check()
     if args.typed_decl_only:
         return generate_typed_decl_only()
+    if args.int_widths_only:
+        return generate_int_widths_only()
     return generate()
 
 

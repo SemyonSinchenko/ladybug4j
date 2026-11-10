@@ -1,0 +1,8 @@
+Opening the database at path: /tmp/lbug-node-scan-int-_y9a0_31/int-build/int-widths-db in read-only mode.
+Enter ":help" for usage hints.
+mode set as csv
+n._ID,n.id,n.v
+1:0,0,7
+(1 tuple)
+(3 columns)
+Time: 6.28ms (compiling), 0.59ms (executing)

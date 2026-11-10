@@ -108,6 +108,14 @@ class TypesTest {
           LogicalTypeId.INTERNAL_ID,
           LogicalTypeId.BOOL,
           LogicalTypeId.INT64,
+          LogicalTypeId.SERIAL,
+          LogicalTypeId.INT32,
+          LogicalTypeId.INT16,
+          LogicalTypeId.INT8,
+          LogicalTypeId.UINT64,
+          LogicalTypeId.UINT32,
+          LogicalTypeId.UINT16,
+          LogicalTypeId.UINT8,
           LogicalTypeId.STRING,
           LogicalTypeId.DATE,
           LogicalTypeId.LIST,
@@ -116,21 +124,11 @@ class TypesTest {
           LogicalTypeId.MAP,
           LogicalTypeId.UNION);
   private static final Set<LogicalTypeId> SCAN =
-      EnumSet.of(
-          LogicalTypeId.INT32,
-          LogicalTypeId.INT16,
-          LogicalTypeId.INT8,
-          LogicalTypeId.UINT64,
-          LogicalTypeId.UINT32,
-          LogicalTypeId.UINT16,
-          LogicalTypeId.UINT8,
-          LogicalTypeId.DOUBLE,
-          LogicalTypeId.FLOAT);
+      EnumSet.of(LogicalTypeId.DOUBLE, LogicalTypeId.FLOAT);
   private static final Set<LogicalTypeId> RESULT = EnumSet.of(LogicalTypeId.INT128);
   private static final Set<LogicalTypeId> CATALOG =
       EnumSet.of(
           LogicalTypeId.ANY,
-          LogicalTypeId.SERIAL,
           LogicalTypeId.TIMESTAMP,
           LogicalTypeId.TIMESTAMP_SEC,
           LogicalTypeId.TIMESTAMP_MS,
@@ -267,7 +265,20 @@ class TypesTest {
       assertEquals(1, matches, id.name() + " since " + id.since());
     }
     assertEquals("19", LogicalTypeId.BOOL.since());
-    assertEquals("07", LogicalTypeId.INT32.since());
+    assertEquals("07", LogicalTypeId.DOUBLE.since());
+    for (LogicalTypeId id :
+        List.of(
+            LogicalTypeId.SERIAL,
+            LogicalTypeId.INT32,
+            LogicalTypeId.INT16,
+            LogicalTypeId.INT8,
+            LogicalTypeId.UINT64,
+            LogicalTypeId.UINT32,
+            LogicalTypeId.UINT16,
+            LogicalTypeId.UINT8)) {
+      assertEquals("121", id.since(), id.name());
+      assertEquals(TypeSupport.QUERY, id.support(), id.name());
+    }
     assertEquals("06", LogicalTypeId.TIMESTAMP.since());
     assertEquals("109", LogicalTypeId.LIST.since());
     assertEquals("109", LogicalTypeId.ARRAY.since());

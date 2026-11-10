@@ -23,8 +23,9 @@ public final class CodegenContracts {
           "SSA nodes in scalar post-order with types, nullability, encoding, row domain, effects,"
               + " errors, source spans, last uses, actions, and typed constant slots; validated at"
               + " construction; filters, projections, comparisons, AND, OR, NOT, IS_NULL,"
-              + " IS_NOT_NULL, CONTAINS, TO_DATE, checked INT64 + - * / % and NEGATE written at"
-              + " their physical width, and fixed-width CASE nodes over branches in CASE order,"
+              + " IS_NOT_NULL, CONTAINS, TO_DATE, checked + - * / %, NEGATE and casts of every"
+              + " integer width written at their physical width, and fixed-width CASE nodes over"
+              + " branches in CASE order,"
               + " fused as branch-free selects or guarded per-row branches");
 
   /** The ABI of generated stage classes. */

@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogVersion;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
@@ -79,9 +80,14 @@ class BinderAuditAndDeterminismTest {
   }
 
   private static BoundStatement bind(String query, ParameterValues values) {
+    return bind(query, values, BinderFixtures.benchmarkSnapshot());
+  }
+
+  private static BoundStatement bind(
+      String query, ParameterValues values, CatalogSnapshot catalog) {
     return Binder.bind(
         BinderFixtures.parse(query),
-        BinderFixtures.benchmarkSnapshot(),
+        catalog,
         FunctionRegistry.builtIn(),
         TestConstants.evaluator(),
         values);
@@ -102,15 +108,23 @@ class BinderAuditAndDeterminismTest {
     for (String query : queries()) {
       statements.put(query, ParameterValues.empty());
     }
+    Map<String, CatalogSnapshot> catalogs = new LinkedHashMap<>();
     for (BinderFixtures.Entry entry : BinderFixtures.entries()) {
       if (entry.intent().equals("bound")) {
         statements.put(entry.query(), entry.parameters());
+        catalogs.put(entry.query(), BinderFixtures.snapshotFor(entry));
       }
     }
     for (Map.Entry<String, ParameterValues> statement : statements.entrySet()) {
       String query = statement.getKey();
       Map<Object, Boolean> seen = new IdentityHashMap<>();
-      walk(bind(query, statement.getValue()), seen, "statement");
+      walk(
+          bind(
+              query,
+              statement.getValue(),
+              catalogs.getOrDefault(query, BinderFixtures.benchmarkSnapshot())),
+          seen,
+          "statement");
       Map<String, List<Object>> states = new HashMap<>();
       for (Object value : seen.keySet()) {
         List<Object> state = patternState(value);

@@ -31,8 +31,9 @@ public final class BinderContracts {
               + " its new variables nullable) with WITH parts (native projection checks and"
               + " messages, star expansion, the scope reset to the projected names, WITH ... WHERE,"
               + " fresh names for colliding aggregates, and the WITH projection rewrite of carried"
-              + " nodes and relationships) closed by RETURN, over NODE, REL, INTERNAL_ID, BOOL,"
-              + " INT64, STRING, and DATE, and LIST, ARRAY, STRUCT, MAP and UNION values whose"
+              + " nodes and relationships) closed by RETURN, over NODE, REL, INTERNAL_ID, BOOL, the"
+              + " integers INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8 and SERIAL,"
+              + " STRING, and DATE, and LIST, ARRAY, STRUCT, MAP and UNION values whose"
               + " every descendant is admitted, node and relationship values of directed patterns"
               + " with the native field order and the LABEL rewrite for _LABEL, keyed by their"
               + " internal ID for DISTINCT and grouping, RECURSIVE_REL values of named paths and"
@@ -61,7 +62,8 @@ public final class BinderContracts {
               + " quantifier body, an unprojected ORDER BY key, and with recursive relationships or"
               + " named paths inside), constant folding (nested constants through the caller's"
               + " constant evaluator), query parameters ($name and $<n>) typed by their BOOL,"
-              + " INT64, DATE, STRING or untyped-null value with native names, an untyped null"
+              + " integer of any width from INT8 to UINT64, DATE, STRING or untyped-null value"
+              + " with native names, an untyped null"
               + " retyped by its context, never folded or simplified, native's missing parameter"
               + " error, and parameter SKIP/LIMIT read at binding, variable-length patterns with"
               + " native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the"
@@ -247,7 +249,8 @@ public final class BinderContracts {
           "ParameterValues",
           "LBJ-binder-parameter-values",
           PLAN,
-          "parameter values by name: untyped null (ANY), BOOL, INT64, DATE and STRING");
+          "parameter values by name: untyped null (ANY), BOOL, every integer width from INT8 to"
+              + " UINT64, DATE and STRING");
 
   /** Parameter names and supplied types of a bound statement. */
   public static final SupportEntry PARAMETER_SIGNATURE =

@@ -10,7 +10,7 @@ import pyarrow as pa
 import pytest
 
 import ladybug4j
-from conftest import BENCHMARK_DB, BULK_DB, SMOKE_QUERY, SMOKE_ROWS, client_results
+from conftest import BENCHMARK_DB, BULK_DB, REPOSITORY, SMOKE_QUERY, SMOKE_ROWS, client_results
 from ladybug4j import connection as connection_module
 
 BULK_QUERY = "MATCH (b:bulk) RETURN b.id"
@@ -41,6 +41,9 @@ class RecordingReader:
 
 def buffer_addresses(batch) -> list[int]:
     return [buffer.address for column in batch.columns for buffer in column.buffers() if buffer is not None]
+
+
+INT_WIDTHS_DB = REPOSITORY / "fixtures/native-v49/node-scan/int-widths-db/int-widths-db"
 
 
 @pytest.fixture
@@ -107,6 +110,26 @@ def test_an_int128_literal_imports_as_decimal128(benchmark):
     assert table.schema.names == ["big"]
     assert table.schema.types == [pa.decimal128(38, 0)]
     assert [int(value) for value in table.column("big").to_pylist()] == [2**127 - 1]
+
+
+def test_unsigned_extremes_round_trip(benchmark):
+    result = ladybug4j.Connection(benchmark).execute(
+        "RETURN CAST(255 AS UINT8) AS u8, to_uint64(18446744073709551615) AS u64, CAST(-128 AS INT8) AS i8"
+    )
+    table = result.get_as_arrow()
+    assert table.schema.types == [pa.uint8(), pa.uint64(), pa.int8()]
+    assert table.to_pylist() == [{"u8": 255, "u64": 2**64 - 1, "i8": -128}]
+
+
+def test_a_serial_column_imports_as_int64_without_a_copy(jvm, recorded):
+    with ladybug4j.Database(INT_WIDTHS_DB) as database:
+        table = ladybug4j.Connection(database).execute(
+            "MATCH (n:I) RETURN n.id ORDER BY n.id LIMIT 3"
+        ).get_as_arrow()
+    [reader] = recorded
+    assert table.schema.types == [pa.int64()]
+    assert table.column("n.id").to_pylist() == [0, 1, 2]
+    assert [buffer_addresses(chunk) for chunk in table.to_batches()] == reader.batches
 
 
 def test_count_and_sum_import_as_int64_and_decimal128(benchmark):

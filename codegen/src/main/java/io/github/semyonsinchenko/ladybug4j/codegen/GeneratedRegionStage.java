@@ -100,6 +100,18 @@ final class GeneratedRegionStage implements RegionStage {
     return new GeneratedRegionState(this, worker, input, true);
   }
 
+  /** Whether {@code type} is an integer width a generated stage loads and stores. */
+  static boolean isIntegerWidth(PhysicalTypeId type) {
+    return type == PhysicalTypeId.INT64
+        || type == PhysicalTypeId.INT32
+        || type == PhysicalTypeId.INT16
+        || type == PhysicalTypeId.INT8
+        || type == PhysicalTypeId.UINT64
+        || type == PhysicalTypeId.UINT32
+        || type == PhysicalTypeId.UINT16
+        || type == PhysicalTypeId.UINT8;
+  }
+
   /** The output layout of a projected node. */
   static io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout outputLayout(
       PhysicalTypeId type) {
@@ -110,13 +122,15 @@ final class GeneratedRegionStage implements RegionStage {
           io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.fixedWidth(4, true);
       case INT64 ->
           io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.fixedWidth(8, true);
+      case UINT32 ->
+          io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.fixedWidth(4, true);
+      case UINT64 ->
+          io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.fixedWidth(8, true);
+      case INT16, UINT16 ->
+          io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.fixedWidth(2, true);
+      case INT8, UINT8 ->
+          io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.fixedWidth(1, true);
       case ANY,
-          INT16,
-          INT8,
-          UINT64,
-          UINT32,
-          UINT16,
-          UINT8,
           INT128,
           DOUBLE,
           FLOAT,

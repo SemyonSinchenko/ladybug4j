@@ -33,6 +33,10 @@
       "reason": "native checked INT64 arithmetic values, overflow and zero-divisor messages, and first error of the v0.22.1 expression fixtures"
     },
     {
+      "class": "io.github.semyonsinchenko.ladybug4j.expression.IntegerKernelsTest",
+      "reason": "native comparison, checked arithmetic, negation and cast results and overflow, zero-divisor and cast messages of every integer width in the v0.22.1 expression fixtures"
+    },
+    {
       "class": "io.github.semyonsinchenko.ladybug4j.expression.ComparisonKernelsTest",
       "reason": "native comparison results, including internal-ID and null ordering, of the expression fixtures"
     },
@@ -87,6 +91,10 @@
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.kernel.DefinitionsTest",
       "reason": "native expression-case values check every per-value definition, including comparison, AND, CONTAINS, and TO_DATE results and error text"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.function.kernel.IntegerDefinitionsTest",
+      "reason": "native int-compare, int-arith, int-negate and int-cast records check the integer-width definitions, including overflow and cast error text"
     }
   ]
 }

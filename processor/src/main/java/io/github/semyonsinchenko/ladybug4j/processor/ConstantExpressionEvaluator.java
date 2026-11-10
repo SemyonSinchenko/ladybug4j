@@ -13,6 +13,8 @@ import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationException;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluators;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.function.IntegerRanges;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
@@ -71,8 +73,26 @@ public final class ConstantExpressionEvaluator implements ConstantEvaluator, Aut
     if (type == LogicalTypeId.BOOL) {
       return new BoundValue.BooleanValue(view.getBoolean(row));
     }
-    if (type == LogicalTypeId.INT64) {
-      return new BoundValue.Int64Value(view.getLong(row));
+    if (FunctionRegistry.isKernelInteger(type)) {
+      // Widened as BoundValue.IntegerValue holds it: signed widths sign-extend, narrow unsigned
+      // widths zero-extend, and UINT64 keeps its bit pattern.
+      long value =
+          switch (type.physicalType().width()) {
+            case Long.BYTES -> view.getLong(row);
+            case Integer.BYTES ->
+                IntegerRanges.unsigned(type)
+                    ? Integer.toUnsignedLong(view.getInt(row))
+                    : view.getInt(row);
+            case Short.BYTES ->
+                IntegerRanges.unsigned(type)
+                    ? Short.toUnsignedLong(view.getShort(row))
+                    : view.getShort(row);
+            default ->
+                IntegerRanges.unsigned(type)
+                    ? Byte.toUnsignedLong(view.getByte(row))
+                    : view.getByte(row);
+          };
+      return new BoundValue.IntegerValue(type, value);
     }
     if (type == LogicalTypeId.DATE) {
       return new BoundValue.DateValue(view.getInt(row));

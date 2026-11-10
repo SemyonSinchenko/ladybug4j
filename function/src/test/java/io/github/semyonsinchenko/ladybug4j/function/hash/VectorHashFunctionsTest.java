@@ -1,9 +1,12 @@
 package io.github.semyonsinchenko.ladybug4j.function.hash;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -252,6 +255,53 @@ class VectorHashFunctionsTest {
    * Hashes {@code keys} under every selection form over all rows and over every second row, and
    * over a slice starting at row one; unselected hash rows keep the sentinel.
    */
+  /**
+   * Change 121: every integer width hashes as native's {@code murmurhash64} of the value widened to
+   * 64 bits, sign-extended for signed types and zero-extended for unsigned ones.
+   */
+  @Test
+  void integerWidthHashesEqualTheSourceDerivedManifestValues() {
+    int checked = 0;
+    for (String[] record : ExpressionCases.records("int-hash")) {
+      LogicalTypeId type = LogicalTypeId.valueOf(record[0]);
+      long value = new java.math.BigInteger(record[1]).longValue();
+      int width = type.physicalType().width();
+      ValueVector keys = TestVectors.integers(state, governor, scope, width, value);
+      List<Long> expected = new ArrayList<>(List.of(ExpressionCases.hash(record[2])));
+      try (ValueVector hashes = hashVector();
+          SelectionVector selection =
+              TestVectors.selection(SelectionForm.ALL, new int[] {0}, 1, governor, scope)) {
+        VectorView out = hashes.openWriteView(0, 1);
+        VectorHashFunctions.computeHash(KeyType.of(type.physicalType()), keys, selection, out);
+        assertEquals(expected.getFirst(), out.getLong(0), String.join(" ", record));
+      }
+      keys.close();
+      checked++;
+    }
+    assertTrue(checked >= 40, "checked " + checked);
+  }
+
+  @Test
+  void signedAndUnsignedWidthsOfOneBytePatternHashApart() {
+    long[] hashes = new long[2];
+    int i = 0;
+    for (LogicalTypeId type : List.of(LogicalTypeId.INT8, LogicalTypeId.UINT8)) {
+      ValueVector keys = TestVectors.integers(state, governor, scope, 1, -1L);
+      try (ValueVector out = hashVector();
+          SelectionVector selection =
+              TestVectors.selection(SelectionForm.ALL, new int[] {0}, 1, governor, scope)) {
+        VectorView view = out.openWriteView(0, 1);
+        VectorHashFunctions.computeHash(KeyType.of(type.physicalType()), keys, selection, view);
+        hashes[i++] = view.getLong(0);
+      }
+      keys.close();
+    }
+    // INT8 -1 is the 64-bit -1; UINT8 255 is 0xFF.
+    assertEquals(ExpressionCases.hash("448e29ced4103459"), hashes[0]);
+    assertEquals(ExpressionCases.hash("b9b32f130d265d53"), hashes[1]);
+    assertNotEquals(hashes[0], hashes[1]);
+  }
+
   private void checkEveryForm(ValueVector keys, List<Long> expected) {
     int rows = expected.size();
     int[] allRows = range(0, rows);

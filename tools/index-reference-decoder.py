@@ -77,6 +77,10 @@ def i32(data: bytes, offset: int) -> int:
     return struct.unpack_from("<i", data, offset)[0]
 
 
+def i16(data: bytes, offset: int) -> int:
+    return struct.unpack_from("<h", data, offset)[0]
+
+
 def u64(data: bytes, offset: int) -> int:
     if offset < 0 or offset + 8 > len(data):
         raise DecodeError(f"u64 at {offset} leaves the file")
@@ -537,6 +541,8 @@ def decode_hash_key(data: bytes, offset: int, code: int):
         return i32(data, offset)
     if code == 7:
         return u32(data, offset)
+    if code == 4:
+        return i16(data, offset)
     if code == 20:
         raise DecodeError("native STRING hash slots require the unestablished overflow-file layout")
     raise DecodeError(f"unsupported native hash key type {code} ({NAMES.get(code)})")

@@ -61,6 +61,7 @@ class ColumnTypeSupportTest {
             LogicalTypeId.INTERNAL_ID,
             LogicalTypeId.BOOL,
             LogicalTypeId.INT64,
+            LogicalTypeId.SERIAL,
             LogicalTypeId.STRING,
             LogicalTypeId.DATE,
             LogicalTypeId.INT32,

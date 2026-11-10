@@ -120,6 +120,11 @@ public final class NestedKernels {
    * else null (a recorded divergence: native returns the stored inactive bytes).
    */
   public static boolean unionExtract(ValueAccess union, int row, ValueWriter out, int position) {
+    if (union.tagSelected()) {
+      // UNION_EXTRACT(u, 'tag'): the UINT16 tag of a valid union row.
+      out.setShort(position, (short) union.tag(row));
+      return true;
+    }
     if (union.tag(row) != union.selectedIndex()) {
       return false;
     }

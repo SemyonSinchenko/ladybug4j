@@ -133,7 +133,18 @@ public enum ScalarImplementation implements StableCode {
   DIVIDE(113),
   /** Remainder with the dividend's sign; fails as {@link #DIVIDE} does. */
   MODULO(114),
-  NEGATE(115);
+  NEGATE(115),
+
+  // Integer casts (change 121), one per physical target width; a SERIAL target is the INT64 cast.
+  // A narrowing cast fails on a value outside the target range.
+  CAST_TO_INT64(116),
+  CAST_TO_INT32(117),
+  CAST_TO_INT16(118),
+  CAST_TO_INT8(119),
+  CAST_TO_UINT64(120),
+  CAST_TO_UINT32(121),
+  CAST_TO_UINT16(122),
+  CAST_TO_UINT8(123);
 
   private final int stableCode;
 
@@ -163,6 +174,14 @@ public enum ScalarImplementation implements StableCode {
           DIVIDE,
           MODULO,
           NEGATE,
+          CAST_TO_INT64,
+          CAST_TO_INT32,
+          CAST_TO_INT16,
+          CAST_TO_INT8,
+          CAST_TO_UINT64,
+          CAST_TO_UINT32,
+          CAST_TO_UINT16,
+          CAST_TO_UINT8,
           CONTAINS,
           TO_DATE,
           LIST_CREATION,
@@ -244,6 +263,14 @@ public enum ScalarImplementation implements StableCode {
           DIVIDE,
           MODULO,
           NEGATE,
+          CAST_TO_INT64,
+          CAST_TO_INT32,
+          CAST_TO_INT16,
+          CAST_TO_INT8,
+          CAST_TO_UINT64,
+          CAST_TO_UINT32,
+          CAST_TO_UINT16,
+          CAST_TO_UINT8,
           CONTAINS,
           TO_DATE,
           COUNT,
@@ -311,6 +338,14 @@ public enum ScalarImplementation implements StableCode {
           DIVIDE,
           MODULO,
           NEGATE,
+          CAST_TO_INT64,
+          CAST_TO_INT32,
+          CAST_TO_INT16,
+          CAST_TO_INT8,
+          CAST_TO_UINT64,
+          CAST_TO_UINT32,
+          CAST_TO_UINT16,
+          CAST_TO_UINT8,
           CONTAINS,
           TO_DATE,
           COUNT,

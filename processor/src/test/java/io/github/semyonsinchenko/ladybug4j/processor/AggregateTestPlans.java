@@ -37,8 +37,10 @@ final class AggregateTestPlans {
 
   static VectorLayout layout(LogicalTypeId type) {
     return switch (type) {
-      case INT64 -> VectorLayout.fixedWidth(8, true);
-      case DATE -> VectorLayout.fixedWidth(4, true);
+      case INT64, UINT64, SERIAL -> VectorLayout.fixedWidth(8, true);
+      case DATE, INT32, UINT32 -> VectorLayout.fixedWidth(4, true);
+      case INT16, UINT16 -> VectorLayout.fixedWidth(2, true);
+      case INT8, UINT8 -> VectorLayout.fixedWidth(1, true);
       case BOOL -> VectorLayout.booleanLayout(true);
       case STRING -> VectorLayout.utf8(true);
       case INTERNAL_ID -> VectorLayout.internalId(true);
@@ -214,8 +216,12 @@ final class AggregateTestPlans {
           }
           view.setValid(r);
           switch (types.get(v)) {
-            case INT64 -> view.setLong(r, (Long) value);
+            case INT64, UINT64, SERIAL -> view.setLong(r, (Long) value);
             case DATE -> view.setInt(r, (Integer) value);
+            // Integer widths take a Long whose low bits are stored, so unsigned values keep theirs.
+            case INT32, UINT32 -> view.setInt(r, (int) (long) (Long) value);
+            case INT16, UINT16 -> view.setShort(r, (short) (long) (Long) value);
+            case INT8, UINT8 -> view.setByte(r, (byte) (long) (Long) value);
             case BOOL -> view.setBoolean(r, (Boolean) value);
             case STRING -> {}
             case INTERNAL_ID -> view.setId(r, ((long[]) value)[0], ((long[]) value)[1]);
@@ -530,6 +536,7 @@ final class AggregateTestPlans {
       case BOOL -> Boolean.toString(table.getBoolean(row, column));
       case DOUBLE -> Double.toString(table.getDouble(row, column));
       case INT128 -> table.getBigInteger(row, column).toString();
+      case UINT64 -> Long.toUnsignedString(table.getLong(row, column));
       default -> Long.toString(table.getLong(row, column));
     };
   }

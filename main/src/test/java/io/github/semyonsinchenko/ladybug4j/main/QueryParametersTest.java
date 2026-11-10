@@ -102,6 +102,54 @@ class QueryParametersTest {
     assertEquals("Parameter a not found.", query.getMessage());
   }
 
+  /** Change 121: a width change is a new parameter signature, so it plans again. */
+  @Test
+  void widthChangePlansAgain() {
+    PreparedStatement statement =
+        connection.prepare("RETURN $x", QueryParameters.empty().withInt64("x", 4));
+    QueryResults.Rows int64 = QueryResults.materialize(connection.execute(statement));
+    assertEquals(List.of(LogicalTypeId.INT64), int64.types());
+    QueryResults.Rows int8 =
+        QueryResults.materialize(
+            connection.execute(statement, QueryParameters.empty().withInt8("x", -5)));
+    assertEquals(List.of(LogicalTypeId.INT8), int8.types());
+    assertEquals(-5L, int8.rows().getFirst()[0]);
+    assertEquals(2, statement.plannings());
+  }
+
+  @Test
+  void integerWidthValuesKeepTheirTypes() {
+    QueryResults.Rows rows =
+        QueryResults.materialize(
+            connection.query(
+                "RETURN $a, $b, $c, $d",
+                QueryParameters.empty()
+                    .withInt8("a", -128)
+                    .withUInt16("b", 65535)
+                    .withUInt64("c", -1L)
+                    .withInt32("d", Integer.MIN_VALUE)));
+    assertEquals(
+        List.of(
+            LogicalTypeId.INT8, LogicalTypeId.UINT16, LogicalTypeId.UINT64, LogicalTypeId.INT32),
+        rows.types());
+    Object[] row = rows.rows().getFirst();
+    assertEquals(-128L, row[0]);
+    assertEquals(65535L, row[1]);
+    assertEquals(-1L, row[2], "UINT64 2^64 - 1 as its 64 bits");
+    assertEquals((long) Integer.MIN_VALUE, row[3]);
+  }
+
+  @Test
+  void outOfRangeIntegerValuesAreRejected() {
+    QueryParameters values = QueryParameters.empty();
+    assertThrows(IllegalArgumentException.class, () -> values.withInt8("x", 128));
+    assertThrows(IllegalArgumentException.class, () -> values.withInt16("x", -32769));
+    assertThrows(IllegalArgumentException.class, () -> values.withInt32("x", 1L << 31));
+    assertThrows(IllegalArgumentException.class, () -> values.withUInt8("x", -1));
+    assertThrows(IllegalArgumentException.class, () -> values.withUInt16("x", 65536));
+    assertThrows(IllegalArgumentException.class, () -> values.withUInt32("x", 1L << 32));
+  }
+
   @Test
   void typeChangePlansAgain() {
     PreparedStatement statement =

@@ -38,7 +38,7 @@ final class Shapes {
   static LiteralExpression int64(long value) {
     return new LiteralExpression(
         "_lit_" + value,
-        new BoundValue.Int64Value(value),
+        BoundValue.IntegerValue.int64(value),
         LogicalType.of(LogicalTypeId.INT64),
         null,
         SPAN);

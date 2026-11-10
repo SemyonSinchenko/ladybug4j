@@ -175,13 +175,37 @@ class KernelDescriptorsTest {
         .append("IS_NULL[ANY] -> v1\n")
         .append("CONTAINS[STRING, STRING] -> v1\n")
         .append("TO_DATE[STRING] -> v1\n");
+    // Change 121: the narrow and unsigned comparisons follow the original compared types.
+    for (String comparison :
+        List.of(
+            "EQUALS",
+            "NOT_EQUALS",
+            "LESS_THAN",
+            "LESS_THAN_EQUALS",
+            "GREATER_THAN",
+            "GREATER_THAN_EQUALS")) {
+      for (String type : List.of("INT16", "INT8", "UINT64", "UINT32", "UINT16", "UINT8")) {
+        expected.append(comparison).append("[" + type + ", " + type + "] -> v1\n");
+      }
+    }
     for (String arithmetic : List.of("ADD", "SUBTRACT", "MULTIPLY", "DIVIDE", "MODULO")) {
       expected.append(arithmetic).append("[INT64, INT64] -> v1\n");
     }
-    expected
-        .append("NEGATE[INT64] -> v1\n")
-        .append("LIST_CREATION[ANY] -> v1\n")
-        .append("ARRAY_VALUE[ANY] -> v1\n");
+    expected.append("NEGATE[INT64] -> v1\n");
+    for (String type : List.of("INT32", "INT16", "INT8", "UINT64", "UINT32", "UINT16", "UINT8")) {
+      for (String arithmetic : List.of("ADD", "SUBTRACT", "MULTIPLY", "DIVIDE", "MODULO")) {
+        expected.append(arithmetic).append("[" + type + ", " + type + "] -> v1\n");
+      }
+      expected.append("NEGATE[" + type + "] -> v1\n");
+    }
+    for (String target :
+        List.of("INT64", "INT32", "INT16", "INT8", "UINT64", "UINT32", "UINT16", "UINT8")) {
+      for (String source :
+          List.of("INT64", "INT32", "INT16", "INT8", "UINT64", "UINT32", "UINT16", "UINT8")) {
+        expected.append("CAST_TO_" + target + "[" + source + "] -> v1\n");
+      }
+    }
+    expected.append("LIST_CREATION[ANY] -> v1\n").append("ARRAY_VALUE[ANY] -> v1\n");
     for (String operand : List.of("LIST", "ARRAY")) {
       expected
           .append("LIST_SIZE[" + operand + "] -> v1\n")
@@ -201,7 +225,12 @@ class KernelDescriptorsTest {
         .append("LIST_PREPEND[LIST, ANY] -> v1\n")
         .append("LIST_REVERSE[LIST] -> v1\n")
         .append("RANGE[INT64, INT64] -> v1\n")
-        .append("RANGE[INT64, INT64, INT64] -> v1\n")
+        .append("RANGE[INT64, INT64, INT64] -> v1\n");
+    for (String type : List.of("INT32", "INT16", "INT8", "UINT64", "UINT32", "UINT16", "UINT8")) {
+      expected.append("RANGE[" + type + ", " + type + "] -> v1\n");
+      expected.append("RANGE[" + type + ", " + type + ", " + type + "] -> v1\n");
+    }
+    expected
         .append("LIST_TRANSFORM[LIST, ANY] -> v1\n")
         .append("LIST_FILTER[LIST, ANY] -> v1\n")
         .append("QUANTIFIER_ALL[LIST, ANY] -> v1\n")
@@ -262,15 +291,28 @@ class KernelDescriptorsTest {
         .append("COUNT[LIST] -> v1\n")
         .append("COUNT[ARRAY] -> v1\n")
         .append("COUNT[STRUCT] -> v1\n")
-        .append("COUNT[] -> v1\n")
-        .append("SUM[INT64] -> v1\n")
-        .append("AVG[INT64] -> v1\n");
+        .append("COUNT[] -> v1\n");
+    for (String type : List.of("INT16", "INT8", "UINT64", "UINT32", "UINT16", "UINT8")) {
+      expected.append("COUNT[" + type + "] -> v1\n");
+    }
+    expected.append("SUM[INT64] -> v1\n").append("AVG[INT64] -> v1\n");
     for (String minOrMax : List.of("MIN", "MAX")) {
       for (String type : List.of("BOOL", "INT64", "INT32", "STRING")) {
         expected.append(minOrMax).append("[" + type + "] -> v1\n");
       }
     }
-    expected.append("bodies=0602b5ce0dca67740f5ed5324090afdcc9cffd3401bb43aba6542f21885a7815\n");
+    for (String type : List.of("INT32", "INT16", "INT8")) {
+      expected.append("SUM[" + type + "] -> v1\n");
+    }
+    for (String type : List.of("INT32", "INT16", "INT8", "UINT64", "UINT32", "UINT16", "UINT8")) {
+      expected.append("AVG[" + type + "] -> v1\n");
+    }
+    for (String minOrMax : List.of("MIN", "MAX")) {
+      for (String type : List.of("INT16", "INT8", "UINT64", "UINT32", "UINT16", "UINT8")) {
+        expected.append(minOrMax).append("[" + type + "] -> v1\n");
+      }
+    }
+    expected.append("bodies=47100438373793434e70fa7a8ae47670d1392b851e16a6848f387d0402198317\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }
@@ -315,8 +357,10 @@ class KernelDescriptorsTest {
         for (PhysicalTypeId type : descriptor.inputTypes()) {
           switch (type) {
             case BOOL -> parameters.add(boolean.class);
-            case INT64 -> parameters.add(long.class);
-            case INT32 -> parameters.add(int.class);
+            case INT64, UINT64 -> parameters.add(long.class);
+            case INT32, UINT32 -> parameters.add(int.class);
+            case INT16, UINT16 -> parameters.add(short.class);
+            case INT8, UINT8 -> parameters.add(byte.class);
             case STRING -> {
               parameters.add(MemorySegment.class);
               parameters.add(long.class);
@@ -327,13 +371,7 @@ class KernelDescriptorsTest {
               parameters.add(long.class);
             }
             case ANY -> throw new AssertionError("ANY input outside IS_NOT_NULL: " + descriptor);
-            case INT16,
-                INT8,
-                UINT64,
-                UINT32,
-                UINT16,
-                UINT8,
-                INT128,
+            case INT128,
                 DOUBLE,
                 FLOAT,
                 INTERVAL,
@@ -359,15 +397,11 @@ class KernelDescriptorsTest {
       assertEquals(
           switch (descriptor.outputType()) {
             case BOOL -> boolean.class;
-            case INT32 -> int.class;
-            case INT64 -> long.class;
+            case INT32, UINT32 -> int.class;
+            case INT64, UINT64 -> long.class;
+            case INT16, UINT16 -> short.class;
+            case INT8, UINT8 -> byte.class;
             case ANY,
-                INT16,
-                INT8,
-                UINT64,
-                UINT32,
-                UINT16,
-                UINT8,
                 INT128,
                 DOUBLE,
                 FLOAT,

@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 import java.math.BigInteger;
@@ -8,10 +9,10 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * A typed constant of a bound literal, in its physical form: {@code INT64} as {@code long}, {@code
- * INT128} as two {@code long} words, {@code DATE} as {@code int} days since 1970-01-01, {@code
- * BOOL} as {@code boolean}, and strings as validated immutable UTF-8 constants. No variant holds a
- * {@link String} value.
+ * A typed constant of a bound literal, in its physical form: integers as a typed {@code long},
+ * {@code INT128} as two {@code long} words, {@code DATE} as {@code int} days since 1970-01-01,
+ * {@code BOOL} as {@code boolean}, and strings as validated immutable UTF-8 constants. No variant
+ * holds a {@link String} value.
  *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  */
@@ -36,11 +37,31 @@ public sealed interface BoundValue {
     }
   }
 
-  /** An {@code INT64} constant. */
-  record Int64Value(long value) implements BoundValue {
+  /**
+   * A constant of an integer type from {@code INT8} to {@code UINT64}, or {@code SERIAL}. The value
+   * is widened to {@code long}: sign-extended for signed types, zero-extended for narrow unsigned
+   * types, and the unsigned bit pattern for {@code UINT64}. {@code INT128} has its own variant.
+   */
+  record IntegerValue(LogicalTypeId type, long value) implements BoundValue {
+    public IntegerValue {
+      Objects.requireNonNull(type, "type");
+      if (type.physicalType() == null
+          || type.physicalType().width() > Long.BYTES
+          || type == LogicalTypeId.BOOL
+          || type == LogicalTypeId.DATE
+          || type == LogicalTypeId.INTERNAL_ID) {
+        throw new IllegalArgumentException(type + " is not an integer constant type");
+      }
+    }
+
+    /** An {@code INT64} constant. */
+    public static IntegerValue int64(long value) {
+      return new IntegerValue(LogicalTypeId.INT64, value);
+    }
+
     @Override
     public String render() {
-      return Long.toString(value);
+      return type == LogicalTypeId.UINT64 ? Long.toUnsignedString(value) : Long.toString(value);
     }
   }
 

@@ -308,8 +308,12 @@ public final class InterpreterKernelGenerator {
     String row = "((long) operands[" + operand + "].base + row" + operand + ")";
     switch (type) {
       case BOOL -> arguments.add("Validity.isValid(" + at + ", " + row + ")");
-      case INT64 -> arguments.add(at + ".get(NativeLayouts.LE_LONG, " + row + " << 3)");
-      case INT32 -> arguments.add(at + ".get(NativeLayouts.LE_INT, " + row + " << 2)");
+      // Unsigned widths load their bit pattern into the same-width primitive.
+      case INT64, UINT64 -> arguments.add(at + ".get(NativeLayouts.LE_LONG, " + row + " << 3)");
+      case INT32, UINT32 -> arguments.add(at + ".get(NativeLayouts.LE_INT, " + row + " << 2)");
+      case INT16, UINT16 -> arguments.add(at + ".get(NativeLayouts.LE_SHORT, " + row + " << 1)");
+      case INT8, UINT8 ->
+          arguments.add(at + ".get(java.lang.foreign.ValueLayout.JAVA_BYTE, " + row + ")");
       case STRING -> {
         arguments.add(at);
         arguments.add("operands[" + operand + "].utf8Start(row" + operand + ")");
@@ -329,13 +333,7 @@ public final class InterpreterKernelGenerator {
         arguments.add("operands[" + operand + "].view.offsetAt(row" + operand + ")");
       }
       case ANY -> {}
-      case INT16,
-          INT8,
-          UINT64,
-          UINT32,
-          UINT16,
-          UINT8,
-          INT128,
+      case INT128,
           DOUBLE,
           FLOAT,
           INTERVAL,
@@ -386,19 +384,19 @@ public final class InterpreterKernelGenerator {
       case BOOL -> "Bool";
       case INT64 -> "Int64";
       case INT32 -> "Int32";
+      case INT16 -> "Int16";
+      case INT8 -> "Int8";
+      case UINT64 -> "UInt64";
+      case UINT32 -> "UInt32";
+      case UINT16 -> "UInt16";
+      case UINT8 -> "UInt8";
       case STRING -> "String";
       case INTERNAL_ID -> "InternalId";
       case ANY -> "Any";
       case LIST -> "List";
       case ARRAY -> "Array";
       case STRUCT -> "Struct";
-      case INT16,
-          INT8,
-          UINT64,
-          UINT32,
-          UINT16,
-          UINT8,
-          INT128,
+      case INT128,
           DOUBLE,
           FLOAT,
           INTERVAL,
@@ -421,15 +419,11 @@ public final class InterpreterKernelGenerator {
   private static String resultType(PhysicalTypeId type) {
     return switch (type) {
       case BOOL -> "boolean";
-      case INT32 -> "int";
-      case INT64 -> "long";
+      case INT32, UINT32 -> "int";
+      case INT64, UINT64 -> "long";
+      case INT16, UINT16 -> "short";
+      case INT8, UINT8 -> "byte";
       case ANY,
-          INT16,
-          INT8,
-          UINT64,
-          UINT32,
-          UINT16,
-          UINT8,
           INT128,
           DOUBLE,
           FLOAT,
@@ -453,6 +447,8 @@ public final class InterpreterKernelGenerator {
       case "boolean" -> "false";
       case "int" -> "0";
       case "long" -> "0L";
+      case "short" -> "(short) 0";
+      case "byte" -> "(byte) 0";
       default -> throw new IllegalArgumentException("no default for " + type);
     };
   }
@@ -460,15 +456,11 @@ public final class InterpreterKernelGenerator {
   private static String write(PhysicalTypeId type) {
     return switch (type) {
       case BOOL -> "out.setBoolean(position, result);";
-      case INT32 -> "out.setInt(position, result);";
-      case INT64 -> "out.setLong(position, result);";
+      case INT32, UINT32 -> "out.setInt(position, result);";
+      case INT64, UINT64 -> "out.setLong(position, result);";
+      case INT16, UINT16 -> "out.setShort(position, result);";
+      case INT8, UINT8 -> "out.setByte(position, result);";
       case ANY,
-          INT16,
-          INT8,
-          UINT64,
-          UINT32,
-          UINT16,
-          UINT8,
           INT128,
           DOUBLE,
           FLOAT,

@@ -44,7 +44,8 @@ class BinderModelTest {
     assertEquals("c.ID", first.render());
     assertEquals("id", second.render());
     LiteralExpression literal =
-        new LiteralExpression("_0_c.ID", new BoundValue.Int64Value(1), LogicalType.INT64, null, A);
+        new LiteralExpression(
+            "_0_c.ID", BoundValue.IntegerValue.int64(1), LogicalType.INT64, null, A);
     assertEquals(first, literal, "native ExpressionEquality compares unique names only");
   }
 
@@ -53,7 +54,7 @@ class BinderModelTest {
     assertEquals("", new BoundValue.NullValue().render());
     assertEquals("True", new BoundValue.BooleanValue(true).render());
     assertEquals("False", new BoundValue.BooleanValue(false).render());
-    assertEquals("-5", new BoundValue.Int64Value(-5).render());
+    assertEquals("-5", BoundValue.IntegerValue.int64(-5).render());
     assertEquals("1990-01-01", new BoundValue.DateValue(7305).render());
   }
 
@@ -62,7 +63,7 @@ class BinderModelTest {
     BinderScope scope = new BinderScope();
     PropertyExpression first = property(null, A);
     LiteralExpression second =
-        new LiteralExpression("_1_2", new BoundValue.Int64Value(2), LogicalType.INT64, null, B);
+        new LiteralExpression("_1_2", BoundValue.IntegerValue.int64(2), LogicalType.INT64, null, B);
     scope.add("p", first);
     scope.add("P", second);
     assertTrue(scope.contains("P"));
@@ -78,7 +79,7 @@ class BinderModelTest {
 
   private static LiteralExpression literal(String uniqueName, long value) {
     return new LiteralExpression(
-        uniqueName, new BoundValue.Int64Value(value), LogicalType.INT64, null, A);
+        uniqueName, BoundValue.IntegerValue.int64(value), LogicalType.INT64, null, A);
   }
 
   @Test

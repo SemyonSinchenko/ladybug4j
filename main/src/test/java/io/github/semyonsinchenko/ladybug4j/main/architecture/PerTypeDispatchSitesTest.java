@@ -77,13 +77,21 @@ class PerTypeDispatchSitesTest {
       List.of(
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:addValue"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
-          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:minMaxType"
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:extended"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:offerAll"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:offerEach"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:offerStored"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:sumAll"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:sumEach"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:unsignedSum"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:valueType"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:valueWidth"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
@@ -115,6 +123,8 @@ class PerTypeDispatchSitesTest {
               + " [io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/NestedValues.java:appendPlaceholders"
               + " [io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form]",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/NestedValues.java:compareLeaves"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/NestedValues.java:copyNode"
               + " [io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/NestedValues.java:equalLeaves"
@@ -143,6 +153,8 @@ class PerTypeDispatchSitesTest {
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/OrderKeys.java:encode"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/OrderKeys.java:formOf"
+              + " [int]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/OrderKeys.java:orderKeyBytes"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/QueryPrimaryKeyLookup.java:copy"

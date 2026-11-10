@@ -64,9 +64,10 @@ class PhysicalAlternativesTest {
   @Test
   void parameterLookupCandidate() {
     String query = "MATCH (p:Post) WHERE p.ID = $id RETURN p.ID";
-    LogicalPlan one = PlannerFixtures.plan(query, id(new BoundValue.Int64Value(1)));
+    LogicalPlan one = PlannerFixtures.plan(query, id(BoundValue.IntegerValue.int64(1)));
     assertEquals(List.of("p.ID=$id"), primaryKeyCandidates(one));
-    LogicalPlan other = PlannerFixtures.plan(query, id(new BoundValue.Int64Value(962077547172L)));
+    LogicalPlan other =
+        PlannerFixtures.plan(query, id(BoundValue.IntegerValue.int64(962077547172L)));
     assertEquals(one, other);
     assertEquals(one.explain(), other.explain());
   }

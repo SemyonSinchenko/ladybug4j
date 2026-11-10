@@ -88,6 +88,10 @@ public final class StageIR {
   public enum SlotType {
     LONG,
     INT,
+    /** A 16-bit integer constant, signed or unsigned by its node's type. */
+    SHORT,
+    /** An 8-bit integer constant, signed or unsigned by its node's type. */
+    BYTE,
     BOOLEAN,
     UTF8,
     SOURCE_REF
@@ -789,15 +793,14 @@ public final class StageIR {
     return switch (type) {
       case INT64 -> SlotType.LONG;
       case INT32 -> SlotType.INT;
+      // Unsigned widths hold their bit pattern in the same-width slot.
+      case UINT64 -> SlotType.LONG;
+      case UINT32 -> SlotType.INT;
+      case INT16, UINT16 -> SlotType.SHORT;
+      case INT8, UINT8 -> SlotType.BYTE;
       case BOOL -> SlotType.BOOLEAN;
       case STRING -> SlotType.UTF8;
       case ANY,
-          INT16,
-          INT8,
-          UINT64,
-          UINT32,
-          UINT16,
-          UINT8,
           INT128,
           DOUBLE,
           FLOAT,
@@ -820,6 +823,8 @@ public final class StageIR {
     return switch (slot.type()) {
       case LONG -> value == null || value instanceof Long;
       case INT -> value == null || value instanceof Integer;
+      case SHORT -> value == null || value instanceof Short;
+      case BYTE -> value == null || value instanceof Byte;
       case BOOLEAN -> value == null || value instanceof Boolean;
       case UTF8 -> value == null || value instanceof Utf8Constant;
       case SOURCE_REF -> value instanceof SourceRef;

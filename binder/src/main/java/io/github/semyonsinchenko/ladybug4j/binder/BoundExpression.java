@@ -759,7 +759,18 @@ public sealed interface BoundExpression {
       if (fixedUniqueName != null) {
         return fixedUniqueName;
       }
+      if (isCast()) {
+        return "CAST(" + BoundExpression.uniqueNames(children) + ", " + type + ")";
+      }
       return overload.name() + "(" + BoundExpression.uniqueNames(children) + ")";
+    }
+
+    /**
+     * Whether this is native's {@code CAST} function, which renders its target type after the
+     * argument: {@code CAST(n.i8, INT64)}.
+     */
+    public boolean isCast() {
+      return overload.name().equals("CAST");
     }
 
     /** This function under {@code name}, as native {@code Expression::setUniqueName}. */
@@ -786,6 +797,9 @@ public sealed interface BoundExpression {
 
     @Override
     public String renderInternal() {
+      if (isCast()) {
+        return "CAST(" + BoundExpression.renderAll(children) + ", " + type + ")";
+      }
       return overload.name() + "(" + BoundExpression.renderAll(children) + ")";
     }
 

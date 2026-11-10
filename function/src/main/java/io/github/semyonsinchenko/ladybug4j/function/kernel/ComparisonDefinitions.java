@@ -4,8 +4,10 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
 import java.lang.foreign.MemorySegment;
 
 /**
- * The per-value comparison definitions over every physical input type: {@code BOOL}, {@code INT64},
- * {@code INT32} (dates), {@code STRING}, and {@code INTERNAL_ID}.
+ * The per-value comparison definitions over every physical input type: {@code BOOL}, every integer
+ * width ({@code INT32} also serves dates, and {@code INT64} also {@code SERIAL}), {@code STRING},
+ * and {@code INTERNAL_ID}. Unsigned widths are held in the same-width Java primitive and compare
+ * unsigned.
  *
  * <p>Shape rule (checked by the kernel body extractor): every {@code public static} method of a
  * {@code *Definitions} class is a definition unless its name ends in {@code Failure}. A definition
@@ -206,5 +208,149 @@ public final class ComparisonDefinitions {
       long leftTableId, long leftOffset, long rightTableId, long rightOffset) {
     return ScalarFunctions.compareInternalIds(leftTableId, leftOffset, rightTableId, rightOffset)
         >= 0;
+  }
+
+  public static boolean equalsInt16(short left, short right) {
+    return left == right;
+  }
+
+  public static boolean notEqualsInt16(short left, short right) {
+    return left != right;
+  }
+
+  public static boolean lessThanInt16(short left, short right) {
+    return left < right;
+  }
+
+  public static boolean lessThanEqualsInt16(short left, short right) {
+    return left <= right;
+  }
+
+  public static boolean greaterThanInt16(short left, short right) {
+    return left > right;
+  }
+
+  public static boolean greaterThanEqualsInt16(short left, short right) {
+    return left >= right;
+  }
+
+  public static boolean equalsInt8(byte left, byte right) {
+    return left == right;
+  }
+
+  public static boolean notEqualsInt8(byte left, byte right) {
+    return left != right;
+  }
+
+  public static boolean lessThanInt8(byte left, byte right) {
+    return left < right;
+  }
+
+  public static boolean lessThanEqualsInt8(byte left, byte right) {
+    return left <= right;
+  }
+
+  public static boolean greaterThanInt8(byte left, byte right) {
+    return left > right;
+  }
+
+  public static boolean greaterThanEqualsInt8(byte left, byte right) {
+    return left >= right;
+  }
+
+  public static boolean equalsUInt64(long left, long right) {
+    return left == right;
+  }
+
+  public static boolean notEqualsUInt64(long left, long right) {
+    return left != right;
+  }
+
+  public static boolean lessThanUInt64(long left, long right) {
+    return Long.compareUnsigned(left, right) < 0;
+  }
+
+  public static boolean lessThanEqualsUInt64(long left, long right) {
+    return Long.compareUnsigned(left, right) <= 0;
+  }
+
+  public static boolean greaterThanUInt64(long left, long right) {
+    return Long.compareUnsigned(left, right) > 0;
+  }
+
+  public static boolean greaterThanEqualsUInt64(long left, long right) {
+    return Long.compareUnsigned(left, right) >= 0;
+  }
+
+  public static boolean equalsUInt32(int left, int right) {
+    return left == right;
+  }
+
+  public static boolean notEqualsUInt32(int left, int right) {
+    return left != right;
+  }
+
+  public static boolean lessThanUInt32(int left, int right) {
+    return Integer.compareUnsigned(left, right) < 0;
+  }
+
+  public static boolean lessThanEqualsUInt32(int left, int right) {
+    return Integer.compareUnsigned(left, right) <= 0;
+  }
+
+  public static boolean greaterThanUInt32(int left, int right) {
+    return Integer.compareUnsigned(left, right) > 0;
+  }
+
+  public static boolean greaterThanEqualsUInt32(int left, int right) {
+    return Integer.compareUnsigned(left, right) >= 0;
+  }
+
+  public static boolean equalsUInt16(short left, short right) {
+    return left == right;
+  }
+
+  public static boolean notEqualsUInt16(short left, short right) {
+    return left != right;
+  }
+
+  public static boolean lessThanUInt16(short left, short right) {
+    return Short.toUnsignedInt(left) < Short.toUnsignedInt(right);
+  }
+
+  public static boolean lessThanEqualsUInt16(short left, short right) {
+    return Short.toUnsignedInt(left) <= Short.toUnsignedInt(right);
+  }
+
+  public static boolean greaterThanUInt16(short left, short right) {
+    return Short.toUnsignedInt(left) > Short.toUnsignedInt(right);
+  }
+
+  public static boolean greaterThanEqualsUInt16(short left, short right) {
+    return Short.toUnsignedInt(left) >= Short.toUnsignedInt(right);
+  }
+
+  public static boolean equalsUInt8(byte left, byte right) {
+    return left == right;
+  }
+
+  public static boolean notEqualsUInt8(byte left, byte right) {
+    return left != right;
+  }
+
+  public static boolean lessThanUInt8(byte left, byte right) {
+    return Byte.toUnsignedInt(left) < Byte.toUnsignedInt(right);
+  }
+
+  public static boolean lessThanEqualsUInt8(byte left, byte right) {
+    return Byte.toUnsignedInt(left) <= Byte.toUnsignedInt(right);
+  }
+
+  public static boolean greaterThanUInt8(byte left, byte right) {
+    return Byte.toUnsignedInt(left) > Byte.toUnsignedInt(right);
+  }
+
+  public static boolean greaterThanEqualsUInt8(byte left, byte right) {
+    return Byte.toUnsignedInt(left) >= Byte.toUnsignedInt(right);
   }
 }

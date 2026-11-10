@@ -3,7 +3,8 @@
 
 Stdlib-only. The oracle is the released v0.22.1 liblbug shared library (shared loading in
 lbug_oracle.py). Each corpus entry runs in its own child process against a throwaway
-in-memory database holding only the benchmark schema: `lbug_connection_prepare` binds and
+in-memory database holding only its schema (the benchmark schema, or the integer-width schema
+for entries with `schema: int-widths`): `lbug_connection_prepare` binds and
 plans the exact query text, and a successfully prepared statement is executed on the empty
 tables so the result reports native column names, LogicalTypeID codes, and the native renderings
 of up to MAX_ROWS result rows (constant projections produce one row, which pins folding). Errors
@@ -29,6 +30,7 @@ from lbug_oracle import (  # noqa: E402
     NATIVE_TARGET,
     ORACLE_ASSET,
     REPO,
+    INT_WIDTHS_SCHEMA,
     SCHEMA_FILE,
     benchmark_schema,
     oracle_library,
@@ -45,7 +47,7 @@ EXPECTED_SCHEMA = "ladybug4j.binder-oracle-expectations/1"
 ORACLE = {
     **ORACLE_ASSET,
     "entryPoint": "lbug_connection_prepare, then lbug_connection_execute, on an in-memory "
-    "database holding only the benchmark schema",
+    "database holding only the entry's schema",
     "source": "released binary used as-is; no compilation performed",
 }
 
@@ -75,11 +77,39 @@ FIELDS = {
     "span",
     "span-occurrence",
     "parameters",
+    "schema",
     "note",
 }
+# The schemas an entry may bind against; an entry without `schema` uses the benchmark schema.
+DEFAULT_SCHEMA = "benchmark"
+SCHEMAS = {DEFAULT_SCHEMA: benchmark_schema, "int-widths": lambda: list(INT_WIDTHS_SCHEMA)}
 # Parameter value types a corpus entry may bind, as `{name: {type: value}}`; `ANY` is an
 # untyped null and a DATE value is an ISO date string.
-PARAMETER_TYPES = {"BOOL": bool, "INT64": int, "DATE": str, "STRING": str, "ANY": type(None)}
+PARAMETER_TYPES = {
+    "BOOL": bool,
+    "INT64": int,
+    "INT32": int,
+    "INT16": int,
+    "INT8": int,
+    "UINT64": int,
+    "UINT32": int,
+    "UINT16": int,
+    "UINT8": int,
+    "DATE": str,
+    "STRING": str,
+    "ANY": type(None),
+}
+# The value range of each integer parameter type.
+PARAMETER_RANGES = {
+    "INT64": (-(2**63), 2**63 - 1),
+    "INT32": (-(2**31), 2**31 - 1),
+    "INT16": (-(2**15), 2**15 - 1),
+    "INT8": (-(2**7), 2**7 - 1),
+    "UINT64": (0, 2**64 - 1),
+    "UINT32": (0, 2**32 - 1),
+    "UINT16": (0, 2**16 - 1),
+    "UINT8": (0, 2**8 - 1),
+}
 # An `unsupported` entry whose native oracle crashes the process, or reports an internal error
 # (a message native's own text marks as unreachable), names that failure: Ladybug4j then fails
 # with the entry's stable feature instead of reproducing the defect.
@@ -143,6 +173,7 @@ REQUIRED_ID_PREFIXES = [
     "arith-",
     "case-",
     "param-",
+    "int-width-",
 ]
 
 # Task 1.1: the v0.22.1 source lines the binder port relies on, as (fact, path, text[, occurrence]);
@@ -291,6 +322,10 @@ def resolve(entry: dict) -> dict:
     if is_error != ("span" in entry):
         raise SystemExit(f"{ident}: span is required exactly for error entries")
     result = {"id": ident, "intent": intent, "query": query}
+    if "schema" in entry:
+        if entry["schema"] not in SCHEMAS or entry["schema"] == DEFAULT_SCHEMA:
+            raise SystemExit(f"{ident}: schema must be one of {sorted(set(SCHEMAS) - {DEFAULT_SCHEMA})}")
+        result["schema"] = entry["schema"]
     if "parameters" in entry:
         result["parameters"] = check_parameters(ident, entry["parameters"])
     if "query-file" in entry:
@@ -322,6 +357,9 @@ def check_parameters(ident: str, parameters) -> dict:
         expected = PARAMETER_TYPES.get(type_name)
         if expected is None or type(value) is not expected:
             raise SystemExit(f"{ident}: parameter {name!r} has no valid {type_name} value")
+        low, high = PARAMETER_RANGES.get(type_name, (None, None))
+        if low is not None and not low <= value <= high:
+            raise SystemExit(f"{ident}: parameter {name!r} is outside the {type_name} range")
     return parameters
 
 
@@ -370,7 +408,7 @@ def classify(answer: dict) -> dict:
 
 
 def worker(library_path: str) -> None:
-    """Prepare and execute one query on the empty benchmark schema; print the outcome as JSON."""
+    """Prepare and execute one query on its empty schema; print the outcome as JSON."""
     import ctypes
 
     from lbug_capi import (
@@ -457,8 +495,8 @@ def worker(library_path: str) -> None:
     print(json.dumps(answer))
 
 
-def run_oracle(library: Path, query: str, parameters: dict) -> dict:
-    request = {"query": query, "parameters": parameters, "schema": benchmark_schema()}
+def run_oracle(library: Path, query: str, parameters: dict, schema: str) -> dict:
+    request = {"query": query, "parameters": parameters, "schema": SCHEMAS[schema]()}
     with tempfile.TemporaryDirectory() as scratch:
         result = subprocess.run(
             [sys.executable, "-I", str(Path(__file__).resolve()), "--worker", str(library)],
@@ -562,7 +600,12 @@ def generate() -> None:
     for entry in corpus:
         skeleton = resolve(entry)
         skeleton["oracle"] = classify(
-            run_oracle(library, skeleton["query"], skeleton.get("parameters", {}))
+            run_oracle(
+                library,
+                skeleton["query"],
+                skeleton.get("parameters", {}),
+                skeleton.get("schema", DEFAULT_SCHEMA),
+            )
         )
         if not agrees(skeleton, skeleton["oracle"]):
             raise SystemExit(
@@ -589,7 +632,8 @@ def manifest(facts: list[dict]) -> dict:
         ),
         "catalogFixture": (
             "Java tests bind against fixtures/native-v49/catalog/bench-schema-only-db, built "
-            "from the same schema input"
+            "from the same schema input, and entries with schema int-widths against "
+            "fixtures/native-v49/catalog/int-widths-schema-only-db, built from intWidthsSchema"
         ),
         "files": {
             path.name: {"sha256": sha(path), "size": path.stat().st_size}
@@ -599,6 +643,7 @@ def manifest(facts: list[dict]) -> dict:
             "path": str(SCHEMA_FILE.relative_to(REPO)),
             "sha256": sha(SCHEMA_FILE),
         },
+        "intWidthsSchema": list(INT_WIDTHS_SCHEMA),
         "nativeFacts": facts,
     }
 

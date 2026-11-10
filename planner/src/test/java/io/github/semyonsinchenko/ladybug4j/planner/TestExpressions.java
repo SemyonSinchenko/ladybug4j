@@ -216,7 +216,7 @@ final class TestExpressions {
 
   static LiteralExpression int64(String uniqueName, long value) {
     return new LiteralExpression(
-        uniqueName, new BoundValue.Int64Value(value), LogicalType.INT64, null, SPAN);
+        uniqueName, BoundValue.IntegerValue.int64(value), LogicalType.INT64, null, SPAN);
   }
 
   static ScalarFunctionExpression comparison(
