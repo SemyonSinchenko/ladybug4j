@@ -1,7 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.expression;
 
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.implemented;
-import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.placeholder;
 
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
@@ -21,10 +20,11 @@ public final class ExpressionContracts {
           "ExpressionEvaluator",
           "LBJ-expression-evaluator",
           Set.of(StateOwnership.WORKER_LOCAL),
-          "literal, reference, function, lambda parameter, and list lambda evaluators for the"
-              + " implemented overloads (the six comparisons over BOOL, INT64, DATE, STRING,"
+          "literal, reference, function, CASE, lambda parameter, and list lambda evaluators for"
+              + " the implemented overloads (the six comparisons over BOOL, INT64, DATE, STRING,"
               + " INTERNAL_ID, and query-admitted LIST, ARRAY, STRUCT, MAP and UNION values,"
-              + " three-valued AND and NOT, IS NOT NULL, CONTAINS, string-to-date conversion, the"
+              + " three-valued AND, OR and NOT, IS NULL, IS NOT NULL, CONTAINS, checked INT64 +, -,"
+              + " *, /, % and negation, string-to-date conversion, the"
               + " list functions of change 109, and the struct, map and union functions of change"
               + " 112, where map keys and values keep fixed-width nulls, extracting an inactive"
               + " union member is null, and a null map key never matches MAP_EXTRACT, three"
@@ -39,8 +39,8 @@ public final class ExpressionContracts {
           "ExpressionEvaluators",
           "LBJ-expression-evaluators",
           Set.of(StateOwnership.WORKER_LOCAL),
-          "native result-state resolution from children, placeholder rejection before "
-              + "allocation, and cleanup of partially created trees");
+          "native result-state resolution from children and cleanup of partially created"
+              + " trees");
 
   /** Immutable binder-free expression descriptions. */
   public static final SupportEntry EXPRESSION_DESCRIPTION =
@@ -49,9 +49,8 @@ public final class ExpressionContracts {
           "ExpressionDescription",
           "LBJ-expression-description",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "literal, reference, function, lambda variable, list lambda, and placeholder-family"
-              + " descriptions with complete logical types, structural equality, and cached hash"
-              + " codes");
+          "literal, reference, function, CASE, lambda variable, and list lambda descriptions with"
+              + " complete logical types, structural equality, and cached hash codes");
 
   /** Input vector position. */
   public static final SupportEntry DATA_POS =
@@ -91,12 +90,18 @@ public final class ExpressionContracts {
               + "and row position");
 
   /** CASE ... ELSE evaluators. */
-  public static final SupportEntry CASE_ELSE_EVALUATOR =
-      placeholder(
+  public static final SupportEntry CASE_EVALUATOR =
+      implemented(
           "expression",
           "CaseExpressionEvaluator",
-          "LBJ-expression-case-else",
-          Set.of(StateOwnership.WORKER_LOCAL));
+          "LBJ-expression-case",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "simple and searched CASE: each WHEN over the selected rows no earlier WHEN matched, each"
+              + " THEN over its matches and the ELSE over the rest, a null WHEN being no match, so"
+              + " a branch never fails on rows it does not produce (a recorded divergence from"
+              + " native, which evaluates every branch over the whole batch); every query-admitted"
+              + " result type is copied from its branch in row order, and the branch table,"
+              + " selections and result vector are reused across batches");
 
   /** Path evaluators. */
   public static final SupportEntry PATH_EVALUATOR =
@@ -159,7 +164,7 @@ public final class ExpressionContracts {
         SOURCE_REF,
         EVALUATOR_FAMILY,
         EXPRESSION_EVALUATION_EXCEPTION,
-        CASE_ELSE_EVALUATOR,
+        CASE_EVALUATOR,
         PATH_EVALUATOR,
         NODE_REL_EVALUATOR,
         LAMBDA_PARAM_EVALUATOR,

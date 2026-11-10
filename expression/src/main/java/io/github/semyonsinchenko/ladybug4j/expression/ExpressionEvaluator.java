@@ -22,7 +22,8 @@ public sealed interface ExpressionEvaluator extends AutoCloseable
         ReferenceExpressionEvaluator,
         FunctionExpressionEvaluator,
         LambdaParamEvaluator,
-        ListLambdaEvaluator {
+        ListLambdaEvaluator,
+        CaseExpressionEvaluator {
 
   /**
    * The result vector of the latest evaluation. Valid at the selected positions of the result row

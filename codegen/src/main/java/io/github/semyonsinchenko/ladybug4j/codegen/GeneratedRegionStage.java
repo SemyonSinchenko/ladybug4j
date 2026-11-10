@@ -50,8 +50,9 @@ final class GeneratedRegionStage implements RegionStage {
           io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.booleanLayout(true);
       case INT32 ->
           io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.fixedWidth(4, true);
+      case INT64 ->
+          io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.fixedWidth(8, true);
       case ANY,
-          INT64,
           INT16,
           INT8,
           UINT64,

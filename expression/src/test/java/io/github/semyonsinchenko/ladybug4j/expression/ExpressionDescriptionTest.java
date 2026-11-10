@@ -46,15 +46,25 @@ class ExpressionDescriptionTest {
   void invalidDescriptionsAreRejected() {
     assertThrows(IllegalArgumentException.class, () -> literal(LogicalTypeId.INT64, "not a long"));
     assertThrows(IllegalArgumentException.class, () -> literal(LogicalTypeId.ANY, 1L));
+    // A CASE needs one THEN per WHEN, and BOOL conditions.
     assertThrows(
         IllegalArgumentException.class,
-        () -> new ExpressionDescription.Unsupported(EvaluatorFamily.LITERAL, source("x")));
-    // Change 113 implements node and relationship values: NODE_REL is no placeholder family.
-    IllegalArgumentException nodeRel =
-        assertThrows(
-            IllegalArgumentException.class,
-            () -> new ExpressionDescription.Unsupported(EvaluatorFamily.NODE_REL, source("n")));
-    assertEquals("NODE_REL is an implemented family", nodeRel.getMessage());
+        () ->
+            new ExpressionDescription.Case(
+                List.of(literal(LogicalTypeId.BOOL, true)),
+                List.of(),
+                literal(LogicalTypeId.INT64, 1L),
+                io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.INT64,
+                source("x")));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new ExpressionDescription.Case(
+                List.of(literal(LogicalTypeId.INT64, 1L)),
+                List.of(literal(LogicalTypeId.INT64, 1L)),
+                literal(LogicalTypeId.INT64, 1L),
+                io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.INT64,
+                source("x")));
     ExpressionDescription.Function equals =
         call("EQUALS", ref(LogicalTypeId.INT64, 0, 0), ref(LogicalTypeId.INT64, 0, 1));
     assertThrows(

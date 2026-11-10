@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.antlr.CypherLexer;
 import io.github.semyonsinchenko.ladybug4j.parser.antlr.CypherParser;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedCaseExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLambdaExpression;
@@ -570,33 +571,51 @@ final class Transformer {
     return first;
   }
 
+  /** Native: binary arithmetic is a left-deep function call named by the operator symbol. */
   private ParsedExpression transformAddOrSubtractExpression(
       CypherParser.OC_AddOrSubtractExpressionContext ctx) {
-    ParsedExpression first =
-        transformMultiplyDivideModuloExpression(ctx.oC_MultiplyDivideModuloExpression(0));
-    if (ctx.oC_MultiplyDivideModuloExpression().size() > 1) {
-      throw unsupported(UnsupportedSyntax.ARITHMETIC_OPERATOR, ctx);
+    List<CypherParser.OC_MultiplyDivideModuloExpressionContext> operands =
+        ctx.oC_MultiplyDivideModuloExpression();
+    ParsedExpression expression = transformMultiplyDivideModuloExpression(operands.get(0));
+    for (int i = 1; i < operands.size(); i++) {
+      ParsedExpression next = transformMultiplyDivideModuloExpression(operands.get(i));
+      expression = arithmetic(ctx.iC_AddOrSubtractOperator(i - 1).getText(), expression, next);
     }
-    return first;
+    return expression;
   }
 
   private ParsedExpression transformMultiplyDivideModuloExpression(
       CypherParser.OC_MultiplyDivideModuloExpressionContext ctx) {
-    ParsedExpression first = transformPowerOfExpression(ctx.oC_PowerOfExpression(0));
-    if (ctx.oC_PowerOfExpression().size() > 1) {
-      throw unsupported(UnsupportedSyntax.ARITHMETIC_OPERATOR, ctx);
+    List<CypherParser.OC_PowerOfExpressionContext> operands = ctx.oC_PowerOfExpression();
+    ParsedExpression expression = transformPowerOfExpression(operands.get(0));
+    for (int i = 1; i < operands.size(); i++) {
+      ParsedExpression next = transformPowerOfExpression(operands.get(i));
+      expression =
+          arithmetic(ctx.iC_MultiplyDivideModuloOperator(i - 1).getText(), expression, next);
     }
-    return first;
+    return expression;
   }
 
   private ParsedExpression transformPowerOfExpression(
       CypherParser.OC_PowerOfExpressionContext ctx) {
-    ParsedExpression first =
-        transformStringListNullOperatorExpression(ctx.oC_StringListNullOperatorExpression(0));
-    if (ctx.oC_StringListNullOperatorExpression().size() > 1) {
-      throw unsupported(UnsupportedSyntax.ARITHMETIC_OPERATOR, ctx);
+    ParsedExpression expression = null;
+    for (CypherParser.OC_StringListNullOperatorExpressionContext operand :
+        ctx.oC_StringListNullOperatorExpression()) {
+      ParsedExpression next = transformStringListNullOperatorExpression(operand);
+      expression = expression == null ? next : arithmetic("^", expression, next);
     }
-    return first;
+    return expression;
+  }
+
+  /** Native's {@code ParsedFunctionExpression(op, left, right, "<left> <op> <right>")}. */
+  private static ParsedExpression arithmetic(
+      String operator, ParsedExpression left, ParsedExpression right) {
+    return new ParsedFunctionExpression(
+        operator,
+        false,
+        List.of(left, right),
+        left.rawName() + " " + operator + " " + right.rawName(),
+        SourceSpan.cover(left.span(), right.span()));
   }
 
   private ParsedExpression transformStringListNullOperatorExpression(
@@ -705,9 +724,6 @@ final class Transformer {
     CypherParser.OC_AtomContext atom = ctx.oC_PropertyOrLabelsExpression().oC_Atom();
     boolean isNumberLiteral =
         atom.oC_Literal() != null && atom.oC_Literal().oC_NumberLiteral() != null;
-    if (!isNumberLiteral && !ctx.MINUS().isEmpty()) {
-      throw unsupported(UnsupportedSyntax.UNARY_OPERATOR, ctx);
-    }
     ParsedExpression result;
     if (isNumberLiteral) {
       // Native folds the minus signs into the literal and, like native, ignores property lookups
@@ -719,7 +735,23 @@ final class Transformer {
       result = transformPropertyOrLabelsExpression(ctx.oC_PropertyOrLabelsExpression());
     }
     if (ctx.FACTORIAL() != null) {
-      throw unsupported(UnsupportedSyntax.UNARY_OPERATOR, ctx);
+      // Native applies the factorial to the operand before any NEGATE wrapper, so its span ends
+      // at "!" and starts at the operand (a folded number literal includes its minus signs).
+      throw new UnsupportedSyntaxException(
+          UnsupportedSyntax.UNARY_OPERATOR,
+          SourceSpan.cover(result.span(), positions.span(ctx.FACTORIAL().getSymbol())));
+    }
+    if (!isNumberLiteral) {
+      // Native wraps one NEGATE per minus sign, innermost first, each with raw name "-" + child;
+      // each wrapper's span starts at its own minus sign.
+      List<TerminalNode> minuses = ctx.MINUS();
+      for (int i = minuses.size() - 1; i >= 0; i--) {
+        SourceSpan span =
+            SourceSpan.cover(positions.span(minuses.get(i).getSymbol()), result.span());
+        result =
+            new ParsedFunctionExpression(
+                "NEGATE", false, List.of(result), "-" + result.rawName(), span);
+      }
     }
     return result;
   }
@@ -752,7 +784,7 @@ final class Transformer {
     } else if (ctx.oC_Parameter() != null) {
       throw unsupported(UnsupportedSyntax.PARAMETER, ctx);
     } else if (ctx.oC_CaseExpression() != null) {
-      throw unsupported(UnsupportedSyntax.CASE_EXPRESSION, ctx);
+      return transformCaseExpression(ctx.oC_CaseExpression());
     } else if (ctx.oC_ParenthesizedExpression() != null) {
       return transformExpression(ctx.oC_ParenthesizedExpression().oC_Expression());
     } else if (ctx.oC_FunctionInvocation() != null) {
@@ -766,6 +798,32 @@ final class Transformer {
     }
     return new ParsedVariableExpression(
         transformVariable(ctx.oC_Variable()), ctx.getText(), span(ctx));
+  }
+
+  /**
+   * Native {@code transformCaseExpression}: with an ELSE, one expression is the ELSE and two are
+   * the operand and the ELSE; without one, a single expression is the operand. Parts are
+   * transformed in source order, so the first unsupported construct in the text is the one
+   * reported.
+   */
+  private ParsedExpression transformCaseExpression(CypherParser.OC_CaseExpressionContext ctx) {
+    List<CypherParser.OC_ExpressionContext> expressions = ctx.oC_Expression();
+    boolean hasOperand = ctx.ELSE() != null ? expressions.size() == 2 : expressions.size() == 1;
+    Optional<ParsedExpression> operand =
+        hasOperand ? Optional.of(transformExpression(expressions.get(0))) : Optional.empty();
+    List<ParsedCaseExpression.Alternative> alternatives = new ArrayList<>();
+    for (CypherParser.OC_CaseAlternativeContext alternative : ctx.oC_CaseAlternative()) {
+      alternatives.add(
+          new ParsedCaseExpression.Alternative(
+              transformExpression(alternative.oC_Expression(0)),
+              transformExpression(alternative.oC_Expression(1))));
+    }
+    Optional<ParsedExpression> elseExpression =
+        ctx.ELSE() != null
+            ? Optional.of(transformExpression(expressions.get(expressions.size() - 1)))
+            : Optional.empty();
+    return new ParsedCaseExpression(
+        operand, alternatives, elseExpression, ctx.getText(), span(ctx));
   }
 
   /** Native {@code transformPathPattern}: a pattern expression is an {@code EXISTS} subquery. */

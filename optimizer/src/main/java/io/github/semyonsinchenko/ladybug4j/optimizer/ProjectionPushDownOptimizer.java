@@ -263,7 +263,8 @@ final class ProjectionPushDownOptimizer extends NativePass {
           BoundExpression.PathExpression _,
           BoundExpression.LambdaExpression _,
           BoundExpression.SubqueryExpression _,
-          BoundExpression.VariableExpression _ -> {
+          BoundExpression.VariableExpression _,
+          BoundExpression.CaseExpression _ -> {
         for (BoundExpression child : expression.children()) {
           collect(child, out);
         }

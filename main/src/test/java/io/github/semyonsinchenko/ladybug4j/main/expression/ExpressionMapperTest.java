@@ -155,6 +155,35 @@ class ExpressionMapperTest {
         failure.getMessage().contains("EQUALS(DOUBLE,DOUBLE) -> BOOL"), failure.getMessage());
   }
 
+  @Test
+  void aCaseMapsItsBranchesInOrderWithATypedElse() {
+    BoundExpression projection =
+        BoundQueries.expressions(
+                BoundQueries.bind(
+                    "MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN p.ID WHEN p.ID < 0 THEN 0"
+                        + " END"))
+            .projections()
+            .get(0);
+    Map<String, BoundExpression> leaves = BoundQueries.leaves(projection);
+    List<String> names = List.copyOf(leaves.keySet());
+    ExpressionDescription.Case mapped =
+        assertInstanceOf(
+            ExpressionDescription.Case.class,
+            ExpressionMapper.map(
+                projection,
+                name ->
+                    names.contains(name)
+                        ? Optional.of(new DataPos(0, names.indexOf(name)))
+                        : Optional.empty()));
+    assertEquals(2, mapped.whens().size());
+    assertEquals(LogicalTypeId.BOOL, mapped.whens().get(0).type());
+    assertEquals(LogicalTypeId.INT64, mapped.type());
+    ExpressionDescription.Literal otherwise =
+        assertInstanceOf(ExpressionDescription.Literal.class, mapped.elseExpression());
+    assertEquals(LogicalTypeId.INT64, otherwise.type());
+    assertEquals(null, otherwise.value());
+  }
+
   private static BoundExpression predicate() {
     return BoundQueries.expressions(BoundQueries.bind(QUERY)).filters().get(0);
   }

@@ -7,6 +7,7 @@ import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.projection
 import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.ref;
 import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.region;
 import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.source;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.string;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -15,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.expression.EvaluatorFamily;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
@@ -60,13 +61,26 @@ class StatementStagesTest {
         region(
             filter(
                 1,
-                new ExpressionDescription.Unsupported(EvaluatorFamily.CASE_ELSE, source("p")),
+                call(
+                    "EQUALS",
+                    new ExpressionDescription.Case(
+                        List.of(
+                            call(
+                                "GREATER_THAN",
+                                ref(LogicalTypeId.INT64, 0, 0),
+                                literal(LogicalTypeId.INT64, 0L))),
+                        List.of(string("a")),
+                        string("b"),
+                        LogicalType.STRING,
+                        source("p")),
+                    string("a")),
                 0));
-    StatementStages stages = prepare(CodegenOptions.defaults(), region);
+    // Spec scenario "String result falls back": prepared in eager mode.
+    StatementStages stages =
+        prepare(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER), region);
     String report = stages.explain();
     assertTrue(
-        report.contains(
-            "status UNSUPPORTED_NODE: n0 UNSUPPORTED (p): placeholder expression family"),
+        report.contains("status UNSUPPORTED_NODE: n5 CASE (p): CASE result is not fixed-width"),
         report);
     assertEquals("UNSUPPORTED_NODE", stages.regionStatus().get(1));
     StageBindings bindings = stages.bindingsForExecution();

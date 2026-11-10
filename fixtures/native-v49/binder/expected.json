@@ -5138,45 +5138,9 @@
       }
     },
     {
-      "id": "unsupported-or",
-      "intent": "unsupported",
-      "query": "MATCH (p:Person) WHERE p.ID = 1 OR p.ID = 2 RETURN p.ID",
-      "feature": "LBJ-binder-unsupported-expressions",
-      "oracle": {
-        "outcome": "bound",
-        "phase": null,
-        "message": null,
-        "columns": [
-          {
-            "name": "p.ID",
-            "typeId": 23
-          }
-        ],
-        "rows": []
-      }
-    },
-    {
       "id": "unsupported-xor",
       "intent": "unsupported",
       "query": "MATCH (p:Person) WHERE p.ID = 1 XOR p.ID = 2 RETURN p.ID",
-      "feature": "LBJ-binder-unsupported-expressions",
-      "oracle": {
-        "outcome": "bound",
-        "phase": null,
-        "message": null,
-        "columns": [
-          {
-            "name": "p.ID",
-            "typeId": 23
-          }
-        ],
-        "rows": []
-      }
-    },
-    {
-      "id": "unsupported-is-null",
-      "intent": "unsupported",
-      "query": "MATCH (p:Person) WHERE p.firstName IS NULL RETURN p.ID",
       "feature": "LBJ-binder-unsupported-expressions",
       "oracle": {
         "outcome": "bound",
@@ -7362,10 +7326,9 @@
       }
     },
     {
-      "id": "var-length-length-needs-addition",
-      "intent": "unsupported",
+      "id": "var-length-length-fixed-plus-recursive",
+      "intent": "bound",
       "query": "MATCH p = (a:Person)-[:knows]->()-[e:knows*1..2]->(b:Person) RETURN length(p)",
-      "feature": "LBJ-binder-unsupported-expressions",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -7373,6 +7336,23 @@
         "columns": [
           {
             "name": "+(1,e._LENGTH)",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "var-length-length-two-recursive",
+      "intent": "bound",
+      "query": "MATCH p = (a:Person)-[e1:knows*1..2]->()-[e2:knows*1..2]->(b:Person) RETURN length(p)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(+(0,e1._LENGTH),e2._LENGTH)",
             "typeId": 23
           }
         ],
@@ -9939,6 +9919,1159 @@
           },
           {
             "name": "n",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "or-comparisons",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.ID = 1 OR p.ID = 2 RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "or-projection",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.ID > 1 OR p.ID < 0",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "OR(GREATER_THAN(p.ID,1),LESS_THAN(p.ID,0))",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "or-non-bool-child",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN p.ID OR true",
+      "span": {
+        "text": "p.ID",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Expression p.ID has data type INT64 but expected BOOL. Implicit cast is not supported.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "or-literal-simplified",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.ID > 1 OR true, false OR p.ID > 1, p.ID > 1 OR false",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "True",
+            "typeId": 22
+          },
+          {
+            "name": "GREATER_THAN(p.ID,1)",
+            "typeId": 22
+          },
+          {
+            "name": "GREATER_THAN(p.ID,1)",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "or-constant-folded",
+      "intent": "bound",
+      "query": "RETURN true OR NULL, false OR NULL, NULL OR NULL, false OR false",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "True",
+            "typeId": 22
+          },
+          {
+            "name": "",
+            "typeId": 22
+          },
+          {
+            "name": "OR(,)",
+            "typeId": 22
+          },
+          {
+            "name": "False",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "True",
+            null,
+            null,
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "or-simplified-operand-not-evaluated",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.ID / 0 = 1 OR true RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "or-and-precedence",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.ID = 1 OR p.ID = 2 AND p.firstName = \"A\" RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "not-simplified",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN NOT NOT p.ID > 1, NOT true, NOT false, NOT NOT NOT p.ID > 1",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "GREATER_THAN(p.ID,1)",
+            "typeId": 22
+          },
+          {
+            "name": "False",
+            "typeId": 22
+          },
+          {
+            "name": "True",
+            "typeId": 22
+          },
+          {
+            "name": "NOT(GREATER_THAN(p.ID,1))",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "not-constant-simplified",
+      "intent": "bound",
+      "query": "RETURN NOT true, NOT NOT false",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "False",
+            "typeId": 22
+          },
+          {
+            "name": "False",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "False",
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "is-null-int64",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.ID IS NULL",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "IS_NULL(p.ID)",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "is-null-string-filter",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.firstName IS NULL RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "is-null-literal",
+      "intent": "bound",
+      "query": "RETURN NULL IS NULL, 1 IS NULL",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "IS_NULL()",
+            "typeId": 22
+          },
+          {
+            "name": "IS_NULL(1)",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "True",
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "arith-int64-columns",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.ID + 1, p.ID - 1, p.ID * 2, p.ID / 2, p.ID % 7, -p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(p.ID,1)",
+            "typeId": 23
+          },
+          {
+            "name": "-(p.ID,1)",
+            "typeId": 23
+          },
+          {
+            "name": "*(p.ID,2)",
+            "typeId": 23
+          },
+          {
+            "name": "/(p.ID,2)",
+            "typeId": 23
+          },
+          {
+            "name": "%(p.ID,7)",
+            "typeId": 23
+          },
+          {
+            "name": "NEGATE(p.ID)",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "arith-folded",
+      "intent": "bound",
+      "query": "RETURN 1 + 2, 7 / 2, -7 % 2, 7 % -2, -(3), 2 * 3 - 4",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(1,2)",
+            "typeId": 23
+          },
+          {
+            "name": "/(7,2)",
+            "typeId": 23
+          },
+          {
+            "name": "%(-7,2)",
+            "typeId": 23
+          },
+          {
+            "name": "%(7,-2)",
+            "typeId": 23
+          },
+          {
+            "name": "NEGATE(3)",
+            "typeId": 23
+          },
+          {
+            "name": "-(*(2,3),4)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "3",
+            "3",
+            "-1",
+            "1",
+            "-3",
+            "2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "arith-folded-edges",
+      "intent": "bound",
+      "query": "RETURN -9223372036854775807 - 1, 9223372036854775807 * 1 - 0, -7 / 2",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "-(-9223372036854775807,1)",
+            "typeId": 23
+          },
+          {
+            "name": "*(9223372036854775807,1)",
+            "typeId": 23
+          },
+          {
+            "name": "/(-7,2)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "-9223372036854775808",
+            "9223372036854775807",
+            "-3"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "arith-identity",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.ID + 0, 0 + p.ID, p.ID - 0, p.ID * 1, 1 * p.ID, p.ID / 1, p.ID * 0, 0 - p.ID, 1 / p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(p.ID,0)",
+            "typeId": 23
+          },
+          {
+            "name": "+(0,p.ID)",
+            "typeId": 23
+          },
+          {
+            "name": "-(p.ID,0)",
+            "typeId": 23
+          },
+          {
+            "name": "*(p.ID,1)",
+            "typeId": 23
+          },
+          {
+            "name": "*(1,p.ID)",
+            "typeId": 23
+          },
+          {
+            "name": "/(p.ID,1)",
+            "typeId": 23
+          },
+          {
+            "name": "*(p.ID,0)",
+            "typeId": 23
+          },
+          {
+            "name": "-(0,p.ID)",
+            "typeId": 23
+          },
+          {
+            "name": "/(1,p.ID)",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "arith-identity-beside-operand",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.ID, p.ID + 0",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          },
+          {
+            "name": "+(p.ID,0)",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "arith-identity-in-with",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WITH p.ID AS x WITH x + 0 AS y, x RETURN y, x",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "y",
+            "typeId": 23
+          },
+          {
+            "name": "x",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "arith-divide-by-zero",
+      "intent": "runtime-error",
+      "query": "RETURN 1 / 0",
+      "span": {
+        "text": "1 / 0",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "prepare",
+        "message": "Runtime exception: Divide by zero.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "arith-modulo-by-zero",
+      "intent": "runtime-error",
+      "query": "RETURN 1 % 0",
+      "span": {
+        "text": "1 % 0",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "prepare",
+        "message": "Runtime exception: Modulo by zero.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "arith-overflow-add",
+      "intent": "overflow-error",
+      "query": "RETURN 9223372036854775807 + 1",
+      "span": {
+        "text": "9223372036854775807 + 1",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: Value 9223372036854775807 + 1 is not within INT64 range.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "arith-overflow-subtract",
+      "intent": "overflow-error",
+      "query": "RETURN -9223372036854775807 - 2",
+      "span": {
+        "text": "-9223372036854775807 - 2",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: Value -9223372036854775807 - 2 is not within INT64 range.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "arith-overflow-multiply",
+      "intent": "overflow-error",
+      "query": "RETURN 4611686018427387904 * 2",
+      "span": {
+        "text": "4611686018427387904 * 2",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: Value 4611686018427387904 * 2 is not within INT64 range.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "arith-null-operand",
+      "intent": "bound",
+      "query": "RETURN NULL + 1, 1 / NULL, NULL % 0",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(,1)",
+            "typeId": 23
+          },
+          {
+            "name": "/(1,)",
+            "typeId": 23
+          },
+          {
+            "name": "%(,0)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            null,
+            null,
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "arith-string-concat-unsupported",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN p.firstName + \"x\"",
+      "feature": "LBJ-function-unsupported-builtin",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(p.firstName,x)",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "arith-date-plus-int-unsupported",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN p.birthday + 1",
+      "feature": "LBJ-function-unsupported-builtin",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(p.birthday,1)",
+            "typeId": 34
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "arith-date-minus-date-unsupported",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN p.birthday - p.birthday",
+      "feature": "LBJ-function-unsupported-builtin",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "-(p.birthday,p.birthday)",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "arith-power-unsupported",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN p.ID ^ 2",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "^(CAST(p.ID, DOUBLE),CAST(2, DOUBLE))",
+            "typeId": 32
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "arith-int128-unsupported",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN p.ID + 9223372036854775808",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(CAST(p.ID, INT128),9223372036854775808)",
+            "typeId": 31
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "arith-list-concat-unsupported",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN [p.ID] + [1]",
+      "feature": "LBJ-function-unsupported-builtin",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(LIST_CREATION(p.ID),LIST_CREATION(1))",
+            "typeId": 52
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "arith-comment-length",
+      "intent": "bound",
+      "query": "MATCH (c:Comment) RETURN c.length + c.length, -c.length",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(c.length,c.length)",
+            "typeId": 23
+          },
+          {
+            "name": "NEGATE(c.length)",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "arith-mismatch-minus",
+      "intent": "binder-error",
+      "query": "RETURN true - 1",
+      "span": {
+        "text": "true - 1",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function - did not receive correct arguments:\nActual:   (BOOL,INT64)\nExpected: (INT128,INT128) -> INT128\n          (INT64,INT64) -> INT64\n          (INT32,INT32) -> INT32\n          (INT16,INT16) -> INT16\n          (INT8,INT8) -> INT8\n          (SERIAL,SERIAL) -> SERIAL\n          (UINT128,UINT128) -> UINT128\n          (UINT64,UINT64) -> UINT64\n          (UINT32,UINT32) -> UINT32\n          (UINT16,UINT16) -> UINT16\n          (UINT8,UINT8) -> UINT8\n          (DOUBLE,DOUBLE) -> DOUBLE\n          (FLOAT,FLOAT) -> FLOAT\n          (DECIMAL,DECIMAL) -> DECIMAL\n          (DATE,DATE) -> INT64\n          (DATE,INT64) -> DATE\n          (DATE,INTERVAL) -> DATE\n          (TIMESTAMP,TIMESTAMP) -> INTERVAL\n          (TIMESTAMP,INTERVAL) -> TIMESTAMP\n          (INTERVAL,INTERVAL) -> INTERVAL\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "arith-mismatch-plus",
+      "intent": "binder-error",
+      "query": "RETURN true + 1",
+      "span": {
+        "text": "true + 1",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot match a built-in function for given function +(BOOL,INT64). Supported inputs are\n(INT128,INT128) -> INT128\n(INT64,INT64) -> INT64\n(INT32,INT32) -> INT32\n(INT16,INT16) -> INT16\n(INT8,INT8) -> INT8\n(SERIAL,SERIAL) -> SERIAL\n(UINT128,UINT128) -> UINT128\n(UINT64,UINT64) -> UINT64\n(UINT32,UINT32) -> UINT32\n(UINT16,UINT16) -> UINT16\n(UINT8,UINT8) -> UINT8\n(DOUBLE,DOUBLE) -> DOUBLE\n(FLOAT,FLOAT) -> FLOAT\n(DECIMAL,DECIMAL) -> DECIMAL\n(LIST,LIST) -> LIST\n(STRING,STRING) -> STRING\n(INTERVAL,INTERVAL) -> INTERVAL\n(DATE,INT64) -> DATE\n(INT64,DATE) -> DATE\n(DATE,INTERVAL) -> DATE\n(INTERVAL,DATE) -> DATE\n(TIMESTAMP,INTERVAL) -> TIMESTAMP\n(INTERVAL,TIMESTAMP) -> TIMESTAMP\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "arith-lambda-body",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN list_transform([p.ID, 2, NULL], x -> x * 2 + 1)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_TRANSFORM(LIST_CREATION(p.ID,2,),x -> x * 2 + 1)",
+            "typeId": 52
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "arith-in-where",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.ID * 3 > p.ID + 1 RETURN p.ID % 2",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "%(p.ID,2)",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "case-searched",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN 'big' ELSE 'small' END",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CASE WHEN GREATER_THAN(p.ID,1) THEN big ELSE small",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "case-null-else",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN 1 ELSE NULL END",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CASE WHEN GREATER_THAN(p.ID,1) THEN 1 ELSE ",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "case-missing-else",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN 1 END",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CASE WHEN GREATER_THAN(p.ID,1) THEN 1 ELSE ",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "case-asymmetric-string-then",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN 'a' ELSE 1 END",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CASE WHEN GREATER_THAN(p.ID,1) THEN a ELSE CAST(1, STRING)",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "case-asymmetric-int-then",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN 1 ELSE 'a' END",
+      "span": {
+        "text": "'a'",
+        "startOffset": 55
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Expression a has data type STRING but expected INT64. Implicit cast is not supported.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "case-simple",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN CASE p.ID WHEN 1 THEN 'one' WHEN 2 THEN 'two' END",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CASE WHEN EQUALS(p.ID,1) THEN oneWHEN EQUALS(p.ID,2) THEN two ELSE ",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "case-simple-else",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN CASE p.firstName WHEN 'a' THEN 1 ELSE 0 END",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CASE WHEN EQUALS(p.firstName,a) THEN 1 ELSE 0",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "case-nested",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN CASE WHEN p.ID > 5 THEN 'x' ELSE 'y' END ELSE 'z' END",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CASE WHEN GREATER_THAN(p.ID,1) THEN CASE WHEN GREATER_THAN(p.ID,5) THEN x ELSE y ELSE z",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "case-then-literal-after",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN 1 ELSE 0 END, 5, 'x'",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CASE WHEN GREATER_THAN(p.ID,1) THEN 1 ELSE 0",
+            "typeId": 23
+          },
+          {
+            "name": "5",
+            "typeId": 23
+          },
+          {
+            "name": "x",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "case-null-when-simple",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN CASE p.ID WHEN NULL THEN 'n' ELSE 'e' END",
+      "feature": "LBJ-binder-unsupported-expressions",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CASE WHEN IS_NULL() THEN n ELSE e",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "case-null-when-searched",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN CASE WHEN NULL THEN 'n' ELSE 'e' END, CASE WHEN NULL THEN 1 WHEN p.ID > 1 THEN 2 END",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "e",
+            "typeId": 50
+          },
+          {
+            "name": "CASE WHEN GREATER_THAN(p.ID,1) THEN 2 ELSE ",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "case-literal-when-simplified",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN CASE WHEN true THEN p.ID ELSE 2 END, CASE WHEN false THEN 1 ELSE p.ID END, CASE WHEN p.ID > 1 THEN 1 WHEN true THEN 2 WHEN p.ID > 3 THEN 3 END",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          },
+          {
+            "name": "p.ID",
+            "typeId": 23
+          },
+          {
+            "name": "CASE WHEN GREATER_THAN(p.ID,1) THEN 1WHEN True THEN 2 ELSE ",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "case-constant-folded",
+      "intent": "bound",
+      "query": "RETURN CASE WHEN 1 > 2 THEN 'a' WHEN 2 > 1 THEN 'b' END, CASE WHEN 1 = 1 THEN 1 END, CASE 3 WHEN 1 THEN 'x' ELSE 'y' END",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "b",
+            "typeId": 50
+          },
+          {
+            "name": "1",
+            "typeId": 23
+          },
+          {
+            "name": "CASE WHEN EQUALS(3,1) THEN x ELSE y",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "b",
+            "1",
+            "y"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "case-non-bool-when",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN CASE WHEN p.ID THEN 1 END",
+      "span": {
+        "text": "p.ID",
+        "startOffset": 34
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Expression p.ID has data type INT64 but expected BOOL. Implicit cast is not supported.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "case-in-where",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE CASE WHEN p.ID > 1 THEN true ELSE false END RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "case-over-aggregate",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN CASE WHEN count(*) > 1 THEN 'many' ELSE 'few' END",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CASE WHEN GREATER_THAN(COUNT_STAR(),1) THEN many ELSE few",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "few"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "case-in-with",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WITH CASE WHEN p.ID > 1 THEN p.ID ELSE 0 END AS x RETURN x",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "x",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "case-date-result",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN p.birthday END",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CASE WHEN GREATER_THAN(p.ID,1) THEN p.birthday ELSE ",
+            "typeId": 34
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "case-guarded-division",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN CASE WHEN p.ID = 0 THEN 0 ELSE 10 / p.ID END",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CASE WHEN EQUALS(p.ID,0) THEN 0 ELSE /(10,p.ID)",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "case-whitespace-raw-name",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN CASE  WHEN p.ID > 1 THEN 1 END AS c, CASE  WHEN p.ID > 1 THEN 1 END",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "c",
+            "typeId": 23
+          },
+          {
+            "name": "CASE WHEN GREATER_THAN(p.ID,1) THEN 1 ELSE ",
             "typeId": 23
           }
         ],

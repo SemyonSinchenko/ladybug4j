@@ -22,6 +22,7 @@
       "CREATE NODE TABLE W(id INT64 PRIMARY KEY);",
       "CREATE NODE TABLE DS(id INT64 PRIMARY KEY, s STRING);",
       "CREATE NODE TABLE DI(id INT64 PRIMARY KEY, s STRING);",
+      "CREATE NODE TABLE A(id INT64 PRIMARY KEY, l INT64, r INT64);",
       "CREATE (:V {id: 0, i: 0, d: date(\"1970-01-01\"), s: \"\", b: true});",
       "CREATE (:V {id: 1, i: -1, d: date(\"1969-12-31\"), s: \"a\", b: false});",
       "CREATE (:V {id: 2, i: 9223372036854775807, d: date(\"2000-02-29\"), s: \"ab\", b: true});",
@@ -52,7 +53,107 @@
       "CREATE (:DI {id: 4, s: \"2020-01-01x\"});",
       "CREATE (:DI {id: 5, s: \"2020-01/02\"});",
       "CREATE (:DI {id: 6, s: \"-2020-01-01\"});",
-      "CREATE (:DI {id: 7, s: \"2020-1\"});"
+      "CREATE (:DI {id: 7, s: \"2020-1\"});",
+      "CREATE (:A {id: 0, l: -9223372036854775807 - 1, r: -9223372036854775807 - 1});",
+      "CREATE (:A {id: 1, l: -9223372036854775807 - 1, r: 9223372036854775807});",
+      "CREATE (:A {id: 2, l: -9223372036854775807 - 1, r: 0});",
+      "CREATE (:A {id: 3, l: -9223372036854775807 - 1, r: 1});",
+      "CREATE (:A {id: 4, l: -9223372036854775807 - 1, r: -1});",
+      "CREATE (:A {id: 5, l: -9223372036854775807 - 1, r: 2});",
+      "CREATE (:A {id: 6, l: -9223372036854775807 - 1, r: -2});",
+      "CREATE (:A {id: 7, l: -9223372036854775807 - 1, r: 7});",
+      "CREATE (:A {id: 8, l: -9223372036854775807 - 1, r: -7});",
+      "CREATE (:A {id: 9, l: -9223372036854775807 - 1});",
+      "CREATE (:A {id: 10, l: 9223372036854775807, r: -9223372036854775807 - 1});",
+      "CREATE (:A {id: 11, l: 9223372036854775807, r: 9223372036854775807});",
+      "CREATE (:A {id: 12, l: 9223372036854775807, r: 0});",
+      "CREATE (:A {id: 13, l: 9223372036854775807, r: 1});",
+      "CREATE (:A {id: 14, l: 9223372036854775807, r: -1});",
+      "CREATE (:A {id: 15, l: 9223372036854775807, r: 2});",
+      "CREATE (:A {id: 16, l: 9223372036854775807, r: -2});",
+      "CREATE (:A {id: 17, l: 9223372036854775807, r: 7});",
+      "CREATE (:A {id: 18, l: 9223372036854775807, r: -7});",
+      "CREATE (:A {id: 19, l: 9223372036854775807});",
+      "CREATE (:A {id: 20, l: 0, r: -9223372036854775807 - 1});",
+      "CREATE (:A {id: 21, l: 0, r: 9223372036854775807});",
+      "CREATE (:A {id: 22, l: 0, r: 0});",
+      "CREATE (:A {id: 23, l: 0, r: 1});",
+      "CREATE (:A {id: 24, l: 0, r: -1});",
+      "CREATE (:A {id: 25, l: 0, r: 2});",
+      "CREATE (:A {id: 26, l: 0, r: -2});",
+      "CREATE (:A {id: 27, l: 0, r: 7});",
+      "CREATE (:A {id: 28, l: 0, r: -7});",
+      "CREATE (:A {id: 29, l: 0});",
+      "CREATE (:A {id: 30, l: 1, r: -9223372036854775807 - 1});",
+      "CREATE (:A {id: 31, l: 1, r: 9223372036854775807});",
+      "CREATE (:A {id: 32, l: 1, r: 0});",
+      "CREATE (:A {id: 33, l: 1, r: 1});",
+      "CREATE (:A {id: 34, l: 1, r: -1});",
+      "CREATE (:A {id: 35, l: 1, r: 2});",
+      "CREATE (:A {id: 36, l: 1, r: -2});",
+      "CREATE (:A {id: 37, l: 1, r: 7});",
+      "CREATE (:A {id: 38, l: 1, r: -7});",
+      "CREATE (:A {id: 39, l: 1});",
+      "CREATE (:A {id: 40, l: -1, r: -9223372036854775807 - 1});",
+      "CREATE (:A {id: 41, l: -1, r: 9223372036854775807});",
+      "CREATE (:A {id: 42, l: -1, r: 0});",
+      "CREATE (:A {id: 43, l: -1, r: 1});",
+      "CREATE (:A {id: 44, l: -1, r: -1});",
+      "CREATE (:A {id: 45, l: -1, r: 2});",
+      "CREATE (:A {id: 46, l: -1, r: -2});",
+      "CREATE (:A {id: 47, l: -1, r: 7});",
+      "CREATE (:A {id: 48, l: -1, r: -7});",
+      "CREATE (:A {id: 49, l: -1});",
+      "CREATE (:A {id: 50, l: 2, r: -9223372036854775807 - 1});",
+      "CREATE (:A {id: 51, l: 2, r: 9223372036854775807});",
+      "CREATE (:A {id: 52, l: 2, r: 0});",
+      "CREATE (:A {id: 53, l: 2, r: 1});",
+      "CREATE (:A {id: 54, l: 2, r: -1});",
+      "CREATE (:A {id: 55, l: 2, r: 2});",
+      "CREATE (:A {id: 56, l: 2, r: -2});",
+      "CREATE (:A {id: 57, l: 2, r: 7});",
+      "CREATE (:A {id: 58, l: 2, r: -7});",
+      "CREATE (:A {id: 59, l: 2});",
+      "CREATE (:A {id: 60, l: -2, r: -9223372036854775807 - 1});",
+      "CREATE (:A {id: 61, l: -2, r: 9223372036854775807});",
+      "CREATE (:A {id: 62, l: -2, r: 0});",
+      "CREATE (:A {id: 63, l: -2, r: 1});",
+      "CREATE (:A {id: 64, l: -2, r: -1});",
+      "CREATE (:A {id: 65, l: -2, r: 2});",
+      "CREATE (:A {id: 66, l: -2, r: -2});",
+      "CREATE (:A {id: 67, l: -2, r: 7});",
+      "CREATE (:A {id: 68, l: -2, r: -7});",
+      "CREATE (:A {id: 69, l: -2});",
+      "CREATE (:A {id: 70, l: 7, r: -9223372036854775807 - 1});",
+      "CREATE (:A {id: 71, l: 7, r: 9223372036854775807});",
+      "CREATE (:A {id: 72, l: 7, r: 0});",
+      "CREATE (:A {id: 73, l: 7, r: 1});",
+      "CREATE (:A {id: 74, l: 7, r: -1});",
+      "CREATE (:A {id: 75, l: 7, r: 2});",
+      "CREATE (:A {id: 76, l: 7, r: -2});",
+      "CREATE (:A {id: 77, l: 7, r: 7});",
+      "CREATE (:A {id: 78, l: 7, r: -7});",
+      "CREATE (:A {id: 79, l: 7});",
+      "CREATE (:A {id: 80, l: -7, r: -9223372036854775807 - 1});",
+      "CREATE (:A {id: 81, l: -7, r: 9223372036854775807});",
+      "CREATE (:A {id: 82, l: -7, r: 0});",
+      "CREATE (:A {id: 83, l: -7, r: 1});",
+      "CREATE (:A {id: 84, l: -7, r: -1});",
+      "CREATE (:A {id: 85, l: -7, r: 2});",
+      "CREATE (:A {id: 86, l: -7, r: -2});",
+      "CREATE (:A {id: 87, l: -7, r: 7});",
+      "CREATE (:A {id: 88, l: -7, r: -7});",
+      "CREATE (:A {id: 89, l: -7});",
+      "CREATE (:A {id: 90, r: -9223372036854775807 - 1});",
+      "CREATE (:A {id: 91, r: 9223372036854775807});",
+      "CREATE (:A {id: 92, r: 0});",
+      "CREATE (:A {id: 93, r: 1});",
+      "CREATE (:A {id: 94, r: -1});",
+      "CREATE (:A {id: 95, r: 2});",
+      "CREATE (:A {id: 96, r: -2});",
+      "CREATE (:A {id: 97, r: 7});",
+      "CREATE (:A {id: 98, r: -7});",
+      "CREATE (:A {id: 99});"
     ],
     "results": [
       {
@@ -5177,6 +5278,417 @@
         ]
       },
       {
+        "name": "or",
+        "query": "MATCH (x:V), (y:V) RETURN x.id, y.id, x.b OR y.b ORDER BY x.id, y.id;",
+        "rows": [
+          [
+            "0",
+            "0",
+            "True"
+          ],
+          [
+            "0",
+            "1",
+            "True"
+          ],
+          [
+            "0",
+            "2",
+            "True"
+          ],
+          [
+            "0",
+            "3",
+            "True"
+          ],
+          [
+            "0",
+            "4",
+            "True"
+          ],
+          [
+            "0",
+            "5",
+            "True"
+          ],
+          [
+            "0",
+            "6",
+            "True"
+          ],
+          [
+            "0",
+            "7",
+            "True"
+          ],
+          [
+            "0",
+            "8",
+            "True"
+          ],
+          [
+            "1",
+            "0",
+            "True"
+          ],
+          [
+            "1",
+            "1",
+            "False"
+          ],
+          [
+            "1",
+            "2",
+            "True"
+          ],
+          [
+            "1",
+            "3",
+            "False"
+          ],
+          [
+            "1",
+            "4",
+            null
+          ],
+          [
+            "1",
+            "5",
+            "True"
+          ],
+          [
+            "1",
+            "6",
+            "False"
+          ],
+          [
+            "1",
+            "7",
+            null
+          ],
+          [
+            "1",
+            "8",
+            "True"
+          ],
+          [
+            "2",
+            "0",
+            "True"
+          ],
+          [
+            "2",
+            "1",
+            "True"
+          ],
+          [
+            "2",
+            "2",
+            "True"
+          ],
+          [
+            "2",
+            "3",
+            "True"
+          ],
+          [
+            "2",
+            "4",
+            "True"
+          ],
+          [
+            "2",
+            "5",
+            "True"
+          ],
+          [
+            "2",
+            "6",
+            "True"
+          ],
+          [
+            "2",
+            "7",
+            "True"
+          ],
+          [
+            "2",
+            "8",
+            "True"
+          ],
+          [
+            "3",
+            "0",
+            "True"
+          ],
+          [
+            "3",
+            "1",
+            "False"
+          ],
+          [
+            "3",
+            "2",
+            "True"
+          ],
+          [
+            "3",
+            "3",
+            "False"
+          ],
+          [
+            "3",
+            "4",
+            null
+          ],
+          [
+            "3",
+            "5",
+            "True"
+          ],
+          [
+            "3",
+            "6",
+            "False"
+          ],
+          [
+            "3",
+            "7",
+            null
+          ],
+          [
+            "3",
+            "8",
+            "True"
+          ],
+          [
+            "4",
+            "0",
+            "True"
+          ],
+          [
+            "4",
+            "1",
+            null
+          ],
+          [
+            "4",
+            "2",
+            "True"
+          ],
+          [
+            "4",
+            "3",
+            null
+          ],
+          [
+            "4",
+            "4",
+            null
+          ],
+          [
+            "4",
+            "5",
+            "True"
+          ],
+          [
+            "4",
+            "6",
+            null
+          ],
+          [
+            "4",
+            "7",
+            null
+          ],
+          [
+            "4",
+            "8",
+            "True"
+          ],
+          [
+            "5",
+            "0",
+            "True"
+          ],
+          [
+            "5",
+            "1",
+            "True"
+          ],
+          [
+            "5",
+            "2",
+            "True"
+          ],
+          [
+            "5",
+            "3",
+            "True"
+          ],
+          [
+            "5",
+            "4",
+            "True"
+          ],
+          [
+            "5",
+            "5",
+            "True"
+          ],
+          [
+            "5",
+            "6",
+            "True"
+          ],
+          [
+            "5",
+            "7",
+            "True"
+          ],
+          [
+            "5",
+            "8",
+            "True"
+          ],
+          [
+            "6",
+            "0",
+            "True"
+          ],
+          [
+            "6",
+            "1",
+            "False"
+          ],
+          [
+            "6",
+            "2",
+            "True"
+          ],
+          [
+            "6",
+            "3",
+            "False"
+          ],
+          [
+            "6",
+            "4",
+            null
+          ],
+          [
+            "6",
+            "5",
+            "True"
+          ],
+          [
+            "6",
+            "6",
+            "False"
+          ],
+          [
+            "6",
+            "7",
+            null
+          ],
+          [
+            "6",
+            "8",
+            "True"
+          ],
+          [
+            "7",
+            "0",
+            "True"
+          ],
+          [
+            "7",
+            "1",
+            null
+          ],
+          [
+            "7",
+            "2",
+            "True"
+          ],
+          [
+            "7",
+            "3",
+            null
+          ],
+          [
+            "7",
+            "4",
+            null
+          ],
+          [
+            "7",
+            "5",
+            "True"
+          ],
+          [
+            "7",
+            "6",
+            null
+          ],
+          [
+            "7",
+            "7",
+            null
+          ],
+          [
+            "7",
+            "8",
+            "True"
+          ],
+          [
+            "8",
+            "0",
+            "True"
+          ],
+          [
+            "8",
+            "1",
+            "True"
+          ],
+          [
+            "8",
+            "2",
+            "True"
+          ],
+          [
+            "8",
+            "3",
+            "True"
+          ],
+          [
+            "8",
+            "4",
+            "True"
+          ],
+          [
+            "8",
+            "5",
+            "True"
+          ],
+          [
+            "8",
+            "6",
+            "True"
+          ],
+          [
+            "8",
+            "7",
+            "True"
+          ],
+          [
+            "8",
+            "8",
+            "True"
+          ]
+        ]
+      },
+      {
         "name": "not",
         "query": "MATCH (x:V) RETURN x.id, NOT x.b ORDER BY x.id;",
         "rows": [
@@ -5214,6 +5726,75 @@
           ],
           [
             "8",
+            "False"
+          ]
+        ]
+      },
+      {
+        "name": "is-null",
+        "query": "MATCH (x:V) RETURN x.id, x.i IS NULL, x.d IS NULL, x.s IS NULL, x.b IS NULL ORDER BY x.id;",
+        "rows": [
+          [
+            "0",
+            "False",
+            "False",
+            "False",
+            "False"
+          ],
+          [
+            "1",
+            "False",
+            "False",
+            "False",
+            "False"
+          ],
+          [
+            "2",
+            "False",
+            "False",
+            "False",
+            "False"
+          ],
+          [
+            "3",
+            "False",
+            "False",
+            "False",
+            "False"
+          ],
+          [
+            "4",
+            "False",
+            "False",
+            "False",
+            "True"
+          ],
+          [
+            "5",
+            "True",
+            "True",
+            "True",
+            "False"
+          ],
+          [
+            "6",
+            "False",
+            "False",
+            "False",
+            "False"
+          ],
+          [
+            "7",
+            "False",
+            "False",
+            "False",
+            "True"
+          ],
+          [
+            "8",
+            "False",
+            "False",
+            "False",
             "False"
           ]
         ]
@@ -5794,6 +6375,4401 @@
         "error": "Conversion exception: Error occurred during parsing date. Given: \"1990-13-01\". Expected format: (YYYY-MM-DD)"
       },
       {
+        "name": "arith-ADD-0",
+        "query": "MATCH (a:A) WHERE a.id = 0 RETURN a.l + a.r;",
+        "error": "Overflow exception: Value -9223372036854775808 + -9223372036854775808 is not within INT64 range."
+      },
+      {
+        "name": "arith-SUBTRACT-0",
+        "query": "MATCH (a:A) WHERE a.id = 0 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-0",
+        "query": "MATCH (a:A) WHERE a.id = 0 RETURN a.l * a.r;",
+        "error": "Overflow exception: Value -9223372036854775808 * -9223372036854775808 is not within INT64 range."
+      },
+      {
+        "name": "arith-DIVIDE-0",
+        "query": "MATCH (a:A) WHERE a.id = 0 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-0",
+        "query": "MATCH (a:A) WHERE a.id = 0 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-1",
+        "query": "MATCH (a:A) WHERE a.id = 1 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-1",
+        "query": "MATCH (a:A) WHERE a.id = 1 RETURN a.l - a.r;",
+        "error": "Overflow exception: Value -9223372036854775808 - 9223372036854775807 is not within INT64 range."
+      },
+      {
+        "name": "arith-MULTIPLY-1",
+        "query": "MATCH (a:A) WHERE a.id = 1 RETURN a.l * a.r;",
+        "error": "Overflow exception: Value -9223372036854775808 * 9223372036854775807 is not within INT64 range."
+      },
+      {
+        "name": "arith-DIVIDE-1",
+        "query": "MATCH (a:A) WHERE a.id = 1 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-1",
+        "query": "MATCH (a:A) WHERE a.id = 1 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-2",
+        "query": "MATCH (a:A) WHERE a.id = 2 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-9223372036854775808"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-2",
+        "query": "MATCH (a:A) WHERE a.id = 2 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-9223372036854775808"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-2",
+        "query": "MATCH (a:A) WHERE a.id = 2 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-2",
+        "query": "MATCH (a:A) WHERE a.id = 2 RETURN a.l / a.r;",
+        "error": "Runtime exception: Divide by zero."
+      },
+      {
+        "name": "arith-MODULO-2",
+        "query": "MATCH (a:A) WHERE a.id = 2 RETURN a.l % a.r;",
+        "error": "Runtime exception: Modulo by zero."
+      },
+      {
+        "name": "arith-ADD-3",
+        "query": "MATCH (a:A) WHERE a.id = 3 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-9223372036854775807"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-3",
+        "query": "MATCH (a:A) WHERE a.id = 3 RETURN a.l - a.r;",
+        "error": "Overflow exception: Value -9223372036854775808 - 1 is not within INT64 range."
+      },
+      {
+        "name": "arith-MULTIPLY-3",
+        "query": "MATCH (a:A) WHERE a.id = 3 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "-9223372036854775808"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-3",
+        "query": "MATCH (a:A) WHERE a.id = 3 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "-9223372036854775808"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-3",
+        "query": "MATCH (a:A) WHERE a.id = 3 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-4",
+        "query": "MATCH (a:A) WHERE a.id = 4 RETURN a.l + a.r;",
+        "error": "Overflow exception: Value -9223372036854775808 + -1 is not within INT64 range."
+      },
+      {
+        "name": "arith-SUBTRACT-4",
+        "query": "MATCH (a:A) WHERE a.id = 4 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-9223372036854775807"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-4",
+        "query": "MATCH (a:A) WHERE a.id = 4 RETURN a.l * a.r;",
+        "error": "Overflow exception: Value -9223372036854775808 * -1 is not within INT64 range."
+      },
+      {
+        "name": "arith-DIVIDE-4",
+        "query": "MATCH (a:A) WHERE a.id = 4 RETURN a.l / a.r;",
+        "error": "Overflow exception: Value -9223372036854775808 / -1 is not within INT64 range."
+      },
+      {
+        "name": "arith-MODULO-4",
+        "query": "MATCH (a:A) WHERE a.id = 4 RETURN a.l % a.r;",
+        "error": "Overflow exception: Value -9223372036854775808 % -1 is not within INT64 range."
+      },
+      {
+        "name": "arith-ADD-5",
+        "query": "MATCH (a:A) WHERE a.id = 5 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-9223372036854775806"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-5",
+        "query": "MATCH (a:A) WHERE a.id = 5 RETURN a.l - a.r;",
+        "error": "Overflow exception: Value -9223372036854775808 - 2 is not within INT64 range."
+      },
+      {
+        "name": "arith-MULTIPLY-5",
+        "query": "MATCH (a:A) WHERE a.id = 5 RETURN a.l * a.r;",
+        "error": "Overflow exception: Value -9223372036854775808 * 2 is not within INT64 range."
+      },
+      {
+        "name": "arith-DIVIDE-5",
+        "query": "MATCH (a:A) WHERE a.id = 5 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "-4611686018427387904"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-5",
+        "query": "MATCH (a:A) WHERE a.id = 5 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-6",
+        "query": "MATCH (a:A) WHERE a.id = 6 RETURN a.l + a.r;",
+        "error": "Overflow exception: Value -9223372036854775808 + -2 is not within INT64 range."
+      },
+      {
+        "name": "arith-SUBTRACT-6",
+        "query": "MATCH (a:A) WHERE a.id = 6 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-9223372036854775806"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-6",
+        "query": "MATCH (a:A) WHERE a.id = 6 RETURN a.l * a.r;",
+        "error": "Overflow exception: Value -9223372036854775808 * -2 is not within INT64 range."
+      },
+      {
+        "name": "arith-DIVIDE-6",
+        "query": "MATCH (a:A) WHERE a.id = 6 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "4611686018427387904"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-6",
+        "query": "MATCH (a:A) WHERE a.id = 6 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-7",
+        "query": "MATCH (a:A) WHERE a.id = 7 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-9223372036854775801"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-7",
+        "query": "MATCH (a:A) WHERE a.id = 7 RETURN a.l - a.r;",
+        "error": "Overflow exception: Value -9223372036854775808 - 7 is not within INT64 range."
+      },
+      {
+        "name": "arith-MULTIPLY-7",
+        "query": "MATCH (a:A) WHERE a.id = 7 RETURN a.l * a.r;",
+        "error": "Overflow exception: Value -9223372036854775808 * 7 is not within INT64 range."
+      },
+      {
+        "name": "arith-DIVIDE-7",
+        "query": "MATCH (a:A) WHERE a.id = 7 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "-1317624576693539401"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-7",
+        "query": "MATCH (a:A) WHERE a.id = 7 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-8",
+        "query": "MATCH (a:A) WHERE a.id = 8 RETURN a.l + a.r;",
+        "error": "Overflow exception: Value -9223372036854775808 + -7 is not within INT64 range."
+      },
+      {
+        "name": "arith-SUBTRACT-8",
+        "query": "MATCH (a:A) WHERE a.id = 8 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-9223372036854775801"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-8",
+        "query": "MATCH (a:A) WHERE a.id = 8 RETURN a.l * a.r;",
+        "error": "Overflow exception: Value -9223372036854775808 * -7 is not within INT64 range."
+      },
+      {
+        "name": "arith-DIVIDE-8",
+        "query": "MATCH (a:A) WHERE a.id = 8 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "1317624576693539401"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-8",
+        "query": "MATCH (a:A) WHERE a.id = 8 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-9",
+        "query": "MATCH (a:A) WHERE a.id = 9 RETURN a.l + a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-9",
+        "query": "MATCH (a:A) WHERE a.id = 9 RETURN a.l - a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-9",
+        "query": "MATCH (a:A) WHERE a.id = 9 RETURN a.l * a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-9",
+        "query": "MATCH (a:A) WHERE a.id = 9 RETURN a.l / a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-9",
+        "query": "MATCH (a:A) WHERE a.id = 9 RETURN a.l % a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-10",
+        "query": "MATCH (a:A) WHERE a.id = 10 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-10",
+        "query": "MATCH (a:A) WHERE a.id = 10 RETURN a.l - a.r;",
+        "error": "Overflow exception: Value 9223372036854775807 - -9223372036854775808 is not within INT64 range."
+      },
+      {
+        "name": "arith-MULTIPLY-10",
+        "query": "MATCH (a:A) WHERE a.id = 10 RETURN a.l * a.r;",
+        "error": "Overflow exception: Value 9223372036854775807 * -9223372036854775808 is not within INT64 range."
+      },
+      {
+        "name": "arith-DIVIDE-10",
+        "query": "MATCH (a:A) WHERE a.id = 10 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-10",
+        "query": "MATCH (a:A) WHERE a.id = 10 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "9223372036854775807"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-11",
+        "query": "MATCH (a:A) WHERE a.id = 11 RETURN a.l + a.r;",
+        "error": "Overflow exception: Value 9223372036854775807 + 9223372036854775807 is not within INT64 range."
+      },
+      {
+        "name": "arith-SUBTRACT-11",
+        "query": "MATCH (a:A) WHERE a.id = 11 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-11",
+        "query": "MATCH (a:A) WHERE a.id = 11 RETURN a.l * a.r;",
+        "error": "Overflow exception: Value 9223372036854775807 * 9223372036854775807 is not within INT64 range."
+      },
+      {
+        "name": "arith-DIVIDE-11",
+        "query": "MATCH (a:A) WHERE a.id = 11 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-11",
+        "query": "MATCH (a:A) WHERE a.id = 11 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-12",
+        "query": "MATCH (a:A) WHERE a.id = 12 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "9223372036854775807"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-12",
+        "query": "MATCH (a:A) WHERE a.id = 12 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "9223372036854775807"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-12",
+        "query": "MATCH (a:A) WHERE a.id = 12 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-12",
+        "query": "MATCH (a:A) WHERE a.id = 12 RETURN a.l / a.r;",
+        "error": "Runtime exception: Divide by zero."
+      },
+      {
+        "name": "arith-MODULO-12",
+        "query": "MATCH (a:A) WHERE a.id = 12 RETURN a.l % a.r;",
+        "error": "Runtime exception: Modulo by zero."
+      },
+      {
+        "name": "arith-ADD-13",
+        "query": "MATCH (a:A) WHERE a.id = 13 RETURN a.l + a.r;",
+        "error": "Overflow exception: Value 9223372036854775807 + 1 is not within INT64 range."
+      },
+      {
+        "name": "arith-SUBTRACT-13",
+        "query": "MATCH (a:A) WHERE a.id = 13 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "9223372036854775806"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-13",
+        "query": "MATCH (a:A) WHERE a.id = 13 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "9223372036854775807"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-13",
+        "query": "MATCH (a:A) WHERE a.id = 13 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "9223372036854775807"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-13",
+        "query": "MATCH (a:A) WHERE a.id = 13 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-14",
+        "query": "MATCH (a:A) WHERE a.id = 14 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "9223372036854775806"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-14",
+        "query": "MATCH (a:A) WHERE a.id = 14 RETURN a.l - a.r;",
+        "error": "Overflow exception: Value 9223372036854775807 - -1 is not within INT64 range."
+      },
+      {
+        "name": "arith-MULTIPLY-14",
+        "query": "MATCH (a:A) WHERE a.id = 14 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "-9223372036854775807"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-14",
+        "query": "MATCH (a:A) WHERE a.id = 14 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "-9223372036854775807"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-14",
+        "query": "MATCH (a:A) WHERE a.id = 14 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-15",
+        "query": "MATCH (a:A) WHERE a.id = 15 RETURN a.l + a.r;",
+        "error": "Overflow exception: Value 9223372036854775807 + 2 is not within INT64 range."
+      },
+      {
+        "name": "arith-SUBTRACT-15",
+        "query": "MATCH (a:A) WHERE a.id = 15 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "9223372036854775805"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-15",
+        "query": "MATCH (a:A) WHERE a.id = 15 RETURN a.l * a.r;",
+        "error": "Overflow exception: Value 9223372036854775807 * 2 is not within INT64 range."
+      },
+      {
+        "name": "arith-DIVIDE-15",
+        "query": "MATCH (a:A) WHERE a.id = 15 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "4611686018427387903"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-15",
+        "query": "MATCH (a:A) WHERE a.id = 15 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-16",
+        "query": "MATCH (a:A) WHERE a.id = 16 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "9223372036854775805"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-16",
+        "query": "MATCH (a:A) WHERE a.id = 16 RETURN a.l - a.r;",
+        "error": "Overflow exception: Value 9223372036854775807 - -2 is not within INT64 range."
+      },
+      {
+        "name": "arith-MULTIPLY-16",
+        "query": "MATCH (a:A) WHERE a.id = 16 RETURN a.l * a.r;",
+        "error": "Overflow exception: Value 9223372036854775807 * -2 is not within INT64 range."
+      },
+      {
+        "name": "arith-DIVIDE-16",
+        "query": "MATCH (a:A) WHERE a.id = 16 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "-4611686018427387903"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-16",
+        "query": "MATCH (a:A) WHERE a.id = 16 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-17",
+        "query": "MATCH (a:A) WHERE a.id = 17 RETURN a.l + a.r;",
+        "error": "Overflow exception: Value 9223372036854775807 + 7 is not within INT64 range."
+      },
+      {
+        "name": "arith-SUBTRACT-17",
+        "query": "MATCH (a:A) WHERE a.id = 17 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "9223372036854775800"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-17",
+        "query": "MATCH (a:A) WHERE a.id = 17 RETURN a.l * a.r;",
+        "error": "Overflow exception: Value 9223372036854775807 * 7 is not within INT64 range."
+      },
+      {
+        "name": "arith-DIVIDE-17",
+        "query": "MATCH (a:A) WHERE a.id = 17 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "1317624576693539401"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-17",
+        "query": "MATCH (a:A) WHERE a.id = 17 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-18",
+        "query": "MATCH (a:A) WHERE a.id = 18 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "9223372036854775800"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-18",
+        "query": "MATCH (a:A) WHERE a.id = 18 RETURN a.l - a.r;",
+        "error": "Overflow exception: Value 9223372036854775807 - -7 is not within INT64 range."
+      },
+      {
+        "name": "arith-MULTIPLY-18",
+        "query": "MATCH (a:A) WHERE a.id = 18 RETURN a.l * a.r;",
+        "error": "Overflow exception: Value 9223372036854775807 * -7 is not within INT64 range."
+      },
+      {
+        "name": "arith-DIVIDE-18",
+        "query": "MATCH (a:A) WHERE a.id = 18 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "-1317624576693539401"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-18",
+        "query": "MATCH (a:A) WHERE a.id = 18 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-19",
+        "query": "MATCH (a:A) WHERE a.id = 19 RETURN a.l + a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-19",
+        "query": "MATCH (a:A) WHERE a.id = 19 RETURN a.l - a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-19",
+        "query": "MATCH (a:A) WHERE a.id = 19 RETURN a.l * a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-19",
+        "query": "MATCH (a:A) WHERE a.id = 19 RETURN a.l / a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-19",
+        "query": "MATCH (a:A) WHERE a.id = 19 RETURN a.l % a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-20",
+        "query": "MATCH (a:A) WHERE a.id = 20 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-9223372036854775808"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-20",
+        "query": "MATCH (a:A) WHERE a.id = 20 RETURN a.l - a.r;",
+        "error": "Overflow exception: Value 0 - -9223372036854775808 is not within INT64 range."
+      },
+      {
+        "name": "arith-MULTIPLY-20",
+        "query": "MATCH (a:A) WHERE a.id = 20 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-20",
+        "query": "MATCH (a:A) WHERE a.id = 20 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-20",
+        "query": "MATCH (a:A) WHERE a.id = 20 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-21",
+        "query": "MATCH (a:A) WHERE a.id = 21 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "9223372036854775807"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-21",
+        "query": "MATCH (a:A) WHERE a.id = 21 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-9223372036854775807"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-21",
+        "query": "MATCH (a:A) WHERE a.id = 21 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-21",
+        "query": "MATCH (a:A) WHERE a.id = 21 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-21",
+        "query": "MATCH (a:A) WHERE a.id = 21 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-22",
+        "query": "MATCH (a:A) WHERE a.id = 22 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-22",
+        "query": "MATCH (a:A) WHERE a.id = 22 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-22",
+        "query": "MATCH (a:A) WHERE a.id = 22 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-22",
+        "query": "MATCH (a:A) WHERE a.id = 22 RETURN a.l / a.r;",
+        "error": "Runtime exception: Divide by zero."
+      },
+      {
+        "name": "arith-MODULO-22",
+        "query": "MATCH (a:A) WHERE a.id = 22 RETURN a.l % a.r;",
+        "error": "Runtime exception: Modulo by zero."
+      },
+      {
+        "name": "arith-ADD-23",
+        "query": "MATCH (a:A) WHERE a.id = 23 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-23",
+        "query": "MATCH (a:A) WHERE a.id = 23 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-23",
+        "query": "MATCH (a:A) WHERE a.id = 23 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-23",
+        "query": "MATCH (a:A) WHERE a.id = 23 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-23",
+        "query": "MATCH (a:A) WHERE a.id = 23 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-24",
+        "query": "MATCH (a:A) WHERE a.id = 24 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-24",
+        "query": "MATCH (a:A) WHERE a.id = 24 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-24",
+        "query": "MATCH (a:A) WHERE a.id = 24 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-24",
+        "query": "MATCH (a:A) WHERE a.id = 24 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-24",
+        "query": "MATCH (a:A) WHERE a.id = 24 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-25",
+        "query": "MATCH (a:A) WHERE a.id = 25 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-25",
+        "query": "MATCH (a:A) WHERE a.id = 25 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-25",
+        "query": "MATCH (a:A) WHERE a.id = 25 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-25",
+        "query": "MATCH (a:A) WHERE a.id = 25 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-25",
+        "query": "MATCH (a:A) WHERE a.id = 25 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-26",
+        "query": "MATCH (a:A) WHERE a.id = 26 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-26",
+        "query": "MATCH (a:A) WHERE a.id = 26 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-26",
+        "query": "MATCH (a:A) WHERE a.id = 26 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-26",
+        "query": "MATCH (a:A) WHERE a.id = 26 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-26",
+        "query": "MATCH (a:A) WHERE a.id = 26 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-27",
+        "query": "MATCH (a:A) WHERE a.id = 27 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-27",
+        "query": "MATCH (a:A) WHERE a.id = 27 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-27",
+        "query": "MATCH (a:A) WHERE a.id = 27 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-27",
+        "query": "MATCH (a:A) WHERE a.id = 27 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-27",
+        "query": "MATCH (a:A) WHERE a.id = 27 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-28",
+        "query": "MATCH (a:A) WHERE a.id = 28 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-28",
+        "query": "MATCH (a:A) WHERE a.id = 28 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-28",
+        "query": "MATCH (a:A) WHERE a.id = 28 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-28",
+        "query": "MATCH (a:A) WHERE a.id = 28 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-28",
+        "query": "MATCH (a:A) WHERE a.id = 28 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-29",
+        "query": "MATCH (a:A) WHERE a.id = 29 RETURN a.l + a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-29",
+        "query": "MATCH (a:A) WHERE a.id = 29 RETURN a.l - a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-29",
+        "query": "MATCH (a:A) WHERE a.id = 29 RETURN a.l * a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-29",
+        "query": "MATCH (a:A) WHERE a.id = 29 RETURN a.l / a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-29",
+        "query": "MATCH (a:A) WHERE a.id = 29 RETURN a.l % a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-30",
+        "query": "MATCH (a:A) WHERE a.id = 30 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-9223372036854775807"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-30",
+        "query": "MATCH (a:A) WHERE a.id = 30 RETURN a.l - a.r;",
+        "error": "Overflow exception: Value 1 - -9223372036854775808 is not within INT64 range."
+      },
+      {
+        "name": "arith-MULTIPLY-30",
+        "query": "MATCH (a:A) WHERE a.id = 30 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "-9223372036854775808"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-30",
+        "query": "MATCH (a:A) WHERE a.id = 30 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-30",
+        "query": "MATCH (a:A) WHERE a.id = 30 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-31",
+        "query": "MATCH (a:A) WHERE a.id = 31 RETURN a.l + a.r;",
+        "error": "Overflow exception: Value 1 + 9223372036854775807 is not within INT64 range."
+      },
+      {
+        "name": "arith-SUBTRACT-31",
+        "query": "MATCH (a:A) WHERE a.id = 31 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-9223372036854775806"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-31",
+        "query": "MATCH (a:A) WHERE a.id = 31 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "9223372036854775807"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-31",
+        "query": "MATCH (a:A) WHERE a.id = 31 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-31",
+        "query": "MATCH (a:A) WHERE a.id = 31 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-32",
+        "query": "MATCH (a:A) WHERE a.id = 32 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-32",
+        "query": "MATCH (a:A) WHERE a.id = 32 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-32",
+        "query": "MATCH (a:A) WHERE a.id = 32 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-32",
+        "query": "MATCH (a:A) WHERE a.id = 32 RETURN a.l / a.r;",
+        "error": "Runtime exception: Divide by zero."
+      },
+      {
+        "name": "arith-MODULO-32",
+        "query": "MATCH (a:A) WHERE a.id = 32 RETURN a.l % a.r;",
+        "error": "Runtime exception: Modulo by zero."
+      },
+      {
+        "name": "arith-ADD-33",
+        "query": "MATCH (a:A) WHERE a.id = 33 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-33",
+        "query": "MATCH (a:A) WHERE a.id = 33 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-33",
+        "query": "MATCH (a:A) WHERE a.id = 33 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-33",
+        "query": "MATCH (a:A) WHERE a.id = 33 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-33",
+        "query": "MATCH (a:A) WHERE a.id = 33 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-34",
+        "query": "MATCH (a:A) WHERE a.id = 34 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-34",
+        "query": "MATCH (a:A) WHERE a.id = 34 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-34",
+        "query": "MATCH (a:A) WHERE a.id = 34 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-34",
+        "query": "MATCH (a:A) WHERE a.id = 34 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-34",
+        "query": "MATCH (a:A) WHERE a.id = 34 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-35",
+        "query": "MATCH (a:A) WHERE a.id = 35 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "3"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-35",
+        "query": "MATCH (a:A) WHERE a.id = 35 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-35",
+        "query": "MATCH (a:A) WHERE a.id = 35 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-35",
+        "query": "MATCH (a:A) WHERE a.id = 35 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-35",
+        "query": "MATCH (a:A) WHERE a.id = 35 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-36",
+        "query": "MATCH (a:A) WHERE a.id = 36 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-36",
+        "query": "MATCH (a:A) WHERE a.id = 36 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "3"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-36",
+        "query": "MATCH (a:A) WHERE a.id = 36 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "-2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-36",
+        "query": "MATCH (a:A) WHERE a.id = 36 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-36",
+        "query": "MATCH (a:A) WHERE a.id = 36 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-37",
+        "query": "MATCH (a:A) WHERE a.id = 37 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "8"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-37",
+        "query": "MATCH (a:A) WHERE a.id = 37 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-6"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-37",
+        "query": "MATCH (a:A) WHERE a.id = 37 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-37",
+        "query": "MATCH (a:A) WHERE a.id = 37 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-37",
+        "query": "MATCH (a:A) WHERE a.id = 37 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-38",
+        "query": "MATCH (a:A) WHERE a.id = 38 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-6"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-38",
+        "query": "MATCH (a:A) WHERE a.id = 38 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "8"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-38",
+        "query": "MATCH (a:A) WHERE a.id = 38 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "-7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-38",
+        "query": "MATCH (a:A) WHERE a.id = 38 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-38",
+        "query": "MATCH (a:A) WHERE a.id = 38 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-39",
+        "query": "MATCH (a:A) WHERE a.id = 39 RETURN a.l + a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-39",
+        "query": "MATCH (a:A) WHERE a.id = 39 RETURN a.l - a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-39",
+        "query": "MATCH (a:A) WHERE a.id = 39 RETURN a.l * a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-39",
+        "query": "MATCH (a:A) WHERE a.id = 39 RETURN a.l / a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-39",
+        "query": "MATCH (a:A) WHERE a.id = 39 RETURN a.l % a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-40",
+        "query": "MATCH (a:A) WHERE a.id = 40 RETURN a.l + a.r;",
+        "error": "Overflow exception: Value -1 + -9223372036854775808 is not within INT64 range."
+      },
+      {
+        "name": "arith-SUBTRACT-40",
+        "query": "MATCH (a:A) WHERE a.id = 40 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "9223372036854775807"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-40",
+        "query": "MATCH (a:A) WHERE a.id = 40 RETURN a.l * a.r;",
+        "error": "Overflow exception: Value -1 * -9223372036854775808 is not within INT64 range."
+      },
+      {
+        "name": "arith-DIVIDE-40",
+        "query": "MATCH (a:A) WHERE a.id = 40 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-40",
+        "query": "MATCH (a:A) WHERE a.id = 40 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-41",
+        "query": "MATCH (a:A) WHERE a.id = 41 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "9223372036854775806"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-41",
+        "query": "MATCH (a:A) WHERE a.id = 41 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-9223372036854775808"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-41",
+        "query": "MATCH (a:A) WHERE a.id = 41 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "-9223372036854775807"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-41",
+        "query": "MATCH (a:A) WHERE a.id = 41 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-41",
+        "query": "MATCH (a:A) WHERE a.id = 41 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-42",
+        "query": "MATCH (a:A) WHERE a.id = 42 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-42",
+        "query": "MATCH (a:A) WHERE a.id = 42 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-42",
+        "query": "MATCH (a:A) WHERE a.id = 42 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-42",
+        "query": "MATCH (a:A) WHERE a.id = 42 RETURN a.l / a.r;",
+        "error": "Runtime exception: Divide by zero."
+      },
+      {
+        "name": "arith-MODULO-42",
+        "query": "MATCH (a:A) WHERE a.id = 42 RETURN a.l % a.r;",
+        "error": "Runtime exception: Modulo by zero."
+      },
+      {
+        "name": "arith-ADD-43",
+        "query": "MATCH (a:A) WHERE a.id = 43 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-43",
+        "query": "MATCH (a:A) WHERE a.id = 43 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-43",
+        "query": "MATCH (a:A) WHERE a.id = 43 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-43",
+        "query": "MATCH (a:A) WHERE a.id = 43 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-43",
+        "query": "MATCH (a:A) WHERE a.id = 43 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-44",
+        "query": "MATCH (a:A) WHERE a.id = 44 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-44",
+        "query": "MATCH (a:A) WHERE a.id = 44 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-44",
+        "query": "MATCH (a:A) WHERE a.id = 44 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-44",
+        "query": "MATCH (a:A) WHERE a.id = 44 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-44",
+        "query": "MATCH (a:A) WHERE a.id = 44 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-45",
+        "query": "MATCH (a:A) WHERE a.id = 45 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-45",
+        "query": "MATCH (a:A) WHERE a.id = 45 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-3"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-45",
+        "query": "MATCH (a:A) WHERE a.id = 45 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "-2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-45",
+        "query": "MATCH (a:A) WHERE a.id = 45 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-45",
+        "query": "MATCH (a:A) WHERE a.id = 45 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-46",
+        "query": "MATCH (a:A) WHERE a.id = 46 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-3"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-46",
+        "query": "MATCH (a:A) WHERE a.id = 46 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-46",
+        "query": "MATCH (a:A) WHERE a.id = 46 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-46",
+        "query": "MATCH (a:A) WHERE a.id = 46 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-46",
+        "query": "MATCH (a:A) WHERE a.id = 46 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-47",
+        "query": "MATCH (a:A) WHERE a.id = 47 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "6"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-47",
+        "query": "MATCH (a:A) WHERE a.id = 47 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-8"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-47",
+        "query": "MATCH (a:A) WHERE a.id = 47 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "-7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-47",
+        "query": "MATCH (a:A) WHERE a.id = 47 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-47",
+        "query": "MATCH (a:A) WHERE a.id = 47 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-48",
+        "query": "MATCH (a:A) WHERE a.id = 48 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-8"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-48",
+        "query": "MATCH (a:A) WHERE a.id = 48 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "6"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-48",
+        "query": "MATCH (a:A) WHERE a.id = 48 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-48",
+        "query": "MATCH (a:A) WHERE a.id = 48 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-48",
+        "query": "MATCH (a:A) WHERE a.id = 48 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-49",
+        "query": "MATCH (a:A) WHERE a.id = 49 RETURN a.l + a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-49",
+        "query": "MATCH (a:A) WHERE a.id = 49 RETURN a.l - a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-49",
+        "query": "MATCH (a:A) WHERE a.id = 49 RETURN a.l * a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-49",
+        "query": "MATCH (a:A) WHERE a.id = 49 RETURN a.l / a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-49",
+        "query": "MATCH (a:A) WHERE a.id = 49 RETURN a.l % a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-50",
+        "query": "MATCH (a:A) WHERE a.id = 50 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-9223372036854775806"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-50",
+        "query": "MATCH (a:A) WHERE a.id = 50 RETURN a.l - a.r;",
+        "error": "Overflow exception: Value 2 - -9223372036854775808 is not within INT64 range."
+      },
+      {
+        "name": "arith-MULTIPLY-50",
+        "query": "MATCH (a:A) WHERE a.id = 50 RETURN a.l * a.r;",
+        "error": "Overflow exception: Value 2 * -9223372036854775808 is not within INT64 range."
+      },
+      {
+        "name": "arith-DIVIDE-50",
+        "query": "MATCH (a:A) WHERE a.id = 50 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-50",
+        "query": "MATCH (a:A) WHERE a.id = 50 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-51",
+        "query": "MATCH (a:A) WHERE a.id = 51 RETURN a.l + a.r;",
+        "error": "Overflow exception: Value 2 + 9223372036854775807 is not within INT64 range."
+      },
+      {
+        "name": "arith-SUBTRACT-51",
+        "query": "MATCH (a:A) WHERE a.id = 51 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-9223372036854775805"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-51",
+        "query": "MATCH (a:A) WHERE a.id = 51 RETURN a.l * a.r;",
+        "error": "Overflow exception: Value 2 * 9223372036854775807 is not within INT64 range."
+      },
+      {
+        "name": "arith-DIVIDE-51",
+        "query": "MATCH (a:A) WHERE a.id = 51 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-51",
+        "query": "MATCH (a:A) WHERE a.id = 51 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-52",
+        "query": "MATCH (a:A) WHERE a.id = 52 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-52",
+        "query": "MATCH (a:A) WHERE a.id = 52 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-52",
+        "query": "MATCH (a:A) WHERE a.id = 52 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-52",
+        "query": "MATCH (a:A) WHERE a.id = 52 RETURN a.l / a.r;",
+        "error": "Runtime exception: Divide by zero."
+      },
+      {
+        "name": "arith-MODULO-52",
+        "query": "MATCH (a:A) WHERE a.id = 52 RETURN a.l % a.r;",
+        "error": "Runtime exception: Modulo by zero."
+      },
+      {
+        "name": "arith-ADD-53",
+        "query": "MATCH (a:A) WHERE a.id = 53 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "3"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-53",
+        "query": "MATCH (a:A) WHERE a.id = 53 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-53",
+        "query": "MATCH (a:A) WHERE a.id = 53 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-53",
+        "query": "MATCH (a:A) WHERE a.id = 53 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-53",
+        "query": "MATCH (a:A) WHERE a.id = 53 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-54",
+        "query": "MATCH (a:A) WHERE a.id = 54 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-54",
+        "query": "MATCH (a:A) WHERE a.id = 54 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "3"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-54",
+        "query": "MATCH (a:A) WHERE a.id = 54 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "-2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-54",
+        "query": "MATCH (a:A) WHERE a.id = 54 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "-2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-54",
+        "query": "MATCH (a:A) WHERE a.id = 54 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-55",
+        "query": "MATCH (a:A) WHERE a.id = 55 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "4"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-55",
+        "query": "MATCH (a:A) WHERE a.id = 55 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-55",
+        "query": "MATCH (a:A) WHERE a.id = 55 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "4"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-55",
+        "query": "MATCH (a:A) WHERE a.id = 55 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-55",
+        "query": "MATCH (a:A) WHERE a.id = 55 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-56",
+        "query": "MATCH (a:A) WHERE a.id = 56 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-56",
+        "query": "MATCH (a:A) WHERE a.id = 56 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "4"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-56",
+        "query": "MATCH (a:A) WHERE a.id = 56 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "-4"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-56",
+        "query": "MATCH (a:A) WHERE a.id = 56 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-56",
+        "query": "MATCH (a:A) WHERE a.id = 56 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-57",
+        "query": "MATCH (a:A) WHERE a.id = 57 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "9"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-57",
+        "query": "MATCH (a:A) WHERE a.id = 57 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-5"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-57",
+        "query": "MATCH (a:A) WHERE a.id = 57 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "14"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-57",
+        "query": "MATCH (a:A) WHERE a.id = 57 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-57",
+        "query": "MATCH (a:A) WHERE a.id = 57 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-58",
+        "query": "MATCH (a:A) WHERE a.id = 58 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-5"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-58",
+        "query": "MATCH (a:A) WHERE a.id = 58 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "9"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-58",
+        "query": "MATCH (a:A) WHERE a.id = 58 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "-14"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-58",
+        "query": "MATCH (a:A) WHERE a.id = 58 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-58",
+        "query": "MATCH (a:A) WHERE a.id = 58 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-59",
+        "query": "MATCH (a:A) WHERE a.id = 59 RETURN a.l + a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-59",
+        "query": "MATCH (a:A) WHERE a.id = 59 RETURN a.l - a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-59",
+        "query": "MATCH (a:A) WHERE a.id = 59 RETURN a.l * a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-59",
+        "query": "MATCH (a:A) WHERE a.id = 59 RETURN a.l / a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-59",
+        "query": "MATCH (a:A) WHERE a.id = 59 RETURN a.l % a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-60",
+        "query": "MATCH (a:A) WHERE a.id = 60 RETURN a.l + a.r;",
+        "error": "Overflow exception: Value -2 + -9223372036854775808 is not within INT64 range."
+      },
+      {
+        "name": "arith-SUBTRACT-60",
+        "query": "MATCH (a:A) WHERE a.id = 60 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "9223372036854775806"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-60",
+        "query": "MATCH (a:A) WHERE a.id = 60 RETURN a.l * a.r;",
+        "error": "Overflow exception: Value -2 * -9223372036854775808 is not within INT64 range."
+      },
+      {
+        "name": "arith-DIVIDE-60",
+        "query": "MATCH (a:A) WHERE a.id = 60 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-60",
+        "query": "MATCH (a:A) WHERE a.id = 60 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "-2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-61",
+        "query": "MATCH (a:A) WHERE a.id = 61 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "9223372036854775805"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-61",
+        "query": "MATCH (a:A) WHERE a.id = 61 RETURN a.l - a.r;",
+        "error": "Overflow exception: Value -2 - 9223372036854775807 is not within INT64 range."
+      },
+      {
+        "name": "arith-MULTIPLY-61",
+        "query": "MATCH (a:A) WHERE a.id = 61 RETURN a.l * a.r;",
+        "error": "Overflow exception: Value -2 * 9223372036854775807 is not within INT64 range."
+      },
+      {
+        "name": "arith-DIVIDE-61",
+        "query": "MATCH (a:A) WHERE a.id = 61 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-61",
+        "query": "MATCH (a:A) WHERE a.id = 61 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "-2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-62",
+        "query": "MATCH (a:A) WHERE a.id = 62 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-62",
+        "query": "MATCH (a:A) WHERE a.id = 62 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-62",
+        "query": "MATCH (a:A) WHERE a.id = 62 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-62",
+        "query": "MATCH (a:A) WHERE a.id = 62 RETURN a.l / a.r;",
+        "error": "Runtime exception: Divide by zero."
+      },
+      {
+        "name": "arith-MODULO-62",
+        "query": "MATCH (a:A) WHERE a.id = 62 RETURN a.l % a.r;",
+        "error": "Runtime exception: Modulo by zero."
+      },
+      {
+        "name": "arith-ADD-63",
+        "query": "MATCH (a:A) WHERE a.id = 63 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-63",
+        "query": "MATCH (a:A) WHERE a.id = 63 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-3"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-63",
+        "query": "MATCH (a:A) WHERE a.id = 63 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "-2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-63",
+        "query": "MATCH (a:A) WHERE a.id = 63 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "-2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-63",
+        "query": "MATCH (a:A) WHERE a.id = 63 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-64",
+        "query": "MATCH (a:A) WHERE a.id = 64 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-3"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-64",
+        "query": "MATCH (a:A) WHERE a.id = 64 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-64",
+        "query": "MATCH (a:A) WHERE a.id = 64 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-64",
+        "query": "MATCH (a:A) WHERE a.id = 64 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-64",
+        "query": "MATCH (a:A) WHERE a.id = 64 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-65",
+        "query": "MATCH (a:A) WHERE a.id = 65 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-65",
+        "query": "MATCH (a:A) WHERE a.id = 65 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-4"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-65",
+        "query": "MATCH (a:A) WHERE a.id = 65 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "-4"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-65",
+        "query": "MATCH (a:A) WHERE a.id = 65 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-65",
+        "query": "MATCH (a:A) WHERE a.id = 65 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-66",
+        "query": "MATCH (a:A) WHERE a.id = 66 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-4"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-66",
+        "query": "MATCH (a:A) WHERE a.id = 66 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-66",
+        "query": "MATCH (a:A) WHERE a.id = 66 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "4"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-66",
+        "query": "MATCH (a:A) WHERE a.id = 66 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-66",
+        "query": "MATCH (a:A) WHERE a.id = 66 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-67",
+        "query": "MATCH (a:A) WHERE a.id = 67 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "5"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-67",
+        "query": "MATCH (a:A) WHERE a.id = 67 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-9"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-67",
+        "query": "MATCH (a:A) WHERE a.id = 67 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "-14"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-67",
+        "query": "MATCH (a:A) WHERE a.id = 67 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-67",
+        "query": "MATCH (a:A) WHERE a.id = 67 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "-2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-68",
+        "query": "MATCH (a:A) WHERE a.id = 68 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-9"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-68",
+        "query": "MATCH (a:A) WHERE a.id = 68 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "5"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-68",
+        "query": "MATCH (a:A) WHERE a.id = 68 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "14"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-68",
+        "query": "MATCH (a:A) WHERE a.id = 68 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-68",
+        "query": "MATCH (a:A) WHERE a.id = 68 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "-2"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-69",
+        "query": "MATCH (a:A) WHERE a.id = 69 RETURN a.l + a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-69",
+        "query": "MATCH (a:A) WHERE a.id = 69 RETURN a.l - a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-69",
+        "query": "MATCH (a:A) WHERE a.id = 69 RETURN a.l * a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-69",
+        "query": "MATCH (a:A) WHERE a.id = 69 RETURN a.l / a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-69",
+        "query": "MATCH (a:A) WHERE a.id = 69 RETURN a.l % a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-70",
+        "query": "MATCH (a:A) WHERE a.id = 70 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-9223372036854775801"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-70",
+        "query": "MATCH (a:A) WHERE a.id = 70 RETURN a.l - a.r;",
+        "error": "Overflow exception: Value 7 - -9223372036854775808 is not within INT64 range."
+      },
+      {
+        "name": "arith-MULTIPLY-70",
+        "query": "MATCH (a:A) WHERE a.id = 70 RETURN a.l * a.r;",
+        "error": "Overflow exception: Value 7 * -9223372036854775808 is not within INT64 range."
+      },
+      {
+        "name": "arith-DIVIDE-70",
+        "query": "MATCH (a:A) WHERE a.id = 70 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-70",
+        "query": "MATCH (a:A) WHERE a.id = 70 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-71",
+        "query": "MATCH (a:A) WHERE a.id = 71 RETURN a.l + a.r;",
+        "error": "Overflow exception: Value 7 + 9223372036854775807 is not within INT64 range."
+      },
+      {
+        "name": "arith-SUBTRACT-71",
+        "query": "MATCH (a:A) WHERE a.id = 71 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-9223372036854775800"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-71",
+        "query": "MATCH (a:A) WHERE a.id = 71 RETURN a.l * a.r;",
+        "error": "Overflow exception: Value 7 * 9223372036854775807 is not within INT64 range."
+      },
+      {
+        "name": "arith-DIVIDE-71",
+        "query": "MATCH (a:A) WHERE a.id = 71 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-71",
+        "query": "MATCH (a:A) WHERE a.id = 71 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-72",
+        "query": "MATCH (a:A) WHERE a.id = 72 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-72",
+        "query": "MATCH (a:A) WHERE a.id = 72 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-72",
+        "query": "MATCH (a:A) WHERE a.id = 72 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-72",
+        "query": "MATCH (a:A) WHERE a.id = 72 RETURN a.l / a.r;",
+        "error": "Runtime exception: Divide by zero."
+      },
+      {
+        "name": "arith-MODULO-72",
+        "query": "MATCH (a:A) WHERE a.id = 72 RETURN a.l % a.r;",
+        "error": "Runtime exception: Modulo by zero."
+      },
+      {
+        "name": "arith-ADD-73",
+        "query": "MATCH (a:A) WHERE a.id = 73 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "8"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-73",
+        "query": "MATCH (a:A) WHERE a.id = 73 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "6"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-73",
+        "query": "MATCH (a:A) WHERE a.id = 73 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-73",
+        "query": "MATCH (a:A) WHERE a.id = 73 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-73",
+        "query": "MATCH (a:A) WHERE a.id = 73 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-74",
+        "query": "MATCH (a:A) WHERE a.id = 74 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "6"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-74",
+        "query": "MATCH (a:A) WHERE a.id = 74 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "8"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-74",
+        "query": "MATCH (a:A) WHERE a.id = 74 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "-7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-74",
+        "query": "MATCH (a:A) WHERE a.id = 74 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "-7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-74",
+        "query": "MATCH (a:A) WHERE a.id = 74 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-75",
+        "query": "MATCH (a:A) WHERE a.id = 75 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "9"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-75",
+        "query": "MATCH (a:A) WHERE a.id = 75 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "5"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-75",
+        "query": "MATCH (a:A) WHERE a.id = 75 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "14"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-75",
+        "query": "MATCH (a:A) WHERE a.id = 75 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "3"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-75",
+        "query": "MATCH (a:A) WHERE a.id = 75 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-76",
+        "query": "MATCH (a:A) WHERE a.id = 76 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "5"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-76",
+        "query": "MATCH (a:A) WHERE a.id = 76 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "9"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-76",
+        "query": "MATCH (a:A) WHERE a.id = 76 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "-14"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-76",
+        "query": "MATCH (a:A) WHERE a.id = 76 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "-3"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-76",
+        "query": "MATCH (a:A) WHERE a.id = 76 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-77",
+        "query": "MATCH (a:A) WHERE a.id = 77 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "14"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-77",
+        "query": "MATCH (a:A) WHERE a.id = 77 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-77",
+        "query": "MATCH (a:A) WHERE a.id = 77 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "49"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-77",
+        "query": "MATCH (a:A) WHERE a.id = 77 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-77",
+        "query": "MATCH (a:A) WHERE a.id = 77 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-78",
+        "query": "MATCH (a:A) WHERE a.id = 78 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-78",
+        "query": "MATCH (a:A) WHERE a.id = 78 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "14"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-78",
+        "query": "MATCH (a:A) WHERE a.id = 78 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "-49"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-78",
+        "query": "MATCH (a:A) WHERE a.id = 78 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-78",
+        "query": "MATCH (a:A) WHERE a.id = 78 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-79",
+        "query": "MATCH (a:A) WHERE a.id = 79 RETURN a.l + a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-79",
+        "query": "MATCH (a:A) WHERE a.id = 79 RETURN a.l - a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-79",
+        "query": "MATCH (a:A) WHERE a.id = 79 RETURN a.l * a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-79",
+        "query": "MATCH (a:A) WHERE a.id = 79 RETURN a.l / a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-79",
+        "query": "MATCH (a:A) WHERE a.id = 79 RETURN a.l % a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-80",
+        "query": "MATCH (a:A) WHERE a.id = 80 RETURN a.l + a.r;",
+        "error": "Overflow exception: Value -7 + -9223372036854775808 is not within INT64 range."
+      },
+      {
+        "name": "arith-SUBTRACT-80",
+        "query": "MATCH (a:A) WHERE a.id = 80 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "9223372036854775801"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-80",
+        "query": "MATCH (a:A) WHERE a.id = 80 RETURN a.l * a.r;",
+        "error": "Overflow exception: Value -7 * -9223372036854775808 is not within INT64 range."
+      },
+      {
+        "name": "arith-DIVIDE-80",
+        "query": "MATCH (a:A) WHERE a.id = 80 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-80",
+        "query": "MATCH (a:A) WHERE a.id = 80 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "-7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-81",
+        "query": "MATCH (a:A) WHERE a.id = 81 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "9223372036854775800"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-81",
+        "query": "MATCH (a:A) WHERE a.id = 81 RETURN a.l - a.r;",
+        "error": "Overflow exception: Value -7 - 9223372036854775807 is not within INT64 range."
+      },
+      {
+        "name": "arith-MULTIPLY-81",
+        "query": "MATCH (a:A) WHERE a.id = 81 RETURN a.l * a.r;",
+        "error": "Overflow exception: Value -7 * 9223372036854775807 is not within INT64 range."
+      },
+      {
+        "name": "arith-DIVIDE-81",
+        "query": "MATCH (a:A) WHERE a.id = 81 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-81",
+        "query": "MATCH (a:A) WHERE a.id = 81 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "-7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-82",
+        "query": "MATCH (a:A) WHERE a.id = 82 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-82",
+        "query": "MATCH (a:A) WHERE a.id = 82 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-82",
+        "query": "MATCH (a:A) WHERE a.id = 82 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-82",
+        "query": "MATCH (a:A) WHERE a.id = 82 RETURN a.l / a.r;",
+        "error": "Runtime exception: Divide by zero."
+      },
+      {
+        "name": "arith-MODULO-82",
+        "query": "MATCH (a:A) WHERE a.id = 82 RETURN a.l % a.r;",
+        "error": "Runtime exception: Modulo by zero."
+      },
+      {
+        "name": "arith-ADD-83",
+        "query": "MATCH (a:A) WHERE a.id = 83 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-6"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-83",
+        "query": "MATCH (a:A) WHERE a.id = 83 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-8"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-83",
+        "query": "MATCH (a:A) WHERE a.id = 83 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "-7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-83",
+        "query": "MATCH (a:A) WHERE a.id = 83 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "-7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-83",
+        "query": "MATCH (a:A) WHERE a.id = 83 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-84",
+        "query": "MATCH (a:A) WHERE a.id = 84 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-8"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-84",
+        "query": "MATCH (a:A) WHERE a.id = 84 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-6"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-84",
+        "query": "MATCH (a:A) WHERE a.id = 84 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-84",
+        "query": "MATCH (a:A) WHERE a.id = 84 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "7"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-84",
+        "query": "MATCH (a:A) WHERE a.id = 84 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-85",
+        "query": "MATCH (a:A) WHERE a.id = 85 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-5"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-85",
+        "query": "MATCH (a:A) WHERE a.id = 85 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-9"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-85",
+        "query": "MATCH (a:A) WHERE a.id = 85 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "-14"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-85",
+        "query": "MATCH (a:A) WHERE a.id = 85 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "-3"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-85",
+        "query": "MATCH (a:A) WHERE a.id = 85 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-86",
+        "query": "MATCH (a:A) WHERE a.id = 86 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-9"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-86",
+        "query": "MATCH (a:A) WHERE a.id = 86 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-5"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-86",
+        "query": "MATCH (a:A) WHERE a.id = 86 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "14"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-86",
+        "query": "MATCH (a:A) WHERE a.id = 86 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "3"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-86",
+        "query": "MATCH (a:A) WHERE a.id = 86 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-87",
+        "query": "MATCH (a:A) WHERE a.id = 87 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-87",
+        "query": "MATCH (a:A) WHERE a.id = 87 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "-14"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-87",
+        "query": "MATCH (a:A) WHERE a.id = 87 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "-49"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-87",
+        "query": "MATCH (a:A) WHERE a.id = 87 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-87",
+        "query": "MATCH (a:A) WHERE a.id = 87 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-88",
+        "query": "MATCH (a:A) WHERE a.id = 88 RETURN a.l + a.r;",
+        "rows": [
+          [
+            "-14"
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-88",
+        "query": "MATCH (a:A) WHERE a.id = 88 RETURN a.l - a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-88",
+        "query": "MATCH (a:A) WHERE a.id = 88 RETURN a.l * a.r;",
+        "rows": [
+          [
+            "49"
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-88",
+        "query": "MATCH (a:A) WHERE a.id = 88 RETURN a.l / a.r;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-88",
+        "query": "MATCH (a:A) WHERE a.id = 88 RETURN a.l % a.r;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-89",
+        "query": "MATCH (a:A) WHERE a.id = 89 RETURN a.l + a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-89",
+        "query": "MATCH (a:A) WHERE a.id = 89 RETURN a.l - a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-89",
+        "query": "MATCH (a:A) WHERE a.id = 89 RETURN a.l * a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-89",
+        "query": "MATCH (a:A) WHERE a.id = 89 RETURN a.l / a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-89",
+        "query": "MATCH (a:A) WHERE a.id = 89 RETURN a.l % a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-90",
+        "query": "MATCH (a:A) WHERE a.id = 90 RETURN a.l + a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-90",
+        "query": "MATCH (a:A) WHERE a.id = 90 RETURN a.l - a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-90",
+        "query": "MATCH (a:A) WHERE a.id = 90 RETURN a.l * a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-90",
+        "query": "MATCH (a:A) WHERE a.id = 90 RETURN a.l / a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-90",
+        "query": "MATCH (a:A) WHERE a.id = 90 RETURN a.l % a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-91",
+        "query": "MATCH (a:A) WHERE a.id = 91 RETURN a.l + a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-91",
+        "query": "MATCH (a:A) WHERE a.id = 91 RETURN a.l - a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-91",
+        "query": "MATCH (a:A) WHERE a.id = 91 RETURN a.l * a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-91",
+        "query": "MATCH (a:A) WHERE a.id = 91 RETURN a.l / a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-91",
+        "query": "MATCH (a:A) WHERE a.id = 91 RETURN a.l % a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-92",
+        "query": "MATCH (a:A) WHERE a.id = 92 RETURN a.l + a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-92",
+        "query": "MATCH (a:A) WHERE a.id = 92 RETURN a.l - a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-92",
+        "query": "MATCH (a:A) WHERE a.id = 92 RETURN a.l * a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-92",
+        "query": "MATCH (a:A) WHERE a.id = 92 RETURN a.l / a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-92",
+        "query": "MATCH (a:A) WHERE a.id = 92 RETURN a.l % a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-93",
+        "query": "MATCH (a:A) WHERE a.id = 93 RETURN a.l + a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-93",
+        "query": "MATCH (a:A) WHERE a.id = 93 RETURN a.l - a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-93",
+        "query": "MATCH (a:A) WHERE a.id = 93 RETURN a.l * a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-93",
+        "query": "MATCH (a:A) WHERE a.id = 93 RETURN a.l / a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-93",
+        "query": "MATCH (a:A) WHERE a.id = 93 RETURN a.l % a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-94",
+        "query": "MATCH (a:A) WHERE a.id = 94 RETURN a.l + a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-94",
+        "query": "MATCH (a:A) WHERE a.id = 94 RETURN a.l - a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-94",
+        "query": "MATCH (a:A) WHERE a.id = 94 RETURN a.l * a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-94",
+        "query": "MATCH (a:A) WHERE a.id = 94 RETURN a.l / a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-94",
+        "query": "MATCH (a:A) WHERE a.id = 94 RETURN a.l % a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-95",
+        "query": "MATCH (a:A) WHERE a.id = 95 RETURN a.l + a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-95",
+        "query": "MATCH (a:A) WHERE a.id = 95 RETURN a.l - a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-95",
+        "query": "MATCH (a:A) WHERE a.id = 95 RETURN a.l * a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-95",
+        "query": "MATCH (a:A) WHERE a.id = 95 RETURN a.l / a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-95",
+        "query": "MATCH (a:A) WHERE a.id = 95 RETURN a.l % a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-96",
+        "query": "MATCH (a:A) WHERE a.id = 96 RETURN a.l + a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-96",
+        "query": "MATCH (a:A) WHERE a.id = 96 RETURN a.l - a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-96",
+        "query": "MATCH (a:A) WHERE a.id = 96 RETURN a.l * a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-96",
+        "query": "MATCH (a:A) WHERE a.id = 96 RETURN a.l / a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-96",
+        "query": "MATCH (a:A) WHERE a.id = 96 RETURN a.l % a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-97",
+        "query": "MATCH (a:A) WHERE a.id = 97 RETURN a.l + a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-97",
+        "query": "MATCH (a:A) WHERE a.id = 97 RETURN a.l - a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-97",
+        "query": "MATCH (a:A) WHERE a.id = 97 RETURN a.l * a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-97",
+        "query": "MATCH (a:A) WHERE a.id = 97 RETURN a.l / a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-97",
+        "query": "MATCH (a:A) WHERE a.id = 97 RETURN a.l % a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-98",
+        "query": "MATCH (a:A) WHERE a.id = 98 RETURN a.l + a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-98",
+        "query": "MATCH (a:A) WHERE a.id = 98 RETURN a.l - a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-98",
+        "query": "MATCH (a:A) WHERE a.id = 98 RETURN a.l * a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-98",
+        "query": "MATCH (a:A) WHERE a.id = 98 RETURN a.l / a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-98",
+        "query": "MATCH (a:A) WHERE a.id = 98 RETURN a.l % a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-ADD-99",
+        "query": "MATCH (a:A) WHERE a.id = 99 RETURN a.l + a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-SUBTRACT-99",
+        "query": "MATCH (a:A) WHERE a.id = 99 RETURN a.l - a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MULTIPLY-99",
+        "query": "MATCH (a:A) WHERE a.id = 99 RETURN a.l * a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-DIVIDE-99",
+        "query": "MATCH (a:A) WHERE a.id = 99 RETURN a.l / a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-MODULO-99",
+        "query": "MATCH (a:A) WHERE a.id = 99 RETURN a.l % a.r;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "negate-0",
+        "query": "MATCH (a:A) WHERE a.id = 0 RETURN -a.l;",
+        "error": "Overflow exception: Value -9223372036854775808 cannot be negated within INT64 range."
+      },
+      {
+        "name": "negate-1",
+        "query": "MATCH (a:A) WHERE a.id = 10 RETURN -a.l;",
+        "rows": [
+          [
+            "-9223372036854775807"
+          ]
+        ]
+      },
+      {
+        "name": "negate-2",
+        "query": "MATCH (a:A) WHERE a.id = 20 RETURN -a.l;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "negate-3",
+        "query": "MATCH (a:A) WHERE a.id = 30 RETURN -a.l;",
+        "rows": [
+          [
+            "-1"
+          ]
+        ]
+      },
+      {
+        "name": "negate-4",
+        "query": "MATCH (a:A) WHERE a.id = 40 RETURN -a.l;",
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "negate-5",
+        "query": "MATCH (a:A) WHERE a.id = 50 RETURN -a.l;",
+        "rows": [
+          [
+            "-2"
+          ]
+        ]
+      },
+      {
+        "name": "negate-6",
+        "query": "MATCH (a:A) WHERE a.id = 60 RETURN -a.l;",
+        "rows": [
+          [
+            "2"
+          ]
+        ]
+      },
+      {
+        "name": "negate-7",
+        "query": "MATCH (a:A) WHERE a.id = 70 RETURN -a.l;",
+        "rows": [
+          [
+            "-7"
+          ]
+        ]
+      },
+      {
+        "name": "negate-8",
+        "query": "MATCH (a:A) WHERE a.id = 80 RETURN -a.l;",
+        "rows": [
+          [
+            "7"
+          ]
+        ]
+      },
+      {
+        "name": "negate-9",
+        "query": "MATCH (a:A) WHERE a.id = 90 RETURN -a.l;",
+        "rows": [
+          [
+            null
+          ]
+        ]
+      },
+      {
+        "name": "arith-first-error",
+        "query": "MATCH (a:A) RETURN a.l / a.r;",
+        "error": "Runtime exception: Divide by zero."
+      },
+      {
+        "name": "case-string",
+        "query": "MATCH (x:V) RETURN x.id, CASE WHEN x.i > 0 THEN 'pos' WHEN x.i > -5 THEN 'small' ELSE 'neg' END ORDER BY x.id;",
+        "rows": [
+          [
+            "0",
+            "small"
+          ],
+          [
+            "1",
+            "small"
+          ],
+          [
+            "2",
+            "pos"
+          ],
+          [
+            "3",
+            "neg"
+          ],
+          [
+            "4",
+            "pos"
+          ],
+          [
+            "5",
+            "neg"
+          ],
+          [
+            "6",
+            "pos"
+          ],
+          [
+            "7",
+            "pos"
+          ],
+          [
+            "8",
+            "neg"
+          ]
+        ]
+      },
+      {
+        "name": "case-int64",
+        "query": "MATCH (x:V) RETURN x.id, CASE x.b WHEN true THEN x.i WHEN false THEN 0 END ORDER BY x.id;",
+        "rows": [
+          [
+            "0",
+            "0"
+          ],
+          [
+            "1",
+            "0"
+          ],
+          [
+            "2",
+            "9223372036854775807"
+          ],
+          [
+            "3",
+            "0"
+          ],
+          [
+            "4",
+            null
+          ],
+          [
+            "5",
+            null
+          ],
+          [
+            "6",
+            "0"
+          ],
+          [
+            "7",
+            null
+          ],
+          [
+            "8",
+            "-7"
+          ]
+        ]
+      },
+      {
         "name": "count",
         "query": "MATCH (x:V) RETURN count(x.i), count(x.d), count(x.s), count(x.b), count(*);",
         "rows": [
@@ -6006,7 +10982,7 @@
   },
   "casesFile": {
     "path": "expression-cases.tsv",
-    "sha256": "286571987c4bc121381f2b3e6d65217a7d333446e9aef54f4de911faed33d2a7"
+    "sha256": "04c61f5d30e9335fe676dda16802fada28468afe13174814101d75aae8e20ba6"
   },
   "nativeFacts": [
     {
@@ -6134,6 +11110,48 @@
       "path": "src/include/function/null/null_functions.h",
       "line": 18,
       "text": "result = !isNull;"
+    },
+    {
+      "fact": "is-null",
+      "path": "src/include/function/null/null_functions.h",
+      "line": 11,
+      "text": "result = isNull;"
+    },
+    {
+      "fact": "or-true-dominates",
+      "path": "src/include/function/boolean/boolean_functions.h",
+      "line": 69,
+      "text": "if ((left && !isLeftNull) || (right && !isRightNull)) {"
+    },
+    {
+      "fact": "add-int64-overflow-message",
+      "path": "src/function/arithmetic/add.cpp",
+      "line": 143,
+      "text": "throw common::OverflowException{std::format(\"Value {} + {} is not within INT64 range.\","
+    },
+    {
+      "fact": "divide-int64-overflow-message",
+      "path": "src/function/arithmetic/divide.cpp",
+      "line": 156,
+      "text": "throw common::OverflowException{std::format(\"Value {} / {} is not within INT64 range.\","
+    },
+    {
+      "fact": "modulo-int64-overflow-message",
+      "path": "src/function/arithmetic/modulo.cpp",
+      "line": 123,
+      "text": "throw common::OverflowException{std::format(\"Value {} % {} is not within INT64 range.\","
+    },
+    {
+      "fact": "negate-int64-overflow-message",
+      "path": "src/function/arithmetic/negate.cpp",
+      "line": 74,
+      "text": "\"Value {} cannot be negated within INT64 range.\", common::TypeUtils::toString(input))};"
+    },
+    {
+      "fact": "arithmetic-skips-null-rows",
+      "path": "src/include/function/binary_function_executor.h",
+      "line": 142,
+      "text": "if (!result.isNull(resPos)) {"
     },
     {
       "fact": "unary-null-propagates",

@@ -23,12 +23,9 @@ public final class ExpressionEvaluators {
   /**
    * Creates the evaluator of {@code description} over {@code inputChunks}, the caller's ordered
    * chunks that every {@link ExpressionDescription.Reference} position indexes. Owned result
-   * buffers are allocated under {@code governor} and registered with {@code scope}. A placeholder
-   * family anywhere in the tree fails before anything is allocated; any later failure closes every
-   * evaluator created so far.
+   * buffers are allocated under {@code governor} and registered with {@code scope}. Any failure
+   * closes every evaluator created so far.
    *
-   * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException for a
-   *     placeholder family, with {@code LBJ-expression-<family>}
    * @throws IllegalStateException for unflat inputs of two factorization domains, a planner
    *     invariant violation
    * @throws IllegalArgumentException for a reference to a missing input
@@ -38,33 +35,7 @@ public final class ExpressionEvaluators {
       List<DataChunk> inputChunks,
       MemoryGovernor governor,
       MemoryScope scope) {
-    rejectPlaceholders(description);
     return build(description, inputChunks, Map.of(), governor, scope);
-  }
-
-  private static void rejectPlaceholders(ExpressionDescription description) {
-    switch (description) {
-      case ExpressionDescription.Unsupported unsupported -> {
-        SourceRef source = unsupported.source();
-        throw switch (unsupported.family()) {
-          case CASE_ELSE -> CaseExpressionEvaluator.reject(source);
-          case LITERAL, REFERENCE, FUNCTION, NODE_REL, PATH, LAMBDA_PARAM, LIST_LAMBDA ->
-              throw new AssertionError("implemented families are never placeholders");
-        };
-      }
-      case ExpressionDescription.Function function -> {
-        for (ExpressionDescription child : function.children()) {
-          rejectPlaceholders(child);
-        }
-      }
-      case ExpressionDescription.ListLambda lambda -> {
-        rejectPlaceholders(lambda.list());
-        rejectPlaceholders(lambda.body());
-      }
-      case ExpressionDescription.Literal ignored -> {}
-      case ExpressionDescription.Reference ignored -> {}
-      case ExpressionDescription.LambdaVariable ignored -> {}
-    }
   }
 
   private static ExpressionEvaluator build(
@@ -113,9 +84,43 @@ public final class ExpressionEvaluators {
           throw failure;
         }
       }
-      case ExpressionDescription.Unsupported unsupported ->
-          throw new AssertionError("placeholders are rejected before building");
+      case ExpressionDescription.Case caseExpression ->
+          caseEvaluator(caseExpression, inputChunks, variables, governor, scope);
     };
+  }
+
+  /** A CASE over its conditions, results and ELSE, built in that order. */
+  private static ExpressionEvaluator caseEvaluator(
+      ExpressionDescription.Case description,
+      List<DataChunk> inputChunks,
+      Map<String, ValueVector> variables,
+      MemoryGovernor governor,
+      MemoryScope scope) {
+    List<ExpressionEvaluator> built = new ArrayList<>();
+    try {
+      List<ExpressionEvaluator> whens = new ArrayList<>(description.whens().size());
+      List<ExpressionEvaluator> thens = new ArrayList<>(description.thens().size());
+      for (int i = 0; i < description.whens().size(); i++) {
+        ExpressionEvaluator when =
+            build(description.whens().get(i), inputChunks, variables, governor, scope);
+        built.add(when);
+        whens.add(when);
+        ExpressionEvaluator then =
+            build(description.thens().get(i), inputChunks, variables, governor, scope);
+        built.add(then);
+        thens.add(then);
+      }
+      ExpressionEvaluator elseEvaluator =
+          build(description.elseExpression(), inputChunks, variables, governor, scope);
+      built.add(elseEvaluator);
+      return CaseExpressionEvaluator.create(
+          description, whens, thens, elseEvaluator, inputChunks, governor, scope);
+    } catch (RuntimeException | Error failure) {
+      for (int i = built.size() - 1; i >= 0; i--) {
+        built.get(i).close();
+      }
+      throw failure;
+    }
   }
 
   /**
@@ -177,7 +182,20 @@ public final class ExpressionEvaluators {
     ExpressionDescription rewrite(ExpressionDescription description, int domainChunk) {
       return switch (description) {
         case ExpressionDescription.Literal literal -> literal;
-        case ExpressionDescription.Unsupported unsupported -> unsupported;
+        case ExpressionDescription.Case caseExpression -> {
+          List<ExpressionDescription> whens = new ArrayList<>();
+          List<ExpressionDescription> thens = new ArrayList<>();
+          for (int i = 0; i < caseExpression.whens().size(); i++) {
+            whens.add(rewrite(caseExpression.whens().get(i), domainChunk));
+            thens.add(rewrite(caseExpression.thens().get(i), domainChunk));
+          }
+          yield new ExpressionDescription.Case(
+              whens,
+              thens,
+              rewrite(caseExpression.elseExpression(), domainChunk),
+              caseExpression.logicalType(),
+              caseExpression.source());
+        }
         case ExpressionDescription.Reference reference -> {
           DataPos position = reference.position();
           DataChunk chunk =

@@ -15,7 +15,7 @@ import java.lang.foreign.ValueLayout;
 public final class VectorOps {
 
   /** The helper ABI version. */
-  public static final int VERSION = 3;
+  public static final int VERSION = 4;
 
   private VectorOps() {}
 
@@ -73,6 +73,11 @@ public final class VectorOps {
   /** The little-endian {@code INT32} at row {@code row}. */
   public static int intAt(MemorySegment data, long row) {
     return data.get(NativeLayouts.LE_INT, row << 2);
+  }
+
+  /** Stores the little-endian {@code INT64} at row {@code row}. */
+  public static void setLong(MemorySegment data, long row, long value) {
+    data.set(NativeLayouts.LE_LONG, row << 3, value);
   }
 
   /** Stores the little-endian {@code INT32} at row {@code row}. */

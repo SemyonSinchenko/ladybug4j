@@ -88,7 +88,7 @@ class OwnershipMetadataTest {
           owns("LBJ-expression-description", IMMUTABLE_PLAN),
           owns("LBJ-expression-data-pos", IMMUTABLE_PLAN),
           owns("LBJ-expression-source-ref", IMMUTABLE_PLAN),
-          owns("LBJ-expression-case-else", WORKER_LOCAL),
+          owns("LBJ-expression-case", WORKER_LOCAL),
           owns("LBJ-expression-path", WORKER_LOCAL),
           owns("LBJ-expression-node-rel", WORKER_LOCAL),
           owns("LBJ-expression-lambda-param", WORKER_LOCAL),

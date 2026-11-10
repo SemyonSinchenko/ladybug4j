@@ -1,8 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.CaseExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,6 +22,16 @@ final class ConstantFolder {
     if (expression instanceof LiteralExpression literal) {
       return literal.value();
     }
+    if (expression instanceof CaseExpression caseExpression) {
+      // Native evaluates every branch, but constant branches were folded when they were bound, so
+      // selecting the first true condition's result is the same value.
+      for (CaseExpression.Alternative alternative : caseExpression.alternatives()) {
+        if (evaluate(alternative.when()) instanceof BoundValue.BooleanValue bool && bool.value()) {
+          return evaluate(alternative.then());
+        }
+      }
+      return evaluate(caseExpression.elseExpression());
+    }
     ScalarFunctionExpression function = (ScalarFunctionExpression) expression;
     List<BoundValue> arguments = new ArrayList<>();
     boolean anyNull = false;
@@ -32,10 +44,20 @@ final class ConstantFolder {
     return switch (implementation) {
       case AND ->
           fromTriState(ScalarFunctions.and(triState(arguments.get(0)), triState(arguments.get(1))));
+      case OR ->
+          fromTriState(ScalarFunctions.or(triState(arguments.get(0)), triState(arguments.get(1))));
       case NOT -> fromTriState(ScalarFunctions.not(triState(arguments.get(0))));
       case IS_NOT_NULL ->
           new BoundValue.BooleanValue(
               ScalarFunctions.isNotNull(arguments.get(0) instanceof BoundValue.NullValue));
+      case IS_NULL ->
+          new BoundValue.BooleanValue(
+              ScalarFunctions.isNull(arguments.get(0) instanceof BoundValue.NullValue));
+      case ADD, SUBTRACT, MULTIPLY, DIVIDE, MODULO ->
+          anyNull
+              ? new BoundValue.NullValue()
+              : arithmetic(function, implementation, arguments.get(0), arguments.get(1));
+      case NEGATE -> anyNull ? new BoundValue.NullValue() : negate(function, arguments.get(0));
       case CONTAINS ->
           anyNull
               ? new BoundValue.NullValue()
@@ -100,6 +122,35 @@ final class ConstantFolder {
           PROPERTIES ->
           throw new IllegalStateException("list functions are evaluated, never folded");
     };
+  }
+
+  /**
+   * Native folding does not catch evaluation errors, so an overflow or a zero divisor fails binding
+   * with the native message.
+   */
+  private static BoundValue arithmetic(
+      ScalarFunctionExpression function,
+      ScalarImplementation implementation,
+      BoundValue left,
+      BoundValue right) {
+    try {
+      return new BoundValue.Int64Value(
+          ScalarFunctions.arithmetic(
+              implementation,
+              ((BoundValue.Int64Value) left).value(),
+              ((BoundValue.Int64Value) right).value()));
+    } catch (FunctionValueException e) {
+      throw new BinderException(e.nativeMessage(), function.span());
+    }
+  }
+
+  private static BoundValue negate(ScalarFunctionExpression function, BoundValue operand) {
+    try {
+      return new BoundValue.Int64Value(
+          ScalarFunctions.negate(((BoundValue.Int64Value) operand).value()));
+    } catch (FunctionValueException e) {
+      throw new BinderException(e.nativeMessage(), function.span());
+    }
   }
 
   private static boolean compare(ScalarImplementation operator, BoundValue left, BoundValue right) {

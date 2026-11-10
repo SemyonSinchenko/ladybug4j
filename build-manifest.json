@@ -158,7 +158,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-binder-binder",
         "ownership": [],
-        "supportedScope": "v0.22.1 binding of MATCH and OPTIONAL MATCH ... [WHERE] queries (an optional clause binds like MATCH, blocks match merging in its part, skips label pruning and makes its new variables nullable) with WITH parts (native projection checks and messages, star expansion, the scope reset to the projected names, WITH ... WHERE, fresh names for colliding aggregates, and the WITH projection rewrite of carried nodes and relationships) closed by RETURN, over NODE, REL, INTERNAL_ID, BOOL, INT64, STRING, and DATE, and LIST, ARRAY, STRUCT, MAP and UNION values whose every descendant is admitted, node and relationship values of directed patterns with the native field order and the LABEL rewrite for _LABEL, keyed by their internal ID for DISTINCT and grouping, RECURSIVE_REL values of named paths and recursive relationships over directed segments (comprehension projection lists, the native field union, intermediate nodes only for a recursive relationship), the path functions nodes, rels/relationships, is_trail, is_acyclic and two-argument properties, graph lists through size, extraction, slices, list_reverse, list_transform, list_filter and the quantifiers all, any, none and single, field access on node and relationship values that are not pattern variables, with struct literals, named arguments, struct field access and id() over structs, the list functions and lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native bind errors, the six comparisons over nested values (native's name-sensitive struct equality when two struct or union types differ only in their own names; names differing below the top level are unsupported), grouping, DISTINCT and COUNT keys, native unique names, scoping, label pruning, three-valued NOT, EXISTS and COUNT subqueries and pattern expressions (native binding order, saved scope, unique names, the COUNT_STAR projection; excluded in an OPTIONAL MATCH WHERE, a lambda or quantifier body, an unprojected ORDER BY key, and with recursive relationships or named paths inside), constant folding (nested constants through the caller's constant evaluator), variable-length patterns with native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the length rewrite, and error text; nested runtime casts and field-name relabeling fail with the unsupported-cast diagnostic, untyped NULL struct, map and union arguments native cannot bind with the unsupported-types diagnostic; node and relationship values of undirected patterns, inside other values or list functions, or with a property that is unreadable, has no common type, or is declared with a different type by one bound table fail with the unsupported-types diagnostic; COLLECT and the user functions label() and labels(), the one-argument properties() and the named-path cost() stay unsupported built-ins; path values over undirected segments or with conflicting field types, and comparisons, keys, DISTINCT, grouping and aggregates over paths, graph lists and graph values that are not pattern variables fail with the unsupported-types diagnostic; quantifier predicates that do not use their variable fail with the unsupported-expressions diagnostic; recursive relationships and named paths carried through WITH fail with the unsupported-expressions diagnostic and undirected carried relationships with the unsupported-types diagnostic; other valid constructs fail with stable diagnostics"
+        "supportedScope": "v0.22.1 binding of MATCH and OPTIONAL MATCH ... [WHERE] queries (an optional clause binds like MATCH, blocks match merging in its part, skips label pruning and makes its new variables nullable) with WITH parts (native projection checks and messages, star expansion, the scope reset to the projected names, WITH ... WHERE, fresh names for colliding aggregates, and the WITH projection rewrite of carried nodes and relationships) closed by RETURN, over NODE, REL, INTERNAL_ID, BOOL, INT64, STRING, and DATE, and LIST, ARRAY, STRUCT, MAP and UNION values whose every descendant is admitted, node and relationship values of directed patterns with the native field order and the LABEL rewrite for _LABEL, keyed by their internal ID for DISTINCT and grouping, RECURSIVE_REL values of named paths and recursive relationships over directed segments (comprehension projection lists, the native field union, intermediate nodes only for a recursive relationship), the path functions nodes, rels/relationships, is_trail, is_acyclic and two-argument properties, graph lists through size, extraction, slices, list_reverse, list_transform, list_filter and the quantifiers all, any, none and single, field access on node and relationship values that are not pattern variables, with struct literals, named arguments, struct field access and id() over structs, the list functions and lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native bind errors, the six comparisons over nested values (native's name-sensitive struct equality when two struct or union types differ only in their own names; names differing below the top level are unsupported), grouping, DISTINCT and COUNT keys, native unique names, scoping, label pruning, three-valued NOT and OR, IS NULL, native simplification of NOT, AND, OR, CASE and the arithmetic identities before folding (folding errors fail binding with native's message), + - * / % ^ and NEGATE over every native overload with the INT64 overloads bound and the rest failing with stable diagnostics, simple and searched CASE with native result types and unique names (a simple CASE with a null WHEN value fails with the unsupported-expressions diagnostic), EXISTS and COUNT subqueries and pattern expressions (native binding order, saved scope, unique names, the COUNT_STAR projection; excluded in an OPTIONAL MATCH WHERE, a lambda or quantifier body, an unprojected ORDER BY key, and with recursive relationships or named paths inside), constant folding (nested constants through the caller's constant evaluator), variable-length patterns with native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the length rewrite with its + chain, and error text; nested runtime casts and field-name relabeling fail with the unsupported-cast diagnostic, untyped NULL struct, map and union arguments native cannot bind with the unsupported-types diagnostic; node and relationship values of undirected patterns, inside other values or list functions, or with a property that is unreadable, has no common type, or is declared with a different type by one bound table fail with the unsupported-types diagnostic; COLLECT and the user functions label() and labels(), the one-argument properties() and the named-path cost() stay unsupported built-ins; path values over undirected segments or with conflicting field types, and comparisons, keys, DISTINCT, grouping and aggregates over paths, graph lists and graph values that are not pattern variables fail with the unsupported-types diagnostic; quantifier predicates that do not use their variable fail with the unsupported-expressions diagnostic; recursive relationships and named paths carried through WITH fail with the unsupported-expressions diagnostic and undirected carried relationships with the unsupported-types diagnostic; other valid constructs fail with stable diagnostics"
       },
       {
         "area": "binder",
@@ -583,7 +583,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "SSA nodes in scalar post-order with types, nullability, encoding, row domain, effects, errors, source spans, last uses, actions, and typed constant slots; validated at construction; filters, projections, comparisons, AND, NOT, IS_NOT_NULL, CONTAINS, and TO_DATE"
+        "supportedScope": "SSA nodes in scalar post-order with types, nullability, encoding, row domain, effects, errors, source spans, last uses, actions, and typed constant slots; validated at construction; filters, projections, comparisons, AND, OR, NOT, IS_NULL, IS_NOT_NULL, CONTAINS, TO_DATE, checked INT64 + - * / % and NEGATE written at their physical width, and fixed-width CASE nodes over branches in CASE order, fused as branch-free selects or guarded per-row branches"
       },
       {
         "area": "codegen",
@@ -1242,12 +1242,12 @@
       {
         "area": "expression",
         "contract": "CaseExpressionEvaluator",
-        "status": "PLACEHOLDER",
-        "diagnosticId": "LBJ-expression-case-else",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-expression-case",
         "ownership": [
           "WORKER_LOCAL"
         ],
-        "supportedScope": ""
+        "supportedScope": "simple and searched CASE: each WHEN over the selected rows no earlier WHEN matched, each THEN over its matches and the ELSE over the rest, a null WHEN being no match, so a branch never fails on rows it does not produce (a recorded divergence from native, which evaluates every branch over the whole batch); every query-admitted result type is copied from its branch in row order, and the branch table, selections and result vector are reused across batches"
       },
       {
         "area": "expression",
@@ -1267,7 +1267,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "literal, reference, function, lambda variable, list lambda, and placeholder-family descriptions with complete logical types, structural equality, and cached hash codes"
+        "supportedScope": "literal, reference, function, CASE, lambda variable, and list lambda descriptions with complete logical types, structural equality, and cached hash codes"
       },
       {
         "area": "expression",
@@ -1285,7 +1285,7 @@
         "ownership": [
           "WORKER_LOCAL"
         ],
-        "supportedScope": "literal, reference, function, lambda parameter, and list lambda evaluators for the implemented overloads (the six comparisons over BOOL, INT64, DATE, STRING, INTERNAL_ID, and query-admitted LIST, ARRAY, STRUCT, MAP and UNION values, three-valued AND and NOT, IS NOT NULL, CONTAINS, string-to-date conversion, the list functions of change 109, and the struct, map and union functions of change 112, where map keys and values keep fixed-width nulls, extracting an inactive union member is null, and a null map key never matches MAP_EXTRACT, three recorded divergences from native's lost information) over all, indexed, and bitmask selections with v0.22.1 results, nulls, filter selections, and first errors"
+        "supportedScope": "literal, reference, function, CASE, lambda parameter, and list lambda evaluators for the implemented overloads (the six comparisons over BOOL, INT64, DATE, STRING, INTERNAL_ID, and query-admitted LIST, ARRAY, STRUCT, MAP and UNION values, three-valued AND, OR and NOT, IS NULL, IS NOT NULL, CONTAINS, checked INT64 +, -, *, /, % and negation, string-to-date conversion, the list functions of change 109, and the struct, map and union functions of change 112, where map keys and values keep fixed-width nulls, extracting an inactive union member is null, and a null map key never matches MAP_EXTRACT, three recorded divergences from native's lost information) over all, indexed, and bitmask selections with v0.22.1 results, nulls, filter selections, and first errors"
       },
       {
         "area": "expression",
@@ -1303,7 +1303,7 @@
         "ownership": [
           "WORKER_LOCAL"
         ],
-        "supportedScope": "native result-state resolution from children, placeholder rejection before allocation, and cleanup of partially created trees"
+        "supportedScope": "native result-state resolution from children and cleanup of partially created trees"
       },
       {
         "area": "expression",
@@ -1519,7 +1519,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "one descriptor per implemented overload's physical types: the six comparisons over BOOL, INT64, DATE, STRING, INTERNAL_ID, LIST, and ARRAY, AND, NOT, IS_NOT_NULL, CONTAINS, TO_DATE, the list kernels per list form and element physical type, each naming its fusion boundary, COUNT, COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, INT32, and STRING"
+        "supportedScope": "one descriptor per implemented overload's physical types: the six comparisons over BOOL, INT64, DATE, STRING, INTERNAL_ID, LIST, and ARRAY, AND, OR, NOT, IS_NULL, IS_NOT_NULL, CONTAINS, TO_DATE, the checked INT64 + - * / % and NEGATE, the list kernels per list form and element physical type, each naming its fusion boundary, COUNT, COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, INT32, and STRING"
       },
       {
         "area": "function",
@@ -1597,7 +1597,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "v0.22.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, DATE, and query-admitted LIST, ARRAY, STRUCT, MAP and UNION values (struct or union names differing below the top level unsupported); the struct, map and union functions STRUCT_PACK, STRUCT_EXTRACT (over STRUCT, NODE and REL values), MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, and UNION_EXTRACT; the list functions LIST_CREATION, ARRAY_VALUE, SIZE/CARDINALITY, LIST_EXTRACT/LIST_ELEMENT, LIST_SLICE/ARRAY_SLICE, LIST_CONTAINS/LIST_HAS/ARRAY_CONTAINS/ARRAY_HAS, LIST_POSITION/LIST_INDEXOF/ARRAY_POSITION/ARRAY_INDEXOF, LIST_CONCAT/LIST_CAT/ARRAY_CONCAT/ARRAY_CAT, LIST_APPEND/ARRAY_APPEND/ARRAY_PUSH_BACK, LIST_PREPEND/ARRAY_PREPEND/ARRAY_PUSH_FRONT, LIST_REVERSE, RANGE over INT64, LIST_TRANSFORM, LIST_FILTER, and the quantifiers ALL, ANY, None and Single with native overload order (string overloads, and RANGE over other integers, unimplemented); the path functions NODES, RELS/RELATIONSHIPS, IS_TRAIL, IS_ACYCLIC and the two-argument PROPERTIES (the one-argument PROPERTIES unimplemented); three-valued AND and NOT, IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, DATE, and STRING, each aggregate with its DISTINCT form and native result type; other native overloads registered unimplemented; the ID rewrite over node and relationship patterns, the LENGTH rewrite over paths and the COST rewrite's native message; native function name list"
+        "supportedScope": "v0.22.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, DATE, and query-admitted LIST, ARRAY, STRUCT, MAP and UNION values (struct or union names differing below the top level unsupported); the struct, map and union functions STRUCT_PACK, STRUCT_EXTRACT (over STRUCT, NODE and REL values), MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, and UNION_EXTRACT; the list functions LIST_CREATION, ARRAY_VALUE, SIZE/CARDINALITY, LIST_EXTRACT/LIST_ELEMENT, LIST_SLICE/ARRAY_SLICE, LIST_CONTAINS/LIST_HAS/ARRAY_CONTAINS/ARRAY_HAS, LIST_POSITION/LIST_INDEXOF/ARRAY_POSITION/ARRAY_INDEXOF, LIST_CONCAT/LIST_CAT/ARRAY_CONCAT/ARRAY_CAT, LIST_APPEND/ARRAY_APPEND/ARRAY_PUSH_BACK, LIST_PREPEND/ARRAY_PREPEND/ARRAY_PUSH_FRONT, LIST_REVERSE, RANGE over INT64, LIST_TRANSFORM, LIST_FILTER, and the quantifiers ALL, ANY, None and Single with native overload order (string overloads, and RANGE over other integers, unimplemented); the path functions NODES, RELS/RELATIONSHIPS, IS_TRAIL, IS_ACYCLIC and the two-argument PROPERTIES (the one-argument PROPERTIES unimplemented); three-valued AND, OR and NOT, IS_NULL, IS_NOT_NULL, CONTAINS, TO_DATE/DATE, + - * / % ^ and NEGATE with every native overload in native order and native's + mismatch message (only the INT64 overloads of + - * / % and NEGATE implemented), COUNT, COUNT(DISTINCT), COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, DATE, and STRING, each aggregate with its DISTINCT form and native result type; other native overloads registered unimplemented; the ID rewrite over node and relationship patterns, the LENGTH rewrite over paths and the COST rewrite's native message; native function name list"
       },
       {
         "area": "function",
@@ -1615,7 +1615,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-scalar-functions",
         "ownership": [],
-        "supportedScope": "v0.22.1 per-value comparisons over INT64, DATE, BOOL, INTERNAL_ID, and byte strings, three-valued AND and NOT, CONTAINS, and IS_NOT_NULL"
+        "supportedScope": "v0.22.1 per-value comparisons over INT64, DATE, BOOL, INTERNAL_ID, and byte strings, three-valued AND, OR and NOT, CONTAINS, IS_NULL, IS_NOT_NULL, and checked INT64 arithmetic with native overflow and zero-divisor errors for constant folding"
       },
       {
         "area": "function",
@@ -2402,6 +2402,14 @@
       },
       {
         "area": "parser",
+        "contract": "ParsedCaseExpression",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-parsed-case-expression",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
         "contract": "ParsedExpression",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-parser-parsed-expression",
@@ -3134,7 +3142,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "input-first resolution by unique name, literals, and scalar functions with a kernel descriptor; stable diagnostics for unresolvable expressions, aggregates, and overloads without a scalar kernel"
+        "supportedScope": "input-first resolution by unique name, literals, scalar functions with a kernel descriptor, and CASE with a typed ELSE; stable diagnostics for unresolvable expressions, aggregates, and overloads without a scalar kernel"
       },
       {
         "area": "processor",

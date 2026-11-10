@@ -9,10 +9,11 @@ import java.util.Optional;
 /**
  * The fixed table of every implemented kernel's {@link KernelDescriptor}, built once at class
  * initialization: the six comparisons over {@code BOOL}, {@code INT64}, {@code DATE} ({@code
- * INT32}), {@code STRING}, and {@code INTERNAL_ID}; {@code AND}; {@code NOT}; {@code IS_NOT_NULL};
- * {@code CONTAINS}; string-to-date conversion; and the aggregate inputs of {@code COUNT} and {@code
- * COUNT_STAR}, {@code SUM} and {@code AVG} over {@code INT64}, and {@code MIN} and {@code MAX} over
- * {@code BOOL}, {@code INT64}, {@code DATE} ({@code INT32}), and {@code STRING}.
+ * INT32}), {@code STRING}, and {@code INTERNAL_ID}; {@code AND}; {@code OR}; {@code NOT}; {@code
+ * IS_NULL}; {@code IS_NOT_NULL}; the {@code INT64} overloads of {@code + - * / %} and {@code
+ * NEGATE}; {@code CONTAINS}; string-to-date conversion; and the aggregate inputs of {@code COUNT}
+ * and {@code COUNT_STAR}, {@code SUM} and {@code AVG} over {@code INT64}, and {@code MIN} and
+ * {@code MAX} over {@code BOOL}, {@code INT64}, {@code DATE} ({@code INT32}), and {@code STRING}.
  *
  * <p>Lifetime: immutable registry metadata ({@code IMMUTABLE_PLAN}); safe to share.
  */
@@ -120,6 +121,17 @@ public final class KernelDescriptors {
             "src/include/function/boolean/boolean_functions.h"));
     table.add(
         descriptor(
+            ScalarImplementation.OR,
+            new KernelMethod("BooleanDefinitions", "or"),
+            List.of(PhysicalTypeId.BOOL, PhysicalTypeId.BOOL),
+            PhysicalTypeId.BOOL,
+            NullRule.THREE_VALUED_OR,
+            ErrorBehavior.NEVER,
+            VectorCapability.PRIMITIVE_LANES,
+            1,
+            "src/include/function/boolean/boolean_functions.h"));
+    table.add(
+        descriptor(
             ScalarImplementation.NOT,
             new KernelMethod("BooleanDefinitions", "not"),
             List.of(PhysicalTypeId.BOOL),
@@ -133,6 +145,17 @@ public final class KernelDescriptors {
         descriptor(
             ScalarImplementation.IS_NOT_NULL,
             new KernelMethod("NullDefinitions", "isNotNull"),
+            List.of(PhysicalTypeId.ANY),
+            PhysicalTypeId.BOOL,
+            NullRule.NEVER_NULL_INPUT_SENSITIVE,
+            ErrorBehavior.NEVER,
+            VectorCapability.PRIMITIVE_LANES,
+            1,
+            "src/include/function/null/null_functions.h"));
+    table.add(
+        descriptor(
+            ScalarImplementation.IS_NULL,
+            new KernelMethod("NullDefinitions", "isNull"),
             List.of(PhysicalTypeId.ANY),
             PhysicalTypeId.BOOL,
             NullRule.NEVER_NULL_INPUT_SENSITIVE,
@@ -162,6 +185,7 @@ public final class KernelDescriptors {
             VectorCapability.SCALAR_ONLY,
             16,
             "src/common/types/date_t.cpp"));
+    arithmeticDescriptors(table);
     listDescriptors(table, comparisons);
     nestedDescriptors(table, comparisons);
     pathDescriptors(table);
@@ -802,6 +826,52 @@ public final class KernelDescriptors {
         nativeSource);
   }
 
+  /**
+   * The checked {@code INT64} arithmetic of native {@code vector_arithmetic_functions.cpp}: binary
+   * {@code + - * / %} and {@code NEGATE}. Out-of-range results fail as {@code OVERFLOW}; division
+   * and modulo also fail on a zero divisor, a native {@code RuntimeException}.
+   */
+  private static void arithmeticDescriptors(List<KernelDescriptor> table) {
+    record Arithmetic(ScalarImplementation implementation, String method, String source) {}
+    for (Arithmetic arithmetic :
+        List.of(
+            new Arithmetic(ScalarImplementation.ADD, "add", "src/function/arithmetic/add.cpp"),
+            new Arithmetic(
+                ScalarImplementation.SUBTRACT, "subtract", "src/function/arithmetic/subtract.cpp"),
+            new Arithmetic(
+                ScalarImplementation.MULTIPLY, "multiply", "src/function/arithmetic/multiply.cpp"),
+            new Arithmetic(
+                ScalarImplementation.DIVIDE, "divide", "src/function/arithmetic/divide.cpp"),
+            new Arithmetic(
+                ScalarImplementation.MODULO, "modulo", "src/function/arithmetic/modulo.cpp"))) {
+      boolean divides =
+          arithmetic.implementation() == ScalarImplementation.DIVIDE
+              || arithmetic.implementation() == ScalarImplementation.MODULO;
+      table.add(
+          descriptor(
+              arithmetic.implementation(),
+              new KernelMethod("ArithmeticDefinitions", arithmetic.method()),
+              List.of(PhysicalTypeId.INT64, PhysicalTypeId.INT64),
+              PhysicalTypeId.INT64,
+              NullRule.PROPAGATE,
+              divides ? ErrorBehavior.RUNTIME : ErrorBehavior.OVERFLOW,
+              VectorCapability.PRIMITIVE_LANES,
+              1,
+              arithmetic.source()));
+    }
+    table.add(
+        descriptor(
+            ScalarImplementation.NEGATE,
+            new KernelMethod("ArithmeticDefinitions", "negate"),
+            List.of(PhysicalTypeId.INT64),
+            PhysicalTypeId.INT64,
+            NullRule.PROPAGATE,
+            ErrorBehavior.OVERFLOW,
+            VectorCapability.PRIMITIVE_LANES,
+            1,
+            "src/function/arithmetic/negate.cpp"));
+  }
+
   /** The definition method name of a comparison over one physical type. */
   private static KernelMethod comparisonDefinition(
       ScalarImplementation comparison, PhysicalTypeId type) {
@@ -817,6 +887,14 @@ public final class KernelDescriptors {
               AND,
               NOT,
               IS_NOT_NULL,
+              OR,
+              IS_NULL,
+              ADD,
+              SUBTRACT,
+              MULTIPLY,
+              DIVIDE,
+              MODULO,
+              NEGATE,
               CONTAINS,
               TO_DATE,
               COUNT,

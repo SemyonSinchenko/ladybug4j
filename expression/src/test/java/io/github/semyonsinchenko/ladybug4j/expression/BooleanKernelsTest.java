@@ -55,6 +55,63 @@ class BooleanKernelsTest {
   }
 
   @Test
+  void orFollowsTheNativeTruthTableForAllNineCombinations() {
+    Map<String, String> bools = new LinkedHashMap<>();
+    for (String[] row : ExpressionCases.records("row")) {
+      bools.put(row[0], row[4]);
+    }
+    List<String[]> cases = ExpressionCases.records("or");
+    List<String> left = cases.stream().map(c -> bools.get(c[0])).toList();
+    List<String> right = cases.stream().map(c -> bools.get(c[1])).toList();
+    Set<String> combinations = new HashSet<>();
+    try (Batch batch = new Batch()) {
+      int chunk = batch.addChunk(cases.size());
+      FixtureVectors.add(batch, chunk, LogicalTypeId.BOOL, left);
+      FixtureVectors.add(batch, chunk, LogicalTypeId.BOOL, right);
+      batch.chunk(chunk).selectAll(cases.size());
+      ExpressionEvaluator or =
+          batch.evaluator(
+              call("OR", ref(LogicalTypeId.BOOL, chunk, 0), ref(LogicalTypeId.BOOL, chunk, 1)));
+      or.evaluate();
+      for (int i = 0; i < cases.size(); i++) {
+        assertEquals(
+            ExpressionCases.truth(cases.get(i)[2]),
+            FixtureVectors.truth(or.resultVector(), i),
+            String.join(" ", cases.get(i)));
+        combinations.add(left.get(i) + "," + right.get(i));
+      }
+    }
+    assertEquals(9, combinations.size());
+  }
+
+  @Test
+  void orEvaluatesBothOperands() {
+    // true OR (1 / 0 = 1): native evaluates both children, so the division fails.
+    try (Batch batch = new Batch()) {
+      int chunk = batch.addChunk(1);
+      var state = batch.chunk(chunk).state();
+      batch.add(chunk, TestVectors.bools(state, batch.governor, batch.scope, new Boolean[] {true}));
+      batch.add(chunk, TestVectors.int64(state, batch.governor, batch.scope, new Long[] {0L}));
+      batch.chunk(chunk).selectAll(1);
+      ExpressionEvaluator or =
+          batch.evaluator(
+              call(
+                  "OR",
+                  ref(LogicalTypeId.BOOL, chunk, 0),
+                  call(
+                      "EQUALS",
+                      call(
+                          "/",
+                          literal(LogicalTypeId.INT64, 1L),
+                          ref(LogicalTypeId.INT64, chunk, 1)),
+                      literal(LogicalTypeId.INT64, 1L))));
+      assertEquals(
+          "Runtime exception: Divide by zero.",
+          assertThrows(ExpressionEvaluationException.class, or::evaluate).nativeMessage());
+    }
+  }
+
+  @Test
   void notMatchesTheNativeFixtureForTrueFalseAndNull() {
     Map<String, String> bools = new LinkedHashMap<>();
     for (String[] row : ExpressionCases.records("row")) {

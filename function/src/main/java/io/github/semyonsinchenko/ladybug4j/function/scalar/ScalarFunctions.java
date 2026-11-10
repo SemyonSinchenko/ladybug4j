@@ -1,8 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.function.scalar;
 
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ArithmeticDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.BooleanDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.NullDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.StringDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
@@ -43,6 +45,14 @@ public final class ScalarFunctions {
           AND,
           NOT,
           IS_NOT_NULL,
+          OR,
+          IS_NULL,
+          ADD,
+          SUBTRACT,
+          MULTIPLY,
+          DIVIDE,
+          MODULO,
+          NEGATE,
           CONTAINS,
           TO_DATE,
           COUNT,
@@ -102,6 +112,14 @@ public final class ScalarFunctions {
           AND,
           NOT,
           IS_NOT_NULL,
+          OR,
+          IS_NULL,
+          ADD,
+          SUBTRACT,
+          MULTIPLY,
+          DIVIDE,
+          MODULO,
+          NEGATE,
           CONTAINS,
           TO_DATE,
           COUNT,
@@ -161,6 +179,14 @@ public final class ScalarFunctions {
           AND,
           NOT,
           IS_NOT_NULL,
+          OR,
+          IS_NULL,
+          ADD,
+          SUBTRACT,
+          MULTIPLY,
+          DIVIDE,
+          MODULO,
+          NEGATE,
           CONTAINS,
           TO_DATE,
           COUNT,
@@ -225,6 +251,14 @@ public final class ScalarFunctions {
           AND,
           NOT,
           IS_NOT_NULL,
+          OR,
+          IS_NULL,
+          ADD,
+          SUBTRACT,
+          MULTIPLY,
+          DIVIDE,
+          MODULO,
+          NEGATE,
           CONTAINS,
           TO_DATE,
           COUNT,
@@ -308,6 +342,14 @@ public final class ScalarFunctions {
           AND,
           NOT,
           IS_NOT_NULL,
+          OR,
+          IS_NULL,
+          ADD,
+          SUBTRACT,
+          MULTIPLY,
+          DIVIDE,
+          MODULO,
+          NEGATE,
           CONTAINS,
           TO_DATE,
           COUNT,
@@ -395,6 +437,14 @@ public final class ScalarFunctions {
           AND,
           NOT,
           IS_NOT_NULL,
+          OR,
+          IS_NULL,
+          ADD,
+          SUBTRACT,
+          MULTIPLY,
+          DIVIDE,
+          MODULO,
+          NEGATE,
           CONTAINS,
           TO_DATE,
           COUNT,
@@ -483,6 +533,17 @@ public final class ScalarFunctions {
     return BooleanDefinitions.and(true, true) ? TRUE : FALSE;
   }
 
+  /** Native three-valued {@code OR}: true dominates, null only when no input is true. */
+  public static byte or(byte left, byte right) {
+    if (left == TRUE || right == TRUE) {
+      return TRUE;
+    }
+    if (left == NULL || right == NULL) {
+      return NULL;
+    }
+    return BooleanDefinitions.or(false, false) ? TRUE : FALSE;
+  }
+
   /** Native {@code Not}: null for a null operand, otherwise the negation. */
   public static byte not(byte operand) {
     if (operand == NULL) {
@@ -502,5 +563,109 @@ public final class ScalarFunctions {
   /** Native {@code IS_NOT_NULL}: never null itself. */
   public static boolean isNotNull(boolean isNull) {
     return NullDefinitions.isNotNull(!isNull);
+  }
+
+  /** Native {@code IS_NULL}: never null itself. */
+  public static boolean isNull(boolean isNull) {
+    return NullDefinitions.isNull(!isNull);
+  }
+
+  /**
+   * Checked binary {@code INT64} arithmetic over two valid operands, for constant folding.
+   *
+   * @throws FunctionValueException native's overflow or zero-divisor error
+   */
+  public static long arithmetic(ScalarImplementation operator, long left, long right) {
+    ErrorSink errors = new ErrorSink();
+    long result =
+        switch (operator) {
+          case ADD -> ArithmeticDefinitions.add(left, right, errors);
+          case SUBTRACT -> ArithmeticDefinitions.subtract(left, right, errors);
+          case MULTIPLY -> ArithmeticDefinitions.multiply(left, right, errors);
+          case DIVIDE -> ArithmeticDefinitions.divide(left, right, errors);
+          case MODULO -> ArithmeticDefinitions.modulo(left, right, errors);
+          case UNIMPLEMENTED,
+              EQUALS,
+              NOT_EQUALS,
+              LESS_THAN,
+              LESS_THAN_EQUALS,
+              GREATER_THAN,
+              GREATER_THAN_EQUALS,
+              AND,
+              NOT,
+              OR,
+              IS_NOT_NULL,
+              IS_NULL,
+              CONTAINS,
+              TO_DATE,
+              COUNT,
+              SUM,
+              AVG,
+              MIN,
+              MAX,
+              LIST_CREATION,
+              ARRAY_VALUE,
+              LIST_SIZE,
+              LIST_EXTRACT,
+              LIST_SLICE,
+              LIST_CONTAINS,
+              LIST_POSITION,
+              LIST_CONCAT,
+              LIST_APPEND,
+              LIST_PREPEND,
+              LIST_REVERSE,
+              RANGE,
+              LIST_TRANSFORM,
+              LIST_FILTER,
+              QUANTIFIER_ALL,
+              QUANTIFIER_ANY,
+              QUANTIFIER_NONE,
+              QUANTIFIER_SINGLE,
+              STRUCT_PACK,
+              STRUCT_EXTRACT,
+              MAP_CREATION,
+              MAP_EXTRACT,
+              MAP_KEYS,
+              MAP_VALUES,
+              UNION_VALUE,
+              UNION_TAG,
+              UNION_EXTRACT,
+              LABEL,
+              PATTERN_PACK,
+              PATH_PACK,
+              PATH_NODES,
+              PATH_RELS,
+              IS_TRAIL,
+              IS_ACYCLIC,
+              PROPERTIES,
+              NEGATE ->
+              throw new IllegalArgumentException(operator + " is not binary arithmetic");
+        };
+    if (errors.takeFailure()) {
+      throw operator == ScalarImplementation.ADD
+          ? ArithmeticDefinitions.addFailure(left, right)
+          : operator == ScalarImplementation.SUBTRACT
+              ? ArithmeticDefinitions.subtractFailure(left, right)
+              : operator == ScalarImplementation.MULTIPLY
+                  ? ArithmeticDefinitions.multiplyFailure(left, right)
+                  : operator == ScalarImplementation.DIVIDE
+                      ? ArithmeticDefinitions.divideFailure(left, right)
+                      : ArithmeticDefinitions.moduloFailure(left, right);
+    }
+    return result;
+  }
+
+  /**
+   * Checked {@code INT64} negation of a valid operand, for constant folding.
+   *
+   * @throws FunctionValueException native's overflow error
+   */
+  public static long negate(long operand) {
+    ErrorSink errors = new ErrorSink();
+    long result = ArithmeticDefinitions.negate(operand, errors);
+    if (errors.takeFailure()) {
+      throw ArithmeticDefinitions.negateFailure(operand);
+    }
+    return result;
   }
 }

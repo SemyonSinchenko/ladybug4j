@@ -240,7 +240,7 @@ native counterpart to claim.
 | `LBJ-expression-source-ref` | `expression.SourceRef` | JVM-specific (no native counterpart) | expression span and rendering captured at mapping for error context |
 | `LBJ-expression-evaluator-family` | `expression.EvaluatorFamily` | `EvaluatorType` in `src/include/expression_evaluator/expression_evaluator.h` | native evaluator family codes |
 | `LBJ-expression-evaluation-exception` | `expression.ExpressionEvaluationException` | `src/include/common/exception/conversion.h` raised by evaluation | first error of a batch with native text, span, and row |
-| `LBJ-expression-case-else` | `expression.CaseExpressionEvaluator` | `src/include/expression_evaluator/case_evaluator.h` | deferred: CASE evaluator placeholder |
+| `LBJ-expression-case` | `expression.CaseExpressionEvaluator` | `src/include/expression_evaluator/case_evaluator.h` | each branch evaluated only over its own rows (recorded divergence from native) |
 | `LBJ-expression-path` | `expression.PathExpressionEvaluator` | `src/include/expression_evaluator/path_evaluator.h` | deferred: path evaluator placeholder |
 | `LBJ-expression-node-rel` | `expression.PatternExpressionEvaluator` | `src/include/expression_evaluator/pattern_evaluator.h` | directed node and relationship values assembled through PATTERN_PACK, null where `_ID` is null |
 | `LBJ-expression-lambda-param` | `expression.LambdaParamEvaluator` | `src/include/expression_evaluator/lambda_evaluator.h` | lambda variable over its list lambda's element vector |
@@ -373,6 +373,7 @@ native counterpart to claim.
 | `LBJ-parser-parsed-operator-expression` | `parser.expression.ParsedOperatorExpression` | base `ParsedExpression` of `src/include/parser/expression/parsed_expression.h` | boolean, comparison, and null-test operators |
 | `LBJ-parser-parsed-property-expression` | `parser.expression.ParsedPropertyExpression` | `src/include/parser/expression/parsed_property_expression.h` | property lookup |
 | `LBJ-parser-parsed-subquery-expression` | `parser.expression.ParsedSubqueryExpression` | `src/include/parser/expression/parsed_subquery_expression.h` | EXISTS or COUNT subquery and pattern expression: type, pattern elements, WHERE |
+| `LBJ-parser-parsed-case-expression` | `parser.expression.ParsedCaseExpression` | `src/include/parser/expression/parsed_case_expression.h` | simple or searched CASE: optional operand, WHEN/THEN alternatives in source order, optional ELSE, raw text name |
 | `LBJ-parser-parsed-variable-expression` | `parser.expression.ParsedVariableExpression` | `src/include/parser/expression/parsed_variable_expression.h` | variable reference |
 | `LBJ-parser-parser` | `parser.Parser` | `src/include/parser/parser.h`, `src/parser/parser.cpp` | partial: benchmark read subset; other syntax fails as unsupported |
 | `LBJ-parser-parser-exception` | `parser.ParserException` | `src/include/common/exception/parser.h` and `src/parser/antlr_parser/*` | native diagnostic text, line, and offset |

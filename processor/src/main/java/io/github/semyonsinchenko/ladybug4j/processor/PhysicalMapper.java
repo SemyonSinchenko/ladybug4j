@@ -2288,10 +2288,16 @@ public final class PhysicalMapper {
           int domain = rowDomain(lambda.list());
           yield domain >= 0 ? domain : rowDomain(lambda.body());
         }
-        case ExpressionDescription.Literal _,
-            ExpressionDescription.Unsupported _,
-            ExpressionDescription.LambdaVariable _ ->
-            -1;
+        case ExpressionDescription.Case caseExpression -> {
+          for (ExpressionDescription child : caseExpression.children()) {
+            int domain = rowDomain(child);
+            if (domain >= 0) {
+              yield domain;
+            }
+          }
+          yield -1;
+        }
+        case ExpressionDescription.Literal _, ExpressionDescription.LambdaVariable _ -> -1;
       };
     }
 
@@ -2325,9 +2331,12 @@ public final class PhysicalMapper {
         collectReferences(lambda.list(), inputs, outputs);
         collectReferences(lambda.body(), inputs, outputs);
       }
-      case ExpressionDescription.Literal _,
-          ExpressionDescription.Unsupported _,
-          ExpressionDescription.LambdaVariable _ -> {}
+      case ExpressionDescription.Case caseExpression -> {
+        for (ExpressionDescription child : caseExpression.children()) {
+          collectReferences(child, inputs, outputs);
+        }
+      }
+      case ExpressionDescription.Literal _, ExpressionDescription.LambdaVariable _ -> {}
     }
   }
 

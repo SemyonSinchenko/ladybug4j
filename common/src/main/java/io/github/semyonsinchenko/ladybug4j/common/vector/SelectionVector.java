@@ -451,6 +451,53 @@ public final class SelectionVector implements AutoCloseable {
     count = 0;
   }
 
+  /**
+   * Begins an {@code INDEXED} write of at most {@code maxCount} positions into this reusable
+   * selection's own buffer and returns it writable; position {@code i} goes at byte {@code 4 * i},
+   * little-endian. The buffer is allocated once and reused while it fits, so an evaluator that
+   * narrows a row domain to its own selections allocates nothing in steady state.
+   *
+   * @throws IllegalStateException if this is not a {@link #reusable} selection, or it has closed
+   * @throws IllegalArgumentException if {@code maxCount} exceeds the reusable domain
+   */
+  public MemorySegment beginOwnedIndexed(int maxCount) {
+    ensureOpen();
+    if (reusableDomain < 0) {
+      throw new IllegalStateException("only a reusable selection is written in place");
+    }
+    if (maxCount < 0 || maxCount > reusableDomain) {
+      throw new IllegalArgumentException(
+          "indexed capacity " + maxCount + " outside the domain [0, " + reusableDomain + "]");
+    }
+    return scratchBuffer(Math.max(4L, (long) maxCount << 2));
+  }
+
+  /**
+   * Validates the first {@code count} positions written after {@link #beginOwnedIndexed} - strictly
+   * ascending and inside {@code [0, rowDomain)} - and makes them this selection's {@code INDEXED}
+   * representation over that row domain.
+   *
+   * @throws IllegalArgumentException if a position is out of order or outside the row domain, or
+   *     the row domain exceeds the reusable domain; the selection is then unchanged
+   */
+  public void publishOwnedIndexed(int count, int rowDomain) {
+    ensureOpen();
+    if (rowDomain < 0 || rowDomain > reusableDomain || count < 0 || count > rowDomain) {
+      throw new IllegalArgumentException(
+          count + " positions over row domain " + rowDomain + " outside " + reusableDomain);
+    }
+    int previous = -1;
+    for (int i = 0; i < count; i++) {
+      int position = segment.get(NativeLayouts.LE_INT, (long) i << 2);
+      if (position <= previous || position >= rowDomain) {
+        throw new IllegalArgumentException(
+            "indexed position " + position + " at " + i + " after " + previous);
+      }
+      previous = position;
+    }
+    installWritten(SelectionForm.INDEXED, count, rowDomain);
+  }
+
   /** The bytes a bitmask over {@code domainCount} rows occupies: whole little-endian words. */
   static long bitmaskStorageBytes(int domainCount) {
     return ((domainCount + 63L) >>> 6) << 3;

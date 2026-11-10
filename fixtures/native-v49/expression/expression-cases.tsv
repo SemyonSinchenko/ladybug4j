@@ -2897,6 +2897,87 @@ and	8	5	true
 and	8	6	false
 and	8	7	\N
 and	8	8	true
+or	0	0	true
+or	0	1	true
+or	0	2	true
+or	0	3	true
+or	0	4	true
+or	0	5	true
+or	0	6	true
+or	0	7	true
+or	0	8	true
+or	1	0	true
+or	1	1	false
+or	1	2	true
+or	1	3	false
+or	1	4	\N
+or	1	5	true
+or	1	6	false
+or	1	7	\N
+or	1	8	true
+or	2	0	true
+or	2	1	true
+or	2	2	true
+or	2	3	true
+or	2	4	true
+or	2	5	true
+or	2	6	true
+or	2	7	true
+or	2	8	true
+or	3	0	true
+or	3	1	false
+or	3	2	true
+or	3	3	false
+or	3	4	\N
+or	3	5	true
+or	3	6	false
+or	3	7	\N
+or	3	8	true
+or	4	0	true
+or	4	1	\N
+or	4	2	true
+or	4	3	\N
+or	4	4	\N
+or	4	5	true
+or	4	6	\N
+or	4	7	\N
+or	4	8	true
+or	5	0	true
+or	5	1	true
+or	5	2	true
+or	5	3	true
+or	5	4	true
+or	5	5	true
+or	5	6	true
+or	5	7	true
+or	5	8	true
+or	6	0	true
+or	6	1	false
+or	6	2	true
+or	6	3	false
+or	6	4	\N
+or	6	5	true
+or	6	6	false
+or	6	7	\N
+or	6	8	true
+or	7	0	true
+or	7	1	\N
+or	7	2	true
+or	7	3	\N
+or	7	4	\N
+or	7	5	true
+or	7	6	\N
+or	7	7	\N
+or	7	8	true
+or	8	0	true
+or	8	1	true
+or	8	2	true
+or	8	3	true
+or	8	4	true
+or	8	5	true
+or	8	6	true
+or	8	7	true
+or	8	8	true
 not	0	false
 not	1	true
 not	2	false
@@ -2942,6 +3023,571 @@ is-not-null	INT64	8	true
 is-not-null	DATE	8	true
 is-not-null	STRING	8	true
 is-not-null	BOOL	8	true
+is-null	INT64	0	false
+is-null	DATE	0	false
+is-null	STRING	0	false
+is-null	BOOL	0	false
+is-null	INT64	1	false
+is-null	DATE	1	false
+is-null	STRING	1	false
+is-null	BOOL	1	false
+is-null	INT64	2	false
+is-null	DATE	2	false
+is-null	STRING	2	false
+is-null	BOOL	2	false
+is-null	INT64	3	false
+is-null	DATE	3	false
+is-null	STRING	3	false
+is-null	BOOL	3	false
+is-null	INT64	4	false
+is-null	DATE	4	false
+is-null	STRING	4	false
+is-null	BOOL	4	true
+is-null	INT64	5	true
+is-null	DATE	5	true
+is-null	STRING	5	true
+is-null	BOOL	5	false
+is-null	INT64	6	false
+is-null	DATE	6	false
+is-null	STRING	6	false
+is-null	BOOL	6	false
+is-null	INT64	7	false
+is-null	DATE	7	false
+is-null	STRING	7	false
+is-null	BOOL	7	true
+is-null	INT64	8	false
+is-null	DATE	8	false
+is-null	STRING	8	false
+is-null	BOOL	8	false
+arith-error	ADD	-9223372036854775808	-9223372036854775808	Overflow exception: Value -9223372036854775808 + -9223372036854775808 is not within INT64 range.
+arith	SUBTRACT	-9223372036854775808	-9223372036854775808	0
+arith-error	MULTIPLY	-9223372036854775808	-9223372036854775808	Overflow exception: Value -9223372036854775808 * -9223372036854775808 is not within INT64 range.
+arith	DIVIDE	-9223372036854775808	-9223372036854775808	1
+arith	MODULO	-9223372036854775808	-9223372036854775808	0
+arith	ADD	-9223372036854775808	9223372036854775807	-1
+arith-error	SUBTRACT	-9223372036854775808	9223372036854775807	Overflow exception: Value -9223372036854775808 - 9223372036854775807 is not within INT64 range.
+arith-error	MULTIPLY	-9223372036854775808	9223372036854775807	Overflow exception: Value -9223372036854775808 * 9223372036854775807 is not within INT64 range.
+arith	DIVIDE	-9223372036854775808	9223372036854775807	-1
+arith	MODULO	-9223372036854775808	9223372036854775807	-1
+arith	ADD	-9223372036854775808	0	-9223372036854775808
+arith	SUBTRACT	-9223372036854775808	0	-9223372036854775808
+arith	MULTIPLY	-9223372036854775808	0	0
+arith-error	DIVIDE	-9223372036854775808	0	Runtime exception: Divide by zero.
+arith-error	MODULO	-9223372036854775808	0	Runtime exception: Modulo by zero.
+arith	ADD	-9223372036854775808	1	-9223372036854775807
+arith-error	SUBTRACT	-9223372036854775808	1	Overflow exception: Value -9223372036854775808 - 1 is not within INT64 range.
+arith	MULTIPLY	-9223372036854775808	1	-9223372036854775808
+arith	DIVIDE	-9223372036854775808	1	-9223372036854775808
+arith	MODULO	-9223372036854775808	1	0
+arith-error	ADD	-9223372036854775808	-1	Overflow exception: Value -9223372036854775808 + -1 is not within INT64 range.
+arith	SUBTRACT	-9223372036854775808	-1	-9223372036854775807
+arith-error	MULTIPLY	-9223372036854775808	-1	Overflow exception: Value -9223372036854775808 * -1 is not within INT64 range.
+arith-error	DIVIDE	-9223372036854775808	-1	Overflow exception: Value -9223372036854775808 / -1 is not within INT64 range.
+arith-error	MODULO	-9223372036854775808	-1	Overflow exception: Value -9223372036854775808 % -1 is not within INT64 range.
+arith	ADD	-9223372036854775808	2	-9223372036854775806
+arith-error	SUBTRACT	-9223372036854775808	2	Overflow exception: Value -9223372036854775808 - 2 is not within INT64 range.
+arith-error	MULTIPLY	-9223372036854775808	2	Overflow exception: Value -9223372036854775808 * 2 is not within INT64 range.
+arith	DIVIDE	-9223372036854775808	2	-4611686018427387904
+arith	MODULO	-9223372036854775808	2	0
+arith-error	ADD	-9223372036854775808	-2	Overflow exception: Value -9223372036854775808 + -2 is not within INT64 range.
+arith	SUBTRACT	-9223372036854775808	-2	-9223372036854775806
+arith-error	MULTIPLY	-9223372036854775808	-2	Overflow exception: Value -9223372036854775808 * -2 is not within INT64 range.
+arith	DIVIDE	-9223372036854775808	-2	4611686018427387904
+arith	MODULO	-9223372036854775808	-2	0
+arith	ADD	-9223372036854775808	7	-9223372036854775801
+arith-error	SUBTRACT	-9223372036854775808	7	Overflow exception: Value -9223372036854775808 - 7 is not within INT64 range.
+arith-error	MULTIPLY	-9223372036854775808	7	Overflow exception: Value -9223372036854775808 * 7 is not within INT64 range.
+arith	DIVIDE	-9223372036854775808	7	-1317624576693539401
+arith	MODULO	-9223372036854775808	7	-1
+arith-error	ADD	-9223372036854775808	-7	Overflow exception: Value -9223372036854775808 + -7 is not within INT64 range.
+arith	SUBTRACT	-9223372036854775808	-7	-9223372036854775801
+arith-error	MULTIPLY	-9223372036854775808	-7	Overflow exception: Value -9223372036854775808 * -7 is not within INT64 range.
+arith	DIVIDE	-9223372036854775808	-7	1317624576693539401
+arith	MODULO	-9223372036854775808	-7	-1
+arith	ADD	-9223372036854775808	\N	\N
+arith	SUBTRACT	-9223372036854775808	\N	\N
+arith	MULTIPLY	-9223372036854775808	\N	\N
+arith	DIVIDE	-9223372036854775808	\N	\N
+arith	MODULO	-9223372036854775808	\N	\N
+arith	ADD	9223372036854775807	-9223372036854775808	-1
+arith-error	SUBTRACT	9223372036854775807	-9223372036854775808	Overflow exception: Value 9223372036854775807 - -9223372036854775808 is not within INT64 range.
+arith-error	MULTIPLY	9223372036854775807	-9223372036854775808	Overflow exception: Value 9223372036854775807 * -9223372036854775808 is not within INT64 range.
+arith	DIVIDE	9223372036854775807	-9223372036854775808	0
+arith	MODULO	9223372036854775807	-9223372036854775808	9223372036854775807
+arith-error	ADD	9223372036854775807	9223372036854775807	Overflow exception: Value 9223372036854775807 + 9223372036854775807 is not within INT64 range.
+arith	SUBTRACT	9223372036854775807	9223372036854775807	0
+arith-error	MULTIPLY	9223372036854775807	9223372036854775807	Overflow exception: Value 9223372036854775807 * 9223372036854775807 is not within INT64 range.
+arith	DIVIDE	9223372036854775807	9223372036854775807	1
+arith	MODULO	9223372036854775807	9223372036854775807	0
+arith	ADD	9223372036854775807	0	9223372036854775807
+arith	SUBTRACT	9223372036854775807	0	9223372036854775807
+arith	MULTIPLY	9223372036854775807	0	0
+arith-error	DIVIDE	9223372036854775807	0	Runtime exception: Divide by zero.
+arith-error	MODULO	9223372036854775807	0	Runtime exception: Modulo by zero.
+arith-error	ADD	9223372036854775807	1	Overflow exception: Value 9223372036854775807 + 1 is not within INT64 range.
+arith	SUBTRACT	9223372036854775807	1	9223372036854775806
+arith	MULTIPLY	9223372036854775807	1	9223372036854775807
+arith	DIVIDE	9223372036854775807	1	9223372036854775807
+arith	MODULO	9223372036854775807	1	0
+arith	ADD	9223372036854775807	-1	9223372036854775806
+arith-error	SUBTRACT	9223372036854775807	-1	Overflow exception: Value 9223372036854775807 - -1 is not within INT64 range.
+arith	MULTIPLY	9223372036854775807	-1	-9223372036854775807
+arith	DIVIDE	9223372036854775807	-1	-9223372036854775807
+arith	MODULO	9223372036854775807	-1	0
+arith-error	ADD	9223372036854775807	2	Overflow exception: Value 9223372036854775807 + 2 is not within INT64 range.
+arith	SUBTRACT	9223372036854775807	2	9223372036854775805
+arith-error	MULTIPLY	9223372036854775807	2	Overflow exception: Value 9223372036854775807 * 2 is not within INT64 range.
+arith	DIVIDE	9223372036854775807	2	4611686018427387903
+arith	MODULO	9223372036854775807	2	1
+arith	ADD	9223372036854775807	-2	9223372036854775805
+arith-error	SUBTRACT	9223372036854775807	-2	Overflow exception: Value 9223372036854775807 - -2 is not within INT64 range.
+arith-error	MULTIPLY	9223372036854775807	-2	Overflow exception: Value 9223372036854775807 * -2 is not within INT64 range.
+arith	DIVIDE	9223372036854775807	-2	-4611686018427387903
+arith	MODULO	9223372036854775807	-2	1
+arith-error	ADD	9223372036854775807	7	Overflow exception: Value 9223372036854775807 + 7 is not within INT64 range.
+arith	SUBTRACT	9223372036854775807	7	9223372036854775800
+arith-error	MULTIPLY	9223372036854775807	7	Overflow exception: Value 9223372036854775807 * 7 is not within INT64 range.
+arith	DIVIDE	9223372036854775807	7	1317624576693539401
+arith	MODULO	9223372036854775807	7	0
+arith	ADD	9223372036854775807	-7	9223372036854775800
+arith-error	SUBTRACT	9223372036854775807	-7	Overflow exception: Value 9223372036854775807 - -7 is not within INT64 range.
+arith-error	MULTIPLY	9223372036854775807	-7	Overflow exception: Value 9223372036854775807 * -7 is not within INT64 range.
+arith	DIVIDE	9223372036854775807	-7	-1317624576693539401
+arith	MODULO	9223372036854775807	-7	0
+arith	ADD	9223372036854775807	\N	\N
+arith	SUBTRACT	9223372036854775807	\N	\N
+arith	MULTIPLY	9223372036854775807	\N	\N
+arith	DIVIDE	9223372036854775807	\N	\N
+arith	MODULO	9223372036854775807	\N	\N
+arith	ADD	0	-9223372036854775808	-9223372036854775808
+arith-error	SUBTRACT	0	-9223372036854775808	Overflow exception: Value 0 - -9223372036854775808 is not within INT64 range.
+arith	MULTIPLY	0	-9223372036854775808	0
+arith	DIVIDE	0	-9223372036854775808	0
+arith	MODULO	0	-9223372036854775808	0
+arith	ADD	0	9223372036854775807	9223372036854775807
+arith	SUBTRACT	0	9223372036854775807	-9223372036854775807
+arith	MULTIPLY	0	9223372036854775807	0
+arith	DIVIDE	0	9223372036854775807	0
+arith	MODULO	0	9223372036854775807	0
+arith	ADD	0	0	0
+arith	SUBTRACT	0	0	0
+arith	MULTIPLY	0	0	0
+arith-error	DIVIDE	0	0	Runtime exception: Divide by zero.
+arith-error	MODULO	0	0	Runtime exception: Modulo by zero.
+arith	ADD	0	1	1
+arith	SUBTRACT	0	1	-1
+arith	MULTIPLY	0	1	0
+arith	DIVIDE	0	1	0
+arith	MODULO	0	1	0
+arith	ADD	0	-1	-1
+arith	SUBTRACT	0	-1	1
+arith	MULTIPLY	0	-1	0
+arith	DIVIDE	0	-1	0
+arith	MODULO	0	-1	0
+arith	ADD	0	2	2
+arith	SUBTRACT	0	2	-2
+arith	MULTIPLY	0	2	0
+arith	DIVIDE	0	2	0
+arith	MODULO	0	2	0
+arith	ADD	0	-2	-2
+arith	SUBTRACT	0	-2	2
+arith	MULTIPLY	0	-2	0
+arith	DIVIDE	0	-2	0
+arith	MODULO	0	-2	0
+arith	ADD	0	7	7
+arith	SUBTRACT	0	7	-7
+arith	MULTIPLY	0	7	0
+arith	DIVIDE	0	7	0
+arith	MODULO	0	7	0
+arith	ADD	0	-7	-7
+arith	SUBTRACT	0	-7	7
+arith	MULTIPLY	0	-7	0
+arith	DIVIDE	0	-7	0
+arith	MODULO	0	-7	0
+arith	ADD	0	\N	\N
+arith	SUBTRACT	0	\N	\N
+arith	MULTIPLY	0	\N	\N
+arith	DIVIDE	0	\N	\N
+arith	MODULO	0	\N	\N
+arith	ADD	1	-9223372036854775808	-9223372036854775807
+arith-error	SUBTRACT	1	-9223372036854775808	Overflow exception: Value 1 - -9223372036854775808 is not within INT64 range.
+arith	MULTIPLY	1	-9223372036854775808	-9223372036854775808
+arith	DIVIDE	1	-9223372036854775808	0
+arith	MODULO	1	-9223372036854775808	1
+arith-error	ADD	1	9223372036854775807	Overflow exception: Value 1 + 9223372036854775807 is not within INT64 range.
+arith	SUBTRACT	1	9223372036854775807	-9223372036854775806
+arith	MULTIPLY	1	9223372036854775807	9223372036854775807
+arith	DIVIDE	1	9223372036854775807	0
+arith	MODULO	1	9223372036854775807	1
+arith	ADD	1	0	1
+arith	SUBTRACT	1	0	1
+arith	MULTIPLY	1	0	0
+arith-error	DIVIDE	1	0	Runtime exception: Divide by zero.
+arith-error	MODULO	1	0	Runtime exception: Modulo by zero.
+arith	ADD	1	1	2
+arith	SUBTRACT	1	1	0
+arith	MULTIPLY	1	1	1
+arith	DIVIDE	1	1	1
+arith	MODULO	1	1	0
+arith	ADD	1	-1	0
+arith	SUBTRACT	1	-1	2
+arith	MULTIPLY	1	-1	-1
+arith	DIVIDE	1	-1	-1
+arith	MODULO	1	-1	0
+arith	ADD	1	2	3
+arith	SUBTRACT	1	2	-1
+arith	MULTIPLY	1	2	2
+arith	DIVIDE	1	2	0
+arith	MODULO	1	2	1
+arith	ADD	1	-2	-1
+arith	SUBTRACT	1	-2	3
+arith	MULTIPLY	1	-2	-2
+arith	DIVIDE	1	-2	0
+arith	MODULO	1	-2	1
+arith	ADD	1	7	8
+arith	SUBTRACT	1	7	-6
+arith	MULTIPLY	1	7	7
+arith	DIVIDE	1	7	0
+arith	MODULO	1	7	1
+arith	ADD	1	-7	-6
+arith	SUBTRACT	1	-7	8
+arith	MULTIPLY	1	-7	-7
+arith	DIVIDE	1	-7	0
+arith	MODULO	1	-7	1
+arith	ADD	1	\N	\N
+arith	SUBTRACT	1	\N	\N
+arith	MULTIPLY	1	\N	\N
+arith	DIVIDE	1	\N	\N
+arith	MODULO	1	\N	\N
+arith-error	ADD	-1	-9223372036854775808	Overflow exception: Value -1 + -9223372036854775808 is not within INT64 range.
+arith	SUBTRACT	-1	-9223372036854775808	9223372036854775807
+arith-error	MULTIPLY	-1	-9223372036854775808	Overflow exception: Value -1 * -9223372036854775808 is not within INT64 range.
+arith	DIVIDE	-1	-9223372036854775808	0
+arith	MODULO	-1	-9223372036854775808	-1
+arith	ADD	-1	9223372036854775807	9223372036854775806
+arith	SUBTRACT	-1	9223372036854775807	-9223372036854775808
+arith	MULTIPLY	-1	9223372036854775807	-9223372036854775807
+arith	DIVIDE	-1	9223372036854775807	0
+arith	MODULO	-1	9223372036854775807	-1
+arith	ADD	-1	0	-1
+arith	SUBTRACT	-1	0	-1
+arith	MULTIPLY	-1	0	0
+arith-error	DIVIDE	-1	0	Runtime exception: Divide by zero.
+arith-error	MODULO	-1	0	Runtime exception: Modulo by zero.
+arith	ADD	-1	1	0
+arith	SUBTRACT	-1	1	-2
+arith	MULTIPLY	-1	1	-1
+arith	DIVIDE	-1	1	-1
+arith	MODULO	-1	1	0
+arith	ADD	-1	-1	-2
+arith	SUBTRACT	-1	-1	0
+arith	MULTIPLY	-1	-1	1
+arith	DIVIDE	-1	-1	1
+arith	MODULO	-1	-1	0
+arith	ADD	-1	2	1
+arith	SUBTRACT	-1	2	-3
+arith	MULTIPLY	-1	2	-2
+arith	DIVIDE	-1	2	0
+arith	MODULO	-1	2	-1
+arith	ADD	-1	-2	-3
+arith	SUBTRACT	-1	-2	1
+arith	MULTIPLY	-1	-2	2
+arith	DIVIDE	-1	-2	0
+arith	MODULO	-1	-2	-1
+arith	ADD	-1	7	6
+arith	SUBTRACT	-1	7	-8
+arith	MULTIPLY	-1	7	-7
+arith	DIVIDE	-1	7	0
+arith	MODULO	-1	7	-1
+arith	ADD	-1	-7	-8
+arith	SUBTRACT	-1	-7	6
+arith	MULTIPLY	-1	-7	7
+arith	DIVIDE	-1	-7	0
+arith	MODULO	-1	-7	-1
+arith	ADD	-1	\N	\N
+arith	SUBTRACT	-1	\N	\N
+arith	MULTIPLY	-1	\N	\N
+arith	DIVIDE	-1	\N	\N
+arith	MODULO	-1	\N	\N
+arith	ADD	2	-9223372036854775808	-9223372036854775806
+arith-error	SUBTRACT	2	-9223372036854775808	Overflow exception: Value 2 - -9223372036854775808 is not within INT64 range.
+arith-error	MULTIPLY	2	-9223372036854775808	Overflow exception: Value 2 * -9223372036854775808 is not within INT64 range.
+arith	DIVIDE	2	-9223372036854775808	0
+arith	MODULO	2	-9223372036854775808	2
+arith-error	ADD	2	9223372036854775807	Overflow exception: Value 2 + 9223372036854775807 is not within INT64 range.
+arith	SUBTRACT	2	9223372036854775807	-9223372036854775805
+arith-error	MULTIPLY	2	9223372036854775807	Overflow exception: Value 2 * 9223372036854775807 is not within INT64 range.
+arith	DIVIDE	2	9223372036854775807	0
+arith	MODULO	2	9223372036854775807	2
+arith	ADD	2	0	2
+arith	SUBTRACT	2	0	2
+arith	MULTIPLY	2	0	0
+arith-error	DIVIDE	2	0	Runtime exception: Divide by zero.
+arith-error	MODULO	2	0	Runtime exception: Modulo by zero.
+arith	ADD	2	1	3
+arith	SUBTRACT	2	1	1
+arith	MULTIPLY	2	1	2
+arith	DIVIDE	2	1	2
+arith	MODULO	2	1	0
+arith	ADD	2	-1	1
+arith	SUBTRACT	2	-1	3
+arith	MULTIPLY	2	-1	-2
+arith	DIVIDE	2	-1	-2
+arith	MODULO	2	-1	0
+arith	ADD	2	2	4
+arith	SUBTRACT	2	2	0
+arith	MULTIPLY	2	2	4
+arith	DIVIDE	2	2	1
+arith	MODULO	2	2	0
+arith	ADD	2	-2	0
+arith	SUBTRACT	2	-2	4
+arith	MULTIPLY	2	-2	-4
+arith	DIVIDE	2	-2	-1
+arith	MODULO	2	-2	0
+arith	ADD	2	7	9
+arith	SUBTRACT	2	7	-5
+arith	MULTIPLY	2	7	14
+arith	DIVIDE	2	7	0
+arith	MODULO	2	7	2
+arith	ADD	2	-7	-5
+arith	SUBTRACT	2	-7	9
+arith	MULTIPLY	2	-7	-14
+arith	DIVIDE	2	-7	0
+arith	MODULO	2	-7	2
+arith	ADD	2	\N	\N
+arith	SUBTRACT	2	\N	\N
+arith	MULTIPLY	2	\N	\N
+arith	DIVIDE	2	\N	\N
+arith	MODULO	2	\N	\N
+arith-error	ADD	-2	-9223372036854775808	Overflow exception: Value -2 + -9223372036854775808 is not within INT64 range.
+arith	SUBTRACT	-2	-9223372036854775808	9223372036854775806
+arith-error	MULTIPLY	-2	-9223372036854775808	Overflow exception: Value -2 * -9223372036854775808 is not within INT64 range.
+arith	DIVIDE	-2	-9223372036854775808	0
+arith	MODULO	-2	-9223372036854775808	-2
+arith	ADD	-2	9223372036854775807	9223372036854775805
+arith-error	SUBTRACT	-2	9223372036854775807	Overflow exception: Value -2 - 9223372036854775807 is not within INT64 range.
+arith-error	MULTIPLY	-2	9223372036854775807	Overflow exception: Value -2 * 9223372036854775807 is not within INT64 range.
+arith	DIVIDE	-2	9223372036854775807	0
+arith	MODULO	-2	9223372036854775807	-2
+arith	ADD	-2	0	-2
+arith	SUBTRACT	-2	0	-2
+arith	MULTIPLY	-2	0	0
+arith-error	DIVIDE	-2	0	Runtime exception: Divide by zero.
+arith-error	MODULO	-2	0	Runtime exception: Modulo by zero.
+arith	ADD	-2	1	-1
+arith	SUBTRACT	-2	1	-3
+arith	MULTIPLY	-2	1	-2
+arith	DIVIDE	-2	1	-2
+arith	MODULO	-2	1	0
+arith	ADD	-2	-1	-3
+arith	SUBTRACT	-2	-1	-1
+arith	MULTIPLY	-2	-1	2
+arith	DIVIDE	-2	-1	2
+arith	MODULO	-2	-1	0
+arith	ADD	-2	2	0
+arith	SUBTRACT	-2	2	-4
+arith	MULTIPLY	-2	2	-4
+arith	DIVIDE	-2	2	-1
+arith	MODULO	-2	2	0
+arith	ADD	-2	-2	-4
+arith	SUBTRACT	-2	-2	0
+arith	MULTIPLY	-2	-2	4
+arith	DIVIDE	-2	-2	1
+arith	MODULO	-2	-2	0
+arith	ADD	-2	7	5
+arith	SUBTRACT	-2	7	-9
+arith	MULTIPLY	-2	7	-14
+arith	DIVIDE	-2	7	0
+arith	MODULO	-2	7	-2
+arith	ADD	-2	-7	-9
+arith	SUBTRACT	-2	-7	5
+arith	MULTIPLY	-2	-7	14
+arith	DIVIDE	-2	-7	0
+arith	MODULO	-2	-7	-2
+arith	ADD	-2	\N	\N
+arith	SUBTRACT	-2	\N	\N
+arith	MULTIPLY	-2	\N	\N
+arith	DIVIDE	-2	\N	\N
+arith	MODULO	-2	\N	\N
+arith	ADD	7	-9223372036854775808	-9223372036854775801
+arith-error	SUBTRACT	7	-9223372036854775808	Overflow exception: Value 7 - -9223372036854775808 is not within INT64 range.
+arith-error	MULTIPLY	7	-9223372036854775808	Overflow exception: Value 7 * -9223372036854775808 is not within INT64 range.
+arith	DIVIDE	7	-9223372036854775808	0
+arith	MODULO	7	-9223372036854775808	7
+arith-error	ADD	7	9223372036854775807	Overflow exception: Value 7 + 9223372036854775807 is not within INT64 range.
+arith	SUBTRACT	7	9223372036854775807	-9223372036854775800
+arith-error	MULTIPLY	7	9223372036854775807	Overflow exception: Value 7 * 9223372036854775807 is not within INT64 range.
+arith	DIVIDE	7	9223372036854775807	0
+arith	MODULO	7	9223372036854775807	7
+arith	ADD	7	0	7
+arith	SUBTRACT	7	0	7
+arith	MULTIPLY	7	0	0
+arith-error	DIVIDE	7	0	Runtime exception: Divide by zero.
+arith-error	MODULO	7	0	Runtime exception: Modulo by zero.
+arith	ADD	7	1	8
+arith	SUBTRACT	7	1	6
+arith	MULTIPLY	7	1	7
+arith	DIVIDE	7	1	7
+arith	MODULO	7	1	0
+arith	ADD	7	-1	6
+arith	SUBTRACT	7	-1	8
+arith	MULTIPLY	7	-1	-7
+arith	DIVIDE	7	-1	-7
+arith	MODULO	7	-1	0
+arith	ADD	7	2	9
+arith	SUBTRACT	7	2	5
+arith	MULTIPLY	7	2	14
+arith	DIVIDE	7	2	3
+arith	MODULO	7	2	1
+arith	ADD	7	-2	5
+arith	SUBTRACT	7	-2	9
+arith	MULTIPLY	7	-2	-14
+arith	DIVIDE	7	-2	-3
+arith	MODULO	7	-2	1
+arith	ADD	7	7	14
+arith	SUBTRACT	7	7	0
+arith	MULTIPLY	7	7	49
+arith	DIVIDE	7	7	1
+arith	MODULO	7	7	0
+arith	ADD	7	-7	0
+arith	SUBTRACT	7	-7	14
+arith	MULTIPLY	7	-7	-49
+arith	DIVIDE	7	-7	-1
+arith	MODULO	7	-7	0
+arith	ADD	7	\N	\N
+arith	SUBTRACT	7	\N	\N
+arith	MULTIPLY	7	\N	\N
+arith	DIVIDE	7	\N	\N
+arith	MODULO	7	\N	\N
+arith-error	ADD	-7	-9223372036854775808	Overflow exception: Value -7 + -9223372036854775808 is not within INT64 range.
+arith	SUBTRACT	-7	-9223372036854775808	9223372036854775801
+arith-error	MULTIPLY	-7	-9223372036854775808	Overflow exception: Value -7 * -9223372036854775808 is not within INT64 range.
+arith	DIVIDE	-7	-9223372036854775808	0
+arith	MODULO	-7	-9223372036854775808	-7
+arith	ADD	-7	9223372036854775807	9223372036854775800
+arith-error	SUBTRACT	-7	9223372036854775807	Overflow exception: Value -7 - 9223372036854775807 is not within INT64 range.
+arith-error	MULTIPLY	-7	9223372036854775807	Overflow exception: Value -7 * 9223372036854775807 is not within INT64 range.
+arith	DIVIDE	-7	9223372036854775807	0
+arith	MODULO	-7	9223372036854775807	-7
+arith	ADD	-7	0	-7
+arith	SUBTRACT	-7	0	-7
+arith	MULTIPLY	-7	0	0
+arith-error	DIVIDE	-7	0	Runtime exception: Divide by zero.
+arith-error	MODULO	-7	0	Runtime exception: Modulo by zero.
+arith	ADD	-7	1	-6
+arith	SUBTRACT	-7	1	-8
+arith	MULTIPLY	-7	1	-7
+arith	DIVIDE	-7	1	-7
+arith	MODULO	-7	1	0
+arith	ADD	-7	-1	-8
+arith	SUBTRACT	-7	-1	-6
+arith	MULTIPLY	-7	-1	7
+arith	DIVIDE	-7	-1	7
+arith	MODULO	-7	-1	0
+arith	ADD	-7	2	-5
+arith	SUBTRACT	-7	2	-9
+arith	MULTIPLY	-7	2	-14
+arith	DIVIDE	-7	2	-3
+arith	MODULO	-7	2	-1
+arith	ADD	-7	-2	-9
+arith	SUBTRACT	-7	-2	-5
+arith	MULTIPLY	-7	-2	14
+arith	DIVIDE	-7	-2	3
+arith	MODULO	-7	-2	-1
+arith	ADD	-7	7	0
+arith	SUBTRACT	-7	7	-14
+arith	MULTIPLY	-7	7	-49
+arith	DIVIDE	-7	7	-1
+arith	MODULO	-7	7	0
+arith	ADD	-7	-7	-14
+arith	SUBTRACT	-7	-7	0
+arith	MULTIPLY	-7	-7	49
+arith	DIVIDE	-7	-7	1
+arith	MODULO	-7	-7	0
+arith	ADD	-7	\N	\N
+arith	SUBTRACT	-7	\N	\N
+arith	MULTIPLY	-7	\N	\N
+arith	DIVIDE	-7	\N	\N
+arith	MODULO	-7	\N	\N
+arith	ADD	\N	-9223372036854775808	\N
+arith	SUBTRACT	\N	-9223372036854775808	\N
+arith	MULTIPLY	\N	-9223372036854775808	\N
+arith	DIVIDE	\N	-9223372036854775808	\N
+arith	MODULO	\N	-9223372036854775808	\N
+arith	ADD	\N	9223372036854775807	\N
+arith	SUBTRACT	\N	9223372036854775807	\N
+arith	MULTIPLY	\N	9223372036854775807	\N
+arith	DIVIDE	\N	9223372036854775807	\N
+arith	MODULO	\N	9223372036854775807	\N
+arith	ADD	\N	0	\N
+arith	SUBTRACT	\N	0	\N
+arith	MULTIPLY	\N	0	\N
+arith	DIVIDE	\N	0	\N
+arith	MODULO	\N	0	\N
+arith	ADD	\N	1	\N
+arith	SUBTRACT	\N	1	\N
+arith	MULTIPLY	\N	1	\N
+arith	DIVIDE	\N	1	\N
+arith	MODULO	\N	1	\N
+arith	ADD	\N	-1	\N
+arith	SUBTRACT	\N	-1	\N
+arith	MULTIPLY	\N	-1	\N
+arith	DIVIDE	\N	-1	\N
+arith	MODULO	\N	-1	\N
+arith	ADD	\N	2	\N
+arith	SUBTRACT	\N	2	\N
+arith	MULTIPLY	\N	2	\N
+arith	DIVIDE	\N	2	\N
+arith	MODULO	\N	2	\N
+arith	ADD	\N	-2	\N
+arith	SUBTRACT	\N	-2	\N
+arith	MULTIPLY	\N	-2	\N
+arith	DIVIDE	\N	-2	\N
+arith	MODULO	\N	-2	\N
+arith	ADD	\N	7	\N
+arith	SUBTRACT	\N	7	\N
+arith	MULTIPLY	\N	7	\N
+arith	DIVIDE	\N	7	\N
+arith	MODULO	\N	7	\N
+arith	ADD	\N	-7	\N
+arith	SUBTRACT	\N	-7	\N
+arith	MULTIPLY	\N	-7	\N
+arith	DIVIDE	\N	-7	\N
+arith	MODULO	\N	-7	\N
+arith	ADD	\N	\N	\N
+arith	SUBTRACT	\N	\N	\N
+arith	MULTIPLY	\N	\N	\N
+arith	DIVIDE	\N	\N	\N
+arith	MODULO	\N	\N	\N
+negate-error	-9223372036854775808	Overflow exception: Value -9223372036854775808 cannot be negated within INT64 range.
+negate	9223372036854775807	-9223372036854775807
+negate	0	0
+negate	1	-1
+negate	-1	1
+negate	2	-2
+negate	-2	2
+negate	7	-7
+negate	-7	7
+negate	\N	\N
+arith-first-error	Runtime exception: Divide by zero.
+case-string	0	small
+case-string	1	small
+case-string	2	pos
+case-string	3	neg
+case-string	4	pos
+case-string	5	neg
+case-string	6	pos
+case-string	7	pos
+case-string	8	neg
+case-int64	0	0
+case-int64	1	0
+case-int64	2	9223372036854775807
+case-int64	3	0
+case-int64	4	\N
+case-int64	5	\N
+case-int64	6	0
+case-int64	7	\N
+case-int64	8	-7
 contains	0	0	false
 contains	0	1	false
 contains	0	2	false

@@ -153,6 +153,7 @@ public final class ParserContracts {
           ast("ParsedFunctionExpression", "LBJ-parser-parsed-function-expression"),
           ast("ParsedLambdaExpression", "LBJ-parser-parsed-lambda-expression"),
           ast("ParsedSubqueryExpression", "LBJ-parser-parsed-subquery-expression"),
+          ast("ParsedCaseExpression", "LBJ-parser-parsed-case-expression"),
           implemented(AREA, "SubqueryType", "LBJ-parser-subquery-type", Set.of(), NATIVE_CODES),
           implemented(AREA, "ExpressionType", "LBJ-parser-expression-type", Set.of(), NATIVE_CODES),
           implemented(

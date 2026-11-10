@@ -108,7 +108,8 @@ public final class RowReferenceEvaluator {
   /**
    * Evaluates {@code expression} over a row keyed by unique name.
    *
-   * @throws FunctionValueException for an unparsable date string
+   * @throws FunctionValueException for an unparsable date string, an arithmetic overflow or a zero
+   *     divisor
    */
   public static Object evaluate(BoundExpression expression, Map<String, Object> row) {
     if (row.containsKey(expression.uniqueName())) {
@@ -117,6 +118,18 @@ public final class RowReferenceEvaluator {
     return switch (expression) {
       case LiteralExpression literal -> literal(literal.value());
       case ScalarFunctionExpression function -> function(function, row);
+      case BoundExpression.CaseExpression caseExpression -> {
+        // Only the branch a row reaches is evaluated; a null WHEN is no match.
+        BoundExpression branch = caseExpression.elseExpression();
+        for (BoundExpression.CaseExpression.Alternative alternative :
+            caseExpression.alternatives()) {
+          if (Boolean.TRUE.equals(evaluate(alternative.when(), row))) {
+            branch = alternative.then();
+            break;
+          }
+        }
+        yield evaluate(branch, row);
+      }
       case BoundExpression.NodeExpression node -> {
         // Native PatternExpressionEvaluator: _ID, _LABEL, then every property; null with _ID.
         Object id = evaluate(node.internalId(), row);
@@ -182,6 +195,13 @@ public final class RowReferenceEvaluator {
           }
           continue;
         }
+        if (node instanceof BoundExpression.CaseExpression caseExpression) {
+          BatchOutcome failed = caseBatch(caseExpression, rows);
+          if (failed != null) {
+            return failed;
+          }
+          continue;
+        }
         for (int i = 0; i < rows.size(); i++) {
           try {
             evaluate(node, rows.get(i));
@@ -196,6 +216,51 @@ public final class RowReferenceEvaluator {
       values.add(evaluate(expression, row));
     }
     return new BatchOutcome(values, -1, null, null);
+  }
+
+  /**
+   * The first failure of a {@code CASE} over {@code rows}, or {@code null}: each WHEN over the rows
+   * no earlier WHEN matched, then its THEN over its matches, in alternative order, then the ELSE
+   * over the rest, each by the batch protocol over its own rows.
+   */
+  private static BatchOutcome caseBatch(
+      BoundExpression.CaseExpression caseExpression, List<Map<String, Object>> rows) {
+    List<Integer> remaining = new ArrayList<>();
+    for (int i = 0; i < rows.size(); i++) {
+      remaining.add(i);
+    }
+    for (BoundExpression.CaseExpression.Alternative alternative : caseExpression.alternatives()) {
+      BatchOutcome when = subBatch(alternative.when(), rows, remaining);
+      if (when.failed()) {
+        return when;
+      }
+      List<Integer> matched = new ArrayList<>();
+      List<Integer> rest = new ArrayList<>();
+      for (int j = 0; j < remaining.size(); j++) {
+        (Boolean.TRUE.equals(when.values().get(j)) ? matched : rest).add(remaining.get(j));
+      }
+      BatchOutcome then = subBatch(alternative.then(), rows, matched);
+      if (then.failed()) {
+        return then;
+      }
+      remaining = rest;
+    }
+    BatchOutcome otherwise = subBatch(caseExpression.elseExpression(), rows, remaining);
+    return otherwise.failed() ? otherwise : null;
+  }
+
+  /** {@link #evaluateBatch} over the rows at {@code indexes}, failures mapped back to them. */
+  private static BatchOutcome subBatch(
+      BoundExpression expression, List<Map<String, Object>> rows, List<Integer> indexes) {
+    List<Map<String, Object>> subset = new ArrayList<>(indexes.size());
+    for (int index : indexes) {
+      subset.add(rows.get(index));
+    }
+    BatchOutcome outcome = evaluateBatch(expression, subset);
+    return outcome.failed()
+        ? new BatchOutcome(
+            null, indexes.get(outcome.failedRow()), outcome.failedNode(), outcome.failure())
+        : outcome;
   }
 
   /** The bounded child batch of a list lambda's body, in elements. */
@@ -246,8 +311,13 @@ public final class RowReferenceEvaluator {
       return;
     }
     // A list lambda is one node: its body runs per element inside it, over the element's bindings.
+    // A CASE is one node too: its branches run inside it over their own rows.
     List<BoundExpression> children =
-        isListLambda(expression) ? expression.children().subList(0, 1) : expression.children();
+        isListLambda(expression)
+            ? expression.children().subList(0, 1)
+            : expression instanceof BoundExpression.CaseExpression
+                ? List.of()
+                : expression.children();
     for (BoundExpression child : children) {
       postOrder(child, inputs, out);
     }
@@ -341,12 +411,27 @@ public final class RowReferenceEvaluator {
         }
         return result == ScalarFunctions.NULL ? null : result == ScalarFunctions.TRUE;
       }
+      case OR -> {
+        // Both children are evaluated, as native does: no short-circuit.
+        byte result = ScalarFunctions.FALSE;
+        for (BoundExpression child : function.children()) {
+          result = ScalarFunctions.or(result, truth(evaluate(child, row)));
+        }
+        return result == ScalarFunctions.NULL ? null : result == ScalarFunctions.TRUE;
+      }
       case NOT -> {
         byte result = ScalarFunctions.not(truth(evaluate(function.children().getFirst(), row)));
         return result == ScalarFunctions.NULL ? null : result == ScalarFunctions.TRUE;
       }
       case IS_NOT_NULL -> {
         return ScalarFunctions.isNotNull(evaluate(function.children().getFirst(), row) == null);
+      }
+      case IS_NULL -> {
+        return ScalarFunctions.isNull(evaluate(function.children().getFirst(), row) == null);
+      }
+      case NEGATE -> {
+        Object operand = evaluate(function.children().getFirst(), row);
+        return operand == null ? null : ScalarFunctions.negate((Long) operand);
       }
       case TO_DATE -> {
         Object text = evaluate(function.children().getFirst(), row);
@@ -368,6 +453,12 @@ public final class RowReferenceEvaluator {
     Object right = evaluate(function.children().get(1), row);
     if (left == null || right == null) {
       return null;
+    }
+    switch (implementation) {
+      case ADD, SUBTRACT, MULTIPLY, DIVIDE, MODULO -> {
+        return ScalarFunctions.arithmetic(implementation, (Long) left, (Long) right);
+      }
+      default -> {}
     }
     if (implementation == ScalarImplementation.CONTAINS) {
       byte[] haystack = ((Str) left).bytes();

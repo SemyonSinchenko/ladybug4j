@@ -2195,28 +2195,116 @@
       }
     },
     {
-      "id": "unsupported-arithmetic-operator",
-      "intent": "unsupported",
-      "query": "MATCH (a:Person) RETURN a.x + 2",
-      "feature": "ARITHMETIC_OPERATOR",
-      "span": "a.x + 2",
+      "id": "arithmetic-left-deep-add-subtract",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) RETURN a.ID + 1 - a.ID",
       "oracle": {
         "outcome": "parsed",
-        "message": "Binder exception: Cannot find property x for a.",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "-(+(a.ID,1),a.ID)"
+        ]
+      }
+    },
+    {
+      "id": "arithmetic-mixed-precedence",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) RETURN a.ID + a.ID * 2 % 3, a.ID/2",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "+(a.ID,%(*(a.ID,2),3))",
+          "/(a.ID,2)"
+        ]
+      }
+    },
+    {
+      "id": "arithmetic-power",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) RETURN a.ID ^ 2",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "^(CAST(a.ID, DOUBLE),CAST(2, DOUBLE))"
+        ]
+      }
+    },
+    {
+      "id": "arithmetic-double-negation",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) RETURN - - a.ID, -a.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "NEGATE(NEGATE(a.ID))",
+          "NEGATE(a.ID)"
+        ]
+      }
+    },
+    {
+      "id": "arithmetic-negative-literal",
+      "intent": "parsed",
+      "query": "RETURN -5, - -5",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "-5",
+          "5"
+        ]
+      }
+    },
+    {
+      "id": "arithmetic-identity-keeps-raw-name",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) RETURN a.ID + 0, a.ID  *  1",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "+(a.ID,0)",
+          "*(a.ID,1)"
+        ]
+      }
+    },
+    {
+      "id": "unsupported-unary-operator",
+      "intent": "unsupported",
+      "query": "RETURN 5!",
+      "feature": "UNARY_OPERATOR",
+      "span": "5!",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
         "line": 0,
         "offset": 0,
         "columns": null
       }
     },
     {
-      "id": "unsupported-unary-operator",
+      "id": "unsupported-factorial-under-negation",
       "intent": "unsupported",
-      "query": "MATCH (a:Person) RETURN -a.x",
+      "query": "MATCH (a:Person) RETURN -a.ID!",
       "feature": "UNARY_OPERATOR",
-      "span": "-a.x",
+      "span": "a.ID!",
       "oracle": {
         "outcome": "parsed",
-        "message": "Binder exception: Cannot find property x for a.",
+        "message": null,
         "line": 0,
         "offset": 0,
         "columns": null
@@ -2325,17 +2413,59 @@
       }
     },
     {
-      "id": "unsupported-case-expression",
-      "intent": "unsupported",
-      "query": "RETURN CASE WHEN true THEN 1 END",
-      "feature": "CASE_EXPRESSION",
-      "span": "CASE WHEN true THEN 1 END",
+      "id": "case-searched",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) RETURN CASE WHEN a.ID > 1 THEN 'big' ELSE 'small' END",
       "oracle": {
         "outcome": "parsed",
         "message": null,
         "line": 0,
         "offset": 0,
-        "columns": null
+        "columns": [
+          "CASE WHEN GREATER_THAN(a.ID,1) THEN big ELSE small"
+        ]
+      }
+    },
+    {
+      "id": "case-simple",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) RETURN CASE a.ID WHEN 1 THEN 'one' WHEN 2 THEN 'two' END",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "CASE WHEN EQUALS(a.ID,1) THEN oneWHEN EQUALS(a.ID,2) THEN two ELSE "
+        ]
+      }
+    },
+    {
+      "id": "case-without-else",
+      "intent": "parsed",
+      "query": "RETURN CASE WHEN true THEN 1 END",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "1"
+        ]
+      }
+    },
+    {
+      "id": "case-raw-name-keeps-whitespace",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) RETURN CASE  WHEN a.ID > 1 THEN 1 END",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "CASE WHEN GREATER_THAN(a.ID,1) THEN 1 ELSE "
+        ]
       }
     },
     {

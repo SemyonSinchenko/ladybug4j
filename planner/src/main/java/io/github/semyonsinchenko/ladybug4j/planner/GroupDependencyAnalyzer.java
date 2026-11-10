@@ -81,7 +81,9 @@ final class GroupDependencyAnalyzer {
       case LiteralExpression literal -> {}
       // A lambda body reads its variables, which belong to no group, and its captured values. A
       // subquery reads every query node's internal ID and its predicate (native visitSubquery).
-      case BoundExpression.LambdaExpression _, BoundExpression.SubqueryExpression _ -> {
+      case BoundExpression.LambdaExpression _,
+          BoundExpression.SubqueryExpression _,
+          BoundExpression.CaseExpression _ -> {
         for (BoundExpression child : expression.children()) {
           visit(schema, child, out);
         }
@@ -134,7 +136,8 @@ final class GroupDependencyAnalyzer {
           AggregateFunctionExpression _,
           BoundExpression.PathExpression _,
           BoundExpression.LambdaExpression _,
-          BoundExpression.SubqueryExpression _ -> {
+          BoundExpression.SubqueryExpression _,
+          BoundExpression.CaseExpression _ -> {
         for (BoundExpression child : expression.children()) {
           collect(schema, child, out);
         }

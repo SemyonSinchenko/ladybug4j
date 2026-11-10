@@ -3,7 +3,6 @@ package io.github.semyonsinchenko.ladybug4j.expression;
 import static io.github.semyonsinchenko.ladybug4j.expression.Descriptions.call;
 import static io.github.semyonsinchenko.ladybug4j.expression.Descriptions.literal;
 import static io.github.semyonsinchenko.ladybug4j.expression.Descriptions.ref;
-import static io.github.semyonsinchenko.ladybug4j.expression.Descriptions.source;
 import static io.github.semyonsinchenko.ladybug4j.expression.Descriptions.string;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -12,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.testing.TestVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import java.util.ArrayList;
@@ -108,32 +106,6 @@ class EvaluatorLifecycleTest {
       assertTrue(failure.getMessage().contains("AND("), failure.getMessage());
       // The children created before the failure were closed; their owners stay with the scope.
       assertTrue(batch.ownersAllocated() > before);
-    }
-  }
-
-  @Test
-  void placeholderFamiliesFailBeforeAnyAllocation() {
-    try (Batch batch = new Batch()) {
-      int chunk = batch.addChunk(4);
-      long owners = batch.ownersAllocated();
-      long bytes = batch.governor.metrics().currentBytes();
-      for (EvaluatorFamily family : List.of(EvaluatorFamily.CASE_ELSE)) {
-        ExpressionDescription tree =
-            call(
-                "AND",
-                call(
-                    "EQUALS", ref(LogicalTypeId.INT64, chunk, 0), literal(LogicalTypeId.INT64, 1L)),
-                call(
-                    "IS_NOT_NULL",
-                    new ExpressionDescription.Unsupported(family, source("placeholder"))));
-        UnsupportedFeatureException failure =
-            assertThrows(UnsupportedFeatureException.class, () -> batch.evaluator(tree));
-        assertEquals(
-            "LBJ-expression-" + family.name().toLowerCase().replace('_', '-'),
-            failure.diagnosticId());
-      }
-      assertEquals(owners, batch.ownersAllocated());
-      assertEquals(bytes, batch.governor.metrics().currentBytes());
     }
   }
 

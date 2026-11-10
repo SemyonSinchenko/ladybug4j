@@ -11,12 +11,13 @@ import java.util.List;
  * Form#CALL}) or as the definition's body inlined in a nested block ({@link Form#INLINE}).
  *
  * <p>The null rule is applied here identically for both outputs: a propagating rule skips the
- * definition when an input is null, the three-valued {@code AND} rule derives validity from both
- * values and validities, and the null-sensitive rule passes the inputs' validity to the definition
- * and always reports a valid result, and the never-null rule passes the arguments unchanged to a
- * definition that reads its inputs' nulls itself. A fallible definition records its failure in the
- * error sink; the emitter checks the sink after the definition and hands the rendered
- * failure-method call to the caller's handler, so the error object exists only on the failure path.
+ * definition when an input is null, the three-valued {@code AND} and {@code OR} rules derive
+ * validity from both values and validities, and the null-sensitive rule passes the inputs' validity
+ * to the definition and always reports a valid result, and the never-null rule passes the arguments
+ * unchanged to a definition that reads its inputs' nulls itself. A fallible definition records its
+ * failure in the error sink; the emitter checks the sink after the definition and hands the
+ * rendered failure-method call to the caller's handler, so the error object exists only on the
+ * failure path.
  *
  * <p>Every local the emitter declares contains {@code $}, which definitions may not use, so an
  * inlined body never collides with the renderer's names. The emitter renders no literal value and
@@ -123,7 +124,10 @@ public final class KernelEmitter {
               indent,
               onFailure);
       case THREE_VALUED_AND ->
-          threeValuedAnd(out, form, body, arguments, validities, result, validity, indent, sink);
+          threeValued(
+              out, form, body, arguments, validities, result, validity, indent, sink, false);
+      case THREE_VALUED_OR ->
+          threeValued(out, form, body, arguments, validities, result, validity, indent, sink, true);
       case NEVER_NULL_INPUT_SENSITIVE ->
           inputSensitive(out, form, body, validities, result, validity, indent, sink);
       case NEVER_NULL -> {
@@ -170,7 +174,12 @@ public final class KernelEmitter {
     out.append(indent).append("}\n");
   }
 
-  private static void threeValuedAnd(
+  /**
+   * Kleene logic over two Boolean inputs whose values are read even when null: the result is valid
+   * when both inputs are, or when one valid input dominates ({@code false} for {@code AND}, {@code
+   * true} for {@code OR}). The definition's value is then correct whatever a null input holds.
+   */
+  private static void threeValued(
       StringBuilder out,
       Form form,
       KernelBody body,
@@ -179,7 +188,8 @@ public final class KernelEmitter {
       String result,
       String validity,
       String indent,
-      String sink) {
+      String sink,
+      boolean disjunction) {
     for (int i = 0; i < arguments.size(); i++) {
       out.append(indent)
           .append("final boolean p$")
@@ -197,8 +207,13 @@ public final class KernelEmitter {
           .append(";\n");
     }
     definition(out, form, body, prefixed(arguments.size(), "p$"), result, indent, sink);
+    String dominant = disjunction ? "" : "!";
     out.append(indent).append(validity).append(" = (v$0 && v$1)");
-    out.append(" || (v$0 && !p$0) || (v$1 && !p$1);\n");
+    out.append(" || (v$0 && ")
+        .append(dominant)
+        .append("p$0) || (v$1 && ")
+        .append(dominant)
+        .append("p$1);\n");
   }
 
   private static void inputSensitive(

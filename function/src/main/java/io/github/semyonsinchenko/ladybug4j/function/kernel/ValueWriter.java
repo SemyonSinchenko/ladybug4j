@@ -13,8 +13,9 @@ import java.lang.foreign.MemorySegment;
  * layout per row, such as list extraction: it copies a source row, null included, to an output
  * position. Positions arrive in ascending order. Fixed-width, Boolean, and internal-ID values are
  * written in place; a nested value appends its descendants after placeholders for the skipped rows;
- * strings are gathered as byte ranges of one source view and appended once per batch by {@link
- * #finish}, so the int32 offsets are written once per row.
+ * strings are gathered as byte ranges and appended once per batch by {@link #finish}, so the int32
+ * offsets are written once per row. A writer has a fixed number of source slots, one source segment
+ * each per batch, so a CASE can copy each branch's strings from that branch's own view.
  *
  * <p>Lifetime: worker-local ({@code WORKER_LOCAL}): one writer per evaluator, closed with it. The
  * per-row string ranges are primitive arrays sized once to the result capacity and accounted under
@@ -28,10 +29,11 @@ public final class ValueWriter implements AutoCloseable {
   private final MemoryGovernor governor;
   private final long[] starts;
   private final int[] lengths;
+  private final int[] slots;
   private final long accountedBytes;
+  private final MemorySegment[] strings;
   private ValueVector target;
   private VectorView out;
-  private MemorySegment strings;
   private int next;
   private long pendingBytes;
   private long copiedBytes;
@@ -45,20 +47,39 @@ public final class ValueWriter implements AutoCloseable {
    *     string ranges cannot be reserved
    */
   public ValueWriter(VectorLayout layout, int capacity, MemoryGovernor governor) {
+    this(layout, capacity, 1, governor);
+  }
+
+  /**
+   * A writer of {@code layout} values into result vectors of at most {@code capacity} rows, copying
+   * strings from up to {@code sourceSlots} source segments per batch.
+   *
+   * @throws IllegalArgumentException if {@code sourceSlots} is less than 1
+   * @throws io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException if the
+   *     string ranges cannot be reserved
+   */
+  public ValueWriter(VectorLayout layout, int capacity, int sourceSlots, MemoryGovernor governor) {
+    if (sourceSlots < 1) {
+      throw new IllegalArgumentException("source slots " + sourceSlots + " below 1");
+    }
     this.layout = layout;
     this.governor = governor;
     this.copies = layout.isNested() ? new NestedValues(layout, governor) : null;
+    this.strings = new MemorySegment[sourceSlots];
     if (layout.form() == VectorLayout.Form.UTF8) {
-      long bytes = (long) capacity * (Long.BYTES + Integer.BYTES);
+      boolean multiple = sourceSlots > 1;
+      long bytes = (long) capacity * (Long.BYTES + Integer.BYTES + (multiple ? Integer.BYTES : 0));
       governor.reserve(bytes);
       governor.commitReservation(bytes);
       this.accountedBytes = bytes;
       this.starts = new long[capacity];
       this.lengths = new int[capacity];
+      this.slots = multiple ? new int[capacity] : null;
     } else {
       this.accountedBytes = 0;
       this.starts = null;
       this.lengths = null;
+      this.slots = null;
     }
   }
 
@@ -74,7 +95,7 @@ public final class ValueWriter implements AutoCloseable {
     }
     target = result;
     out = result.openWriteView(0, result.count());
-    strings = null;
+    java.util.Arrays.fill(strings, null);
     next = 0;
     pendingBytes = 0;
     copiedBytes = 0;
@@ -83,6 +104,14 @@ public final class ValueWriter implements AutoCloseable {
 
   /** Copies row {@code row} of {@code source}, a view of this layout, to {@code position}. */
   public void copy(VectorView source, int row, int position) {
+    copy(0, source, row, position);
+  }
+
+  /**
+   * Copies row {@code row} of {@code source}, a view of this layout, to {@code position}, its
+   * strings read through source slot {@code slot}.
+   */
+  public void copy(int slot, VectorView source, int row, int position) {
     if (!source.isValid(row)) {
       setNull(position);
       return;
@@ -112,7 +141,7 @@ public final class ValueWriter implements AutoCloseable {
       }
       case UTF8 -> {
         long start = source.utf8Start(row);
-        copyUtf8(source.data(), start, (int) (source.utf8End(row) - start), position);
+        copyUtf8(slot, source.data(), start, (int) (source.utf8End(row) - start), position);
       }
       case LIST, FIXED_LIST, STRUCT, DENSE_UNION -> {
         fillTo(position);
@@ -129,13 +158,20 @@ public final class ValueWriter implements AutoCloseable {
    * such as one source view's data or a union operand's constant member names.
    */
   public void copyUtf8(MemorySegment bytes, long start, int length, int position) {
-    if (strings == null) {
-      strings = bytes;
-    } else if (strings != bytes) {
-      throw new IllegalStateException("one batch copies strings from one source segment");
+    copyUtf8(0, bytes, start, length, position);
+  }
+
+  private void copyUtf8(int slot, MemorySegment bytes, long start, int length, int position) {
+    if (strings[slot] == null) {
+      strings[slot] = bytes;
+    } else if (strings[slot] != bytes) {
+      throw new IllegalStateException("one batch copies strings from one segment per source slot");
     }
     clearRangesTo(position);
     next = position + 1;
+    if (slots != null) {
+      slots[position] = slot;
+    }
     starts[position] = start;
     lengths[position] = length;
     pendingBytes += length;
@@ -173,7 +209,7 @@ public final class ValueWriter implements AutoCloseable {
     }
     target = null;
     out = null;
-    strings = null;
+    java.util.Arrays.fill(strings, null);
   }
 
   /**
@@ -196,7 +232,7 @@ public final class ValueWriter implements AutoCloseable {
     closed = true;
     target = null;
     out = null;
-    strings = null;
+    java.util.Arrays.fill(strings, null);
     if (copies != null) {
       copies.close();
     }
@@ -233,7 +269,8 @@ public final class ValueWriter implements AutoCloseable {
     for (int position = 0; position < rows; position++) {
       long length = position < next ? lengths[position] : 0;
       if (length > 0) {
-        MemorySegment.copy(strings, starts[position], bytes, cursor, length);
+        MemorySegment source = strings[slots == null ? 0 : slots[position]];
+        MemorySegment.copy(source, starts[position], bytes, cursor, length);
         cursor += length;
       }
       ends.set(NativeLayouts.LE_INT, ((long) position + 1) << 2, (int) cursor);

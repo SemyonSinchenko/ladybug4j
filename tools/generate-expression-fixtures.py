@@ -4,7 +4,8 @@
 Stdlib-only. Three kinds of facts:
 
 * `nativeFacts`: the v0.22.1 source lines the scalar expression engine relies on (evaluator
-  families, result-state resolution, eager child evaluation, select, the AND and NOT truth tables,
+  families, result-state resolution, eager child evaluation, select, the AND, OR and NOT truth
+  tables, checked INT64 arithmetic,
   comparison null and order rules, IS NOT NULL, the date conversion message, counts, hashing),
   each located with `git show v0.22.1:<path>` in the ladybug/ checkout.
 * `oracle`: results and exact error messages of a fixed query list, run by the released
@@ -96,6 +97,20 @@ NATIVE_FACTS = [
      "return (tableID < rhs.tableID) || (tableID == rhs.tableID && offset < rhs.offset);"),
     ("is-not-null", "src/include/function/null/null_functions.h",
      "result = !isNull;"),
+    ("is-null", "src/include/function/null/null_functions.h",
+     "result = isNull;"),
+    ("or-true-dominates", "src/include/function/boolean/boolean_functions.h",
+     "if ((left && !isLeftNull) || (right && !isRightNull)) {"),
+    ("add-int64-overflow-message", "src/function/arithmetic/add.cpp",
+     'throw common::OverflowException{std::format("Value {} + {} is not within INT64 range.",'),
+    ("divide-int64-overflow-message", "src/function/arithmetic/divide.cpp",
+     'throw common::OverflowException{std::format("Value {} / {} is not within INT64 range.",'),
+    ("modulo-int64-overflow-message", "src/function/arithmetic/modulo.cpp",
+     'throw common::OverflowException{std::format("Value {} % {} is not within INT64 range.",'),
+    ("negate-int64-overflow-message", "src/function/arithmetic/negate.cpp",
+     '"Value {} cannot be negated within INT64 range.", common::TypeUtils::toString(input))};'),
+    ("arithmetic-skips-null-rows", "src/include/function/binary_function_executor.h",
+     "if (!result.isNull(resPos)) {", 1),
     ("unary-null-propagates", "src/include/function/unary_function_executor.h",
      "result.setNull(resultPos, operand.isNull(operandPos));"),
     ("date-conversion-message", "src/common/types/date_t.cpp",
@@ -171,6 +186,12 @@ VALUE_ROWS = [
     (7, 7, "1970-01-02", "abcdefghijklmnopqrstuvwxyz", None),
     (8, -7, "0001-01-01", "z🦋", True),
 ]
+# INT64 operands of the arithmetic pair table A (change 119): every ordered pair of these values
+# is one row, captured per operator as a value or the native error message.
+ARITHMETIC_VALUES = [-9223372036854775808, 9223372036854775807, 0, 1, -1, 2, -2, 7, -7, None]
+ARITHMETIC_OPERATORS = [("ADD", "+"), ("SUBTRACT", "-"), ("MULTIPLY", "*"), ("DIVIDE", "/"),
+                        ("MODULO", "%")]
+ARITHMETIC_PAIRS = [(left, right) for left in ARITHMETIC_VALUES for right in ARITHMETIC_VALUES]
 OTHER_TABLE_ROWS = 3
 VALID_DATE_STRINGS = [
     "2020-01-01", " 2020-01-02 ", "2020/1/3", "2020 01 04", "2020\\01\\05", "1-1-1",
@@ -206,6 +227,7 @@ def setup_statements() -> list[str]:
         "CREATE NODE TABLE W(id INT64 PRIMARY KEY);",
         "CREATE NODE TABLE DS(id INT64 PRIMARY KEY, s STRING);",
         "CREATE NODE TABLE DI(id INT64 PRIMARY KEY, s STRING);",
+        "CREATE NODE TABLE A(id INT64 PRIMARY KEY, l INT64, r INT64);",
     ]
     for row in VALUE_ROWS:
         fields = ", ".join(f"{name}: {literal(value, name)}"
@@ -219,7 +241,17 @@ def setup_statements() -> list[str]:
         statements.append(f"CREATE (:DS {{{fields}}});")
     for index, text in enumerate(INVALID_DATE_STRINGS):
         statements.append(f"CREATE (:DI {{id: {index}, s: {cypher_string(text)}}});")
+    for index, (left, right) in enumerate(ARITHMETIC_PAIRS):
+        # INT64 minimum has no literal; it is written as an in-range subtraction.
+        fields = f"id: {index}" + "".join(
+            f", {name}: {int64_literal(value)}"
+            for name, value in (("l", left), ("r", right)) if value is not None)
+        statements.append(f"CREATE (:A {{{fields}}});")
     return statements
+
+
+def int64_literal(value: int) -> str:
+    return "-9223372036854775807 - 1" if value == -9223372036854775808 else str(value)
 
 
 def queries() -> list[tuple[str, str]]:
@@ -233,7 +265,11 @@ def queries() -> list[tuple[str, str]]:
                 f"MATCH (x:V:W), (y:V:W) RETURN id(x), id(y), {tests} "
                 "ORDER BY label(x), x.id, label(y), y.id;"))
     out.append(("and", "MATCH (x:V), (y:V) RETURN x.id, y.id, x.b AND y.b ORDER BY x.id, y.id;"))
+    out.append(("or", "MATCH (x:V), (y:V) RETURN x.id, y.id, x.b OR y.b ORDER BY x.id, y.id;"))
     out.append(("not", "MATCH (x:V) RETURN x.id, NOT x.b ORDER BY x.id;"))
+    out.append(("is-null",
+                "MATCH (x:V) RETURN x.id, x.i IS NULL, x.d IS NULL, x.s IS NULL, "
+                "x.b IS NULL ORDER BY x.id;"))
     out.append(("is-not-null",
                 "MATCH (x:V) RETURN x.id, x.i IS NOT NULL, x.d IS NOT NULL, x.s IS NOT NULL, "
                 "x.b IS NOT NULL ORDER BY x.id;"))
@@ -243,6 +279,22 @@ def queries() -> list[tuple[str, str]]:
     for index in range(len(INVALID_DATE_STRINGS)):
         out.append((f"to-date-error-{index}", f"MATCH (x:DI) WHERE x.id = {index} RETURN date(x.s);"))
     out.append(("to-date-first-error", "MATCH (x:DI) RETURN date(x.s);"))
+    # One row per query, so native's error does not depend on the other rows of a batch.
+    for index in range(len(ARITHMETIC_PAIRS)):
+        for operator, symbol in ARITHMETIC_OPERATORS:
+            out.append((f"arith-{operator}-{index}",
+                        f"MATCH (a:A) WHERE a.id = {index} RETURN a.l {symbol} a.r;"))
+    for index, value in enumerate(ARITHMETIC_VALUES):
+        out.append((f"negate-{index}", f"MATCH (a:A) WHERE a.id = {index * len(ARITHMETIC_VALUES)} "
+                                       "RETURN -a.l;"))
+    out.append(("arith-first-error", "MATCH (a:A) RETURN a.l / a.r;"))
+    # CASE results that cannot fail, so they do not depend on batch makeup (design D8).
+    out.append(("case-string",
+                "MATCH (x:V) RETURN x.id, CASE WHEN x.i > 0 THEN 'pos' WHEN x.i > -5 THEN 'small' "
+                "ELSE 'neg' END ORDER BY x.id;"))
+    out.append(("case-int64",
+                "MATCH (x:V) RETURN x.id, CASE x.b WHEN true THEN x.i WHEN false THEN 0 END "
+                "ORDER BY x.id;"))
     out.append(("count", "MATCH (x:V) RETURN count(x.i), count(x.d), count(x.s), count(x.b), count(*);"))
     out.append(("count-multiplicity",
                 "MATCH (x:V), (y:W) RETURN count(x.i), count(x.d), count(x.s), count(x.b), count(*);"))
@@ -424,11 +476,38 @@ def cases(document: dict) -> list[str]:
                                     truth(outcome)]))
     for x, y, outcome in results["and"]["rows"]:
         lines.append("\t".join(["and", x, y, truth(outcome)]))
+    for x, y, outcome in results["or"]["rows"]:
+        lines.append("\t".join(["or", x, y, truth(outcome)]))
     for identifier, outcome in results["not"]["rows"]:
         lines.append("\t".join(["not", identifier, truth(outcome)]))
     for identifier, *outcomes in results["is-not-null"]["rows"]:
         for type_name, outcome in zip(COLUMNS, outcomes):
             lines.append("\t".join(["is-not-null", type_name, identifier, truth(outcome)]))
+    for identifier, *outcomes in results["is-null"]["rows"]:
+        for type_name, outcome in zip(COLUMNS, outcomes):
+            lines.append("\t".join(["is-null", type_name, identifier, truth(outcome)]))
+    for index, (left, right) in enumerate(ARITHMETIC_PAIRS):
+        operands = [NULL if value is None else str(value) for value in (left, right)]
+        for operator, _ in ARITHMETIC_OPERATORS:
+            entry = results[f"arith-{operator}-{index}"]
+            if "error" in entry:
+                lines.append("\t".join(["arith-error", operator, *operands, entry["error"]]))
+            else:
+                ((value,),) = entry["rows"]
+                lines.append("\t".join(["arith", operator, *operands,
+                                        NULL if value is None else value]))
+    for index, value in enumerate(ARITHMETIC_VALUES):
+        operand = NULL if value is None else str(value)
+        entry = results[f"negate-{index}"]
+        if "error" in entry:
+            lines.append("\t".join(["negate-error", operand, entry["error"]]))
+        else:
+            ((negated,),) = entry["rows"]
+            lines.append("\t".join(["negate", operand, NULL if negated is None else negated]))
+    lines.append("\t".join(["arith-first-error", results["arith-first-error"]["error"]]))
+    for name in ("case-string", "case-int64"):
+        for identifier, outcome in results[name]["rows"]:
+            lines.append("\t".join([name, identifier, NULL if outcome is None else outcome]))
     for x, y, outcome in results["contains"]["rows"]:
         lines.append("\t".join(["contains", x, y, truth(outcome)]))
     for identifier, outcome in results["to-date"]["rows"]:
@@ -491,6 +570,10 @@ def coverage(document: dict) -> list[str]:
     if [entry["name"] for entry in document["oracle"]["results"]] != [n for n, _ in queries()]:
         problems.append("oracle results differ from the generator's query list")
     for name, entry in results.items():
+        if name.startswith(("arith-", "negate-")):
+            if name == "arith-first-error" and "error" not in entry:
+                problems.append(f"{name}: expected an error")
+            continue
         expect_error = name.startswith("to-date-error-") or name == "to-date-first-error"
         if expect_error != ("error" in entry):
             problems.append(f"{name}: expected {'an error' if expect_error else 'rows'}")

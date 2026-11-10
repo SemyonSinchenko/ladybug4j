@@ -75,6 +75,14 @@ final class ListFunctionBinder {
           AND,
           NOT,
           IS_NOT_NULL,
+          OR,
+          IS_NULL,
+          ADD,
+          SUBTRACT,
+          MULTIPLY,
+          DIVIDE,
+          MODULO,
+          NEGATE,
           CONTAINS,
           TO_DATE,
           COUNT,
@@ -515,7 +523,7 @@ final class ListFunctionBinder {
     return LogicalType.ANY;
   }
 
-  private static boolean containsAny(LogicalType type) {
+  static boolean containsAny(LogicalType type) {
     LogicalType current = type;
     while (true) {
       if (current.id() == LogicalTypeId.ANY) {

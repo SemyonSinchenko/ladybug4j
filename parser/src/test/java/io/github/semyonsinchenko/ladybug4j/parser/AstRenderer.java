@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.parser;
 
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedCaseExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLambdaExpression;
@@ -216,6 +217,13 @@ final class AstRenderer {
           case ParsedLambdaExpression lambda ->
               "Lambda variables=" + quote(String.join(",", lambda.variableNames()));
           case ParsedSubqueryExpression subquery -> "Subquery type=" + subquery.subqueryType();
+          case ParsedCaseExpression caseExpression ->
+              "Case operand="
+                  + caseExpression.caseOperand().isPresent()
+                  + " alternatives="
+                  + caseExpression.alternatives().size()
+                  + " else="
+                  + caseExpression.elseExpression().isPresent();
         };
     open(head + " raw=" + quote(expression.rawName()), expression.span());
     for (ParsedExpression child : expression.children()) {

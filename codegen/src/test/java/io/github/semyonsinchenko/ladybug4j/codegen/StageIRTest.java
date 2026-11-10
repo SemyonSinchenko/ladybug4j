@@ -82,6 +82,59 @@ class StageIRTest {
     return new ExpressionStageRegion(List.of(), List.of(), List.of(), List.of(), Set.of());
   }
 
+  private static StageIR.Node caseNode(int id, boolean nullable, int... inputs) {
+    return new StageIR.Node(
+        id,
+        StageIR.Op.CASE,
+        java.util.Arrays.stream(inputs).boxed().toList(),
+        null,
+        -1,
+        -1,
+        LogicalTypeId.INT64,
+        PhysicalTypeId.INT64,
+        nullable,
+        StageIR.Encoding.PLAIN,
+        0,
+        ErrorBehavior.NEVER,
+        SideEffect.NONE,
+        TestRegions.source("case"),
+        0,
+        -1);
+  }
+
+  /** n0 = x, n1 = x > x, n2 = x > x, then {@code caseNode}. */
+  private static StageIR caseIR(StageIR.Node caseNode) {
+    return new StageIR(
+        emptyRegion(),
+        List.of(plain(0, 0, PhysicalTypeId.INT64)),
+        List.of(
+            column(0, 0, PhysicalTypeId.INT64, 0),
+            greaterThan(1, PhysicalTypeId.INT64, 0, 0, 0),
+            greaterThan(2, PhysicalTypeId.INT64, 0, 0, 0),
+            caseNode),
+        List.of(),
+        List.of(),
+        List.of());
+  }
+
+  private static void assertCaseRejected(StageIR.Node caseNode, String message) {
+    IllegalStateException failure =
+        assertThrows(IllegalStateException.class, () -> caseIR(caseNode));
+    assertTrue(failure.getMessage().contains("n3 CASE"), failure.getMessage());
+    assertTrue(failure.getMessage().contains(message), failure.getMessage());
+  }
+
+  @Test
+  void validationRejectsMalformedCaseNodes() {
+    // WHEN n1 THEN x WHEN n2 THEN x ELSE x is well formed.
+    caseIR(caseNode(3, true, 1, 0, 2, 0, 0));
+    assertCaseRejected(caseNode(3, true, 1, 0), "has 2 inputs, not alternatives and an ELSE");
+    assertCaseRejected(caseNode(3, true, 0, 0, 0), "input 0 (n0");
+    assertCaseRejected(caseNode(3, false, 1, 0, 0), "records nullable=false");
+    // The second WHEN's nodes precede the first WHEN's: branches are not in CASE order.
+    assertCaseRejected(caseNode(3, true, 2, 0, 1, 0, 0), "branch 2 holds n1 outside its range");
+  }
+
   @Test
   void validationRejectsAComparisonOfInt64WithStringNamingTheNode() {
     IllegalStateException failure =
@@ -187,6 +240,7 @@ class StageIRTest {
                         == io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation.AND
                     ? StageIR.ValiditySource.KERNEL
                     : StageIR.ValiditySource.PROPAGATED;
+            case CASE -> StageIR.ValiditySource.KERNEL;
             case UNSUPPORTED -> StageIR.ValiditySource.NONE;
           };
       assertEquals(expected, node.validitySource(), StageIR.name(node));

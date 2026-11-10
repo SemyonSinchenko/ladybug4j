@@ -58,7 +58,7 @@ MATCH (p:Person) WHERE COUNT(p.ID) > 0 RETURN p.ID
 <!-- expect: binder-error Cannot evaluate expression with type AGGREGATE_FUNCTION. -->
 
 ```cypher
-MATCH (p:Person) WHERE p.ID = 1 OR p.ID = 2 RETURN p.ID
+MATCH (p:Person) WHERE p.ID = 1 XOR p.ID = 2 RETURN p.ID
 ```
 <!-- expect: unsupported LBJ-binder-unsupported-expressions -->
 

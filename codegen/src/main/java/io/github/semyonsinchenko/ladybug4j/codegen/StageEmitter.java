@@ -35,6 +35,9 @@ final class StageEmitter {
   private final int[] failSlot;
   private final int[] outputOf;
 
+  /** The guarded CASE that emits a node inside its branch, or -1. */
+  private final int[] guardOwner;
+
   private StageEmitter(StageIR ir, Partition partition) {
     this.ir = ir;
     this.partition = partition;
@@ -42,6 +45,22 @@ final class StageEmitter {
     int next = 0;
     for (StageIR.Node node : ir.nodes()) {
       failSlot[node.id()] = node.fallible() ? next++ : -1;
+    }
+    // Each unflat node of a guarded CASE's branches belongs to its innermost guarded CASE, which
+    // emits it inside the branch's block; outer CASEs have higher IDs, so inner ones win.
+    this.guardOwner = new int[ir.nodes().size()];
+    java.util.Arrays.fill(guardOwner, -1);
+    for (int id = ir.nodes().size() - 1; id >= 0; id--) {
+      StageIR.Node node = ir.nodes().get(id);
+      if (node.op() == StageIR.Op.CASE && node.domain() != StageIR.FLAT && ir.guardedCase(node)) {
+        for (int branch = 0; branch < node.inputs().size(); branch++) {
+          for (int member : ir.caseBranch(node, branch)) {
+            if (ir.nodes().get(member).domain() != StageIR.FLAT) {
+              guardOwner[member] = id;
+            }
+          }
+        }
+      }
     }
     this.outputOf = new int[ir.nodes().size()];
     java.util.Arrays.fill(outputOf, -1);
@@ -211,6 +230,9 @@ final class StageEmitter {
         return;
       }
       StageIR.Node node = ir.nodes().get(event.node());
+      if (guardOwner[node.id()] >= 0) {
+        return;
+      }
       if (node.domain() == StageIR.FLAT) {
         batchNode(node.id(), body, true);
       } else {
@@ -231,10 +253,83 @@ final class StageEmitter {
           .append(defaultValue(node.physicalType()))
           .append(";\n");
       body.append(indent).append("boolean ").append(valid).append(" = false;\n");
-      body.append(indent).append("{\n");
-      body.append(renderNode(node, result, valid, indent + "  ", true, true));
-      body.append(indent).append("}\n");
+      if (node.op() == StageIR.Op.CASE) {
+        if (ir.guardedCase(node)) {
+          guardedBranches(node, 0, indent);
+        } else {
+          body.append(selectCase(node, result, valid, indent));
+        }
+      } else {
+        body.append(indent).append("{\n");
+        body.append(renderNode(node, result, valid, indent + "  ", true, true));
+        body.append(indent).append("}\n");
+      }
       store(node, result, valid, indent, "row$");
+    }
+
+    /**
+     * A branch-free CASE: every branch value is already computed, so a chain of conditional
+     * expressions picks value and validity of the first alternative whose WHEN is a valid true.
+     */
+    private String selectCase(StageIR.Node node, String result, String valid, String indent) {
+      List<Integer> inputs = node.inputs();
+      StageIR.Node otherwise = ir.nodes().get(inputs.getLast());
+      String value = value(otherwise);
+      String validity = validity(otherwise);
+      for (int i = inputs.size() - 3; i >= 0; i -= 2) {
+        StageIR.Node when = ir.nodes().get(inputs.get(i));
+        StageIR.Node then = ir.nodes().get(inputs.get(i + 1));
+        String matches = "(" + validity(when) + " && " + value(when) + ")";
+        value = matches + " ? " + value(then) + " : (" + value + ")";
+        validity = matches + " ? " + validity(then) + " : (" + validity + ")";
+      }
+      return indent + result + " = " + value + ";\n" + indent + valid + " = " + validity + ";\n";
+    }
+
+    /**
+     * A guarded CASE from alternative {@code alternative} on: the WHEN's nodes, then an {@code
+     * if}/{@code else} whose THEN block computes only that branch's nodes, the ELSE innermost. A
+     * failing node records its error and continues with the next row, so nodes are numbered in CASE
+     * order and the first error follows the scalar CASE order.
+     */
+    private void guardedBranches(StageIR.Node node, int alternative, String indent) {
+      List<Integer> inputs = node.inputs();
+      String result = "r$" + node.id();
+      String valid = "m$" + node.id();
+      int alternatives = (inputs.size() - 1) / 2;
+      if (alternative == alternatives) {
+        branchNodes(node, inputs.size() - 1, indent);
+        StageIR.Node otherwise = ir.nodes().get(inputs.getLast());
+        body.append(indent).append(result).append(" = ").append(value(otherwise)).append(";\n");
+        body.append(indent).append(valid).append(" = ").append(validity(otherwise)).append(";\n");
+        return;
+      }
+      branchNodes(node, 2 * alternative, indent);
+      StageIR.Node when = ir.nodes().get(inputs.get(2 * alternative));
+      StageIR.Node then = ir.nodes().get(inputs.get(2 * alternative + 1));
+      body.append(indent)
+          .append("if (")
+          .append(validity(when))
+          .append(" && ")
+          .append(value(when))
+          .append(") {\n");
+      branchNodes(node, 2 * alternative + 1, indent + "  ");
+      body.append(indent).append("  ").append(result).append(" = ").append(value(then));
+      body.append(";\n");
+      body.append(indent).append("  ").append(valid).append(" = ").append(validity(then));
+      body.append(";\n");
+      body.append(indent).append("} else {\n");
+      guardedBranches(node, alternative + 1, indent + "  ");
+      body.append(indent).append("}\n");
+    }
+
+    /** The nodes of a guarded CASE's branch that the CASE itself emits, in node order. */
+    private void branchNodes(StageIR.Node node, int branch, String indent) {
+      for (int member : ir.caseBranch(node, branch)) {
+        if (guardOwner[member] == node.id()) {
+          rowNode(member, indent);
+        }
+      }
     }
 
     private void batchNode(int nodeId, StringBuilder out, boolean stopOnFailure) {
@@ -251,9 +346,14 @@ final class StageEmitter {
           .append(defaultValue(node.physicalType()))
           .append(";\n");
       out.append("    boolean ").append(valid).append(" = false;\n");
-      out.append("    {\n");
-      out.append(renderNode(node, result, valid, "      ", false, stopOnFailure));
-      out.append("    }\n");
+      if (node.op() == StageIR.Op.CASE) {
+        // A flat CASE is classified only when no branch node can fail.
+        out.append(selectCase(node, result, valid, "    "));
+      } else {
+        out.append("    {\n");
+        out.append(renderNode(node, result, valid, "      ", false, stopOnFailure));
+        out.append("    }\n");
+      }
       if (node.physicalType() == PhysicalTypeId.BOOL) {
         out.append("    f$.batchValue[")
             .append(slot)
@@ -277,7 +377,9 @@ final class StageEmitter {
               .append(result)
               .append(");\n");
         } else {
-          out.append("    VectorOps.setInt(f$.outValues[")
+          out.append("    VectorOps.")
+              .append(setter(node))
+              .append("(f$.outValues[")
               .append(output)
               .append("], 0L, ")
               .append(result)
@@ -416,7 +518,9 @@ final class StageEmitter {
               .append(");\n");
         } else {
           body.append(indent)
-              .append("VectorOps.setInt(f$.scratchValues[")
+              .append("VectorOps.")
+              .append(setter(node))
+              .append("(f$.scratchValues[")
               .append(index)
               .append("], ")
               .append(position)
@@ -449,7 +553,9 @@ final class StageEmitter {
             .append(");\n");
       } else {
         body.append(indent)
-            .append("VectorOps.setInt(f$.outValues[")
+            .append("VectorOps.")
+            .append(setter(node))
+            .append("(f$.outValues[")
             .append(output)
             .append("], ")
             .append(position)
@@ -719,6 +825,37 @@ final class StageEmitter {
             throw new IllegalStateException("n" + node.id() + " is not stored");
       };
     }
+  }
+
+  /** The {@code VectorOps} store of a fixed-width, non-Boolean node at its physical width. */
+  private static String setter(StageIR.Node node) {
+    return switch (node.physicalType()) {
+      case INT32 -> "setInt";
+      case INT64 -> "setLong";
+      case BOOL,
+          ANY,
+          INT16,
+          INT8,
+          UINT64,
+          UINT32,
+          UINT16,
+          UINT8,
+          INT128,
+          DOUBLE,
+          FLOAT,
+          INTERVAL,
+          INTERNAL_ID,
+          STRING,
+          ALP_EXCEPTION_FLOAT,
+          ALP_EXCEPTION_DOUBLE,
+          UINT128,
+          JSON,
+          LIST,
+          ARRAY,
+          STRUCT,
+          POINTER ->
+          throw new IllegalStateException("no generated store for " + node.physicalType());
+    };
   }
 
   private static String resultType(PhysicalTypeId type) {

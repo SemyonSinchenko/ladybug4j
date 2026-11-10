@@ -27,6 +27,11 @@ class FunctionRegistryTest {
   void registersTheBenchmarkSubsetByUpperCasedName() {
     assertEquals(
         List.of(
+            "%",
+            "*",
+            "+",
+            "-",
+            "/",
             "ALL",
             "AND",
             "ANY",
@@ -55,6 +60,7 @@ class FunctionRegistryTest {
             "GREATER_THAN_EQUALS",
             "IS_ACYCLIC",
             "IS_NOT_NULL",
+            "IS_NULL",
             "IS_TRAIL",
             "LENGTH",
             "LESS_THAN",
@@ -80,10 +86,12 @@ class FunctionRegistryTest {
             "MAP_VALUES",
             "MAX",
             "MIN",
+            "NEGATE",
             "NODES",
             "NONE",
             "NOT",
             "NOT_EQUALS",
+            "OR",
             "PROPERTIES",
             "RANGE",
             "RELATIONSHIPS",
@@ -96,7 +104,8 @@ class FunctionRegistryTest {
             "TO_DATE",
             "UNION_EXTRACT",
             "UNION_TAG",
-            "UNION_VALUE"),
+            "UNION_VALUE",
+            "^"),
         registry.descriptors().stream().map(FunctionDescriptor::name).toList());
     assertEquals(registry.lookup("contains"), registry.lookup("CONTAINS"));
     assertEquals(registry.lookup("Count_Star"), registry.lookup("COUNT_STAR"));
@@ -126,8 +135,8 @@ class FunctionRegistryTest {
     String fingerprint = HexFormat.of().formatHex(digest.digest());
     assertEquals(
         List.of(
-            "ladybug4j-functions-v0.22.1-change117",
-            "10c5e4492b7823be09bc5b798d00b2cd53ffc4f50f9d48fba1c9eabc5d2e99ee"),
+            "ladybug4j-functions-v0.22.1-change119",
+            "b6fb4440e21ff121a4e5753df4164f6a6deba267260bcd70f9d322ba3c0bff8a"),
         List.of(FunctionRegistry.VERSION, fingerprint),
         "the registry changed: bump FunctionRegistry.VERSION and pin the new fingerprint");
   }

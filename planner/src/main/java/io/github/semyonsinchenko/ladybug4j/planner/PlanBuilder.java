@@ -207,7 +207,8 @@ final class PlanBuilder {
           AggregateFunctionExpression _,
           BoundExpression.LambdaExpression _,
           BoundExpression.SubqueryExpression _,
-          BoundExpression.VariableExpression _ -> {
+          BoundExpression.VariableExpression _,
+          BoundExpression.CaseExpression _ -> {
         for (BoundExpression child : expression.children()) {
           collectVariables(child, out);
         }

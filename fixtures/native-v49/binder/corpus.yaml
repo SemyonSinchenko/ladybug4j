@@ -2,7 +2,7 @@
 #   python3 tools/generate-binder-fixtures.py
 # Format: the restricted YAML subset of tools/lbug_oracle.py. Each entry is a map of
 # `key: value` lines; values are bare tokens or JSON strings (exact text, JSON escapes).
-# intent: bound | binder-error | catalog-error | conversion-error | runtime-error | plain-error |
+# intent: bound | binder-error | catalog-error | conversion-error | runtime-error | overflow-error | plain-error |
 # unsupported (`plain-error` is a native exception without a class prefix).
 # Error entries name the offending construct by `span` (its exact text, occurring once in the
 # query). `unsupported` entries bind natively and name the Ladybug4j diagnostic `feature`.
@@ -976,17 +976,9 @@
   span: "show_tables()"
 
 # Natively bound queries outside the supported subset (one per unsupported feature).
-- id: unsupported-or
-  intent: unsupported
-  query: "MATCH (p:Person) WHERE p.ID = 1 OR p.ID = 2 RETURN p.ID"
-  feature: LBJ-binder-unsupported-expressions
 - id: unsupported-xor
   intent: unsupported
   query: "MATCH (p:Person) WHERE p.ID = 1 XOR p.ID = 2 RETURN p.ID"
-  feature: LBJ-binder-unsupported-expressions
-- id: unsupported-is-null
-  intent: unsupported
-  query: "MATCH (p:Person) WHERE p.firstName IS NULL RETURN p.ID"
   feature: LBJ-binder-unsupported-expressions
 - id: unsupported-starts-with
   intent: unsupported
@@ -1382,10 +1374,12 @@
   intent: binder-error
   query: "MATCH (a:Person) RETURN length(a.firstName)"
   span: "length(a.firstName)"
-- id: var-length-length-needs-addition
-  intent: unsupported
+- id: var-length-length-fixed-plus-recursive
+  intent: bound
   query: "MATCH p = (a:Person)-[:knows]->()-[e:knows*1..2]->(b:Person) RETURN length(p)"
-  feature: LBJ-binder-unsupported-expressions
+- id: var-length-length-two-recursive
+  intent: bound
+  query: "MATCH p = (a:Person)-[e1:knows*1..2]->()-[e2:knows*1..2]->(b:Person) RETURN length(p)"
 - id: var-length-path-value
   intent: unsupported
   query: "MATCH p = (a:Person)-[:knows*1..2]->(b:Person) RETURN p"
@@ -1898,3 +1892,188 @@
 - id: subquery-order-by-alias
   intent: bound
   query: "MATCH (a:Person) RETURN a.ID, COUNT { MATCH (a)-[:knows]->(b:Person) } AS n ORDER BY n"
+
+# Change 119: OR, IS NULL, simplification, INT64 arithmetic, CASE.
+- id: or-comparisons
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.ID = 1 OR p.ID = 2 RETURN p.ID"
+- id: or-projection
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.ID > 1 OR p.ID < 0"
+- id: or-non-bool-child
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN p.ID OR true"
+  span: "p.ID"
+- id: or-literal-simplified
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.ID > 1 OR true, false OR p.ID > 1, p.ID > 1 OR false"
+- id: or-constant-folded
+  intent: bound
+  query: "RETURN true OR NULL, false OR NULL, NULL OR NULL, false OR false"
+- id: or-simplified-operand-not-evaluated
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.ID / 0 = 1 OR true RETURN p.ID"
+- id: or-and-precedence
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.ID = 1 OR p.ID = 2 AND p.firstName = \"A\" RETURN p.ID"
+- id: not-simplified
+  intent: bound
+  query: "MATCH (p:Person) RETURN NOT NOT p.ID > 1, NOT true, NOT false, NOT NOT NOT p.ID > 1"
+- id: not-constant-simplified
+  intent: bound
+  query: "RETURN NOT true, NOT NOT false"
+- id: is-null-int64
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.ID IS NULL"
+- id: is-null-string-filter
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.firstName IS NULL RETURN p.ID"
+- id: is-null-literal
+  intent: bound
+  query: "RETURN NULL IS NULL, 1 IS NULL"
+- id: arith-int64-columns
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.ID + 1, p.ID - 1, p.ID * 2, p.ID / 2, p.ID % 7, -p.ID"
+- id: arith-folded
+  intent: bound
+  query: "RETURN 1 + 2, 7 / 2, -7 % 2, 7 % -2, -(3), 2 * 3 - 4"
+- id: arith-folded-edges
+  intent: bound
+  query: "RETURN -9223372036854775807 - 1, 9223372036854775807 * 1 - 0, -7 / 2"
+- id: arith-identity
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.ID + 0, 0 + p.ID, p.ID - 0, p.ID * 1, 1 * p.ID, p.ID / 1, p.ID * 0, 0 - p.ID, 1 / p.ID"
+- id: arith-identity-beside-operand
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.ID, p.ID + 0"
+- id: arith-identity-in-with
+  intent: bound
+  query: "MATCH (p:Person) WITH p.ID AS x WITH x + 0 AS y, x RETURN y, x"
+- id: arith-divide-by-zero
+  intent: runtime-error
+  query: "RETURN 1 / 0"
+  span: "1 / 0"
+- id: arith-modulo-by-zero
+  intent: runtime-error
+  query: "RETURN 1 % 0"
+  span: "1 % 0"
+- id: arith-overflow-add
+  intent: overflow-error
+  query: "RETURN 9223372036854775807 + 1"
+  span: "9223372036854775807 + 1"
+- id: arith-overflow-subtract
+  intent: overflow-error
+  query: "RETURN -9223372036854775807 - 2"
+  span: "-9223372036854775807 - 2"
+- id: arith-overflow-multiply
+  intent: overflow-error
+  query: "RETURN 4611686018427387904 * 2"
+  span: "4611686018427387904 * 2"
+- id: arith-null-operand
+  intent: bound
+  query: "RETURN NULL + 1, 1 / NULL, NULL % 0"
+- id: arith-string-concat-unsupported
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN p.firstName + \"x\""
+  feature: LBJ-function-unsupported-builtin
+- id: arith-date-plus-int-unsupported
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN p.birthday + 1"
+  feature: LBJ-function-unsupported-builtin
+- id: arith-date-minus-date-unsupported
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN p.birthday - p.birthday"
+  feature: LBJ-function-unsupported-builtin
+- id: arith-power-unsupported
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN p.ID ^ 2"
+  feature: LBJ-binder-unsupported-casts
+- id: arith-int128-unsupported
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN p.ID + 9223372036854775808"
+  feature: LBJ-binder-unsupported-types
+- id: arith-list-concat-unsupported
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN [p.ID] + [1]"
+  feature: LBJ-function-unsupported-builtin
+- id: arith-comment-length
+  intent: bound
+  query: "MATCH (c:Comment) RETURN c.length + c.length, -c.length"
+- id: arith-mismatch-minus
+  intent: binder-error
+  query: "RETURN true - 1"
+  span: "true - 1"
+- id: arith-mismatch-plus
+  intent: binder-error
+  query: "RETURN true + 1"
+  span: "true + 1"
+- id: arith-lambda-body
+  intent: bound
+  query: "MATCH (p:Person) RETURN list_transform([p.ID, 2, NULL], x -> x * 2 + 1)"
+- id: arith-in-where
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.ID * 3 > p.ID + 1 RETURN p.ID % 2"
+- id: case-searched
+  intent: bound
+  query: "MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN 'big' ELSE 'small' END"
+- id: case-null-else
+  intent: bound
+  query: "MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN 1 ELSE NULL END"
+- id: case-missing-else
+  intent: bound
+  query: "MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN 1 END"
+- id: case-asymmetric-string-then
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN 'a' ELSE 1 END"
+  feature: LBJ-binder-unsupported-casts
+- id: case-asymmetric-int-then
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN 1 ELSE 'a' END"
+  span: "'a'"
+- id: case-simple
+  intent: bound
+  query: "MATCH (p:Person) RETURN CASE p.ID WHEN 1 THEN 'one' WHEN 2 THEN 'two' END"
+- id: case-simple-else
+  intent: bound
+  query: "MATCH (p:Person) RETURN CASE p.firstName WHEN 'a' THEN 1 ELSE 0 END"
+- id: case-nested
+  intent: bound
+  query: "MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN CASE WHEN p.ID > 5 THEN 'x' ELSE 'y' END ELSE 'z' END"
+- id: case-then-literal-after
+  intent: bound
+  query: "MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN 1 ELSE 0 END, 5, 'x'"
+- id: case-null-when-simple
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN CASE p.ID WHEN NULL THEN 'n' ELSE 'e' END"
+  feature: LBJ-binder-unsupported-expressions
+- id: case-null-when-searched
+  intent: bound
+  query: "MATCH (p:Person) RETURN CASE WHEN NULL THEN 'n' ELSE 'e' END, CASE WHEN NULL THEN 1 WHEN p.ID > 1 THEN 2 END"
+- id: case-literal-when-simplified
+  intent: bound
+  query: "MATCH (p:Person) RETURN CASE WHEN true THEN p.ID ELSE 2 END, CASE WHEN false THEN 1 ELSE p.ID END, CASE WHEN p.ID > 1 THEN 1 WHEN true THEN 2 WHEN p.ID > 3 THEN 3 END"
+- id: case-constant-folded
+  intent: bound
+  query: "RETURN CASE WHEN 1 > 2 THEN 'a' WHEN 2 > 1 THEN 'b' END, CASE WHEN 1 = 1 THEN 1 END, CASE 3 WHEN 1 THEN 'x' ELSE 'y' END"
+- id: case-non-bool-when
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN CASE WHEN p.ID THEN 1 END"
+  span: "p.ID"
+- id: case-in-where
+  intent: bound
+  query: "MATCH (p:Person) WHERE CASE WHEN p.ID > 1 THEN true ELSE false END RETURN p.ID"
+- id: case-over-aggregate
+  intent: bound
+  query: "MATCH (p:Person) RETURN CASE WHEN count(*) > 1 THEN 'many' ELSE 'few' END"
+- id: case-in-with
+  intent: bound
+  query: "MATCH (p:Person) WITH CASE WHEN p.ID > 1 THEN p.ID ELSE 0 END AS x RETURN x"
+- id: case-date-result
+  intent: bound
+  query: "MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN p.birthday END"
+- id: case-guarded-division
+  intent: bound
+  query: "MATCH (p:Person) RETURN CASE WHEN p.ID = 0 THEN 0 ELSE 10 / p.ID END"
+- id: case-whitespace-raw-name
+  intent: bound
+  query: "MATCH (p:Person) RETURN CASE  WHEN p.ID > 1 THEN 1 END AS c, CASE  WHEN p.ID > 1 THEN 1 END"

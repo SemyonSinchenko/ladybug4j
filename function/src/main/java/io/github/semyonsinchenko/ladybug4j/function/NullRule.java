@@ -13,6 +13,9 @@ public enum NullRule implements StableCode {
   /** Kleene conjunction: false dominates, null only when no argument is false. */
   THREE_VALUED_AND(20),
 
+  /** Kleene disjunction: true dominates, null only when no argument is true. */
+  THREE_VALUED_OR(21),
+
   /** Never null; the result reports whether the argument is null. */
   NEVER_NULL_INPUT_SENSITIVE(30),
 

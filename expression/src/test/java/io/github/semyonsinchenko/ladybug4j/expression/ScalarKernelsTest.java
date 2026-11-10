@@ -20,7 +20,8 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * The {@code IS_NOT_NULL}, {@code CONTAINS}, and {@code TO_DATE} kernels against native fixtures.
+ * The {@code IS_NOT_NULL}, {@code IS_NULL}, {@code CONTAINS}, and {@code TO_DATE} kernels against
+ * native fixtures.
  */
 class ScalarKernelsTest {
 
@@ -47,6 +48,36 @@ class ScalarKernelsTest {
                 type + " row " + position);
           }
         }
+      }
+    }
+  }
+
+  @Test
+  void isNullEqualsTheNativeFixtureAndIsNeverNull() {
+    List<String[]> rows = ExpressionCases.records("row");
+    for (LogicalTypeId type :
+        List.of(
+            LogicalTypeId.INT64, LogicalTypeId.DATE, LogicalTypeId.STRING, LogicalTypeId.BOOL)) {
+      try (Batch batch = new Batch()) {
+        int chunk = batch.addChunk(rows.size());
+        int column = FixtureVectors.column(type);
+        FixtureVectors.add(batch, chunk, type, rows.stream().map(r -> r[column]).toList());
+        batch.chunk(chunk).selectAll(rows.size());
+        ExpressionEvaluator evaluator = batch.evaluator(call("IS_NULL", ref(type, chunk, 0)));
+        evaluator.evaluate();
+        int checked = 0;
+        for (String[] record : ExpressionCases.records("is-null")) {
+          if (record[0].equals(type.name())) {
+            int position = Integer.parseInt(record[1]);
+            assertFalse(evaluator.resultVector().isNull(position));
+            assertEquals(
+                ExpressionCases.truth(record[2]),
+                evaluator.resultVector().getBoolean(position),
+                type + " row " + position);
+            checked++;
+          }
+        }
+        assertEquals(rows.size(), checked);
       }
     }
   }

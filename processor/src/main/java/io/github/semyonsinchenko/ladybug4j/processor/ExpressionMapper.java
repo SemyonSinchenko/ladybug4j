@@ -89,6 +89,8 @@ public final class ExpressionMapper {
               "aggregate "
                   + aggregate.render()
                   + " reached scalar expression mapping; aggregates are sink inputs");
+      case BoundExpression.CaseExpression caseExpression ->
+          caseDescription(caseExpression, inputs, ExpressionMapper::map);
       case BoundExpression.NodeExpression node -> nodeValue(node, inputs);
       case BoundExpression.RelExpression rel when !rel.isRecursive() -> relValue(rel, inputs);
       case BoundExpression.PathExpression path -> pathValue(path, inputs);
@@ -213,12 +215,50 @@ public final class ExpressionMapper {
       case AggregateFunctionExpression aggregate ->
           throw new PlannerInvariantException(
               "aggregate " + aggregate.render() + " reached a recursive edge predicate");
+      case BoundExpression.CaseExpression caseExpression ->
+          caseDescription(caseExpression, inputs, ExpressionMapper::mapEdgePredicate);
       case BoundExpression.NodeExpression _,
           BoundExpression.RelExpression _,
           BoundExpression.PathExpression _ ->
           throw new PlannerInvariantException(
               "expression " + expression.render() + " is not a recursive edge predicate");
     };
+  }
+
+  /**
+   * Native {@code getCaseEvaluator}: each alternative's condition and result, then the ELSE, which
+   * the binder always supplies; an untyped null branch takes the CASE's type.
+   */
+  private static ExpressionDescription caseDescription(
+      BoundExpression.CaseExpression caseExpression,
+      Function<String, Optional<DataPos>> inputs,
+      java.util.function.BiFunction<
+              BoundExpression, Function<String, Optional<DataPos>>, ExpressionDescription>
+          mapper) {
+    List<ExpressionDescription> whens = new ArrayList<>(caseExpression.alternatives().size());
+    List<ExpressionDescription> thens = new ArrayList<>(caseExpression.alternatives().size());
+    for (BoundExpression.CaseExpression.Alternative alternative : caseExpression.alternatives()) {
+      whens.add(branch(alternative.when(), LogicalType.BOOL, inputs, mapper));
+      thens.add(branch(alternative.then(), caseExpression.type(), inputs, mapper));
+    }
+    return new ExpressionDescription.Case(
+        whens,
+        thens,
+        branch(caseExpression.elseExpression(), caseExpression.type(), inputs, mapper),
+        caseExpression.type(),
+        sourceOf(caseExpression));
+  }
+
+  private static ExpressionDescription branch(
+      BoundExpression branch,
+      LogicalType type,
+      Function<String, Optional<DataPos>> inputs,
+      java.util.function.BiFunction<
+              BoundExpression, Function<String, Optional<DataPos>>, ExpressionDescription>
+          mapper) {
+    return isUntypedNull(branch)
+        ? literal((LiteralExpression) branch, type)
+        : mapper.apply(branch, inputs);
   }
 
   private static ExpressionDescription function(

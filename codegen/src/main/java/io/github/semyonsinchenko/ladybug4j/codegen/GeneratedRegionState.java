@@ -230,7 +230,7 @@ final class GeneratedRegionState implements OperatorLocalState {
           StageIR.Node node = ir.nodes().get(plan.partition.scratch().get(s));
           int rows = worker.chunk(node.domain()).capacity();
           long words = (long) ((rows + 63) >>> 6) << 3;
-          long values = node.physicalType() == PhysicalTypeId.INT32 ? (long) rows << 2 : words;
+          long values = valueBytes(node.physicalType(), rows, words);
           frame.scratchValues[s] = lease.segment().asSlice(offset, values);
           offset += values;
           frame.scratchValidity[s] = lease.segment().asSlice(offset, words);
@@ -274,13 +274,24 @@ final class GeneratedRegionState implements OperatorLocalState {
   }
 
   /**
+   * The value bytes of a scratch column: four or eight bytes per row for {@code INT32} and {@code
+   * INT64}, and whole bitmap words for a Boolean.
+   */
+  private static long valueBytes(PhysicalTypeId type, int rows, long words) {
+    if (type == PhysicalTypeId.INT32) {
+      return (long) rows << 2;
+    }
+    return type == PhysicalTypeId.INT64 ? (long) rows << 3 : words;
+  }
+
+  /**
    * The value and validity bytes of one scratch column over its domain's capacity: bitmaps in whole
    * 64-row words, so the stage stores whole words.
    */
   private long scratchBytes(StageIR.Node node) {
     int rows = worker.chunk(node.domain()).capacity();
     long words = (long) ((rows + 63) >>> 6) << 3;
-    long values = node.physicalType() == PhysicalTypeId.INT32 ? (long) rows << 2 : words;
+    long values = valueBytes(node.physicalType(), rows, words);
     return values + words;
   }
 

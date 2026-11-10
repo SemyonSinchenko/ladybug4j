@@ -46,11 +46,10 @@ public enum UnsupportedSyntax implements StableCode {
 
   RECURSIVE_RELATIONSHIP(61, Category.PATTERN),
 
-  ARITHMETIC_OPERATOR(80, Category.EXPRESSION),
+  /** Factorial; a unary minus is transformed into {@code NEGATE}. */
   UNARY_OPERATOR(81, Category.EXPRESSION),
   BITWISE_OPERATOR(82, Category.EXPRESSION),
   REGEX_MATCH(83, Category.EXPRESSION),
-  CASE_EXPRESSION(87, Category.EXPRESSION),
   CAST(88, Category.EXPRESSION),
   PARAMETER(89, Category.EXPRESSION),
   STAR_PROPERTY_LOOKUP(95, Category.EXPRESSION),

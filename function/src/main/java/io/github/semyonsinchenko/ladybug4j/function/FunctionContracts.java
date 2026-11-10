@@ -161,26 +161,28 @@ public final class FunctionContracts {
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "v0.22.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, DATE, and query-admitted"
               + " LIST, ARRAY, STRUCT, MAP and UNION values (struct or union names differing below"
-              + " the top level unsupported); the struct, map and union functions"
-              + " STRUCT_PACK, STRUCT_EXTRACT (over STRUCT, NODE and REL values), MAP,"
-              + " MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP,"
-              + " UNION_VALUE, UNION_TAG, and UNION_EXTRACT; the list functions LIST_CREATION,"
-              + " ARRAY_VALUE,"
-              + " SIZE/CARDINALITY, LIST_EXTRACT/LIST_ELEMENT, LIST_SLICE/ARRAY_SLICE,"
-              + " LIST_CONTAINS/LIST_HAS/ARRAY_CONTAINS/ARRAY_HAS, LIST_POSITION/LIST_INDEXOF/"
-              + "ARRAY_POSITION/ARRAY_INDEXOF, LIST_CONCAT/LIST_CAT/ARRAY_CONCAT/ARRAY_CAT,"
-              + " LIST_APPEND/ARRAY_APPEND/ARRAY_PUSH_BACK, LIST_PREPEND/ARRAY_PREPEND/"
-              + "ARRAY_PUSH_FRONT, LIST_REVERSE, RANGE over INT64, LIST_TRANSFORM, LIST_FILTER, and"
-              + " the quantifiers ALL, ANY, None and Single with native overload order (string"
-              + " overloads, and RANGE over other integers, unimplemented); the path functions"
-              + " NODES, RELS/RELATIONSHIPS, IS_TRAIL, IS_ACYCLIC and the two-argument PROPERTIES"
-              + " (the one-argument PROPERTIES unimplemented); three-valued AND and NOT,"
-              + " IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM and"
-              + " AVG over INT64, and MIN and MAX over BOOL, INT64, DATE, and STRING, each"
-              + " aggregate with its DISTINCT form and native result type; other native overloads"
-              + " registered unimplemented; the ID rewrite over node and relationship patterns, the"
-              + " LENGTH rewrite over paths and the COST rewrite's native message; native function"
-              + " name list");
+              + " the top level unsupported); the struct, map and union functions STRUCT_PACK,"
+              + " STRUCT_EXTRACT (over STRUCT, NODE and REL values), MAP, MAP_EXTRACT/ELEMENT_AT,"
+              + " MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, and"
+              + " UNION_EXTRACT; the list functions LIST_CREATION, ARRAY_VALUE, SIZE/CARDINALITY,"
+              + " LIST_EXTRACT/LIST_ELEMENT, LIST_SLICE/ARRAY_SLICE,"
+              + " LIST_CONTAINS/LIST_HAS/ARRAY_CONTAINS/ARRAY_HAS,"
+              + " LIST_POSITION/LIST_INDEXOF/ARRAY_POSITION/ARRAY_INDEXOF,"
+              + " LIST_CONCAT/LIST_CAT/ARRAY_CONCAT/ARRAY_CAT,"
+              + " LIST_APPEND/ARRAY_APPEND/ARRAY_PUSH_BACK,"
+              + " LIST_PREPEND/ARRAY_PREPEND/ARRAY_PUSH_FRONT, LIST_REVERSE, RANGE over INT64,"
+              + " LIST_TRANSFORM, LIST_FILTER, and the quantifiers ALL, ANY, None and Single with"
+              + " native overload order (string overloads, and RANGE over other integers,"
+              + " unimplemented); the path functions NODES, RELS/RELATIONSHIPS, IS_TRAIL,"
+              + " IS_ACYCLIC and the two-argument PROPERTIES (the one-argument PROPERTIES"
+              + " unimplemented); three-valued AND, OR and NOT, IS_NULL, IS_NOT_NULL, CONTAINS,"
+              + " TO_DATE/DATE, + - * / % ^ and NEGATE with every native overload in native order"
+              + " and native's + mismatch message (only the INT64 overloads of + - * / % and NEGATE"
+              + " implemented), COUNT, COUNT(DISTINCT), COUNT_STAR, SUM and AVG over INT64, and MIN"
+              + " and MAX over BOOL, INT64, DATE, and STRING, each aggregate with its DISTINCT form"
+              + " and native result type; other native overloads registered unimplemented; the ID"
+              + " rewrite over node and relationship patterns, the LENGTH rewrite over paths and"
+              + " the COST rewrite's native message; native function name list");
 
   /** Native implicit-cast cost and type-combination rules. */
   public static final SupportEntry CAST_RULES =
@@ -275,7 +277,8 @@ public final class FunctionContracts {
           "LBJ-function-scalar-functions",
           Set.of(),
           "v0.22.1 per-value comparisons over INT64, DATE, BOOL, INTERNAL_ID, and byte strings, "
-              + "three-valued AND and NOT, CONTAINS, and IS_NOT_NULL");
+              + "three-valued AND, OR and NOT, CONTAINS, IS_NULL, IS_NOT_NULL, and checked INT64 "
+              + "arithmetic with native overflow and zero-divisor errors for constant folding");
 
   /** Native date parsing and rendering. */
   public static final SupportEntry DATE_PARSER =
@@ -323,11 +326,12 @@ public final class FunctionContracts {
           "KernelDescriptors",
           "LBJ-function-kernel-descriptors",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "one descriptor per implemented overload's physical types: the six comparisons over "
-              + "BOOL, INT64, DATE, STRING, INTERNAL_ID, LIST, and ARRAY, AND, NOT, IS_NOT_NULL, "
-              + "CONTAINS, TO_DATE, the list kernels per list form and element physical type, each"
-              + " naming its fusion boundary, COUNT, COUNT_STAR, SUM and AVG over INT64, and MIN"
-              + " and MAX over BOOL, INT64, INT32, and STRING");
+          "one descriptor per implemented overload's physical types: the six comparisons over BOOL,"
+              + " INT64, DATE, STRING, INTERNAL_ID, LIST, and ARRAY, AND, OR, NOT, IS_NULL,"
+              + " IS_NOT_NULL, CONTAINS, TO_DATE, the checked INT64 + - * / % and NEGATE, the list"
+              + " kernels per list form and element physical type, each naming its fusion boundary,"
+              + " COUNT, COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64,"
+              + " INT32, and STRING");
 
   /** Native vector key hashing. */
   public static final SupportEntry VECTOR_HASH_FUNCTIONS =

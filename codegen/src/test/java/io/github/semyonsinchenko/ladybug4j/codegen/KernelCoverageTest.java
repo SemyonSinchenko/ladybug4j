@@ -105,7 +105,55 @@ class KernelCoverageTest {
         checked++;
       }
     }
-    assertEquals(35 * 2, checked);
+    assertEquals(43 * 2, checked);
+  }
+
+  /** A fixed-width CASE compiles as a one-node region, flat and unflat, and equals scalar. */
+  @Test
+  void aFixedWidthCaseCompilesFlatAndUnflatAndEqualsScalar() {
+    for (boolean flat : new boolean[] {false, true}) {
+      int chunk = flat ? 1 : 0;
+      ExpressionDescription x = ref(LogicalTypeId.INT64, chunk, slot(LogicalTypeId.INT64));
+      ExpressionDescription caseExpression =
+          new ExpressionDescription.Case(
+              List.of(call("GREATER_THAN", x, TestRegions.literal(LogicalTypeId.INT64, 0L))),
+              List.of(x),
+              TestRegions.literal(LogicalTypeId.INT64, 0L),
+              io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.INT64,
+              TestRegions.source("case"));
+      ExpressionStageRegion region =
+          region(
+              Set.of(1),
+              filter(
+                  1,
+                  call(
+                      "GREATER_THAN",
+                      caseExpression,
+                      TestRegions.literal(LogicalTypeId.INT64, 100L)),
+                  flat ? -1 : 0));
+      RegionCompilation compiled = TestStages.compile(region);
+      RegionHarness.Spec spec =
+          new RegionHarness.Spec(
+              region,
+              CHUNKS,
+              List.of(
+                  TestStages.batch(new Random(119), CHUNKS, 256, 0, SelectionForm.ALL, 100, 15)),
+              List.of());
+      RegionHarness.Run scalar = RegionHarness.run(spec, StageBindings.NONE, 1);
+      RegionHarness.Run generated = RegionHarness.run(spec, TestStages.bind(compiled), 1);
+      assertNull(scalar.failure(), () -> "scalar: " + scalar.failure());
+      assertNull(generated.failure(), () -> "generated: " + generated.failure());
+      assertEquals(scalar.snapshots(), generated.snapshots(), "flat " + flat);
+      assertTrue(
+          generated
+                  .profile()
+                  .get(
+                      io.github.semyonsinchenko.ladybug4j.processor.QueryProfile.Metric
+                          .GENERATED_BATCHES,
+                      1)
+              > 0,
+          "flat " + flat);
+    }
   }
 
   /** A one-node filter region over the descriptor's physical input types. */
@@ -127,7 +175,12 @@ class KernelCoverageTest {
     ExpressionDescription predicate =
         descriptor.outputType() == PhysicalTypeId.BOOL
             ? call
-            : call("GREATER_THAN", call, TestRegions.literal(logical(descriptor.outputType()), 0));
+            : call(
+                "GREATER_THAN",
+                call,
+                TestRegions.literal(
+                    logical(descriptor.outputType()),
+                    descriptor.outputType() == PhysicalTypeId.INT64 ? (Object) 0L : (Object) 0));
     if (flat) {
       return region(Set.of(1), filter(1, predicate, -1));
     }
@@ -144,6 +197,18 @@ class KernelCoverageTest {
             SelectionForm.ALL,
             100,
             15);
+    // Arithmetic over one column computes x op x: keep the values non-zero and small, so this
+    // coverage run never overflows or divides by zero; the failure paths have their own tests.
+    if (descriptor.outputType() == PhysicalTypeId.INT64) {
+      for (RegionHarness.ChunkBatch chunk : batch.chunks()) {
+        Object[] longs = chunk.values()[0];
+        for (int row = 0; row < longs.length; row++) {
+          if (longs[row] != null) {
+            longs[row] = (long) (row % 97) - 48 == 0 ? 7L : (long) (row % 97) - 48;
+          }
+        }
+      }
+    }
     if (descriptor.implementation() == ScalarImplementation.TO_DATE) {
       for (RegionHarness.ChunkBatch chunk : batch.chunks()) {
         Object[] strings = chunk.values()[1];
@@ -160,6 +225,11 @@ class KernelCoverageTest {
   private static String functionName(ScalarImplementation implementation) {
     return switch (implementation) {
       case TO_DATE -> "DATE";
+      case ADD -> "+";
+      case SUBTRACT -> "-";
+      case MULTIPLY -> "*";
+      case DIVIDE -> "/";
+      case MODULO -> "%";
       case EQUALS,
           NOT_EQUALS,
           LESS_THAN,
@@ -167,8 +237,11 @@ class KernelCoverageTest {
           GREATER_THAN,
           GREATER_THAN_EQUALS,
           AND,
+          OR,
           NOT,
           IS_NOT_NULL,
+          IS_NULL,
+          NEGATE,
           CONTAINS ->
           implementation.name();
       case UNIMPLEMENTED,

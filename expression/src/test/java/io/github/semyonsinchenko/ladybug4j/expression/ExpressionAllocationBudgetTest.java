@@ -50,7 +50,31 @@ class ExpressionAllocationBudgetTest {
           new Case("BOOL <> BOOL", call("NOT_EQUALS", BOOL, BOOL), 3, false),
           new Case("ID = ID", call("EQUALS", ID, OTHER_ID), 3, false),
           new Case("AND", call("AND", BOOL, BOOL), 3, false),
+          new Case("OR", call("OR", BOOL, BOOL), 3, false),
           new Case("IS_NOT_NULL", call("IS_NOT_NULL", STRING), 2, false),
+          new Case("IS_NULL", call("IS_NULL", STRING), 2, false),
+          new Case("INT64 + literal", call("+", INT64, literal(LogicalTypeId.INT64, 7L)), 3, false),
+          new Case("INT64 - literal", call("-", INT64, literal(LogicalTypeId.INT64, 7L)), 3, false),
+          new Case("INT64 * literal", call("*", INT64, literal(LogicalTypeId.INT64, 7L)), 3, false),
+          new Case("INT64 / literal", call("/", INT64, literal(LogicalTypeId.INT64, 7L)), 3, false),
+          new Case("INT64 % literal", call("%", INT64, literal(LogicalTypeId.INT64, 7L)), 3, false),
+          new Case("NEGATE", call("NEGATE", INT64), 2, false),
+          // Two alternatives and an ELSE: per batch, the branch views it reads, the WHEN results,
+          // the THEN result, and the writer's output view.
+          new Case(
+              "CASE",
+              new ExpressionDescription.Case(
+                  java.util.List.of(
+                      call("GREATER_THAN", INT64, literal(LogicalTypeId.INT64, 9L)),
+                      call("GREATER_THAN", INT64, literal(LogicalTypeId.INT64, 3L))),
+                  java.util.List.of(
+                      call("/", literal(LogicalTypeId.INT64, 100L), INT64),
+                      literal(LogicalTypeId.INT64, 1L)),
+                  INT64,
+                  io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.INT64,
+                  new SourceRef(0, 4, 1, 0, "CASE")),
+              14,
+              false),
           new Case("CONTAINS", call("CONTAINS", STRING, string("-0")), 3, false),
           new Case("TO_DATE", call("TO_DATE", STRING), 2, false),
           new Case(

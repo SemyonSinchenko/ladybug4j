@@ -227,11 +227,28 @@ class RecursiveBindingTest {
   }
 
   @Test
-  void lengthThatNeedsAdditionIsAnUnsupportedExpression() {
-    UnsupportedFeatureException failure =
-        bindUnsupported(
-            "MATCH p = (a:Person)-[:knows]->()-[e:knows*1..2]->(b:Person) RETURN length(p)");
-    assertEquals("LBJ-binder-unsupported-expressions", failure.diagnosticId());
+  void lengthThatNeedsAdditionBindsThroughPlus() {
+    BoundRegularQuery fixedPlusRecursive =
+        bind("MATCH p = (a:Person)-[:knows]->()-[e:knows*1..2]->(b:Person) RETURN length(p)");
+    ScalarFunctionExpression plus =
+        assertInstanceOf(
+            ScalarFunctionExpression.class,
+            projection(fixedPlusRecursive).projectionExpressions().get(0));
+    assertEquals("+", plus.overload().name());
+    assertEquals(LogicalType.INT64, plus.type());
+    assertEquals("+(1,e._LENGTH)", column(fixedPlusRecursive, 0));
+    BoundRegularQuery twoRecursive =
+        bind(
+            "MATCH p = (a:Person)-[e1:knows*1..2]->()-[e2:knows*1..2]->(b:Person)"
+                + " RETURN length(p)");
+    ScalarFunctionExpression outer =
+        assertInstanceOf(
+            ScalarFunctionExpression.class,
+            projection(twoRecursive).projectionExpressions().get(0));
+    ScalarFunctionExpression inner =
+        assertInstanceOf(ScalarFunctionExpression.class, outer.children().get(0));
+    assertEquals("+", inner.overload().name());
+    assertEquals("+(+(0,e1._LENGTH),e2._LENGTH)", column(twoRecursive, 0));
   }
 
   @Test

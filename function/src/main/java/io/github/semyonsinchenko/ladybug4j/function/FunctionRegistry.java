@@ -22,14 +22,15 @@ import java.util.Optional;
  * functions and operators, plus the native catalog name list that separates a natively known but
  * unimplemented function from one that does not exist (design D4).
  *
- * <p>Registered descriptors: the six comparisons, {@code AND}, {@code NOT}, {@code IS_NOT_NULL},
- * {@code CONTAINS}, {@code TO_DATE} and its alias {@code DATE}, {@code COUNT}, {@code COUNT_STAR},
+ * <p>Registered descriptors: the six comparisons, {@code AND}, {@code OR}, {@code NOT}, {@code
+ * IS_NULL}, {@code IS_NOT_NULL}, {@code CONTAINS}, {@code TO_DATE} and its alias {@code DATE}, the
+ * arithmetic operators {@code + - * / % ^} and {@code NEGATE}, {@code COUNT}, {@code COUNT_STAR},
  * {@code SUM}, {@code AVG}, {@code MIN}, {@code MAX}, the list and array functions of change 109,
  * and the struct, map and union functions of change 112. Comparisons and aggregates register every
  * native overload in native order so matching and mismatch messages agree with native; overloads
  * over types outside the benchmark set carry {@link ScalarImplementation#UNIMPLEMENTED}. {@code
- * AND}, {@code NOT} and {@code IS_NOT_NULL} are expression operators natively, not catalog
- * functions, so they never resolve by function-call name.
+ * AND}, {@code OR}, {@code NOT}, {@code IS_NULL} and {@code IS_NOT_NULL} are expression operators
+ * natively, not catalog functions, so they never resolve by function-call name.
  *
  * <p>Registered rewrite function sets in native registration order: {@code ID} with {@code (NODE)},
  * {@code (REL)}, and {@code (STRUCT)}, then {@code LENGTH} with {@code (RECURSIVE_REL)}. Native
@@ -46,7 +47,7 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change117";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change119";
 
   /**
    * The internal {@code LABEL} rewrite overload over {@code (_ID, labels)}. It is not in the
@@ -206,6 +207,20 @@ public final class FunctionRegistry {
     register(
         descriptors,
         new FunctionDescriptor(
+            "OR",
+            FunctionKind.SCALAR,
+            List.of(
+                scalar(
+                    "OR",
+                    List.of(LogicalTypeId.BOOL, LogicalTypeId.BOOL),
+                    LogicalTypeId.BOOL,
+                    NullRule.THREE_VALUED_OR,
+                    ErrorBehavior.NEVER,
+                    ScalarImplementation.OR,
+                    VectorCapability.PRIMITIVE_LANES))));
+    register(
+        descriptors,
+        new FunctionDescriptor(
             "NOT",
             FunctionKind.SCALAR,
             List.of(
@@ -234,6 +249,20 @@ public final class FunctionRegistry {
     register(
         descriptors,
         new FunctionDescriptor(
+            "IS_NULL",
+            FunctionKind.SCALAR,
+            List.of(
+                scalar(
+                    "IS_NULL",
+                    List.of(LogicalTypeId.ANY),
+                    LogicalTypeId.BOOL,
+                    NullRule.NEVER_NULL_INPUT_SENSITIVE,
+                    ErrorBehavior.NEVER,
+                    ScalarImplementation.IS_NULL,
+                    VectorCapability.PRIMITIVE_LANES))));
+    register(
+        descriptors,
+        new FunctionDescriptor(
             "CONTAINS",
             FunctionKind.SCALAR,
             List.of(
@@ -257,6 +286,7 @@ public final class FunctionRegistry {
     register(descriptors, new FunctionDescriptor("TO_DATE", FunctionKind.SCALAR, List.of(toDate)));
     // Native SCALAR_FUNCTION_ALIAS: the DATE entry reuses the TO_DATE function set.
     register(descriptors, new FunctionDescriptor("DATE", FunctionKind.SCALAR, List.of(toDate)));
+    arithmetic(descriptors);
     List<FunctionOverload> count = new ArrayList<>();
     for (LogicalTypeId type : LogicalTypeUtils.ALL_VALID) {
       // Native COUNT counts a node or rel argument by its internal ID (paramRewriteFunc). A
@@ -384,6 +414,105 @@ public final class FunctionRegistry {
       out.append(c >= 'a' && c <= 'z' ? (char) (c - ('a' - 'A')) : c);
     }
     return out.toString();
+  }
+
+  /**
+   * Native {@code vector_arithmetic_functions.cpp}: {@code + - * / % NEGATE} over every numerical
+   * type in {@code getNumericalLogicalTypeIDs} order, then each operator's DECIMAL, LIST, STRING,
+   * INTERVAL, DATE and TIMESTAMP overloads in native order, and {@code ^} over {@code DOUBLE} only.
+   * Only the {@code INT64} numerical overloads of {@code + - * / % NEGATE} are implemented.
+   */
+  private static void arithmetic(Map<String, FunctionDescriptor> descriptors) {
+    LogicalTypeId int64 = LogicalTypeId.INT64;
+    LogicalTypeId date = LogicalTypeId.DATE;
+    LogicalTypeId interval = LogicalTypeId.INTERVAL;
+    LogicalTypeId timestamp = LogicalTypeId.TIMESTAMP;
+    List<FunctionOverload> add = numerical("+", ScalarImplementation.ADD, 2);
+    add.add(unimplemented("+", List.of(LogicalTypeId.DECIMAL, LogicalTypeId.DECIMAL)));
+    add.add(unimplemented("+", List.of(LogicalTypeId.LIST, LogicalTypeId.LIST)));
+    add.add(unimplemented("+", List.of(LogicalTypeId.STRING, LogicalTypeId.STRING)));
+    add.add(unimplemented("+", List.of(interval, interval)));
+    add.add(unimplemented("+", List.of(date, int64), date));
+    add.add(unimplemented("+", List.of(int64, date), date));
+    add.add(unimplemented("+", List.of(date, interval), date));
+    add.add(unimplemented("+", List.of(interval, date), date));
+    add.add(unimplemented("+", List.of(timestamp, interval), timestamp));
+    add.add(unimplemented("+", List.of(interval, timestamp), timestamp));
+    register(descriptors, new FunctionDescriptor("+", FunctionKind.SCALAR, add));
+    List<FunctionOverload> subtract = numerical("-", ScalarImplementation.SUBTRACT, 2);
+    subtract.add(unimplemented("-", List.of(LogicalTypeId.DECIMAL, LogicalTypeId.DECIMAL)));
+    subtract.add(unimplemented("-", List.of(date, date), int64));
+    subtract.add(unimplemented("-", List.of(date, int64), date));
+    subtract.add(unimplemented("-", List.of(date, interval), date));
+    subtract.add(unimplemented("-", List.of(timestamp, timestamp), interval));
+    subtract.add(unimplemented("-", List.of(timestamp, interval), timestamp));
+    subtract.add(unimplemented("-", List.of(interval, interval)));
+    register(descriptors, new FunctionDescriptor("-", FunctionKind.SCALAR, subtract));
+    List<FunctionOverload> multiply = numerical("*", ScalarImplementation.MULTIPLY, 2);
+    multiply.add(unimplemented("*", List.of(LogicalTypeId.DECIMAL, LogicalTypeId.DECIMAL)));
+    register(descriptors, new FunctionDescriptor("*", FunctionKind.SCALAR, multiply));
+    List<FunctionOverload> divide = numerical("/", ScalarImplementation.DIVIDE, 2);
+    divide.add(unimplemented("/", List.of(interval, int64), interval));
+    register(descriptors, new FunctionDescriptor("/", FunctionKind.SCALAR, divide));
+    List<FunctionOverload> modulo = numerical("%", ScalarImplementation.MODULO, 2);
+    modulo.add(unimplemented("%", List.of(LogicalTypeId.DECIMAL, LogicalTypeId.DECIMAL)));
+    register(descriptors, new FunctionDescriptor("%", FunctionKind.SCALAR, modulo));
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "^",
+            FunctionKind.SCALAR,
+            List.of(unimplemented("^", List.of(LogicalTypeId.DOUBLE, LogicalTypeId.DOUBLE)))));
+    List<FunctionOverload> negate = numerical("NEGATE", ScalarImplementation.NEGATE, 1);
+    negate.add(unimplemented("NEGATE", List.of(LogicalTypeId.DECIMAL)));
+    register(descriptors, new FunctionDescriptor("NEGATE", FunctionKind.SCALAR, negate));
+  }
+
+  /**
+   * Native {@code getBinaryFunction} or {@code getUnaryFunction} over each numerical type: the
+   * operand type repeated {@code arity} times, returning the operand type. The {@code INT64}
+   * overload carries {@code implementation}.
+   */
+  private static List<FunctionOverload> numerical(
+      String name, ScalarImplementation implementation, int arity) {
+    List<FunctionOverload> overloads = new ArrayList<>();
+    boolean divides =
+        implementation == ScalarImplementation.DIVIDE
+            || implementation == ScalarImplementation.MODULO;
+    for (LogicalTypeId type : NUMERICAL) {
+      List<LogicalTypeId> parameters = java.util.Collections.nCopies(arity, type);
+      if (type == LogicalTypeId.INT64) {
+        overloads.add(
+            scalar(
+                name,
+                parameters,
+                type,
+                NullRule.PROPAGATE,
+                divides ? ErrorBehavior.RUNTIME : ErrorBehavior.OVERFLOW,
+                implementation,
+                VectorCapability.PRIMITIVE_LANES));
+      } else {
+        overloads.add(unimplemented(name, parameters));
+      }
+    }
+    return overloads;
+  }
+
+  /** An unimplemented arithmetic overload returning its first parameter type. */
+  private static FunctionOverload unimplemented(String name, List<LogicalTypeId> parameters) {
+    return unimplemented(name, parameters, parameters.get(0));
+  }
+
+  private static FunctionOverload unimplemented(
+      String name, List<LogicalTypeId> parameters, LogicalTypeId returnType) {
+    return scalar(
+        name,
+        parameters,
+        returnType,
+        NullRule.PROPAGATE,
+        ErrorBehavior.RUNTIME,
+        ScalarImplementation.UNIMPLEMENTED,
+        VectorCapability.SCALAR_ONLY);
   }
 
   private static void comparison(

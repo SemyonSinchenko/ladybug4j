@@ -265,7 +265,8 @@ final class QueryBinder {
             AggregateFunctionExpression _,
             BoundExpression.VariableExpression _,
             BoundExpression.LambdaExpression _,
-            BoundExpression.SubqueryExpression _ -> {}
+            BoundExpression.SubqueryExpression _,
+            BoundExpression.CaseExpression _ -> {}
       }
     }
   }
@@ -404,6 +405,8 @@ final class QueryBinder {
               republishPatterns(aggregate.children()),
               aggregate.alias(),
               aggregate.span());
+      case BoundExpression.CaseExpression caseExpression ->
+          caseExpression.withChildren(republishPatterns(caseExpression.children()));
       case PropertyExpression property -> property;
       case LiteralExpression literal -> literal;
       case BoundExpression.VariableExpression variable -> variable;

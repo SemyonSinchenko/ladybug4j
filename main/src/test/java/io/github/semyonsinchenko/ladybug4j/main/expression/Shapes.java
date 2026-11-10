@@ -78,7 +78,9 @@ final class Shapes {
               "GREATER_THAN",
               "GREATER_THAN_EQUALS",
               "AND",
+              "OR",
               "NOT",
+              "IS_NULL",
               "IS_NOT_NULL" ->
               ExpressionType.valueOf(name);
           default -> ExpressionType.FUNCTION;
@@ -88,8 +90,29 @@ final class Shapes {
         overload,
         List.of(children),
         LogicalType.of(overload.returnType()),
-        !name.equals("IS_NOT_NULL"),
+        !name.equals("IS_NOT_NULL") && !name.equals("IS_NULL"),
         null,
         SPAN);
   }
+
+  /** A typed null literal. */
+  static LiteralExpression nullOf(LogicalTypeId type) {
+    return new LiteralExpression(
+        "_null_" + type, new BoundValue.NullValue(), LogicalType.of(type), null, SPAN);
+  }
+
+  /** A searched CASE: {@code whensAndThens} alternate conditions and results. */
+  static BoundExpression.CaseExpression caseOf(
+      BoundExpression otherwise, BoundExpression... whensAndThens) {
+    List<BoundExpression.CaseExpression.Alternative> alternatives = new ArrayList<>();
+    for (int i = 0; i < whensAndThens.length; i += 2) {
+      alternatives.add(
+          new BoundExpression.CaseExpression.Alternative(whensAndThens[i], whensAndThens[i + 1]));
+    }
+    return new BoundExpression.CaseExpression(
+        "_case_" + CASES.incrementAndGet(), alternatives, otherwise, otherwise.type(), null, SPAN);
+  }
+
+  private static final java.util.concurrent.atomic.AtomicInteger CASES =
+      new java.util.concurrent.atomic.AtomicInteger();
 }

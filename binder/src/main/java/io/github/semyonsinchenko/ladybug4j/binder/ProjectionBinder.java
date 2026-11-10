@@ -211,7 +211,8 @@ final class ProjectionBinder {
                 AggregateFunctionExpression _,
                 BoundExpression.VariableExpression _,
                 BoundExpression.LambdaExpression _,
-                BoundExpression.SubqueryExpression _ ->
+                BoundExpression.SubqueryExpression _,
+                BoundExpression.CaseExpression _ ->
                 "";
           };
     };

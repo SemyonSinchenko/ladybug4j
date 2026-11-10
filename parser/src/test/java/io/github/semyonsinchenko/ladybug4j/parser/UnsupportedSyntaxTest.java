@@ -42,8 +42,8 @@ class UnsupportedSyntaxTest {
   @Test
   void noStatementIsReturnedWhenALaterStatementIsUnsupported() {
     UnsupportedSyntaxException failure =
-        reject("MATCH (a:Person) RETURN a.ID; MATCH (b) RETURN b.x + 1;");
-    assertEquals(UnsupportedSyntax.ARITHMETIC_OPERATOR, failure.feature());
+        reject("MATCH (a:Person) RETURN a.ID; MATCH (b) RETURN b.x!;");
+    assertEquals(UnsupportedSyntax.UNARY_OPERATOR, failure.feature());
   }
 
   @Test
@@ -55,8 +55,8 @@ class UnsupportedSyntaxTest {
         UnsupportedSyntax.PARAMETER, reject("MATCH (a) WHERE a.x = $p RETURN *").feature());
     // A WITH part is transformed in source order, so its unsupported content comes first.
     assertEquals(
-        UnsupportedSyntax.ARITHMETIC_OPERATOR,
-        reject("MATCH (a) WITH a.x + 1 AS x UNWIND [1] AS y RETURN x").feature());
+        UnsupportedSyntax.UNARY_OPERATOR,
+        reject("MATCH (a) WITH a.x! AS x UNWIND [1] AS y RETURN x").feature());
     assertEquals(UnsupportedSyntax.UNWIND, reject("UNWIND [1] AS x RETURN [x]").feature());
   }
 
@@ -85,11 +85,9 @@ class UnsupportedSyntaxTest {
   @Test
   void unsupportedSyntaxIsTheStableUnsupportedFeatureError() {
     UnsupportedFeatureException failure =
-        assertThrows(
-            UnsupportedFeatureException.class,
-            () -> Parser.parseQuery("RETURN CASE WHEN true THEN 1 END"));
+        assertThrows(UnsupportedFeatureException.class, () -> Parser.parseQuery("RETURN 1, 5!"));
     assertEquals("LBJ-parser-unsupported-expressions", failure.diagnosticId());
     assertTrue(
-        failure.getMessage().contains("CASE_EXPRESSION at line 1, column 7"), failure.getMessage());
+        failure.getMessage().contains("UNARY_OPERATOR at line 1, column 10"), failure.getMessage());
   }
 }

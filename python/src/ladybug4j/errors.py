@@ -76,7 +76,6 @@ _EXACT: dict[str, type[Ladybug4jError]] = {
     "LBJ-catalog-extension-types": UnsupportedFeatureError,
     "LBJ-catalog-transactions": UnsupportedFeatureError,
     "LBJ-common-nested-vectors": UnsupportedFeatureError,
-    "LBJ-expression-case-else": UnsupportedFeatureError,
     "LBJ-expression-lambda-param": UnsupportedFeatureError,
     "LBJ-expression-list-lambda": UnsupportedFeatureError,
     "LBJ-expression-node-rel": UnsupportedFeatureError,

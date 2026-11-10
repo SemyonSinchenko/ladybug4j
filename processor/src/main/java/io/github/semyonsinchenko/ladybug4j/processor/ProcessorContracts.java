@@ -97,9 +97,9 @@ public final class ProcessorContracts {
           "ExpressionMapper",
           "LBJ-processor-expression-mapper",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "input-first resolution by unique name, literals, and scalar functions with a kernel "
-              + "descriptor; stable diagnostics for unresolvable expressions, aggregates, and "
-              + "overloads without a scalar kernel");
+          "input-first resolution by unique name, literals, scalar functions with a kernel"
+              + " descriptor, and CASE with a typed ELSE; stable diagnostics for unresolvable"
+              + " expressions, aggregates, and overloads without a scalar kernel");
 
   /** The binder's list-constant evaluator over the production expression evaluators. */
   public static final SupportEntry CONSTANT_EXPRESSION_EVALUATOR =

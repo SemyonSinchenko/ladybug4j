@@ -14,8 +14,9 @@ import java.util.Objects;
 /**
  * The immutable, binder-free description of one expression tree node, one variant per native
  * evaluator family: a {@link Literal}, a {@link Reference} to an input vector, a scalar {@link
- * Function} with its kernel descriptor, or an {@link Unsupported} placeholder family. Each worker
- * creates its own evaluators from a shared description through {@link ExpressionEvaluators#create}.
+ * Function} with its kernel descriptor, a {@link Case}, a {@link LambdaVariable} or a {@link
+ * ListLambda}. Each worker creates its own evaluators from a shared description through {@link
+ * ExpressionEvaluators#create}.
  *
  * <p>Descriptions compare structurally and cache their hash code, so plan-time code can key on them
  * without re-walking the tree.
@@ -27,14 +28,14 @@ public sealed interface ExpressionDescription {
   /** The native evaluator family of this node. */
   EvaluatorFamily family();
 
-  /** The logical result type ID; {@link LogicalTypeId#ANY} for a placeholder family. */
+  /** The logical result type ID. */
   default LogicalTypeId type() {
     return logicalType().id();
   }
 
   /**
    * The complete logical result type, with every child type and array size of a {@code LIST} or
-   * {@code ARRAY}; {@code ANY} for a placeholder family.
+   * {@code ARRAY}.
    */
   LogicalType logicalType();
 
@@ -362,37 +363,75 @@ public sealed interface ExpressionDescription {
   }
 
   /**
-   * A native evaluator family without a Ladybug4j implementation. Creating an evaluator from it
-   * fails with {@code LBJ-expression-<family>} before any buffer is allocated.
+   * Native {@code CaseExpressionEvaluator}'s expression: alternatives tried in order, each a {@code
+   * BOOL} condition and a result of {@link #logicalType()}, then the ELSE, which the binder always
+   * supplies (a typed null when the query has none). Each branch is evaluated only over the rows
+   * that reach it.
    */
-  final class Unsupported implements ExpressionDescription {
-    private final EvaluatorFamily family;
+  final class Case implements ExpressionDescription {
+    private final List<ExpressionDescription> whens;
+    private final List<ExpressionDescription> thens;
+    private final ExpressionDescription elseExpression;
+    private final LogicalType type;
     private final SourceRef source;
     private final int hash;
 
-    public Unsupported(EvaluatorFamily family, SourceRef source) {
-      this.family = Objects.requireNonNull(family, "family");
+    public Case(
+        List<ExpressionDescription> whens,
+        List<ExpressionDescription> thens,
+        ExpressionDescription elseExpression,
+        LogicalType type,
+        SourceRef source) {
+      this.whens = List.copyOf(whens);
+      this.thens = List.copyOf(thens);
+      this.elseExpression = Objects.requireNonNull(elseExpression, "elseExpression");
+      this.type = Objects.requireNonNull(type, "type");
       this.source = Objects.requireNonNull(source, "source");
-      if (family == EvaluatorFamily.LITERAL
-          || family == EvaluatorFamily.REFERENCE
-          || family == EvaluatorFamily.FUNCTION
-          || family == EvaluatorFamily.NODE_REL
-          || family == EvaluatorFamily.PATH
-          || family == EvaluatorFamily.LAMBDA_PARAM
-          || family == EvaluatorFamily.LIST_LAMBDA) {
-        throw new IllegalArgumentException(family + " is an implemented family");
+      if (this.whens.isEmpty() || this.whens.size() != this.thens.size()) {
+        throw new IllegalArgumentException(
+            "a CASE needs one THEN per WHEN, got " + this.whens.size() + " and " + thens.size());
       }
-      this.hash = Objects.hash(family, source);
+      for (ExpressionDescription when : this.whens) {
+        if (when.type() != LogicalTypeId.BOOL) {
+          throw new IllegalArgumentException("a CASE condition has type BOOL, not " + when.type());
+        }
+      }
+      this.hash = Objects.hash(this.whens, this.thens, elseExpression, type, source);
     }
 
     @Override
     public EvaluatorFamily family() {
-      return family;
+      return EvaluatorFamily.CASE_ELSE;
     }
 
     @Override
     public LogicalType logicalType() {
-      return LogicalType.ANY;
+      return type;
+    }
+
+    /** The conditions in alternative order. */
+    public List<ExpressionDescription> whens() {
+      return whens;
+    }
+
+    /** The results in alternative order. */
+    public List<ExpressionDescription> thens() {
+      return thens;
+    }
+
+    public ExpressionDescription elseExpression() {
+      return elseExpression;
+    }
+
+    /** Every branch: each condition and result in alternative order, then the ELSE. */
+    public List<ExpressionDescription> children() {
+      List<ExpressionDescription> children = new java.util.ArrayList<>(2 * whens.size() + 1);
+      for (int i = 0; i < whens.size(); i++) {
+        children.add(whens.get(i));
+        children.add(thens.get(i));
+      }
+      children.add(elseExpression);
+      return children;
     }
 
     @Override
@@ -402,8 +441,12 @@ public sealed interface ExpressionDescription {
 
     @Override
     public boolean equals(Object other) {
-      return other instanceof Unsupported that
-          && family == that.family
+      return other instanceof Case that
+          && hash == that.hash
+          && whens.equals(that.whens)
+          && thens.equals(that.thens)
+          && elseExpression.equals(that.elseExpression)
+          && type.equals(that.type)
           && source.equals(that.source);
     }
 
@@ -414,7 +457,7 @@ public sealed interface ExpressionDescription {
 
     @Override
     public String toString() {
-      return "Unsupported[" + family + " " + source.renderedText() + "]";
+      return "Case[" + type + " " + source.renderedText() + "]";
     }
   }
 

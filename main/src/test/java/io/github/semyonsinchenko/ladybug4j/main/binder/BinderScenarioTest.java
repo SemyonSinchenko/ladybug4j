@@ -317,16 +317,15 @@ class BinderScenarioTest {
         () -> bind("MATCH (p:Person)-[:knows]->(f:Person) WHERE f.ID = 1 RETURN q.ID"));
     assertThrows(
         UnsupportedFeatureException.class,
-        () -> bind("MATCH (p:Person)-[:knows]->(f:Person) WHERE f.ID = 1 OR f.ID = 2 RETURN p.ID"));
+        () ->
+            bind("MATCH (p:Person)-[:knows]->(f:Person) WHERE f.ID = 1 XOR f.ID = 2 RETURN p.ID"));
     assertEquals(expected, BoundStatementRenderer.render(bind(valid)));
   }
 
   @Test
   void unsupportedOperatorsNameTheOperator() {
     String[][] cases = {
-      {"OR", "p.ID = 1 OR p.ID = 2"},
       {"XOR", "p.ID = 1 XOR p.ID = 2"},
-      {"IS_NULL", "p.ID IS NULL"},
       {"STARTS_WITH", "p.firstName STARTS WITH \"A\""},
       {"ENDS_WITH", "p.firstName ENDS WITH \"A\""},
     };

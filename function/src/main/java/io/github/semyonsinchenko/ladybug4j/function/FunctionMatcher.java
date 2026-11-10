@@ -40,7 +40,36 @@ final class FunctionMatcher {
       throw new FunctionMismatchException(
           mismatchMessage(function.name(), inputs, supported.toString(), false));
     }
-    return candidates.size() > 1 ? bestMatch(candidates) : candidates.get(0);
+    if (candidates.size() > 1) {
+      return bestMatch(candidates);
+    }
+    validateSpecialCases(function, inputs, candidates.get(0));
+    return candidates.get(0);
+  }
+
+  /**
+   * Native {@code validateSpecialCases}: {@code +} must not resolve to string concatenation unless
+   * both inputs are strings, as when {@code (BOOL, INT64)} casts to {@code (STRING, STRING)} only.
+   */
+  private static void validateSpecialCases(
+      FunctionDescriptor function, List<LogicalTypeId> inputs, FunctionOverload candidate) {
+    if (!function.name().equals("+")) {
+      return;
+    }
+    List<LogicalTypeId> targets = candidate.parameterTypes();
+    if ((inputs.get(0) != LogicalTypeId.STRING || inputs.get(1) != LogicalTypeId.STRING)
+        && targets.get(0) == LogicalTypeId.STRING
+        && targets.get(1) == LogicalTypeId.STRING) {
+      StringBuilder message =
+          new StringBuilder("Cannot match a built-in function for given function ")
+              .append(function.name())
+              .append(FunctionOverload.typeList(inputs))
+              .append(". Supported inputs are\n");
+      for (FunctionOverload overload : function.overloads()) {
+        message.append(overload.signature()).append('\n');
+      }
+      throw new FunctionMismatchException(message.toString());
+    }
   }
 
   static FunctionOverload matchAggregate(

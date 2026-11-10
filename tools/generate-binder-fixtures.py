@@ -57,6 +57,7 @@ PREFIXES = {
     "Catalog exception: ": "catalog-error",
     "Conversion exception: ": "conversion-error",
     "Runtime exception: ": "runtime-error",
+    "Overflow exception: ": "overflow-error",
 }
 # A native exception without a class prefix (plain `common::Exception`).
 PLAIN_ERROR = "plain-error"
@@ -128,6 +129,10 @@ REQUIRED_ID_PREFIXES = [
     "struct-",
     "map-",
     "union-",
+    "or-",
+    "is-null-",
+    "arith-",
+    "case-",
 ]
 
 # Task 1.1: the v0.22.1 source lines the binder port relies on, as (fact, path, text[, occurrence]);

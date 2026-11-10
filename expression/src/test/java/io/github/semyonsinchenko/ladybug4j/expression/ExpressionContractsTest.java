@@ -26,13 +26,13 @@ class ExpressionContractsTest {
   }
 
   @Test
-  void everyUnimplementedEvaluatorFamilyIsAPlaceholder() {
+  void everyEvaluatorFamilyIsImplemented() {
     long placeholders =
         ExpressionContracts.all().stream()
             .filter(entry -> entry.status() == SupportStatus.PLACEHOLDER)
             .count();
-    // Literal, reference, function, node/rel pattern, path, lambda parameter and list lambda are
-    // implemented; only case stays a placeholder.
-    assertEquals(EvaluatorFamily.values().length - 7, placeholders);
+    // Change 119 implements the last placeholder family, CASE_ELSE.
+    assertEquals(8, EvaluatorFamily.values().length);
+    assertEquals(0, placeholders);
   }
 }

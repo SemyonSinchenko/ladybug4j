@@ -105,7 +105,8 @@ final class WithProjectionRewriter {
           BoundExpression.ScalarFunctionExpression _,
           BoundExpression.AggregateFunctionExpression _,
           BoundExpression.VariableExpression _,
-          BoundExpression.LambdaExpression _ -> {
+          BoundExpression.LambdaExpression _,
+          BoundExpression.CaseExpression _ -> {
         for (BoundExpression child : expression.children()) {
           collect(child);
         }
@@ -166,7 +167,8 @@ final class WithProjectionRewriter {
             BoundExpression.AggregateFunctionExpression _,
             BoundExpression.VariableExpression _,
             BoundExpression.LambdaExpression _,
-            BoundExpression.SubqueryExpression _ -> {
+            BoundExpression.SubqueryExpression _,
+            BoundExpression.CaseExpression _ -> {
           if (names.add(expression.uniqueName()) || !keys) {
             result.add(expression);
           }

@@ -27,8 +27,9 @@ import java.util.Map;
  *       merging across a filter would evaluate a node over a wider selection. Literals are never
  *       merged, so the IR shape does not depend on literal values.
  *   <li>Literal values and the source references of fallible calls go to typed slots.
- *   <li>Placeholder families and literals without a physical slot type become {@link
+ *   <li>Literals without a physical slot type and lambda variables become {@link
  *       StageIR.Op#UNSUPPORTED} nodes, which make the region fall back to scalar.
+ *   <li>A {@code CASE} lowers its branches in CASE order, each with its own call merging.
  * </ul>
  */
 final class StageIRBuilder {
@@ -125,8 +126,7 @@ final class StageIRBuilder {
           structural(lambda.kernel(), lambda.type(), lambda.source());
       case ExpressionDescription.LambdaVariable variable ->
           unsupported(variable.type(), variable.source());
-      case ExpressionDescription.Unsupported unsupported ->
-          unsupported(unsupported.type(), unsupported.source());
+      case ExpressionDescription.Case caseExpression -> caseNode(caseExpression);
     };
   }
 
@@ -262,6 +262,49 @@ final class StageIRBuilder {
             function.source());
     stepCalls.put(key, id);
     return id;
+  }
+
+  /**
+   * A {@link StageIR.Op#CASE} over its branches lowered in CASE order. Calls are not merged across
+   * the CASE boundary in either direction: a guarded branch computes its nodes only for its own
+   * rows, so no node outside may read them, and a branch must not read a node it did not compute.
+   */
+  private int caseNode(ExpressionDescription.Case description) {
+    Map<List<Object>, Integer> outer = stepCalls;
+    List<Integer> inputs = new ArrayList<>();
+    for (ExpressionDescription child : description.children()) {
+      stepCalls = new HashMap<>();
+      inputs.add(lower(child));
+    }
+    stepCalls = outer;
+    PhysicalTypeId physical = description.type().physicalType();
+    int domain = StageIR.FLAT;
+    boolean nullable = false;
+    for (int i = 0; i < inputs.size(); i++) {
+      StageIR.Node node = nodes.get(inputs.get(i));
+      if (node.op() == StageIR.Op.UNSUPPORTED || physical == null) {
+        return unsupported(description.type(), description.source());
+      }
+      if (node.domain() != StageIR.FLAT && domain == StageIR.FLAT) {
+        domain = node.domain();
+      }
+      boolean condition = i % 2 == 0 && i < inputs.size() - 1;
+      nullable |= !condition && node.nullable();
+    }
+    return node(
+        StageIR.Op.CASE,
+        inputs,
+        null,
+        -1,
+        -1,
+        description.type(),
+        physical,
+        nullable,
+        domain == StageIR.FLAT ? StageIR.Encoding.FLAT : StageIR.Encoding.PLAIN,
+        domain,
+        ErrorBehavior.NEVER,
+        SideEffect.NONE,
+        description.source());
   }
 
   private int unsupported(LogicalTypeId type, SourceRef source) {

@@ -637,7 +637,8 @@ final class GraphPatternBinder {
           io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression _,
           io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression _,
           io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LambdaExpression _,
-          io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.VariableExpression _ ->
+          io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.VariableExpression _,
+          io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.CaseExpression _ ->
           collectChildren(expression, out);
     }
   }

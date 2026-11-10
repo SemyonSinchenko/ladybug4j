@@ -169,10 +169,17 @@ class KernelDescriptorsTest {
     }
     expected
         .append("AND[BOOL, BOOL] -> v1\n")
+        .append("OR[BOOL, BOOL] -> v1\n")
         .append("NOT[BOOL] -> v1\n")
         .append("IS_NOT_NULL[ANY] -> v1\n")
+        .append("IS_NULL[ANY] -> v1\n")
         .append("CONTAINS[STRING, STRING] -> v1\n")
-        .append("TO_DATE[STRING] -> v1\n")
+        .append("TO_DATE[STRING] -> v1\n");
+    for (String arithmetic : List.of("ADD", "SUBTRACT", "MULTIPLY", "DIVIDE", "MODULO")) {
+      expected.append(arithmetic).append("[INT64, INT64] -> v1\n");
+    }
+    expected
+        .append("NEGATE[INT64] -> v1\n")
         .append("LIST_CREATION[ANY] -> v1\n")
         .append("ARRAY_VALUE[ANY] -> v1\n");
     for (String operand : List.of("LIST", "ARRAY")) {
@@ -263,7 +270,7 @@ class KernelDescriptorsTest {
         expected.append(minOrMax).append("[" + type + "] -> v1\n");
       }
     }
-    expected.append("bodies=f6453cf2943556d643ed8f96e872adcc7ee2a3ea2b46362792686eef04391b00\n");
+    expected.append("bodies=0602b5ce0dca67740f5ed5324090afdcc9cffd3401bb43aba6542f21885a7815\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }

@@ -1131,4 +1131,111 @@ public sealed interface BoundExpression {
       return uniqueName.hashCode();
     }
   }
+
+  /**
+   * Native {@code CaseExpression}: alternatives tried in order, each a {@code BOOL} condition and a
+   * result of {@link #type()}, then the ELSE, which is a typed null literal when the query has
+   * none. A simple {@code CASE x WHEN v} is bound as the condition {@code EQUALS(x, v)}.
+   *
+   * <p>The children are, as native's children collector lists them, each alternative's condition
+   * and result, then the ELSE. Nullable when any result or the ELSE is.
+   */
+  record CaseExpression(
+      String uniqueName,
+      List<Alternative> alternatives,
+      BoundExpression elseExpression,
+      LogicalType type,
+      String alias,
+      SourceSpan span)
+      implements BoundExpression {
+
+    /** One {@code WHEN condition THEN result}. */
+    public record Alternative(BoundExpression when, BoundExpression then) {
+      public Alternative {
+        Objects.requireNonNull(when, "when");
+        Objects.requireNonNull(then, "then");
+      }
+    }
+
+    public CaseExpression {
+      Objects.requireNonNull(uniqueName, "uniqueName");
+      alternatives = List.copyOf(alternatives);
+      Objects.requireNonNull(elseExpression, "elseExpression");
+      Objects.requireNonNull(type, "type");
+      Objects.requireNonNull(span, "span");
+      if (alternatives.isEmpty()) {
+        throw new IllegalArgumentException("a CASE needs an alternative");
+      }
+    }
+
+    @Override
+    public ExpressionType expressionType() {
+      return ExpressionType.CASE_ELSE;
+    }
+
+    @Override
+    public boolean nullable() {
+      if (elseExpression.nullable()) {
+        return true;
+      }
+      for (Alternative alternative : alternatives) {
+        if (alternative.then().nullable()) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    @Override
+    public List<BoundExpression> children() {
+      List<BoundExpression> children = new ArrayList<>(2 * alternatives.size() + 1);
+      for (Alternative alternative : alternatives) {
+        children.add(alternative.when());
+        children.add(alternative.then());
+      }
+      children.add(elseExpression);
+      return children;
+    }
+
+    /** This CASE over {@code children} in {@link #children()} order, keeping everything else. */
+    public CaseExpression withChildren(List<BoundExpression> children) {
+      if (children.size() != 2 * alternatives.size() + 1) {
+        throw new IllegalArgumentException(
+            "a CASE with " + alternatives.size() + " alternatives has " + children.size());
+      }
+      List<Alternative> replaced = new ArrayList<>(alternatives.size());
+      for (int i = 0; i < alternatives.size(); i++) {
+        replaced.add(new Alternative(children.get(2 * i), children.get(2 * i + 1)));
+      }
+      return new CaseExpression(uniqueName, replaced, children.getLast(), type, alias, span);
+    }
+
+    @Override
+    public CaseExpression withAlias(String alias) {
+      return new CaseExpression(uniqueName, alternatives, elseExpression, type, alias, span);
+    }
+
+    /** Native {@code toStringInternal}: no separator between alternatives and no {@code END}. */
+    @Override
+    public String renderInternal() {
+      StringBuilder out = new StringBuilder("CASE ");
+      for (Alternative alternative : alternatives) {
+        out.append("WHEN ")
+            .append(alternative.when().render())
+            .append(" THEN ")
+            .append(alternative.then().render());
+      }
+      return out.append(" ELSE ").append(elseExpression.render()).toString();
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof BoundExpression that && uniqueName.equals(that.uniqueName());
+    }
+
+    @Override
+    public int hashCode() {
+      return uniqueName.hashCode();
+    }
+  }
 }

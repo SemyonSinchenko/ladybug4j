@@ -54,6 +54,12 @@ public final class StageIR {
     LITERAL,
     COLUMN,
     CALL,
+    /**
+     * A {@code CASE}: its inputs are each alternative's WHEN and THEN root, then the ELSE root, and
+     * every non-leaf node of a branch lies between the previous branch's root and its own, in CASE
+     * order (see {@link StageIR#caseBranch}).
+     */
+    CASE,
     /** An expression family or literal type the stage cannot represent; forces scalar fallback. */
     UNSUPPORTED
   }
@@ -144,6 +150,7 @@ public final class StageIR {
             kernel.nullRule() == NullRule.PROPAGATE
                 ? ValiditySource.PROPAGATED
                 : ValiditySource.KERNEL;
+        case CASE -> ValiditySource.KERNEL;
         case UNSUPPORTED -> ValiditySource.NONE;
       };
     }
@@ -336,9 +343,104 @@ public final class StageIR {
         case COLUMN -> validateColumn(node);
         case LITERAL -> validateLiteral(node);
         case CALL -> validateCall(node, nodes);
+        case CASE -> validateCase(node, nodes);
         case UNSUPPORTED -> {}
       }
     }
+  }
+
+  /**
+   * A CASE's inputs alternate BOOL conditions and results of its own physical type and end with the
+   * ELSE; its row domain is its unflat inputs' one domain; it is nullable exactly when a result is;
+   * and its branches occupy disjoint node ranges in CASE order.
+   */
+  private void validateCase(Node node, List<Node> nodes) {
+    int inputs = node.inputs().size();
+    if (inputs < 3 || inputs % 2 == 0) {
+      throw invariant(name(node) + " has " + inputs + " inputs, not alternatives and an ELSE");
+    }
+    if (node.fallible()) {
+      throw invariant(name(node) + " is a CASE that can fail itself");
+    }
+    int domain = FLAT;
+    boolean nullable = false;
+    for (int i = 0; i < inputs; i++) {
+      Node input = nodes.get(node.inputs().get(i));
+      boolean condition = i % 2 == 0 && i < inputs - 1;
+      if (input.op() != Op.UNSUPPORTED) {
+        PhysicalTypeId expected = condition ? PhysicalTypeId.BOOL : node.physicalType();
+        if (input.physicalType() != expected) {
+          throw invariant(
+              name(node) + " input " + i + " (" + name(input) + ") is " + input.physicalType());
+        }
+      }
+      if (!condition) {
+        nullable |= input.nullable();
+      }
+      if (input.domain() != FLAT) {
+        if (domain != FLAT && domain != input.domain()) {
+          throw invariant(name(node) + " reads unflat inputs of two row domains");
+        }
+        domain = input.domain();
+      }
+    }
+    if (node.domain() != domain || (node.encoding() == Encoding.FLAT) != (domain == FLAT)) {
+      throw invariant(name(node) + " has row domain " + node.domain() + ", its inputs " + domain);
+    }
+    if (nullable != node.nullable()) {
+      throw invariant(name(node) + " records nullable=" + node.nullable());
+    }
+    int previous = -1;
+    for (int branch = 0; branch < inputs; branch++) {
+      int root = node.inputs().get(branch);
+      List<Integer> members = branchMembers(node, root, nodes);
+      for (int member : members) {
+        if (member <= previous || member > root) {
+          throw invariant(
+              name(node) + " branch " + branch + " holds n" + member + " outside its range");
+        }
+      }
+      if (!members.isEmpty()) {
+        previous = root;
+      }
+    }
+  }
+
+  /**
+   * The non-leaf nodes of branch {@code branch} of CASE node {@code node}, ascending: the branch
+   * root and its descendants of the same step. Earlier steps' projections and leaves are read, not
+   * evaluated, by the branch.
+   */
+  public List<Integer> caseBranch(Node node, int branch) {
+    return branchMembers(node, node.inputs().get(branch), nodes);
+  }
+
+  /** Whether some node of a CASE's branches can fail, so the branches must run guarded. */
+  public boolean guardedCase(Node node) {
+    for (int branch = 0; branch < node.inputs().size(); branch++) {
+      for (int member : caseBranch(node, branch)) {
+        if (nodes.get(member).fallible()) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private static List<Integer> branchMembers(Node owner, int root, List<Node> nodes) {
+    java.util.TreeSet<Integer> members = new java.util.TreeSet<>();
+    java.util.ArrayDeque<Integer> pending = new java.util.ArrayDeque<>();
+    pending.push(root);
+    while (!pending.isEmpty()) {
+      Node member = nodes.get(pending.pop());
+      if (member.leaf() || member.step() != owner.step() || !members.add(member.id())) {
+        continue;
+      }
+      for (int input : member.inputs()) {
+        pending.push(input);
+      }
+    }
+    return List.copyOf(members);
   }
 
   private void validateColumn(Node node) {
@@ -436,7 +538,8 @@ public final class StageIR {
     boolean nullable =
         switch (kernel.nullRule()) {
           case NEVER_NULL_INPUT_SENSITIVE, NEVER_NULL -> false;
-          case PROPAGATE, THREE_VALUED_AND, IGNORE_NULLS -> anyNullable(node, nodes);
+          case PROPAGATE, THREE_VALUED_AND, THREE_VALUED_OR, IGNORE_NULLS ->
+              anyNullable(node, nodes);
         };
     if (kernel.nullRule() != NullRule.IGNORE_NULLS && nullable != node.nullable()) {
       throw invariant(name(node) + " records nullable=" + node.nullable());
@@ -574,6 +677,7 @@ public final class StageIR {
             out.append(" source=s").append(node.slot());
           }
         }
+        case CASE -> out.append(guardedCase(node) ? " guarded" : " branch-free");
         case UNSUPPORTED -> {}
       }
       out.append(' ')

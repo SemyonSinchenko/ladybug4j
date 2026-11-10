@@ -85,8 +85,9 @@ class ScalarDifferentialTest {
 
   @Test
   void theShapeListCoversEveryTypeOperatorAndInputForm() {
-    // Per type: six comparisons in four input forms, and IS_NOT_NULL; then sixteen mixed shapes.
-    assertEquals(TYPES.size() * (COMPARISONS.size() * 4 + 1) + 16, shapes().size());
+    // Per type: six comparisons in four input forms, and IS_NOT_NULL; then sixteen mixed shapes
+    // and change 119's twenty-two.
+    assertEquals(TYPES.size() * (COMPARISONS.size() * 4 + 1) + 16 + 22, shapes().size());
   }
 
   @Test
@@ -206,6 +207,72 @@ class ScalarDifferentialTest {
             call("AND", call("NOT", call("LESS_THAN", i, j)), call("NOT", fq)),
             List.of(i, j),
             List.of(fq),
+            false));
+    // Change 119: OR, IS NULL, checked INT64 arithmetic over overflow edges and zero divisors,
+    // and CASE with guarded and branch-free branches.
+    shapes.add(new Shape("OR columns", call("OR", p, q), List.of(p, q), List.of(), false));
+    shapes.add(new Shape("OR flat", call("OR", p, fq), List.of(p), List.of(fq), false));
+    shapes.add(new Shape("IS_NULL INT64", call("IS_NULL", i), List.of(i), List.of(), false));
+    shapes.add(new Shape("IS_NULL STRING", call("IS_NULL", s), List.of(s), List.of(), false));
+    for (String operator : List.of("+", "-", "*", "/", "%")) {
+      shapes.add(
+          new Shape(operator + " columns", call(operator, i, j), List.of(i, j), List.of(), false));
+      shapes.add(
+          new Shape(operator + " flat", call(operator, i, fi), List.of(i), List.of(fi), false));
+    }
+    shapes.add(new Shape("NEGATE", call("NEGATE", i), List.of(i), List.of(), false));
+    shapes.add(
+        new Shape(
+            "arithmetic inside a comparison",
+            call("GREATER_THAN", call("*", i, Shapes.int64(3)), j),
+            List.of(i, j),
+            List.of(),
+            false));
+    shapes.add(
+        new Shape(
+            "CASE guarded division",
+            Shapes.caseOf(call("/", j, i), call("EQUALS", i, Shapes.int64(0)), Shapes.int64(0)),
+            List.of(i, j),
+            List.of(),
+            false));
+    shapes.add(
+        new Shape(
+            "CASE branch-free INT64",
+            Shapes.caseOf(Shapes.int64(0), call("GREATER_THAN", i, j), i, p, j),
+            List.of(i, j, p),
+            List.of(),
+            false));
+    shapes.add(
+        new Shape(
+            "CASE as a filter",
+            Shapes.caseOf(
+                q,
+                call("GREATER_THAN", i, Shapes.int64(0)),
+                p,
+                call("LESS_THAN", i, Shapes.int64(0)),
+                Shapes.nullOf(LogicalTypeId.BOOL)),
+            List.of(i, p, q),
+            List.of(),
+            false));
+    shapes.add(
+        new Shape(
+            "CASE STRING result", Shapes.caseOf(t, p, s), List.of(p, s, t), List.of(), false));
+    shapes.add(
+        new Shape(
+            "CASE errors in branch order",
+            Shapes.caseOf(
+                call("*", i, Shapes.int64(Long.MAX_VALUE)),
+                call("GREATER_THAN_EQUALS", j, Shapes.int64(0)),
+                call("%", i, j)),
+            List.of(i, j),
+            List.of(),
+            false));
+    shapes.add(
+        new Shape(
+            "CASE flat condition",
+            Shapes.caseOf(call("NEGATE", i), fp, call("+", i, fi)),
+            List.of(i, p),
+            List.of(fp, fi),
             false));
     shapes.add(
         new Shape("CONTAINS columns", call("CONTAINS", s, t), List.of(s, t), List.of(), false));

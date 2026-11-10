@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.CaseExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LambdaExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
@@ -29,6 +30,7 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueExceptio
 import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedCaseExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLambdaExpression;
@@ -42,6 +44,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.query.PatternElement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Port of native {@code ExpressionBinder} and {@code src/binder/bind_expression} at {@code v0.22.1}
@@ -84,6 +87,7 @@ final class ExpressionBinder {
           case ParsedVariableExpression variable -> bindVariable(variable);
           case ParsedLambdaExpression lambda -> bindLambdaPlaceholder(lambda);
           case ParsedSubqueryExpression subquery -> bindSubquery(subquery);
+          case ParsedCaseExpression caseExpression -> bindCase(caseExpression);
         };
     expression = simplify(expression);
     if (needsFold(expression)) {
@@ -193,6 +197,101 @@ final class ExpressionBinder {
     return implicitCast(predicate, LogicalType.BOOL);
   }
 
+  /**
+   * Native {@code bindCaseExpression}. Every THEN and the ELSE are bound once to find the result
+   * type, consuming their unique-name IDs, before the CASE takes its own name; then the ELSE, the
+   * operand, and each alternative's WHEN and THEN are bound again in that order and cast. The
+   * result type is the combined type of the results, or, when they do not combine or one cannot be
+   * cast to it, the last typed THEN's, else the ELSE's.
+   *
+   * <p>A simple CASE compares the operand with each WHEN value through {@code EQUALS}. A null WHEN
+   * value is unsupported: native rewrites it as {@code IS_NULL(NULL)}, which selects every row.
+   */
+  private BoundExpression bindCase(ParsedCaseExpression parsed) {
+    List<BoundExpression> results = new ArrayList<>();
+    for (ParsedCaseExpression.Alternative alternative : parsed.alternatives()) {
+      results.add(bind(alternative.then()));
+    }
+    parsed.elseExpression().ifPresent(elseExpression -> results.add(bind(elseExpression)));
+    LogicalType resultType = caseResultType(parsed, results);
+    String name = state.uniqueName(parsed.rawName());
+    BoundExpression elseExpression =
+        parsed.elseExpression().isPresent()
+            ? bind(parsed.elseExpression().get())
+            : new LiteralExpression(
+                state.uniqueName("NULL"),
+                new BoundValue.NullValue(),
+                LogicalType.ANY,
+                null,
+                parsed.span());
+    elseExpression = implicitCast(elseExpression, resultType);
+    List<CaseExpression.Alternative> alternatives = new ArrayList<>();
+    String nullWhen = null;
+    if (parsed.caseOperand().isPresent()) {
+      BoundExpression operand = bind(parsed.caseOperand().get());
+      for (ParsedCaseExpression.Alternative alternative : parsed.alternatives()) {
+        // Native order: WHEN, its cast and comparison, then the THEN.
+        BoundExpression value = implicitCast(bind(alternative.when()), operand.type());
+        BoundExpression when = null;
+        if (isNullLiteral(value)) {
+          nullWhen = nullWhen == null ? alternative.when().rawName() : nullWhen;
+        } else {
+          when =
+              bindComparison(
+                  ExpressionType.EQUALS, List.of(operand, value), alternative.when().span());
+        }
+        BoundExpression then = implicitCast(bind(alternative.then()), resultType);
+        if (when != null) {
+          alternatives.add(new CaseExpression.Alternative(when, then));
+        }
+      }
+    } else {
+      for (ParsedCaseExpression.Alternative alternative : parsed.alternatives()) {
+        BoundExpression when = implicitCast(bind(alternative.when()), LogicalType.BOOL);
+        BoundExpression then = implicitCast(bind(alternative.then()), resultType);
+        alternatives.add(new CaseExpression.Alternative(when, then));
+      }
+    }
+    if (nullWhen != null) {
+      UnsupportedExpressions.reject(
+          "simple CASE with the null WHEN value " + nullWhen + ": " + parsed.rawName());
+    }
+    return new CaseExpression(name, alternatives, elseExpression, resultType, null, parsed.span());
+  }
+
+  /** The CASE result type of {@code results}: every THEN, then the ELSE when present. */
+  private static LogicalType caseResultType(
+      ParsedCaseExpression parsed, List<BoundExpression> results) {
+    LogicalType combined = ListFunctionBinder.tryCombineDataType(results);
+    if (combined != null) {
+      boolean castable = true;
+      for (BoundExpression result : results) {
+        castable &= canImplicitlyCast(result, combined);
+      }
+      if (castable) {
+        return combined;
+      }
+    }
+    LogicalType fallback = LogicalType.ANY;
+    for (int i = 0; i < parsed.alternatives().size(); i++) {
+      if (results.get(i).type().id() != LogicalTypeId.ANY) {
+        fallback = results.get(i).type();
+      }
+    }
+    if (fallback.id() == LogicalTypeId.ANY && parsed.elseExpression().isPresent()) {
+      fallback = results.getLast().type();
+    }
+    return fallback;
+  }
+
+  /** Native {@code canImplicitlyCast}: whether {@code implicitCastIfNecessary} accepts the cast. */
+  private static boolean canImplicitlyCast(BoundExpression expression, LogicalType type) {
+    return expression.type().equals(type)
+        || ListFunctionBinder.containsAny(type)
+        || ListFunctionBinder.compatible(expression, type)
+        || CastRules.hasImplicitCast(expression.type(), type);
+  }
+
   private BoundExpression bindOperator(ParsedOperatorExpression parsed) {
     List<BoundExpression> children = new ArrayList<>();
     for (ParsedExpression child : parsed.children()) {
@@ -202,13 +301,13 @@ final class ExpressionBinder {
     }
     return switch (parsed.type()) {
       case AND -> bindAnd(children, parsed.span());
+      case OR -> bindBoolean(ExpressionType.OR, children, parsed.span());
       case NOT -> bindNot(children.get(0), parsed.span());
       case EQUALS, NOT_EQUALS, LESS_THAN, LESS_THAN_EQUALS, GREATER_THAN, GREATER_THAN_EQUALS ->
           bindComparison(parsed.type(), children, parsed.span());
-      case IS_NOT_NULL -> bindIsNotNull(children.get(0), parsed.span());
-      case OR,
-          XOR,
-          IS_NULL,
+      case IS_NOT_NULL -> bindNullTest(ExpressionType.IS_NOT_NULL, children.get(0), parsed.span());
+      case IS_NULL -> bindNullTest(ExpressionType.IS_NULL, children.get(0), parsed.span());
+      case XOR,
           PROPERTY,
           LITERAL,
           STAR,
@@ -232,6 +331,15 @@ final class ExpressionBinder {
    * Native {@code bindBooleanExpression(AND, ...)}: children cast to {@code BOOL}, three-valued.
    */
   BoundExpression bindAnd(List<BoundExpression> children, SourceSpan span) {
+    return bindBoolean(ExpressionType.AND, children, span);
+  }
+
+  /**
+   * Native {@code bindBooleanExpression(AND or OR, ...)}: children cast to {@code BOOL},
+   * three-valued.
+   */
+  private BoundExpression bindBoolean(
+      ExpressionType type, List<BoundExpression> children, SourceSpan span) {
     List<BoundExpression> casted = new ArrayList<>();
     boolean nullable = false;
     for (BoundExpression child : children) {
@@ -240,13 +348,7 @@ final class ExpressionBinder {
       nullable |= cast.nullable();
     }
     return new ScalarFunctionExpression(
-        ExpressionType.AND,
-        operatorOverload("AND"),
-        casted,
-        LogicalType.BOOL,
-        nullable,
-        null,
-        span);
+        type, operatorOverload(type.name()), casted, LogicalType.BOOL, nullable, null, span);
   }
 
   /**
@@ -430,19 +532,17 @@ final class ExpressionBinder {
         || id == LogicalTypeId.UNION;
   }
 
-  /** Native {@code bindNullOperatorExpression(IS_NOT_NULL, ...)}. */
-  private BoundExpression bindIsNotNull(BoundExpression child, SourceSpan span) {
+  /**
+   * Native {@code bindNullOperatorExpression}: {@code IS_NULL} or {@code IS_NOT_NULL} over the
+   * operand, an untyped null retyped to {@code BOOL}; never null itself.
+   */
+  private BoundExpression bindNullTest(
+      ExpressionType type, BoundExpression child, SourceSpan span) {
     BoundExpression input =
         child.type().id() == LogicalTypeId.ANY ? implicitCast(child, LogicalType.BOOL) : child;
-    requireBenchmarkType(input, "IS_NOT_NULL");
+    requireBenchmarkType(input, type.name());
     return new ScalarFunctionExpression(
-        ExpressionType.IS_NOT_NULL,
-        operatorOverload("IS_NOT_NULL"),
-        List.of(input),
-        LogicalType.BOOL,
-        false,
-        null,
-        span);
+        type, operatorOverload(type.name()), List.of(input), LogicalType.BOOL, false, null, span);
   }
 
   /** Native {@code bindFunctionExpression}: catalog entry kind first, then the family binder. */
@@ -522,37 +622,43 @@ final class ExpressionBinder {
 
   /**
    * Native {@code LengthFunction::rewriteFunc}: a recursive relationship gives its INT64 length; a
-   * path gives its fixed relationship count plus every recursive relationship's length. Addition
-   * arrives with change 119, so only the cases whose value is one term are bound. Native names the
-   * single-term case through the addition it builds ({@code +(0, rel._LENGTH)}), so the returned
-   * expression keeps that rendering as its alias.
+   * path gives the literal count of its fixed relationships, plus each recursive relationship's
+   * length through a left-deep chain of {@code +} in pattern order. {@code bind} then simplifies
+   * {@code +(0, len)} to {@code len} under the alias {@code +(0,len)}, as native does.
    */
   private BoundExpression bindLengthRewrite(
       List<BoundExpression> children, ParsedFunctionExpression parsed) {
     BoundExpression child = children.get(0);
     if (child instanceof PathExpression path) {
       int fixedRels = 0;
-      RelExpression recursive = null;
+      List<RelExpression> recursives = new ArrayList<>();
       for (BoundExpression element : path.elements()) {
         if (element instanceof RelExpression rel) {
           if (rel.recursive().isPresent()) {
-            if (recursive != null) {
-              UnsupportedExpressions.reject("+ of several recursive relationship lengths");
-            }
-            recursive = rel;
+            recursives.add(rel);
           } else {
             fixedRels++;
           }
         }
       }
-      if (recursive == null) {
-        return literal(new BoundValue.Int64Value(fixedRels), LogicalType.INT64, parsed.span());
+      BoundExpression result =
+          literal(new BoundValue.Int64Value(fixedRels), LogicalType.INT64, parsed.span());
+      FunctionDescriptor add = state.registry.lookup("+").orElseThrow();
+      for (RelExpression recursive : recursives) {
+        List<BoundExpression> operands =
+            List.of(result, recursive.recursive().orElseThrow().length());
+        FunctionOverload overload = matchScalar(add, operands, parsed.span());
+        result =
+            new ScalarFunctionExpression(
+                ExpressionType.FUNCTION,
+                overload,
+                operands,
+                LogicalType.of(overload.returnType()),
+                nullable(overload, operands),
+                null,
+                parsed.span());
       }
-      PropertyExpression length = recursive.recursive().orElseThrow().length();
-      if (fixedRels != 0) {
-        UnsupportedExpressions.reject("+ of a fixed relationship count and a path length");
-      }
-      return length.withAlias("+(0," + length.render() + ")");
+      return result;
     }
     if (child instanceof RelExpression rel && rel.recursive().isPresent()) {
       return rel.recursive().orElseThrow().length();
@@ -665,7 +771,7 @@ final class ExpressionBinder {
           overload.scalarImplementation() == ScalarImplementation.STRUCT_EXTRACT
               || overload.scalarImplementation() == ScalarImplementation.UNION_EXTRACT
               || children.stream().anyMatch(BoundExpression::nullable);
-      case THREE_VALUED_AND, NEVER_NULL_INPUT_SENSITIVE, IGNORE_NULLS ->
+      case THREE_VALUED_AND, THREE_VALUED_OR, NEVER_NULL_INPUT_SENSITIVE, IGNORE_NULLS ->
           throw new IllegalStateException(
               "no nested function has null rule " + overload.nullRule());
     };
@@ -716,6 +822,9 @@ final class ExpressionBinder {
       UnsupportedBuiltin.reject("one-argument PROPERTIES: " + parsed.rawName());
     }
     if (!overload.isImplemented()) {
+      if (ARITHMETIC.contains(name)) {
+        rejectArithmetic(overload, children, parsed);
+      }
       UnsupportedTypes.reject(name + " over " + types(children));
     }
     if (isPathFunction(overload.scalarImplementation())) {
@@ -743,6 +852,39 @@ final class ExpressionBinder {
         nullable(overload, casted),
         null,
         parsed.span());
+  }
+
+  /** The native arithmetic operator function names. */
+  private static final Set<String> ARITHMETIC = Set.of("+", "-", "*", "/", "%", "^", "NEGATE");
+
+  /**
+   * An arithmetic overload that resolved as native resolves it but has no implementation: an
+   * operand of a type queries do not admit is an unsupported type, an operand that needs a runtime
+   * cast to the overload's parameter is an unsupported cast, and the rest (string and list
+   * concatenation, the date overloads) are unsupported built-ins named by their signature.
+   */
+  private static void rejectArithmetic(
+      FunctionOverload overload, List<BoundExpression> children, ParsedFunctionExpression parsed) {
+    for (BoundExpression child : children) {
+      if (child.type().id() != LogicalTypeId.ANY && !TypeAdmission.isQueryAdmitted(child.type())) {
+        UnsupportedTypes.reject(overload.name() + " over " + types(children));
+      }
+    }
+    for (int i = 0; i < children.size(); i++) {
+      BoundExpression child = children.get(i);
+      if (child.type().id() != overload.parameterTypes().get(i) && !canCastStatically(child)) {
+        UnsupportedCasts.reject(
+            "runtime cast of "
+                + child.render()
+                + " from "
+                + child.type()
+                + " to "
+                + overload.parameterTypes().get(i)
+                + " for "
+                + parsed.rawName());
+      }
+    }
+    UnsupportedBuiltin.reject(overload.name() + overload.signature());
   }
 
   /**
@@ -900,7 +1042,7 @@ final class ExpressionBinder {
       case PROPAGATE ->
           overload.scalarImplementation() == ScalarImplementation.LIST_EXTRACT
               || children.stream().anyMatch(BoundExpression::nullable);
-      case THREE_VALUED_AND, NEVER_NULL_INPUT_SENSITIVE, IGNORE_NULLS ->
+      case THREE_VALUED_AND, THREE_VALUED_OR, NEVER_NULL_INPUT_SENSITIVE, IGNORE_NULLS ->
           throw new IllegalStateException("no list function has null rule " + overload.nullRule());
     };
   }
@@ -1325,30 +1467,185 @@ final class ExpressionBinder {
     return combined;
   }
 
-  /** Native {@code simplifyBooleanExpression} for {@code AND} (the only supported connective). */
+  /**
+   * Native {@code simplifyExpression}: Boolean connectives, {@code CASE}, and arithmetic
+   * identities.
+   */
   private BoundExpression simplify(BoundExpression expression) {
-    if (!(expression instanceof ScalarFunctionExpression function)
-        || function.expressionType() != ExpressionType.AND) {
+    // Earlier clauses' expressions are recognised by identity, so a scope expression is never
+    // simplified again, and no simplifier returns a part of one in place of its parent.
+    if (inScope(expression)) {
       return expression;
     }
+    if (expression instanceof CaseExpression caseExpression) {
+      return simplifyCase(caseExpression);
+    }
+    if (!(expression instanceof ScalarFunctionExpression function)) {
+      return expression;
+    }
+    ExpressionType type = function.expressionType();
+    if (type == ExpressionType.AND || type == ExpressionType.OR || type == ExpressionType.NOT) {
+      return simplifyBoolean(function);
+    }
+    if (type == ExpressionType.FUNCTION) {
+      return simplifyArithmetic(function);
+    }
+    return expression;
+  }
+
+  /**
+   * Native {@code simplifyCaseExpression}: an alternative whose WHEN is a null or {@code false}
+   * literal is dropped; a {@code true} literal WHEN ends the alternatives, and as the first one it
+   * replaces the CASE by its THEN; with no alternative left the CASE is its ELSE.
+   */
+  private BoundExpression simplifyCase(CaseExpression caseExpression) {
+    BoundExpression elseExpression = simplify(caseExpression.elseExpression());
+    boolean changed = elseExpression != caseExpression.elseExpression();
+    List<CaseExpression.Alternative> kept = new ArrayList<>();
+    List<CaseExpression.Alternative> alternatives = caseExpression.alternatives();
+    for (int i = 0; i < alternatives.size(); i++) {
+      CaseExpression.Alternative alternative = alternatives.get(i);
+      BoundExpression when = simplify(alternative.when());
+      BoundExpression then = simplify(alternative.then());
+      if (isNullLiteral(when) || isBoolLiteral(when, false)) {
+        changed = true;
+        continue;
+      }
+      boolean same = when == alternative.when() && then == alternative.then();
+      if (isBoolLiteral(when, true)) {
+        if (kept.isEmpty()) {
+          return then;
+        }
+        // Later alternatives are unreachable; report a change only when some are dropped, so
+        // simplifying an already simplified CASE returns the same object.
+        changed |= i + 1 < alternatives.size() || !same;
+        kept.add(new CaseExpression.Alternative(when, then));
+        break;
+      }
+      changed |= !same;
+      kept.add(new CaseExpression.Alternative(when, then));
+    }
+    if (kept.isEmpty()) {
+      return elseExpression;
+    }
+    return changed
+        ? new CaseExpression(
+            caseExpression.uniqueName(),
+            kept,
+            elseExpression,
+            caseExpression.type(),
+            caseExpression.alias(),
+            caseExpression.span())
+        : caseExpression;
+  }
+
+  /** Native {@code BinderScope::contains(const Expression&)}: identity, not equality. */
+  private boolean inScope(BoundExpression expression) {
+    for (BoundExpression scoped : state.scope.expressions()) {
+      if (scoped == expression) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Native {@code simplifyBooleanExpression}: {@code NOT} of a Boolean literal folds to the
+   * opposite literal and {@code NOT NOT x} to {@code x}; {@code AND} and {@code OR} drop a
+   * non-dominant literal operand and collapse to a dominant one.
+   */
+  private BoundExpression simplifyBoolean(ScalarFunctionExpression function) {
+    if (function.expressionType() == ExpressionType.NOT) {
+      BoundExpression child = simplify(function.children().get(0));
+      if (isBoolLiteral(child, true) || isBoolLiteral(child, false)) {
+        return literal(
+            new BoundValue.BooleanValue(isBoolLiteral(child, false)),
+            LogicalType.BOOL,
+            function.span());
+      }
+      if (child instanceof ScalarFunctionExpression inner
+          && inner.expressionType() == ExpressionType.NOT
+          && !inScope(child)) {
+        return inner.children().get(0);
+      }
+      if (child != function.children().get(0)) {
+        return bindNot(child, function.span());
+      }
+      return function;
+    }
+    boolean conjunction = function.expressionType() == ExpressionType.AND;
     BoundExpression left = simplify(function.children().get(0));
     BoundExpression right = simplify(function.children().get(1));
-    if (isBoolLiteral(left, false)) {
+    // AND: false dominates and true is neutral; OR the reverse.
+    boolean dominant = !conjunction;
+    if (isBoolLiteral(left, dominant)) {
       return left;
     }
-    if (isBoolLiteral(right, false)) {
+    if (isBoolLiteral(right, dominant)) {
       return right;
     }
-    if (isBoolLiteral(left, true)) {
+    if (isBoolLiteral(left, !dominant)) {
       return right;
     }
-    if (isBoolLiteral(right, true)) {
+    if (isBoolLiteral(right, !dominant)) {
       return left;
     }
     if (left != function.children().get(0) || right != function.children().get(1)) {
-      return bindAnd(List.of(left, right), function.span());
+      return bindBoolean(function.expressionType(), List.of(left, right), function.span());
     }
-    return expression;
+    return function;
+  }
+
+  /**
+   * Native {@code simplifyArithmeticExpression}: {@code x+0}, {@code 0+x}, {@code x-0} with an
+   * integral zero, and {@code x*1}, {@code 1*x}, {@code x/1} with a numeric one, return the other
+   * operand when its type is the result type and it is not a scope expression. The survivor keeps
+   * the arithmetic's rendering as its alias, so the column name does not change.
+   */
+  private BoundExpression simplifyArithmetic(ScalarFunctionExpression function) {
+    if (function.children().size() != 2) {
+      return function;
+    }
+    String name = function.overload().name();
+    BoundExpression left = function.children().get(0);
+    BoundExpression right = function.children().get(1);
+    BoundExpression survivor =
+        switch (name) {
+          case "+" ->
+              isIntegralLiteral(right, 0) ? left : isIntegralLiteral(left, 0) ? right : null;
+          case "-" -> isIntegralLiteral(right, 0) ? left : null;
+          case "*" ->
+              isIntegralLiteral(right, 1) ? left : isIntegralLiteral(left, 1) ? right : null;
+          case "/" -> isIntegralLiteral(right, 1) ? left : null;
+          default -> null;
+        };
+    if (survivor == null || !function.type().equals(survivor.type()) || inScope(survivor)) {
+      return function;
+    }
+    if (survivor.alias() != null) {
+      return survivor;
+    }
+    return survivor.withAlias(function.alias() != null ? function.alias() : function.render());
+  }
+
+  /**
+   * Native {@code isIntegralZeroLiteral} and {@code isNumericOneLiteral} over the literals this
+   * tranche binds: a non-null {@code INT64} or {@code INT128} literal equal to {@code value}.
+   */
+  private static boolean isIntegralLiteral(BoundExpression expression, long value) {
+    if (!(expression instanceof LiteralExpression literal)) {
+      return false;
+    }
+    return switch (literal.value()) {
+      case BoundValue.Int64Value int64 -> int64.value() == value;
+      case BoundValue.Int128Value int128 -> int128.low() == value && int128.high() == 0;
+      case BoundValue.NullValue _,
+          BoundValue.BooleanValue _,
+          BoundValue.StringValue _,
+          BoundValue.DateValue _,
+          BoundValue.StringListValue _ ->
+          false;
+    };
   }
 
   /** Native {@code ConstantExpressionVisitor::needFold}. */
@@ -1365,6 +1662,8 @@ final class ExpressionBinder {
       case LiteralExpression ignored -> true;
       case ScalarFunctionExpression function ->
           function.children().stream().allMatch(ExpressionBinder::isConstant);
+      case CaseExpression caseExpression ->
+          caseExpression.children().stream().allMatch(ExpressionBinder::isConstant);
       case NodeExpression _,
           RelExpression _,
           PathExpression _,
@@ -1492,7 +1791,8 @@ final class ExpressionBinder {
 
   private static boolean nullable(FunctionOverload overload, List<BoundExpression> children) {
     if (overload.nullRule() != NullRule.PROPAGATE
-        && overload.nullRule() != NullRule.THREE_VALUED_AND) {
+        && overload.nullRule() != NullRule.THREE_VALUED_AND
+        && overload.nullRule() != NullRule.THREE_VALUED_OR) {
       return false;
     }
     return children.stream().anyMatch(BoundExpression::nullable);

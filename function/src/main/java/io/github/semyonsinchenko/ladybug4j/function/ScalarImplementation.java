@@ -20,8 +20,11 @@ public enum ScalarImplementation implements StableCode {
   AND(20),
   /** Three-valued negation: null for a null operand. */
   NOT(21),
+  /** Three-valued disjunction: true dominates, null only when no argument is true. */
+  OR(22),
 
   IS_NOT_NULL(30),
+  IS_NULL(31),
   /** Byte-string containment through {@code StringKernels}. */
   CONTAINS(40),
 
@@ -120,7 +123,17 @@ public enum ScalarImplementation implements StableCode {
   /** {@code IS_ACYCLIC}: no node {@code _ID} repeats in the path. */
   IS_ACYCLIC(107),
   /** {@code PROPERTIES(list, key)}: the named field of every element of a graph list. */
-  PROPERTIES(108);
+  PROPERTIES(108),
+
+  // Checked INT64 arithmetic (change 119); every other arithmetic overload is UNIMPLEMENTED.
+  ADD(110),
+  SUBTRACT(111),
+  MULTIPLY(112),
+  /** Truncating division; a zero divisor and {@code INT64} minimum over {@code -1} fail. */
+  DIVIDE(113),
+  /** Remainder with the dividend's sign; fails as {@link #DIVIDE} does. */
+  MODULO(114),
+  NEGATE(115);
 
   private final int stableCode;
 
@@ -142,6 +155,14 @@ public enum ScalarImplementation implements StableCode {
           AND,
           NOT,
           IS_NOT_NULL,
+          OR,
+          IS_NULL,
+          ADD,
+          SUBTRACT,
+          MULTIPLY,
+          DIVIDE,
+          MODULO,
+          NEGATE,
           CONTAINS,
           TO_DATE,
           LIST_CREATION,
@@ -215,6 +236,14 @@ public enum ScalarImplementation implements StableCode {
           AND,
           NOT,
           IS_NOT_NULL,
+          OR,
+          IS_NULL,
+          ADD,
+          SUBTRACT,
+          MULTIPLY,
+          DIVIDE,
+          MODULO,
+          NEGATE,
           CONTAINS,
           TO_DATE,
           COUNT,
@@ -274,6 +303,14 @@ public enum ScalarImplementation implements StableCode {
           AND,
           NOT,
           IS_NOT_NULL,
+          OR,
+          IS_NULL,
+          ADD,
+          SUBTRACT,
+          MULTIPLY,
+          DIVIDE,
+          MODULO,
+          NEGATE,
           CONTAINS,
           TO_DATE,
           COUNT,

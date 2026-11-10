@@ -118,7 +118,8 @@ final class Differential {
       MemoryGovernor governor,
       MemoryScope scope,
       String context) {
-    if (!(description instanceof ExpressionDescription.Function)) {
+    if (!(description instanceof ExpressionDescription.Function)
+        && !(description instanceof ExpressionDescription.Case)) {
       return;
     }
     RowReferenceEvaluator.BatchOutcome oracle =
@@ -173,7 +174,7 @@ final class Differential {
       }
     }
     LogicalTypeId type = shape.type().id();
-    if (type != LogicalTypeId.BOOL && type != LogicalTypeId.DATE) {
+    if (type != LogicalTypeId.BOOL && type != LogicalTypeId.DATE && type != LogicalTypeId.INT64) {
       return;
     }
     batch.reselect();
@@ -219,6 +220,8 @@ final class Differential {
           reference.position().chunkPosition() == chunk;
       case ExpressionDescription.Function function ->
           function.children().stream().anyMatch(child -> readsChunk(child, chunk));
+      case ExpressionDescription.Case caseExpression ->
+          caseExpression.children().stream().anyMatch(child -> readsChunk(child, chunk));
       default -> false;
     };
   }

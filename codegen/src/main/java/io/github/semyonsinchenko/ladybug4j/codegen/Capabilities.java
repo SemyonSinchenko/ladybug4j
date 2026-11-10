@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.function.KernelMethod;
 import io.github.semyonsinchenko.ladybug4j.function.SideEffect;
 import java.util.List;
@@ -24,6 +25,42 @@ final class Capabilities {
     return ir.nodes().stream().map(node -> classify(ir, node)).toList();
   }
 
+  /**
+   * A CASE with a fixed-width result is fused: as a branch-free select when no branch node can
+   * fail, else as guarded per-row branches. A fallible flat node in a branch would run once per
+   * batch, outside the rows of its branch, so such a CASE stays scalar.
+   */
+  private static Classification caseClass(StageIR ir, StageIR.Node node) {
+    PhysicalTypeId type = node.physicalType();
+    if (type == PhysicalTypeId.INTERNAL_ID) {
+      return new Classification(
+          NodeClass.UNSUPPORTED,
+          "CASE result is an internal ID, which generated stages do not write");
+    }
+    if (type != PhysicalTypeId.BOOL
+        && type != PhysicalTypeId.INT32
+        && type != PhysicalTypeId.INT64) {
+      return new Classification(NodeClass.UNSUPPORTED, "CASE result is not fixed-width");
+    }
+    boolean guarded = false;
+    for (int branch = 0; branch < node.inputs().size(); branch++) {
+      for (int member : ir.caseBranch(node, branch)) {
+        StageIR.Node inner = ir.nodes().get(member);
+        if (inner.fallible() && inner.domain() == StageIR.FLAT) {
+          return new Classification(
+              NodeClass.UNSUPPORTED, "CASE branch can fail outside the rows it produces");
+        }
+        guarded |= inner.fallible();
+      }
+    }
+    if (node.domain() == StageIR.FLAT) {
+      return new Classification(NodeClass.SCALAR_BATCH, "flat CASE select, once per batch");
+    }
+    return new Classification(
+        NodeClass.SCALAR_LANE,
+        guarded ? "guarded CASE branches per selected row" : "branch-free CASE select per row");
+  }
+
   static Classification classify(StageIR ir, StageIR.Node node) {
     switch (node.op()) {
       case UNSUPPORTED -> {
@@ -41,6 +78,9 @@ final class Capabilities {
         return node.domain() == StageIR.FLAT
             ? new Classification(NodeClass.SCALAR_BATCH, "flat input")
             : new Classification(NodeClass.SCALAR_LANE, "input buffer");
+      }
+      case CASE -> {
+        return caseClass(ir, node);
       }
       case CALL -> {}
     }

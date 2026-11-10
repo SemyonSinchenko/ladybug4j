@@ -50,6 +50,20 @@ class KernelEmitterTest {
       KernelDescriptors.lookup(ScalarImplementation.IS_NOT_NULL, List.of(PhysicalTypeId.STRING))
           .orElseThrow();
 
+  private static final KernelDescriptor OR =
+      KernelDescriptors.lookup(
+              ScalarImplementation.OR, List.of(PhysicalTypeId.BOOL, PhysicalTypeId.BOOL))
+          .orElseThrow();
+
+  private static final KernelDescriptor IS_NULL =
+      KernelDescriptors.lookup(ScalarImplementation.IS_NULL, List.of(PhysicalTypeId.STRING))
+          .orElseThrow();
+
+  private static final KernelDescriptor DIVIDE_INT64 =
+      KernelDescriptors.lookup(
+              ScalarImplementation.DIVIDE, List.of(PhysicalTypeId.INT64, PhysicalTypeId.INT64))
+          .orElseThrow();
+
   private static final KernelDescriptor TO_DATE =
       KernelDescriptors.lookup(ScalarImplementation.TO_DATE, List.of(PhysicalTypeId.STRING))
           .orElseThrow();
@@ -177,6 +191,77 @@ class KernelEmitterTest {
   }
 
   @Test
+  void threeValuedOrDerivesValidityFromValuesAndValidity() throws Exception {
+    Class<?>[] types = types(boolean.class, boolean.class, boolean.class, boolean.class);
+    for (Form form : Form.values()) {
+      String source =
+          wrapper(
+              form,
+              OR,
+              "boolean leftValue, boolean rightValue, boolean leftValid, boolean rightValid",
+              List.of("leftValue", "rightValue"),
+              List.of("leftValid", "rightValid"),
+              "boolean",
+              "return valid$ ? (result$ ? 1 : 2) : 0;",
+              call -> "throw new IllegalStateException(" + call + ");");
+      assertEquals(2, compute(source, types, false, false, true, true));
+      assertEquals(1, compute(source, types, false, true, true, true));
+      // true OR null is true, whatever the null side holds
+      assertEquals(1, compute(source, types, true, false, true, false));
+      assertEquals(1, compute(source, types, true, true, true, false));
+      // false OR null is null
+      assertEquals(0, compute(source, types, false, true, true, false));
+      assertEquals(0, compute(source, types, true, false, false, true));
+      assertEquals(0, compute(source, types, true, true, false, false));
+    }
+  }
+
+  @Test
+  void isNullIsTheNegatedValidityAndAlwaysValid() throws Exception {
+    for (Form form : Form.values()) {
+      String source =
+          wrapper(
+              form,
+              IS_NULL,
+              "boolean validity",
+              List.of("validity"),
+              List.of("validity"),
+              "boolean",
+              "return valid$ ? (result$ ? 1 : 2) : 0;",
+              call -> "throw new IllegalStateException(" + call + ");");
+      assertEquals(2, compute(source, types(boolean.class), true));
+      assertEquals(1, compute(source, types(boolean.class), false));
+    }
+  }
+
+  @Test
+  void divisionReportsItsFailureAndSkipsANullDividend() throws Exception {
+    Class<?>[] types = types(long.class, long.class, boolean.class, boolean.class);
+    for (Form form : Form.values()) {
+      String source =
+          wrapper(
+              form,
+              DIVIDE_INT64,
+              // Caller locals contain `$`, so they never collide with an inlined body's locals.
+              "long dividend$, long divisor$, boolean leftValid, boolean rightValid",
+              List.of("dividend$", "divisor$"),
+              List.of("leftValid", "rightValid"),
+              "long",
+              "return valid$ ? Long.toString(result$) : \"null\";",
+              call -> "return " + call + ".nativeMessage();");
+      assertEquals("-3", compute(source, types, -7L, 2L, true, true));
+      assertEquals(
+          "Runtime exception: Divide by zero.", compute(source, types, 1L, 0L, true, true));
+      assertEquals(
+          "Overflow exception: Value -9223372036854775808 / -1 is not within INT64 range.",
+          compute(source, types, Long.MIN_VALUE, -1L, true, true));
+      // Propagating rule skips a failing body: a null dividend over a zero divisor is null.
+      assertEquals("null", compute(source, types, 1L, 0L, false, true));
+      assertEquals("null", compute(source, types, 1L, 0L, true, false));
+    }
+  }
+
+  @Test
   void nullSensitiveRulePassesValidityAndIsAlwaysValid() throws Exception {
     for (Form form : Form.values()) {
       String source =
@@ -246,7 +331,7 @@ class KernelEmitterTest {
     }
     out.append('\n');
     out.append("public final class Emitted {\n");
-    out.append("  public static int compute(").append(parameters).append(") {\n");
+    out.append("  public static Object compute(").append(parameters).append(") {\n");
     out.append("    ")
         .append(resultType)
         .append(" result$ = ")

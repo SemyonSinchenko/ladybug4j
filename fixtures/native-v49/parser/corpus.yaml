@@ -579,16 +579,34 @@
 - id: parsed-recursive-comprehension
   intent: parsed
   query: "MATCH (a:Person)-[e:knows*1..2 (r, n | WHERE r.creationDate IS NOT NULL)]->(b:Person) RETURN b.ID"
-- id: unsupported-arithmetic-operator
-  intent: unsupported
-  query: "MATCH (a:Person) RETURN a.x + 2"
-  feature: ARITHMETIC_OPERATOR
-  span: "a.x + 2"
+- id: arithmetic-left-deep-add-subtract
+  intent: parsed
+  query: "MATCH (a:Person) RETURN a.ID + 1 - a.ID"
+- id: arithmetic-mixed-precedence
+  intent: parsed
+  query: "MATCH (a:Person) RETURN a.ID + a.ID * 2 % 3, a.ID/2"
+- id: arithmetic-power
+  intent: parsed
+  query: "MATCH (a:Person) RETURN a.ID ^ 2"
+- id: arithmetic-double-negation
+  intent: parsed
+  query: "MATCH (a:Person) RETURN - - a.ID, -a.ID"
+- id: arithmetic-negative-literal
+  intent: parsed
+  query: "RETURN -5, - -5"
+- id: arithmetic-identity-keeps-raw-name
+  intent: parsed
+  query: "MATCH (a:Person) RETURN a.ID + 0, a.ID  *  1"
 - id: unsupported-unary-operator
   intent: unsupported
-  query: "MATCH (a:Person) RETURN -a.x"
+  query: "RETURN 5!"
   feature: UNARY_OPERATOR
-  span: "-a.x"
+  span: "5!"
+- id: unsupported-factorial-under-negation
+  intent: unsupported
+  query: "MATCH (a:Person) RETURN -a.ID!"
+  feature: UNARY_OPERATOR
+  span: "a.ID!"
 - id: unsupported-bitwise-operator
   intent: unsupported
   query: "MATCH (a:Person) RETURN a.x | 2"
@@ -617,11 +635,18 @@
   feature: BITWISE_OPERATOR
   span: "x IN [1,2] | x"
   note: "the pinned grammar has no comprehension; this is a list holding (x IN [1,2]) | x"
-- id: unsupported-case-expression
-  intent: unsupported
+- id: case-searched
+  intent: parsed
+  query: "MATCH (a:Person) RETURN CASE WHEN a.ID > 1 THEN 'big' ELSE 'small' END"
+- id: case-simple
+  intent: parsed
+  query: "MATCH (a:Person) RETURN CASE a.ID WHEN 1 THEN 'one' WHEN 2 THEN 'two' END"
+- id: case-without-else
+  intent: parsed
   query: "RETURN CASE WHEN true THEN 1 END"
-  feature: CASE_EXPRESSION
-  span: "CASE WHEN true THEN 1 END"
+- id: case-raw-name-keeps-whitespace
+  intent: parsed
+  query: "MATCH (a:Person) RETURN CASE  WHEN a.ID > 1 THEN 1 END"
 - id: unsupported-cast
   intent: unsupported
   query: "RETURN CAST('1' AS INT64)"

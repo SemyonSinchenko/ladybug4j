@@ -16,8 +16,6 @@ import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportRegistry;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
-import io.github.semyonsinchenko.ladybug4j.expression.CaseExpressionEvaluator;
-import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
 import io.github.semyonsinchenko.ladybug4j.function.ArbitraryUserFunctions;
 import io.github.semyonsinchenko.ladybug4j.function.ExtensionFunctions;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
@@ -46,8 +44,6 @@ class ProposalPlaceholderAuditTest {
 
   private record Row(
       String proposalArea, String area, String diagnosticId, Runnable callablePath) {}
-
-  private static final SourceRef EXPRESSION_SOURCE = new SourceRef(0, 1, 1, 0, "x");
 
   private static final Row[] ROWS = {
     new Row(
@@ -169,11 +165,6 @@ class ProposalPlaceholderAuditTest {
         "LBJ-function-unsupported-builtin",
         () -> UnsupportedBuiltin.reject("LOWER")),
     new Row(
-        "expression CASE ... ELSE evaluators",
-        "expression",
-        "LBJ-expression-case-else",
-        () -> CaseExpressionEvaluator.reject(EXPRESSION_SOURCE)),
-    new Row(
         "unsupported statements",
         "parser",
         "LBJ-parser-unsupported-statements",
@@ -192,7 +183,7 @@ class ProposalPlaceholderAuditTest {
         "unsupported expressions",
         "parser",
         "LBJ-parser-unsupported-expressions",
-        () -> Parser.parseQuery("MATCH (a) RETURN a.x + 1")),
+        () -> Parser.parseQuery("MATCH (a) RETURN a.x!")),
     new Row(
         "planner shortest paths",
         "planner",
