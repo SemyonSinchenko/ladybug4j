@@ -149,6 +149,7 @@ public final class KeyShape {
   private static boolean orderableLeaf(LogicalTypeId id) {
     return id == LogicalTypeId.BOOL
         || FunctionRegistry.isKernelInteger(id)
+        || FunctionRegistry.isFloating(id)
         || id == LogicalTypeId.DATE
         || id == LogicalTypeId.STRING
         || id == LogicalTypeId.INTERNAL_ID;

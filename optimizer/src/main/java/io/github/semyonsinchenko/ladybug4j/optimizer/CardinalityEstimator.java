@@ -422,9 +422,9 @@ public final class CardinalityEstimator {
   }
 
   /**
-   * Native {@code literalToDouble} over the literal types Ladybug4j binds: integers widened and
-   * {@code DATE} as days. NaN for a null literal or any other type, which keeps the fixed
-   * selectivity, as native does for a type without a tracked range.
+   * Native {@code literalToDouble} over the literal types Ladybug4j binds: integers widened, {@code
+   * FLOAT} and {@code DOUBLE} values, and {@code DATE} as days. NaN for a null literal or any other
+   * type, which keeps the fixed selectivity, as native does for a type without a tracked range.
    */
   private static double literalToDouble(LiteralExpression literal) {
     return switch (literal.value()) {
@@ -436,6 +436,8 @@ public final class CardinalityEstimator {
                   : (double) value.value();
       case BoundValue.DateValue value ->
           literal.type().id() == LogicalTypeId.DATE ? value.days() : Double.NaN;
+      case BoundValue.DoubleValue value -> value.value();
+      case BoundValue.FloatValue value -> value.value();
       case BoundValue.NullValue _,
           BoundValue.BooleanValue _,
           BoundValue.Int128Value _,

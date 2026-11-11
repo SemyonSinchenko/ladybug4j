@@ -314,6 +314,8 @@ public final class InterpreterKernelGenerator {
       case INT16, UINT16 -> arguments.add(at + ".get(NativeLayouts.LE_SHORT, " + row + " << 1)");
       case INT8, UINT8 ->
           arguments.add(at + ".get(java.lang.foreign.ValueLayout.JAVA_BYTE, " + row + ")");
+      case DOUBLE -> arguments.add(at + ".get(NativeLayouts.LE_DOUBLE, " + row + " << 3)");
+      case FLOAT -> arguments.add(at + ".get(NativeLayouts.LE_FLOAT, " + row + " << 2)");
       case STRING -> {
         arguments.add(at);
         arguments.add("operands[" + operand + "].utf8Start(row" + operand + ")");
@@ -334,8 +336,6 @@ public final class InterpreterKernelGenerator {
       }
       case ANY -> {}
       case INT128,
-          DOUBLE,
-          FLOAT,
           INTERVAL,
           ALP_EXCEPTION_FLOAT,
           ALP_EXCEPTION_DOUBLE,
@@ -390,21 +390,15 @@ public final class InterpreterKernelGenerator {
       case UINT32 -> "UInt32";
       case UINT16 -> "UInt16";
       case UINT8 -> "UInt8";
+      case DOUBLE -> "Double";
+      case FLOAT -> "Float";
       case STRING -> "String";
       case INTERNAL_ID -> "InternalId";
       case ANY -> "Any";
       case LIST -> "List";
       case ARRAY -> "Array";
       case STRUCT -> "Struct";
-      case INT128,
-          DOUBLE,
-          FLOAT,
-          INTERVAL,
-          ALP_EXCEPTION_FLOAT,
-          ALP_EXCEPTION_DOUBLE,
-          UINT128,
-          JSON,
-          POINTER ->
+      case INT128, INTERVAL, ALP_EXCEPTION_FLOAT, ALP_EXCEPTION_DOUBLE, UINT128, JSON, POINTER ->
           throw new IllegalArgumentException("no interpreter kernel type name for " + type);
     };
   }
@@ -423,10 +417,10 @@ public final class InterpreterKernelGenerator {
       case INT64, UINT64 -> "long";
       case INT16, UINT16 -> "short";
       case INT8, UINT8 -> "byte";
+      case DOUBLE -> "double";
+      case FLOAT -> "float";
       case ANY,
           INT128,
-          DOUBLE,
-          FLOAT,
           INTERVAL,
           INTERNAL_ID,
           STRING,
@@ -449,6 +443,8 @@ public final class InterpreterKernelGenerator {
       case "long" -> "0L";
       case "short" -> "(short) 0";
       case "byte" -> "(byte) 0";
+      case "double" -> "0.0";
+      case "float" -> "0.0f";
       default -> throw new IllegalArgumentException("no default for " + type);
     };
   }
@@ -460,10 +456,10 @@ public final class InterpreterKernelGenerator {
       case INT64, UINT64 -> "out.setLong(position, result);";
       case INT16, UINT16 -> "out.setShort(position, result);";
       case INT8, UINT8 -> "out.setByte(position, result);";
+      case DOUBLE -> "out.setDouble(position, result);";
+      case FLOAT -> "out.setFloat(position, result);";
       case ANY,
           INT128,
-          DOUBLE,
-          FLOAT,
           INTERVAL,
           INTERNAL_ID,
           STRING,

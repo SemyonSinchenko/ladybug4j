@@ -417,6 +417,67 @@ public final class FixedWidthValues {
     }
   }
 
+  /**
+   * Encodes the {@code DOUBLE} ({@code FIXED_8}) or {@code FLOAT} ({@code FIXED_4}) order keys of
+   * {@code positions} into {@code records}, each at {@code at + i * stride}: the null byte, then
+   * the big-endian bits normalized as native's {@code OrderByKeyEncoder} does (all inverted for a
+   * value below zero, else the sign bit flipped), all inverted when {@code desc}.
+   */
+  public static void encodeFloatingOrderKeys(
+      ValueForm form,
+      VectorView view,
+      int[] positions,
+      int count,
+      MemorySegment records,
+      long at,
+      long stride,
+      boolean desc) {
+    byte flag = desc ? (byte) 0xFF : 0;
+    switch (form) {
+      case FIXED_8 -> {
+        long mask = desc ? -1L : 0L;
+        for (int i = 0; i < count; i++, at += stride) {
+          int position = positions[i];
+          if (view.mayHaveNulls() && !view.isValid(position)) {
+            records.set(ValueLayout.JAVA_BYTE, at, (byte) ~flag);
+            records.set(BE_LONG, at + 1, ~mask);
+          } else {
+            records.set(ValueLayout.JAVA_BYTE, at, flag);
+            records.set(
+                BE_LONG,
+                at + 1,
+                OrderKeyDefinitions.normalizeDouble(view.getDouble(position), mask));
+          }
+        }
+      }
+      case FIXED_4 -> {
+        int mask = desc ? -1 : 0;
+        for (int i = 0; i < count; i++, at += stride) {
+          int position = positions[i];
+          if (view.mayHaveNulls() && !view.isValid(position)) {
+            records.set(ValueLayout.JAVA_BYTE, at, (byte) ~flag);
+            records.set(BE_INT, at + 1, ~mask);
+          } else {
+            records.set(ValueLayout.JAVA_BYTE, at, flag);
+            records.set(
+                BE_INT, at + 1, OrderKeyDefinitions.normalizeFloat(view.getFloat(position), mask));
+          }
+        }
+      }
+      case FIXED_2,
+          FIXED_1,
+          FIXED_16,
+          BOOLEAN,
+          UTF8,
+          INTERNAL_ID,
+          LIST,
+          FIXED_LIST,
+          STRUCT,
+          DENSE_UNION ->
+          throw new IllegalArgumentException("no floating order key for " + form);
+    }
+  }
+
   /** The storage width of a fixed form. */
   public static int fixedWidth(ValueForm form) {
     return switch (form) {

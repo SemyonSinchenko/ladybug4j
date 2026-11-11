@@ -325,6 +325,39 @@ class ScanAllocationBudgetTest {
 
   @Test
   @Timeout(300)
+  void alpBatchesStayWithinTheBudget() {
+    // floats-db F: ALP with a bit-packed child and exceptions on several pages (d_manyexc,
+    // f_manyexc), with nulls (d_alp, f_alp), and with a constant child (f_constchild). Every
+    // steady-state batch decodes a full vector and patches its exceptions.
+    int vector = Limits.DEFAULT_VECTOR_CAPACITY;
+    MemoryMetrics metrics = new MemoryMetrics();
+    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+    List<Integer> projection = List.of(5, 7, 11, 12, 14);
+    try (NodeScanFixtures.Opened opened = NodeScanFixtures.open("floats-db", "F");
+        MemoryScope scope = MemoryScope.create("alp-budget", ScopeRole.WORKER);
+        NodeTableScanState scan =
+            opened.table().scan(opened.file().acquireReadSnapshot(), projection, governor, scope);
+        DataChunkPool pool = DataChunkPool.create("alp", 1, vector, governor, scope)) {
+      pool.defineShape(scan.vectorLayouts());
+      RangeBatch batch = new RangeBatch(scan, pool, 0, vector);
+      for (int i = 0; i < AllocationBudget.DEFAULT_WARMUP; i++) {
+        batch.run();
+      }
+      MemoryMetrics.Snapshot before = metrics.snapshot();
+      long bytes = AllocationBudget.bytesPerIteration(batch);
+      MemoryMetrics.Snapshot after = metrics.snapshot();
+      assertEquals(before.ownersAllocated(), after.ownersAllocated(), "ALP native allocation");
+      assertEquals(before.arenasCreated(), after.arenasCreated(), "ALP arena creation");
+      long budget =
+          DataChunkPool.borrowShellBudgetBytes(projection.size())
+              + NodeTableScanState.SCAN_STATE_BUDGET_BYTES;
+      assertTrue(bytes <= budget, "ALP batch allocated " + bytes + " bytes; budget " + budget);
+      assertTrue(batch.rows > 0);
+    }
+  }
+
+  @Test
+  @Timeout(300)
   void sparseStringReferenceBatchesStayWithinTheBudget(@TempDir Path dir) throws Exception {
     // Every row holds its own dictionary entry, and the mask keeps every seventh row, so each
     // morsel references about 293 entries scattered over a 2,048-entry span: the sparse path.

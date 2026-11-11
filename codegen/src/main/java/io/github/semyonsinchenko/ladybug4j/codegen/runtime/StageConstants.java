@@ -19,8 +19,9 @@ public final class StageConstants {
   private final Object[] objects;
 
   /**
-   * Slots from {@code values}: {@code Long}, {@code Integer} day counts, {@code Boolean}, {@link
-   * Utf8Constant}, {@link SourceRef}, or {@code null} for a null literal.
+   * Slots from {@code values}: {@code Long}, {@code Integer} day counts, {@code Double}, {@code
+   * Float}, {@code Boolean}, {@link Utf8Constant}, {@link SourceRef}, or {@code null} for a null
+   * literal.
    */
   public StageConstants(List<Object> values) {
     int size = values.size();
@@ -37,6 +38,9 @@ public final class StageConstants {
         case Short v -> longs[slot] = v;
         case Byte v -> longs[slot] = v;
         case Boolean b -> longs[slot] = b ? 1 : 0;
+        // Floating constants keep their exact bits; the accessors convert back without loss.
+        case Double d -> longs[slot] = Double.doubleToRawLongBits(d);
+        case Float f -> longs[slot] = Float.floatToRawIntBits(f);
         case Utf8Constant text -> objects[slot] = text;
         case SourceRef source -> objects[slot] = source;
         default ->
@@ -74,6 +78,16 @@ public final class StageConstants {
   /** The 8-bit value of slot {@code slot}; zero for null. */
   public byte byteAt(int slot) {
     return (byte) longs[slot];
+  }
+
+  /** The {@code DOUBLE} value of slot {@code slot}; zero for null. */
+  public double doubleAt(int slot) {
+    return Double.longBitsToDouble(longs[slot]);
+  }
+
+  /** The {@code FLOAT} value of slot {@code slot}; zero for null. */
+  public float floatAt(int slot) {
+    return Float.intBitsToFloat((int) longs[slot]);
   }
 
   /** The Boolean value of slot {@code slot}; {@code false} for null. */

@@ -758,7 +758,8 @@ final class SyntheticCsrTable {
           new StorageMetadata.CompressionMetadata(
               old.compression().min(),
               old.compression().max(),
-              4,
+              // A code native does not define; ALP (4) is decoded since change 122.
+              5,
               null,
               List.of(),
               old.compression().sourceLocation());

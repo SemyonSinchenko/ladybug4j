@@ -5,9 +5,11 @@ import java.lang.foreign.MemorySegment;
 
 /**
  * The per-value comparison definitions over every physical input type: {@code BOOL}, every integer
- * width ({@code INT32} also serves dates, and {@code INT64} also {@code SERIAL}), {@code STRING},
- * and {@code INTERNAL_ID}. Unsigned widths are held in the same-width Java primitive and compare
- * unsigned.
+ * width ({@code INT32} also serves dates, and {@code INT64} also {@code SERIAL}), {@code FLOAT},
+ * {@code DOUBLE}, {@code STRING}, and {@code INTERNAL_ID}. Unsigned widths are held in the
+ * same-width Java primitive and compare unsigned. Floating comparisons are IEEE, with {@code <} and
+ * {@code <=} written in native's negated form ({@code comparison_functions.h}), so a NaN operand
+ * makes {@code <}, {@code <=} and {@code <>} true.
  *
  * <p>Shape rule (checked by the kernel body extractor): every {@code public static} method of a
  * {@code *Definitions} class is a definition unless its name ends in {@code Failure}. A definition
@@ -100,6 +102,50 @@ public final class ComparisonDefinitions {
   /** IEEE {@code ==}, so {@code -0.0} equals {@code 0.0} and NaN equals nothing. */
   public static boolean equalsDouble(double left, double right) {
     return left == right;
+  }
+
+  public static boolean notEqualsFloat(float left, float right) {
+    return left != right;
+  }
+
+  /** Native's {@code !(left >= right)}: a NaN operand makes it true. */
+  public static boolean lessThanFloat(float left, float right) {
+    return !(left >= right);
+  }
+
+  /** Native's {@code !(left > right)}: a NaN operand makes it true. */
+  public static boolean lessThanEqualsFloat(float left, float right) {
+    return !(left > right);
+  }
+
+  public static boolean greaterThanFloat(float left, float right) {
+    return left > right;
+  }
+
+  public static boolean greaterThanEqualsFloat(float left, float right) {
+    return left >= right;
+  }
+
+  public static boolean notEqualsDouble(double left, double right) {
+    return left != right;
+  }
+
+  /** Native's {@code !(left >= right)}: a NaN operand makes it true. */
+  public static boolean lessThanDouble(double left, double right) {
+    return !(left >= right);
+  }
+
+  /** Native's {@code !(left > right)}: a NaN operand makes it true. */
+  public static boolean lessThanEqualsDouble(double left, double right) {
+    return !(left > right);
+  }
+
+  public static boolean greaterThanDouble(double left, double right) {
+    return left > right;
+  }
+
+  public static boolean greaterThanEqualsDouble(double left, double right) {
+    return left >= right;
   }
 
   public static boolean equalsString(

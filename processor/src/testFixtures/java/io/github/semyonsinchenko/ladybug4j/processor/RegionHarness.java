@@ -484,6 +484,8 @@ public final class RegionHarness {
       case DATE, INT32, UINT32 -> VectorLayout.fixedWidth(4, true);
       case INT16, UINT16 -> VectorLayout.fixedWidth(2, true);
       case INT8, UINT8 -> VectorLayout.fixedWidth(1, true);
+      case DOUBLE -> VectorLayout.fixedWidth(8, true);
+      case FLOAT -> VectorLayout.fixedWidth(4, true);
       case STRING -> VectorLayout.utf8(true);
       case INTERNAL_ID -> VectorLayout.internalId(true);
       default -> throw new IllegalArgumentException("no harness layout for " + type);
@@ -643,6 +645,8 @@ public final class RegionHarness {
         case Integer i -> vector.setInt(row, i);
         case Short v -> vector.setShort(row, v);
         case Byte v -> vector.setByte(row, v);
+        case Double v -> vector.setDouble(row, v);
+        case Float v -> vector.setFloat(row, v);
         case Boolean b -> vector.setBoolean(row, b);
         case String ignored -> {}
         case long[] id -> vector.openWriteView(row, row + 1).setId(0, id[0], id[1]);

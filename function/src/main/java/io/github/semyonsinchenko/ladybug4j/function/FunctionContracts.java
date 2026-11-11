@@ -304,6 +304,37 @@ public final class FunctionContracts {
           "the minimum, maximum and signedness of every integer width from INT8 to UINT64 and"
               + " SERIAL");
 
+  /** Native %f text of floating values (change 122). */
+  public static final SupportEntry FLOATING_TEXT =
+      implemented(
+          "function",
+          "FloatingText",
+          "LBJ-function-floating-text",
+          Set.of(),
+          "v0.22.1 std::to_string of FLOAT and DOUBLE values: exact binary value rounded half-even"
+              + " to six places, signed zero, inf and nan with the sign bit");
+
+  /** Per-value floating operations for constant folding (change 122). */
+  public static final SupportEntry FLOATING_SCALARS =
+      implemented(
+          "function",
+          "FloatingScalars",
+          "LBJ-function-floating-scalars",
+          Set.of(),
+          "v0.22.1 FLOAT and DOUBLE + - * / %, negation, ^, the casts between integer and floating"
+              + " types with native overflow messages, and INT128 constants to floating types,"
+              + " through the floating definitions, for constant folding");
+
+  /** Native fmod and pow over the floating types (change 122). */
+  public static final SupportEntry FLOATING_MATH =
+      implemented(
+          "function",
+          "FloatingMath",
+          "LBJ-function-floating-math",
+          Set.of(),
+          "v0.22.1 x86-64 C fmod over FLOAT and DOUBLE and glibc pow over DOUBLE, with their NaN"
+              + " results and C99 special cases; finite pow results may differ by one ulp");
+
   /** Native date parsing and rendering. */
   public static final SupportEntry DATE_PARSER =
       implemented(
@@ -357,7 +388,9 @@ public final class FunctionContracts {
               + " the list kernels per list form and element physical type, each naming its fusion"
               + " boundary, RANGE over every integer width, COUNT, COUNT_STAR, SUM over the signed"
               + " widths, AVG over every integer width, and MIN and MAX over BOOL, every integer"
-              + " width, and STRING");
+              + " width, and STRING; for FLOAT and DOUBLE the six comparisons, unchecked + - * / %"
+              + " and NEGATE, ^ over DOUBLE, the casts between integer and floating types, COUNT,"
+              + " SUM, AVG, MIN, and MAX");
 
   /** Native vector key hashing. */
   public static final SupportEntry VECTOR_HASH_FUNCTIONS =
@@ -433,8 +466,10 @@ public final class FunctionContracts {
           "LBJ-function-aggregate-function",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "v0.22.1 COUNT, COUNT_STAR, SUM over the signed integer widths, AVG over every integer"
-              + " width (unsigned ones in an unsigned 128-bit sum), and MIN and MAX over BOOL,"
-              + " every integer width, and STRING as Arrow-layout state columns (int64 counts,"
+              + " width (unsigned ones in an unsigned 128-bit sum), SUM and AVG over FLOAT and"
+              + " DOUBLE as native's double sum added once per unit of multiplicity, and MIN and"
+              + " MAX over BOOL, every integer width, FLOAT, DOUBLE, and STRING as Arrow-layout"
+              + " state columns (int64 counts,"
               + " int128 sums, validity bitmaps, Utf8View string views); per-entry, all-rows, and"
               + " combine kernels dispatched once per call, nulls skipped, multiplicity weighed for"
               + " COUNT, SUM, and AVG, checked 128-bit sums with native overflow text,"
@@ -529,6 +564,9 @@ public final class FunctionContracts {
         SCALAR_FUNCTIONS,
         INTEGER_SCALARS,
         INTEGER_RANGES,
+        FLOATING_TEXT,
+        FLOATING_MATH,
+        FLOATING_SCALARS,
         DATE_PARSER,
         FUNCTION_CONVERSION_EXCEPTION,
         KERNEL_DESCRIPTOR,

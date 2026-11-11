@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -8,8 +9,8 @@ import java.util.Objects;
 
 /**
  * The query parameter values of one bind or execution, by parameter name: an untyped null ({@link
- * BoundValue.NullValue}, typed {@code ANY}), {@code BOOL}, {@code INT64}, {@code DATE} or {@code
- * STRING}. Other value kinds are rejected at construction.
+ * BoundValue.NullValue}, typed {@code ANY}), {@code BOOL}, an integer type, {@code DOUBLE}, {@code
+ * FLOAT}, {@code DATE} or {@code STRING}. Other value kinds are rejected at construction.
  *
  * <p>Lifetime: immutable; safe to share between threads.
  */
@@ -64,6 +65,8 @@ public final class ParameterValues {
       case BoundValue.NullValue _ -> LogicalType.ANY;
       case BoundValue.BooleanValue _ -> LogicalType.BOOL;
       case BoundValue.IntegerValue integer -> LogicalType.of(integer.type());
+      case BoundValue.DoubleValue _ -> LogicalType.of(LogicalTypeId.DOUBLE);
+      case BoundValue.FloatValue _ -> LogicalType.of(LogicalTypeId.FLOAT);
       case BoundValue.DateValue _ -> LogicalType.DATE;
       case BoundValue.StringValue _ -> LogicalType.STRING;
       case BoundValue.Int128Value _, BoundValue.StringListValue _ ->

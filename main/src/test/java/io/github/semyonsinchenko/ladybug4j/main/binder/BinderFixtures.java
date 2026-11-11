@@ -73,6 +73,9 @@ public final class BinderFixtures {
                 // are the unsigned pattern IntegerValue holds.
                 new BoundValue.IntegerValue(
                     LogicalTypeId.valueOf(typed.getKey()), ((Number) value).longValue());
+            case "DOUBLE" -> new BoundValue.DoubleValue(((Number) value).doubleValue());
+            // The corpus generator admits only values a FLOAT holds exactly.
+            case "FLOAT" -> new BoundValue.FloatValue((float) ((Number) value).doubleValue());
             case "DATE" ->
                 new BoundValue.DateValue(
                     Math.toIntExact(java.time.LocalDate.parse((String) value).toEpochDay()));
@@ -85,6 +88,7 @@ public final class BinderFixtures {
 
   private static CatalogSnapshot benchmarkSnapshot;
   private static CatalogSnapshot intWidthsSnapshot;
+  private static CatalogSnapshot floatTypesSnapshot;
   private static List<Entry> entries;
 
   /** The schema of each entry that names one; the others bind against the benchmark schema. */
@@ -116,11 +120,15 @@ public final class BinderFixtures {
 
   /**
    * The catalog an entry binds against: {@code int-widths-schema-only-db} for entries with {@code
-   * schema: int-widths}, else the benchmark schema.
+   * schema: int-widths}, {@code float-types-schema-only-db} for {@code schema: float-types}, else
+   * the benchmark schema.
    */
   public static synchronized CatalogSnapshot snapshotFor(Entry entry) {
     entries();
-    return "int-widths".equals(SCHEMAS.get(entry.id())) ? intWidthsSnapshot() : benchmarkSnapshot();
+    String schema = SCHEMAS.get(entry.id());
+    return "int-widths".equals(schema)
+        ? intWidthsSnapshot()
+        : "float-types".equals(schema) ? floatTypesSnapshot() : benchmarkSnapshot();
   }
 
   /**
@@ -136,6 +144,22 @@ public final class BinderFixtures {
       intWidthsSnapshot = snapshot(String.valueOf(record.get("database")), header);
     }
     return intWidthsSnapshot;
+  }
+
+  /**
+   * The decoded catalog of {@code float-types-schema-only-db}: node table {@code T} with a SERIAL
+   * primary key {@code id}, {@code FLOAT} {@code f}, {@code DOUBLE} {@code d} and integer
+   * properties.
+   */
+  public static synchronized CatalogSnapshot floatTypesSnapshot() {
+    if (floatTypesSnapshot == null) {
+      @SuppressWarnings("unchecked")
+      Map<String, Object> record = (Map<String, Object>) catalogManifest().get("floatTypes");
+      @SuppressWarnings("unchecked")
+      Map<String, Object> header = (Map<String, Object>) record.get("header");
+      floatTypesSnapshot = snapshot(String.valueOf(record.get("database")), header);
+    }
+    return floatTypesSnapshot;
   }
 
   /** A freshly decoded snapshot of one catalog fixture database. */

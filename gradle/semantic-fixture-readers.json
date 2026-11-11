@@ -95,6 +95,14 @@
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.kernel.IntegerDefinitionsTest",
       "reason": "native int-compare, int-arith, int-negate and int-cast records check the integer-width definitions, including overflow and cast error text"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.function.kernel.FloatingDefinitionsTest",
+      "reason": "native float-compare, float-arith, float-power and float-cast records check the floating definitions bit for bit, including NaN results, the pow ulp differences and cast error text"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.processor.FloatingOrderKeysTest",
+      "reason": "native ORDER BY over the special FLOAT and DOUBLE values of floats-db, captured through liblbug, checks the floating order-key encoding"
     }
   ]
 }

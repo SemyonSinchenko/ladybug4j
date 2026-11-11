@@ -281,6 +281,32 @@ class VectorHashFunctionsTest {
     assertTrue(checked >= 40, "checked " + checked);
   }
 
+  /**
+   * Change 122: a floating key equal to 0 (either sign) hashes as {@code murmurhash64(0)}, any
+   * other, NaN included, as {@code murmurhash64} of its raw bits zero-extended; the fixture's
+   * {@code float-hash} records are derived from the cited native formula.
+   */
+  @Test
+  void floatingHashesEqualTheSourceDerivedManifestValues() {
+    int checked = 0;
+    for (String[] record : ExpressionCases.records("float-hash")) {
+      LogicalTypeId type = LogicalTypeId.valueOf(record[0]);
+      long bits = Long.parseUnsignedLong(record[1], 16);
+      int width = type.physicalType().width();
+      ValueVector keys = TestVectors.integers(state, governor, scope, width, bits);
+      try (ValueVector hashes = hashVector();
+          SelectionVector selection =
+              TestVectors.selection(SelectionForm.ALL, new int[] {0}, 1, governor, scope)) {
+        VectorView out = hashes.openWriteView(0, 1);
+        VectorHashFunctions.computeHash(KeyType.of(type.physicalType()), keys, selection, out);
+        assertEquals(ExpressionCases.hash(record[2]), out.getLong(0), String.join(" ", record));
+      }
+      keys.close();
+      checked++;
+    }
+    assertEquals(16, checked);
+  }
+
   @Test
   void signedAndUnsignedWidthsOfOneBytePatternHashApart() {
     long[] hashes = new long[2];

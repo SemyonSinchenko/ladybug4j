@@ -340,8 +340,8 @@ final class Differential {
       for (int i = 0; i < positions.length; i++) {
         int position = evaluator.isResultFlat() ? flatRow(result) : positions[i];
         assertEquals(
-            oracle.values().get(i),
-            valueAt(result, position, shape.type().id()),
+            exactly(oracle.values().get(i)),
+            exactly(valueAt(result, position, shape.type().id())),
             context + " row " + positions[i]);
         compared++;
       }
@@ -411,6 +411,17 @@ final class Differential {
     assertEquals(positions[oracle.failedRow()], failure.row(), context + ": failing row");
   }
 
+  /** Floating values compare by raw bits, so NaN payloads and signed zeros must agree. */
+  private static Object exactly(Object value) {
+    if (value instanceof Double d) {
+      return String.format("DOUBLE %016x", Double.doubleToRawLongBits(d));
+    }
+    if (value instanceof Float f) {
+      return String.format("FLOAT %08x", Float.floatToRawIntBits(f));
+    }
+    return value;
+  }
+
   private static int flatRow(ValueVector result) {
     return result.state().selection().lastPosition();
   }
@@ -442,6 +453,8 @@ final class Differential {
             };
         yield RowReferenceEvaluator.Int.of(type, value);
       }
+      case DOUBLE -> result.getDouble(position);
+      case FLOAT -> result.getFloat(position);
       case DATE -> new RowReferenceEvaluator.Date(result.getInt(position));
       case STRING ->
           new RowReferenceEvaluator.Str(

@@ -307,6 +307,22 @@ public final class ClientSession implements AutoCloseable {
   }
 
   /**
+   * Sets {@code name} to a {@code DOUBLE} in {@code parameters}, replacing any value; NaN and
+   * infinities keep their bits.
+   */
+  public void setDoubleParameter(long parameters, String name, double value) {
+    resolveParameters(parameters).set(name, values -> values.withDouble(name, value));
+  }
+
+  /**
+   * Sets {@code name} to a {@code FLOAT} in {@code parameters}, replacing any value; NaN and
+   * infinities keep their bits.
+   */
+  public void setFloatParameter(long parameters, String name, float value) {
+    resolveParameters(parameters).set(name, values -> values.withFloat(name, value));
+  }
+
+  /**
    * Sets {@code name} to a {@code DATE} of {@code days} since 1970-01-01 in {@code parameters},
    * replacing any value.
    */

@@ -5,6 +5,8 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpress
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.CastDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingScalars;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.IntegerScalars;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
@@ -60,6 +62,13 @@ final class ConstantFolder {
               ? new BoundValue.NullValue()
               : arithmetic(function, implementation, arguments.get(0), arguments.get(1));
       case NEGATE -> anyNull ? new BoundValue.NullValue() : negate(function, arguments.get(0));
+      case POWER ->
+          anyNull
+              ? new BoundValue.NullValue()
+              : new BoundValue.DoubleValue(
+                  FloatingScalars.power(
+                      ((BoundValue.DoubleValue) arguments.get(0)).value(),
+                      ((BoundValue.DoubleValue) arguments.get(1)).value()));
       case CAST_TO_INT64,
           CAST_TO_INT32,
           CAST_TO_INT16,
@@ -67,7 +76,9 @@ final class ConstantFolder {
           CAST_TO_UINT64,
           CAST_TO_UINT32,
           CAST_TO_UINT16,
-          CAST_TO_UINT8 ->
+          CAST_TO_UINT8,
+          CAST_TO_DOUBLE,
+          CAST_TO_FLOAT ->
           anyNull ? new BoundValue.NullValue() : cast(function, arguments.get(0));
       case CONTAINS ->
           anyNull
@@ -145,6 +156,20 @@ final class ConstantFolder {
       BoundValue left,
       BoundValue right) {
     LogicalTypeId type = function.overload().returnType();
+    if (type == LogicalTypeId.DOUBLE) {
+      return new BoundValue.DoubleValue(
+          FloatingScalars.arithmetic(
+              implementation,
+              ((BoundValue.DoubleValue) left).value(),
+              ((BoundValue.DoubleValue) right).value()));
+    }
+    if (type == LogicalTypeId.FLOAT) {
+      return new BoundValue.FloatValue(
+          FloatingScalars.arithmetic(
+              implementation,
+              ((BoundValue.FloatValue) left).value(),
+              ((BoundValue.FloatValue) right).value()));
+    }
     try {
       return new BoundValue.IntegerValue(
           type,
@@ -160,6 +185,12 @@ final class ConstantFolder {
 
   private static BoundValue negate(ScalarFunctionExpression function, BoundValue operand) {
     LogicalTypeId type = function.overload().returnType();
+    if (operand instanceof BoundValue.DoubleValue value) {
+      return new BoundValue.DoubleValue(FloatingScalars.negate(value.value()));
+    }
+    if (operand instanceof BoundValue.FloatValue value) {
+      return new BoundValue.FloatValue(FloatingScalars.negate(value.value()));
+    }
     try {
       return new BoundValue.IntegerValue(
           type, IntegerScalars.negate(type, ((BoundValue.IntegerValue) operand).value()));
@@ -168,13 +199,50 @@ final class ConstantFolder {
     }
   }
 
-  /** An integer cast, through the cast definitions; an out-of-range value fails binding. */
+  /**
+   * A cast between integer and floating types, through the cast definitions; an out-of-range value
+   * fails binding. An {@code INT128} constant folds to a floating target with native's conversion
+   * (design P4).
+   */
   private static BoundValue cast(ScalarFunctionExpression function, BoundValue operand) {
-    BoundValue.IntegerValue value = (BoundValue.IntegerValue) operand;
     LogicalTypeId target = function.overload().returnType();
     try {
-      return new BoundValue.IntegerValue(
-          target, IntegerScalars.cast(value.type(), target, value.value()));
+      return switch (operand) {
+        case BoundValue.IntegerValue value ->
+            target == LogicalTypeId.DOUBLE
+                ? new BoundValue.DoubleValue(FloatingScalars.toDouble(value.type(), value.value()))
+                : target == LogicalTypeId.FLOAT
+                    ? new BoundValue.FloatValue(
+                        FloatingScalars.toFloat(value.type(), value.value()))
+                    : new BoundValue.IntegerValue(
+                        target, IntegerScalars.cast(value.type(), target, value.value()));
+        case BoundValue.DoubleValue value ->
+            target == LogicalTypeId.DOUBLE
+                ? value
+                : target == LogicalTypeId.FLOAT
+                    ? new BoundValue.FloatValue(CastDefinitions.castDoubleToFloat(value.value()))
+                    : new BoundValue.IntegerValue(
+                        target, FloatingScalars.toInteger(target, value.value()));
+        case BoundValue.FloatValue value ->
+            target == LogicalTypeId.FLOAT
+                ? value
+                : target == LogicalTypeId.DOUBLE
+                    ? new BoundValue.DoubleValue(CastDefinitions.castFloatToDouble(value.value()))
+                    : new BoundValue.IntegerValue(
+                        target, FloatingScalars.toInteger(target, value.value()));
+        case BoundValue.Int128Value value ->
+            target == LogicalTypeId.DOUBLE
+                ? new BoundValue.DoubleValue(
+                    FloatingScalars.int128ToDouble(value.low(), value.high()))
+                : new BoundValue.FloatValue(
+                    FloatingScalars.int128ToFloat(value.low(), value.high()));
+        case BoundValue.NullValue _,
+            BoundValue.BooleanValue _,
+            BoundValue.DateValue _,
+            BoundValue.StringValue _,
+            BoundValue.StringListValue _ ->
+            throw new IllegalStateException("not a numeric cast operand: " + operand);
+      };
     } catch (FunctionValueException e) {
       throw new BinderException(e.nativeMessage(), function.span());
     }
@@ -185,6 +253,12 @@ final class ConstantFolder {
       case BoundValue.IntegerValue l ->
           IntegerScalars.compare(
               operator, l.type(), l.value(), ((BoundValue.IntegerValue) right).value());
+      case BoundValue.DoubleValue l ->
+          ScalarFunctions.compareDouble(
+              operator, l.value(), ((BoundValue.DoubleValue) right).value());
+      case BoundValue.FloatValue l ->
+          ScalarFunctions.compareFloat(
+              operator, l.value(), ((BoundValue.FloatValue) right).value());
       case BoundValue.DateValue l ->
           ScalarFunctions.compareDate(operator, l.days(), ((BoundValue.DateValue) right).days());
       case BoundValue.BooleanValue l ->

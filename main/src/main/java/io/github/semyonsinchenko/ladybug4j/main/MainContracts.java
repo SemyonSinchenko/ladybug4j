@@ -233,13 +233,14 @@ public final class MainContracts {
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           "parameter-set handles in the session table, validated like result handles, with"
               + " setters for untyped null, BOOL, every integer width from INT8 to UINT64"
-              + " (range-checked; UINT64 as its 64 bits), DATE days since the epoch and STRING;"
+              + " (range-checked; UINT64 as its 64 bits), DOUBLE and FLOAT (bit for bit), DATE"
+              + " days since the epoch and STRING;"
               + " prepare consumes a set whether it succeeds or fails, and session close drops"
               + " open sets");
 
   /**
-   * Parameter value types no client surface can pass yet: lists, structs, maps, unions, floating
-   * point, timestamps and the other scalar types beyond BOOL, the integer widths, DATE and STRING.
+   * Parameter value types no client surface can pass yet: lists, structs, maps, unions, timestamps
+   * and the other scalar types beyond BOOL, the integer widths, DOUBLE, FLOAT, DATE and STRING.
    */
   public static final SupportEntry CLIENT_PARAMETER_TYPES =
       placeholder("main", "ClientParameterTypes", "LBJ-main-client-parameter-types");

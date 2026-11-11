@@ -94,6 +94,12 @@ public final class ConstantExpressionEvaluator implements ConstantEvaluator, Aut
           };
       return new BoundValue.IntegerValue(type, value);
     }
+    if (type == LogicalTypeId.DOUBLE) {
+      return new BoundValue.DoubleValue(view.getDouble(row));
+    }
+    if (type == LogicalTypeId.FLOAT) {
+      return new BoundValue.FloatValue(view.getFloat(row));
+    }
     if (type == LogicalTypeId.DATE) {
       return new BoundValue.DateValue(view.getInt(row));
     }

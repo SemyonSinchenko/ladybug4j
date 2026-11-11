@@ -70,7 +70,7 @@ class InMemoryNestedPropertyBinderTest {
   }
 
   @Test
-  void aListOfAScanOnlyLeafIsStillRejectedByTheBinder() {
+  void aListOfANonQueryLeafIsStillRejectedByTheBinder() {
     CatalogSnapshot catalog =
         InMemoryTables.withPropertyType(
             new TestCatalog()
@@ -82,7 +82,7 @@ class InMemoryNestedPropertyBinderTest {
                 .build(),
             "T",
             "s",
-            LogicalType.list(LogicalType.of(LogicalTypeId.FLOAT)));
+            LogicalType.list(LogicalType.TIMESTAMP));
     UnsupportedFeatureException failure =
         assertThrows(
             UnsupportedFeatureException.class,
@@ -100,9 +100,9 @@ class InMemoryNestedPropertyBinderTest {
   void structAndMapProjectionsFollowTheCompleteSchema() {
     LogicalType structInt64 =
         LogicalType.struct(List.of(new LogicalType.StructField("a", LogicalType.INT64)));
-    LogicalType structFloat =
+    LogicalType structWide =
         LogicalType.struct(
-            List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.FLOAT))));
+            List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.INT128))));
     CatalogSnapshot catalog =
         InMemoryTables.withPropertyType(
             new TestCatalog()
@@ -124,7 +124,7 @@ class InMemoryNestedPropertyBinderTest {
       Binder.bind(BinderFixtures.parse(query), catalog, REGISTRY, TestConstants.evaluator());
     }
 
-    // A STRUCT with a scan-only leaf fails at its first use, before planning.
+    // A STRUCT with a leaf queries cannot take fails at its first use, before planning.
     CatalogSnapshot unsupported =
         InMemoryTables.withPropertyType(
             new TestCatalog()
@@ -136,7 +136,7 @@ class InMemoryNestedPropertyBinderTest {
                 .build(),
             "T",
             "s",
-            structFloat);
+            structWide);
     UnsupportedFeatureException failure =
         assertThrows(
             UnsupportedFeatureException.class,
@@ -150,7 +150,7 @@ class InMemoryNestedPropertyBinderTest {
     assertTrue(failure.getMessage().contains("property t.s of nested type"), failure.getMessage());
 
     // The same shape as a MAP value is rejected identically.
-    CatalogSnapshot mapDouble =
+    CatalogSnapshot mapWide =
         InMemoryTables.withPropertyType(
             new TestCatalog()
                 .node(
@@ -161,7 +161,7 @@ class InMemoryNestedPropertyBinderTest {
                 .build(),
             "T",
             "s",
-            LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.DOUBLE)));
+            LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.INT128)));
     assertEquals(
         "LBJ-binder-unsupported-types",
         assertThrows(
@@ -169,7 +169,7 @@ class InMemoryNestedPropertyBinderTest {
                 () ->
                     Binder.bind(
                         BinderFixtures.parse("MATCH (t:T) RETURN t.s"),
-                        mapDouble,
+                        mapWide,
                         REGISTRY,
                         TestConstants.evaluator()))
             .diagnosticId());

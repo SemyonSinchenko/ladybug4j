@@ -56,6 +56,8 @@ class BinderAuditAndDeterminismTest {
           Boolean.class,
           Integer.class,
           Long.class,
+          Double.class,
+          Float.class,
           OptionalLong.class,
           SourceSpan.class,
           LogicalType.class,

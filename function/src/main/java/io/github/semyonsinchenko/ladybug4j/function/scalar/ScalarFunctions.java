@@ -61,6 +61,9 @@ public final class ScalarFunctions {
           CAST_TO_UINT32,
           CAST_TO_UINT16,
           CAST_TO_UINT8,
+          POWER,
+          CAST_TO_DOUBLE,
+          CAST_TO_FLOAT,
           CONTAINS,
           TO_DATE,
           COUNT,
@@ -136,6 +139,9 @@ public final class ScalarFunctions {
           CAST_TO_UINT32,
           CAST_TO_UINT16,
           CAST_TO_UINT8,
+          POWER,
+          CAST_TO_DOUBLE,
+          CAST_TO_FLOAT,
           CONTAINS,
           TO_DATE,
           COUNT,
@@ -211,6 +217,9 @@ public final class ScalarFunctions {
           CAST_TO_UINT32,
           CAST_TO_UINT16,
           CAST_TO_UINT8,
+          POWER,
+          CAST_TO_DOUBLE,
+          CAST_TO_FLOAT,
           CONTAINS,
           TO_DATE,
           COUNT,
@@ -265,12 +274,12 @@ public final class ScalarFunctions {
    */
   public static boolean compareDouble(ScalarImplementation operator, double left, double right) {
     return switch (operator) {
-      case EQUALS -> left == right;
-      case NOT_EQUALS -> !(left == right);
-      case GREATER_THAN -> left > right;
-      case GREATER_THAN_EQUALS -> left > right || left == right;
-      case LESS_THAN -> !(left > right || left == right);
-      case LESS_THAN_EQUALS -> !(left > right);
+      case EQUALS -> ComparisonDefinitions.equalsDouble(left, right);
+      case NOT_EQUALS -> ComparisonDefinitions.notEqualsDouble(left, right);
+      case GREATER_THAN -> ComparisonDefinitions.greaterThanDouble(left, right);
+      case GREATER_THAN_EQUALS -> ComparisonDefinitions.greaterThanEqualsDouble(left, right);
+      case LESS_THAN -> ComparisonDefinitions.lessThanDouble(left, right);
+      case LESS_THAN_EQUALS -> ComparisonDefinitions.lessThanEqualsDouble(left, right);
       case UNIMPLEMENTED,
           AND,
           NOT,
@@ -291,6 +300,9 @@ public final class ScalarFunctions {
           CAST_TO_UINT32,
           CAST_TO_UINT16,
           CAST_TO_UINT8,
+          POWER,
+          CAST_TO_DOUBLE,
+          CAST_TO_FLOAT,
           CONTAINS,
           TO_DATE,
           COUNT,
@@ -337,9 +349,82 @@ public final class ScalarFunctions {
     };
   }
 
-  /** {@link #compareDouble} for {@code FLOAT}; widening to double changes no comparison. */
+  /** {@link #compareDouble} for {@code FLOAT}, through the {@code FLOAT} definitions. */
   public static boolean compareFloat(ScalarImplementation operator, float left, float right) {
-    return compareDouble(operator, left, right);
+    return switch (operator) {
+      case EQUALS -> ComparisonDefinitions.equalsFloat(left, right);
+      case NOT_EQUALS -> ComparisonDefinitions.notEqualsFloat(left, right);
+      case GREATER_THAN -> ComparisonDefinitions.greaterThanFloat(left, right);
+      case GREATER_THAN_EQUALS -> ComparisonDefinitions.greaterThanEqualsFloat(left, right);
+      case LESS_THAN -> ComparisonDefinitions.lessThanFloat(left, right);
+      case LESS_THAN_EQUALS -> ComparisonDefinitions.lessThanEqualsFloat(left, right);
+      case UNIMPLEMENTED,
+          AND,
+          NOT,
+          OR,
+          IS_NOT_NULL,
+          IS_NULL,
+          CONTAINS,
+          TO_DATE,
+          COUNT,
+          SUM,
+          AVG,
+          MIN,
+          MAX,
+          LIST_CREATION,
+          ARRAY_VALUE,
+          LIST_SIZE,
+          LIST_EXTRACT,
+          LIST_SLICE,
+          LIST_CONTAINS,
+          LIST_POSITION,
+          LIST_CONCAT,
+          LIST_APPEND,
+          LIST_PREPEND,
+          LIST_REVERSE,
+          RANGE,
+          LIST_TRANSFORM,
+          LIST_FILTER,
+          QUANTIFIER_ALL,
+          QUANTIFIER_ANY,
+          QUANTIFIER_NONE,
+          QUANTIFIER_SINGLE,
+          STRUCT_PACK,
+          STRUCT_EXTRACT,
+          MAP_CREATION,
+          MAP_EXTRACT,
+          MAP_KEYS,
+          MAP_VALUES,
+          UNION_VALUE,
+          UNION_TAG,
+          UNION_EXTRACT,
+          LABEL,
+          PATTERN_PACK,
+          PATH_PACK,
+          PATH_NODES,
+          PATH_RELS,
+          IS_TRAIL,
+          IS_ACYCLIC,
+          PROPERTIES,
+          ADD,
+          SUBTRACT,
+          MULTIPLY,
+          DIVIDE,
+          MODULO,
+          NEGATE,
+          CAST_TO_INT64,
+          CAST_TO_INT32,
+          CAST_TO_INT16,
+          CAST_TO_INT8,
+          CAST_TO_UINT64,
+          CAST_TO_UINT32,
+          CAST_TO_UINT16,
+          CAST_TO_UINT8,
+          POWER,
+          CAST_TO_DOUBLE,
+          CAST_TO_FLOAT ->
+          throw new IllegalArgumentException(operator + " is not a comparison");
+    };
   }
 
   /**
@@ -390,6 +475,9 @@ public final class ScalarFunctions {
           CAST_TO_UINT32,
           CAST_TO_UINT16,
           CAST_TO_UINT8,
+          POWER,
+          CAST_TO_DOUBLE,
+          CAST_TO_FLOAT,
           CONTAINS,
           TO_DATE,
           COUNT,
@@ -493,6 +581,9 @@ public final class ScalarFunctions {
           CAST_TO_UINT32,
           CAST_TO_UINT16,
           CAST_TO_UINT8,
+          POWER,
+          CAST_TO_DOUBLE,
+          CAST_TO_FLOAT,
           CONTAINS,
           TO_DATE,
           COUNT,
@@ -694,7 +785,10 @@ public final class ScalarFunctions {
               CAST_TO_UINT64,
               CAST_TO_UINT32,
               CAST_TO_UINT16,
-              CAST_TO_UINT8 ->
+              CAST_TO_UINT8,
+              POWER,
+              CAST_TO_DOUBLE,
+              CAST_TO_FLOAT ->
               throw new IllegalArgumentException(operator + " is not binary arithmetic");
         };
     if (errors.takeFailure()) {

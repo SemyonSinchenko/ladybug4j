@@ -107,7 +107,10 @@ public final class IntegerScalars {
           CAST_TO_UINT64,
           CAST_TO_UINT32,
           CAST_TO_UINT16,
-          CAST_TO_UINT8 ->
+          CAST_TO_UINT8,
+          POWER,
+          CAST_TO_DOUBLE,
+          CAST_TO_FLOAT ->
           throw new IllegalArgumentException(operator + " is not integer arithmetic");
     };
   }
@@ -181,7 +184,10 @@ public final class IntegerScalars {
           CAST_TO_UINT64,
           CAST_TO_UINT32,
           CAST_TO_UINT16,
-          CAST_TO_UINT8 ->
+          CAST_TO_UINT8,
+          POWER,
+          CAST_TO_DOUBLE,
+          CAST_TO_FLOAT ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }

@@ -268,7 +268,11 @@ class NestedValuesTest {
     assertTrue(equalAt(ops, view, 0, view, 1), "0.0 == -0.0");
     assertEquals(hashAt(ops, view, 0), hashAt(ops, view, 1));
     assertFalse(equalAt(ops, view, 2, view, 3), "NaN is never equal, not even to itself");
-    assertThrows(IllegalStateException.class, () -> compareAt(ops, view, 0, view, 1));
+    // Change 122: native's comparison definitions order the leaves; -0.0 and 0.0 tie, and a NaN
+    // leaf is less than any value in both operand orders.
+    assertEquals(0, compareAt(ops, view, 0, view, 1));
+    assertTrue(compareAt(ops, view, 2, view, 0) < 0);
+    assertTrue(compareAt(ops, view, 0, view, 2) < 0);
   }
 
   @Test
@@ -343,7 +347,7 @@ class NestedValuesTest {
 
   @Test
   void unsupportedComparisonLeavesAndMismatchedSchemasAreRejected() {
-    // Change 121: integer-width leaves order; a DOUBLE leaf still has no ordered comparison.
+    // Change 121: integer-width leaves order; change 122: so do DOUBLE leaves.
     LogicalType ints = LogicalType.list(LogicalType.of(LogicalTypeId.INT32));
     ValueVector vector = batch(ints, list(list(1), list(2)));
     NestedValues ops = track(new NestedValues(KeyShape.of(ints), governor));
@@ -351,9 +355,7 @@ class NestedValuesTest {
     LogicalType doubles = LogicalType.list(DOUBLE);
     ValueVector doubleVector = batch(doubles, list(list(1.0), list(2.0)));
     NestedValues doubleOps = track(new NestedValues(KeyShape.of(doubles), governor));
-    assertThrows(
-        IllegalStateException.class,
-        () -> compareAt(doubleOps, doubleVector.view(), 0, doubleVector.view(), 1));
+    assertTrue(compareAt(doubleOps, doubleVector.view(), 0, doubleVector.view(), 1) < 0);
     ValueVector other = batch(LogicalType.array(INT64, 1), list(list(1L)));
     NestedValues listOps = track(new NestedValues(KeyShape.of(LIST_INT64), governor));
     assertThrows(

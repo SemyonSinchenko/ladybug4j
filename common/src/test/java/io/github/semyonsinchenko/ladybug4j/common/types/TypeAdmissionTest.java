@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -20,6 +21,14 @@ import org.junit.jupiter.api.Test;
  * a top-level list of complete values and a complete top-level RECURSIVE_REL path are admitted.
  */
 class TypeAdmissionTest {
+
+  /**
+   * Since change 122 no type row is {@code SCAN}; the scan-only rules run under this synthetic
+   * assignment, which makes the floating types scan-only again.
+   */
+  private static final Function<LogicalTypeId, TypeSupport> FLOATING_SCAN_ONLY =
+      id ->
+          id == LogicalTypeId.FLOAT || id == LogicalTypeId.DOUBLE ? TypeSupport.SCAN : id.support();
 
   private static final LogicalType STRUCT_A_INT64 =
       LogicalType.struct(List.of(new LogicalType.StructField("a", LogicalType.INT64)));
@@ -131,13 +140,19 @@ class TypeAdmissionTest {
   @Test
   void graphValuePropertyFieldsFollowTheValueRule() {
     // SCAN leaves are admitted inside a value; a nested property must be query-admitted.
-    assertTrue(TypeAdmission.isQueryAdmitted(node(LogicalType.of(LogicalTypeId.DOUBLE))));
-    assertFalse(
-        TypeAdmission.isQueryAdmitted(
+    assertNull(
+        TypeAdmission.firstNonQuery(
+            node(LogicalType.of(LogicalTypeId.DOUBLE)), FLOATING_SCAN_ONLY));
+    assertEquals(
+        LogicalType.of(LogicalTypeId.FLOAT),
+        TypeAdmission.firstNonQuery(
             node(
                 LogicalType.struct(
                     List.of(
-                        new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.FLOAT)))))));
+                        new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.FLOAT))))),
+            FLOATING_SCAN_ONLY));
+    assertTrue(
+        TypeAdmission.isQueryAdmitted(node(struct("a", LogicalType.of(LogicalTypeId.FLOAT)))));
     for (LogicalTypeId unreadable :
         List.of(
             LogicalTypeId.TIMESTAMP,
@@ -164,7 +179,8 @@ class TypeAdmissionTest {
         TypeAdmission.firstRejectionPath(rel(LogicalType.TIMESTAMP)));
     assertEquals(
         "field p2: FLOAT is not a query type in NODE",
-        TypeAdmission.firstRejectionPath(node(struct("a", LogicalType.of(LogicalTypeId.FLOAT)))));
+        TypeAdmission.firstRejectionPath(
+            node(struct("a", LogicalType.of(LogicalTypeId.FLOAT))), false, FLOATING_SCAN_ONLY));
   }
 
   @Test
@@ -368,9 +384,14 @@ class TypeAdmissionTest {
     LogicalType union =
         LogicalType.union(
             List.of(new LogicalType.StructField("x", LogicalType.of(LogicalTypeId.FLOAT))));
-    assertFalse(TypeAdmission.isQueryAdmitted(union), "the member is scan-only");
-    assertTrue(TypeAdmission.isStorageReadable(union), "the UINT16 tag is not a member");
-    assertEquals(LogicalType.of(LogicalTypeId.FLOAT), TypeAdmission.firstNonQuery(union));
+    assertEquals(
+        LogicalType.of(LogicalTypeId.FLOAT),
+        TypeAdmission.firstNonQuery(union, FLOATING_SCAN_ONLY),
+        "the member is scan-only");
+    assertNull(
+        TypeAdmission.firstRejectionPath(union, true, FLOATING_SCAN_ONLY),
+        "the UINT16 tag is not a member");
+    assertTrue(TypeAdmission.isQueryAdmitted(union));
   }
 
   @Test
@@ -398,14 +419,17 @@ class TypeAdmissionTest {
     LogicalType mapDouble =
         LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.DOUBLE));
     for (LogicalType type : List.of(structFloat, mapDouble)) {
-      assertFalse(TypeAdmission.isQueryAdmitted(type), type.toString());
-      assertTrue(TypeAdmission.isStorageReadable(type), type.toString());
+      assertNull(TypeAdmission.firstRejectionPath(type, true, FLOATING_SCAN_ONLY), type.toString());
+      assertTrue(TypeAdmission.isQueryAdmitted(type), type.toString());
     }
-    assertEquals(LogicalType.of(LogicalTypeId.FLOAT), TypeAdmission.firstNonQuery(structFloat));
-    assertEquals(LogicalType.of(LogicalTypeId.DOUBLE), TypeAdmission.firstNonQuery(mapDouble));
-    assertTrue(
-        TypeAdmission.firstRejectionPath(structFloat).contains("STRUCT(a FLOAT)"),
-        TypeAdmission.firstRejectionPath(structFloat));
+    assertEquals(
+        LogicalType.of(LogicalTypeId.FLOAT),
+        TypeAdmission.firstNonQuery(structFloat, FLOATING_SCAN_ONLY));
+    assertEquals(
+        LogicalType.of(LogicalTypeId.DOUBLE),
+        TypeAdmission.firstNonQuery(mapDouble, FLOATING_SCAN_ONLY));
+    String path = TypeAdmission.firstRejectionPath(structFloat, false, FLOATING_SCAN_ONLY);
+    assertTrue(path.contains("STRUCT(a FLOAT)"), path);
   }
 
   @Test

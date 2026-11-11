@@ -47,7 +47,7 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change121";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change122";
 
   /**
    * The internal {@code LABEL} rewrite overload over {@code (_ID, labels)}. It is not in the
@@ -148,8 +148,8 @@ public final class FunctionRegistry {
           LogicalTypeId.UINT16,
           LogicalTypeId.UINT8);
 
-  /** Native's cast functions to integer types, in {@code vector_cast_functions.cpp} order. */
-  private static final List<Map.Entry<String, LogicalTypeId>> INTEGER_CAST_FUNCTIONS =
+  /** Native's cast functions to numeric types, in {@code vector_cast_functions.cpp} order. */
+  private static final List<Map.Entry<String, LogicalTypeId>> NUMERIC_CAST_FUNCTIONS =
       List.of(
           Map.entry("TO_SERIAL", LogicalTypeId.SERIAL),
           Map.entry("TO_INT64", LogicalTypeId.INT64),
@@ -159,7 +159,10 @@ public final class FunctionRegistry {
           Map.entry("TO_UINT64", LogicalTypeId.UINT64),
           Map.entry("TO_UINT32", LogicalTypeId.UINT32),
           Map.entry("TO_UINT16", LogicalTypeId.UINT16),
-          Map.entry("TO_UINT8", LogicalTypeId.UINT8));
+          Map.entry("TO_UINT8", LogicalTypeId.UINT8),
+          // Change 122: the floating targets, implemented over the same source types.
+          Map.entry("TO_DOUBLE", LogicalTypeId.DOUBLE),
+          Map.entry("TO_FLOAT", LogicalTypeId.FLOAT));
 
   private static final List<LogicalTypeId> UNSIGNED =
       List.of(
@@ -494,7 +497,15 @@ public final class FunctionRegistry {
         new FunctionDescriptor(
             "^",
             FunctionKind.SCALAR,
-            List.of(unimplemented("^", List.of(LogicalTypeId.DOUBLE, LogicalTypeId.DOUBLE)))));
+            List.of(
+                scalar(
+                    "^",
+                    List.of(LogicalTypeId.DOUBLE, LogicalTypeId.DOUBLE),
+                    LogicalTypeId.DOUBLE,
+                    NullRule.PROPAGATE,
+                    ErrorBehavior.NEVER,
+                    ScalarImplementation.POWER,
+                    VectorCapability.SCALAR_ONLY))));
     List<FunctionOverload> negate = numerical("NEGATE", ScalarImplementation.NEGATE, 1);
     negate.add(unimplemented("NEGATE", List.of(LogicalTypeId.DECIMAL)));
     register(descriptors, new FunctionDescriptor("NEGATE", FunctionKind.SCALAR, negate));
@@ -525,6 +536,17 @@ public final class FunctionRegistry {
                 divides
                     ? ErrorBehavior.RUNTIME
                     : wraps ? ErrorBehavior.NEVER : ErrorBehavior.OVERFLOW,
+                implementation,
+                VectorCapability.PRIMITIVE_LANES));
+      } else if (type == LogicalTypeId.DOUBLE || type == LogicalTypeId.FLOAT) {
+        // Floating arithmetic is unchecked IEEE (change 122).
+        overloads.add(
+            scalar(
+                name,
+                parameters,
+                type,
+                NullRule.PROPAGATE,
+                ErrorBehavior.NEVER,
                 implementation,
                 VectorCapability.PRIMITIVE_LANES));
       } else {
@@ -1045,28 +1067,29 @@ public final class FunctionRegistry {
 
   private static boolean implementedSumOrAvg(
       ScalarImplementation implementation, LogicalTypeId type) {
-    return KERNEL_INTEGERS.contains(type)
-        && (implementation == ScalarImplementation.AVG || !UNSIGNED.contains(type));
+    return isFloating(type)
+        || KERNEL_INTEGERS.contains(type)
+            && (implementation == ScalarImplementation.AVG || !UNSIGNED.contains(type));
   }
 
   /**
-   * Native {@code CastTo<T>Function::getFunctionSet} for every integer target: one overload per
-   * numerical source type in {@code getNumericalLogicalTypeIDs} order, then {@code STRING},
-   * returning the target. The overloads between {@link #KERNEL_INTEGERS} are implemented by the
-   * target's cast; every other source stays unimplemented. The internal {@code CAST} descriptor
-   * holds the same implemented overloads under native's {@code CAST} name, for {@code CAST(x AS T)}
-   * and for the binder's implicit casts.
+   * Native {@code CastTo<T>Function::getFunctionSet} for every integer and floating target: one
+   * overload per numerical source type in {@code getNumericalLogicalTypeIDs} order, then {@code
+   * STRING}, returning the target. The overloads between {@link #KERNEL_INTEGERS} and the floating
+   * types are implemented by the target's cast; every other source stays unimplemented. The
+   * internal {@code CAST} descriptor holds the same implemented overloads under native's {@code
+   * CAST} name, for {@code CAST(x AS T)} and for the binder's implicit casts.
    */
   private static void integerCasts(Map<String, FunctionDescriptor> descriptors) {
     List<FunctionOverload> cast = new ArrayList<>();
-    for (Map.Entry<String, LogicalTypeId> function : INTEGER_CAST_FUNCTIONS) {
+    for (Map.Entry<String, LogicalTypeId> function : NUMERIC_CAST_FUNCTIONS) {
       String name = function.getKey();
       LogicalTypeId target = function.getValue();
       List<FunctionOverload> overloads = new ArrayList<>();
       List<LogicalTypeId> sources = new ArrayList<>(NUMERICAL);
       sources.add(LogicalTypeId.STRING);
       for (LogicalTypeId source : sources) {
-        if (KERNEL_INTEGERS.contains(source)) {
+        if (KERNEL_INTEGERS.contains(source) || isFloating(source)) {
           overloads.add(integerCast(name, source, target));
           // The binder drops a CAST to the argument's own type, as native does.
           if (source != target) {
@@ -1089,9 +1112,25 @@ public final class FunctionRegistry {
         List.of(source),
         target,
         NullRule.PROPAGATE,
-        IntegerRanges.contains(target, source) ? ErrorBehavior.NEVER : ErrorBehavior.OVERFLOW,
+        castFails(source, target) ? ErrorBehavior.OVERFLOW : ErrorBehavior.NEVER,
         castImplementation(target),
         VectorCapability.PRIMITIVE_LANES);
+  }
+
+  /**
+   * Whether a cast can fail: floating to integer always can; a cast into a floating type never
+   * fails; an integer cast can when the target range is narrower.
+   */
+  private static boolean castFails(LogicalTypeId source, LogicalTypeId target) {
+    if (isFloating(target)) {
+      return false;
+    }
+    return isFloating(source) || !IntegerRanges.contains(target, source);
+  }
+
+  /** Whether {@code type} is {@code FLOAT} or {@code DOUBLE}. */
+  public static boolean isFloating(LogicalTypeId type) {
+    return type == LogicalTypeId.DOUBLE || type == LogicalTypeId.FLOAT;
   }
 
   /**
@@ -1102,9 +1141,9 @@ public final class FunctionRegistry {
     return KERNEL_INTEGERS.contains(type);
   }
 
-  /** Whether {@code name} is one of native's {@code TO_<integer>} cast functions. */
-  public static boolean isIntegerCastFunction(String name) {
-    for (Map.Entry<String, LogicalTypeId> function : INTEGER_CAST_FUNCTIONS) {
+  /** Whether {@code name} is one of native's {@code TO_<integer>} or floating cast functions. */
+  public static boolean isNumericCastFunction(String name) {
+    for (Map.Entry<String, LogicalTypeId> function : NUMERIC_CAST_FUNCTIONS) {
       if (function.getKey().equals(name)) {
         return true;
       }
@@ -1139,11 +1178,11 @@ public final class FunctionRegistry {
       case UINT32 -> ScalarImplementation.CAST_TO_UINT32;
       case UINT16 -> ScalarImplementation.CAST_TO_UINT16;
       case UINT8 -> ScalarImplementation.CAST_TO_UINT8;
+      case DOUBLE -> ScalarImplementation.CAST_TO_DOUBLE;
+      case FLOAT -> ScalarImplementation.CAST_TO_FLOAT;
       case ANY,
           BOOL,
           INT128,
-          DOUBLE,
-          FLOAT,
           INTERVAL,
           INTERNAL_ID,
           ALP_EXCEPTION_FLOAT,
@@ -1155,7 +1194,7 @@ public final class FunctionRegistry {
           ARRAY,
           STRUCT,
           POINTER ->
-          throw new IllegalArgumentException(target + " is not an integer cast target");
+          throw new IllegalArgumentException(target + " is not a numeric cast target");
     };
   }
 

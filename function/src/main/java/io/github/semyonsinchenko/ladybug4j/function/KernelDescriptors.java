@@ -52,6 +52,10 @@ public final class KernelDescriptors {
           PhysicalTypeId.UINT16,
           PhysicalTypeId.UINT8);
 
+  /** {@code FLOAT} then {@code DOUBLE}. */
+  private static final List<PhysicalTypeId> FLOATING =
+      List.of(PhysicalTypeId.FLOAT, PhysicalTypeId.DOUBLE);
+
   private static final List<KernelDescriptor> ALL = build();
 
   private KernelDescriptors() {}
@@ -293,7 +297,135 @@ public final class KernelDescriptors {
         table.add(aggregate(minOrMax, List.of(type), type, "min_max"));
       }
     }
+    floatingDescriptors(table, comparisons);
     return List.copyOf(table);
+  }
+
+  /**
+   * The {@code FLOAT} and {@code DOUBLE} kernels of change 122, after every earlier descriptor: the
+   * six comparisons, the unchecked arithmetic and {@code ^}, the casts between integer and floating
+   * types, and the aggregate inputs. A float to integer cast fails as {@code OVERFLOW}.
+   */
+  private static void floatingDescriptors(
+      List<KernelDescriptor> table, List<ScalarImplementation> comparisons) {
+    for (ScalarImplementation comparison : comparisons) {
+      for (PhysicalTypeId type : FLOATING) {
+        table.add(
+            descriptor(
+                comparison,
+                comparisonDefinition(comparison, type),
+                List.of(type, type),
+                PhysicalTypeId.BOOL,
+                NullRule.PROPAGATE,
+                ErrorBehavior.NEVER,
+                VectorCapability.PRIMITIVE_LANES,
+                1,
+                "src/include/function/comparison/comparison_functions.h"));
+      }
+    }
+    record Arithmetic(ScalarImplementation implementation, String method, String source) {}
+    List<Arithmetic> binary =
+        List.of(
+            new Arithmetic(ScalarImplementation.ADD, "add", "src/function/arithmetic/add.cpp"),
+            new Arithmetic(
+                ScalarImplementation.SUBTRACT, "subtract", "src/function/arithmetic/subtract.cpp"),
+            new Arithmetic(
+                ScalarImplementation.MULTIPLY, "multiply", "src/function/arithmetic/multiply.cpp"),
+            new Arithmetic(
+                ScalarImplementation.DIVIDE, "divide", "src/function/arithmetic/divide.cpp"),
+            new Arithmetic(
+                ScalarImplementation.MODULO, "modulo", "src/function/arithmetic/modulo.cpp"));
+    for (PhysicalTypeId type : FLOATING) {
+      String suffix = floatingSuffix(type);
+      for (Arithmetic arithmetic : binary) {
+        table.add(
+            descriptor(
+                arithmetic.implementation(),
+                new KernelMethod("ArithmeticDefinitions", arithmetic.method() + suffix),
+                List.of(type, type),
+                type,
+                NullRule.PROPAGATE,
+                ErrorBehavior.NEVER,
+                VectorCapability.PRIMITIVE_LANES,
+                1,
+                arithmetic.source()));
+      }
+      table.add(
+          descriptor(
+              ScalarImplementation.NEGATE,
+              new KernelMethod("ArithmeticDefinitions", "negate" + suffix),
+              List.of(type),
+              type,
+              NullRule.PROPAGATE,
+              ErrorBehavior.NEVER,
+              VectorCapability.PRIMITIVE_LANES,
+              1,
+              "src/function/arithmetic/negate.cpp"));
+    }
+    table.add(
+        descriptor(
+            ScalarImplementation.POWER,
+            new KernelMethod("ArithmeticDefinitions", "powerDouble"),
+            List.of(PhysicalTypeId.DOUBLE, PhysicalTypeId.DOUBLE),
+            PhysicalTypeId.DOUBLE,
+            NullRule.PROPAGATE,
+            ErrorBehavior.NEVER,
+            VectorCapability.SCALAR_ONLY,
+            8,
+            "src/include/function/arithmetic/arithmetic_functions.h"));
+    String casts = "src/include/function/cast/functions/cast_functions.h";
+    for (PhysicalTypeId target : FLOATING) {
+      ScalarImplementation implementation =
+          target == PhysicalTypeId.DOUBLE
+              ? ScalarImplementation.CAST_TO_DOUBLE
+              : ScalarImplementation.CAST_TO_FLOAT;
+      List<PhysicalTypeId> sources = new ArrayList<>(INTEGER_WIDTHS);
+      sources.addAll(FLOATING);
+      for (PhysicalTypeId source : sources) {
+        String from = FLOATING.contains(source) ? floatingSuffix(source) : integerSuffix(source);
+        table.add(
+            descriptor(
+                implementation,
+                new KernelMethod("CastDefinitions", "cast" + from + "To" + floatingSuffix(target)),
+                List.of(source),
+                target,
+                NullRule.PROPAGATE,
+                ErrorBehavior.NEVER,
+                VectorCapability.PRIMITIVE_LANES,
+                1,
+                casts));
+      }
+    }
+    for (PhysicalTypeId target : INTEGER_WIDTHS) {
+      for (PhysicalTypeId source : FLOATING) {
+        table.add(
+            descriptor(
+                castImplementation(target),
+                new KernelMethod(
+                    "CastDefinitions",
+                    "cast" + floatingSuffix(source) + "To" + integerSuffix(target)),
+                List.of(source),
+                target,
+                NullRule.PROPAGATE,
+                ErrorBehavior.OVERFLOW,
+                VectorCapability.PRIMITIVE_LANES,
+                1,
+                casts));
+      }
+    }
+    for (PhysicalTypeId type : FLOATING) {
+      table.add(
+          aggregate(ScalarImplementation.COUNT, List.of(type), PhysicalTypeId.INT64, "count"));
+      table.add(aggregate(ScalarImplementation.SUM, List.of(type), PhysicalTypeId.DOUBLE, "sum"));
+      table.add(aggregate(ScalarImplementation.AVG, List.of(type), PhysicalTypeId.DOUBLE, "avg"));
+      table.add(aggregate(ScalarImplementation.MIN, List.of(type), type, "min_max"));
+      table.add(aggregate(ScalarImplementation.MAX, List.of(type), type, "min_max"));
+    }
+  }
+
+  /** The definition-name suffix of a floating type. */
+  private static String floatingSuffix(PhysicalTypeId type) {
+    return type == PhysicalTypeId.DOUBLE ? "Double" : "Float";
   }
 
   private static final String READS_ELEMENTS =
@@ -1153,6 +1285,9 @@ public final class KernelDescriptors {
               CAST_TO_UINT32,
               CAST_TO_UINT16,
               CAST_TO_UINT8,
+              POWER,
+              CAST_TO_DOUBLE,
+              CAST_TO_FLOAT,
               CONTAINS,
               TO_DATE,
               COUNT,
@@ -1203,10 +1338,9 @@ public final class KernelDescriptors {
           case INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8 -> integerSuffix(type);
           case STRING -> "String";
           case INTERNAL_ID -> "InternalId";
+          case DOUBLE, FLOAT -> floatingSuffix(type);
           case ANY,
               INT128,
-              DOUBLE,
-              FLOAT,
               INTERVAL,
               ALP_EXCEPTION_FLOAT,
               ALP_EXCEPTION_DOUBLE,

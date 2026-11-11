@@ -26,10 +26,14 @@ import java.lang.foreign.ValueLayout;
  *   <li>{@code AVG}: a 128-bit sum, then the {@code int64} count; null while the count is 0. The
  *       sum is a signed {@code int128} over the signed widths and an unsigned {@code uint128} over
  *       the unsigned widths, native's {@code AvgState<int128_t>} and {@code AvgState<uint128_t>};
+ *   <li>{@code SUM} and {@code AVG} over {@code FLOAT} and {@code DOUBLE} (change 122): native's
+ *       {@code double} sum in the first eight bytes of the 128-bit sum column. A value is added
+ *       once per unit of multiplicity, in row order, as native's {@code SumFunction} adds it, since
+ *       a single multiply would round differently;
  *   <li>{@code MIN}, {@code MAX}: the value in the argument's layout (a bit-packed Boolean, a 1-,
- *       2-, 4- or 8-byte integer whose unsigned values keep their bit pattern, or a 16-byte Arrow
- *       {@code Utf8View} view whose out-of-line bytes live in the entry's {@link ByteStore}), then
- *       a validity bitmap.
+ *       2-, 4- or 8-byte integer whose unsigned values keep their bit pattern, a {@code FLOAT} or
+ *       {@code DOUBLE} with its exact bits, or a 16-byte Arrow {@code Utf8View} view whose
+ *       out-of-line bytes live in the entry's {@link ByteStore}), then a validity bitmap.
  * </ul>
  *
  * <p>A bitmap column takes one byte per entry so that every column's width is a whole number of
@@ -111,18 +115,19 @@ public final class AggregateFunction {
             case BOOL, INT8, UINT8 -> 1;
             case INT16, UINT16 -> Short.BYTES;
             case INT32, UINT32 -> Integer.BYTES;
-            case INT64, UINT64 -> Long.BYTES;
+            case INT64, UINT64, DOUBLE -> Long.BYTES;
+            case FLOAT -> Float.BYTES;
             case STRING -> 16;
-            case FLOAT, DOUBLE, INTERNAL_ID -> throw new IllegalStateException("not a value type");
+            case INTERNAL_ID -> throw new IllegalStateException("not a value type");
           };
     };
   }
 
   /**
    * The value type {@code kind} reads: every integer width for {@code AVG}, the signed widths for
-   * {@code SUM} (an unsigned sum is a {@code UINT128}, which is no query type), and additionally
-   * {@code BOOL} and {@code STRING} for {@code MIN} and {@code MAX}. Every other argument fails
-   * with the diagnostic the mapper has always reported.
+   * {@code SUM} (an unsigned sum is a {@code UINT128}, which is no query type), {@code FLOAT} and
+   * {@code DOUBLE} for all four, and additionally {@code BOOL} and {@code STRING} for {@code MIN}
+   * and {@code MAX}. Every other argument fails with the diagnostic the mapper has always reported.
    */
   private static KeyType valueType(AggregateKind kind, PhysicalTypeId argument) {
     if (argument == null) {
@@ -135,7 +140,8 @@ public final class AggregateFunction {
               case INT8, INT16, INT32, INT64 -> true;
               case UINT8, UINT16, UINT32, UINT64 -> kind != AggregateKind.SUM;
               case BOOL, STRING -> kind == AggregateKind.MIN || kind == AggregateKind.MAX;
-              case FLOAT, DOUBLE, INTERNAL_ID -> false;
+              case FLOAT, DOUBLE -> true;
+              case INTERNAL_ID -> false;
             };
     if (!implemented) {
       throw new IllegalArgumentException(kind + " over " + argument + " is not implemented");
@@ -287,8 +293,45 @@ public final class AggregateFunction {
           }
         }
       }
-      case BOOL, FLOAT, DOUBLE, STRING, INTERNAL_ID ->
+      case FLOAT -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            addFloating(entries, i, argument.getFloat(position), multiplicity);
+          }
+        }
+      }
+      case DOUBLE -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            addFloating(entries, i, argument.getDouble(position), multiplicity);
+          }
+        }
+      }
+      case BOOL, STRING, INTERNAL_ID ->
           throw new IllegalStateException(kind + " over " + valueType);
+    }
+  }
+
+  /**
+   * Adds the floating {@code value} to the entry's {@code double} sum once per unit of {@code
+   * multiplicity}, as native does, and counts it. The loop is bounded by the multiplicity the
+   * operator already counted.
+   */
+  private void addFloating(AggregateEntries entries, int index, double value, long multiplicity) {
+    if (multiplicity == 0) {
+      return;
+    }
+    double sum = readSum(entries, index);
+    for (long m = 0; m < multiplicity; m++) {
+      sum += value;
+    }
+    writeSum(entries, index, sum);
+    if (kind == AggregateKind.SUM) {
+      setBit(entries, index, second);
+    } else {
+      addCount(entries, index, second, multiplicity);
     }
   }
 
@@ -347,6 +390,21 @@ public final class AggregateFunction {
       int count,
       long multiplicity) {
     boolean nullable = view.mayHaveNulls();
+    if (valueType == KeyType.FLOAT || valueType == KeyType.DOUBLE) {
+      // Native adds row by row; a batch total would round differently.
+      boolean isFloat = valueType == KeyType.FLOAT;
+      for (int i = 0; i < count; i++) {
+        int position = positions[i];
+        if (!nullable || view.isValid(position)) {
+          addFloating(
+              entries,
+              index,
+              isFloat ? view.getFloat(position) : view.getDouble(position),
+              multiplicity);
+        }
+      }
+      return;
+    }
     long total = 0;
     long valid = 0;
     switch (valueType) {
@@ -519,8 +577,9 @@ public final class AggregateFunction {
    * Adds one non-null argument value with multiplicity 1, as a {@code DISTINCT} aggregate does for
    * each distinct value. A {@code BOOL} is 0 or 1. An integer is read from the low bits of its
    * width, so a caller may pass a narrow value sign- or zero-extended: an unsigned width's bits are
-   * reinterpreted as unsigned here, and a {@code UINT64} is its bit pattern. {@code COUNT} ignores
-   * the value, so any argument type counts.
+   * reinterpreted as unsigned here, and a {@code UINT64} is its bit pattern. A {@code DOUBLE} is
+   * its raw bits and a {@code FLOAT} its raw bits in the low 32. {@code COUNT} ignores the value,
+   * so any argument type counts.
    *
    * @throws AggregateOverflowException when a count or a sum leaves its range
    */
@@ -529,7 +588,11 @@ public final class AggregateFunction {
       case COUNT_STAR -> throw new IllegalStateException("COUNT_STAR has no distinct form");
       case COUNT -> addCount(entries, index, first, 1);
       case SUM, AVG -> {
-        if (valueType == KeyType.UINT64) {
+        if (valueType == KeyType.DOUBLE) {
+          addFloating(entries, index, Double.longBitsToDouble(value), 1);
+        } else if (valueType == KeyType.FLOAT) {
+          addFloating(entries, index, Float.intBitsToFloat((int) value), 1);
+        } else if (valueType == KeyType.UINT64) {
           addWeightedUnsigned(entries, index, value, 1);
         } else {
           addWeighted(entries, index, extended(value), 1);
@@ -546,9 +609,10 @@ public final class AggregateFunction {
           case UINT16 -> offerUInt16(entries, index, (short) value);
           case UINT32 -> offerUInt32(entries, index, (int) value);
           case UINT64 -> offerUInt64(entries, index, value);
+          case FLOAT -> offerFloat(entries, index, Float.intBitsToFloat((int) value));
+          case DOUBLE -> offerDouble(entries, index, Double.longBitsToDouble(value));
           case STRING -> throw new IllegalStateException("a STRING value is added with addString");
-          case FLOAT, DOUBLE, INTERNAL_ID ->
-              throw new IllegalStateException(kind + " over " + valueType);
+          case INTERNAL_ID -> throw new IllegalStateException(kind + " over " + valueType);
         }
       }
     }
@@ -602,12 +666,22 @@ public final class AggregateFunction {
         if (!bit(source, from, second)) {
           return;
         }
-        addSum(target, to, readInt128(source, from, first, 0), readInt128(source, from, first, 8));
+        if (floatingSum()) {
+          writeSum(target, to, readSum(target, to) + readSum(source, from));
+        } else {
+          addSum(
+              target, to, readInt128(source, from, first, 0), readInt128(source, from, first, 8));
+        }
         setBit(target, to, second);
       }
       case AVG -> {
         long count = readLong(source, from, second);
         if (count == 0) {
+          return;
+        }
+        if (floatingSum()) {
+          writeSum(target, to, readSum(target, to) + readSum(source, from));
+          addCount(target, to, second, count);
           return;
         }
         long low = readInt128(source, from, first, 0);
@@ -625,6 +699,11 @@ public final class AggregateFunction {
         }
       }
     }
+  }
+
+  /** Whether the sum is native's {@code double} sum: a {@code SUM} or {@code AVG} over floats. */
+  private boolean floatingSum() {
+    return valueType == KeyType.FLOAT || valueType == KeyType.DOUBLE;
   }
 
   /** Whether the 128-bit sum is unsigned: an {@code AVG} over an unsigned width. */
@@ -660,10 +739,20 @@ public final class AggregateFunction {
     out.setValid(row);
     switch (kind) {
       case COUNT_STAR, COUNT -> out.setLong(row, readLong(entries, index, first));
-      case SUM ->
+      case SUM -> {
+        if (floatingSum()) {
+          out.setDouble(row, readSum(entries, index));
+        } else {
           out.setInt128(
               row, readInt128(entries, index, first, 0), readInt128(entries, index, first, 8));
+        }
+      }
       case AVG -> {
+        if (floatingSum()) {
+          // Native's floating average is a double division, not the x87 path.
+          out.setDouble(row, readSum(entries, index) / (double) readLong(entries, index, second));
+          return;
+        }
         long low = readInt128(entries, index, first, 0);
         long high = readInt128(entries, index, first, 8);
         long count = readLong(entries, index, second);
@@ -677,11 +766,11 @@ public final class AggregateFunction {
           case INT8, UINT8 -> out.setByte(row, readByte(entries, index, first));
           case INT16, UINT16 -> out.setShort(row, readShort(entries, index, first));
           case INT32, UINT32 -> out.setInt(row, readInt(entries, index, first));
-          case INT64, UINT64 -> out.setLong(row, readLong(entries, index, first));
+          case INT64, UINT64, DOUBLE -> out.setLong(row, readLong(entries, index, first));
+          case FLOAT -> out.setInt(row, readInt(entries, index, first));
           case STRING ->
               throw new IllegalStateException("a STRING result is copied with copyString");
-          case FLOAT, DOUBLE, INTERNAL_ID ->
-              throw new IllegalStateException(kind + " over " + valueType);
+          case INTERNAL_ID -> throw new IllegalStateException(kind + " over " + valueType);
         }
       }
     }
@@ -802,8 +891,23 @@ public final class AggregateFunction {
           }
         }
       }
-      case FLOAT, DOUBLE, INTERNAL_ID ->
-          throw new IllegalStateException(kind + " over " + valueType);
+      case FLOAT -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            offerFloat(entries, i, argument.getFloat(position));
+          }
+        }
+      }
+      case DOUBLE -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            offerDouble(entries, i, argument.getDouble(position));
+          }
+        }
+      }
+      case INTERNAL_ID -> throw new IllegalStateException(kind + " over " + valueType);
     }
   }
 
@@ -892,8 +996,23 @@ public final class AggregateFunction {
           }
         }
       }
-      case FLOAT, DOUBLE, INTERNAL_ID ->
-          throw new IllegalStateException(kind + " over " + valueType);
+      case FLOAT -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || view.isValid(position)) {
+            offerFloat(entries, index, view.getFloat(position));
+          }
+        }
+      }
+      case DOUBLE -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || view.isValid(position)) {
+            offerDouble(entries, index, view.getDouble(position));
+          }
+        }
+      }
+      case INTERNAL_ID -> throw new IllegalStateException(kind + " over " + valueType);
     }
   }
 
@@ -940,6 +1059,36 @@ public final class AggregateFunction {
             ? ComparisonDefinitions.lessThanInt64(value, readLong(entries, index, first))
             : ComparisonDefinitions.greaterThanInt64(value, readLong(entries, index, first)))) {
       writeLong(entries, index, first, value);
+    }
+    setBit(entries, index, second);
+  }
+
+  /**
+   * Native's {@code MinMaxFunction}: the candidate replaces the stored value when {@code <} ({@code
+   * MIN}) or {@code >} ({@code MAX}) holds, so a NaN candidate wins every {@code MIN} and a stored
+   * NaN loses to the next {@code MIN} candidate, and the result follows processing order.
+   */
+  private void offerDouble(AggregateEntries entries, int index, double value) {
+    if (!bit(entries, index, second)
+        || (kind == AggregateKind.MIN
+            ? ComparisonDefinitions.lessThanDouble(
+                value, Double.longBitsToDouble(readLong(entries, index, first)))
+            : ComparisonDefinitions.greaterThanDouble(
+                value, Double.longBitsToDouble(readLong(entries, index, first))))) {
+      writeLong(entries, index, first, Double.doubleToRawLongBits(value));
+    }
+    setBit(entries, index, second);
+  }
+
+  /** {@link #offerDouble} for {@code FLOAT}. */
+  private void offerFloat(AggregateEntries entries, int index, float value) {
+    if (!bit(entries, index, second)
+        || (kind == AggregateKind.MIN
+            ? ComparisonDefinitions.lessThanFloat(
+                value, Float.intBitsToFloat(readInt(entries, index, first)))
+            : ComparisonDefinitions.greaterThanFloat(
+                value, Float.intBitsToFloat(readInt(entries, index, first))))) {
+      writeInt(entries, index, first, Float.floatToRawIntBits(value));
     }
     setBit(entries, index, second);
   }
@@ -1012,6 +1161,9 @@ public final class AggregateFunction {
       case UINT16 -> offerUInt16(target, to, readShort(source, from, first));
       case UINT32 -> offerUInt32(target, to, readInt(source, from, first));
       case UINT64 -> offerUInt64(target, to, readLong(source, from, first));
+      case FLOAT -> offerFloat(target, to, Float.intBitsToFloat(readInt(source, from, first)));
+      case DOUBLE ->
+          offerDouble(target, to, Double.longBitsToDouble(readLong(source, from, first)));
       case STRING -> {
         MemorySegment region = source.regions[from];
         long view = viewAt(source, from);
@@ -1027,8 +1179,7 @@ public final class AggregateFunction {
         }
         offerBytes(target, to, data, start, length);
       }
-      case FLOAT, DOUBLE, INTERNAL_ID ->
-          throw new IllegalStateException(kind + " over " + valueType);
+      case INTERNAL_ID -> throw new IllegalStateException(kind + " over " + valueType);
     }
   }
 
@@ -1108,6 +1259,18 @@ public final class AggregateFunction {
   private static void writeLong(AggregateEntries entries, int index, int prefix, long value) {
     entries.regions[index].set(
         NativeLayouts.LE_LONG, column(entries, index, prefix) + (entries.rows[index] << 3), value);
+  }
+
+  /** The entry's {@code double} sum: the first eight bytes of its 128-bit sum slot. */
+  private double readSum(AggregateEntries entries, int index) {
+    return Double.longBitsToDouble(readInt128(entries, index, first, 0));
+  }
+
+  private void writeSum(AggregateEntries entries, int index, double sum) {
+    entries.regions[index].set(
+        NativeLayouts.LE_LONG,
+        column(entries, index, first) + (entries.rows[index] << 4),
+        Double.doubleToRawLongBits(sum));
   }
 
   /** Word {@code word} (0 low, 8 high) of the entry's value in an {@code int128} column. */

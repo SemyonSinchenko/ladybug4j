@@ -116,6 +116,8 @@ class TypesTest {
           LogicalTypeId.UINT32,
           LogicalTypeId.UINT16,
           LogicalTypeId.UINT8,
+          LogicalTypeId.DOUBLE,
+          LogicalTypeId.FLOAT,
           LogicalTypeId.STRING,
           LogicalTypeId.DATE,
           LogicalTypeId.LIST,
@@ -123,8 +125,8 @@ class TypesTest {
           LogicalTypeId.STRUCT,
           LogicalTypeId.MAP,
           LogicalTypeId.UNION);
-  private static final Set<LogicalTypeId> SCAN =
-      EnumSet.of(LogicalTypeId.DOUBLE, LogicalTypeId.FLOAT);
+  // Change 122 made the last scan-only rows queryable; the class stays in the vocabulary.
+  private static final Set<LogicalTypeId> SCAN = EnumSet.noneOf(LogicalTypeId.class);
   private static final Set<LogicalTypeId> RESULT = EnumSet.of(LogicalTypeId.INT128);
   private static final Set<LogicalTypeId> CATALOG =
       EnumSet.of(
@@ -265,7 +267,10 @@ class TypesTest {
       assertEquals(1, matches, id.name() + " since " + id.since());
     }
     assertEquals("19", LogicalTypeId.BOOL.since());
-    assertEquals("07", LogicalTypeId.DOUBLE.since());
+    for (LogicalTypeId id : List.of(LogicalTypeId.DOUBLE, LogicalTypeId.FLOAT)) {
+      assertEquals("122", id.since(), id.name());
+      assertEquals(TypeSupport.QUERY, id.support(), id.name());
+    }
     for (LogicalTypeId id :
         List.of(
             LogicalTypeId.SERIAL,

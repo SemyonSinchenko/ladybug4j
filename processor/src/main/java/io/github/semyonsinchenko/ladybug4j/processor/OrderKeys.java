@@ -58,11 +58,17 @@ final class OrderKeys {
   /**
    * The value form of the order-key type {@code type}, or {@code null} when it is not an order-key
    * type: {@code BOOL}, every integer type from {@code INT8} to {@code UINT64}, {@code SERIAL},
-   * {@code DATE} and {@code STRING}.
+   * {@code DOUBLE}, {@code FLOAT}, {@code DATE} and {@code STRING}.
    */
   static ValueForm formOf(LogicalTypeId type) {
     if (type == LogicalTypeId.BOOL) {
       return ValueForm.BOOLEAN;
+    }
+    if (type == LogicalTypeId.DOUBLE) {
+      return ValueForm.FIXED_8;
+    }
+    if (type == LogicalTypeId.FLOAT) {
+      return ValueForm.FIXED_4;
     }
     if (FunctionRegistry.isKernelInteger(type)) {
       return switch (type.physicalType().width()) {
@@ -79,6 +85,11 @@ final class OrderKeys {
       return ValueForm.UTF8;
     }
     return null;
+  }
+
+  /** Whether the order-key type {@code type} is {@code DOUBLE} or {@code FLOAT}. */
+  static boolean floatingKey(LogicalTypeId type) {
+    return FunctionRegistry.isFloating(type);
   }
 
   /** Whether the order-key type {@code type} orders as unsigned values. */
@@ -107,6 +118,7 @@ final class OrderKeys {
   private final ValueForm[] forms;
   private final boolean[] descending;
   private final boolean[] unsigned;
+  private final boolean[] floating;
   private final int[] offsets;
   private final int[] payloadColumns;
   private final int[] stringKeys;
@@ -131,7 +143,31 @@ final class OrderKeys {
       List<Boolean> descending,
       List<Boolean> unsigned,
       int[] payloadColumns) {
-    if (forms.isEmpty() || forms.size() != descending.size() || forms.size() != unsigned.size()) {
+    this(
+        forms,
+        descending,
+        unsigned,
+        java.util.Collections.nCopies(forms.size(), false),
+        payloadColumns);
+  }
+
+  /**
+   * @param unsigned whether each key orders as unsigned values
+   * @param floating whether each key is a {@code DOUBLE} ({@code FIXED_8}) or {@code FLOAT} ({@code
+   *     FIXED_4}) key, encoded with native's floating normalization
+   * @param payloadColumns each key's column in the run's payload buffer, where long strings are
+   *     read for a full comparison
+   */
+  OrderKeys(
+      List<ValueForm> forms,
+      List<Boolean> descending,
+      List<Boolean> unsigned,
+      List<Boolean> floating,
+      int[] payloadColumns) {
+    if (forms.isEmpty()
+        || forms.size() != descending.size()
+        || forms.size() != unsigned.size()
+        || forms.size() != floating.size()) {
       throw new IllegalArgumentException("one direction and signedness per order key");
     }
     if (payloadColumns.length != forms.size()) {
@@ -140,6 +176,7 @@ final class OrderKeys {
     this.forms = forms.toArray(ValueForm[]::new);
     this.descending = new boolean[forms.size()];
     this.unsigned = new boolean[forms.size()];
+    this.floating = new boolean[forms.size()];
     this.offsets = new int[forms.size()];
     this.payloadColumns = payloadColumns.clone();
     int bytes = 0;
@@ -147,6 +184,12 @@ final class OrderKeys {
     for (int k = 0; k < this.forms.length; k++) {
       this.descending[k] = descending.get(k);
       this.unsigned[k] = unsigned.get(k);
+      this.floating[k] = floating.get(k);
+      if (this.floating[k]
+          && this.forms[k] != ValueForm.FIXED_8
+          && this.forms[k] != ValueForm.FIXED_4) {
+        throw new IllegalArgumentException("a floating order key is FIXED_8 or FIXED_4");
+      }
       offsets[k] = bytes;
       bytes += orderKeyBytes(this.forms[k]);
       strings += this.forms[k] == ValueForm.UTF8 ? 1 : 0;
@@ -215,9 +258,15 @@ final class OrderKeys {
     switch (forms[key]) {
       case BOOLEAN ->
           BooleanValues.encodeOrderKeys(view, positions, count, records, at, stride, desc);
-      case FIXED_8, FIXED_4, FIXED_2, FIXED_1 ->
+      case FIXED_8, FIXED_4, FIXED_2, FIXED_1 -> {
+        if (floating[key]) {
+          FixedWidthValues.encodeFloatingOrderKeys(
+              forms[key], view, positions, count, records, at, stride, desc);
+        } else {
           FixedWidthValues.encodeOrderKeys(
               forms[key], unsigned[key], view, positions, count, records, at, stride, desc);
+        }
+      }
       case UTF8 -> Utf8Values.encodeOrderKeys(view, positions, count, records, at, stride, desc);
       // The constructor admits only order-key forms; nested values are payloads, never keys.
       case FIXED_16, INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION ->

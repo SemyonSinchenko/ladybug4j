@@ -369,9 +369,10 @@ class AggregateFunctionTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> new AggregateFunction(AggregateKind.SUM, PhysicalTypeId.BOOL, 0));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new AggregateFunction(AggregateKind.AVG, PhysicalTypeId.DOUBLE, 0));
+    // Change 122: the floating types aggregate; DOUBLE MIN keeps its eight bytes, FLOAT four.
+    assertEquals(9, AggregateFunction.stateBytes(AggregateKind.MIN, PhysicalTypeId.DOUBLE));
+    assertEquals(5, AggregateFunction.stateBytes(AggregateKind.MAX, PhysicalTypeId.FLOAT));
+    assertEquals(24, AggregateFunction.stateBytes(AggregateKind.AVG, PhysicalTypeId.FLOAT));
     assertThrows(
         IllegalArgumentException.class,
         () -> new AggregateFunction(AggregateKind.MIN, PhysicalTypeId.INTERNAL_ID, 0));
@@ -408,6 +409,11 @@ class AggregateFunctionTest {
     }
     ValueVector int8s = keep(TestVectors.integers(state, governor, scope, 1, bytes));
     ValueVector uint64s = keep(TestVectors.integers(state, governor, scope, 8, unsigned));
+    Long[] doubleBits = new Long[CAPACITY];
+    for (int i = 0; i < CAPACITY; i++) {
+      doubleBits[i] = i % 7 == 0 ? null : Double.doubleToRawLongBits(i * 0.25 - 3);
+    }
+    ValueVector doubles = keep(TestVectors.integers(state, governor, scope, 8, doubleBits));
     List<Area> widthAreas = new ArrayList<>();
     List<ValueVector> widthArguments = new ArrayList<>();
     for (AggregateKind kind :
@@ -418,6 +424,9 @@ class AggregateFunctionTest {
         widthAreas.add(new Area(kind, PhysicalTypeId.UINT64, CAPACITY));
         widthArguments.add(uint64s);
       }
+      // Change 122: the floating state of every kind over a DOUBLE input.
+      widthAreas.add(new Area(kind, PhysicalTypeId.DOUBLE, CAPACITY));
+      widthArguments.add(doubles);
     }
     for (Area area : widthAreas) {
       for (int i = 0; i < CAPACITY; i++) {
@@ -924,5 +933,83 @@ class AggregateFunctionTest {
               : ComparisonDefinitions.greaterThanUInt64(candidate, best);
       default -> throw new AssertionError(width);
     };
+  }
+
+  // Change 122: FLOAT and DOUBLE aggregates.
+
+  private ValueVector doubles(double... values) {
+    Long[] bits = new Long[values.length];
+    for (int i = 0; i < values.length; i++) {
+      bits[i] = Double.doubleToRawLongBits(values[i]);
+    }
+    return keep(TestVectors.integers(state, governor, scope, 8, bits));
+  }
+
+  private ValueVector floats(float... values) {
+    Long[] bits = new Long[values.length];
+    for (int i = 0; i < values.length; i++) {
+      bits[i] = (long) Float.floatToRawIntBits(values[i]);
+    }
+    return keep(TestVectors.integers(state, governor, scope, 4, bits));
+  }
+
+  /** The written floating result's raw bits, or {@code null}. */
+  private Long floatingResult(Area area, int width) {
+    Object raw = result(area, 0, VectorLayout.fixedWidth(width, true));
+    if (raw == null) {
+      return null;
+    }
+    return raw instanceof Double d ? Double.doubleToRawLongBits(d) : ((Number) raw).longValue();
+  }
+
+  /** Native adds a value once per unit of multiplicity; one multiply would round differently. */
+  @Test
+  void floatingSumsAddOncePerUnitOfMultiplicity() {
+    Area sum = new Area(AggregateKind.SUM, PhysicalTypeId.DOUBLE, 1).at(0, 0);
+    ValueVector values = doubles(1e16, 1.0);
+    sum.function.updateEach(sum.entries, 1, values.view(), new int[] {0}, 1);
+    sum.function.updateEach(sum.entries, 1, values.view(), new int[] {1}, 3);
+    // 1e16 + 1.0 rounds back to 1e16 three times; 1e16 + 3.0 would not.
+    assertEquals(Double.doubleToRawLongBits(1e16), floatingResult(sum, 8));
+
+    Area avg = new Area(AggregateKind.AVG, PhysicalTypeId.FLOAT, 1).at(0, 0);
+    ValueVector small = floats(0.1f, 0.2f);
+    avg.function.updateAll(
+        avg.entries, 0, small, SelectionVector.all(0, 2), new int[] {0, 1}, 2, 2);
+    double expected = ((((double) 0.1f) + 0.1f) + 0.2f + 0.2f) / 4;
+    assertEquals(Double.doubleToRawLongBits(expected), floatingResult(avg, 8));
+  }
+
+  /** {@code MIN} replaces on native {@code <}, so a NaN's effect follows processing order. */
+  @Test
+  void nanFollowsProcessingOrder() {
+    double nan = Double.longBitsToDouble(0x7ff8000000000000L);
+    ValueVector values = doubles(1.0, nan, 2.0);
+    Area min = new Area(AggregateKind.MIN, PhysicalTypeId.DOUBLE, 1).at(0, 0);
+    min.function.updateEach(min.entries, 1, values.view(), new int[] {0}, 1);
+    min.function.updateEach(min.entries, 1, values.view(), new int[] {1}, 1);
+    assertEquals(0x7ff8000000000000L, floatingResult(min, 8), "NaN after 1.0 wins MIN");
+    min.function.updateEach(min.entries, 1, values.view(), new int[] {2}, 1);
+    assertEquals(Double.doubleToRawLongBits(2.0), floatingResult(min, 8), "2.0 < NaN holds");
+    Area max = new Area(AggregateKind.MAX, PhysicalTypeId.DOUBLE, 1).at(0, 0);
+    max.function.updateEach(max.entries, 1, values.view(), new int[] {0}, 1);
+    max.function.updateEach(max.entries, 1, values.view(), new int[] {1}, 1);
+    assertEquals(Double.doubleToRawLongBits(1.0), floatingResult(max, 8), "NaN never wins MAX");
+  }
+
+  /** {@code DISTINCT} inputs arrive as raw bits; a combine adds partial {@code double} sums. */
+  @Test
+  void floatingDistinctValuesAndCombinesUseRawBits() {
+    Area left = new Area(AggregateKind.SUM, PhysicalTypeId.FLOAT, 1).at(0, 0);
+    left.function.addValue(left.entries, 0, Float.floatToRawIntBits(1.5f));
+    Area right = new Area(AggregateKind.SUM, PhysicalTypeId.FLOAT, 1).at(0, 0);
+    right.function.addValue(right.entries, 0, Float.floatToRawIntBits(-0.25f));
+    left.function.combine(left.entries, 0, right.entries, 0);
+    assertEquals(Double.doubleToRawLongBits(1.25), floatingResult(left, 8));
+    Area max = new Area(AggregateKind.MAX, PhysicalTypeId.FLOAT, 1).at(0, 0);
+    max.function.addValue(max.entries, 0, Float.floatToRawIntBits(-0.0f));
+    assertEquals((long) Float.floatToRawIntBits(-0.0f), floatingResult(max, 4));
+    Area empty = new Area(AggregateKind.AVG, PhysicalTypeId.DOUBLE, 1).at(0, 0);
+    assertEquals(null, floatingResult(empty, 8));
   }
 }

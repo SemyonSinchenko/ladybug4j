@@ -316,10 +316,15 @@ final class VerifyingRegionStage implements RegionStage {
                   case INT64, UINT64 -> expected.getLong(row) == actual.getLong(row);
                   case INT16, UINT16 -> expected.getShort(row) == actual.getShort(row);
                   case INT8, UINT8 -> expected.getByte(row) == actual.getByte(row);
+                  // Floating outputs compare bit patterns: NaN payloads and -0.0 must agree.
+                  case DOUBLE ->
+                      Double.doubleToRawLongBits(expected.getDouble(row))
+                          == Double.doubleToRawLongBits(actual.getDouble(row));
+                  case FLOAT ->
+                      Float.floatToRawIntBits(expected.getFloat(row))
+                          == Float.floatToRawIntBits(actual.getFloat(row));
                   case ANY,
                       INT128,
-                      DOUBLE,
-                      FLOAT,
                       INTERVAL,
                       INTERNAL_ID,
                       ALP_EXCEPTION_FLOAT,

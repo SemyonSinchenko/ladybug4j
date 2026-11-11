@@ -3,8 +3,8 @@
 
 Stdlib-only. The oracle is the released v0.22.1 liblbug shared library (shared loading in
 lbug_oracle.py). Each corpus entry runs in its own child process against a throwaway
-in-memory database holding only its schema (the benchmark schema, or the integer-width schema
-for entries with `schema: int-widths`): `lbug_connection_prepare` binds and
+in-memory database holding only its schema (the benchmark schema, or the integer-width or
+floating-type schema for entries with `schema: int-widths` or `schema: float-types`): `lbug_connection_prepare` binds and
 plans the exact query text, and a successfully prepared statement is executed on the empty
 tables so the result reports native column names, LogicalTypeID codes, and the native renderings
 of up to MAX_ROWS result rows (constant projections produce one row, which pins folding). Errors
@@ -30,6 +30,7 @@ from lbug_oracle import (  # noqa: E402
     NATIVE_TARGET,
     ORACLE_ASSET,
     REPO,
+    FLOAT_TYPES_SCHEMA,
     INT_WIDTHS_SCHEMA,
     SCHEMA_FILE,
     benchmark_schema,
@@ -82,7 +83,11 @@ FIELDS = {
 }
 # The schemas an entry may bind against; an entry without `schema` uses the benchmark schema.
 DEFAULT_SCHEMA = "benchmark"
-SCHEMAS = {DEFAULT_SCHEMA: benchmark_schema, "int-widths": lambda: list(INT_WIDTHS_SCHEMA)}
+SCHEMAS = {
+    DEFAULT_SCHEMA: benchmark_schema,
+    "int-widths": lambda: list(INT_WIDTHS_SCHEMA),
+    "float-types": lambda: list(FLOAT_TYPES_SCHEMA),
+}
 # Parameter value types a corpus entry may bind, as `{name: {type: value}}`; `ANY` is an
 # untyped null and a DATE value is an ISO date string.
 PARAMETER_TYPES = {
@@ -95,6 +100,8 @@ PARAMETER_TYPES = {
     "UINT32": int,
     "UINT16": int,
     "UINT8": int,
+    "DOUBLE": float,
+    "FLOAT": float,
     "DATE": str,
     "STRING": str,
     "ANY": type(None),
@@ -174,6 +181,7 @@ REQUIRED_ID_PREFIXES = [
     "case-",
     "param-",
     "int-width-",
+    "float-",
 ]
 
 # Task 1.1: the v0.22.1 source lines the binder port relies on, as (fact, path, text[, occurrence]);
@@ -632,8 +640,10 @@ def manifest(facts: list[dict]) -> dict:
         ),
         "catalogFixture": (
             "Java tests bind against fixtures/native-v49/catalog/bench-schema-only-db, built "
-            "from the same schema input, and entries with schema int-widths against "
-            "fixtures/native-v49/catalog/int-widths-schema-only-db, built from intWidthsSchema"
+            "from the same schema input, entries with schema int-widths against "
+            "fixtures/native-v49/catalog/int-widths-schema-only-db, built from intWidthsSchema, "
+            "and entries with schema float-types against "
+            "fixtures/native-v49/catalog/float-types-schema-only-db, built from floatTypesSchema"
         ),
         "files": {
             path.name: {"sha256": sha(path), "size": path.stat().st_size}
@@ -644,6 +654,7 @@ def manifest(facts: list[dict]) -> dict:
             "sha256": sha(SCHEMA_FILE),
         },
         "intWidthsSchema": list(INT_WIDTHS_SCHEMA),
+        "floatTypesSchema": list(FLOAT_TYPES_SCHEMA),
         "nativeFacts": facts,
     }
 

@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.binder;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingText;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
@@ -10,9 +11,9 @@ import java.util.Objects;
 
 /**
  * A typed constant of a bound literal, in its physical form: integers as a typed {@code long},
- * {@code INT128} as two {@code long} words, {@code DATE} as {@code int} days since 1970-01-01,
- * {@code BOOL} as {@code boolean}, and strings as validated immutable UTF-8 constants. No variant
- * holds a {@link String} value.
+ * {@code INT128} as two {@code long} words, {@code DOUBLE} and {@code FLOAT} as their exact bits,
+ * {@code DATE} as {@code int} days since 1970-01-01, {@code BOOL} as {@code boolean}, and strings
+ * as validated immutable UTF-8 constants. No variant holds a {@link String} value.
  *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  */
@@ -49,6 +50,8 @@ public sealed interface BoundValue {
           || type.physicalType().width() > Long.BYTES
           || type == LogicalTypeId.BOOL
           || type == LogicalTypeId.DATE
+          || type == LogicalTypeId.DOUBLE
+          || type == LogicalTypeId.FLOAT
           || type == LogicalTypeId.INTERNAL_ID) {
         throw new IllegalArgumentException(type + " is not an integer constant type");
       }
@@ -84,6 +87,50 @@ public sealed interface BoundValue {
           .shiftLeft(64)
           .or(BigInteger.valueOf(low).and(BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE)))
           .toString();
+    }
+  }
+
+  /**
+   * A {@code DOUBLE} constant. Equality and hashing use the raw bits, so {@code -0.0} and {@code
+   * 0.0}, and NaNs of different bits, stay distinct constants. Native renders {@code %f}.
+   */
+  record DoubleValue(double value) implements BoundValue {
+    @Override
+    public String render() {
+      return FloatingText.fixed(value);
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof DoubleValue that
+          && Double.doubleToRawLongBits(value) == Double.doubleToRawLongBits(that.value);
+    }
+
+    @Override
+    public int hashCode() {
+      return Long.hashCode(Double.doubleToRawLongBits(value));
+    }
+  }
+
+  /**
+   * A {@code FLOAT} constant, compared by raw bits like {@link DoubleValue}. Native renders the
+   * value widened to {@code double} with {@code %f}.
+   */
+  record FloatValue(float value) implements BoundValue {
+    @Override
+    public String render() {
+      return FloatingText.fixed(value);
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof FloatValue that
+          && Float.floatToRawIntBits(value) == Float.floatToRawIntBits(that.value);
+    }
+
+    @Override
+    public int hashCode() {
+      return Float.floatToRawIntBits(value);
     }
   }
 

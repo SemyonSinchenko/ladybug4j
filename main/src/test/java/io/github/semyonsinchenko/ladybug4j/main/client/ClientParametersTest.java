@@ -128,6 +128,43 @@ class ClientParametersTest {
    * Change 121 contract-surface "Integer-width leaves in nested shapes": nested values with integer
    * leaves bind, execute and export with the leaves' Arrow integer types.
    */
+  /** Change 122 "Floating setters": DOUBLE and FLOAT values keep their exact bit patterns. */
+  @Test
+  void floatingSettersKeepTheirBits() {
+    try (Database database = benchmark();
+        ClientSession session = ClientSession.over(database);
+        org.apache.arrow.memory.BufferAllocator allocator =
+            new org.apache.arrow.memory.RootAllocator();
+        org.apache.arrow.c.ArrowArrayStream stream =
+            org.apache.arrow.c.ArrowArrayStream.allocateNew(allocator)) {
+      double nan = Double.longBitsToDouble(0xfff8000000000123L);
+      long parameters = session.createParameters();
+      session.setDoubleParameter(parameters, "d", -0.0);
+      session.setDoubleParameter(parameters, "n", nan);
+      session.setFloatParameter(parameters, "f", 0.1f);
+      long handle = session.prepare("RETURN $d, $n, $f", parameters);
+      session.run(handle);
+      session.exportStream(handle, stream.memoryAddress());
+      try (org.apache.arrow.vector.ipc.ArrowReader reader =
+          org.apache.arrow.c.Data.importArrayStream(allocator, stream)) {
+        org.apache.arrow.vector.VectorSchemaRoot root = reader.getVectorSchemaRoot();
+        assertTrue(reader.loadNextBatch());
+        org.apache.arrow.vector.Float8Vector d =
+            (org.apache.arrow.vector.Float8Vector) root.getVector(0);
+        org.apache.arrow.vector.Float8Vector n =
+            (org.apache.arrow.vector.Float8Vector) root.getVector(1);
+        org.apache.arrow.vector.Float4Vector f =
+            (org.apache.arrow.vector.Float4Vector) root.getVector(2);
+        assertEquals(0x8000000000000000L, d.getDataBuffer().getLong(0), "-0.0 keeps its sign bit");
+        assertEquals(0xfff8000000000123L, n.getDataBuffer().getLong(0), "NaN keeps its payload");
+        assertEquals(Float.floatToRawIntBits(0.1f), f.getDataBuffer().getInt(0));
+      } catch (java.io.IOException failure) {
+        throw new java.io.UncheckedIOException(failure);
+      }
+      session.closeResult(handle);
+    }
+  }
+
   @Test
   void nestedIntegerLeavesExportWithTheirTypes() {
     try (Database database = benchmark();

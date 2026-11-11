@@ -5,9 +5,8 @@ import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingText;
 import java.lang.foreign.ValueLayout;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
@@ -174,27 +173,9 @@ final class NativeValueText {
     }
   }
 
-  /**
-   * Native {@code std::to_string(double)}, which is C {@code printf("%f")}: the exact binary value
-   * rounded half-even to six decimals, never in exponent form, with the sign of negative zero and
-   * of values that round to zero kept, and {@code inf}, {@code -inf}, {@code nan} or {@code -nan}
-   * (sign bit set) for non-finite values. {@code String.format("%f")} differs: it rounds the
-   * shortest decimal representation half-up, so it prints {@code 5e-7} as {@code 0.000001} and
-   * {@code 1e23} as {@code 100000000000000000000000.000000}.
-   */
+  /** Native {@code %f} text; see {@link FloatingText}. */
   static void appendFixed(StringBuilder out, double value) {
-    boolean negative = (Double.doubleToRawLongBits(value) & Long.MIN_VALUE) != 0;
-    if (negative) {
-      out.append('-');
-    }
-    if (Double.isNaN(value)) {
-      out.append("nan");
-    } else if (Double.isInfinite(value)) {
-      out.append("inf");
-    } else {
-      out.append(
-          new BigDecimal(Math.abs(value)).setScale(6, RoundingMode.HALF_EVEN).toPlainString());
-    }
+    FloatingText.appendFixed(out, value);
   }
 
   private static int listSize(LogicalType type) {

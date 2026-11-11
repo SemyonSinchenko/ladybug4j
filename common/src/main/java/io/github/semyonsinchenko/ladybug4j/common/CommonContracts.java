@@ -165,8 +165,9 @@ public final class CommonContracts {
               + " maps and unions in native layout; structural identity with cached hashes, native"
               + " type names, and physical types from the contract, decimals by precision;"
               + " expression types NODE, REL, RECURSIVE_REL, INTERNAL_ID, the integers INT64,"
-              + " INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8 and SERIAL, STRING, DATE, and"
-              + " BOOL, and LIST, ARRAY, STRUCT, MAP and UNION types whose every descendant is one"
+              + " INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8 and SERIAL, DOUBLE, FLOAT,"
+              + " STRING, DATE, and BOOL, and LIST, ARRAY, STRUCT, MAP and UNION types whose every"
+              + " descendant is one"
               + " of them, where a NODE or REL must be a complete top-level value, the element of a"
               + " top-level graph list, or the element of a path's list, and a RECURSIVE_REL a"
               + " complete top-level path; other parameterized types are declarations only");

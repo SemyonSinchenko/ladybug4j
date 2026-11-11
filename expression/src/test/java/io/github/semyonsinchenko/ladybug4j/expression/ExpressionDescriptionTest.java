@@ -63,7 +63,11 @@ class ExpressionDescriptionTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> new ExpressionDescription.Parameter(LogicalType.INT64, -1, source("$a")));
-    assertThrows(IllegalArgumentException.class, () -> ExecutionParameters.of(new Object[] {1.5}));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> ExecutionParameters.of(new Object[] {java.math.BigDecimal.ONE}));
+    // Change 122: DOUBLE and FLOAT parameters are Double and Float constants.
+    ExecutionParameters.of(new Object[] {1.5, 0.25f});
   }
 
   @Test

@@ -31,6 +31,8 @@ public final class BooleanFolding {
         case BoundValue.NullValue ignored -> Value.NULL;
         case BoundValue.IntegerValue _,
             BoundValue.Int128Value _,
+            BoundValue.DoubleValue _,
+            BoundValue.FloatValue _,
             BoundValue.DateValue _,
             BoundValue.StringValue _,
             BoundValue.StringListValue _ ->

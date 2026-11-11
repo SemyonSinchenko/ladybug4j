@@ -92,6 +92,10 @@ public final class StageIR {
     SHORT,
     /** An 8-bit integer constant, signed or unsigned by its node's type. */
     BYTE,
+    /** A {@code DOUBLE} constant, held with its exact bits. */
+    DOUBLE,
+    /** A {@code FLOAT} constant, held with its exact bits. */
+    FLOAT,
     BOOLEAN,
     UTF8,
     SOURCE_REF
@@ -798,12 +802,12 @@ public final class StageIR {
       case UINT32 -> SlotType.INT;
       case INT16, UINT16 -> SlotType.SHORT;
       case INT8, UINT8 -> SlotType.BYTE;
+      case DOUBLE -> SlotType.DOUBLE;
+      case FLOAT -> SlotType.FLOAT;
       case BOOL -> SlotType.BOOLEAN;
       case STRING -> SlotType.UTF8;
       case ANY,
           INT128,
-          DOUBLE,
-          FLOAT,
           INTERVAL,
           INTERNAL_ID,
           ALP_EXCEPTION_FLOAT,
@@ -825,6 +829,8 @@ public final class StageIR {
       case INT -> value == null || value instanceof Integer;
       case SHORT -> value == null || value instanceof Short;
       case BYTE -> value == null || value instanceof Byte;
+      case DOUBLE -> value == null || value instanceof Double;
+      case FLOAT -> value == null || value instanceof Float;
       case BOOLEAN -> value == null || value instanceof Boolean;
       case UTF8 -> value == null || value instanceof Utf8Constant;
       case SOURCE_REF -> value instanceof SourceRef;

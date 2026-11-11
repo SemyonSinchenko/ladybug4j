@@ -40,6 +40,8 @@ def _parameter_values(parameters: Mapping[str, object] | None) -> list[tuple[str
                     f"parameter {name} is {value}, which is outside the 64-bit integer range",
                 )
             values.append(("int64", name, value))
+        elif isinstance(value, float):
+            values.append(("double", name, value))
         elif isinstance(value, str):
             try:
                 value.encode("utf-8")
@@ -54,7 +56,7 @@ def _parameter_values(parameters: Mapping[str, object] | None) -> list[tuple[str
             raise UnsupportedFeatureError(
                 "LBJ-main-client-parameter-types",
                 f"parameter {name} has the type {type(value).__name__}; supported are None, bool,"
-                " int, str and datetime.date",
+                " int, float, str and datetime.date",
             )
     return values
 

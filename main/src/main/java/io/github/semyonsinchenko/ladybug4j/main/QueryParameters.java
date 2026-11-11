@@ -27,7 +27,10 @@ public final class QueryParameters {
 
   private static final QueryParameters EMPTY = new QueryParameters(Map.of());
 
-  /** Values as {@code null} (untyped null), {@code Boolean}, typed integers, dates or strings. */
+  /**
+   * Values as {@code null} (untyped null), {@code Boolean}, typed integers, typed floating values,
+   * dates or strings.
+   */
   private final Map<String, Object> values;
 
   private QueryParameters(Map<String, Object> values) {
@@ -97,6 +100,18 @@ public final class QueryParameters {
    */
   public QueryParameters withUInt8(String name, long value) {
     return withInteger(name, LogicalTypeId.UINT8, value);
+  }
+
+  /**
+   * A copy with {@code name} set to a {@code DOUBLE}; every value, NaN included, keeps its bits.
+   */
+  public QueryParameters withDouble(String name, double value) {
+    return with(name, new BoundValue.DoubleValue(value));
+  }
+
+  /** A copy with {@code name} set to a {@code FLOAT}; every value, NaN included, keeps its bits. */
+  public QueryParameters withFloat(String name, float value) {
+    return with(name, new BoundValue.FloatValue(value));
   }
 
   private QueryParameters withInteger(String name, LogicalTypeId type, long value) {
@@ -171,6 +186,8 @@ public final class QueryParameters {
               case null -> new BoundValue.NullValue();
               case Boolean b -> new BoundValue.BooleanValue(b);
               case BoundValue.IntegerValue integer -> integer;
+              case BoundValue.DoubleValue floating -> floating;
+              case BoundValue.FloatValue floating -> floating;
               case LocalDate date -> new BoundValue.DateValue((int) date.toEpochDay());
               case String text -> new BoundValue.StringValue(strings.encode(text));
               default -> throw new IllegalStateException("parameter value " + entry.getValue());

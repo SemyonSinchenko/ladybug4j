@@ -71,6 +71,10 @@ final class TestStages {
                   case 1 -> Long.MIN_VALUE;
                   default -> (long) random.nextInt(2000);
                 };
+            // Floating values (change 122) with NaN of both signs, signed zeros, infinities and a
+            // subnormal now and then.
+            case DOUBLE -> DOUBLES[random.nextInt(DOUBLES.length)];
+            case FLOAT -> (float) (double) DOUBLES[random.nextInt(DOUBLES.length)];
             case BOOL -> random.nextBoolean();
             case STRING -> STRINGS[random.nextInt(STRINGS.length)];
             case INTERNAL_ID -> new long[] {random.nextInt(3), random.nextInt(40)};
@@ -79,6 +83,24 @@ final class TestStages {
     }
     return values;
   }
+
+  /** Ordinary and special floating values; {@code FLOAT} columns take them narrowed. */
+  static final Double[] DOUBLES = {
+    Double.longBitsToDouble(0xfff8000000000000L),
+    Double.longBitsToDouble(0x7ff8000000000000L),
+    0.0,
+    -0.0,
+    Double.POSITIVE_INFINITY,
+    Double.NEGATIVE_INFINITY,
+    Double.MIN_VALUE,
+    1.5,
+    -2.5,
+    0.1,
+    3.0,
+    127.25,
+    -1e10,
+    7.0
+  };
 
   /** Strings with shared prefixes, empty and multibyte values, and parseable and bad dates. */
   static final String[] STRINGS = {

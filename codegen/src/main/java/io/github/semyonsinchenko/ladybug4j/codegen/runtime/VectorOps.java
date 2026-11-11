@@ -85,6 +85,26 @@ public final class VectorOps {
     return data.get(java.lang.foreign.ValueLayout.JAVA_BYTE, row);
   }
 
+  /** The little-endian {@code DOUBLE} at row {@code row}, with its exact bits. */
+  public static double doubleAt(MemorySegment data, long row) {
+    return data.get(NativeLayouts.LE_DOUBLE, row << 3);
+  }
+
+  /** The little-endian {@code FLOAT} at row {@code row}, with its exact bits. */
+  public static float floatAt(MemorySegment data, long row) {
+    return data.get(NativeLayouts.LE_FLOAT, row << 2);
+  }
+
+  /** Stores the little-endian {@code DOUBLE} at row {@code row}. */
+  public static void setDouble(MemorySegment data, long row, double value) {
+    data.set(NativeLayouts.LE_DOUBLE, row << 3, value);
+  }
+
+  /** Stores the little-endian {@code FLOAT} at row {@code row}. */
+  public static void setFloat(MemorySegment data, long row, float value) {
+    data.set(NativeLayouts.LE_FLOAT, row << 2, value);
+  }
+
   /** Stores the little-endian 16-bit value at row {@code row}. */
   public static void setShort(MemorySegment data, long row, short value) {
     data.set(NativeLayouts.LE_SHORT, row << 1, value);

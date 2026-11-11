@@ -5193,9 +5193,8 @@
     },
     {
       "id": "unsupported-double-literal",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (c:Comment) WHERE c.length > 1.5 RETURN c.ID",
-      "feature": "LBJ-binder-unsupported-literals",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -10556,9 +10555,8 @@
     },
     {
       "id": "arith-power-unsupported",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) RETURN p.ID ^ 2",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -12761,9 +12759,8 @@
     },
     {
       "id": "int-width-cast-int64-to-double",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "RETURN CAST(1 AS DOUBLE)",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -13686,6 +13683,1030 @@
           {
             "name": "EQUALS(CAST(a.ID, INT128),CAST($id, INT128))",
             "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "float-properties",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.f, n.d",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n.f",
+            "typeId": 33
+          },
+          {
+            "name": "n.d",
+            "typeId": 32
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "float-double-literals",
+      "intent": "bound",
+      "query": "RETURN 1.5, .5, 1e3, -2.5E-3, 1e400",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "1.500000",
+            "typeId": 32
+          },
+          {
+            "name": "0.500000",
+            "typeId": 32
+          },
+          {
+            "name": "1000.000000",
+            "typeId": 32
+          },
+          {
+            "name": "-0.002500",
+            "typeId": 32
+          },
+          {
+            "name": "inf",
+            "typeId": 32
+          }
+        ],
+        "rows": [
+          [
+            "1.500000",
+            "0.500000",
+            "1000.000000",
+            "-0.002500",
+            "inf"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "float-literal-specials",
+      "intent": "bound",
+      "query": "RETURN 1.0 / 0.0, -1.0 / 0.0, 0.0 / 0.0, 5.5 % 2.0, -0.0, 0.1 + 0.2",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "/(1.000000,0.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "/(-1.000000,0.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "/(0.000000,0.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "%(5.500000,2.000000)",
+            "typeId": 32
+          },
+          {
+            "name": "-0.000000",
+            "typeId": 32
+          },
+          {
+            "name": "+(0.100000,0.200000)",
+            "typeId": 32
+          }
+        ],
+        "rows": [
+          [
+            "inf",
+            "-inf",
+            "-nan",
+            "1.500000",
+            "-0.000000",
+            "0.300000"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "float-compare-int-double-literal",
+      "intent": "bound",
+      "query": "MATCH (n:T) WHERE n.i64 > 1.5 RETURN n.i64",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n.i64",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "float-implicit-cast-names",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.i64 > 1.5, n.f = 1, n.d = 1, n.i8 * 1.5, n.u64 + n.d",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "GREATER_THAN(CAST(n.i64, DOUBLE),1.500000)",
+            "typeId": 22
+          },
+          {
+            "name": "EQUALS(n.f,CAST(1, FLOAT))",
+            "typeId": 22
+          },
+          {
+            "name": "EQUALS(n.d,CAST(1, DOUBLE))",
+            "typeId": 22
+          },
+          {
+            "name": "*(CAST(n.i8, DOUBLE),1.500000)",
+            "typeId": 32
+          },
+          {
+            "name": "+(CAST(n.u64, DOUBLE),n.d)",
+            "typeId": 32
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "float-integer-meets-float",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.i64 + n.f, n.u64 = n.f",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(CAST(n.i64, FLOAT),n.f)",
+            "typeId": 33
+          },
+          {
+            "name": "EQUALS(CAST(n.u64, FLOAT),n.f)",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "float-float-meets-double",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.f * n.d, n.f < 0.5",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "*(CAST(n.f, DOUBLE),n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "LESS_THAN(CAST(n.f, DOUBLE),0.500000)",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "float-compare-same-type",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.f = n.f, n.f <> n.f, n.f < n.f, n.f <= n.f, n.f > n.f, n.f >= n.f, n.d = n.d, n.d <> n.d, n.d < n.d, n.d <= n.d, n.d > n.d, n.d >= n.d",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "EQUALS(n.f,n.f)",
+            "typeId": 22
+          },
+          {
+            "name": "NOT_EQUALS(n.f,n.f)",
+            "typeId": 22
+          },
+          {
+            "name": "LESS_THAN(n.f,n.f)",
+            "typeId": 22
+          },
+          {
+            "name": "LESS_THAN_EQUALS(n.f,n.f)",
+            "typeId": 22
+          },
+          {
+            "name": "GREATER_THAN(n.f,n.f)",
+            "typeId": 22
+          },
+          {
+            "name": "GREATER_THAN_EQUALS(n.f,n.f)",
+            "typeId": 22
+          },
+          {
+            "name": "EQUALS(n.d,n.d)",
+            "typeId": 22
+          },
+          {
+            "name": "NOT_EQUALS(n.d,n.d)",
+            "typeId": 22
+          },
+          {
+            "name": "LESS_THAN(n.d,n.d)",
+            "typeId": 22
+          },
+          {
+            "name": "LESS_THAN_EQUALS(n.d,n.d)",
+            "typeId": 22
+          },
+          {
+            "name": "GREATER_THAN(n.d,n.d)",
+            "typeId": 22
+          },
+          {
+            "name": "GREATER_THAN_EQUALS(n.d,n.d)",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "float-arith-same-type",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.f + n.f, n.f - n.f, n.f * n.f, n.f / n.f, n.f % n.f, -n.f, n.d + n.d, n.d - n.d, n.d * n.d, n.d / n.d, n.d % n.d, -n.d",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(n.f,n.f)",
+            "typeId": 33
+          },
+          {
+            "name": "-(n.f,n.f)",
+            "typeId": 33
+          },
+          {
+            "name": "*(n.f,n.f)",
+            "typeId": 33
+          },
+          {
+            "name": "/(n.f,n.f)",
+            "typeId": 33
+          },
+          {
+            "name": "%(n.f,n.f)",
+            "typeId": 33
+          },
+          {
+            "name": "NEGATE(n.f)",
+            "typeId": 33
+          },
+          {
+            "name": "+(n.d,n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "-(n.d,n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "*(n.d,n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "/(n.d,n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "%(n.d,n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "NEGATE(n.d)",
+            "typeId": 32
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "float-power",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN 2 ^ 3, n.f ^ 2",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "^(CAST(2, DOUBLE),CAST(3, DOUBLE))",
+            "typeId": 32
+          },
+          {
+            "name": "^(CAST(n.f, DOUBLE),CAST(2, DOUBLE))",
+            "typeId": 32
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "float-power-constants",
+      "intent": "bound",
+      "query": "RETURN 2 ^ 3, 2.0 ^ 0.5, 2 ^ -1",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "^(CAST(2, DOUBLE),CAST(3, DOUBLE))",
+            "typeId": 32
+          },
+          {
+            "name": "^(2.000000,0.500000)",
+            "typeId": 32
+          },
+          {
+            "name": "^(CAST(2, DOUBLE),CAST(-1, DOUBLE))",
+            "typeId": 32
+          }
+        ],
+        "rows": [
+          [
+            "8.000000",
+            "1.414214",
+            "0.500000"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "float-power-mixed",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.d ^ n.f, n.i64 ^ n.d, n.f % 2, n.u64 ^ 2",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "^(n.d,CAST(n.f, DOUBLE))",
+            "typeId": 32
+          },
+          {
+            "name": "^(CAST(n.i64, DOUBLE),n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "%(n.f,CAST(2, FLOAT))",
+            "typeId": 33
+          },
+          {
+            "name": "^(CAST(n.u64, DOUBLE),CAST(2, DOUBLE))",
+            "typeId": 32
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "float-cast-columns",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN CAST(n.d AS INT32), to_float(n.i8), CAST(n.f, 'DOUBLE')",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(n.d, INT32)",
+            "typeId": 24
+          },
+          {
+            "name": "TO_FLOAT(n.i8)",
+            "typeId": 33
+          },
+          {
+            "name": "CAST(n.f, DOUBLE)",
+            "typeId": 32
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "float-cast-columns-more",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN CAST(n.f AS UINT64), CAST(n.d AS INT8), to_double(n.u64), to_float(n.d), CAST(n.i32 AS FLOAT)",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(n.f, UINT64)",
+            "typeId": 27
+          },
+          {
+            "name": "CAST(n.d, INT8)",
+            "typeId": 26
+          },
+          {
+            "name": "TO_DOUBLE(n.u64)",
+            "typeId": 32
+          },
+          {
+            "name": "TO_FLOAT(n.d)",
+            "typeId": 33
+          },
+          {
+            "name": "CAST(n.i32, FLOAT)",
+            "typeId": 33
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "float-cast-type-names",
+      "intent": "bound",
+      "query": "RETURN CAST(1 AS REAL), CAST(1 AS FLOAT4), CAST(1, 'float8')",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(1, FLOAT)",
+            "typeId": 33
+          },
+          {
+            "name": "CAST(1, FLOAT)",
+            "typeId": 33
+          },
+          {
+            "name": "CAST(1, DOUBLE)",
+            "typeId": 32
+          }
+        ],
+        "rows": [
+          [
+            "1.000000",
+            "1.000000",
+            "1.000000"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "float-cast-fold",
+      "intent": "bound",
+      "query": "RETURN CAST(1.5 AS FLOAT) AS f, CAST(2.5 AS INT8) AS i",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "f",
+            "typeId": 33
+          },
+          {
+            "name": "i",
+            "typeId": 26
+          }
+        ],
+        "rows": [
+          [
+            "1.500000",
+            "2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "float-cast-fold-functions",
+      "intent": "bound",
+      "query": "RETURN to_float(1.5), to_double(1), to_int8(1.5), to_int64(-2.5)",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_FLOAT(1.500000)",
+            "typeId": 33
+          },
+          {
+            "name": "TO_DOUBLE(1)",
+            "typeId": 32
+          },
+          {
+            "name": "TO_INT8(1.500000)",
+            "typeId": 26
+          },
+          {
+            "name": "TO_INT64(-2.500000)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "1.500000",
+            "1.000000",
+            "2",
+            "-2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "float-cast-fold-narrow-to-inf",
+      "intent": "bound",
+      "query": "RETURN CAST(1e300 AS FLOAT)",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(1000000000000000052504760255204420248704468581108159154915854115511802457988908195786371375080447864043704443832883878176942523235360430575644792184786706982848387200926575803737830233794788090059368953234970799945081119038967640880074652742780142494579258788820056842838115669472196386865459400540160.000000, FLOAT)",
+            "typeId": 33
+          }
+        ],
+        "rows": [
+          [
+            "inf"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "float-cast-fold-int128-to-double",
+      "intent": "bound",
+      "query": "RETURN CAST(170141183460469231731687303715884105727 AS DOUBLE)",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(170141183460469231731687303715884105727, DOUBLE)",
+            "typeId": 32
+          }
+        ],
+        "rows": [
+          [
+            "170141183460469231731687303715884105728.000000"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "float-cast-fold-int128-to-float",
+      "intent": "bound",
+      "query": "RETURN CAST(9223372036854775808 AS FLOAT), 9223372036854775808 * 1.5",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(9223372036854775808, FLOAT)",
+            "typeId": 33
+          },
+          {
+            "name": "*(CAST(9223372036854775808, DOUBLE),1.500000)",
+            "typeId": 32
+          }
+        ],
+        "rows": [
+          [
+            "9223372036854775808.000000",
+            "13835058055282163712.000000"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "float-cast-fold-overflow-int8",
+      "intent": "overflow-error",
+      "query": "RETURN CAST(300.5 AS INT8)",
+      "schema": "float-types",
+      "span": {
+        "text": "CAST(300.5 AS INT8)",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: Value 300.500000 is not within INT8 range",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "float-cast-fold-overflow-uint32",
+      "intent": "overflow-error",
+      "query": "RETURN CAST(-0.5 AS UINT32)",
+      "schema": "float-types",
+      "span": {
+        "text": "CAST(-0.5 AS UINT32)",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: Value -0.500000 is not within UINT32 range",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "float-cast-fold-overflow-int32",
+      "intent": "overflow-error",
+      "query": "RETURN to_int32(CAST(1e10 AS FLOAT))",
+      "schema": "float-types",
+      "span": {
+        "text": "to_int32(CAST(1e10 AS FLOAT))",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: Value 10000000000.000000 is not within INT32 range",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "float-cast-fold-overflow-int64-bound",
+      "intent": "overflow-error",
+      "query": "RETURN CAST(9223372036854775807.0 AS INT64)",
+      "schema": "float-types",
+      "span": {
+        "text": "CAST(9223372036854775807.0 AS INT64)",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: Value 9223372036854775808.000000 is not within INT64 range",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "float-aggregates",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN SUM(n.f), AVG(n.f), MIN(n.f), MAX(n.f), SUM(n.d), AVG(n.d), MIN(n.d), MAX(n.d)",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "SUM(n.f)",
+            "typeId": 32
+          },
+          {
+            "name": "AVG(n.f)",
+            "typeId": 32
+          },
+          {
+            "name": "MIN(n.f)",
+            "typeId": 33
+          },
+          {
+            "name": "MAX(n.f)",
+            "typeId": 33
+          },
+          {
+            "name": "SUM(n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "AVG(n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "MIN(n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "MAX(n.d)",
+            "typeId": 32
+          }
+        ],
+        "rows": [
+          [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "float-aggregates-distinct",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN COUNT(DISTINCT n.f), SUM(DISTINCT n.d), MIN(DISTINCT n.f)",
+      "schema": "float-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT(DISTINCT n.f)",
+            "typeId": 23
+          },
+          {
+            "name": "SUM(DISTINCT n.d)",
+            "typeId": 32
+          },
+          {
+            "name": "MIN(DISTINCT n.f)",
+            "typeId": 33
+          }
+        ],
+        "rows": [
+          [
+            "0",
+            null,
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "float-no-implicit-narrowing",
+      "intent": "binder-error",
+      "query": "RETURN RANGE(1.5, 3)",
+      "schema": "float-types",
+      "span": {
+        "text": "RANGE(1.5, 3)",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function RANGE did not receive correct arguments:\nActual:   (DOUBLE,INT64)\nExpected: (INT128,INT128) -> LIST\n          (INT128,INT128,INT128) -> LIST\n          (INT64,INT64) -> LIST\n          (INT64,INT64,INT64) -> LIST\n          (INT32,INT32) -> LIST\n          (INT32,INT32,INT32) -> LIST\n          (INT16,INT16) -> LIST\n          (INT16,INT16,INT16) -> LIST\n          (INT8,INT8) -> LIST\n          (INT8,INT8,INT8) -> LIST\n          (SERIAL,SERIAL) -> LIST\n          (SERIAL,SERIAL,SERIAL) -> LIST\n          (UINT128,UINT128) -> LIST\n          (UINT128,UINT128,UINT128) -> LIST\n          (UINT64,UINT64) -> LIST\n          (UINT64,UINT64,UINT64) -> LIST\n          (UINT32,UINT32) -> LIST\n          (UINT32,UINT32,UINT32) -> LIST\n          (UINT16,UINT16) -> LIST\n          (UINT16,UINT16,UINT16) -> LIST\n          (UINT8,UINT8) -> LIST\n          (UINT8,UINT8,UINT8) -> LIST\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "float-cast-string-source",
+      "intent": "unsupported",
+      "query": "RETURN CAST('1.5' AS DOUBLE)",
+      "schema": "float-types",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(1.5, DOUBLE)",
+            "typeId": 32
+          }
+        ],
+        "rows": [
+          [
+            "1.500000"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "float-cast-string-target",
+      "intent": "unsupported",
+      "query": "RETURN CAST(1.5 AS STRING)",
+      "schema": "float-types",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(1.500000, STRING)",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "1.500000"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "float-to-double-string",
+      "intent": "unsupported",
+      "query": "RETURN to_double('1.5')",
+      "schema": "float-types",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_DOUBLE(1.5)",
+            "typeId": 32
+          }
+        ],
+        "rows": [
+          [
+            "1.500000"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "float-cast-int128-target",
+      "intent": "unsupported",
+      "query": "RETURN CAST(1.5 AS INT128)",
+      "schema": "float-types",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(1.500000, INT128)",
+            "typeId": 31
+          }
+        ],
+        "rows": [
+          [
+            "2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "float-param-typed",
+      "intent": "bound",
+      "query": "RETURN $x, $y, $x + $y, $x AS z",
+      "schema": "float-types",
+      "parameters": {
+        "x": {
+          "DOUBLE": 1.5
+        },
+        "y": {
+          "FLOAT": 0.25
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "$x",
+            "typeId": 32
+          },
+          {
+            "name": "$y",
+            "typeId": 33
+          },
+          {
+            "name": "+($x,CAST($y, DOUBLE))",
+            "typeId": 32
+          },
+          {
+            "name": "z",
+            "typeId": 32
+          }
+        ],
+        "rows": [
+          [
+            "1.500000",
+            "0.250000",
+            "1.750000",
+            "1.500000"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "float-param-filter",
+      "intent": "bound",
+      "query": "MATCH (n:T) WHERE n.f = $y AND n.d > $x RETURN n.id",
+      "schema": "float-types",
+      "parameters": {
+        "x": {
+          "DOUBLE": 1.5
+        },
+        "y": {
+          "FLOAT": 0.25
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n.id",
+            "typeId": 13
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "float-param-narrow-column",
+      "intent": "bound",
+      "query": "MATCH (n:T) WHERE n.i8 < $y RETURN n.i8",
+      "schema": "float-types",
+      "parameters": {
+        "y": {
+          "FLOAT": 0.25
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n.i8",
+            "typeId": 26
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "float-param-integer-context",
+      "intent": "bound",
+      "query": "MATCH (a:Person) WHERE a.ID = $x RETURN a.ID",
+      "parameters": {
+        "x": {
+          "DOUBLE": 1.5
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
           }
         ],
         "rows": []

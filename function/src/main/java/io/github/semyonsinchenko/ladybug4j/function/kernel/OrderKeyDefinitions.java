@@ -59,4 +59,21 @@ public final class OrderKeyDefinitions {
   public static byte normalizeUInt8(byte value, int mask) {
     return (byte) (value ^ mask);
   }
+
+  /**
+   * The bits of a {@code DOUBLE} order key (order_by_key_encoder.cpp): all inverted when the value
+   * is {@code < 0}, otherwise the sign bit flipped, then inverted by {@code mask}. So {@code -0.0}
+   * sorts first, a NaN with the sign bit clear after {@code +inf}, and one with the sign bit set
+   * among the negative values, as native's.
+   */
+  public static long normalizeDouble(double value, long mask) {
+    long bits = Double.doubleToRawLongBits(value);
+    return (value < 0 ? ~bits : bits ^ Long.MIN_VALUE) ^ mask;
+  }
+
+  /** The bits of a {@code FLOAT} order key; see {@link #normalizeDouble}. */
+  public static int normalizeFloat(float value, int mask) {
+    int bits = Float.floatToRawIntBits(value);
+    return (value < 0 ? ~bits : bits ^ Integer.MIN_VALUE) ^ mask;
+  }
 }

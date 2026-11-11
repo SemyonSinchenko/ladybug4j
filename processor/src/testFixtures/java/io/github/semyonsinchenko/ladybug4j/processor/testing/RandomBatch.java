@@ -233,6 +233,32 @@ public final class RandomBatch implements AutoCloseable {
    */
   private static final long[] ID_COMPONENTS = {0L, 1L, 2L, Long.MAX_VALUE, Long.MIN_VALUE, -1L};
 
+  /**
+   * Floating values (change 122): NaN of both signs, signed zeros, infinities, the extremes, halves
+   * between integers, and values past the narrow integer ranges, so casts both succeed and fail.
+   * {@code FLOAT} columns take them narrowed.
+   */
+  private static final double[] FLOATING = {
+    Double.longBitsToDouble(0xfff8000000000000L),
+    Double.longBitsToDouble(0x7ff8000000000000L),
+    0.0,
+    -0.0,
+    Double.POSITIVE_INFINITY,
+    Double.NEGATIVE_INFINITY,
+    Double.MIN_VALUE,
+    Double.MAX_VALUE,
+    0.5,
+    1.5,
+    2.5,
+    -2.5,
+    127.6,
+    255.5,
+    0.1,
+    3.0,
+    -7.0,
+    1e10
+  };
+
   private static Object[] randomValues(
       Random random, LogicalTypeId type, int count, boolean invalidDates) {
     double nulls = new double[] {0, 0.1, 0.5, 1.0}[random.nextInt(4)];
@@ -255,6 +281,8 @@ public final class RandomBatch implements AutoCloseable {
                         : random.nextInt(9) - 4 + 18000);
             case INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, SERIAL ->
                 integerValue(random, type);
+            case DOUBLE -> FLOATING[random.nextInt(FLOATING.length)];
+            case FLOAT -> (float) FLOATING[random.nextInt(FLOATING.length)];
             case BOOL -> random.nextBoolean();
             case STRING ->
                 new RowReferenceEvaluator.Str(
@@ -316,6 +344,19 @@ public final class RandomBatch implements AutoCloseable {
               values[i] == null
                   ? null
                   : ((RowReferenceEvaluator.Int) values[i]).value().longValue();
+        }
+        yield TestVectors.integers(state, governor, scope, type.physicalType().width(), bits);
+      }
+      // Floating values are written as their raw bits through the fixed-width integer writer.
+      case DOUBLE, FLOAT -> {
+        Long[] bits = new Long[values.length];
+        for (int i = 0; i < values.length; i++) {
+          bits[i] =
+              values[i] == null
+                  ? null
+                  : values[i] instanceof Double d
+                      ? Double.doubleToRawLongBits(d)
+                      : (long) Float.floatToRawIntBits((Float) values[i]);
         }
         yield TestVectors.integers(state, governor, scope, type.physicalType().width(), bits);
       }

@@ -117,6 +117,27 @@ class QueryParametersTest {
     assertEquals(2, statement.plannings());
   }
 
+  /** Change 122: an INT64 then a DOUBLE {@code $x} plans again over the DOUBLE comparison. */
+  @Test
+  void floatingTypeChangePlansAgain() {
+    PreparedStatement statement =
+        connection.prepare(
+            "MATCH (a:Person) WHERE a.ID = $x RETURN a.ID",
+            QueryParameters.empty().withInt64("x", 1));
+    QueryResults.materialize(connection.execute(statement));
+    QueryResults.Rows doubles =
+        QueryResults.materialize(
+            connection.execute(statement, QueryParameters.empty().withDouble("x", 1.5)));
+    assertEquals(List.of(), doubles.rows(), "no INT64 ID equals 1.5");
+    assertEquals(2, statement.plannings());
+    QueryResults.Rows floats =
+        QueryResults.materialize(
+            connection.query(
+                "RETURN $d, $f",
+                QueryParameters.empty().withDouble("d", -0.0).withFloat("f", 0.25f)));
+    assertEquals(List.of(LogicalTypeId.DOUBLE, LogicalTypeId.FLOAT), floats.types());
+  }
+
   @Test
   void integerWidthValuesKeepTheirTypes() {
     QueryResults.Rows rows =

@@ -49,7 +49,8 @@ class ContractSurfaceTest {
         "9147146688d0de72a3981340ed42982b2622c9fd53c6d99dc7e2a5a0c608d306",
         ContractSurfaceRules.sha256(CONTRACT_DIRECTORY.resolve("Limits.java")));
     assertEquals(
-        "0107615e6e84165c71a0aa1959b256546653bb1e95747c95ad6da412fa6f0b98",
+        // Change 122 changed only the ALP compression row (NativeFormatTest pins the rows).
+        "00570f3c2fb68ff282daaaa7e2c0015f75d62d6842f8a0a639ef4486c22178fd",
         ContractSurfaceRules.sha256(CONTRACT_DIRECTORY.resolve("NativeFormat.java")));
     assertEquals(
         "bbadda4f615de6d4a82f677c4d48cf51d87fde4bf9c91e1154bb5ad0fd6e3043",

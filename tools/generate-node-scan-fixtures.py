@@ -5,7 +5,7 @@ Stdlib-only. The databases are created by the released Ladybug v0.22.1 CLI oracl
 recorded in .build-cache/oracle-v0.22.1/oracle-identity.json; the generator asserts
 the oracle version, builds five databases under fixtures/native-v49/node-scan/
 (scan-db, scan-multi-group-db, scan-deletes-db, scan-multi-segment-string-db,
-scan-list-db, scan-struct-db, int-widths-db),
+scan-list-db, scan-struct-db, int-widths-db, floats-db),
 decodes their catalog and metadata sections with an embedded copy of the stage-06 reference decoder, captures expected
 oracle query outputs read-only (CSV output mode), derives negative fixtures by
 mutating copies of the database files at recorded byte offsets, and records
@@ -26,6 +26,7 @@ Usage:
                                                            # rebuild only that database
     python3 tools/generate-node-scan-fixtures.py --database scan-list-db
     python3 tools/generate-node-scan-fixtures.py --database int-widths-db
+    python3 tools/generate-node-scan-fixtures.py --database floats-db
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ import subprocess
 import sys
 import tempfile
 from datetime import date
+from fractions import Fraction
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -639,8 +641,9 @@ def walk_node_table(r):
 
 
 def walk_metadata_node_tables(data, num_pages):
-    """Decode the metadata section of a node-table-only database, recording
-    byte offsets. Returns (tables-by-id, pageManager, consumed)."""
+    """Decode the metadata section of a database, recording byte offsets of its node tables;
+    relationship groups (floats-db only) are read past without offsets. Returns
+    (tables-by-id, pageManager, consumed)."""
     r = R(data, 0)
     num_node_off = r.p
     num_node = r.u64()
@@ -651,8 +654,12 @@ def walk_metadata_node_tables(data, num_pages):
         tables[tid] = walk_node_table(r)
         tables[tid]["tableIDOffset"] = tid_off
     num_rel = r.u64()
-    if num_rel != 0:
-        raise AssertionError(f"rel groups not expected in the node-scan fixtures (found {num_rel})")
+    for _ in range(num_rel):
+        r.u64()
+        for _ in range(r.u64()):
+            r.u64(); r.u64(); r.u64(); r.u8(); r.u8(); r.u64()
+            rel_direction(r)
+            rel_direction(r)
     npm = r.u64()
     pm = [(r.u32(), r.u32()) for _ in range(npm)]
     consumed = r.p
@@ -1261,8 +1268,11 @@ def column_stats_facts(name: str, props: list, column_stats: list, groups) -> li
                "logicalType": prop["logicalType"], "hasHll": hll is not None, "range": None}
         if rng is not None:
             lo, hi = rng
-            row["range"] = {"minBits": double_bits_hex(lo), "maxBits": double_bits_hex(hi),
-                            "min": struct.unpack("<d", lo)[0], "max": struct.unpack("<d", hi)[0]}
+            row["range"] = {"minBits": double_bits_hex(lo), "maxBits": double_bits_hex(hi)}
+            # JSON has no NaN or infinity; the bits alone record a non-finite bound.
+            for key, raw in (("min", lo), ("max", hi)):
+                if math.isfinite(struct.unpack("<d", raw)[0]):
+                    row["range"][key] = struct.unpack("<d", raw)[0]
         if groups is not None and prop["logicalType"] in RANGE_CHECKED_TYPES:
             cols = [g["columns"][prop["columnID"]] for g in groups]
             lows = [c["decodedMin"] for c in cols if "decodedMin" in c]
@@ -4772,6 +4782,753 @@ def generate_int_only() -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------
+# floats-db (change 122): FLOAT and DOUBLE in every form native writes, ALP included
+# ---------------------------------------------------------------------------
+
+FLOATS_DB = "floats-db"
+FLOATS_TABLE = "F"
+FLOATS_SPECIALS_TABLE = "S"
+FLOATS_REL_TABLE = "R"
+FLOATS_KEY_TABLE = "P"
+FLOATS_ROWS = 3000
+FLOATS_NULL_EVERY = 11
+FLOATS_VALUES_FILE = f"{FLOATS_DB}/expected-values.json"
+FLOATS_VALUES_SCHEMA = "ladybug4j.floats-scan-expected-values/1"
+FLOATING_PHYSICAL = ("DOUBLE", "FLOAT")
+FLOAT_FORMATS = {"DOUBLE": ("<d", "<Q", 8), "FLOAT": ("<f", "<I", 4)}
+# The columns of F per floating type, and the codec native must write for each (the other
+# fields name an ALP shape the coverage check requires).
+FLOATS_CASES = {
+    "unc": "random finite bit patterns with nulls: too many exceptions for ALP",
+    "const": "one repeated value, no nulls",
+    "zero": "0.0 with -0.0 every 100th row: never constant, an ALP constant child",
+    "constchild": "2.5 with NaN every 50th row: an ALP constant child with exceptions",
+    "alp": "quarter values, special values and a non-decimal value as exceptions, nulls",
+    "noexc": "one-decimal values, no exceptions, no nulls",
+    "manyexc": "quarter values with a non-decimal value every 5th row: exceptions on several "
+               "pages",
+}
+# ALP tables (third_party/alp/include/alp/constants.hpp at v0.22.1).
+ALP_MAX_EXPONENT = {"FLOAT": 10, "DOUBLE": 18}
+ALP_FACT = [10 ** k for k in range(19)]
+ALP_EXCEPTION_RECORD_BYTES = {"FLOAT": 8, "DOUBLE": 12}
+
+
+def float_bits(value: float, physical: str) -> str:
+    """Raw IEEE bits, most significant first, of value rounded to the physical type."""
+    fmt, ufmt, _ = FLOAT_FORMATS[physical]
+    if physical == "FLOAT" and not math.isnan(value) and not math.isinf(value) \
+            and abs(value) > 3.4028234663852886e38:
+        value = math.copysign(math.inf, value)
+    return f"{struct.unpack(ufmt, struct.pack(fmt, value))[0]:0{2 * FLOAT_FORMATS[physical][2]}x}"
+
+
+def bits_value(bits: str, physical: str) -> float:
+    fmt, ufmt, _ = FLOAT_FORMATS[physical]
+    return struct.unpack(fmt, struct.pack(ufmt, int(bits, 16)))[0]
+
+
+NEGATIVE_NAN = {"DOUBLE": "fff8000000000000", "FLOAT": "ffc00000"}
+POSITIVE_NAN = {"DOUBLE": "7ff8000000000000", "FLOAT": "7fc00000"}
+SMALLEST_SUBNORMAL = {"DOUBLE": "0000000000000001", "FLOAT": "00000001"}
+LARGEST_FINITE = {"DOUBLE": "7fefffffffffffff", "FLOAT": "7f7fffff"}
+
+
+def floats_specials(physical: str) -> list:
+    """Bits of NaN of both signs, infinities, both zeros, the smallest subnormal and the
+    largest finite value of both signs."""
+    negate = lambda bits: f"{int(bits, 16) ^ (1 << (len(bits) * 4 - 1)):0{len(bits)}x}"
+    return [POSITIVE_NAN[physical], NEGATIVE_NAN[physical], float_bits(math.inf, physical),
+            float_bits(-math.inf, physical), float_bits(0.0, physical),
+            float_bits(-0.0, physical), SMALLEST_SUBNORMAL[physical],
+            negate(SMALLEST_SUBNORMAL[physical]), LARGEST_FINITE[physical],
+            negate(LARGEST_FINITE[physical])]
+
+
+def floats_columns() -> list:
+    """(column name, physical type, case) in declaration order after the INT64 id."""
+    return [(f"{physical[0].lower()}_{case}", physical, case)
+            for physical in FLOATING_PHYSICAL for case in FLOATS_CASES]
+
+
+def floats_value(physical: str, case: str, column_index: int, row: int):
+    """The recipe value of one cell as raw bits; None is null."""
+    nullable = case in ("unc", "alp")
+    if nullable and (row + column_index) % FLOATS_NULL_EVERY == 0:
+        return None
+    if case == "unc":
+        rng = random.Random(f"{physical}-{row}")
+        width = FLOAT_FORMATS[physical][2] * 8
+        while True:
+            bits = f"{rng.getrandbits(width):0{width // 4}x}"
+            value = bits_value(bits, physical)
+            if not math.isnan(value) and not math.isinf(value):
+                return bits
+    if case == "const":
+        return float_bits(1.25, physical)
+    if case == "zero":
+        return float_bits(-0.0 if row % 100 == 0 else 0.0, physical)
+    if case == "constchild":
+        return POSITIVE_NAN[physical] if row % 50 == 7 else float_bits(2.5, physical)
+    if case == "alp":
+        specials = floats_specials(physical) + [float_bits(1 / 3, physical)]
+        if 1 <= row % 97 <= len(specials):
+            return specials[row % 97 - 1]
+        return float_bits((row * 37 % 40000) / 4 - 5000, physical)
+    if case == "noexc":
+        return float_bits((row % 1000) / 10, physical)
+    return float_bits(1 / 3 + row if row % 5 == 3 else (row % 500) / 4, physical)
+
+
+def floats_rows() -> list:
+    columns = floats_columns()
+    return [[row] + [floats_value(p, case, i, row) for i, (_, p, case) in enumerate(columns)]
+            for row in range(FLOATS_ROWS)]
+
+
+def floats_specials_rows() -> list:
+    """S rows [id, d, f]: every special value of each type, a few ordinary ones, and null."""
+    doubles = floats_specials("DOUBLE") + [float_bits(1.5, "DOUBLE"), float_bits(-1.5, "DOUBLE"),
+                                           None]
+    floats_ = floats_specials("FLOAT") + [float_bits(1.5, "FLOAT"), float_bits(-1.5, "FLOAT"),
+                                          None]
+    return [[i, d, f] for i, (d, f) in enumerate(zip(doubles, floats_))]
+
+
+def floats_rel_rows() -> list:
+    """R rows [from, to, d, f]: one edge per F row, two-decimal values with special values as
+    exceptions and nulls."""
+    out = []
+    for row in range(FLOATS_ROWS):
+        values = []
+        for physical in FLOATING_PHYSICAL:
+            if row % 13 == 0:
+                values.append(None)
+            elif row % 89 == 5:
+                values.append(NEGATIVE_NAN[physical])
+            elif row % 89 == 6:
+                values.append(float_bits(-0.0, physical))
+            elif row % 89 == 7:
+                values.append(float_bits(math.inf, physical))
+            else:
+                values.append(float_bits(round((row * 53 % 20000) / 100 - 100, 2), physical))
+        out.append([row, (row * 7 + 1) % FLOATS_ROWS] + values)
+    return out
+
+
+# Cypher literals; the parser has no `e+` exponent form.
+FLOATS_KEYS = ["2.5", "-1.25", "1e300", "0.0", "3.0"]
+
+
+def csv_float(bits) -> str:
+    if bits is None:
+        return ""
+    physical = "DOUBLE" if len(bits) == 16 else "FLOAT"
+    value = bits_value(bits, physical)
+    if math.isnan(value):
+        if bits not in (POSITIVE_NAN[physical], NEGATIVE_NAN[physical]):
+            die(f"NaN payload {bits} has no CSV spelling")
+        return "nan" if bits == POSITIVE_NAN[physical] else "-nan"
+    if math.isinf(value):
+        return "inf" if value > 0 else "-inf"
+    return repr(value)
+
+
+def floats_ddl() -> list:
+    columns = ", ".join(f"{name} {physical}" for name, physical, _ in floats_columns())
+    return [
+        f"CREATE NODE TABLE {FLOATS_TABLE}(id SERIAL, {columns}, PRIMARY KEY(id));",
+        f"CREATE NODE TABLE {FLOATS_SPECIALS_TABLE}(id SERIAL, d DOUBLE, f FLOAT, PRIMARY KEY(id));",
+        f"CREATE REL TABLE {FLOATS_REL_TABLE}(FROM {FLOATS_TABLE} TO {FLOATS_TABLE}, d DOUBLE, "
+        "f FLOAT);",
+        f"CREATE NODE TABLE {FLOATS_KEY_TABLE}(k DOUBLE, v INT64, PRIMARY KEY(k));",
+    ]
+
+
+def floats_key_statements() -> list:
+    return [f"CREATE (:{FLOATS_KEY_TABLE} {{k: {key}, v: {i}}});"
+            for i, key in enumerate(FLOATS_KEYS)]
+
+
+def write_csv(path: Path, rows: list) -> None:
+    with path.open("w", newline="") as handle:
+        writer = csv.writer(handle)
+        for row in rows:
+            writer.writerow([str(v) if isinstance(v, int) else csv_float(v) for v in row])
+
+
+def build_floats_db(binary: Path, db_path: Path, history_dir: Path, tmp_dir: Path) -> None:
+    """One session creates the tables, loads F, S and R through serial COPYs, inserts P and
+    checkpoints. With more than one thread, COPY places its 2,048-row batches in a
+    nondeterministic order even with parallel=false, so the session runs on one thread; F and
+    S take SERIAL keys, which COPY assigns in CSV order."""
+    tag = f"{db_path.parent.name}-{db_path.name}"
+    files = {}
+    # F and S rows are loaded without their SERIAL ids.
+    for table, rows in ((FLOATS_TABLE, [r[1:] for r in floats_rows()]),
+                        (FLOATS_SPECIALS_TABLE, [r[1:] for r in floats_specials_rows()]),
+                        (FLOATS_REL_TABLE, floats_rel_rows())):
+        files[table] = tmp_dir / f"{tag}-{table}.csv"
+        write_csv(files[table], rows)
+    names = ", ".join(name for name, _, _ in floats_columns())
+    script = "\n".join(["CALL threads=1;"] + floats_ddl() + [
+        f"COPY {FLOATS_TABLE}({names}) FROM '{files[FLOATS_TABLE]}' (header=false, "
+        "parallel=false);",
+        f"COPY {FLOATS_SPECIALS_TABLE}(d, f) FROM '{files[FLOATS_SPECIALS_TABLE]}' "
+        "(header=false, parallel=false);",
+        f"COPY {FLOATS_REL_TABLE} FROM '{files[FLOATS_REL_TABLE]}' (header=false, parallel=false);",
+        *floats_key_statements(), "CHECKPOINT;", ":quit", ""])
+    run_lbug_script(binary, db_path, script, history_dir, tmp_dir, f"{tag}-create")
+    assert_clean_close(db_path)
+
+
+# The ALP reference decoder: a port of FloatCompression<T>::decompressFromPage,
+# AlpDecode<T>::decode_value and InMemoryExceptionChunk at v0.22.1.
+
+def nearest_float32(value: Fraction) -> float:
+    """The float32 nearest to an exact rational, ties to even, as a Python float."""
+    if value == 0:
+        return 0.0
+    candidate = struct.unpack("<f", struct.pack("<f", float(value)))[0]
+    bits = struct.unpack("<I", struct.pack("<f", candidate))[0]
+    best = None
+    for neighbour in (bits - 1, bits, bits + 1):
+        if not 0 <= neighbour < 1 << 32:
+            continue
+        number = struct.unpack("<f", struct.pack("<I", neighbour))[0]
+        if math.isnan(number) or math.isinf(number):
+            continue
+        distance = abs(Fraction(number) - value)
+        if best is None or distance < best[0] or (distance == best[0] and neighbour % 2 == 0):
+            best = (distance, neighbour, number)
+    return best[2]
+
+
+ALP_FRAC_FLOAT = [nearest_float32(Fraction(1, 10 ** k)) for k in range(11)]
+ALP_FRAC_DOUBLE = [float(Fraction(1, 10 ** k)) for k in range(21)]
+
+
+def float32_of_int(value: int) -> float:
+    """C++ int64 -> float conversion (round to nearest even), exact for every int64."""
+    return nearest_float32(Fraction(value))
+
+
+def float32_product(left: float, right: float) -> float:
+    """IEEE float32 multiplication: the exact product of two float32 values, rounded once."""
+    exact = Fraction(left) * Fraction(right)
+    if abs(exact) > Fraction(struct.unpack("<f", bytes.fromhex("ffff7f7f"))[0]) + \
+            Fraction(2) ** 103:
+        return math.copysign(math.inf, exact)
+    return nearest_float32(exact)
+
+
+def alp_decode_value(encoded: int, factor: int, exponent: int, physical: str) -> str:
+    product = (encoded * ALP_FACT[factor]) & ((1 << 64) - 1)
+    if product >= 1 << 63:
+        product -= 1 << 64
+    if physical == "DOUBLE":
+        return float_bits(float(product) * ALP_FRAC_DOUBLE[exponent], "DOUBLE")
+    return float_bits(float32_product(float32_of_int(product), ALP_FRAC_FLOAT[exponent]), "FLOAT")
+
+
+def alp_geometry(comp: dict, physical: str) -> dict:
+    exponent, factor, count, capacity = comp["extra"]
+    per_page = PAGE_SIZE // ALP_EXCEPTION_RECORD_BYTES[physical]
+    return {"exponent": exponent, "factor": factor, "exceptionCount": count,
+            "exceptionCapacity": capacity, "exceptionPages": -(-capacity // per_page),
+            "recordsPerPage": per_page, "childCodec": CODEC_NAMES.get(
+                comp["children"][0]["alg"], f"UNKNOWN({comp['children'][0]['alg']})")}
+
+
+def decode_floating_segment(meta: dict, db_bytes: bytes, physical: str) -> list:
+    """One FLOAT or DOUBLE segment's values as raw bits (nulls not applied)."""
+    comp = meta["comp"]
+    num_values = meta["numValues"]
+    fmt, ufmt, width = FLOAT_FORMATS[physical]
+    if comp["alg"] == 3:
+        # A floating minimum is stored as a double; FLOAT narrows it (compression.cpp).
+        value = struct.unpack_from("<d", comp["min"], 0)[0]
+        return [float_bits(value, physical)] * num_values
+    if comp["alg"] == 0:
+        out = []
+        per_page = PAGE_SIZE // width
+        for index in range(num_values):
+            base = (meta["startPageIdx"] + index // per_page) * PAGE_SIZE + index % per_page * width
+            out.append(f"{struct.unpack_from(ufmt, db_bytes, base)[0]:0{2 * width}x}")
+        return out
+    if comp["alg"] != 4:
+        die(f"floating segment with codec {CODEC_NAMES.get(comp['alg'], comp['alg'])}")
+    geometry = alp_geometry(comp, physical)
+    if geometry["exponent"] > ALP_MAX_EXPONENT[physical] or \
+            geometry["factor"] > geometry["exponent"] or \
+            geometry["exceptionCount"] > geometry["exceptionCapacity"] or \
+            geometry["exceptionPages"] > meta["numPages"]:
+        die(f"ALP metadata out of range: {geometry}")
+    child = comp["children"][0]
+    encoded_physical = "INT32" if physical == "FLOAT" else "INT64"
+    data_pages = meta["numPages"] - geometry["exceptionPages"]
+    if child["alg"] == 3:
+        encoded = [decode_storage_value(child["min"], encoded_physical)] * num_values
+    elif child["alg"] == 1:
+        encoded = decode_segment({"meta": {"startPageIdx": meta["startPageIdx"],
+                                           "numPages": data_pages, "numValues": num_values,
+                                           "comp": child}, "nullMeta": None, "sub": None},
+                                 db_bytes, encoded_physical)
+    else:
+        die(f"ALP child codec {child['alg']}")
+    values = [alp_decode_value(e, geometry["factor"], geometry["exponent"], physical)
+              for e in encoded]
+    record = ALP_EXCEPTION_RECORD_BYTES[physical]
+    first_page = meta["startPageIdx"] + data_pages
+    previous = -1
+    for index in range(geometry["exceptionCount"]):
+        base = (first_page + index // geometry["recordsPerPage"]) * PAGE_SIZE + \
+            index % geometry["recordsPerPage"] * record
+        bits = f"{struct.unpack_from(ufmt, db_bytes, base)[0]:0{2 * width}x}"
+        position = struct.unpack_from("<I", db_bytes, base + width)[0]
+        if position <= previous or position >= num_values:
+            die(f"ALP exception {index} at position {position} out of order or range")
+        previous = position
+        values[position] = bits
+    return values
+
+
+def segment_dict(seg_tuple) -> dict:
+    """The walker-shaped dict of a decoder segment tuple (rel tables are decoded only by
+    read_metadata)."""
+    def comp_dict(comp):
+        alg, extra, children, mn, mx = comp
+        return {"alg": alg, "extra": extra, "children": [comp_dict(c) for c in children],
+                "min": mn, "max": mx}
+
+    def meta_dict(meta):
+        start, pages, values, comp = meta
+        return {"startPageIdx": start, "numPages": pages, "numValues": values,
+                "comp": comp_dict(comp)}
+
+    t, meta, _, nullmeta, _ = seg_tuple
+    return {"type": t, "meta": meta_dict(meta),
+            "nullMeta": None if nullmeta is None else meta_dict(nullmeta), "sub": None}
+
+
+def floating_segment_facts(seg: dict, physical: str, db_bytes: bytes,
+                           metadata_base: int = None) -> dict:
+    """With `metadata_base` (the metadata section's absolute byte offset; node tables only, whose
+    walker records offsets), an ALP segment also records `algorithmOffset`, the absolute offset of
+    its CompressionMetadata algorithm byte: the exponent, factor, exception count and capacity
+    follow it at +1, +2, +3 and +7, for derived negative fixtures."""
+    comp = seg["meta"]["comp"]
+    nulls = decode_null_chunk(seg, db_bytes)
+    record = {"codec": CODEC_NAMES.get(comp["alg"], f"UNKNOWN({comp['alg']})"),
+              "numValues": seg["meta"]["numValues"], "numPages": seg["meta"]["numPages"],
+              "nullCount": sum(nulls) if seg["nullMeta"] is not None else 0}
+    if comp["alg"] == 3:
+        record["constantBits"] = float_bits(struct.unpack_from("<d", comp["min"], 0)[0],
+                                            physical)
+    if comp["alg"] == 4:
+        geometry = alp_geometry(comp, physical)
+        record.update({key: geometry[key] for key in
+                       ("exponent", "factor", "exceptionCount", "exceptionCapacity",
+                        "exceptionPages", "childCodec")})
+        if metadata_base is not None:
+            record["algorithmOffset"] = metadata_base + comp["algOffset"]
+    return record
+
+
+def floats_chunk_facts(decoded: dict, db_bytes: bytes) -> dict:
+    """Per F and S column and per R property column and direction, each segment's codec and
+    ALP parameters, read from the native metadata."""
+    out = {}
+    tables = tables_by_name(decoded)
+    metadata_base = decoded["header"]["metadataStart"] * PAGE_SIZE
+    for table in (FLOATS_TABLE, FLOATS_SPECIALS_TABLE):
+        tid = tables[table]
+        groups = decoded["walker"][tid]["groups"]
+        if len(groups) != 1:
+            die(f"{FLOATS_DB}.{table}: expected one node group, got {len(groups)}")
+        names = (["id"] + [name for name, _, _ in floats_columns()] if table == FLOATS_TABLE
+                 else ["id", "d", "f"])
+        facts = {}
+        for name, chunk in zip(names, groups[0]["body"]["chunks"]):
+            physical = chunk["segments"][0]["type"][1]
+            if physical not in FLOATING_PHYSICAL:
+                continue
+            facts[name] = {"type": physical, "segments": [
+                floating_segment_facts(seg, physical, db_bytes, metadata_base)
+                for seg in chunk["segments"]]}
+        out[table] = facts
+    rel = {}
+    (_, inners), = decoded["rels"]
+    (_, _, forward, backward), = inners
+    for direction, (_, groups, _) in (("forward", forward), ("backward", backward)):
+        if len(groups) != 1:
+            die(f"{FLOATS_DB}.{FLOATS_REL_TABLE}: expected one {direction} node group")
+        _, _, _, body = groups[0]
+        chunks = body[3][0]
+        for chunk in chunks:
+            segs = [segment_dict(s) for s in chunk[1]]
+            physical = segs[0]["type"][1]
+            if physical not in FLOATING_PHYSICAL:
+                continue
+            rel.setdefault(physical, {})[direction] = {"segments": [
+                floating_segment_facts(seg, physical, db_bytes) for seg in segs]}
+    out[FLOATS_REL_TABLE] = rel
+    return out
+
+
+def floats_coverage_gaps(chunk_facts: dict) -> list:
+    """The node-scan delta's "Floating fixture coverage is verified" check, plus ALP
+    relationship properties with exceptions and nulls."""
+    gaps = []
+    for physical in FLOATING_PHYSICAL:
+        segments = [seg for table in (FLOATS_TABLE, FLOATS_SPECIALS_TABLE)
+                    for fact in chunk_facts[table].values() if fact["type"] == physical
+                    for seg in fact["segments"]]
+        alp = [s for s in segments if s["codec"] == "ALP"]
+        wanted = {
+            "an uncompressed segment": any(s["codec"] == "UNCOMPRESSED" for s in segments),
+            "a constant segment": any(s["codec"] == "CONSTANT" for s in segments),
+            "an ALP segment with a bit-packed child":
+                any(s["childCodec"] == "INTEGER_BITPACKING" for s in alp),
+            "an ALP segment with a constant child": any(s["childCodec"] == "CONSTANT" for s in alp),
+            "an ALP segment without exceptions": any(s["exceptionCount"] == 0 for s in alp),
+            "an ALP segment whose exceptions span more than one page":
+                any(s["exceptionCount"] > PAGE_SIZE // ALP_EXCEPTION_RECORD_BYTES[physical]
+                    for s in alp),
+            "nulls in an ALP segment": any(s["nullCount"] for s in alp),
+        }
+        gaps += [f"{physical}: no {what}" for what, present in wanted.items() if not present]
+        for direction, fact in chunk_facts[FLOATS_REL_TABLE].get(physical, {}).items():
+            if not any(s["codec"] == "ALP" and s["exceptionCount"] and s["nullCount"]
+                       for s in fact["segments"]):
+                gaps.append(f"{FLOATS_REL_TABLE}.{physical} {direction}: no ALP segment with "
+                            "exceptions and nulls")
+        if len(chunk_facts[FLOATS_REL_TABLE].get(physical, {})) != 2:
+            gaps.append(f"{FLOATS_REL_TABLE}.{physical}: missing a direction")
+    return gaps
+
+
+def floats_decoded_rows(decoded: dict, db_bytes: bytes, table: str, width: int) -> list:
+    """Rows [id, bits...] of a node table decoded from the bytes, with the ALP decoder."""
+    tid = tables_by_name(decoded)[table]
+    chunks = decoded["walker"][tid]["groups"][0]["body"]["chunks"]
+    columns = []
+    for chunk in chunks:
+        physical = chunk["segments"][0]["type"][1]
+        values, nulls = [], []
+        for seg in chunk["segments"]:
+            if physical in FLOATING_PHYSICAL:
+                values += decode_floating_segment(seg["meta"], db_bytes, physical)
+            else:
+                values += decode_segment(seg, db_bytes, physical)
+            seg_nulls = decode_null_chunk(seg, db_bytes)
+            nulls += seg_nulls * seg["meta"]["numValues"] if len(seg_nulls) == 1 and \
+                seg["nullMeta"] is None else seg_nulls
+        columns.append([None if null else value for value, null in zip(values, nulls)])
+    if len(columns) != width:
+        die(f"{FLOATS_DB}.{table}: {len(columns)} columns, expected {width}")
+    return [list(row) for row in zip(*columns)]
+
+
+def floats_values_document(rows: list, specials: list) -> bytes:
+    doc = {"schema": FLOATS_VALUES_SCHEMA,
+           "encoding": "FLOAT and DOUBLE values are raw IEEE bits as lowercase hex, most "
+                       "significant first; null is JSON null",
+           "tables": {
+               FLOATS_TABLE: {"columns": [["id", "SERIAL"]] + [[n, p] for n, p, _ in
+                                                              floats_columns()],
+                              "rows": [[str(r[0])] + r[1:] for r in rows]},
+               FLOATS_SPECIALS_TABLE: {"columns": [["id", "SERIAL"], ["d", "DOUBLE"],
+                                                  ["f", "FLOAT"]],
+                                       "rows": [[str(r[0])] + r[1:] for r in specials]}}}
+    return (json.dumps(doc, separators=(",", ":")) + "\n").encode()
+
+
+# Queries captured through the released liblbug C API, so floating values keep their bits.
+FLOATS_API_QUERIES = {
+    "full-projection-F": f"MATCH (n:{FLOATS_TABLE}) RETURN n.* ORDER BY n.id",
+    "full-projection-S": f"MATCH (n:{FLOATS_SPECIALS_TABLE}) RETURN n.id, n.d, n.f ORDER BY n.id",
+    "order-by-S-d": f"MATCH (n:{FLOATS_SPECIALS_TABLE}) RETURN n.id, n.d ORDER BY n.d",
+    "order-by-S-f": f"MATCH (n:{FLOATS_SPECIALS_TABLE}) RETURN n.id, n.f ORDER BY n.f",
+    "order-by-S-d-desc": f"MATCH (n:{FLOATS_SPECIALS_TABLE}) RETURN n.id, n.d ORDER BY n.d DESC",
+    "order-by-S-f-desc": f"MATCH (n:{FLOATS_SPECIALS_TABLE}) RETURN n.id, n.f ORDER BY n.f DESC",
+    "rel-projection-R": f"MATCH (a:{FLOATS_TABLE})-[e:{FLOATS_REL_TABLE}]->(b:{FLOATS_TABLE}) "
+                        "RETURN a.id, b.id, e.d, e.f ORDER BY a.id, b.id",
+    "key-filter-P": f"MATCH (p:{FLOATS_KEY_TABLE}) WHERE p.k = 2.5 RETURN p.k, p.v",
+    "key-projection-P": f"MATCH (p:{FLOATS_KEY_TABLE}) RETURN p.k, p.v ORDER BY p.v",
+}
+FLOATS_CAPTURES_FILE = f"{FLOATS_DB}/api-captures.json"
+
+
+def floats_api_worker(request: dict) -> dict:
+    """Runs in an isolated child process: opens the database read-only through liblbug and
+    renders FLOAT and DOUBLE values as raw bits, everything else as native text."""
+    import ctypes
+
+    import lbug_capi as api
+
+    lib = api.load(request["library"])
+    config = lib.lbug_default_system_config()
+    config.read_only = True
+    config.max_num_threads = 1
+    config.buffer_pool_size = 64 << 20
+    database, connection = api.Handle(), api.Handle()
+    if lib.lbug_database_init(request["db"].encode(), config, ctypes.byref(database)) or \
+            lib.lbug_connection_init(ctypes.byref(database), ctypes.byref(connection)):
+        raise SystemExit("opening the database through liblbug failed")
+    out = {"version": api.version(lib), "results": {}}
+    for label, query in request["queries"].items():
+        result = api.QueryResult()
+        lib.lbug_connection_query(ctypes.byref(connection), query.encode(), ctypes.byref(result))
+        if not lib.lbug_query_result_is_success(ctypes.byref(result)):
+            raise SystemExit(f"{label}: " + api.string_result(
+                lib, lib.lbug_query_result_get_error_message(ctypes.byref(result))))
+        types = api.column_types(lib, result)
+        rows = []
+        while lib.lbug_query_result_has_next(ctypes.byref(result)):
+            row = api.FlatTuple()
+            lib.lbug_query_result_get_next(ctypes.byref(result), ctypes.byref(row))
+            values = []
+            for index, type_name in enumerate(types):
+                value = api.Value()
+                lib.lbug_flat_tuple_get_value(ctypes.byref(row), ctypes.c_uint64(index),
+                                              ctypes.byref(value))
+                if lib.lbug_value_is_null(ctypes.byref(value)):
+                    values.append(None)
+                elif type_name in api.FLOATING_TYPES:
+                    values.append(api.floating_bits(lib, value, type_name))
+                else:
+                    values.append(api.string_result(lib, lib.lbug_value_to_string(
+                        ctypes.byref(value))))
+                lib.lbug_value_destroy(ctypes.byref(value))
+            lib.lbug_flat_tuple_destroy(ctypes.byref(row))
+            rows.append(values)
+        out["results"][label] = {"columns": api.column_names(lib, result), "types": types,
+                                 "rows": rows}
+        lib.lbug_query_result_destroy(ctypes.byref(result))
+    api.close(lib, database, connection)
+    return out
+
+
+def floats_api_captures(db_path: Path) -> dict:
+    from lbug_oracle import ORACLE_ASSET, oracle_library
+
+    request = {"library": str(oracle_library()), "db": str(db_path),
+               "queries": FLOATS_API_QUERIES}
+    with tempfile.TemporaryDirectory(prefix="floats-api-") as scratch:
+        result = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()),
+                                 "--floats-api-worker"], input=json.dumps(request), text=True,
+                                capture_output=True, cwd=scratch, timeout=300)
+    if result.returncode:
+        die(f"{FLOATS_DB}: liblbug capture failed ({result.returncode}): {result.stderr[-800:]}")
+    answer = json.loads(result.stdout)
+    if answer["version"] != ORACLE_ASSET["reportedVersion"]:
+        die(f"{FLOATS_DB}: wrong liblbug version {answer['version']!r}")
+    return {"oracle": {key: ORACLE_ASSET[key] for key in
+                       ("asset", "assetUrl", "assetSha256", "reportedVersion")},
+            "entryPoint": "lbug_connection_query on the shipped database opened read-only; "
+                          "FLOAT and DOUBLE values through lbug_value_get_float/_double",
+            "queries": FLOATS_API_QUERIES, "results": digest_full_projection(answer["results"])}
+
+
+def rows_digest(rows: list) -> str:
+    return hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode()).hexdigest()
+
+
+def digest_full_projection(results: dict) -> dict:
+    """F's rows equal expected-values.json; the capture keeps their SHA-256 only."""
+    full = dict(results["full-projection-F"])
+    full["rowsSha256"] = rows_digest(full.pop("rows"))
+    return {**results, "full-projection-F": full}
+
+
+def floats_order_key(bits: str) -> tuple:
+    """Native's ORDER BY key (order_by_key_encoder.cpp at v0.22.1): the big-endian bits, all
+    inverted when the value is negative (a set sign bit with value < 0; a negative NaN is not
+    < 0), otherwise with the sign bit flipped."""
+    width = len(bits) * 4
+    raw = int(bits, 16)
+    physical = "DOUBLE" if width == 64 else "FLOAT"
+    if bits_value(bits, physical) < 0:
+        return (raw ^ ((1 << width) - 1),)
+    return (raw ^ (1 << (width - 1)),)
+
+
+def floats_cross_check(captures: dict, rows: list, specials: list) -> None:
+    results = captures["results"]
+    full = results["full-projection-F"]
+    if full["rowsSha256"] != rows_digest([[str(r[0])] + r[1:] for r in rows]):
+        die(f"{FLOATS_DB}: liblbug rows of {FLOATS_TABLE} disagree with the recipe")
+    if results["full-projection-S"]["rows"] != [[str(r[0])] + r[1:] for r in specials]:
+        die(f"{FLOATS_DB}: liblbug rows of {FLOATS_SPECIALS_TABLE} disagree with the recipe")
+    rel = sorted(floats_rel_rows(), key=lambda r: (r[0], r[1]))
+    if results["rel-projection-R"]["rows"] != [[str(r[0]), str(r[1])] + r[2:] for r in rel]:
+        die(f"{FLOATS_DB}: liblbug rows of {FLOATS_REL_TABLE} disagree with the recipe")
+    for column, index in (("d", 1), ("f", 2)):
+        for suffix, reverse in (("", False), ("-desc", True)):
+            # Nulls sort last ascending and first descending, as for other types.
+            live = [r for r in specials if r[index] is not None]
+            nulls = [r for r in specials if r[index] is None]
+            ordered = sorted(live, key=lambda r: floats_order_key(r[index]), reverse=reverse)
+            ordered = (nulls + ordered) if reverse else (ordered + nulls)
+            want = [[str(r[0]), r[index]] for r in ordered]
+            got = results[f"order-by-S-{column}{suffix}"]["rows"]
+            if got != want:
+                die(f"{FLOATS_DB}: ORDER BY {column}{suffix} {got} disagrees with native's key "
+                    f"encoding {want}")
+    keys = results["key-filter-P"]["rows"]
+    if keys != [[float_bits(2.5, "DOUBLE"), "0"]]:
+        die(f"{FLOATS_DB}: DOUBLE key filter returned {keys}")
+
+
+def generate_floats(binary: Path, history_dir: Path, tmp_dir: Path) -> dict:
+    """Builds twice, verifies, and captures floats-db; returns its manifest entry."""
+    builds = []
+    for attempt in ("build", "rebuild"):
+        build_dir = tmp_dir / f"floats-{attempt}"
+        build_dir.mkdir()
+        db_path = build_dir / FLOATS_DB
+        build_floats_db(binary, db_path, history_dir, tmp_dir)
+        builds.append(db_path)
+    data = builds[0].read_bytes()
+    again = builds[1].read_bytes()
+    decoded = decode_database(data, FLOATS_DB)
+    decoded["rels"] = read_rels(data, decoded)
+    excluded = struct_non_reproducible_ranges(decoded, data)
+    again_decoded = decode_database(again, FLOATS_DB)
+    if struct_non_reproducible_ranges(again_decoded, again) != excluded:
+        die(f"{FLOATS_DB}: rebuild has a different catalog, metadata, or free-page geometry")
+    differing = differing_outside(data, again, excluded)
+    if differing:
+        die(f"{FLOATS_DB}: rebuild differs in {differing} bytes outside {excluded}")
+    chunk_facts = floats_chunk_facts(decoded, data)
+    gaps = floats_coverage_gaps(chunk_facts)
+    if gaps:
+        die(f"{FLOATS_DB}: coverage gaps: " + "; ".join(gaps))
+    rows = floats_rows()
+    specials = floats_specials_rows()
+    if floats_decoded_rows(decoded, data, FLOATS_TABLE, 1 + len(floats_columns())) != rows:
+        die(f"{FLOATS_DB}: decoded values of {FLOATS_TABLE} disagree with the recipe")
+    if floats_decoded_rows(decoded, data, FLOATS_SPECIALS_TABLE, 3) != specials:
+        die(f"{FLOATS_DB}: decoded values of {FLOATS_SPECIALS_TABLE} disagree with the recipe")
+
+    shutil.rmtree(FIXTURE_ROOT / FLOATS_DB, ignore_errors=True)
+    (FIXTURE_ROOT / FLOATS_DB).mkdir(parents=True)
+    (FIXTURE_ROOT / FLOATS_DB / FLOATS_DB).write_bytes(data)
+    (FIXTURE_ROOT / FLOATS_VALUES_FILE).write_bytes(floats_values_document(rows, specials))
+    captures = floats_api_captures(builds[0])
+    if builds[0].read_bytes() != data:
+        die(f"{FLOATS_DB}: read-only captures changed the database")
+    floats_cross_check(captures, rows, specials)
+    (FIXTURE_ROOT / FLOATS_CAPTURES_FILE).write_text(json.dumps(captures, indent=1) + "\n")
+    tfacts = table_facts(decoded, data, verify_values=False)
+    return {
+        "description": f"{FLOATS_TABLE} node table ({FLOATS_ROWS} rows, one node group) with an "
+                       "SERIAL key and one FLOAT and one DOUBLE column per codec case; "
+                       f"{FLOATS_SPECIALS_TABLE} holds every special value for ORDER BY; "
+                       f"{FLOATS_REL_TABLE} is a relationship table with ALP DOUBLE and FLOAT "
+                       f"properties; {FLOATS_KEY_TABLE} has a DOUBLE primary key",
+        "generatedAt": date.today().isoformat(),
+        "recipe": {
+            "statements": ["CALL threads=1;"] + floats_ddl() + [
+                f"COPY {FLOATS_TABLE}(<every column but id>) FROM '<csv of floats_rows()>' "
+                "(header=false, parallel=false);",
+                f"COPY {FLOATS_SPECIALS_TABLE}(d, f) FROM '<csv of floats_specials_rows()>' "
+                "(header=false, parallel=false);",
+                f"COPY {FLOATS_REL_TABLE} FROM '<csv of floats_rel_rows()>' "
+                "(header=false, parallel=false);",
+                *floats_key_statements(), "CHECKPOINT;"],
+            "rows": FLOATS_ROWS,
+            "cases": FLOATS_CASES,
+            "valueRule": "floats_value, floats_specials_rows and floats_rel_rows in "
+                         "tools/generate-node-scan-fixtures.py; CSV spells NaN as nan/-nan",
+        },
+        "codecChoice": "GetFloatCompressionMetadata (column_chunk_metadata.cpp at v0.22.1): "
+                       "CONSTANT when min == max and the buffer is bitwise constant; "
+                       "UNCOMPRESSED when sampling picks ALP_RD or exceptions * 4 >= values; "
+                       "else ALP",
+        "alpLayout": "data pages from the child codec over INT32 (FLOAT) or INT64 (DOUBLE), "
+                     "then ceil(capacity / floor(4096 / record)) exception pages at the end of "
+                     "the segment; a record is the value then a u32 position (8 bytes for "
+                     "FLOAT, 12 for DOUBLE), never straddling a page",
+        "header": decoded["header"],
+        "dbFile": {"path": f"{FLOATS_DB}/{FLOATS_DB}", "size": len(data),
+                   "sha256": sha256_bytes(data)},
+        "walOrShadowFiles": [],
+        "reproducibility": {
+            "excludedByteRanges": excluded,
+            "verifiedAtGeneration": "a second build from the same recipe matched every byte "
+                                    "outside the excluded ranges",
+        },
+        "tables": public_table_facts(tfacts),
+        "chunkFacts": chunk_facts,
+        "valuesFile": FLOATS_VALUES_FILE,
+        "capturesFile": FLOATS_CAPTURES_FILE,
+    }
+
+
+def read_rels(data: bytes, decoded: dict) -> list:
+    header = decoded["header"]
+    met_bin = section_slice(data, header, "metadata")
+    _, rels, _, _, _ = read_metadata(met_bin, 0, len(met_bin) // PAGE_SIZE)
+    return rels
+
+
+def check_floats(manifest: dict) -> None:
+    entry = manifest["databases"][FLOATS_DB]
+    data = (FIXTURE_ROOT / entry["dbFile"]["path"]).read_bytes()
+    if entry["dbFile"]["sha256"] != sha256_bytes(data) or entry["dbFile"]["size"] != len(data):
+        die(f"{FLOATS_DB}: shipped database bytes disagree with the manifest record")
+    leftovers = sorted(p.name for p in (FIXTURE_ROOT / FLOATS_DB).glob(FLOATS_DB + ".*"))
+    if leftovers or entry["walOrShadowFiles"]:
+        die(f"{FLOATS_DB}: pending artifacts present: {leftovers}")
+    decoded = decode_database(data, FLOATS_DB)
+    decoded["rels"] = read_rels(data, decoded)
+    if entry["reproducibility"]["excludedByteRanges"] != struct_non_reproducible_ranges(decoded,
+                                                                                     data):
+        die(f"{FLOATS_DB}: reproducibility exclusions drifted from the shipped geometry")
+    chunk_facts = floats_chunk_facts(decoded, data)
+    if entry["chunkFacts"] != json.loads(json.dumps(chunk_facts)):
+        die(f"{FLOATS_DB}: recorded chunk facts drifted from the shipped bytes")
+    gaps = floats_coverage_gaps(chunk_facts)
+    if gaps:
+        die(f"{FLOATS_DB}: coverage gaps: " + "; ".join(gaps))
+    rows = floats_rows()
+    specials = floats_specials_rows()
+    if floats_decoded_rows(decoded, data, FLOATS_TABLE, 1 + len(floats_columns())) != rows or \
+            floats_decoded_rows(decoded, data, FLOATS_SPECIALS_TABLE, 3) != specials:
+        die(f"{FLOATS_DB}: the reference decoder disagrees with the recipe")
+    if (FIXTURE_ROOT / entry["valuesFile"]).read_bytes() != floats_values_document(rows,
+                                                                                   specials):
+        die(f"{FLOATS_DB}: {entry['valuesFile']} disagrees with the recipe")
+    captures = json.loads((FIXTURE_ROOT / entry["capturesFile"]).read_text())
+    if captures["queries"] != FLOATS_API_QUERIES:
+        die(f"{FLOATS_DB}: captured queries drifted from the generator")
+    floats_cross_check(captures, rows, specials)
+
+
+def generate_floats_only() -> int:
+    """Regenerates only floats-db and merges its entry and files into the manifest."""
+    binary = oracle_binary()
+    verify_oracle(binary)
+    target_commit()
+    manifest = json.loads(MANIFEST.read_text())
+    tmp_dir = Path(tempfile.mkdtemp(prefix="lbug-node-scan-floats-"))
+    history_dir = tmp_dir / "cli-history"
+    history_dir.mkdir()
+    entry = generate_floats(binary, history_dir, tmp_dir)
+    manifest["databases"][FLOATS_DB] = entry
+    files = {rel: rec for rel, rec in manifest["files"].items()
+             if (FIXTURE_ROOT / rel).is_file()}
+    record_tree_files(files)
+    manifest["files"] = files
+    MANIFEST.write_text(json.dumps(manifest, indent=1) + "\n")
+    shutil.rmtree(tmp_dir, ignore_errors=True)
+    print(f"generated {FLOATS_DB}: {entry['dbFile']['size']} bytes")
+    return 0
+
+
 def generate() -> int:
     binary = oracle_binary()
     identity = verify_oracle(binary)
@@ -4819,6 +5576,7 @@ def generate() -> int:
     struct_entry, struct_negative_records = generate_struct(binary, history_dir, tmp_dir)
     negatives.extend(struct_negative_records)
     int_entry = generate_int(binary, history_dir, tmp_dir)
+    floats_entry = generate_floats(binary, history_dir, tmp_dir)
 
     multi_size = len(db_bytes_by_name["scan-multi-group-db"])
     if multi_size > MULTI_GROUP_SIZE_BUDGET_BYTES:
@@ -4889,6 +5647,7 @@ def generate() -> int:
     databases[LIST_DB] = list_entry
     databases[STRUCT_DB] = struct_entry
     databases[INT_DB] = int_entry
+    databases[FLOATS_DB] = floats_entry
 
     manifest = {
         "schema": SCHEMA_ID,
@@ -4941,7 +5700,7 @@ def generate() -> int:
             "CONSTANT with zero data pages (startPageIdx = 4294967295); BOOL -> "
             "BOOLEAN_BITPACKING; integers -> INTEGER_BITPACKING unless the frame-of-"
             "reference bit width reaches the full width, which becomes UNCOMPRESSED; "
-            "DOUBLE/FLOAT would take ALP (no fixture column triggers it). String columns "
+            "DOUBLE/FLOAT take CONSTANT, UNCOMPRESSED or ALP (floats-db). String columns "
             "store an index chunk + cumulative-offset chunk + byte data chunk; the "
             "fixtures show index/offset chunks as INTEGER_BITPACKING and the data chunk "
             "as UNCOMPRESSED.",
@@ -5084,6 +5843,7 @@ def check() -> int:
 
     check_struct(manifest)
     check_int(manifest)
+    check_floats(manifest)
 
     budget = manifest["databases"]["scan-multi-group-db"]["sizeBudget"]
     if budget["budgetBytes"] != MULTI_GROUP_SIZE_BUDGET_BYTES:
@@ -5183,7 +5943,7 @@ def main() -> int:
     parser.add_argument("--check", action="store_true", help="verify instead of generate")
     parser.add_argument("--profile", choices=["stage", "mid-scale"], default="stage",
                         help="stage: the stage fixtures; mid-scale: the shared mid-scale database")
-    parser.add_argument("--database", choices=[MSS_DB, LIST_DB, STRUCT_DB, INT_DB],
+    parser.add_argument("--database", choices=[MSS_DB, LIST_DB, STRUCT_DB, INT_DB, FLOATS_DB],
                         help="regenerate only this database and merge it into the manifest")
     args = parser.parse_args()
     if args.profile == "mid-scale":
@@ -5202,8 +5962,14 @@ def main() -> int:
         return generate_struct_only()
     if args.database == INT_DB:
         return generate_int_only()
+    if args.database == FLOATS_DB:
+        return generate_floats_only()
     return generate()
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--floats-api-worker"]:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        print(json.dumps(floats_api_worker(json.loads(sys.stdin.read()))))
+        sys.exit(0)
     sys.exit(main())

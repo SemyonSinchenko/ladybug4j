@@ -11072,6 +11072,1466 @@
      "tuples": 1
     }
    ]
+  },
+  "floats-db": {
+   "description": "F node table (3000 rows, one node group) with an SERIAL key and one FLOAT and one DOUBLE column per codec case; S holds every special value for ORDER BY; R is a relationship table with ALP DOUBLE and FLOAT properties; P has a DOUBLE primary key",
+   "generatedAt": "2026-11-11",
+   "recipe": {
+    "statements": [
+     "CALL threads=1;",
+     "CREATE NODE TABLE F(id SERIAL, d_unc DOUBLE, d_const DOUBLE, d_zero DOUBLE, d_constchild DOUBLE, d_alp DOUBLE, d_noexc DOUBLE, d_manyexc DOUBLE, f_unc FLOAT, f_const FLOAT, f_zero FLOAT, f_constchild FLOAT, f_alp FLOAT, f_noexc FLOAT, f_manyexc FLOAT, PRIMARY KEY(id));",
+     "CREATE NODE TABLE S(id SERIAL, d DOUBLE, f FLOAT, PRIMARY KEY(id));",
+     "CREATE REL TABLE R(FROM F TO F, d DOUBLE, f FLOAT);",
+     "CREATE NODE TABLE P(k DOUBLE, v INT64, PRIMARY KEY(k));",
+     "COPY F(<every column but id>) FROM '<csv of floats_rows()>' (header=false, parallel=false);",
+     "COPY S(d, f) FROM '<csv of floats_specials_rows()>' (header=false, parallel=false);",
+     "COPY R FROM '<csv of floats_rel_rows()>' (header=false, parallel=false);",
+     "CREATE (:P {k: 2.5, v: 0});",
+     "CREATE (:P {k: -1.25, v: 1});",
+     "CREATE (:P {k: 1e300, v: 2});",
+     "CREATE (:P {k: 0.0, v: 3});",
+     "CREATE (:P {k: 3.0, v: 4});",
+     "CHECKPOINT;"
+    ],
+    "rows": 3000,
+    "cases": {
+     "unc": "random finite bit patterns with nulls: too many exceptions for ALP",
+     "const": "one repeated value, no nulls",
+     "zero": "0.0 with -0.0 every 100th row: never constant, an ALP constant child",
+     "constchild": "2.5 with NaN every 50th row: an ALP constant child with exceptions",
+     "alp": "quarter values, special values and a non-decimal value as exceptions, nulls",
+     "noexc": "one-decimal values, no exceptions, no nulls",
+     "manyexc": "quarter values with a non-decimal value every 5th row: exceptions on several pages"
+    },
+    "valueRule": "floats_value, floats_specials_rows and floats_rel_rows in tools/generate-node-scan-fixtures.py; CSV spells NaN as nan/-nan"
+   },
+   "codecChoice": "GetFloatCompressionMetadata (column_chunk_metadata.cpp at v0.22.1): CONSTANT when min == max and the buffer is bitwise constant; UNCOMPRESSED when sampling picks ALP_RD or exceptions * 4 >= values; else ALP",
+   "alpLayout": "data pages from the child codec over INT32 (FLOAT) or INT64 (DOUBLE), then ceil(capacity / floor(4096 / record)) exception pages at the end of the segment; a record is the value then a u32 position (8 bytes for FLOAT, 12 for DOUBLE), never straddling a page",
+   "header": {
+    "storageVersion": 49,
+    "catalogStart": 600,
+    "catalogNumPages": 1,
+    "metadataStart": 646,
+    "metadataNumPages": 3,
+    "databaseId": "e49285e828d7808a5144ac5af6f78d17",
+    "headerFormatVersion": 2,
+    "dataFileNumPages": 649,
+    "fileSize": 2658304,
+    "filePages": 649,
+    "dataFileNumPagesField": "u32 at offset 45; page-zero bytes 49+ are stale uninitialized bytes and must not be decoded"
+   },
+   "dbFile": {
+    "path": "floats-db/floats-db",
+    "size": 2658304,
+    "sha256": "0bd5fa9b3cc4f682bb740ce856a4cca7c3858e6e05d571f11398f6a833ef06ef"
+   },
+   "walOrShadowFiles": [],
+   "reproducibility": {
+    "excludedByteRanges": [
+     {
+      "range": [
+       28,
+       44
+      ],
+      "reason": "header databaseID UUID"
+     },
+     {
+      "range": [
+       49,
+       4096
+      ],
+      "reason": "stale uninitialized bytes of header page zero"
+     },
+     {
+      "range": [
+       2457600,
+       2461696
+      ],
+      "reason": "catalog pages: uninitialized compression-metadata padding for 16-bit fields"
+     },
+     {
+      "range": [
+       2572288,
+       2584576
+      ],
+      "reason": "free page range [628, 631) on the page manager's free list"
+     },
+     {
+      "range": [
+       2646016,
+       2658304
+      ],
+      "reason": "metadata pages: the same compression-metadata padding"
+     }
+    ],
+    "verifiedAtGeneration": "a second build from the same recipe matched every byte outside the excluded ranges"
+   },
+   "tables": {
+    "F": {
+     "tableID": 0,
+     "properties": [
+      {
+       "columnID": 0,
+       "propertyID": 0,
+       "name": "id",
+       "logicalType": "SERIAL",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 1,
+       "propertyID": 1,
+       "name": "d_unc",
+       "logicalType": "DOUBLE",
+       "physicalType": "DOUBLE"
+      },
+      {
+       "columnID": 2,
+       "propertyID": 2,
+       "name": "d_const",
+       "logicalType": "DOUBLE",
+       "physicalType": "DOUBLE"
+      },
+      {
+       "columnID": 3,
+       "propertyID": 3,
+       "name": "d_zero",
+       "logicalType": "DOUBLE",
+       "physicalType": "DOUBLE"
+      },
+      {
+       "columnID": 4,
+       "propertyID": 4,
+       "name": "d_constchild",
+       "logicalType": "DOUBLE",
+       "physicalType": "DOUBLE"
+      },
+      {
+       "columnID": 5,
+       "propertyID": 5,
+       "name": "d_alp",
+       "logicalType": "DOUBLE",
+       "physicalType": "DOUBLE"
+      },
+      {
+       "columnID": 6,
+       "propertyID": 6,
+       "name": "d_noexc",
+       "logicalType": "DOUBLE",
+       "physicalType": "DOUBLE"
+      },
+      {
+       "columnID": 7,
+       "propertyID": 7,
+       "name": "d_manyexc",
+       "logicalType": "DOUBLE",
+       "physicalType": "DOUBLE"
+      },
+      {
+       "columnID": 8,
+       "propertyID": 8,
+       "name": "f_unc",
+       "logicalType": "FLOAT",
+       "physicalType": "FLOAT"
+      },
+      {
+       "columnID": 9,
+       "propertyID": 9,
+       "name": "f_const",
+       "logicalType": "FLOAT",
+       "physicalType": "FLOAT"
+      },
+      {
+       "columnID": 10,
+       "propertyID": 10,
+       "name": "f_zero",
+       "logicalType": "FLOAT",
+       "physicalType": "FLOAT"
+      },
+      {
+       "columnID": 11,
+       "propertyID": 11,
+       "name": "f_constchild",
+       "logicalType": "FLOAT",
+       "physicalType": "FLOAT"
+      },
+      {
+       "columnID": 12,
+       "propertyID": 12,
+       "name": "f_alp",
+       "logicalType": "FLOAT",
+       "physicalType": "FLOAT"
+      },
+      {
+       "columnID": 13,
+       "propertyID": 13,
+       "name": "f_noexc",
+       "logicalType": "FLOAT",
+       "physicalType": "FLOAT"
+      },
+      {
+       "columnID": 14,
+       "propertyID": 14,
+       "name": "f_manyexc",
+       "logicalType": "FLOAT",
+       "physicalType": "FLOAT"
+      }
+     ],
+     "numNodeGroups": 1,
+     "cardinality": 3000,
+     "columnStats": [
+      {
+       "columnID": 0,
+       "name": "id",
+       "logicalType": "SERIAL",
+       "hasHll": true,
+       "range": {
+        "minBits": "0000000000000000",
+        "maxBits": "40a76e0000000000",
+        "min": 0.0,
+        "max": 2999.0
+       }
+      },
+      {
+       "columnID": 1,
+       "name": "d_unc",
+       "logicalType": "DOUBLE",
+       "hasHll": true,
+       "range": {
+        "minBits": "ffeca725b77b13b5",
+        "maxBits": "7fe95d791eb05cb5",
+        "min": -1.6096611328176651e+308,
+        "max": 1.4249599679410104e+308
+       }
+      },
+      {
+       "columnID": 2,
+       "name": "d_const",
+       "logicalType": "DOUBLE",
+       "hasHll": true,
+       "range": {
+        "minBits": "3ff4000000000000",
+        "maxBits": "3ff4000000000000",
+        "min": 1.25,
+        "max": 1.25
+       }
+      },
+      {
+       "columnID": 3,
+       "name": "d_zero",
+       "logicalType": "DOUBLE",
+       "hasHll": true,
+       "range": {
+        "minBits": "8000000000000000",
+        "maxBits": "8000000000000000",
+        "min": -0.0,
+        "max": -0.0
+       }
+      },
+      {
+       "columnID": 4,
+       "name": "d_constchild",
+       "logicalType": "DOUBLE",
+       "hasHll": true,
+       "range": {
+        "minBits": "4004000000000000",
+        "maxBits": "4004000000000000",
+        "min": 2.5,
+        "max": 2.5
+       }
+      },
+      {
+       "columnID": 5,
+       "name": "d_alp",
+       "logicalType": "DOUBLE",
+       "hasHll": true,
+       "range": {
+        "minBits": "fff0000000000000",
+        "maxBits": "7ff0000000000000"
+       }
+      },
+      {
+       "columnID": 6,
+       "name": "d_noexc",
+       "logicalType": "DOUBLE",
+       "hasHll": true,
+       "range": {
+        "minBits": "0000000000000000",
+        "maxBits": "4058f9999999999a",
+        "min": 0.0,
+        "max": 99.9
+       }
+      },
+      {
+       "columnID": 7,
+       "name": "d_manyexc",
+       "logicalType": "DOUBLE",
+       "hasHll": true,
+       "range": {
+        "minBits": "0000000000000000",
+        "maxBits": "40a76caaaaaaaaab",
+        "min": 0.0,
+        "max": 2998.3333333333335
+       }
+      },
+      {
+       "columnID": 8,
+       "name": "f_unc",
+       "logicalType": "FLOAT",
+       "hasHll": true,
+       "range": {
+        "minBits": "c7e5c11dc0000000",
+        "maxBits": "47efbe62e0000000",
+        "min": -2.313320368549293e+38,
+        "max": 3.3755687756562856e+38
+       }
+      },
+      {
+       "columnID": 9,
+       "name": "f_const",
+       "logicalType": "FLOAT",
+       "hasHll": true,
+       "range": {
+        "minBits": "3ff4000000000000",
+        "maxBits": "3ff4000000000000",
+        "min": 1.25,
+        "max": 1.25
+       }
+      },
+      {
+       "columnID": 10,
+       "name": "f_zero",
+       "logicalType": "FLOAT",
+       "hasHll": true,
+       "range": {
+        "minBits": "8000000000000000",
+        "maxBits": "8000000000000000",
+        "min": -0.0,
+        "max": -0.0
+       }
+      },
+      {
+       "columnID": 11,
+       "name": "f_constchild",
+       "logicalType": "FLOAT",
+       "hasHll": true,
+       "range": {
+        "minBits": "4004000000000000",
+        "maxBits": "4004000000000000",
+        "min": 2.5,
+        "max": 2.5
+       }
+      },
+      {
+       "columnID": 12,
+       "name": "f_alp",
+       "logicalType": "FLOAT",
+       "hasHll": true,
+       "range": {
+        "minBits": "7ff8000000000000",
+        "maxBits": "7ff8000000000000"
+       }
+      },
+      {
+       "columnID": 13,
+       "name": "f_noexc",
+       "logicalType": "FLOAT",
+       "hasHll": true,
+       "range": {
+        "minBits": "0000000000000000",
+        "maxBits": "4058f999a0000000",
+        "min": 0.0,
+        "max": 99.9000015258789
+       }
+      },
+      {
+       "columnID": 14,
+       "name": "f_manyexc",
+       "logicalType": "FLOAT",
+       "hasHll": true,
+       "range": {
+        "minBits": "0000000000000000",
+        "maxBits": "40a76caaa0000000",
+        "min": 0.0,
+        "max": 2998.333251953125
+       }
+      }
+     ],
+     "indexInfos": [
+      {
+       "name": "_PK",
+       "type": "HASH",
+       "tableID": 0,
+       "columnIDs": [
+        0
+       ],
+       "keyDataTypes": [
+        2
+       ],
+       "isPrimary": true,
+       "isBuilt": true,
+       "storageInfoSize": 8
+      }
+     ],
+     "nodeGroups": [
+      {
+       "nodeGroupIdx": 0,
+       "startRowIdxInTable": 0,
+       "numRows": 3000,
+       "numColumns": 15,
+       "startRowIdxInGroup": 0,
+       "versionInfo": {
+        "numVectors": 0,
+        "entries": []
+       },
+       "columns": [
+        {
+         "columnID": 0,
+         "name": "id",
+         "logicalType": "SERIAL",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 1,
+           "numPages": 2,
+           "numValues": 3000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "b70b0000000000000000000000000000",
+           "min": 0,
+           "max": 2999,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 3000,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 3000
+        },
+        {
+         "columnID": 1,
+         "name": "d_unc",
+         "logicalType": "DOUBLE",
+         "physicalType": "DOUBLE",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 3,
+           "numPages": 6,
+           "numValues": 3000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "b5137bb725a7ecff0000000000000000",
+           "maxHex": "b55cb01e795de97f0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 9,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000
+        },
+        {
+         "columnID": 2,
+         "name": "d_const",
+         "logicalType": "DOUBLE",
+         "physicalType": "DOUBLE",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 3000,
+           "codec": 3,
+           "codecName": "CONSTANT",
+           "minHex": "000000000000f43f0000000000000000",
+           "maxHex": "000000000000f43f0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 3000,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 3000
+        },
+        {
+         "columnID": 3,
+         "name": "d_zero",
+         "logicalType": "DOUBLE",
+         "physicalType": "DOUBLE",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 10,
+           "numPages": 2,
+           "numValues": 3000,
+           "codec": 4,
+           "codecName": "ALP",
+           "minHex": "00000000000000800000000000000000",
+           "maxHex": "00000000000000800000000000000000",
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 3000,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 3000
+        },
+        {
+         "columnID": 4,
+         "name": "d_constchild",
+         "logicalType": "DOUBLE",
+         "physicalType": "DOUBLE",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 12,
+           "numPages": 2,
+           "numValues": 3000,
+           "codec": 4,
+           "codecName": "ALP",
+           "minHex": "00000000000004400000000000000000",
+           "maxHex": "00000000000004400000000000000000",
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 3000,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 3000
+        },
+        {
+         "columnID": 5,
+         "name": "d_alp",
+         "logicalType": "DOUBLE",
+         "physicalType": "DOUBLE",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 14,
+           "numPages": 4,
+           "numValues": 3000,
+           "codec": 4,
+           "codecName": "ALP",
+           "minHex": "000000000000f0ff0000000000000000",
+           "maxHex": "000000000000f07f0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 18,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000
+        },
+        {
+         "columnID": 6,
+         "name": "d_noexc",
+         "logicalType": "DOUBLE",
+         "physicalType": "DOUBLE",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 19,
+           "numPages": 1,
+           "numValues": 3000,
+           "codec": 4,
+           "codecName": "ALP",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "9a99999999f958400000000000000000",
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 3000,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 3000
+        },
+        {
+         "columnID": 7,
+         "name": "d_manyexc",
+         "logicalType": "DOUBLE",
+         "physicalType": "DOUBLE",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 20,
+           "numPages": 6,
+           "numValues": 3000,
+           "codec": 4,
+           "codecName": "ALP",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "abaaaaaaaa6ca7400000000000000000",
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 3000,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 3000
+        },
+        {
+         "columnID": 8,
+         "name": "f_unc",
+         "logicalType": "FLOAT",
+         "physicalType": "FLOAT",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 26,
+           "numPages": 3,
+           "numValues": 3000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "000000c01dc1e5c70000000000000000",
+           "maxHex": "000000e062beef470000000000000000",
+           "nullChunk": {
+            "startPageIdx": 29,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000
+        },
+        {
+         "columnID": 9,
+         "name": "f_const",
+         "logicalType": "FLOAT",
+         "physicalType": "FLOAT",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 3000,
+           "codec": 3,
+           "codecName": "CONSTANT",
+           "minHex": "000000000000f43f0000000000000000",
+           "maxHex": "000000000000f43f0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 3000,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 3000
+        },
+        {
+         "columnID": 10,
+         "name": "f_zero",
+         "logicalType": "FLOAT",
+         "physicalType": "FLOAT",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 30,
+           "numPages": 2,
+           "numValues": 3000,
+           "codec": 4,
+           "codecName": "ALP",
+           "minHex": "00000000000000800000000000000000",
+           "maxHex": "00000000000000800000000000000000",
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 3000,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 3000
+        },
+        {
+         "columnID": 11,
+         "name": "f_constchild",
+         "logicalType": "FLOAT",
+         "physicalType": "FLOAT",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 32,
+           "numPages": 2,
+           "numValues": 3000,
+           "codec": 4,
+           "codecName": "ALP",
+           "minHex": "00000000000004400000000000000000",
+           "maxHex": "00000000000004400000000000000000",
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 3000,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 3000
+        },
+        {
+         "columnID": 12,
+         "name": "f_alp",
+         "logicalType": "FLOAT",
+         "physicalType": "FLOAT",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 34,
+           "numPages": 3,
+           "numValues": 3000,
+           "codec": 4,
+           "codecName": "ALP",
+           "minHex": "000000000000f0ff0000000000000000",
+           "maxHex": "000000000000f07f0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 37,
+            "numPages": 1,
+            "numValues": 3000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 3000
+        },
+        {
+         "columnID": 13,
+         "name": "f_noexc",
+         "logicalType": "FLOAT",
+         "physicalType": "FLOAT",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 38,
+           "numPages": 1,
+           "numValues": 3000,
+           "codec": 4,
+           "codecName": "ALP",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "000000a099f958400000000000000000",
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 3000,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 3000
+        },
+        {
+         "columnID": 14,
+         "name": "f_manyexc",
+         "logicalType": "FLOAT",
+         "physicalType": "FLOAT",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 39,
+           "numPages": 4,
+           "numValues": 3000,
+           "codec": 4,
+           "codecName": "ALP",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "000000a0aa6ca7400000000000000000",
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 3000,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 3000
+        }
+       ]
+      }
+     ]
+    },
+    "S": {
+     "tableID": 1,
+     "properties": [
+      {
+       "columnID": 0,
+       "propertyID": 0,
+       "name": "id",
+       "logicalType": "SERIAL",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 1,
+       "propertyID": 1,
+       "name": "d",
+       "logicalType": "DOUBLE",
+       "physicalType": "DOUBLE"
+      },
+      {
+       "columnID": 2,
+       "propertyID": 2,
+       "name": "f",
+       "logicalType": "FLOAT",
+       "physicalType": "FLOAT"
+      }
+     ],
+     "numNodeGroups": 1,
+     "cardinality": 13,
+     "columnStats": [
+      {
+       "columnID": 0,
+       "name": "id",
+       "logicalType": "SERIAL",
+       "hasHll": true,
+       "range": {
+        "minBits": "0000000000000000",
+        "maxBits": "4028000000000000",
+        "min": 0.0,
+        "max": 12.0
+       }
+      },
+      {
+       "columnID": 1,
+       "name": "d",
+       "logicalType": "DOUBLE",
+       "hasHll": true,
+       "range": {
+        "minBits": "7ff8000000000000",
+        "maxBits": "7ff8000000000000"
+       }
+      },
+      {
+       "columnID": 2,
+       "name": "f",
+       "logicalType": "FLOAT",
+       "hasHll": true,
+       "range": {
+        "minBits": "7ff8000000000000",
+        "maxBits": "7ff8000000000000"
+       }
+      }
+     ],
+     "indexInfos": [
+      {
+       "name": "_PK",
+       "type": "HASH",
+       "tableID": 1,
+       "columnIDs": [
+        0
+       ],
+       "keyDataTypes": [
+        2
+       ],
+       "isPrimary": true,
+       "isBuilt": true,
+       "storageInfoSize": 8
+      }
+     ],
+     "nodeGroups": [
+      {
+       "nodeGroupIdx": 0,
+       "startRowIdxInTable": 0,
+       "numRows": 13,
+       "numColumns": 3,
+       "startRowIdxInGroup": 0,
+       "versionInfo": {
+        "numVectors": 0,
+        "entries": []
+       },
+       "columns": [
+        {
+         "columnID": 0,
+         "name": "id",
+         "logicalType": "SERIAL",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 564,
+           "numPages": 1,
+           "numValues": 13,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "0c000000000000000000000000000000",
+           "min": 0,
+           "max": 12,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 13,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 13
+        },
+        {
+         "columnID": 1,
+         "name": "d",
+         "logicalType": "DOUBLE",
+         "physicalType": "DOUBLE",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 565,
+           "numPages": 1,
+           "numValues": 13,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "000000000000f0ff0000000000000000",
+           "maxHex": "000000000000f07f0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 566,
+            "numPages": 1,
+            "numValues": 13,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 13
+        },
+        {
+         "columnID": 2,
+         "name": "f",
+         "logicalType": "FLOAT",
+         "physicalType": "FLOAT",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 567,
+           "numPages": 1,
+           "numValues": 13,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "000000000000f0ff0000000000000000",
+           "maxHex": "000000000000f07f0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 568,
+            "numPages": 1,
+            "numValues": 13,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 13
+        }
+       ]
+      }
+     ]
+    },
+    "P": {
+     "tableID": 4,
+     "properties": [
+      {
+       "columnID": 0,
+       "propertyID": 0,
+       "name": "k",
+       "logicalType": "DOUBLE",
+       "physicalType": "DOUBLE"
+      },
+      {
+       "columnID": 1,
+       "propertyID": 1,
+       "name": "v",
+       "logicalType": "INT64",
+       "physicalType": "INT64"
+      }
+     ],
+     "numNodeGroups": 1,
+     "cardinality": 5,
+     "columnStats": [
+      {
+       "columnID": 0,
+       "name": "k",
+       "logicalType": "DOUBLE",
+       "hasHll": true,
+       "range": {
+        "minBits": "bff4000000000000",
+        "maxBits": "7e37e43c8800759c",
+        "min": -1.25,
+        "max": 1e+300
+       }
+      },
+      {
+       "columnID": 1,
+       "name": "v",
+       "logicalType": "INT64",
+       "hasHll": true,
+       "range": {
+        "minBits": "0000000000000000",
+        "maxBits": "4010000000000000",
+        "min": 0.0,
+        "max": 4.0
+       }
+      }
+     ],
+     "indexInfos": [
+      {
+       "name": "_PK",
+       "type": "HASH",
+       "tableID": 4,
+       "columnIDs": [
+        0
+       ],
+       "keyDataTypes": [
+        11
+       ],
+       "isPrimary": true,
+       "isBuilt": true,
+       "storageInfoSize": 8
+      }
+     ],
+     "nodeGroups": [
+      {
+       "nodeGroupIdx": 0,
+       "startRowIdxInTable": 0,
+       "numRows": 5,
+       "numColumns": 2,
+       "startRowIdxInGroup": 0,
+       "versionInfo": {
+        "numVectors": 0,
+        "entries": []
+       },
+       "columns": [
+        {
+         "columnID": 0,
+         "name": "k",
+         "logicalType": "DOUBLE",
+         "physicalType": "DOUBLE",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 601,
+           "numPages": 2,
+           "numValues": 5,
+           "codec": 4,
+           "codecName": "ALP",
+           "minHex": "000000000000f4bf0000000000000000",
+           "maxHex": "9c7500883ce4377e0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 5,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 5
+        },
+        {
+         "columnID": 1,
+         "name": "v",
+         "logicalType": "INT64",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 603,
+           "numPages": 1,
+           "numValues": 5,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "04000000000000000000000000000000",
+           "min": 0,
+           "max": 4,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 5,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 5
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "chunkFacts": {
+    "F": {
+     "d_unc": {
+      "type": "DOUBLE",
+      "segments": [
+       {
+        "codec": "UNCOMPRESSED",
+        "numValues": 3000,
+        "numPages": 6,
+        "nullCount": 273
+       }
+      ]
+     },
+     "d_const": {
+      "type": "DOUBLE",
+      "segments": [
+       {
+        "codec": "CONSTANT",
+        "numValues": 3000,
+        "numPages": 0,
+        "nullCount": 0,
+        "constantBits": "3ff4000000000000"
+       }
+      ]
+     },
+     "d_zero": {
+      "type": "DOUBLE",
+      "segments": [
+       {
+        "codec": "ALP",
+        "numValues": 3000,
+        "numPages": 2,
+        "nullCount": 0,
+        "exponent": 18,
+        "factor": 18,
+        "exceptionCount": 30,
+        "exceptionCapacity": 32,
+        "exceptionPages": 1,
+        "childCodec": "CONSTANT",
+        "algorithmOffset": 2646455
+       }
+      ]
+     },
+     "d_constchild": {
+      "type": "DOUBLE",
+      "segments": [
+       {
+        "codec": "ALP",
+        "numValues": 3000,
+        "numPages": 2,
+        "nullCount": 0,
+        "exponent": 18,
+        "factor": 17,
+        "exceptionCount": 60,
+        "exceptionCapacity": 64,
+        "exceptionPages": 1,
+        "childCodec": "CONSTANT",
+        "algorithmOffset": 2646610
+       }
+      ]
+     },
+     "d_alp": {
+      "type": "DOUBLE",
+      "segments": [
+       {
+        "codec": "ALP",
+        "numValues": 3000,
+        "numPages": 4,
+        "nullCount": 273,
+        "exponent": 14,
+        "factor": 12,
+        "exceptionCount": 290,
+        "exceptionCapacity": 512,
+        "exceptionPages": 2,
+        "childCodec": "INTEGER_BITPACKING",
+        "algorithmOffset": 2646765
+       }
+      ]
+     },
+     "d_noexc": {
+      "type": "DOUBLE",
+      "segments": [
+       {
+        "codec": "ALP",
+        "numValues": 3000,
+        "numPages": 1,
+        "nullCount": 0,
+        "exponent": 14,
+        "factor": 13,
+        "exceptionCount": 0,
+        "exceptionCapacity": 0,
+        "exceptionPages": 0,
+        "childCodec": "INTEGER_BITPACKING",
+        "algorithmOffset": 2646920
+       }
+      ]
+     },
+     "d_manyexc": {
+      "type": "DOUBLE",
+      "segments": [
+       {
+        "codec": "ALP",
+        "numValues": 3000,
+        "numPages": 6,
+        "nullCount": 0,
+        "exponent": 16,
+        "factor": 14,
+        "exceptionCount": 600,
+        "exceptionCapacity": 1024,
+        "exceptionPages": 4,
+        "childCodec": "INTEGER_BITPACKING",
+        "algorithmOffset": 2647075
+       }
+      ]
+     },
+     "f_unc": {
+      "type": "FLOAT",
+      "segments": [
+       {
+        "codec": "UNCOMPRESSED",
+        "numValues": 3000,
+        "numPages": 3,
+        "nullCount": 273
+       }
+      ]
+     },
+     "f_const": {
+      "type": "FLOAT",
+      "segments": [
+       {
+        "codec": "CONSTANT",
+        "numValues": 3000,
+        "numPages": 0,
+        "nullCount": 0,
+        "constantBits": "3fa00000"
+       }
+      ]
+     },
+     "f_zero": {
+      "type": "FLOAT",
+      "segments": [
+       {
+        "codec": "ALP",
+        "numValues": 3000,
+        "numPages": 2,
+        "nullCount": 0,
+        "exponent": 10,
+        "factor": 10,
+        "exceptionCount": 30,
+        "exceptionCapacity": 32,
+        "exceptionPages": 1,
+        "childCodec": "CONSTANT",
+        "algorithmOffset": 2647454
+       }
+      ]
+     },
+     "f_constchild": {
+      "type": "FLOAT",
+      "segments": [
+       {
+        "codec": "ALP",
+        "numValues": 3000,
+        "numPages": 2,
+        "nullCount": 0,
+        "exponent": 10,
+        "factor": 9,
+        "exceptionCount": 60,
+        "exceptionCapacity": 64,
+        "exceptionPages": 1,
+        "childCodec": "CONSTANT",
+        "algorithmOffset": 2647609
+       }
+      ]
+     },
+     "f_alp": {
+      "type": "FLOAT",
+      "segments": [
+       {
+        "codec": "ALP",
+        "numValues": 3000,
+        "numPages": 3,
+        "nullCount": 273,
+        "exponent": 4,
+        "factor": 2,
+        "exceptionCount": 291,
+        "exceptionCapacity": 512,
+        "exceptionPages": 1,
+        "childCodec": "INTEGER_BITPACKING",
+        "algorithmOffset": 2647764
+       }
+      ]
+     },
+     "f_noexc": {
+      "type": "FLOAT",
+      "segments": [
+       {
+        "codec": "ALP",
+        "numValues": 3000,
+        "numPages": 1,
+        "nullCount": 0,
+        "exponent": 6,
+        "factor": 5,
+        "exceptionCount": 0,
+        "exceptionCapacity": 0,
+        "exceptionPages": 0,
+        "childCodec": "INTEGER_BITPACKING",
+        "algorithmOffset": 2647919
+       }
+      ]
+     },
+     "f_manyexc": {
+      "type": "FLOAT",
+      "segments": [
+       {
+        "codec": "ALP",
+        "numValues": 3000,
+        "numPages": 4,
+        "nullCount": 0,
+        "exponent": 6,
+        "factor": 4,
+        "exceptionCount": 600,
+        "exceptionCapacity": 1024,
+        "exceptionPages": 2,
+        "childCodec": "INTEGER_BITPACKING",
+        "algorithmOffset": 2648074
+       }
+      ]
+     }
+    },
+    "S": {
+     "d": {
+      "type": "DOUBLE",
+      "segments": [
+       {
+        "codec": "UNCOMPRESSED",
+        "numValues": 13,
+        "numPages": 1,
+        "nullCount": 1
+       }
+      ]
+     },
+     "f": {
+      "type": "FLOAT",
+      "segments": [
+       {
+        "codec": "UNCOMPRESSED",
+        "numValues": 13,
+        "numPages": 1,
+        "nullCount": 1
+       }
+      ]
+     }
+    },
+    "R": {
+     "DOUBLE": {
+      "forward": {
+       "segments": [
+        {
+         "codec": "ALP",
+         "numValues": 3750,
+         "numPages": 3,
+         "nullCount": 981,
+         "exponent": 14,
+         "factor": 12,
+         "exceptionCount": 98,
+         "exceptionCapacity": 128,
+         "exceptionPages": 1,
+         "childCodec": "INTEGER_BITPACKING"
+        }
+       ]
+      },
+      "backward": {
+       "segments": [
+        {
+         "codec": "ALP",
+         "numValues": 3750,
+         "numPages": 3,
+         "nullCount": 981,
+         "exponent": 14,
+         "factor": 12,
+         "exceptionCount": 98,
+         "exceptionCapacity": 128,
+         "exceptionPages": 1,
+         "childCodec": "INTEGER_BITPACKING"
+        }
+       ]
+      }
+     },
+     "FLOAT": {
+      "forward": {
+       "segments": [
+        {
+         "codec": "ALP",
+         "numValues": 3750,
+         "numPages": 3,
+         "nullCount": 981,
+         "exponent": 6,
+         "factor": 4,
+         "exceptionCount": 210,
+         "exceptionCapacity": 256,
+         "exceptionPages": 1,
+         "childCodec": "INTEGER_BITPACKING"
+        }
+       ]
+      },
+      "backward": {
+       "segments": [
+        {
+         "codec": "ALP",
+         "numValues": 3750,
+         "numPages": 3,
+         "nullCount": 981,
+         "exponent": 6,
+         "factor": 4,
+         "exceptionCount": 210,
+         "exceptionCapacity": 256,
+         "exceptionPages": 1,
+         "childCodec": "INTEGER_BITPACKING"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "valuesFile": "floats-db/expected-values.json",
+   "capturesFile": "floats-db/api-captures.json"
   }
  },
  "negatives": [
@@ -12113,11 +13573,23 @@
   "int-widths-db/table-info-I.txt": {
    "sha256": "f1b4db515fe500ebf9d1aeaa820b79b7ed607cd4638910fc5fb40c63b838e4aa",
    "size": 1138
+  },
+  "floats-db/api-captures.json": {
+   "sha256": "9cb3977cb1350490809af6f5024408312b9b6ce15e551702055ae8f3c1e95ed4",
+   "size": 239331
+  },
+  "floats-db/expected-values.json": {
+   "sha256": "5f66310ecce7dc717d2696bc66ac66b79f8b7d2b95b7818a564787565b0e8c69",
+   "size": 646006
+  },
+  "floats-db/floats-db": {
+   "sha256": "0bd5fa9b3cc4f682bb740ce856a4cca7c3858e6e05d571f11398f6a833ef06ef",
+   "size": 2658304
   }
  },
  "notes": [
   "On-disk chunked groups at tag v0.22.1: a checkpointed node table serializes ONE ChunkedNodeGroup per node group (NodeGroup::serialize asserts chunkedGroups.getNumGroups() == 1) whose columns hold the whole node group split into per-column segments of at most MAX_SEGMENT_SIZE = 262144 bytes (ColumnChunkData::split). The 2,048-row CHUNKED_NODE_GROUP_CAPACITY survives as the version-info vector size and the scan morsel size, not as an on-disk grouping; the coverage checks treat vector boundaries as the chunked-group boundaries relevant to scanning.",
-  "Codec selection at tag v0.22.1 (GetCompressionMetadata): min == max -> CONSTANT with zero data pages (startPageIdx = 4294967295); BOOL -> BOOLEAN_BITPACKING; integers -> INTEGER_BITPACKING unless the frame-of-reference bit width reaches the full width, which becomes UNCOMPRESSED; DOUBLE/FLOAT would take ALP (no fixture column triggers it). String columns store an index chunk + cumulative-offset chunk + byte data chunk; the fixtures show index/offset chunks as INTEGER_BITPACKING and the data chunk as UNCOMPRESSED.",
+  "Codec selection at tag v0.22.1 (GetCompressionMetadata): min == max -> CONSTANT with zero data pages (startPageIdx = 4294967295); BOOL -> BOOLEAN_BITPACKING; integers -> INTEGER_BITPACKING unless the frame-of-reference bit width reaches the full width, which becomes UNCOMPRESSED; DOUBLE/FLOAT take CONSTANT, UNCOMPRESSED or ALP (floats-db). String columns store an index chunk + cumulative-offset chunk + byte data chunk; the fixtures show index/offset chunks as INTEGER_BITPACKING and the data chunk as UNCOMPRESSED.",
   "The CONSTANT-with-nulls column k relies on the native constant analysis seeing the repeated value in every slot (null slots keep the last evaluated value of the batch vector); the generator asserts the resulting codec, so a behavior change fails generation instead of shipping wrong fixtures.",
   "Native null side-chunks store bit 1 = null; Arrow polarity (bit 1 = valid) is the inverse. decodedNullCount values in the manifest count native nulls.",
   "Oracle captures are read-only (-r), progress-bar-free (-b) sessions in CSV output mode. NULL renders as a quoted-empty CSV field; the corpora contain no empty strings, so quoted-empty is unambiguous. Booleans render True/False, dates render as ISO-8601 calendar dates, and internal ids render as <tableID>:<offset>.",

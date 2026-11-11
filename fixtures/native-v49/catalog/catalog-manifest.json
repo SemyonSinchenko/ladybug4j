@@ -8261,6 +8261,18 @@
     "int-widths-schema-only-db/native-table-info-T.csv": {
       "sha256": "d1f2dc959d83019d4dd5b561d35b7b6d8a5e9a7d27dbd80bfc2e331d068ce36f",
       "size": 98
+    },
+    "float-types-schema-only-db/catalog.bin": {
+      "sha256": "0631fbddfd307d254956872a44e72c6cc711e3a9b67c143ed05fdc5e53b54399",
+      "size": 4096
+    },
+    "float-types-schema-only-db/metadata.bin": {
+      "sha256": "4fbe3f02795d2baf5600ccfbd442ef0e0e4da582182b4cd8fb6d26e546701e40",
+      "size": 8192
+    },
+    "float-types-schema-only-db/native-table-info-T.csv": {
+      "sha256": "01782e1cec4a26475a76691878987fc44fafc41a64b7b57c94261b68bdc009c8",
+      "size": 76
     }
   },
   "notes": [
@@ -8551,6 +8563,54 @@
       ],
       "exitCode": 0,
       "file": "int-widths-schema-only-db/native-table-info-T.csv"
+    }
+  },
+  "floatTypes": {
+    "database": "float-types-schema-only-db",
+    "description": "the floating-type binder schema: one node table T with a SERIAL primary key, FLOAT and DOUBLE properties and integer properties, with no rows",
+    "statements": [
+      "CREATE NODE TABLE T(id SERIAL, i64 INT64, i32 INT32, i8 INT8, u64 UINT64, f FLOAT, d DOUBLE, PRIMARY KEY(id));"
+    ],
+    "header": {
+      "storageVersion": 49,
+      "catalogStart": 1,
+      "catalogNumPages": 1,
+      "metadataStart": 2,
+      "metadataNumPages": 2,
+      "databaseId": "6ab2ee31ec84d08d4c42d1b1006059f9",
+      "headerFormatVersion": 2,
+      "dataFileNumPages": 4,
+      "fileSize": 16384,
+      "filePages": 4,
+      "trailingStalePages": 0,
+      "dataFileNumPagesField": "u32 at offset 45; page-zero bytes 49+ are stale uninitialized bytes and must not be decoded"
+    },
+    "dbFile": {
+      "size": 16384,
+      "sha256": "d185aa1d6114d83ad008f80c10bb2a9bef9c9bb399e5e7bb8261cbe5c6e42b33"
+    },
+    "walOrShadowFiles": [],
+    "table": "T",
+    "nativeTypeNames": {
+      "id": "SERIAL",
+      "i64": "INT64",
+      "i32": "INT32",
+      "i8": "INT8",
+      "u64": "UINT64",
+      "f": "FLOAT",
+      "d": "DOUBLE"
+    },
+    "nativeCapture": {
+      "statement": "CALL table_info('T') RETURN name, type;",
+      "cliFlags": [
+        "-m",
+        "csv",
+        "-s",
+        "-b",
+        "-r"
+      ],
+      "exitCode": 0,
+      "file": "float-types-schema-only-db/native-table-info-T.csv"
     }
   }
 }

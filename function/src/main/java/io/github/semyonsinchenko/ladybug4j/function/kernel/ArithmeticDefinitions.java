@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function.kernel;
 
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingMath;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 
 /**
@@ -11,6 +12,9 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueExceptio
  * native's unchecked {@code -input} does, so it has no failure method. Failure messages print
  * unsigned operands as unsigned decimals. A {@code short} or {@code byte} conditional casts its
  * literal arm, because the generated-stage compiler types {@code c ? 1 : x} as {@code int}.
+ *
+ * <p>The {@code Float} and {@code Double} overloads and {@code ^} are native's unchecked IEEE
+ * arithmetic and have no failure methods.
  *
  * <p>A definition never traps: overflow is detected with sign tests or {@code Math.multiplyHigh},
  * and a zero divisor or {@code INT64} minimum over {@code -1} is replaced by a divisor of 1 after
@@ -677,5 +681,63 @@ public final class ArithmeticDefinitions {
   /** Unsigned negation wraps modulo 2^8, as native's unchecked {@code -input}. */
   public static byte negateUInt8(byte operand) {
     return (byte) -operand;
+  }
+
+  // Floating arithmetic (change 122): IEEE and unchecked, as native's; division by zero gives an
+  // infinity or NaN. % is C fmod with its NaN results (FloatingMath). With two NaN operands x86-64
+  // SSE returns the left one quieted, but Java leaves the operand order of a commutative operation
+  // to the JIT, so a NaN left operand is returned explicitly: left + left is that NaN quieted.
+
+  public static float addFloat(float left, float right) {
+    return left != left ? left + left : left + right;
+  }
+
+  public static float subtractFloat(float left, float right) {
+    return left != left ? left + left : left - right;
+  }
+
+  public static float multiplyFloat(float left, float right) {
+    return left != left ? left + left : left * right;
+  }
+
+  public static float divideFloat(float left, float right) {
+    return left != left ? left + left : left / right;
+  }
+
+  public static float moduloFloat(float left, float right) {
+    return FloatingMath.modulo(left, right);
+  }
+
+  public static float negateFloat(float operand) {
+    return -operand;
+  }
+
+  public static double addDouble(double left, double right) {
+    return left != left ? left + left : left + right;
+  }
+
+  public static double subtractDouble(double left, double right) {
+    return left != left ? left + left : left - right;
+  }
+
+  public static double multiplyDouble(double left, double right) {
+    return left != left ? left + left : left * right;
+  }
+
+  public static double divideDouble(double left, double right) {
+    return left != left ? left + left : left / right;
+  }
+
+  public static double moduloDouble(double left, double right) {
+    return FloatingMath.modulo(left, right);
+  }
+
+  public static double negateDouble(double operand) {
+    return -operand;
+  }
+
+  /** Native {@code ^} over {@code DOUBLE}: glibc {@code pow}, see {@link FloatingMath#power}. */
+  public static double powerDouble(double left, double right) {
+    return FloatingMath.power(left, right);
   }
 }

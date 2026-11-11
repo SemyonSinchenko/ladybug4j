@@ -115,7 +115,7 @@ class IntegerWidthBindingTest {
         List.of(
             "RETURN CAST('1' AS INT8)",
             "RETURN CAST(1 AS STRING)",
-            "RETURN CAST(1 AS DOUBLE)",
+            "RETURN CAST(1.5 AS STRING)",
             "RETURN CAST(1 AS INT128)",
             "RETURN to_int8('1')")) {
       assertEquals("LBJ-binder-unsupported-casts", rejected(query).diagnosticId(), query);

@@ -60,7 +60,10 @@ class OrderKeysGoldenTest {
     assertEquals(ValueForm.FIXED_2, OrderKeys.formOf(LogicalTypeId.UINT16));
     assertEquals(ValueForm.FIXED_1, OrderKeys.formOf(LogicalTypeId.INT8));
     assertEquals(null, OrderKeys.formOf(LogicalTypeId.INT128));
-    assertEquals(null, OrderKeys.formOf(LogicalTypeId.DOUBLE));
+    // Change 122: the floating types are FIXED_8 and FIXED_4 keys with their own normalization.
+    assertEquals(ValueForm.FIXED_8, OrderKeys.formOf(LogicalTypeId.DOUBLE));
+    assertEquals(ValueForm.FIXED_4, OrderKeys.formOf(LogicalTypeId.FLOAT));
+    assertEquals(null, OrderKeys.formOf(LogicalTypeId.DECIMAL));
     assertEquals(2, OrderKeys.orderKeyBytes(ValueForm.BOOLEAN));
     assertEquals(9, OrderKeys.orderKeyBytes(ValueForm.FIXED_8));
     assertEquals(5, OrderKeys.orderKeyBytes(ValueForm.FIXED_4));

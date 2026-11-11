@@ -193,9 +193,8 @@ class BinderScenarioTest {
   }
 
   @Test
-  void otherWideAndFloatingLiteralsStayUnsupported() {
-    for (String query :
-        new String[] {"RETURN 1.5", "RETURN 170141183460469231731687303715884105728"}) {
+  void uint128LiteralsStayUnsupported() {
+    for (String query : new String[] {"RETURN 170141183460469231731687303715884105728"}) {
       UnsupportedFeatureException failure =
           assertThrows(UnsupportedFeatureException.class, () -> bind(query), query);
       assertEquals("LBJ-binder-unsupported-literals", failure.diagnosticId(), query);

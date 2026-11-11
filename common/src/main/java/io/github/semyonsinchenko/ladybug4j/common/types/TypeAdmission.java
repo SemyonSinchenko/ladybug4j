@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * Recursive support admission of complete logical types, resolved per schema rather than per parent
@@ -76,12 +77,12 @@ public final class TypeAdmission {
 
   /** Whether queries may bind, evaluate, and return {@code type}. */
   public static boolean isQueryAdmitted(LogicalType type) {
-    return firstRejected(type, false) == null;
+    return firstRejected(type, false, LogicalTypeId::support) == null;
   }
 
   /** Whether native storage of {@code type} decodes into vectors. */
   public static boolean isStorageReadable(LogicalType type) {
-    return firstRejected(type, true) == null;
+    return firstRejected(type, true, LogicalTypeId::support) == null;
   }
 
   /**
@@ -89,7 +90,7 @@ public final class TypeAdmission {
    * take, or {@code null} when {@code type} is query-admitted.
    */
   public static LogicalType firstNonQuery(LogicalType type) {
-    Rejection rejection = firstRejected(type, false);
+    Rejection rejection = firstRejected(type, false, LogicalTypeId::support);
     return rejection == null ? null : rejection.node();
   }
 
@@ -98,7 +99,7 @@ public final class TypeAdmission {
    * {@code type} is storage-readable.
    */
   public static LogicalType firstNonReadable(LogicalType type) {
-    Rejection rejection = firstRejected(type, true);
+    Rejection rejection = firstRejected(type, true, LogicalTypeId::support);
     return rejection == null ? null : rejection.node();
   }
 
@@ -107,19 +108,37 @@ public final class TypeAdmission {
    * INT32): INT32 is not a query type"}, or {@code null} when {@code type} is query-admitted.
    */
   public static String firstRejectionPath(LogicalType type) {
-    return path(firstRejected(type, false));
+    return path(firstRejected(type, false, LogicalTypeId::support));
   }
 
   /** {@link #firstRejectionPath(LogicalType)} against the storage-readable rule. */
   public static String firstStorageRejectionPath(LogicalType type) {
-    return path(firstRejected(type, true));
+    return path(firstRejected(type, true, LogicalTypeId::support));
+  }
+
+  /**
+   * {@link #firstRejectionPath(LogicalType)} or, with {@code storage}, {@link
+   * #firstStorageRejectionPath(LogicalType)} under a substitute support assignment. A test seam:
+   * since change 122 no type row is {@code SCAN}, so the scan-only rules are exercised with a
+   * synthetic assignment.
+   */
+  static String firstRejectionPath(
+      LogicalType type, boolean storage, Function<LogicalTypeId, TypeSupport> support) {
+    return path(firstRejected(type, storage, support));
+  }
+
+  /** {@link #firstNonQuery(LogicalType)} under a substitute support assignment (test seam). */
+  static LogicalType firstNonQuery(LogicalType type, Function<LogicalTypeId, TypeSupport> support) {
+    Rejection rejection = firstRejected(type, false, support);
+    return rejection == null ? null : rejection.node();
   }
 
   private static String path(Rejection rejection) {
     return rejection == null ? null : rejection.describe();
   }
 
-  private static Rejection firstRejected(LogicalType type, boolean storage) {
+  private static Rejection firstRejected(
+      LogicalType type, boolean storage, Function<LogicalTypeId, TypeSupport> support) {
     if (type == null) {
       throw new IllegalArgumentException("type");
     }
@@ -137,15 +156,15 @@ public final class TypeAdmission {
               + ")");
     }
     if (type.id() == LogicalTypeId.NODE || type.id() == LogicalTypeId.REL) {
-      return walkGraphValue(type);
+      return walkGraphValue(type, support);
     }
     if (type.id() == LogicalTypeId.RECURSIVE_REL) {
-      return walkPath(type);
+      return walkPath(type, support);
     }
     if (isGraphList(type)) {
-      return walkGraphList(type, type);
+      return walkGraphList(type, type, support);
     }
-    return walk(type, type, storage);
+    return walk(type, type, storage, support);
   }
 
   /** Whether {@code type} is a {@code LIST} whose element is a {@code NODE} or {@code REL}. */
@@ -156,9 +175,10 @@ public final class TypeAdmission {
   }
 
   /** A graph list: its element must be a complete admitted value. */
-  private static Rejection walkGraphList(LogicalType root, LogicalType type) {
+  private static Rejection walkGraphList(
+      LogicalType root, LogicalType type, Function<LogicalTypeId, TypeSupport> support) {
     LogicalType element = ((LogicalType.ListTypeInfo) type.extraTypeInfo()).child();
-    Rejection rejection = walkGraphValue(element);
+    Rejection rejection = walkGraphValue(element, support);
     return rejection == null
         ? null
         : new Rejection(root, rejection.node(), "list element: " + rejection.reason());
@@ -168,7 +188,8 @@ public final class TypeAdmission {
    * A complete top-level path: {@code _NODES} as a graph list of nodes, then {@code _RELS} as a
    * graph list of relationships, as native {@code bind_graph_pattern.cpp} builds it.
    */
-  private static Rejection walkPath(LogicalType type) {
+  private static Rejection walkPath(
+      LogicalType type, Function<LogicalTypeId, TypeSupport> support) {
     List<LogicalType.StructField> fields =
         ((LogicalType.StructTypeInfo) type.extraTypeInfo()).fields();
     if (fields.size() != 2) {
@@ -206,7 +227,7 @@ public final class TypeAdmission {
                 + elements[i]
                 + "[]");
       }
-      Rejection rejection = walkGraphList(type, fieldType);
+      Rejection rejection = walkGraphList(type, fieldType, support);
       if (rejection != null) {
         return new Rejection(
             type, rejection.node(), "field " + field.name() + ": " + rejection.reason());
@@ -221,7 +242,8 @@ public final class TypeAdmission {
    * returned, keyed by its internal ID, or carried as a payload; a nested property field must be
    * query-admitted.
    */
-  private static Rejection walkGraphValue(LogicalType type) {
+  private static Rejection walkGraphValue(
+      LogicalType type, Function<LogicalTypeId, TypeSupport> support) {
     LogicalType.StructTypeInfo struct = (LogicalType.StructTypeInfo) type.extraTypeInfo();
     List<LogicalType.StructField> fields = struct.fields();
     boolean node = type.id() == LogicalTypeId.NODE;
@@ -256,7 +278,7 @@ public final class TypeAdmission {
     }
     for (int i = names.size(); i < fields.size(); i++) {
       LogicalType.StructField field = fields.get(i);
-      Rejection rejection = walkValueProperty(type, field.type());
+      Rejection rejection = walkValueProperty(type, field.type(), support);
       if (rejection != null) {
         return new Rejection(
             rejection.root(),
@@ -268,17 +290,18 @@ public final class TypeAdmission {
   }
 
   /** A property field of a complete value: a QUERY/SCAN leaf or a query-admitted nested type. */
-  private static Rejection walkValueProperty(LogicalType root, LogicalType type) {
+  private static Rejection walkValueProperty(
+      LogicalType root, LogicalType type, Function<LogicalTypeId, TypeSupport> support) {
     if (type.id() == LogicalTypeId.NODE
         || type.id() == LogicalTypeId.REL
         || type.id() == LogicalTypeId.RECURSIVE_REL) {
       return new Rejection(root, type, "graph value below another type");
     }
     if (type.extraTypeInfo() != LogicalType.None.NONE) {
-      return walk(root, type, false);
+      return walk(root, type, false, support);
     }
-    TypeSupport support = type.id().support();
-    if (support == TypeSupport.QUERY || support == TypeSupport.SCAN) {
+    TypeSupport leaf = support.apply(type.id());
+    if (leaf == TypeSupport.QUERY || leaf == TypeSupport.SCAN) {
       return null;
     }
     return new Rejection(root, type, type + " is not a value property type");
@@ -301,10 +324,14 @@ public final class TypeAdmission {
     };
   }
 
-  private static Rejection walk(LogicalType root, LogicalType type, boolean storage) {
+  private static Rejection walk(
+      LogicalType root,
+      LogicalType type,
+      boolean storage,
+      Function<LogicalTypeId, TypeSupport> support) {
     return switch (type.extraTypeInfo()) {
       case LogicalType.None none ->
-          admitsLeaf(type, storage)
+          admitsLeaf(type, storage, support)
               ? null
               : new Rejection(
                   root,
@@ -316,7 +343,7 @@ public final class TypeAdmission {
         if (type.id() != LogicalTypeId.LIST && type.id() != LogicalTypeId.MAP) {
           yield new Rejection(root, type, type.id().name() + " cannot carry a list child");
         }
-        yield walk(root, list.child(), storage);
+        yield walk(root, list.child(), storage, support);
       }
       case LogicalType.ArrayTypeInfo array -> {
         if (type.id() != LogicalTypeId.ARRAY) {
@@ -326,21 +353,25 @@ public final class TypeAdmission {
           yield new Rejection(
               root, type, "ARRAY element count " + array.numElements() + " overflows");
         }
-        yield walk(root, array.child(), storage);
+        yield walk(root, array.child(), storage, support);
       }
-      case LogicalType.StructTypeInfo struct -> walkStruct(root, type, struct, storage);
+      case LogicalType.StructTypeInfo struct -> walkStruct(root, type, struct, storage, support);
     };
   }
 
   private static Rejection walkStruct(
-      LogicalType root, LogicalType type, LogicalType.StructTypeInfo struct, boolean storage) {
+      LogicalType root,
+      LogicalType type,
+      LogicalType.StructTypeInfo struct,
+      boolean storage,
+      Function<LogicalTypeId, TypeSupport> support) {
     return switch (type.id()) {
       case STRUCT -> {
         if (struct.fields().isEmpty()) {
           yield new Rejection(root, type, "empty STRUCT");
         }
         for (LogicalType.StructField field : struct.fields()) {
-          Rejection rejection = walk(root, field.type(), storage);
+          Rejection rejection = walk(root, field.type(), storage, support);
           if (rejection != null) {
             yield rejection;
           }
@@ -364,7 +395,7 @@ public final class TypeAdmission {
                   + " are supported");
         }
         for (int i = 1; i < struct.fields().size(); i++) {
-          Rejection rejection = walk(root, struct.fields().get(i).type(), storage);
+          Rejection rejection = walk(root, struct.fields().get(i).type(), storage, support);
           if (rejection != null) {
             yield rejection;
           }
@@ -411,8 +442,9 @@ public final class TypeAdmission {
   }
 
   /** A leaf is admitted when its support row is {@code QUERY}, plus {@code SCAN} for storage. */
-  private static boolean admitsLeaf(LogicalType type, boolean storage) {
-    TypeSupport support = type.id().support();
-    return support == TypeSupport.QUERY || (storage && support == TypeSupport.SCAN);
+  private static boolean admitsLeaf(
+      LogicalType type, boolean storage, Function<LogicalTypeId, TypeSupport> support) {
+    TypeSupport leaf = support.apply(type.id());
+    return leaf == TypeSupport.QUERY || (storage && leaf == TypeSupport.SCAN);
   }
 }

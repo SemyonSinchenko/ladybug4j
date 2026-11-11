@@ -1,7 +1,7 @@
 """Shared access to the released Ladybug v0.22.1 `liblbug` oracle for fixture generators.
 
 Stdlib-only and offline-safe: the pinned release assets (URL, size, SHA-256) of the
-library and of the `lbug_cli` shell, the library's download/extraction cache, the benchmark and integer-width schema DDL, and the restricted YAML corpus reader.
+library and of the `lbug_cli` shell, the library's download/extraction cache, the benchmark, integer-width and floating-type schema DDL, and the restricted YAML corpus reader.
 The ctypes C API layouts live in lbug_capi.py so that `--check` paths never import ctypes.
 """
 
@@ -48,6 +48,14 @@ SCHEMA_FILE = REPO / "benchmark/harness/workload/schema-generation/schema.cypher
 INT_WIDTHS_SCHEMA = [
     "CREATE NODE TABLE T(s SERIAL, id INT64, i32 INT32, i16 INT16, i8 INT8, u64 UINT64, "
     "u32 UINT32, u16 UINT16, u8 UINT8, PRIMARY KEY(s));",
+]
+
+# The floating-type schema (change 122): one node table with a FLOAT, a DOUBLE and integer
+# properties. Binder corpus entries name it as `schema: float-types`, and the catalog fixture
+# float-types-schema-only-db is built from the same statements.
+FLOAT_TYPES_SCHEMA = [
+    "CREATE NODE TABLE T(id SERIAL, i64 INT64, i32 INT32, i8 INT8, u64 UINT64, f FLOAT, "
+    "d DOUBLE, PRIMARY KEY(id));",
 ]
 
 

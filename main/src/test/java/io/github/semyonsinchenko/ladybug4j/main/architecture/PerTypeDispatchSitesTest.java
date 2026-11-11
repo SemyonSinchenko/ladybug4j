@@ -105,6 +105,8 @@ class PerTypeDispatchSitesTest {
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/FixedWidthValues.java:copyRange"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/FixedWidthValues.java:encodeFloatingOrderKeys"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/FixedWidthValues.java:encodeOrderKeys"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/FixedWidthValues.java:fixedWidth"

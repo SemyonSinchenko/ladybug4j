@@ -1,13 +1,15 @@
 package io.github.semyonsinchenko.ladybug4j.function.kernel;
 
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingText;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 
 /**
  * The per-value casts between integer widths of native {@code CastToInt8} … {@code CastToUInt64}
- * ({@code cast_functions.h}). A widening cast is exact and has no failure method; a cast whose
- * source range exceeds the target range checks the value and fails with native's overflow message,
- * which has no trailing period. A {@code SERIAL} target uses the {@code INT64} cast and its message
- * names {@code INT64}, as native's does. Unsigned values are held in the same-width primitive.
+ * ({@code cast_functions.h}), and between integer and floating types. A widening cast is exact and
+ * has no failure method; a cast whose source range exceeds the target range checks the value and
+ * fails with native's overflow message, which has no trailing period. A {@code SERIAL} target uses
+ * the {@code INT64} cast and its message names {@code INT64}, as native's does. Unsigned values are
+ * held in the same-width primitive.
  *
  * <p>Shape rule: see {@link ComparisonDefinitions}.
  */
@@ -554,5 +556,310 @@ public final class CastDefinitions {
 
   public static short castUInt8ToUInt16(byte value) {
     return (short) Byte.toUnsignedLong(value);
+  }
+
+  // Floating casts (change 122). Integer to floating rounds to nearest even; UINT64 halves with a
+  // sticky bit first, because Java has no unsigned conversion. FLOAT to DOUBLE is exact and DOUBLE
+  // to FLOAT unchecked, as native's. Floating to integer follows tryCastWithOverflowCheckFloat
+  // (numeric_cast.h): the source must satisfy min <= v < max, the target's bounds as powers of
+  // two (a FLOAT source widens to double exactly), then rounds half to even. A value just below
+  // max passes native's check and rounds to max, which C++ converts with undefined behavior;
+  // here it fails with native's overflow message (design P3). The failure methods render the
+  // source value with native's %f.
+
+  public static double castDoubleToDouble(double value) {
+    return value;
+  }
+
+  public static float castFloatToFloat(float value) {
+    return value;
+  }
+
+  public static double castFloatToDouble(float value) {
+    return value;
+  }
+
+  public static float castDoubleToFloat(double value) {
+    return (float) value;
+  }
+
+  public static double castInt64ToDouble(long value) {
+    return (double) value;
+  }
+
+  public static float castInt64ToFloat(long value) {
+    return (float) value;
+  }
+
+  public static double castInt32ToDouble(int value) {
+    return value;
+  }
+
+  public static float castInt32ToFloat(int value) {
+    return value;
+  }
+
+  public static double castInt16ToDouble(short value) {
+    return value;
+  }
+
+  public static float castInt16ToFloat(short value) {
+    return value;
+  }
+
+  public static double castInt8ToDouble(byte value) {
+    return value;
+  }
+
+  public static float castInt8ToFloat(byte value) {
+    return value;
+  }
+
+  public static double castUInt64ToDouble(long value) {
+    return value >= 0 ? (double) value : (double) ((value >>> 1) | (value & 1)) * 2;
+  }
+
+  public static float castUInt64ToFloat(long value) {
+    return value >= 0 ? (float) value : (float) ((value >>> 1) | (value & 1)) * 2;
+  }
+
+  public static double castUInt32ToDouble(int value) {
+    return (double) (value & 0xFFFFFFFFL);
+  }
+
+  public static float castUInt32ToFloat(int value) {
+    return (float) (value & 0xFFFFFFFFL);
+  }
+
+  public static double castUInt16ToDouble(short value) {
+    return (double) (value & 0xFFFF);
+  }
+
+  public static float castUInt16ToFloat(short value) {
+    return (float) (value & 0xFFFF);
+  }
+
+  public static double castUInt8ToDouble(byte value) {
+    return (double) (value & 0xFF);
+  }
+
+  public static float castUInt8ToFloat(byte value) {
+    return (float) (value & 0xFF);
+  }
+
+  public static long castDoubleToInt64(double value, ErrorSink errors) {
+    double rounded = Math.rint(value);
+    if (!(value >= -9.223372036854775808E18 && value < 9.223372036854775808E18)
+        || rounded >= 9.223372036854775808E18) {
+      errors.fail();
+    }
+    return (long) rounded;
+  }
+
+  public static FunctionValueException castDoubleToInt64Failure(double value) {
+    return FunctionValueException.overflow(
+        "Value " + FloatingText.fixed(value) + " is not within INT64 range");
+  }
+
+  public static int castDoubleToInt32(double value, ErrorSink errors) {
+    double rounded = Math.rint(value);
+    if (!(value >= -2147483648.0 && value < 2147483648.0) || rounded >= 2147483648.0) {
+      errors.fail();
+    }
+    return (int) (long) rounded;
+  }
+
+  public static FunctionValueException castDoubleToInt32Failure(double value) {
+    return FunctionValueException.overflow(
+        "Value " + FloatingText.fixed(value) + " is not within INT32 range");
+  }
+
+  public static short castDoubleToInt16(double value, ErrorSink errors) {
+    double rounded = Math.rint(value);
+    if (!(value >= -32768.0 && value < 32768.0) || rounded >= 32768.0) {
+      errors.fail();
+    }
+    return (short) (long) rounded;
+  }
+
+  public static FunctionValueException castDoubleToInt16Failure(double value) {
+    return FunctionValueException.overflow(
+        "Value " + FloatingText.fixed(value) + " is not within INT16 range");
+  }
+
+  public static byte castDoubleToInt8(double value, ErrorSink errors) {
+    double rounded = Math.rint(value);
+    if (!(value >= -128.0 && value < 128.0) || rounded >= 128.0) {
+      errors.fail();
+    }
+    return (byte) (long) rounded;
+  }
+
+  public static FunctionValueException castDoubleToInt8Failure(double value) {
+    return FunctionValueException.overflow(
+        "Value " + FloatingText.fixed(value) + " is not within INT8 range");
+  }
+
+  public static long castDoubleToUInt64(double value, ErrorSink errors) {
+    double rounded = Math.rint(value);
+    if (!(value >= 0.0 && value < 1.8446744073709551616E19)
+        || rounded >= 1.8446744073709551616E19) {
+      errors.fail();
+    }
+    return rounded < 9.223372036854775808E18
+        ? (long) rounded
+        : (long) (rounded - 9.223372036854775808E18) ^ Long.MIN_VALUE;
+  }
+
+  public static FunctionValueException castDoubleToUInt64Failure(double value) {
+    return FunctionValueException.overflow(
+        "Value " + FloatingText.fixed(value) + " is not within UINT64 range");
+  }
+
+  public static int castDoubleToUInt32(double value, ErrorSink errors) {
+    double rounded = Math.rint(value);
+    if (!(value >= 0.0 && value < 4294967296.0) || rounded >= 4294967296.0) {
+      errors.fail();
+    }
+    return (int) (long) rounded;
+  }
+
+  public static FunctionValueException castDoubleToUInt32Failure(double value) {
+    return FunctionValueException.overflow(
+        "Value " + FloatingText.fixed(value) + " is not within UINT32 range");
+  }
+
+  public static short castDoubleToUInt16(double value, ErrorSink errors) {
+    double rounded = Math.rint(value);
+    if (!(value >= 0.0 && value < 65536.0) || rounded >= 65536.0) {
+      errors.fail();
+    }
+    return (short) (long) rounded;
+  }
+
+  public static FunctionValueException castDoubleToUInt16Failure(double value) {
+    return FunctionValueException.overflow(
+        "Value " + FloatingText.fixed(value) + " is not within UINT16 range");
+  }
+
+  public static byte castDoubleToUInt8(double value, ErrorSink errors) {
+    double rounded = Math.rint(value);
+    if (!(value >= 0.0 && value < 256.0) || rounded >= 256.0) {
+      errors.fail();
+    }
+    return (byte) (long) rounded;
+  }
+
+  public static FunctionValueException castDoubleToUInt8Failure(double value) {
+    return FunctionValueException.overflow(
+        "Value " + FloatingText.fixed(value) + " is not within UINT8 range");
+  }
+
+  public static long castFloatToInt64(float value, ErrorSink errors) {
+    double rounded = Math.rint(value);
+    if (!(value >= -9.223372036854775808E18 && value < 9.223372036854775808E18)
+        || rounded >= 9.223372036854775808E18) {
+      errors.fail();
+    }
+    return (long) rounded;
+  }
+
+  public static FunctionValueException castFloatToInt64Failure(float value) {
+    return FunctionValueException.overflow(
+        "Value " + FloatingText.fixed(value) + " is not within INT64 range");
+  }
+
+  public static int castFloatToInt32(float value, ErrorSink errors) {
+    double rounded = Math.rint(value);
+    if (!(value >= -2147483648.0 && value < 2147483648.0) || rounded >= 2147483648.0) {
+      errors.fail();
+    }
+    return (int) (long) rounded;
+  }
+
+  public static FunctionValueException castFloatToInt32Failure(float value) {
+    return FunctionValueException.overflow(
+        "Value " + FloatingText.fixed(value) + " is not within INT32 range");
+  }
+
+  public static short castFloatToInt16(float value, ErrorSink errors) {
+    double rounded = Math.rint(value);
+    if (!(value >= -32768.0 && value < 32768.0) || rounded >= 32768.0) {
+      errors.fail();
+    }
+    return (short) (long) rounded;
+  }
+
+  public static FunctionValueException castFloatToInt16Failure(float value) {
+    return FunctionValueException.overflow(
+        "Value " + FloatingText.fixed(value) + " is not within INT16 range");
+  }
+
+  public static byte castFloatToInt8(float value, ErrorSink errors) {
+    double rounded = Math.rint(value);
+    if (!(value >= -128.0 && value < 128.0) || rounded >= 128.0) {
+      errors.fail();
+    }
+    return (byte) (long) rounded;
+  }
+
+  public static FunctionValueException castFloatToInt8Failure(float value) {
+    return FunctionValueException.overflow(
+        "Value " + FloatingText.fixed(value) + " is not within INT8 range");
+  }
+
+  public static long castFloatToUInt64(float value, ErrorSink errors) {
+    double rounded = Math.rint(value);
+    if (!(value >= 0.0 && value < 1.8446744073709551616E19)
+        || rounded >= 1.8446744073709551616E19) {
+      errors.fail();
+    }
+    return rounded < 9.223372036854775808E18
+        ? (long) rounded
+        : (long) (rounded - 9.223372036854775808E18) ^ Long.MIN_VALUE;
+  }
+
+  public static FunctionValueException castFloatToUInt64Failure(float value) {
+    return FunctionValueException.overflow(
+        "Value " + FloatingText.fixed(value) + " is not within UINT64 range");
+  }
+
+  public static int castFloatToUInt32(float value, ErrorSink errors) {
+    double rounded = Math.rint(value);
+    if (!(value >= 0.0 && value < 4294967296.0) || rounded >= 4294967296.0) {
+      errors.fail();
+    }
+    return (int) (long) rounded;
+  }
+
+  public static FunctionValueException castFloatToUInt32Failure(float value) {
+    return FunctionValueException.overflow(
+        "Value " + FloatingText.fixed(value) + " is not within UINT32 range");
+  }
+
+  public static short castFloatToUInt16(float value, ErrorSink errors) {
+    double rounded = Math.rint(value);
+    if (!(value >= 0.0 && value < 65536.0) || rounded >= 65536.0) {
+      errors.fail();
+    }
+    return (short) (long) rounded;
+  }
+
+  public static FunctionValueException castFloatToUInt16Failure(float value) {
+    return FunctionValueException.overflow(
+        "Value " + FloatingText.fixed(value) + " is not within UINT16 range");
+  }
+
+  public static byte castFloatToUInt8(float value, ErrorSink errors) {
+    double rounded = Math.rint(value);
+    if (!(value >= 0.0 && value < 256.0) || rounded >= 256.0) {
+      errors.fail();
+    }
+    return (byte) (long) rounded;
+  }
+
+  public static FunctionValueException castFloatToUInt8Failure(float value) {
+    return FunctionValueException.overflow(
+        "Value " + FloatingText.fixed(value) + " is not within UINT8 range");
   }
 }

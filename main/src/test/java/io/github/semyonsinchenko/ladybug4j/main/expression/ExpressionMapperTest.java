@@ -123,19 +123,19 @@ class ExpressionMapperTest {
 
   @Test
   void anOverloadWithoutAScalarKernelFailsWithTheStableDiagnostic() {
-    FunctionOverload doubleEquals =
+    FunctionOverload wideEquals =
         FunctionRegistry.builtIn()
             .lookup("EQUALS")
             .orElseThrow()
-            .matchScalar(List.of(LogicalTypeId.DOUBLE, LogicalTypeId.DOUBLE));
+            .matchScalar(List.of(LogicalTypeId.INT128, LogicalTypeId.INT128));
     SourceSpan span = new SourceSpan(0, 3, 1, 0);
     PropertyExpression score =
         new PropertyExpression(
-            "score", "_0_n", "n", LogicalType.of(LogicalTypeId.DOUBLE), List.of(), null, span);
+            "score", "_0_n", "n", LogicalType.of(LogicalTypeId.INT128), List.of(), null, span);
     BoundExpression equals =
         new ScalarFunctionExpression(
             ExpressionType.EQUALS,
-            doubleEquals,
+            wideEquals,
             List.of(score, score),
             LogicalType.of(LogicalTypeId.BOOL),
             true,
@@ -152,7 +152,7 @@ class ExpressionMapperTest {
                             .filter(ignored -> name.equals("_0_n.score"))));
     assertEquals("LBJ-function-unsupported-builtin", failure.diagnosticId());
     assertTrue(
-        failure.getMessage().contains("EQUALS(DOUBLE,DOUBLE) -> BOOL"), failure.getMessage());
+        failure.getMessage().contains("EQUALS(INT128,INT128) -> BOOL"), failure.getMessage());
   }
 
   @Test

@@ -18,15 +18,15 @@
     "source": "released binary used as-is; no compilation performed"
   },
   "oracleChoice": "liblbug C API instead of lbug_cli: the v0.22.1 shell rewrites query text before Connection::query, and only the C API reports column LogicalTypeID codes",
-  "catalogFixture": "Java tests bind against fixtures/native-v49/catalog/bench-schema-only-db, built from the same schema input, and entries with schema int-widths against fixtures/native-v49/catalog/int-widths-schema-only-db, built from intWidthsSchema",
+  "catalogFixture": "Java tests bind against fixtures/native-v49/catalog/bench-schema-only-db, built from the same schema input, entries with schema int-widths against fixtures/native-v49/catalog/int-widths-schema-only-db, built from intWidthsSchema, and entries with schema float-types against fixtures/native-v49/catalog/float-types-schema-only-db, built from floatTypesSchema",
   "files": {
     "corpus.yaml": {
-      "sha256": "f3104cb4a3b90ed7d6d0e0d7e43768b9e1d00976cbf222d69be62e05e8afbcd6",
-      "size": 93481
+      "sha256": "167abb0b2902851387fb1ac9112e4625e99ad468dff6744769ebc342e909978a",
+      "size": 98791
     },
     "expected.json": {
-      "sha256": "a9d34f67714af219d700cb6386a7823f249e13dbf999e701e5022031c1caa6a7",
-      "size": 347292
+      "sha256": "853b9d663553176ba711412b2394558548a052419b9d937b9994eb8454c7c244",
+      "size": 372010
     }
   },
   "schemaInput": {
@@ -35,6 +35,9 @@
   },
   "intWidthsSchema": [
     "CREATE NODE TABLE T(s SERIAL, id INT64, i32 INT32, i16 INT16, i8 INT8, u64 UINT64, u32 UINT32, u16 UINT16, u8 UINT8, PRIMARY KEY(s));"
+  ],
+  "floatTypesSchema": [
+    "CREATE NODE TABLE T(id SERIAL, i64 INT64, i32 INT32, i8 INT8, u64 UINT64, f FLOAT, d DOUBLE, PRIMARY KEY(id));"
   ],
   "nativeFacts": [
     {

@@ -108,6 +108,10 @@ INTEGER_BIND_TYPES = {
     "INT8": ctypes.c_int8, "UINT64": ctypes.c_uint64, "UINT32": ctypes.c_uint32,
     "UINT16": ctypes.c_uint16, "UINT8": ctypes.c_uint8,
 }
+# The exact-type floating binds and reads of the C API (c_api/prepared_statement.cpp and
+# c_api/value.cpp at v0.22.1). A Python float passes through c_float or c_double unchanged
+# except for FLOAT's narrowing, which the corpus checker rules out.
+FLOATING_TYPES = {"FLOAT": ctypes.c_float, "DOUBLE": ctypes.c_double}
 
 
 def load(library_path: str):
@@ -132,6 +136,13 @@ def load(library_path: str):
         bind = getattr(lib, f"lbug_prepared_statement_bind_{type_name.lower()}")
         bind.argtypes = [statement, ctypes.c_char_p, c_type]
         bind.restype = ctypes.c_int
+    for type_name, c_type in FLOATING_TYPES.items():
+        bind = getattr(lib, f"lbug_prepared_statement_bind_{type_name.lower()}")
+        bind.argtypes = [statement, ctypes.c_char_p, c_type]
+        bind.restype = ctypes.c_int
+        get = getattr(lib, f"lbug_value_get_{type_name.lower()}")
+        get.argtypes = [ctypes.POINTER(Value), ctypes.POINTER(c_type)]
+        get.restype = ctypes.c_int
     lib.lbug_prepared_statement_bind_date.argtypes = [statement, ctypes.c_char_p, Date]
     lib.lbug_prepared_statement_bind_string.argtypes = [statement, ctypes.c_char_p, ctypes.c_char_p]
     lib.lbug_prepared_statement_bind_value.argtypes = [
@@ -159,6 +170,11 @@ def bind_parameters(lib, statement: PreparedStatement, parameters: dict) -> None
                 raise SystemExit(f"parameter {name}: {value} is outside the {type_name} range")
             bind = getattr(lib, f"lbug_prepared_statement_bind_{type_name.lower()}")
             state = bind(ctypes.byref(statement), key, value)
+        elif type_name in FLOATING_TYPES:
+            if type_name == "FLOAT" and ctypes.c_float(value).value != value:
+                raise SystemExit(f"parameter {name}: {value} is not exactly a FLOAT")
+            bind = getattr(lib, f"lbug_prepared_statement_bind_{type_name.lower()}")
+            state = bind(ctypes.byref(statement), key, value)
         elif type_name == "DATE":
             days = (datetime.date.fromisoformat(value) - datetime.date(1970, 1, 1)).days
             state = lib.lbug_prepared_statement_bind_date(ctypes.byref(statement), key, Date(days))
@@ -174,6 +190,24 @@ def bind_parameters(lib, statement: PreparedStatement, parameters: dict) -> None
             raise SystemExit(f"parameter {name}: unknown type {type_name}")
         if state != 0:
             raise SystemExit(f"binding parameter {name} failed")
+
+
+def floating_bits(lib, value: Value, type_name: str) -> str:
+    """The raw IEEE bits of a non-null FLOAT or DOUBLE value as lowercase hex (8 or 16 digits).
+
+    Reads through lbug_value_get_float/_double, never through the value's text, which loses
+    precision.
+    """
+    import struct
+
+    c_type = FLOATING_TYPES[type_name]
+    out = c_type()
+    get = getattr(lib, f"lbug_value_get_{type_name.lower()}")
+    if get(ctypes.byref(value), ctypes.byref(out)) != 0:
+        raise SystemExit(f"lbug_value_get_{type_name.lower()} failed")
+    # Read the stored little-endian bytes: converting to a Python float would quiet a
+    # signalling FLOAT NaN.
+    return bytes(out)[::-1].hex()
 
 
 def column_types(lib, result: QueryResult) -> list[str]:

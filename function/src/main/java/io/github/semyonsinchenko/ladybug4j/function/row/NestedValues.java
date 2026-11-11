@@ -1440,6 +1440,29 @@ public final class NestedValues implements AutoCloseable {
                   : ComparisonDefinitions.greaterThanInternalId(lt, lo, rt, ro) ? 1 : 0;
         }
       }
+    } else if (id == LogicalTypeId.DOUBLE) {
+      // Native's comparison definitions: a NaN leaf is less than every value in both orders.
+      for (int i = 0; i < n; i++) {
+        if (state[i] == UNRESOLVED) {
+          double a = lv.getDouble(lp[i]);
+          double b = rv.getDouble(rp[i]);
+          state[i] =
+              ComparisonDefinitions.lessThanDouble(a, b)
+                  ? -1
+                  : ComparisonDefinitions.greaterThanDouble(a, b) ? 1 : 0;
+        }
+      }
+    } else if (id == LogicalTypeId.FLOAT) {
+      for (int i = 0; i < n; i++) {
+        if (state[i] == UNRESOLVED) {
+          float a = lv.getFloat(lp[i]);
+          float b = rv.getFloat(rp[i]);
+          state[i] =
+              ComparisonDefinitions.lessThanFloat(a, b)
+                  ? -1
+                  : ComparisonDefinitions.greaterThanFloat(a, b) ? 1 : 0;
+        }
+      }
     } else if (FunctionRegistry.isKernelInteger(id)) {
       // The other integer widths of change 121, signed or unsigned by their key type; SERIAL is
       // an INT64 key. One dispatch per call, then one loop.

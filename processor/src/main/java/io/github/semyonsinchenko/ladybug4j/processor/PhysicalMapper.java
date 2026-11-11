@@ -1870,12 +1870,14 @@ public final class PhysicalMapper {
     List<ValueForm> kinds = new ArrayList<>();
     List<Boolean> descending = new ArrayList<>();
     List<Boolean> unsigned = new ArrayList<>();
+    List<Boolean> floating = new ArrayList<>();
     List<DataPos> keyPositions = new ArrayList<>();
     int[] keyColumns = new int[orderBy.keys().size()];
     for (int k = 0; k < keyColumns.length; k++) {
       BoundExpression key = orderBy.keys().get(k);
       kinds.add(OrderKeys.formOf(key.type().id()));
       unsigned.add(OrderKeys.unsignedKey(key.type().id()));
+      floating.add(OrderKeys.floatingKey(key.type().id()));
       descending.add(!orderBy.ascending().get(k));
       keyPositions.add(childLayout.position(key));
       keyColumns[k] = -1;
@@ -1889,7 +1891,7 @@ public final class PhysicalMapper {
             "ORDER_BY key " + key.render() + " is not a payload of the flat part");
       }
     }
-    OrderKeys keys = new OrderKeys(kinds, descending, unsigned, keyColumns);
+    OrderKeys keys = new OrderKeys(kinds, descending, unsigned, floating, keyColumns);
     long skip = orderBy.skip().orElse(0);
     long limit = -1;
     boolean topK = false;
@@ -2483,8 +2485,11 @@ public final class PhysicalMapper {
       case BoundValue.StringValue value
           when type == LogicalTypeId.STRING && code == ColumnPredicate.EQUALS ->
           Optional.of(ColumnPredicate.stringEquals(value.value().copyBytes()));
+      // Floating predicates are not pushed into zone maps (a design non-goal of change 122).
       case BoundValue.IntegerValue _,
           BoundValue.Int128Value _,
+          BoundValue.DoubleValue _,
+          BoundValue.FloatValue _,
           BoundValue.DateValue _,
           BoundValue.StringValue _,
           BoundValue.NullValue _,

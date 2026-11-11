@@ -65,6 +65,11 @@ MATCH (p:Person) WHERE p.ID = 1 XOR p.ID = 2 RETURN p.ID
 ```cypher
 MATCH (c:Comment) WHERE c.length > 1.5 RETURN c.ID
 ```
+<!-- expect: bound c.ID:INT64 -->
+
+```cypher
+RETURN 170141183460469231731687303715884105728
+```
 <!-- expect: unsupported LBJ-binder-unsupported-literals -->
 
 ```cypher

@@ -46,8 +46,10 @@ final class Column {
 
   /** The execution value form of one column body. */
   enum ValueForm {
-    /** Integers and floating bit patterns at their physical width. */
+    /** Integers at their physical width. */
     INTEGER,
+    /** {@code FLOAT} and {@code DOUBLE} IEEE bit patterns at their physical width. */
+    FLOATING,
     /** One bit per value booleans. */
     BOOLEAN,
     /** Dictionary-encoded UTF-8 byte views. */
@@ -512,10 +514,10 @@ final class Column {
         new Segment(
             segmentData,
             0,
-            Codec.open(
+            openValueCodec(
+                form,
                 compressionCode,
-                pairing.valueWidth(),
-                pairing.signed(),
+                pairing,
                 segmentData.metadata(),
                 segmentData.sourceLocation()),
             null,
@@ -559,7 +561,7 @@ final class Column {
       SupportEntry support) {
     Pairing pairing = pairing(tableName, columnId, columnName, type, support);
     return switch (pairing.form()) {
-      case INTEGER -> VectorLayout.fixedWidth(pairing.valueWidth(), true);
+      case INTEGER, FLOATING -> VectorLayout.fixedWidth(pairing.valueWidth(), true);
       case BOOLEAN -> VectorLayout.booleanLayout(true);
       case STRING -> VectorLayout.utf8(true);
       case INTERNAL_ID -> VectorLayout.internalId();
@@ -599,9 +601,13 @@ final class Column {
     }
     return switch (id) {
       // SERIAL is a stored INT64 column filled from a sequence; its values are read as stored.
-      case INT64, SERIAL, INT32, INT16, INT8, DOUBLE, FLOAT, DATE -> {
+      case INT64, SERIAL, INT32, INT16, INT8, DATE -> {
         requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
         yield new Pairing(ValueForm.INTEGER, id.physicalType().width(), true);
+      }
+      case DOUBLE, FLOAT -> {
+        requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
+        yield new Pairing(ValueForm.FLOATING, id.physicalType().width(), true);
       }
       case UINT64, UINT32, UINT16, UINT8 -> {
         requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
@@ -682,6 +688,18 @@ final class Column {
     return tableName + " column " + columnName + " (id " + columnId + ", " + type + ")";
   }
 
+  /** The value-body codec of one segment: floating bodies admit only native's floating codecs. */
+  private static Codec openValueCodec(
+      ValueForm form,
+      int compressionCode,
+      Pairing pairing,
+      StorageMetadata.ColumnChunkMetadata metadata,
+      String location) {
+    return form == ValueForm.FLOATING
+        ? Codecs.openFloating(compressionCode, pairing.valueWidth(), metadata, location)
+        : Codec.open(compressionCode, pairing.valueWidth(), pairing.signed(), metadata, location);
+  }
+
   /** Opens and validates the segment chain of one column chunk. */
   private static List<Segment> openSegments(
       String tableName,
@@ -701,10 +719,10 @@ final class Column {
       Codec codec =
           isStringBody
               ? null
-              : Codec.open(
+              : openValueCodec(
+                  pairing.form(),
                   data.metadata().compression().compressionCode(),
-                  pairing.valueWidth(),
-                  pairing.signed(),
+                  pairing,
                   data.metadata(),
                   location);
       Codec nullCodec = null;
@@ -729,7 +747,7 @@ final class Column {
   /** The execution vector layout of this column. */
   VectorLayout layout() {
     return switch (form) {
-      case INTEGER -> VectorLayout.fixedWidth(valueWidth, true);
+      case INTEGER, FLOATING -> VectorLayout.fixedWidth(valueWidth, true);
       case BOOLEAN -> VectorLayout.booleanLayout(true);
       case STRING -> VectorLayout.utf8(true);
       case INTERNAL_ID -> VectorLayout.internalId();
@@ -938,7 +956,7 @@ final class Column {
       case STRING -> scanStrings(null, null, first, count, output, outRow);
       case LIST -> list.scanRange(first, count, output, outRow);
       case STRUCT -> struct.scanRange(first, count, output, outRow);
-      case INTEGER, BOOLEAN, INTERNAL_ID -> {
+      case INTEGER, FLOATING, BOOLEAN, INTERNAL_ID -> {
         VectorView out = openOutput(output, outRow, count);
         decodeRun(out, 0, first, count);
       }
@@ -977,7 +995,7 @@ final class Column {
           levelTotals[ListColumn.STRING_BYTES] =
               MemorySizes.checkedAdd(
                   levelTotals[ListColumn.STRING_BYTES], preflightStrings(first, count));
-      case INTEGER, BOOLEAN, INTERNAL_ID -> {}
+      case INTEGER, FLOATING, BOOLEAN, INTERNAL_ID -> {}
       case BYTES -> throw new IllegalStateException("byte bodies are not list elements");
     }
   }
@@ -987,7 +1005,10 @@ final class Column {
    * cursor: fixed-width, Boolean, and internal-ID bodies.
    */
   boolean decodesInPlace() {
-    return form == ValueForm.INTEGER || form == ValueForm.BOOLEAN || form == ValueForm.INTERNAL_ID;
+    return form == ValueForm.INTEGER
+        || form == ValueForm.FLOATING
+        || form == ValueForm.BOOLEAN
+        || form == ValueForm.INTERNAL_ID;
   }
 
   /**
@@ -1042,7 +1063,7 @@ final class Column {
         output.commitUtf8(outRow, count);
       }
       case LIST -> list.writeNulls(output, outRow, count);
-      case INTEGER, BOOLEAN, INTERNAL_ID -> {}
+      case INTEGER, FLOATING, BOOLEAN, INTERNAL_ID -> {}
       case BYTES -> throw new IllegalStateException("byte bodies do not decode into vectors");
     }
     VectorView out = output.openWriteView(outRow, outRow + count);
@@ -1079,7 +1100,7 @@ final class Column {
       int step = (int) Math.min(remaining, segment.endValue - position);
       long bufferRow = (long) out.base() + row;
       switch (form) {
-        case INTEGER ->
+        case INTEGER, FLOATING ->
             segment.decodeValues(
                 inSegment, step, out.data(), bufferRow * valueWidth, valueWidth, false);
         case BOOLEAN -> segment.decodeBooleans(inSegment, step, out.data(), bufferRow);
@@ -1694,6 +1715,9 @@ final class Column {
     private final PagePins frames;
     private final ScanMetrics metrics;
 
+    /** Whether this ALP segment's exception positions were validated; once per open segment. */
+    private boolean exceptionsValidated;
+
     private Segment(
         StorageMetadata.ColumnChunkData data,
         long startValue,
@@ -1857,6 +1881,7 @@ final class Column {
         } else {
           metrics.recordBytesDecompressed((long) count * decodeWidth);
         }
+        patchAlpExceptions(first, count, dst, dstByteOffset);
         return;
       }
       PageRange range = data.metadata().pageRange();
@@ -1883,6 +1908,114 @@ final class Column {
         position += inPage;
         at += (long) inPage * dstWidth;
         decoded += inPage;
+      }
+      patchAlpExceptions(first, count, dst, dstByteOffset);
+    }
+
+    /**
+     * Replaces the values of segment positions {@code [first, first + count)} that are ALP
+     * exceptions, decoded at {@code dst} from {@code dstByteOffset}, with the exception records'
+     * values. The first record at or past {@code first} is found by binary search; the records in
+     * range then follow in a merge walk with one page pin per record page.
+     */
+    private void patchAlpExceptions(long first, int count, MemorySegment dst, long dstByteOffset) {
+      if (!(codec instanceof Codecs.Alp alp) || alp.exceptionCount() == 0 || count == 0) {
+        return;
+      }
+      if (!exceptionsValidated) {
+        validateAlpExceptions(alp);
+        exceptionsValidated = true;
+      }
+      int width = alp.valueWidth();
+      int perPage = alp.recordsPerPage();
+      int recordBytes = Codecs.Alp.recordBytes(width);
+      int low = 0;
+      int high = alp.exceptionCount();
+      while (low < high) {
+        int middle = (low + high) >>> 1;
+        if (exceptionPosition(alp, middle) < first) {
+          low = middle + 1;
+        } else {
+          high = middle;
+        }
+      }
+      long end = first + count;
+      PageRange range = data.metadata().pageRange();
+      int record = low;
+      while (record < alp.exceptionCount()) {
+        int frame = frames.pin(exceptionPage(alp, record), range);
+        try {
+          MemorySegment page = frames.page(frame);
+          int pageEnd = Math.min(alp.exceptionCount(), (record / perPage + 1) * perPage);
+          for (; record < pageEnd; record++) {
+            long at = (long) (record % perPage) * recordBytes;
+            long position = page.get(NativeLayouts.LE_INT, at + width) & 0xFFFFFFFFL;
+            if (position >= end) {
+              return;
+            }
+            MemorySegment.copy(page, at, dst, dstByteOffset + (position - first) * width, width);
+          }
+        } finally {
+          frames.unpin(frame);
+        }
+      }
+    }
+
+    /** The page index holding exception record {@code record}. */
+    private int exceptionPage(Codecs.Alp alp, int record) {
+      PageRange range = data.metadata().pageRange();
+      return range.startPageIdx()
+          + range.numPages()
+          - alp.exceptionPages()
+          + record / alp.recordsPerPage();
+    }
+
+    /** The segment position of exception record {@code record}. */
+    private long exceptionPosition(Codecs.Alp alp, int record) {
+      int frame = frames.pin(exceptionPage(alp, record), data.metadata().pageRange());
+      try {
+        long at = (long) (record % alp.recordsPerPage()) * Codecs.Alp.recordBytes(alp.valueWidth());
+        return frames.page(frame).get(NativeLayouts.LE_INT, at + alp.valueWidth()) & 0xFFFFFFFFL;
+      } finally {
+        frames.unpin(frame);
+      }
+    }
+
+    /**
+     * Native keeps exception records sorted by position (InMemoryExceptionChunk::finalize) and
+     * rejects a position past the chunk; the merge walk relies on both, so they are checked over
+     * every record before the first patch.
+     */
+    private void validateAlpExceptions(Codecs.Alp alp) {
+      PageRange range = data.metadata().pageRange();
+      int perPage = alp.recordsPerPage();
+      int recordBytes = Codecs.Alp.recordBytes(alp.valueWidth());
+      long previous = -1;
+      int record = 0;
+      while (record < alp.exceptionCount()) {
+        int frame = frames.pin(exceptionPage(alp, record), range);
+        try {
+          MemorySegment page = frames.page(frame);
+          int pageEnd = Math.min(alp.exceptionCount(), (record / perPage + 1) * perPage);
+          for (; record < pageEnd; record++) {
+            long at = (long) (record % perPage) * recordBytes + alp.valueWidth();
+            long position = page.get(NativeLayouts.LE_INT, at) & 0xFFFFFFFFL;
+            if (position <= previous || position >= data.numValues()) {
+              throw new FormatException(
+                  data.sourceLocation()
+                      + ": ALP exception "
+                      + record
+                      + " at position "
+                      + position
+                      + (position >= data.numValues()
+                          ? " lies past the segment's " + data.numValues() + " values"
+                          : " does not follow position " + previous));
+            }
+            previous = position;
+          }
+        } finally {
+          frames.unpin(frame);
+        }
       }
     }
 

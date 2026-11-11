@@ -84,6 +84,8 @@ final class LiteralExpressionEvaluator implements ExpressionEvaluator {
     }
     if (!FunctionRegistry.isKernelInteger(type)
         && type != LogicalTypeId.INT128
+        && type != LogicalTypeId.DOUBLE
+        && type != LogicalTypeId.FLOAT
         && type != LogicalTypeId.DATE
         && type != LogicalTypeId.STRING
         && type != LogicalTypeId.BOOL) {
@@ -118,6 +120,9 @@ final class LiteralExpressionEvaluator implements ExpressionEvaluator {
       case Short s -> vector.setShort(0, s);
       case Byte b -> vector.setByte(0, b);
       case Int128 i -> vector.setInt128(0, i.low(), i.high());
+      // The exact bits of the bound constant: unboxing keeps a NaN's payload.
+      case Double d -> vector.setDouble(0, d);
+      case Float f -> vector.setFloat(0, f);
       // A DATE day count or a 32-bit integer constant.
       case Integer integer -> vector.setInt(0, integer);
       case Utf8Constant text -> vector.appendUtf8(0, text.bytes(), 0, text.length());

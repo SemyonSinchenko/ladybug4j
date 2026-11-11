@@ -7,7 +7,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-binder-binder",
       "ownership": [],
-      "supportedScope": "v0.22.1 binding of MATCH and OPTIONAL MATCH ... [WHERE] queries (an optional clause binds like MATCH, blocks match merging in its part, skips label pruning and makes its new variables nullable) with WITH parts (native projection checks and messages, star expansion, the scope reset to the projected names, WITH ... WHERE, fresh names for colliding aggregates, and the WITH projection rewrite of carried nodes and relationships) closed by RETURN, over NODE, REL, INTERNAL_ID, BOOL, the integers INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8 and SERIAL, STRING, and DATE, and LIST, ARRAY, STRUCT, MAP and UNION values whose every descendant is admitted, node and relationship values of directed patterns with the native field order and the LABEL rewrite for _LABEL, keyed by their internal ID for DISTINCT and grouping, RECURSIVE_REL values of named paths and recursive relationships over directed segments (comprehension projection lists, the native field union, intermediate nodes only for a recursive relationship), the path functions nodes, rels/relationships, is_trail, is_acyclic and two-argument properties, graph lists through size, extraction, slices, list_reverse, list_transform, list_filter and the quantifiers all, any, none and single, field access on node and relationship values that are not pattern variables, with struct literals, named arguments, struct field access and id() over structs, the list functions and lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native bind errors, the six comparisons over nested values (native's name-sensitive struct equality when two struct or union types differ only in their own names; names differing below the top level are unsupported), grouping, DISTINCT and COUNT keys, native unique names, scoping, label pruning, three-valued NOT and OR, IS NULL, native simplification of NOT, AND, OR, CASE and the arithmetic identities before folding (folding errors fail binding with native's message), + - * / % ^ and NEGATE over every native overload with the INT64 overloads bound and the rest failing with stable diagnostics, simple and searched CASE with native result types and unique names (a simple CASE with a null WHEN value fails with the unsupported-expressions diagnostic), EXISTS and COUNT subqueries and pattern expressions (native binding order, saved scope, unique names, the COUNT_STAR projection; excluded in an OPTIONAL MATCH WHERE, a lambda or quantifier body, an unprojected ORDER BY key, and with recursive relationships or named paths inside), constant folding (nested constants through the caller's constant evaluator), query parameters ($name and $<n>) typed by their BOOL, integer of any width from INT8 to UINT64, DATE, STRING or untyped-null value with native names, an untyped null retyped by its context, never folded or simplified, native's missing parameter error, and parameter SKIP/LIMIT read at binding, variable-length patterns with native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the length rewrite with its + chain, and error text; nested runtime casts and field-name relabeling fail with the unsupported-cast diagnostic, untyped NULL struct, map and union arguments native cannot bind with the unsupported-types diagnostic; node and relationship values of undirected patterns, inside other values or list functions, or with a property that is unreadable, has no common type, or is declared with a different type by one bound table fail with the unsupported-types diagnostic; COLLECT and the user functions label() and labels(), the one-argument properties() and the named-path cost() stay unsupported built-ins; path values over undirected segments or with conflicting field types, and comparisons, keys, DISTINCT, grouping and aggregates over paths, graph lists and graph values that are not pattern variables fail with the unsupported-types diagnostic; quantifier predicates that do not use their variable fail with the unsupported-expressions diagnostic; recursive relationships and named paths carried through WITH fail with the unsupported-expressions diagnostic and undirected carried relationships with the unsupported-types diagnostic; other valid constructs fail with stable diagnostics"
+      "supportedScope": "v0.22.1 binding of MATCH and OPTIONAL MATCH ... [WHERE] queries (an optional clause binds like MATCH, blocks match merging in its part, skips label pruning and makes its new variables nullable) with WITH parts (native projection checks and messages, star expansion, the scope reset to the projected names, WITH ... WHERE, fresh names for colliding aggregates, and the WITH projection rewrite of carried nodes and relationships) closed by RETURN, over NODE, REL, INTERNAL_ID, BOOL, the integers INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8 and SERIAL, the floating types DOUBLE and FLOAT, STRING, and DATE, and LIST, ARRAY, STRUCT, MAP and UNION values whose every descendant is admitted, node and relationship values of directed patterns with the native field order and the LABEL rewrite for _LABEL, keyed by their internal ID for DISTINCT and grouping, RECURSIVE_REL values of named paths and recursive relationships over directed segments (comprehension projection lists, the native field union, intermediate nodes only for a recursive relationship), the path functions nodes, rels/relationships, is_trail, is_acyclic and two-argument properties, graph lists through size, extraction, slices, list_reverse, list_transform, list_filter and the quantifiers all, any, none and single, field access on node and relationship values that are not pattern variables, with struct literals, named arguments, struct field access and id() over structs, the list functions and lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native bind errors, the six comparisons over nested values (native's name-sensitive struct equality when two struct or union types differ only in their own names; names differing below the top level are unsupported), grouping, DISTINCT and COUNT keys, native unique names, scoping, label pruning, three-valued NOT and OR, IS NULL, native simplification of NOT, AND, OR, CASE and the arithmetic identities before folding (folding errors fail binding with native's message), + - * / % ^ and NEGATE over every native overload with the INT64 overloads bound and the rest failing with stable diagnostics, simple and searched CASE with native result types and unique names (a simple CASE with a null WHEN value fails with the unsupported-expressions diagnostic), EXISTS and COUNT subqueries and pattern expressions (native binding order, saved scope, unique names, the COUNT_STAR projection; excluded in an OPTIONAL MATCH WHERE, a lambda or quantifier body, an unprojected ORDER BY key, and with recursive relationships or named paths inside), constant folding (nested constants through the caller's constant evaluator), query parameters ($name and $<n>) typed by their BOOL, integer of any width from INT8 to UINT64, DATE, STRING or untyped-null value with native names, an untyped null retyped by its context, never folded or simplified, native's missing parameter error, and parameter SKIP/LIMIT read at binding, variable-length patterns with native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the length rewrite with its + chain, and error text; nested runtime casts and field-name relabeling fail with the unsupported-cast diagnostic, untyped NULL struct, map and union arguments native cannot bind with the unsupported-types diagnostic; node and relationship values of undirected patterns, inside other values or list functions, or with a property that is unreadable, has no common type, or is declared with a different type by one bound table fail with the unsupported-types diagnostic; COLLECT and the user functions label() and labels(), the one-argument properties() and the named-path cost() stay unsupported built-ins; path values over undirected segments or with conflicting field types, and comparisons, keys, DISTINCT, grouping and aggregates over paths, graph lists and graph values that are not pattern variables fail with the unsupported-types diagnostic; quantifier predicates that do not use their variable fail with the unsupported-expressions diagnostic; recursive relationships and named paths carried through WITH fail with the unsupported-expressions diagnostic and undirected carried relationships with the unsupported-types diagnostic; other valid constructs fail with stable diagnostics"
     },
     {
       "area": "binder",
@@ -535,7 +535,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-logical-type",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "v0.22.1 logical types with native extra type info: decimal precision and scale, list and map children, array child and size, and struct, union, node, and rel fields, with maps and unions in native layout; structural identity with cached hashes, native type names, and physical types from the contract, decimals by precision; expression types NODE, REL, RECURSIVE_REL, INTERNAL_ID, the integers INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8 and SERIAL, STRING, DATE, and BOOL, and LIST, ARRAY, STRUCT, MAP and UNION types whose every descendant is one of them, where a NODE or REL must be a complete top-level value, the element of a top-level graph list, or the element of a path's list, and a RECURSIVE_REL a complete top-level path; other parameterized types are declarations only"
+      "supportedScope": "v0.22.1 logical types with native extra type info: decimal precision and scale, list and map children, array child and size, and struct, union, node, and rel fields, with maps and unions in native layout; structural identity with cached hashes, native type names, and physical types from the contract, decimals by precision; expression types NODE, REL, RECURSIVE_REL, INTERNAL_ID, the integers INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8 and SERIAL, DOUBLE, FLOAT, STRING, DATE, and BOOL, and LIST, ARRAY, STRUCT, MAP and UNION types whose every descendant is one of them, where a NODE or REL must be a complete top-level value, the element of a top-level graph list, or the element of a path's list, and a RECURSIVE_REL a complete top-level path; other parameterized types are declarations only"
     },
     {
       "area": "common",
@@ -1079,7 +1079,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-aggregate-function",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "v0.22.1 COUNT, COUNT_STAR, SUM over the signed integer widths, AVG over every integer width (unsigned ones in an unsigned 128-bit sum), and MIN and MAX over BOOL, every integer width, and STRING as Arrow-layout state columns (int64 counts, int128 sums, validity bitmaps, Utf8View string views); per-entry, all-rows, and combine kernels dispatched once per call, nulls skipped, multiplicity weighed for COUNT, SUM, and AVG, checked 128-bit sums with native overflow text, unsigned-byte string order, and AVG finalized through the x87 emulation"
+      "supportedScope": "v0.22.1 COUNT, COUNT_STAR, SUM over the signed integer widths, AVG over every integer width (unsigned ones in an unsigned 128-bit sum), SUM and AVG over FLOAT and DOUBLE as native's double sum added once per unit of multiplicity, and MIN and MAX over BOOL, every integer width, FLOAT, DOUBLE, and STRING as Arrow-layout state columns (int64 counts, int128 sums, validity bitmaps, Utf8View string views); per-entry, all-rows, and combine kernels dispatched once per call, nulls skipped, multiplicity weighed for COUNT, SUM, and AVG, checked 128-bit sums with native overflow text, unsigned-byte string order, and AVG finalized through the x87 emulation"
     },
     {
       "area": "function",
@@ -1203,6 +1203,30 @@
     },
     {
       "area": "function",
+      "contract": "FloatingMath",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-function-floating-math",
+      "ownership": [],
+      "supportedScope": "v0.22.1 x86-64 C fmod over FLOAT and DOUBLE and glibc pow over DOUBLE, with their NaN results and C99 special cases; finite pow results may differ by one ulp"
+    },
+    {
+      "area": "function",
+      "contract": "FloatingScalars",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-function-floating-scalars",
+      "ownership": [],
+      "supportedScope": "v0.22.1 FLOAT and DOUBLE + - * / %, negation, ^, the casts between integer and floating types with native overflow messages, and INT128 constants to floating types, through the floating definitions, for constant folding"
+    },
+    {
+      "area": "function",
+      "contract": "FloatingText",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-function-floating-text",
+      "ownership": [],
+      "supportedScope": "v0.22.1 std::to_string of FLOAT and DOUBLE values: exact binary value rounded half-even to six places, signed zero, inf and nan with the sign bit"
+    },
+    {
+      "area": "function",
       "contract": "IntegerRanges",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-integer-ranges",
@@ -1231,7 +1255,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-kernel-descriptors",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "one descriptor per implemented overload's physical types: the six comparisons over BOOL, every integer width from INT8 to UINT64 (SERIAL as INT64, DATE as INT32), STRING, INTERNAL_ID, LIST, and ARRAY, AND, OR, NOT, IS_NULL, IS_NOT_NULL, CONTAINS, TO_DATE, the checked + - * / % and NEGATE and the casts of every integer width, the list kernels per list form and element physical type, each naming its fusion boundary, RANGE over every integer width, COUNT, COUNT_STAR, SUM over the signed widths, AVG over every integer width, and MIN and MAX over BOOL, every integer width, and STRING"
+      "supportedScope": "one descriptor per implemented overload's physical types: the six comparisons over BOOL, every integer width from INT8 to UINT64 (SERIAL as INT64, DATE as INT32), STRING, INTERNAL_ID, LIST, and ARRAY, AND, OR, NOT, IS_NULL, IS_NOT_NULL, CONTAINS, TO_DATE, the checked + - * / % and NEGATE and the casts of every integer width, the list kernels per list form and element physical type, each naming its fusion boundary, RANGE over every integer width, COUNT, COUNT_STAR, SUM over the signed widths, AVG over every integer width, and MIN and MAX over BOOL, every integer width, and STRING; for FLOAT and DOUBLE the six comparisons, unchecked + - * / % and NEGATE, ^ over DOUBLE, the casts between integer and floating types, COUNT, SUM, AVG, MIN, and MAX"
     },
     {
       "area": "function",
@@ -1639,7 +1663,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-main-client-parameters",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "parameter-set handles in the session table, validated like result handles, with setters for untyped null, BOOL, every integer width from INT8 to UINT64 (range-checked; UINT64 as its 64 bits), DATE days since the epoch and STRING; prepare consumes a set whether it succeeds or fails, and session close drops open sets"
+      "supportedScope": "parameter-set handles in the session table, validated like result handles, with setters for untyped null, BOOL, every integer width from INT8 to UINT64 (range-checked; UINT64 as its 64 bits), DOUBLE and FLOAT (bit for bit), DATE days since the epoch and STRING; prepare consumes a set whether it succeeds or fails, and session close drops open sets"
     },
     {
       "area": "main",
@@ -2663,7 +2687,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-aggregate",
       "ownership": ["EXECUTION_GLOBAL", "IMMUTABLE_PLAN", "WORKER_LOCAL"],
-      "supportedScope": "grouped (HashAggregate, HashAggregateScan) and ungrouped (SimpleAggregate, SimpleAggregateScan) COUNT, COUNT(*), SUM over the signed integer widths and SERIAL, AVG over every integer width and SERIAL, MIN and MAX over BOOL, every integer width, SERIAL, DATE, and STRING, and the DISTINCT form of each, with native result types, null and empty-input semantics, and multiplicity over factorized input; group keys of the QUERY types with null as one group; a node or relationship value grouped by its internal ID is a payload stored once per group, at its first insert, through the nested payload store (SCAN-only property leaves included) and emitted next to the keys; per-worker bounded pre-aggregation directories whose resets seal runs; finalize publishes per-partition runs and the result scan merges, emits, and releases one partition per morsel; Arrow-layout state columns leased from EXECUTION; SUM overflow fails with LBJ-processor-aggregate-overflow and memory denial with LBJ-processor-memory-limit; no spilling"
+      "supportedScope": "grouped (HashAggregate, HashAggregateScan) and ungrouped (SimpleAggregate, SimpleAggregateScan) COUNT, COUNT(*), SUM over the signed integer widths and SERIAL, AVG over every integer width and SERIAL, SUM and AVG over FLOAT and DOUBLE, MIN and MAX over BOOL, every integer width, SERIAL, FLOAT, DOUBLE, DATE, and STRING, and the DISTINCT form of each, with native result types, null and empty-input semantics, and multiplicity over factorized input; group keys of the QUERY types with null as one group; a node or relationship value grouped by its internal ID is a payload stored once per group, at its first insert, through the nested payload store (SCAN-only property leaves included) and emitted next to the keys; per-worker bounded pre-aggregation directories whose resets seal runs; finalize publishes per-partition runs and the result scan merges, emits, and releases one partition per morsel; Arrow-layout state columns leased from EXECUTION; SUM overflow fails with LBJ-processor-aggregate-overflow and memory denial with LBJ-processor-memory-limit; no spilling"
     },
     {
       "area": "processor",
@@ -2863,7 +2887,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-order-by",
       "ownership": ["EXECUTION_GLOBAL", "IMMUTABLE_PLAN", "WORKER_LOCAL"],
-      "supportedScope": "ORDER BY without a limit as a full sort (ORDER_BY, ORDER_BY_SCAN) and with one as a top-k (TOP_K, TOP_K_SCAN); keys of BOOL, INT64, DATE, and STRING, ascending or descending, in byte-comparable records with native null placement (last ascending, first descending) and full comparison of strings longer than 12 bytes; ties in any order, deterministic with one worker; SKIP and LIMIT count result rows after factorization and multiplicity, at the top-k or, when skip + limit overflows, at the full sort's scan; unflat payload groups stay factorized and multiplicity is a row weight; nested list, fixed-size list, struct, map, and dense-union payloads move through the shared nested storage while nested keys fail at bind with native's Cannot order by message; per-worker sorted runs in Arrow-layout columns leased from EXECUTION, LSD radix sorted, merged by a single-threaded scan; top-k state bounded by max(10240, 2 x (skip + limit)) rows per worker with a boundary filter; LIMIT 0 stores nothing; memory denial fails with LBJ-processor-memory-limit; no spilling"
+      "supportedScope": "ORDER BY without a limit as a full sort (ORDER_BY, ORDER_BY_SCAN) and with one as a top-k (TOP_K, TOP_K_SCAN); keys of BOOL, every integer width, SERIAL, FLOAT and DOUBLE (native's floating key encoding), DATE, and STRING, ascending or descending, in byte-comparable records with native null placement (last ascending, first descending) and full comparison of strings longer than 12 bytes; ties in any order, deterministic with one worker; SKIP and LIMIT count result rows after factorization and multiplicity, at the top-k or, when skip + limit overflows, at the full sort's scan; unflat payload groups stay factorized and multiplicity is a row weight; nested list, fixed-size list, struct, map, and dense-union payloads move through the shared nested storage while nested keys fail at bind with native's Cannot order by message; per-worker sorted runs in Arrow-layout columns leased from EXECUTION, LSD radix sorted, merged by a single-threaded scan; top-k state bounded by max(10240, 2 x (skip + limit)) rows per worker with a boundary filter; LIMIT 0 stores nothing; memory denial fails with LBJ-processor-memory-limit; no spilling"
     },
     {
       "area": "processor",
@@ -3207,7 +3231,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-codec",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "the v0.22.1 codec subset required by benchmark fixtures: uncompressed, constant, integer bit-packing (fastpfor 32-value chunks with frame-of-reference), and boolean bit-packing; other codecs fail deterministically"
+      "supportedScope": "the v0.22.1 codec set: uncompressed, constant, integer bit-packing (fastpfor 32-value chunks with frame-of-reference), boolean bit-packing, and ALP for FLOAT and DOUBLE columns; other codecs and pairings fail deterministically"
     },
     {
       "area": "storage",
@@ -3215,7 +3239,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-codecs",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "fixture-verified v0.22.1 wire decoders: little-endian uncompressed values, zero-page constant segments, fastpfor integer bit-packing with statistics-derived frame-of-reference, and one-bit-per-value boolean packing"
+      "supportedScope": "fixture-verified v0.22.1 wire decoders: little-endian uncompressed values, zero-page constant segments (a floating minimum read as a double), fastpfor integer bit-packing with statistics-derived frame-of-reference, one-bit-per-value boolean packing, and ALP over a constant or bit-packed child with exception records patched by a merge walk, its metadata validated before any page read"
     },
     {
       "area": "storage",
@@ -3431,7 +3455,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-node-table",
       "ownership": ["EXECUTION_GLOBAL", "WORKER_LOCAL"],
-      "supportedScope": "projected, visibility-aware node-column scans of clean v0.22.1 files: INT64/DATE/BOOL/STRING plus other fixed-width bodies under uncompressed, constant, integer bit-packing, and boolean bit-packing codecs, STRING as dictionary chunks of one or more segments, each segment with its own dictionary; LIST and ARRAY columns whose every descendant is a list, an array, or a decodable scalar decode recursively from each segment's size, end-offset, null, and child chunks, with every referenced range validated before the morsel is copied, consecutive ranges decoded together, other ranges gathered, and canonical int32 offsets; STRUCT, MAP and UNION columns, and lists or arrays of them, decode from each segment's row-aligned field chunks, clearing field validity under a null struct parent recursively; a union's UINT16 tag is validated against the member count before any payload write and only active member rows are gathered; a table column whose plan holds a union, list, or string validates its whole selection, across runs and segments, before it writes any row; every string leaf of a nested plan checks its own output domain plus the morsel's combined string-byte preflight against the int32 UTF-8 offset limit before any write (a conservative limit that can only fail earlier); nested scratch and descendant growth are governed and reused, a warmed nested batch allocates only a schema-sized shell constant, cancellation is checked between fields, members and child batches, and a denied growth or cancellation publishes no row and leaves no pin; no writes, local storage, transaction-local rows, CSR rows, or index page content; IndexStore provides lazy read-only index lookups over the same tables"
+      "supportedScope": "projected, visibility-aware node-column scans of clean v0.22.1 files: INT64/DATE/BOOL/STRING plus other fixed-width bodies under uncompressed, constant, integer bit-packing, and boolean bit-packing codecs, FLOAT and DOUBLE under uncompressed, constant, and ALP bit for bit, STRING as dictionary chunks of one or more segments, each segment with its own dictionary; LIST and ARRAY columns whose every descendant is a list, an array, or a decodable scalar decode recursively from each segment's size, end-offset, null, and child chunks, with every referenced range validated before the morsel is copied, consecutive ranges decoded together, other ranges gathered, and canonical int32 offsets; STRUCT, MAP and UNION columns, and lists or arrays of them, decode from each segment's row-aligned field chunks, clearing field validity under a null struct parent recursively; a union's UINT16 tag is validated against the member count before any payload write and only active member rows are gathered; a table column whose plan holds a union, list, or string validates its whole selection, across runs and segments, before it writes any row; every string leaf of a nested plan checks its own output domain plus the morsel's combined string-byte preflight against the int32 UTF-8 offset limit before any write (a conservative limit that can only fail earlier); nested scratch and descendant growth are governed and reused, a warmed nested batch allocates only a schema-sized shell constant, cancellation is checked between fields, members and child batches, and a denied growth or cancellation publishes no row and leaves no pin; no writes, local storage, transaction-local rows, CSR rows, or index page content; IndexStore provides lazy read-only index lookups over the same tables"
     },
     {
       "area": "storage",
@@ -3950,10 +3974,10 @@
       "alignment": 1,
       "arrowFormat": "DOUBLE",
       "arrowExport": { "level": "A0", "format": "g", "copy": "ZERO_COPY" },
-      "support": "SCAN",
-      "status": "PARTIAL",
-      "since": "07",
-      "scope": "stored values decode into vectors; no expressions"
+      "support": "QUERY",
+      "status": "IMPLEMENTED",
+      "since": "122",
+      "scope": "bound, evaluated, and returned within the Q1 subset"
     },
     {
       "name": "FLOAT",
@@ -3963,10 +3987,10 @@
       "alignment": 1,
       "arrowFormat": "FLOAT",
       "arrowExport": { "level": "A0", "format": "f", "copy": "ZERO_COPY" },
-      "support": "SCAN",
-      "status": "PARTIAL",
-      "since": "07",
-      "scope": "stored values decode into vectors; no expressions"
+      "support": "QUERY",
+      "status": "IMPLEMENTED",
+      "since": "122",
+      "scope": "bound, evaluated, and returned within the Q1 subset"
     },
     {
       "name": "DATE",
@@ -4265,10 +4289,10 @@
     {
       "name": "ALP",
       "nativeCode": 4,
-      "support": "METADATA_ONLY",
-      "status": "PLACEHOLDER",
-      "since": "06",
-      "scope": "segment metadata decodes; pages are rejected before any read"
+      "support": "DECODED",
+      "status": "IMPLEMENTED",
+      "since": "122",
+      "scope": "segment pages decode into vectors"
     }
   ],
   "indexTypes": [

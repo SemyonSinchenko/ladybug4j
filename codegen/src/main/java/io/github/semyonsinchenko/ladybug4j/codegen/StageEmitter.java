@@ -360,6 +360,18 @@ final class StageEmitter {
             .append("] = ")
             .append(result)
             .append(" ? 1L : 0L;\n");
+      } else if (node.physicalType() == PhysicalTypeId.DOUBLE) {
+        out.append("    f$.batchValue[")
+            .append(slot)
+            .append("] = Double.doubleToRawLongBits(")
+            .append(result)
+            .append(");\n");
+      } else if (node.physicalType() == PhysicalTypeId.FLOAT) {
+        out.append("    f$.batchValue[")
+            .append(slot)
+            .append("] = Float.floatToRawIntBits(")
+            .append(result)
+            .append(");\n");
       } else {
         out.append("    f$.batchValue[")
             .append(slot)
@@ -588,7 +600,7 @@ final class StageEmitter {
 
     private void valueArguments(StageIR.Node node, List<String> arguments) {
       switch (node.physicalType()) {
-        case BOOL, INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8 ->
+        case BOOL, INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT ->
             arguments.add(value(node));
         case STRING -> {
           if (node.constant()) {
@@ -628,8 +640,6 @@ final class StageEmitter {
         }
         case ANY -> {}
         case INT128,
-            DOUBLE,
-            FLOAT,
             INTERVAL,
             ALP_EXCEPTION_FLOAT,
             ALP_EXCEPTION_DOUBLE,
@@ -654,10 +664,10 @@ final class StageEmitter {
           case UINT32 -> "c$.intAt(" + slot + ")";
           case INT16, UINT16 -> "c$.shortAt(" + slot + ")";
           case INT8, UINT8 -> "c$.byteAt(" + slot + ")";
+          case DOUBLE -> "c$.doubleAt(" + slot + ")";
+          case FLOAT -> "c$.floatAt(" + slot + ")";
           case ANY,
               INT128,
-              DOUBLE,
-              FLOAT,
               INTERVAL,
               INTERNAL_ID,
               STRING,
@@ -683,10 +693,10 @@ final class StageEmitter {
           case UINT32 -> "VectorOps.intAt(f$.data[" + column + "], " + at + ")";
           case INT16, UINT16 -> "VectorOps.shortAt(f$.data[" + column + "], " + at + ")";
           case INT8, UINT8 -> "VectorOps.byteAt(f$.data[" + column + "], " + at + ")";
+          case DOUBLE -> "VectorOps.doubleAt(f$.data[" + column + "], " + at + ")";
+          case FLOAT -> "VectorOps.floatAt(f$.data[" + column + "], " + at + ")";
           case ANY,
               INT128,
-              DOUBLE,
-              FLOAT,
               INTERVAL,
               INTERNAL_ID,
               STRING,
@@ -718,10 +728,11 @@ final class StageEmitter {
           case UINT32 -> "((int) f$.batchValue[" + slot + "])";
           case INT16, UINT16 -> "((short) f$.batchValue[" + slot + "])";
           case INT8, UINT8 -> "((byte) f$.batchValue[" + slot + "])";
+          // Floating batch values are held as raw bits.
+          case DOUBLE -> "Double.longBitsToDouble(f$.batchValue[" + slot + "])";
+          case FLOAT -> "Float.intBitsToFloat((int) f$.batchValue[" + slot + "])";
           case ANY,
               INT128,
-              DOUBLE,
-              FLOAT,
               INTERVAL,
               INTERNAL_ID,
               STRING,
@@ -745,10 +756,10 @@ final class StageEmitter {
         case UINT32 -> "VectorOps.intAt(" + stored[0] + ", " + row(node) + ")";
         case INT16, UINT16 -> "VectorOps.shortAt(" + stored[0] + ", " + row(node) + ")";
         case INT8, UINT8 -> "VectorOps.byteAt(" + stored[0] + ", " + row(node) + ")";
+        case DOUBLE -> "VectorOps.doubleAt(" + stored[0] + ", " + row(node) + ")";
+        case FLOAT -> "VectorOps.floatAt(" + stored[0] + ", " + row(node) + ")";
         case ANY,
             INT128,
-            DOUBLE,
-            FLOAT,
             INTERVAL,
             INTERNAL_ID,
             STRING,
@@ -823,11 +834,11 @@ final class StageEmitter {
       case UINT32 -> "setInt";
       case INT16, UINT16 -> "setShort";
       case INT8, UINT8 -> "setByte";
+      case DOUBLE -> "setDouble";
+      case FLOAT -> "setFloat";
       case BOOL,
           ANY,
           INT128,
-          DOUBLE,
-          FLOAT,
           INTERVAL,
           INTERNAL_ID,
           STRING,
@@ -852,10 +863,10 @@ final class StageEmitter {
       case UINT64 -> "long";
       case INT16, UINT16 -> "short";
       case INT8, UINT8 -> "byte";
+      case DOUBLE -> "double";
+      case FLOAT -> "float";
       case ANY,
           INT128,
-          DOUBLE,
-          FLOAT,
           INTERVAL,
           INTERNAL_ID,
           STRING,
@@ -880,10 +891,10 @@ final class StageEmitter {
       case UINT64 -> "0L";
       case INT16, UINT16 -> "(short) 0";
       case INT8, UINT8 -> "(byte) 0";
+      case DOUBLE -> "0.0";
+      case FLOAT -> "0.0f";
       case ANY,
           INT128,
-          DOUBLE,
-          FLOAT,
           INTERVAL,
           INTERNAL_ID,
           STRING,

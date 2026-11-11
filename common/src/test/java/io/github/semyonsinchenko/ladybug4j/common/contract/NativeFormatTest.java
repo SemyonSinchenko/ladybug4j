@@ -74,7 +74,7 @@ class NativeFormatTest {
       {"INTEGER_BITPACKING", 1, CodecSupport.DECODED, "07"},
       {"BOOLEAN_BITPACKING", 2, CodecSupport.DECODED, "07"},
       {"CONSTANT", 3, CodecSupport.DECODED, "07"},
-      {"ALP", 4, CodecSupport.METADATA_ONLY, "06"},
+      {"ALP", 4, CodecSupport.DECODED, "122"},
     };
     assertEquals(rows.length, CompressionType.values().length);
     for (int i = 0; i < rows.length; i++) {

@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CodecSupport;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
@@ -10,9 +11,9 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 
 /**
- * The version-49 codec set required by benchmark fixtures: uncompressed, constant, integer
- * bit-packing, and boolean bit-packing. Everything else fails deterministically with the segment's
- * source location before any page is read.
+ * The version-49 codec set: uncompressed, constant, integer bit-packing, boolean bit-packing, and
+ * ALP for floating columns. Everything else fails deterministically with the segment's source
+ * location before any page is read.
  *
  * <p>Wire facts verified against the pinned source and fixtures (see {@code
  * fixtures/native-v49/provenance/node-columns-wire-facts.md}): integer bit-packing stores 32-value
@@ -21,7 +22,8 @@ import java.lang.foreign.ValueLayout;
  * from the segment statistics exactly like native {@code IntegerBitpacking::getPackingInfo};
  * boolean bit-packing stores one bit per value LSB-first inside little-endian 64-bit words ({@code
  * NullMask} order); constant segments carry their single value in the statistics minimum and occupy
- * zero pages.
+ * zero pages. Floating columns open through {@link #openFloating}; see {@link Alp} and {@code
+ * fixtures/native-v49/provenance/floating-native-facts.md}.
  */
 public final class Codecs {
 
@@ -130,8 +132,54 @@ public final class Codecs {
               signed,
               sourceLocation);
       case BOOLEAN_BITPACKING -> new BooleanBitpacking(sourceLocation);
-      case ALP -> throw outsideSupportedSet(compressionCode, sourceLocation);
+      case ALP ->
+          throw new FormatException(
+              sourceLocation + ": ALP segment in a column that is not FLOAT or DOUBLE");
     };
+  }
+
+  /**
+   * Prepares the codec of one {@code FLOAT} ({@code valueWidth} 4) or {@code DOUBLE} (8) segment.
+   * Native writes floating segments as {@code UNCOMPRESSED}, {@code CONSTANT} or {@code ALP} only
+   * ({@code GetFloatCompressionMetadata}); a bit-packed declaration is rejected, and ALP metadata
+   * is validated against native's tables and the segment's page range, all before any page read.
+   */
+  public static Codec openFloating(
+      int compressionCode,
+      int valueWidth,
+      StorageMetadata.ColumnChunkMetadata metadata,
+      String sourceLocation) {
+    if (valueWidth != 4 && valueWidth != 8) {
+      throw new FormatException(
+          sourceLocation + ": unsupported floating value width " + valueWidth);
+    }
+    CompressionType type = compressionType(compressionCode);
+    if (type == null) {
+      throw outsideSupportedSet(compressionCode, sourceLocation);
+    }
+    return switch (type) {
+      case UNCOMPRESSED -> new Uncompressed(valueWidth, sourceLocation);
+      case CONSTANT -> new Constant(floatingConstant(metadata.compression().min(), valueWidth));
+      case ALP -> Alp.open(valueWidth, metadata, sourceLocation);
+      case INTEGER_BITPACKING, BOOLEAN_BITPACKING ->
+          throw new FormatException(
+              sourceLocation
+                  + ": "
+                  + type.name()
+                  + " is not a floating codec; native writes UNCOMPRESSED, CONSTANT or ALP");
+    };
+  }
+
+  /**
+   * The value bits of a constant floating segment. Native stores a floating minimum as a {@code
+   * double} ({@code StorageValue}) and decodes a constant {@code FLOAT} segment as {@code (float)}
+   * of it (compression.cpp).
+   */
+  static long floatingConstant(Int128 min, int valueWidth) {
+    long doubleBits = min.low();
+    return valueWidth == 8
+        ? doubleBits
+        : Float.floatToRawIntBits((float) Double.longBitsToDouble(doubleBits)) & 0xFFFFFFFFL;
   }
 
   /**
@@ -375,7 +423,11 @@ public final class Codecs {
     private final long value;
 
     Constant(int valueWidth, Int128 min, String sourceLocation) {
-      this.value = readLe(min.toNativeBytes(), 0, valueWidth);
+      this(readLe(min.toNativeBytes(), 0, valueWidth));
+    }
+
+    Constant(long value) {
+      this.value = value;
     }
 
     @Override
@@ -702,6 +754,304 @@ public final class Codecs {
       }
       Validity.copyRange(page, offsetInPage, dst, dstBit, count);
       return false;
+    }
+  }
+
+  /**
+   * ALP for {@code FLOAT} and {@code DOUBLE} segments, as native {@code
+   * FloatCompression<T>::decompressFromPage} decodes it at {@code v0.22.1}. The data pages hold the
+   * child segment: {@code CONSTANT} or {@code INTEGER_BITPACKING} over signed {@code INT32} ({@code
+   * FLOAT}) or {@code INT64} ({@code DOUBLE}) encoded integers. Each encoded value {@code e}
+   * decodes as {@code (T) (e * FACT[factor]) * FRAC[exponent]}: the product wraps in 64 bits like
+   * native's {@code uint64_t} multiplication, the {@code long} to {@code T} conversion rounds to
+   * nearest even like C++ on x86-64, and the multiplication runs in {@code T} arithmetic. The last
+   * {@link #exceptionPages()} pages of the segment hold the exception records (the value, then a
+   * {@code u32} position), {@link #recordsPerPage()} to a page and never straddling one; the column
+   * segment patches them over decoded runs.
+   */
+  static final class Alp implements Codec {
+    /** {@code FACT_ARR} of {@code third_party/alp/include/alp/constants.hpp}. */
+    private static final long[] FACT = {
+      1L,
+      10L,
+      100L,
+      1_000L,
+      10_000L,
+      100_000L,
+      1_000_000L,
+      10_000_000L,
+      100_000_000L,
+      1_000_000_000L,
+      10_000_000_000L,
+      100_000_000_000L,
+      1_000_000_000_000L,
+      10_000_000_000_000L,
+      100_000_000_000_000L,
+      1_000_000_000_000_000L,
+      10_000_000_000_000_000L,
+      100_000_000_000_000_000L,
+      1_000_000_000_000_000_000L
+    };
+
+    /** {@code Constants<float>::FRAC_ARR}; a Java float literal is the nearest float, as in C++. */
+    private static final float[] FRAC_FLOAT = {
+      1.0f,
+      0.1f,
+      0.01f,
+      0.001f,
+      0.0001f,
+      0.00001f,
+      0.000001f,
+      0.0000001f,
+      0.00000001f,
+      0.000000001f,
+      0.0000000001f
+    };
+
+    /** {@code Constants<double>::FRAC_ARR}. */
+    private static final double[] FRAC_DOUBLE = {
+      1.0,
+      0.1,
+      0.01,
+      0.001,
+      0.0001,
+      0.00001,
+      0.000001,
+      0.0000001,
+      0.00000001,
+      0.000000001,
+      0.0000000001,
+      0.00000000001,
+      0.000000000001,
+      0.0000000000001,
+      0.00000000000001,
+      0.000000000000001,
+      0.0000000000000001,
+      0.00000000000000001,
+      0.000000000000000001,
+      0.0000000000000000001,
+      0.00000000000000000001
+    };
+
+    /** {@code Constants<T>::MAX_EXPONENT}. */
+    static final int MAX_EXPONENT_FLOAT = 10;
+
+    static final int MAX_EXPONENT_DOUBLE = 18;
+
+    private final Codec child;
+    private final int valueWidth;
+    private final int exponent;
+    private final int factor;
+    private final int exceptionCount;
+    private final int exceptionPages;
+    private final int recordsPerPage;
+    private final String sourceLocation;
+
+    private Alp(
+        Codec child,
+        int valueWidth,
+        int exponent,
+        int factor,
+        int exceptionCount,
+        int exceptionPages,
+        String sourceLocation) {
+      this.child = child;
+      this.valueWidth = valueWidth;
+      this.exponent = exponent;
+      this.factor = factor;
+      this.exceptionCount = exceptionCount;
+      this.exceptionPages = exceptionPages;
+      this.recordsPerPage = NativeFormat.PAGE_SIZE / recordBytes(valueWidth);
+      this.sourceLocation = sourceLocation;
+    }
+
+    /** Bytes of one exception record: the value, then a {@code u32} position. */
+    static int recordBytes(int valueWidth) {
+      return valueWidth + 4;
+    }
+
+    static Alp open(
+        int valueWidth, StorageMetadata.ColumnChunkMetadata metadata, String sourceLocation) {
+      StorageMetadata.CompressionMetadata compression = metadata.compression();
+      StorageMetadata.AlpMetadata alp = compression.alp();
+      if (alp == null || compression.children().size() != 1) {
+        throw new FormatException(sourceLocation + ": ALP metadata lacks its extras or child");
+      }
+      int maxExponent = valueWidth == 4 ? MAX_EXPONENT_FLOAT : MAX_EXPONENT_DOUBLE;
+      if (alp.exponent() < 0 || alp.exponent() > maxExponent) {
+        throw new FormatException(
+            sourceLocation
+                + ": ALP exponent "
+                + alp.exponent()
+                + " exceeds the maximum "
+                + maxExponent);
+      }
+      if (alp.factor() < 0 || alp.factor() > alp.exponent()) {
+        throw new FormatException(
+            sourceLocation
+                + ": ALP factor "
+                + alp.factor()
+                + " exceeds the exponent "
+                + alp.exponent());
+      }
+      long count = alp.exceptionCount() & 0xFFFFFFFFL;
+      long capacity = alp.exceptionCapacity() & 0xFFFFFFFFL;
+      if (count > capacity) {
+        throw new FormatException(
+            sourceLocation
+                + ": ALP exception count "
+                + count
+                + " exceeds the exception capacity "
+                + capacity);
+      }
+      if (count > metadata.numValues()) {
+        throw new FormatException(
+            sourceLocation
+                + ": ALP exception count "
+                + count
+                + " exceeds the value count "
+                + metadata.numValues());
+      }
+      int perPage = NativeFormat.PAGE_SIZE / recordBytes(valueWidth);
+      long exceptionPages = (capacity + perPage - 1) / perPage;
+      PageRange range = metadata.pageRange();
+      long declaredPages = range.isAbsent() ? 0 : range.numPages();
+      if (exceptionPages > declaredPages) {
+        throw new FormatException(
+            sourceLocation
+                + ": ALP exception pages "
+                + exceptionPages
+                + " exceed the segment's "
+                + declaredPages
+                + " pages");
+      }
+      StorageMetadata.CompressionMetadata childMetadata = compression.children().get(0);
+      int childCode = childMetadata.compressionCode();
+      Codec child;
+      if (childCode == CompressionType.CONSTANT.nativeCode()) {
+        child = new Constant(valueWidth, childMetadata.min(), sourceLocation);
+      } else if (childCode == CompressionType.INTEGER_BITPACKING.nativeCode()) {
+        CodecBitpackInfo info = bitpackInfo(childMetadata.min(), childMetadata.max(), true);
+        if (info.bitWidth() > valueWidth * 8) {
+          throw new FormatException(
+              sourceLocation
+                  + ": ALP child bit width "
+                  + info.bitWidth()
+                  + " exceeds the encoded width "
+                  + valueWidth * 8);
+        }
+        child = new IntegerBitpacking(info, valueWidth, true, sourceLocation);
+        long valuesPerPage = child.numValuesPerPage(NativeFormat.PAGE_SIZE);
+        long dataPages = declaredPages - exceptionPages;
+        if (metadata.numValues() > 0
+            && valuesPerPage != Long.MAX_VALUE
+            && (metadata.numValues() - 1) / valuesPerPage + 1 > dataPages) {
+          throw new FormatException(
+              sourceLocation
+                  + ": ALP child needs more than the "
+                  + dataPages
+                  + " data pages before the exception pages");
+        }
+      } else {
+        throw new FormatException(
+            sourceLocation
+                + ": ALP child codec "
+                + name(childCode)
+                + " is neither CONSTANT nor INTEGER_BITPACKING");
+      }
+      return new Alp(
+          child,
+          valueWidth,
+          alp.exponent(),
+          alp.factor(),
+          (int) count,
+          (int) exceptionPages,
+          sourceLocation);
+    }
+
+    int exceptionCount() {
+      return exceptionCount;
+    }
+
+    /** Pages at the end of the segment's page range holding the exception records. */
+    int exceptionPages() {
+      return exceptionPages;
+    }
+
+    int recordsPerPage() {
+      return recordsPerPage;
+    }
+
+    int valueWidth() {
+      return valueWidth;
+    }
+
+    @Override
+    public int code() {
+      return CompressionType.ALP.nativeCode();
+    }
+
+    @Override
+    public long numValuesPerPage(int pageSize) {
+      return child.numValuesPerPage(pageSize);
+    }
+
+    @Override
+    public void decode(
+        MemorySegment page,
+        int offsetInPage,
+        int count,
+        MemorySegment dst,
+        long dstByteOffset,
+        int dstWidth) {
+      if (dstWidth != valueWidth) {
+        throw new IllegalArgumentException(
+            "ALP decodes at its value width " + valueWidth + ", not " + dstWidth);
+      }
+      // The child writes the encoded integers in place; each is then replaced by its value.
+      child.decode(page, offsetInPage, count, dst, dstByteOffset, valueWidth);
+      long fact = FACT[factor];
+      long end = dstByteOffset + (long) count * valueWidth;
+      if (valueWidth == 4) {
+        float frac = FRAC_FLOAT[exponent];
+        for (long at = dstByteOffset; at < end; at += 4) {
+          long product = dst.get(NativeLayouts.LE_INT, at) * fact;
+          dst.set(NativeLayouts.LE_INT, at, Float.floatToRawIntBits((float) product * frac));
+        }
+      } else {
+        double frac = FRAC_DOUBLE[exponent];
+        for (long at = dstByteOffset; at < end; at += 8) {
+          long product = dst.get(NativeLayouts.LE_LONG, at) * fact;
+          dst.set(NativeLayouts.LE_LONG, at, Double.doubleToRawLongBits((double) product * frac));
+        }
+      }
+    }
+
+    @Override
+    public long decodeOne(MemorySegment page, int offsetInPage) {
+      throw new FormatException(sourceLocation + ": an ALP body cannot serve sparse integer reads");
+    }
+
+    @Override
+    public void gather(
+        MemorySegment page,
+        MemorySegment positions,
+        int from,
+        int count,
+        MemorySegment dst,
+        long dstByteOffset) {
+      throw new FormatException(sourceLocation + ": an ALP body cannot serve gathered reads");
+    }
+
+    @Override
+    public boolean decodeBits(
+        MemorySegment page,
+        int offsetInPage,
+        int count,
+        MemorySegment dst,
+        long dstBit,
+        boolean invert) {
+      throw new FormatException(sourceLocation + ": an ALP body has no one-bit values");
     }
   }
 }

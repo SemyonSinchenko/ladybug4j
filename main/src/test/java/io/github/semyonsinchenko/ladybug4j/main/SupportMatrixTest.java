@@ -230,8 +230,9 @@ class SupportMatrixTest {
         codecs.contains(
             "\"name\": \"ALP\",\n"
                 + "      \"nativeCode\": 4,\n"
-                + "      \"support\": \"METADATA_ONLY\",\n"
-                + "      \"status\": \"PLACEHOLDER\""),
+                + "      \"support\": \"DECODED\",\n"
+                + "      \"status\": \"IMPLEMENTED\",\n"
+                + "      \"since\": \"122\""),
         codecs);
 
     String indexTypes = section(json, "indexTypes", null);

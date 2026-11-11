@@ -140,7 +140,8 @@ public final class StorageContracts {
           Set.of(StateOwnership.EXECUTION_GLOBAL, StateOwnership.WORKER_LOCAL),
           "projected, visibility-aware node-column scans of clean v0.22.1 files: INT64/DATE/BOOL/"
               + "STRING plus other fixed-width bodies under uncompressed, constant, integer "
-              + "bit-packing, and boolean bit-packing codecs, STRING as dictionary chunks of one "
+              + "bit-packing, and boolean bit-packing codecs, FLOAT and DOUBLE under uncompressed, "
+              + "constant, and ALP bit for bit, STRING as dictionary chunks of one "
               + "or more segments, each segment with its own dictionary; LIST and ARRAY columns "
               + "whose every descendant is a list, an array, or a decodable scalar decode "
               + "recursively from each segment's size, end-offset, null, and child chunks, with "
@@ -227,9 +228,9 @@ public final class StorageContracts {
           "Codec",
           "LBJ-storage-codec",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "the v0.22.1 codec subset required by benchmark fixtures: uncompressed, constant, "
-              + "integer bit-packing (fastpfor 32-value chunks with frame-of-reference), and "
-              + "boolean bit-packing; other codecs fail deterministically");
+          "the v0.22.1 codec set: uncompressed, constant, integer bit-packing (fastpfor 32-value "
+              + "chunks with frame-of-reference), boolean bit-packing, and ALP for FLOAT and "
+              + "DOUBLE columns; other codecs and pairings fail deterministically");
 
   /** The codec set and its factory. */
   public static final SupportEntry CODECS =
@@ -239,8 +240,10 @@ public final class StorageContracts {
           "LBJ-storage-codecs",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "fixture-verified v0.22.1 wire decoders: little-endian uncompressed values, zero-page "
-              + "constant segments, fastpfor integer bit-packing with statistics-derived "
-              + "frame-of-reference, and one-bit-per-value boolean packing");
+              + "constant segments (a floating minimum read as a double), fastpfor integer "
+              + "bit-packing with statistics-derived frame-of-reference, one-bit-per-value boolean "
+              + "packing, and ALP over a constant or bit-packed child with exception records "
+              + "patched by a merge walk, its metadata validated before any page read");
 
   /** One pushed constant predicate with its zone-map check. */
   public static final SupportEntry COLUMN_PREDICATE =

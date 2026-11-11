@@ -1,0 +1,352 @@
+package io.github.semyonsinchenko.ladybug4j.function.scalar;
+
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ArithmeticDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.CastDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
+
+/**
+ * Per-value {@code FLOAT} and {@code DOUBLE} operations for constant folding (change 122), through
+ * the floating definitions: arithmetic, negation, {@code ^}, and the casts between integer and
+ * floating types. Integer values are widened to {@code long} as {@link IntegerScalars} holds them:
+ * sign-extended, zero-extended for narrow unsigned types, the bit pattern for {@code UINT64}.
+ */
+public final class FloatingScalars {
+
+  private FloatingScalars() {}
+
+  /** {@code + - * / %} over two {@code DOUBLE} values. */
+  public static double arithmetic(ScalarImplementation operator, double left, double right) {
+    return switch (operator) {
+      case ADD -> ArithmeticDefinitions.addDouble(left, right);
+      case SUBTRACT -> ArithmeticDefinitions.subtractDouble(left, right);
+      case MULTIPLY -> ArithmeticDefinitions.multiplyDouble(left, right);
+      case DIVIDE -> ArithmeticDefinitions.divideDouble(left, right);
+      case MODULO -> ArithmeticDefinitions.moduloDouble(left, right);
+      case UNIMPLEMENTED,
+          EQUALS,
+          NOT_EQUALS,
+          LESS_THAN,
+          LESS_THAN_EQUALS,
+          GREATER_THAN,
+          GREATER_THAN_EQUALS,
+          AND,
+          NOT,
+          OR,
+          IS_NOT_NULL,
+          IS_NULL,
+          CONTAINS,
+          TO_DATE,
+          COUNT,
+          SUM,
+          AVG,
+          MIN,
+          MAX,
+          LIST_CREATION,
+          ARRAY_VALUE,
+          LIST_SIZE,
+          LIST_EXTRACT,
+          LIST_SLICE,
+          LIST_CONTAINS,
+          LIST_POSITION,
+          LIST_CONCAT,
+          LIST_APPEND,
+          LIST_PREPEND,
+          LIST_REVERSE,
+          RANGE,
+          LIST_TRANSFORM,
+          LIST_FILTER,
+          QUANTIFIER_ALL,
+          QUANTIFIER_ANY,
+          QUANTIFIER_NONE,
+          QUANTIFIER_SINGLE,
+          STRUCT_PACK,
+          STRUCT_EXTRACT,
+          MAP_CREATION,
+          MAP_EXTRACT,
+          MAP_KEYS,
+          MAP_VALUES,
+          UNION_VALUE,
+          UNION_TAG,
+          UNION_EXTRACT,
+          LABEL,
+          PATTERN_PACK,
+          PATH_PACK,
+          PATH_NODES,
+          PATH_RELS,
+          IS_TRAIL,
+          IS_ACYCLIC,
+          PROPERTIES,
+          NEGATE,
+          CAST_TO_INT64,
+          CAST_TO_INT32,
+          CAST_TO_INT16,
+          CAST_TO_INT8,
+          CAST_TO_UINT64,
+          CAST_TO_UINT32,
+          CAST_TO_UINT16,
+          CAST_TO_UINT8,
+          POWER,
+          CAST_TO_DOUBLE,
+          CAST_TO_FLOAT ->
+          throw new IllegalArgumentException(operator + " is not binary arithmetic");
+    };
+  }
+
+  /** {@code + - * / %} over two {@code FLOAT} values. */
+  public static float arithmetic(ScalarImplementation operator, float left, float right) {
+    return switch (operator) {
+      case ADD -> ArithmeticDefinitions.addFloat(left, right);
+      case SUBTRACT -> ArithmeticDefinitions.subtractFloat(left, right);
+      case MULTIPLY -> ArithmeticDefinitions.multiplyFloat(left, right);
+      case DIVIDE -> ArithmeticDefinitions.divideFloat(left, right);
+      case MODULO -> ArithmeticDefinitions.moduloFloat(left, right);
+      case UNIMPLEMENTED,
+          EQUALS,
+          NOT_EQUALS,
+          LESS_THAN,
+          LESS_THAN_EQUALS,
+          GREATER_THAN,
+          GREATER_THAN_EQUALS,
+          AND,
+          NOT,
+          OR,
+          IS_NOT_NULL,
+          IS_NULL,
+          CONTAINS,
+          TO_DATE,
+          COUNT,
+          SUM,
+          AVG,
+          MIN,
+          MAX,
+          LIST_CREATION,
+          ARRAY_VALUE,
+          LIST_SIZE,
+          LIST_EXTRACT,
+          LIST_SLICE,
+          LIST_CONTAINS,
+          LIST_POSITION,
+          LIST_CONCAT,
+          LIST_APPEND,
+          LIST_PREPEND,
+          LIST_REVERSE,
+          RANGE,
+          LIST_TRANSFORM,
+          LIST_FILTER,
+          QUANTIFIER_ALL,
+          QUANTIFIER_ANY,
+          QUANTIFIER_NONE,
+          QUANTIFIER_SINGLE,
+          STRUCT_PACK,
+          STRUCT_EXTRACT,
+          MAP_CREATION,
+          MAP_EXTRACT,
+          MAP_KEYS,
+          MAP_VALUES,
+          UNION_VALUE,
+          UNION_TAG,
+          UNION_EXTRACT,
+          LABEL,
+          PATTERN_PACK,
+          PATH_PACK,
+          PATH_NODES,
+          PATH_RELS,
+          IS_TRAIL,
+          IS_ACYCLIC,
+          PROPERTIES,
+          NEGATE,
+          CAST_TO_INT64,
+          CAST_TO_INT32,
+          CAST_TO_INT16,
+          CAST_TO_INT8,
+          CAST_TO_UINT64,
+          CAST_TO_UINT32,
+          CAST_TO_UINT16,
+          CAST_TO_UINT8,
+          POWER,
+          CAST_TO_DOUBLE,
+          CAST_TO_FLOAT ->
+          throw new IllegalArgumentException(operator + " is not binary arithmetic");
+    };
+  }
+
+  public static double negate(double operand) {
+    return ArithmeticDefinitions.negateDouble(operand);
+  }
+
+  public static float negate(float operand) {
+    return ArithmeticDefinitions.negateFloat(operand);
+  }
+
+  /** {@code ^} over {@code DOUBLE}. */
+  public static double power(double left, double right) {
+    return ArithmeticDefinitions.powerDouble(left, right);
+  }
+
+  /** The {@code DOUBLE} of a widened value of the integer type {@code source}. */
+  public static double toDouble(LogicalTypeId source, long value) {
+    return source.physicalType() == PhysicalTypeId.UINT64
+        ? CastDefinitions.castUInt64ToDouble(value)
+        : CastDefinitions.castInt64ToDouble(value);
+  }
+
+  /** The {@code FLOAT} of a widened value of the integer type {@code source}. */
+  public static float toFloat(LogicalTypeId source, long value) {
+    return source.physicalType() == PhysicalTypeId.UINT64
+        ? CastDefinitions.castUInt64ToFloat(value)
+        : CastDefinitions.castInt64ToFloat(value);
+  }
+
+  /**
+   * Native {@code CastInt128ToFloating<double>} ({@code int128_t.cpp}) of an {@code INT128}
+   * constant {@code high·2^64 + unsigned(low)}: {@code -double(UINT64_MAX - low) - 1} for {@code
+   * high} -1, else {@code double(high) * double(UINT64_MAX) + double(low)}, each step rounded as
+   * native rounds it. Only constants fold through it (design P4).
+   */
+  public static double int128ToDouble(long low, long high) {
+    if (high == -1) {
+      return -CastDefinitions.castUInt64ToDouble(~low) - 1;
+    }
+    return CastDefinitions.castInt64ToDouble(high) * 1.8446744073709552E19
+        + CastDefinitions.castUInt64ToDouble(low);
+  }
+
+  /** Native's {@code INT128} to {@code FLOAT}: the {@code DOUBLE} conversion, then narrowed. */
+  public static float int128ToFloat(long low, long high) {
+    return CastDefinitions.castDoubleToFloat(int128ToDouble(low, high));
+  }
+
+  /**
+   * The widened value of the integer type {@code target} of a {@code DOUBLE}.
+   *
+   * @throws FunctionValueException with native's message when the value or its rounding is outside
+   *     the target range, or is NaN
+   */
+  public static long toInteger(LogicalTypeId target, double value) {
+    ErrorSink errors = new ErrorSink();
+    long result =
+        switch (target.physicalType()) {
+          case INT64 -> CastDefinitions.castDoubleToInt64(value, errors);
+          case INT32 -> (long) CastDefinitions.castDoubleToInt32(value, errors);
+          case INT16 -> (long) CastDefinitions.castDoubleToInt16(value, errors);
+          case INT8 -> (long) CastDefinitions.castDoubleToInt8(value, errors);
+          case UINT64 -> CastDefinitions.castDoubleToUInt64(value, errors);
+          case UINT32 -> Integer.toUnsignedLong(CastDefinitions.castDoubleToUInt32(value, errors));
+          case UINT16 -> Short.toUnsignedLong(CastDefinitions.castDoubleToUInt16(value, errors));
+          case UINT8 -> Byte.toUnsignedLong(CastDefinitions.castDoubleToUInt8(value, errors));
+          case ANY,
+              BOOL,
+              INT128,
+              DOUBLE,
+              FLOAT,
+              INTERVAL,
+              INTERNAL_ID,
+              ALP_EXCEPTION_FLOAT,
+              ALP_EXCEPTION_DOUBLE,
+              UINT128,
+              STRING,
+              JSON,
+              LIST,
+              ARRAY,
+              STRUCT,
+              POINTER ->
+              throw new IllegalArgumentException(target + " is not an integer type");
+        };
+    if (errors.takeFailure()) {
+      throw switch (target.physicalType()) {
+        case INT64 -> CastDefinitions.castDoubleToInt64Failure(value);
+        case INT32 -> CastDefinitions.castDoubleToInt32Failure(value);
+        case INT16 -> CastDefinitions.castDoubleToInt16Failure(value);
+        case INT8 -> CastDefinitions.castDoubleToInt8Failure(value);
+        case UINT64 -> CastDefinitions.castDoubleToUInt64Failure(value);
+        case UINT32 -> CastDefinitions.castDoubleToUInt32Failure(value);
+        case UINT16 -> CastDefinitions.castDoubleToUInt16Failure(value);
+        case UINT8 -> CastDefinitions.castDoubleToUInt8Failure(value);
+        case ANY,
+            BOOL,
+            INT128,
+            DOUBLE,
+            FLOAT,
+            INTERVAL,
+            INTERNAL_ID,
+            ALP_EXCEPTION_FLOAT,
+            ALP_EXCEPTION_DOUBLE,
+            UINT128,
+            STRING,
+            JSON,
+            LIST,
+            ARRAY,
+            STRUCT,
+            POINTER ->
+            throw new IllegalArgumentException(target + " is not an integer type");
+      };
+    }
+    return result;
+  }
+
+  /** {@link #toInteger(LogicalTypeId, double)} of a {@code FLOAT}. */
+  public static long toInteger(LogicalTypeId target, float value) {
+    ErrorSink errors = new ErrorSink();
+    long result =
+        switch (target.physicalType()) {
+          case INT64 -> CastDefinitions.castFloatToInt64(value, errors);
+          case INT32 -> (long) CastDefinitions.castFloatToInt32(value, errors);
+          case INT16 -> (long) CastDefinitions.castFloatToInt16(value, errors);
+          case INT8 -> (long) CastDefinitions.castFloatToInt8(value, errors);
+          case UINT64 -> CastDefinitions.castFloatToUInt64(value, errors);
+          case UINT32 -> Integer.toUnsignedLong(CastDefinitions.castFloatToUInt32(value, errors));
+          case UINT16 -> Short.toUnsignedLong(CastDefinitions.castFloatToUInt16(value, errors));
+          case UINT8 -> Byte.toUnsignedLong(CastDefinitions.castFloatToUInt8(value, errors));
+          case ANY,
+              BOOL,
+              INT128,
+              DOUBLE,
+              FLOAT,
+              INTERVAL,
+              INTERNAL_ID,
+              ALP_EXCEPTION_FLOAT,
+              ALP_EXCEPTION_DOUBLE,
+              UINT128,
+              STRING,
+              JSON,
+              LIST,
+              ARRAY,
+              STRUCT,
+              POINTER ->
+              throw new IllegalArgumentException(target + " is not an integer type");
+        };
+    if (errors.takeFailure()) {
+      throw switch (target.physicalType()) {
+        case INT64 -> CastDefinitions.castFloatToInt64Failure(value);
+        case INT32 -> CastDefinitions.castFloatToInt32Failure(value);
+        case INT16 -> CastDefinitions.castFloatToInt16Failure(value);
+        case INT8 -> CastDefinitions.castFloatToInt8Failure(value);
+        case UINT64 -> CastDefinitions.castFloatToUInt64Failure(value);
+        case UINT32 -> CastDefinitions.castFloatToUInt32Failure(value);
+        case UINT16 -> CastDefinitions.castFloatToUInt16Failure(value);
+        case UINT8 -> CastDefinitions.castFloatToUInt8Failure(value);
+        case ANY,
+            BOOL,
+            INT128,
+            DOUBLE,
+            FLOAT,
+            INTERVAL,
+            INTERNAL_ID,
+            ALP_EXCEPTION_FLOAT,
+            ALP_EXCEPTION_DOUBLE,
+            UINT128,
+            STRING,
+            JSON,
+            LIST,
+            ARRAY,
+            STRUCT,
+            POINTER ->
+            throw new IllegalArgumentException(target + " is not an integer type");
+      };
+    }
+    return result;
+  }
+}

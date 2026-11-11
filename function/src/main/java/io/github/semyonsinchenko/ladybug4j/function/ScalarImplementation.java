@@ -144,7 +144,12 @@ public enum ScalarImplementation implements StableCode {
   CAST_TO_UINT64(120),
   CAST_TO_UINT32(121),
   CAST_TO_UINT16(122),
-  CAST_TO_UINT8(123);
+  CAST_TO_UINT8(123),
+
+  // Floating types (change 122): ^ over DOUBLE (C pow), and the casts to the floating types.
+  POWER(124),
+  CAST_TO_DOUBLE(125),
+  CAST_TO_FLOAT(126);
 
   private final int stableCode;
 
@@ -182,6 +187,9 @@ public enum ScalarImplementation implements StableCode {
           CAST_TO_UINT32,
           CAST_TO_UINT16,
           CAST_TO_UINT8,
+          POWER,
+          CAST_TO_DOUBLE,
+          CAST_TO_FLOAT,
           CONTAINS,
           TO_DATE,
           LIST_CREATION,
@@ -271,6 +279,9 @@ public enum ScalarImplementation implements StableCode {
           CAST_TO_UINT32,
           CAST_TO_UINT16,
           CAST_TO_UINT8,
+          POWER,
+          CAST_TO_DOUBLE,
+          CAST_TO_FLOAT,
           CONTAINS,
           TO_DATE,
           COUNT,
@@ -346,6 +357,9 @@ public enum ScalarImplementation implements StableCode {
           CAST_TO_UINT32,
           CAST_TO_UINT16,
           CAST_TO_UINT8,
+          POWER,
+          CAST_TO_DOUBLE,
+          CAST_TO_FLOAT,
           CONTAINS,
           TO_DATE,
           COUNT,

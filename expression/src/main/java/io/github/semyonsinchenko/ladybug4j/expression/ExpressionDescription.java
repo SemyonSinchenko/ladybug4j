@@ -77,6 +77,8 @@ public sealed interface ExpressionDescription {
             case INT16, UINT16 -> value == null || value instanceof Short;
             case INT8, UINT8 -> value == null || value instanceof Byte;
             case INT128 -> value == null || value instanceof Int128;
+            case DOUBLE -> value == null || value instanceof Double;
+            case FLOAT -> value == null || value instanceof Float;
             case DATE -> value == null || value instanceof Integer;
             case STRING -> value == null || value instanceof Utf8Constant;
             // A LIST literal is the LABEL rewrite's table-indexed STRING list.
@@ -86,8 +88,6 @@ public sealed interface ExpressionDescription {
             case NODE,
                 REL,
                 RECURSIVE_REL,
-                DOUBLE,
-                FLOAT,
                 TIMESTAMP,
                 TIMESTAMP_SEC,
                 TIMESTAMP_MS,
@@ -154,6 +154,13 @@ public sealed interface ExpressionDescription {
     }
 
     private static int valueHash(Object value) {
+      // Floating constants compare by raw bits: -0.0 and 0.0, and NaNs of different bits, differ.
+      if (value instanceof Double floating) {
+        return Long.hashCode(Double.doubleToRawLongBits(floating));
+      }
+      if (value instanceof Float floating) {
+        return Float.floatToRawIntBits(floating);
+      }
       if (value instanceof Utf8Constant text) {
         return Arrays.hashCode(text.copyBytes());
       }
@@ -168,6 +175,12 @@ public sealed interface ExpressionDescription {
     }
 
     private static boolean valueEquals(Object left, Object right) {
+      if (left instanceof Double l && right instanceof Double r) {
+        return Double.doubleToRawLongBits(l) == Double.doubleToRawLongBits(r);
+      }
+      if (left instanceof Float l && right instanceof Float r) {
+        return Float.floatToRawIntBits(l) == Float.floatToRawIntBits(r);
+      }
       if (left instanceof Utf8Constant l && right instanceof Utf8Constant r) {
         return Arrays.equals(l.copyBytes(), r.copyBytes());
       }

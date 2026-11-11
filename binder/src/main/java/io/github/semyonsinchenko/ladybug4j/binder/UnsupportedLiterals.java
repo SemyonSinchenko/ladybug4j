@@ -4,8 +4,8 @@ import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 
 /**
- * Natively valid queries Ladybug4j does not bind yet: DOUBLE and UINT128 literals. {@link
- * #reject(String)} raises the stable diagnostic instead of a fabricated binder message.
+ * Natively valid queries Ladybug4j does not bind yet: UINT128 literals. {@link #reject(String)}
+ * raises the stable diagnostic instead of a fabricated binder message.
  */
 public final class UnsupportedLiterals {
 

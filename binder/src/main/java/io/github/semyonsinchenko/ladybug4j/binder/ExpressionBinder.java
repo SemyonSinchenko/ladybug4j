@@ -29,6 +29,7 @@ import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.UnsupportedBuiltin;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingScalars;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
@@ -795,9 +796,13 @@ final class ExpressionBinder {
     for (int i = 0; i < parsed.children().size(); i++) {
       BoundExpression bound = bind(parsed.children().get(i));
       String function = upper(parsed.functionName());
-      // An INT128 constant may be cast to an integer type: the cast folds at binding.
+      // An INT128 constant may be cast to a numeric type: the cast folds at binding. As an
+      // arithmetic operand it folds into a floating overload (design P4); bindScalarFunction checks
+      // it once the overload is known.
       if (!(isWideConstant(bound)
-          && (function.equals("CAST") || FunctionRegistry.isIntegerCastFunction(function)))) {
+          && (function.equals("CAST")
+              || FunctionRegistry.isNumericCastFunction(function)
+              || ARITHMETIC.contains(function)))) {
         requireNotResultOnly(bound, function + " argument");
       }
       String alias = parsed.childAlias(i);
@@ -817,6 +822,14 @@ final class ExpressionBinder {
       UnsupportedBuiltin.reject(name);
     }
     FunctionOverload overload = matchScalar(descriptor.get(), children, parsed.span());
+    if (ARITHMETIC.contains(name)) {
+      for (int i = 0; i < children.size(); i++) {
+        if (isWideConstant(children.get(i))
+            && !FunctionRegistry.isFloating(overload.parameterTypes().get(i))) {
+          requireNotResultOnly(children.get(i), name + " argument");
+        }
+      }
+    }
     if (children.size() == 2 && children.get(1) instanceof LambdaExpression lambda) {
       if (!overload.scalarImplementation().isListLambda()) {
         throw new BinderException(BINDER + name + " does not support lambda input.", parsed.span());
@@ -835,7 +848,7 @@ final class ExpressionBinder {
       // Native's one-argument PROPERTIES(value) returns a struct of a value's properties.
       UnsupportedBuiltin.reject("one-argument PROPERTIES: " + parsed.rawName());
     }
-    if (FunctionRegistry.isIntegerCastFunction(name)
+    if (FunctionRegistry.isNumericCastFunction(name)
         && children.size() == 1
         && isWideConstant(children.get(0))) {
       return foldWideConstant(
@@ -848,7 +861,7 @@ final class ExpressionBinder {
       if (ARITHMETIC.contains(name)) {
         rejectArithmetic(overload, children, parsed);
       }
-      if (FunctionRegistry.isIntegerCastFunction(name)) {
+      if (FunctionRegistry.isNumericCastFunction(name)) {
         UnsupportedCasts.reject(name + " over " + types(children));
       }
       UnsupportedTypes.reject(name + " over " + types(children));
@@ -1405,7 +1418,12 @@ final class ExpressionBinder {
               new BoundValue.StringValue(state.constants.encode(value.value())),
               LogicalType.STRING,
               parsed.span());
-      case LiteralValue.DoubleValue ignored -> rejectLiteral("DOUBLE", parsed);
+      // Native transformDoubleLiteral: every decimal or exponent literal is a DOUBLE.
+      case LiteralValue.DoubleValue value ->
+          literal(
+              new BoundValue.DoubleValue(value.value()),
+              LogicalType.of(LogicalTypeId.DOUBLE),
+              parsed.span());
       // Native transformIntegerLiteral: an integer outside INT64 is an INT128 constant.
       case LiteralValue.Int128Value value ->
           literal(
@@ -1500,7 +1518,7 @@ final class ExpressionBinder {
     if (canCastStatically(expression)) {
       return castStatically(expression, target);
     }
-    if (isWideConstant(expression) && isPlainInteger(target)) {
+    if (isWideConstant(expression) && isPlainNumeric(target)) {
       return foldWideConstant(
           (LiteralExpression) expression,
           target,
@@ -1508,7 +1526,7 @@ final class ExpressionBinder {
           span);
     }
     Optional<FunctionOverload> integerCast =
-        isPlainInteger(expression.type()) && isPlainInteger(target)
+        isPlainNumeric(expression.type()) && isPlainNumeric(target)
             ? state.registry.integerCast(expression.type().id(), target.id())
             : Optional.empty();
     if (integerCast.isPresent()) {
@@ -1539,6 +1557,16 @@ final class ExpressionBinder {
     return FunctionRegistry.isKernelInteger(type.id()) && type.equals(LogicalType.of(type.id()));
   }
 
+  /** {@code FLOAT} or {@code DOUBLE}. */
+  private static boolean isPlainFloating(LogicalType type) {
+    return FunctionRegistry.isFloating(type.id()) && type.equals(LogicalType.of(type.id()));
+  }
+
+  /** A type the numeric casts connect: a plain integer or floating type. */
+  private static boolean isPlainNumeric(LogicalType type) {
+    return isPlainInteger(type) || isPlainFloating(type);
+  }
+
   /** An {@code INT128} constant: an integer literal outside the {@code INT64} range. */
   private static boolean isWideConstant(BoundExpression expression) {
     return expression instanceof LiteralExpression literal
@@ -1546,13 +1574,23 @@ final class ExpressionBinder {
   }
 
   /**
-   * Native's folding of a cast of an {@code INT128} constant to an integer type: the only way to
-   * write a {@code UINT64} constant above the {@code INT64} range. No runtime {@code INT128} cast
-   * is needed. A value outside the target range fails with native's overflow message, which names
-   * {@code INT64} for a {@code SERIAL} target.
+   * Native's folding of a cast of an {@code INT128} constant to an integer or floating type: the
+   * only way to write a {@code UINT64} constant above the {@code INT64} range. No runtime {@code
+   * INT128} cast is needed. A value outside an integer target's range fails with native's overflow
+   * message, which names {@code INT64} for a {@code SERIAL} target; a floating target takes
+   * native's conversion (design P4).
    */
   private BoundExpression foldWideConstant(
       LiteralExpression literal, LogicalType target, String alias, SourceSpan span) {
+    if (isPlainFloating(target)) {
+      // Design P4: an INT128 constant folds to a floating type with native's conversion.
+      BoundValue.Int128Value wide = (BoundValue.Int128Value) literal.value();
+      BoundValue folded =
+          target.id() == LogicalTypeId.DOUBLE
+              ? new BoundValue.DoubleValue(FloatingScalars.int128ToDouble(wide.low(), wide.high()))
+              : new BoundValue.FloatValue(FloatingScalars.int128ToFloat(wide.low(), wide.high()));
+      return literal(folded, target, span).withAlias(alias);
+    }
     BigInteger value = new BigInteger(literal.value().render());
     if (!IntegerRanges.contains(target.id(), value)) {
       String range =
@@ -1824,8 +1862,9 @@ final class ExpressionBinder {
   }
 
   /**
-   * Native {@code isIntegralZeroLiteral} and {@code isNumericOneLiteral} over the literals this
-   * tranche binds: a non-null {@code INT64} or {@code INT128} literal equal to {@code value}.
+   * Native {@code isIntegralZeroLiteral} ({@code value} 0) and {@code isNumericOneLiteral} ({@code
+   * value} 1) over the literals this tranche binds: a non-null integer or {@code INT128} literal
+   * equal to {@code value}, and for 1 also a {@code FLOAT} or {@code DOUBLE} literal equal to 1.
    */
   private static boolean isIntegralLiteral(BoundExpression expression, long value) {
     if (!(expression instanceof LiteralExpression literal)) {
@@ -1834,6 +1873,8 @@ final class ExpressionBinder {
     return switch (literal.value()) {
       case BoundValue.IntegerValue int64 -> int64.value() == value;
       case BoundValue.Int128Value int128 -> int128.low() == value && int128.high() == 0;
+      case BoundValue.DoubleValue floating -> value == 1 && floating.value() == 1.0;
+      case BoundValue.FloatValue floating -> value == 1 && floating.value() == 1.0f;
       case BoundValue.NullValue _,
           BoundValue.BooleanValue _,
           BoundValue.StringValue _,

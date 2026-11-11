@@ -6,8 +6,8 @@ import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
  * The query parameter values of one execution, indexed by parameter index, in the runtime constant
  * forms of {@link ExpressionDescription.Literal}: {@code Boolean}, an integer constant in its
  * width's wrapper ({@code Long}, {@code Integer}, {@code Short} or {@code Byte}; {@code Integer}
- * also holds DATE days), {@link Utf8Constant} or {@code null}. Built once per execution; plans hold
- * only indices.
+ * also holds DATE days), {@code Double} or {@code Float}, {@link Utf8Constant} or {@code null}.
+ * Built once per execution; plans hold only indices.
  *
  * <p>Lifetime: one execution; immutable and safe to share between its workers.
  */
@@ -32,6 +32,8 @@ public final class ExecutionParameters {
           && !(value instanceof Integer)
           && !(value instanceof Short)
           && !(value instanceof Byte)
+          && !(value instanceof Double)
+          && !(value instanceof Float)
           && !(value instanceof Utf8Constant)) {
         throw new IllegalArgumentException(
             "not a parameter constant: " + value.getClass().getSimpleName());

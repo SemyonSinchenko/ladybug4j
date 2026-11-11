@@ -145,8 +145,9 @@ class CapabilitiesTest {
           kernel.toString());
       checked++;
     }
-    // Change 121 adds the comparison, arithmetic and cast kernels of every integer width.
-    assertEquals(185, checked);
+    // Change 121 adds the comparison, arithmetic and cast kernels of every integer width; change
+    // 122 the 61 floating comparison, arithmetic and cast kernels (^ is a scalar-only kernel).
+    assertEquals(246, checked);
   }
 
   @Test

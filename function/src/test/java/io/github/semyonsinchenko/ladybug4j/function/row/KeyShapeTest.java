@@ -34,7 +34,8 @@ class KeyShapeTest {
     assertEquals(KeyType.INT64, shape.scalar());
     assertTrue(shape.orderable());
     assertEquals(KeyType.DOUBLE, KeyShape.of(LogicalType.of(LogicalTypeId.DOUBLE)).scalar());
-    assertFalse(KeyShape.of(LogicalType.of(LogicalTypeId.DOUBLE)).orderable());
+    // Change 122: floating keys order.
+    assertTrue(KeyShape.of(LogicalType.of(LogicalTypeId.DOUBLE)).orderable());
     assertEquals(KeyType.STRING, KeyShape.scalar(PhysicalTypeId.STRING).scalar());
     assertThrows(IllegalArgumentException.class, () -> KeyShape.scalar(PhysicalTypeId.LIST));
   }
@@ -123,7 +124,7 @@ class KeyShapeTest {
     assertTrue(KeyShape.of(LogicalType.list(LogicalType.of(LogicalTypeId.INT32))).orderable());
     assertTrue(KeyShape.of(LogicalType.list(LogicalType.of(LogicalTypeId.UINT8))).orderable());
     assertTrue(KeyShape.of(LogicalType.list(LogicalType.of(LogicalTypeId.SERIAL))).orderable());
-    assertFalse(KeyShape.of(LogicalType.list(LogicalType.of(LogicalTypeId.DOUBLE))).orderable());
+    assertTrue(KeyShape.of(LogicalType.list(LogicalType.of(LogicalTypeId.DOUBLE))).orderable());
     assertTrue(KeyShape.of(LogicalType.list(LogicalType.INTERNAL_ID)).orderable());
   }
 

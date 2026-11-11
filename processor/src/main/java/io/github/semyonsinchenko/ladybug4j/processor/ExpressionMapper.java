@@ -403,6 +403,8 @@ public final class ExpressionMapper {
       case BoundValue.BooleanValue b -> b.value();
       case BoundValue.IntegerValue i -> integerConstant(i);
       case BoundValue.Int128Value i -> new Int128(i.low(), i.high());
+      case BoundValue.DoubleValue d -> d.value();
+      case BoundValue.FloatValue f -> f.value();
       case BoundValue.DateValue d -> d.days();
       case BoundValue.StringValue s -> s.value();
       case BoundValue.StringListValue s -> s.values();

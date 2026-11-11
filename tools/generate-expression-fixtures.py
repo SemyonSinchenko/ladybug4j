@@ -7,12 +7,15 @@ Stdlib-only. Three kinds of facts:
   families, result-state resolution, eager child evaluation, select, the AND, OR and NOT truth
   tables, checked INT64 arithmetic, checked and wrapping arithmetic and casts over the other
   integer widths,
-  comparison null and order rules, IS NOT NULL, the date conversion message, counts, hashing),
+  comparison null and order rules, IS NOT NULL, the date conversion message, counts, hashing,
+  and the floating comparisons, arithmetic, power, casts and hashes),
   each located with `git show v0.22.1:<path>` in the ladybug/ checkout.
 * `oracle`: results and exact error messages of a fixed query list, run by the released
   `liblbug` v0.22.1 through its C API (exact query text) on an in-memory database built from a
   fixed list of `CREATE` statements.
-* `derivedFromSource`: fixed-width and internal-ID key hashes. They have no Cypher-visible
+  Floating results are recorded as their raw IEEE bits (lowercase hex), read through
+  `lbug_value_get_float`/`_double`, never through the value's text.
+* `derivedFromSource`: fixed-width, floating and internal-ID key hashes. They have no Cypher-visible
   native function at the tag, so they are computed here from the cited native formula and are
   not oracle-captured.
 
@@ -30,6 +33,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import struct
 import subprocess
 import sys
 import tempfile
@@ -178,6 +183,34 @@ NATIVE_FACTS = [
      "inline void Hash::operation(const uint16_t& key, common::hash_t& result) {"),
     ("uint8-hash", "src/include/function/hash/hash_functions.h",
      "inline void Hash::operation(const uint8_t& key, common::hash_t& result) {"),
+    ("less-than-negates-greater-equals", "src/include/function/comparison/comparison_functions.h",
+     "GreaterThanEquals::operation(left, right, result, leftVector, rightVector);"),
+    ("less-equals-negates-greater", "src/include/function/comparison/comparison_functions.h",
+     "GreaterThan::operation(left, right, result, leftVector, rightVector);"),
+    ("power-is-c-pow", "src/include/function/arithmetic/arithmetic_functions.h",
+     "result = pow(left, right);"),
+    ("modulo-is-fmod", "src/include/function/arithmetic/modulo.h",
+     "result = fmod(left, right);"),
+    ("float-to-integer-range-check", "src/include/function/cast/functions/numeric_cast.h",
+     "if (!(value >= min && value < max)) {"),
+    ("float-to-integer-rounds-half-even", "src/include/function/cast/functions/numeric_cast.h",
+     "result = std::nearbyint(value);"),
+    ("float-to-double-unchecked", "src/include/function/cast/functions/numeric_cast.h",
+     "result = double(input);"),
+    ("double-to-float-unchecked", "src/include/function/cast/functions/numeric_cast.h",
+     "result = float(input);"),
+    ("cast-int32-overflow-message", "src/include/function/cast/functions/cast_functions.h",
+     'throw common::OverflowException{std::format("Value {} is not within INT32 range",'),
+    ("double-hash", "src/include/function/hash/hash_functions.h",
+     "inline void Hash::operation(const double& key, common::hash_t& result) {"),
+    ("float-hash", "src/include/function/hash/hash_functions.h",
+     "inline void Hash::operation(const float& key, common::hash_t& result) {"),
+    ("floating-zero-hash", "src/include/function/hash/hash_functions.h",
+     "if (key == 0) {", 1),
+    ("double-hash-bits", "src/include/function/hash/hash_functions.h",
+     "result = murmurhash64(*reinterpret_cast<const uint64_t*>(&key));"),
+    ("float-hash-bits", "src/include/function/hash/hash_functions.h",
+     "result = murmurhash64(*reinterpret_cast<const uint32_t*>(&key));"),
 ]
 
 
@@ -269,6 +302,47 @@ def cast_values(type_name: str) -> list:
     return values + [None]
 
 
+# Floating types (change 122). Operand values are Cypher DOUBLE expressions; a FLOAT column
+# stores them through native's DOUBLE -> FLOAT cast. `0.0 / 0.0` is the x86-64 default NaN
+# (sign bit set, native text `-nan`) and its negation the positive quiet NaN.
+FLOATING_TYPES = ["FLOAT", "DOUBLE"]
+FLOATING_FORMATS = {"FLOAT": ">f", "DOUBLE": ">d"}
+FLOATING_EXTREMES = {
+    "FLOAT": ("1e-45", "3.4028234663852886e38"),
+    "DOUBLE": ("5e-324", "1.7976931348623157e308"),
+}
+
+
+def floating_pair_values(type_name: str) -> list:
+    """The operands of an operand pair table F_<type>: NaN of both signs, signed zeros and
+    infinities, the smallest subnormal and the largest finite value of both signs, small
+    values and halves, then null."""
+    subnormal, largest = FLOATING_EXTREMES[type_name]
+    return ["0.0 / 0.0", "-(0.0 / 0.0)", "0.0", "-0.0", "1e400", "-1e400", subnormal,
+            f"-{subnormal}", largest, f"-{largest}", "1.0", "-1.0", "0.5", "-0.5", "1.5", "-2.5",
+            "127.6", "0.1", "3.0", None]
+
+
+def floating_pairs(type_name: str) -> list:
+    values = floating_pair_values(type_name)
+    return [(left, right) for left in values for right in values]
+
+
+def floating_cast_values() -> list:
+    """The sources of a cast table FC_<type>: the pair operands, more halves (native rounds
+    half to even), and for every integer target width its bounds, the bounds +-1, the minimum
+    -0.5 and the maximum +0.4, +0.5 (native checks the range before rounding), then null."""
+    values = [v for v in floating_pair_values("DOUBLE") if v is not None]
+    values += [*FLOATING_EXTREMES["FLOAT"], "-1.5", "2.5", "-0.4", "127.4", "255.5"]
+    for low, high in [INT64_RANGE, *INTEGER_WIDTHS.values()]:
+        # `{low}.5` is low - 0.5 for a negative low.
+        for value in (f"{low - 1}.0", f"{low}.5" if low < 0 else "-0.5", f"{low}.0",
+                      f"{high}.0", f"{high}.4", f"{high}.5", f"{high + 1}.0"):
+            if value not in values:
+                values.append(value)
+    return values + [None]
+
+
 # The SERIAL arithmetic overload, which native selects for an INT64 column with an INT8 column:
 # table SR pairs the INT64 operands of table A with the INT8 operands.
 SERIAL_PAIRS = [(left, right) for left in ARITHMETIC_VALUES for right in width_values("INT8")]
@@ -311,6 +385,10 @@ def setup_statements() -> list[str]:
         "CREATE NODE TABLE SR(id SERIAL PRIMARY KEY, l INT64, r INT8);",
         "CREATE NODE TABLE C_INT64(id INT64 PRIMARY KEY, v INT64);",
     ]
+    for type_name in FLOATING_TYPES:
+        statements.append(f"CREATE NODE TABLE F_{type_name}(id INT64 PRIMARY KEY, l {type_name}, "
+                          f"r {type_name});")
+        statements.append(f"CREATE NODE TABLE FC_{type_name}(id INT64 PRIMARY KEY, v {type_name});")
     for type_name in INTEGER_WIDTHS:
         statements.append(f"CREATE NODE TABLE I_{type_name}(id INT64 PRIMARY KEY, l {type_name}, "
                           f"r {type_name});")
@@ -348,6 +426,15 @@ def setup_statements() -> list[str]:
         for index, value in enumerate(cast_values(type_name)):
             field = "" if value is None else f", v: {int64_literal(value)}"
             statements.append(f"CREATE (:C_{type_name} {{id: {index}{field}}});")
+    for type_name in FLOATING_TYPES:
+        for index, (left, right) in enumerate(floating_pairs(type_name)):
+            fields = f"id: {index}" + "".join(
+                f", {name}: {value}" for name, value in (("l", left), ("r", right))
+                if value is not None)
+            statements.append(f"CREATE (:F_{type_name} {{{fields}}});")
+        for index, value in enumerate(floating_cast_values()):
+            field = "" if value is None else f", v: {value}"
+            statements.append(f"CREATE (:FC_{type_name} {{id: {index}{field}}});")
     return statements
 
 
@@ -412,6 +499,7 @@ def queries() -> list[tuple[str, str]]:
                 out.append((f"int-cast-{source}-{target}-{index}",
                             f"MATCH (c:C_{source}) WHERE c.id = {index} "
                             f"RETURN CAST(c.v AS {target});"))
+    out += floating_queries()
     # CASE results that cannot fail, so they do not depend on batch makeup (design D8).
     out.append(("case-string",
                 "MATCH (x:V) RETURN x.id, CASE WHEN x.i > 0 THEN 'pos' WHEN x.i > -5 THEN 'small' "
@@ -425,15 +513,48 @@ def queries() -> list[tuple[str, str]]:
     return out
 
 
+def floating_queries() -> list[tuple[str, str]]:
+    """Floating comparisons, arithmetic, negation and power cannot fail, so each runs once over
+    its whole pair table; a cast to an integer type can fail, so it runs once per value."""
+    out = []
+    for type_name in FLOATING_TYPES:
+        table = f"F_{type_name}"
+        tests = ", ".join(f"a.l {symbol} a.r" for _, symbol in OPERATORS)
+        out.append((f"float-compare-{type_name}",
+                    f"MATCH (a:{table}) RETURN a.id, a.l, a.r, {tests} ORDER BY a.id;"))
+        tests = ", ".join(f"a.l {symbol} a.r" for _, symbol in ARITHMETIC_OPERATORS)
+        out.append((f"float-arith-{type_name}",
+                    f"MATCH (a:{table}) RETURN a.id, {tests}, -a.l ORDER BY a.id;"))
+        out.append((f"float-power-{type_name}",
+                    f"MATCH (a:{table}) RETURN a.id, a.l ^ a.r ORDER BY a.id;"))
+        source = f"FC_{type_name}"
+        out.append((f"float-cast-{type_name}-floating",
+                    f"MATCH (c:{source}) RETURN c.id, c.v, CAST(c.v AS FLOAT), "
+                    "CAST(c.v AS DOUBLE) ORDER BY c.id;"))
+        for index in range(len(floating_cast_values())):
+            for target in CAST_TARGETS:
+                out.append((f"float-cast-{type_name}-{target}-{index}",
+                            f"MATCH (c:{source}) WHERE c.id = {index} "
+                            f"RETURN CAST(c.v AS {target});"))
+    for source in ["INT64", *INTEGER_WIDTHS]:
+        out.append((f"int-to-float-cast-{source}",
+                    f"MATCH (c:C_{source}) RETURN c.id, CAST(c.v AS FLOAT), CAST(c.v AS DOUBLE) "
+                    "ORDER BY c.id;"))
+    return out
+
+
 def worker(library_path: str) -> None:
     """Run the setup statements, then every query; print rows or error messages as JSON."""
     import ctypes
 
     from lbug_capi import (
+        FLOATING_TYPES as FLOATING_VALUE_TYPES,
         FlatTuple,
         QueryResult,
         Value,
         close,
+        column_types,
+        floating_bits,
         load,
         open_in_memory,
         string_result,
@@ -451,7 +572,8 @@ def worker(library_path: str) -> None:
             message = string_result(lib, lib.lbug_query_result_get_error_message(ctypes.byref(result)))
             lib.lbug_query_result_destroy(ctypes.byref(result))
             return {"error": message}
-        columns = lib.lbug_query_result_get_num_columns(ctypes.byref(result))
+        types = column_types(lib, result)
+        columns = len(types)
         rows = []
         while lib.lbug_query_result_has_next(ctypes.byref(result)):
             row = FlatTuple()
@@ -461,8 +583,12 @@ def worker(library_path: str) -> None:
                 value = Value()
                 lib.lbug_flat_tuple_get_value(ctypes.byref(row), ctypes.c_uint64(index),
                                               ctypes.byref(value))
-                values.append(None if lib.lbug_value_is_null(ctypes.byref(value)) else
-                              string_result(lib, lib.lbug_value_to_string(ctypes.byref(value))))
+                if lib.lbug_value_is_null(ctypes.byref(value)):
+                    values.append(None)
+                elif types[index] in FLOATING_VALUE_TYPES:
+                    values.append(floating_bits(lib, value, types[index]))
+                else:
+                    values.append(string_result(lib, lib.lbug_value_to_string(ctypes.byref(value))))
                 lib.lbug_value_destroy(ctypes.byref(value))
             lib.lbug_flat_tuple_destroy(ctypes.byref(row))
             rows.append(values)
@@ -535,6 +661,13 @@ def derived_hashes() -> dict:
     for type_name in [*INTEGER_WIDTHS, "SERIAL"]:
         for value in width_values(type_name)[:-1] if type_name != "SERIAL" else (0, 1, 42):
             keys.append({"type": type_name, "value": value, "hash": f"{murmurhash64(value):016x}"})
+    # A floating key equal to 0 (either sign) hashes as murmurhash64(0); any other key, NaN
+    # included, as murmurhash64 of its raw bits zero-extended to 64 bits.
+    for type_name, width in (("FLOAT", 4), ("DOUBLE", 8)):
+        for value in (0.0, -0.0, 1.5, -1.5, math.inf, -math.inf, math.nan, -math.nan):
+            bits = struct.pack(FLOATING_FORMATS[type_name], value).hex()
+            raw = 0 if value == 0 else int(bits, 16)
+            keys.append({"type": type_name, "value": bits, "hash": f"{murmurhash64(raw):016x}"})
     for table, offset in ((0, 0), (0, 1), (1, 0), (3, 12345), (2**64 - 1, 2**64 - 1)):
         keys.append({"type": "INTERNAL_ID", "value": [table, offset],
                      "hash": f"{murmurhash64(offset) ^ murmurhash64(table):016x}"})
@@ -556,7 +689,9 @@ def derived_hashes() -> dict:
         "citations": ["murmurhash64", "null-hash", "null-key-hash", "combine-hash",
                       "internal-id-hash", "bool-hash", "int64-hash", "int32-hash",
                       "keys-combine-left-to-right", "murmurhash64-takes-uint64", "int16-hash",
-                      "int8-hash", "uint64-hash", "uint32-hash", "uint16-hash", "uint8-hash"],
+                      "int8-hash", "uint64-hash", "uint32-hash", "uint16-hash", "uint8-hash",
+                      "double-hash", "float-hash", "floating-zero-hash", "double-hash-bits",
+                      "float-hash-bits"],
         "stringHashes": STRING_HASH_FIXTURES,
         "keys": keys,
         "combines": combines,
@@ -636,6 +771,7 @@ def cases(document: dict) -> list[str]:
             lines.append("\t".join(["negate", operand, NULL if negated is None else negated]))
     lines.append("\t".join(["arith-first-error", results["arith-first-error"]["error"]]))
     lines += integer_width_cases(results)
+    lines += floating_cases(results)
     for name in ("case-string", "case-int64"):
         for identifier, outcome in results[name]["rows"]:
             lines.append("\t".join([name, identifier, NULL if outcome is None else outcome]))
@@ -658,7 +794,8 @@ def cases(document: dict) -> list[str]:
         value = key["value"]
         rendered = (f"{value[0]}:{value[1]}" if key["type"] == "INTERNAL_ID"
                     else str(value).lower())
-        kind = "int-hash" if key["type"] in (*INTEGER_WIDTHS, "SERIAL") else "hash"
+        kind = ("int-hash" if key["type"] in (*INTEGER_WIDTHS, "SERIAL") else
+                "float-hash" if key["type"] in FLOATING_TYPES else "hash")
         lines.append("\t".join([kind, key["type"], rendered, key["hash"]]))
     for entry in hashes["combines"]:
         rendered = [NULL if side["value"] is None else str(side["value"]).lower()
@@ -719,6 +856,80 @@ def integer_width_cases(results: dict) -> list[str]:
     return lines
 
 
+CAST_RANGES = {"INT64": INT64_RANGE, "SERIAL": INT64_RANGE, **INTEGER_WIDTHS}
+
+
+def floating_value(bits: str, type_name: str) -> float:
+    return struct.unpack(FLOATING_FORMATS[type_name], bytes.fromhex(bits))[0]
+
+
+def native_integer_cast(bits: str, source: str, target: str) -> int | None:
+    """The cited native float -> integer cast: None when `min <= v < max` fails, else
+    round-half-even of v, which may lie outside the target (native then converts with
+    undefined behavior)."""
+    value = floating_value(bits, source)
+    low, high = CAST_RANGES[target]
+    if not (value >= low and value < high + 1):
+        return None
+    return round(value)
+
+
+def floating_cases(results: dict) -> list[str]:
+    """Floating records, operands and floating values as raw IEEE bits (lowercase hex):
+    `float-compare TYPE OP l r result`, `float-arith TYPE OP l r value`, `float-negate TYPE v
+    value`, `float-power TYPE l r value` (the DOUBLE overload over operands cast to DOUBLE),
+    `float-cast SOURCE TARGET v value`, `float-cast-error SOURCE TARGET v message`,
+    `float-cast-beyond-native SOURCE TARGET v native-value` (native's range check passes but
+    the rounded value lies outside the target; Ladybug4j fails with native's overflow message
+    instead, design P3), and `int-to-float-cast SOURCE TARGET v value`."""
+    lines = []
+    for type_name in FLOATING_TYPES:
+        operands = {}
+        for identifier, left, right, *outcomes in results[f"float-compare-{type_name}"]["rows"]:
+            operands[identifier] = (operand(left), operand(right))
+            for (operator, _), outcome in zip(OPERATORS, outcomes):
+                lines.append("\t".join(["float-compare", type_name, operator,
+                                        *operands[identifier], truth(outcome)]))
+        count = len(floating_pair_values(type_name))
+        for identifier, *outcomes in results[f"float-arith-{type_name}"]["rows"]:
+            for (operator, _), outcome in zip(ARITHMETIC_OPERATORS, outcomes):
+                lines.append("\t".join(["float-arith", type_name, operator,
+                                        *operands[identifier], operand(outcome)]))
+            if int(identifier) % count == 0:
+                lines.append("\t".join(["float-negate", type_name, operands[identifier][0],
+                                        operand(outcomes[-1])]))
+        for identifier, outcome in results[f"float-power-{type_name}"]["rows"]:
+            lines.append("\t".join(["float-power", type_name, *operands[identifier],
+                                    operand(outcome)]))
+        sources = {}
+        for identifier, value, *outcomes in results[f"float-cast-{type_name}-floating"]["rows"]:
+            sources[int(identifier)] = value
+            for target, outcome in zip(FLOATING_TYPES, outcomes):
+                lines.append("\t".join(["float-cast", type_name, target, operand(value),
+                                        operand(outcome)]))
+        for index in range(len(floating_cast_values())):
+            value = sources[index]
+            for target in CAST_TARGETS:
+                entry = results[f"float-cast-{type_name}-{target}-{index}"]
+                if "error" in entry:
+                    record = ["float-cast-error", type_name, target, operand(value), entry["error"]]
+                else:
+                    native = single_value(entry)
+                    expected = None if value is None else native_integer_cast(value, type_name, target)
+                    low, high = CAST_RANGES[target]
+                    beyond = expected is not None and not low <= expected <= high
+                    kind = "float-cast-beyond-native" if beyond else "float-cast"
+                    record = [kind, type_name, target, operand(value), native]
+                lines.append("\t".join(record))
+    for source in ["INT64", *INTEGER_WIDTHS]:
+        values = cast_values(source)
+        for identifier, *outcomes in results[f"int-to-float-cast-{source}"]["rows"]:
+            for target, outcome in zip(FLOATING_TYPES, outcomes):
+                lines.append("\t".join(["int-to-float-cast", source, target,
+                                        operand(values[int(identifier)]), operand(outcome)]))
+    return lines
+
+
 def cases_text(document: dict) -> str:
     return "\n".join(cases(document)) + "\n"
 
@@ -753,7 +964,8 @@ def coverage(document: dict) -> list[str]:
     if [entry["name"] for entry in document["oracle"]["results"]] != [n for n, _ in queries()]:
         problems.append("oracle results differ from the generator's query list")
     for name, entry in results.items():
-        if name.startswith(("arith-", "negate-", "int-arith-", "int-negate-", "int-cast-")):
+        if name.startswith(("arith-", "negate-", "int-arith-", "int-negate-", "int-cast-",
+                            "float-cast-")) and not name.endswith("-floating"):
             if name == "arith-first-error" and "error" not in entry:
                 problems.append(f"{name}: expected an error")
             continue
@@ -761,6 +973,7 @@ def coverage(document: dict) -> list[str]:
         if expect_error != ("error" in entry):
             problems.append(f"{name}: expected {'an error' if expect_error else 'rows'}")
     problems += integer_width_coverage(results)
+    problems += floating_coverage(results)
     if {row[4] for row in VALUE_ROWS} != {True, False, None}:
         problems.append("AND and NOT inputs do not cover true, false and null")
     if [fact["fact"] for fact in document["nativeFacts"]] != [fact[0] for fact in NATIVE_FACTS]:
@@ -787,6 +1000,44 @@ def integer_width_coverage(results: dict) -> list[str]:
                          if key.startswith(f"int-cast-{source}-{target}-"))
             if narrowing != failed:
                 problems.append(f"cast {source} -> {target}: narrowing {narrowing}, failure {failed}")
+    return problems
+
+
+def floating_coverage(results: dict) -> list[str]:
+    """Every float -> integer cast agrees with the cited native rule, every target records a
+    failure, and the P3 case 127.6 -> INT8 and arithmetic NaN of both signs are captured."""
+    problems = []
+    for type_name in FLOATING_TYPES:
+        sources = {int(row[0]): row[1]
+                   for row in results[f"float-cast-{type_name}-floating"]["rows"]}
+        for target in CAST_TARGETS:
+            failures = 0
+            for index in range(len(floating_cast_values())):
+                entry = results[f"float-cast-{type_name}-{target}-{index}"]
+                value = sources[index]
+                expected = None if value is None else native_integer_cast(value, type_name, target)
+                if "error" in entry:
+                    failures += 1
+                    if value is None or expected is not None:
+                        problems.append(f"cast {type_name} {value} -> {target}: unexpected error")
+                elif value is not None and expected is None:
+                    problems.append(f"cast {type_name} {value} -> {target}: expected an error")
+                elif value is not None:
+                    low, high = CAST_RANGES[target]
+                    if low <= expected <= high and single_value(entry) != str(expected):
+                        problems.append(f"cast {type_name} {value} -> {target}: native "
+                                        f"{single_value(entry)}, rule {expected}")
+            if not failures:
+                problems.append(f"cast {type_name} -> {target}: no captured failure")
+        index = floating_cast_values().index("127.6")
+        entry = results[f"float-cast-{type_name}-INT8-{index}"]
+        if "error" in entry:
+            problems.append(f"cast {type_name} 127.6 -> INT8: native failed, design P3 expects "
+                            "a wrapped value")
+        nans = {value for row in results[f"float-arith-{type_name}"]["rows"] for value in row[1:]
+                if value is not None and math.isnan(floating_value(value, type_name))}
+        if len({value[0] for value in nans}) != 2:
+            problems.append(f"{type_name}: arithmetic NaN of both signs not captured")
     return problems
 
 

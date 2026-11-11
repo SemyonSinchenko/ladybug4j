@@ -105,8 +105,16 @@ class KernelDescriptorsTest {
     assertEquals(List.of(PhysicalTypeId.ANY), isNotNull.inputTypes());
     assertTrue(
         KernelDescriptors.lookup(
-                ScalarImplementation.EQUALS, List.of(PhysicalTypeId.DOUBLE, PhysicalTypeId.DOUBLE))
+                ScalarImplementation.EQUALS, List.of(PhysicalTypeId.INT128, PhysicalTypeId.INT128))
             .isEmpty());
+    // Change 122: "=" over the floating types names the equality bodies change 106 left in place.
+    assertEquals(
+        "equalsDouble",
+        KernelDescriptors.lookup(
+                ScalarImplementation.EQUALS, List.of(PhysicalTypeId.DOUBLE, PhysicalTypeId.DOUBLE))
+            .orElseThrow()
+            .definition()
+            .method());
   }
 
   @Test
@@ -312,7 +320,46 @@ class KernelDescriptorsTest {
         expected.append(minOrMax).append("[" + type + "] -> v1\n");
       }
     }
-    expected.append("bodies=47100438373793434e70fa7a8ae47670d1392b851e16a6848f387d0402198317\n");
+    // Change 122 appends the floating kernels; every earlier line above is unchanged.
+    for (String comparison :
+        List.of(
+            "EQUALS",
+            "NOT_EQUALS",
+            "LESS_THAN",
+            "LESS_THAN_EQUALS",
+            "GREATER_THAN",
+            "GREATER_THAN_EQUALS")) {
+      for (String type : List.of("FLOAT", "DOUBLE")) {
+        expected.append(comparison).append("[" + type + ", " + type + "] -> v1\n");
+      }
+    }
+    for (String type : List.of("FLOAT", "DOUBLE")) {
+      for (String arithmetic : List.of("ADD", "SUBTRACT", "MULTIPLY", "DIVIDE", "MODULO")) {
+        expected.append(arithmetic).append("[" + type + ", " + type + "] -> v1\n");
+      }
+      expected.append("NEGATE[" + type + "] -> v1\n");
+    }
+    expected.append("POWER[DOUBLE, DOUBLE] -> v1\n");
+    List<String> integerWidths =
+        List.of("INT64", "INT32", "INT16", "INT8", "UINT64", "UINT32", "UINT16", "UINT8");
+    for (String target : List.of("FLOAT", "DOUBLE")) {
+      for (String source : integerWidths) {
+        expected.append("CAST_TO_" + target + "[" + source + "] -> v1\n");
+      }
+      expected.append("CAST_TO_" + target + "[FLOAT] -> v1\n");
+      expected.append("CAST_TO_" + target + "[DOUBLE] -> v1\n");
+    }
+    for (String target : integerWidths) {
+      for (String source : List.of("FLOAT", "DOUBLE")) {
+        expected.append("CAST_TO_" + target + "[" + source + "] -> v1\n");
+      }
+    }
+    for (String type : List.of("FLOAT", "DOUBLE")) {
+      for (String aggregate : List.of("COUNT", "SUM", "AVG", "MIN", "MAX")) {
+        expected.append(aggregate).append("[" + type + "] -> v1\n");
+      }
+    }
+    expected.append("bodies=da3f28cec114d79fdd05245fbdccd3f85b5772be339ea80949d8dedba316f291\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }
@@ -361,6 +408,8 @@ class KernelDescriptorsTest {
             case INT32, UINT32 -> parameters.add(int.class);
             case INT16, UINT16 -> parameters.add(short.class);
             case INT8, UINT8 -> parameters.add(byte.class);
+            case DOUBLE -> parameters.add(double.class);
+            case FLOAT -> parameters.add(float.class);
             case STRING -> {
               parameters.add(MemorySegment.class);
               parameters.add(long.class);
@@ -372,8 +421,6 @@ class KernelDescriptorsTest {
             }
             case ANY -> throw new AssertionError("ANY input outside IS_NOT_NULL: " + descriptor);
             case INT128,
-                DOUBLE,
-                FLOAT,
                 INTERVAL,
                 ALP_EXCEPTION_FLOAT,
                 ALP_EXCEPTION_DOUBLE,
@@ -401,10 +448,10 @@ class KernelDescriptorsTest {
             case INT64, UINT64 -> long.class;
             case INT16, UINT16 -> short.class;
             case INT8, UINT8 -> byte.class;
+            case DOUBLE -> double.class;
+            case FLOAT -> float.class;
             case ANY,
                 INT128,
-                DOUBLE,
-                FLOAT,
                 INTERVAL,
                 INTERNAL_ID,
                 STRING,

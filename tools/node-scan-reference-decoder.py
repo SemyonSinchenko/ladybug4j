@@ -3,8 +3,10 @@
 
 Decodes the required codec set - uncompressed, constant, integer bit-packing, and boolean
 bit-packing - plus null side-chunks and string dictionary sub-chunks, straight from database
-pages. The Java codecs (storage Codecs.java) must agree with this decoder bit for bit, and both
-must agree with the native oracle: `tools/generate-node-scan-fixtures.py` cross-checks every
+pages. FLOAT and DOUBLE segments, ALP included, are decoded by the ALP reference decoder of
+`tools/generate-node-scan-fixtures.py` (`decode_floating_segment`), which this script runs over
+floats-db. The Java codecs (storage Codecs.java) must agree with these decoders bit for bit, and
+both must agree with the native oracle: `tools/generate-node-scan-fixtures.py` cross-checks every
 decoded fixture value against captured oracle output.
 
 Usage:
@@ -209,6 +211,8 @@ def main() -> int:
         for table_name, table in entry["tables"].items():
             for group in table["nodeGroups"]:
                 for column in group["columns"]:
+                    if column["physicalType"] in generator.FLOATING_PHYSICAL:
+                        continue
                     for segment in column["segments"]:
                         body = decode_segment_pages(
                             data,
@@ -228,6 +232,18 @@ def main() -> int:
                         if column["name"] == "k" or segment.get("codecName") == "CONSTANT":
                             assert len(set(body)) == 1, "constant segment decoded distinct values"
                         checked += 1
+        if name == generator.FLOATS_DB:
+            decoded = generator.decode_database(data, name)
+            for table, rows, width in (
+                    (generator.FLOATS_TABLE, generator.floats_rows(),
+                     1 + len(generator.floats_columns())),
+                    (generator.FLOATS_SPECIALS_TABLE, generator.floats_specials_rows(), 3)):
+                assert generator.floats_decoded_rows(decoded, data, table, width) == rows, table
+                checked += sum(len(column["segments"])
+                               for group in entry["tables"][table]["nodeGroups"]
+                               for column in group["columns"]
+                               if column["physicalType"] in generator.FLOATING_PHYSICAL)
+            print(f"{name}: FLOAT and DOUBLE segments equal the recipe bit for bit: ok")
         if "valuesChecksum" in entry:
             recorded = entry["valuesChecksum"]
             got = string_column_checksum(generator, data, name, entry)

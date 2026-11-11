@@ -194,6 +194,8 @@ def _set_parameter(session: Session, handle: int, kind: str, name: str, value: o
         call(lambda: java.setBoolParameter(handle, name, value))
     elif kind == "int64":
         call(lambda: java.setInt64Parameter(handle, name, value))
+    elif kind == "double":
+        call(lambda: java.setDoubleParameter(handle, name, value))
     elif kind == "date":
         call(lambda: java.setDateParameter(handle, name, value))
     elif kind == "string":

@@ -15,9 +15,11 @@ import io.github.semyonsinchenko.ladybug4j.function.kernel.DateDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ListDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.StringDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingText;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
 import java.lang.foreign.MemorySegment;
+import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -34,14 +36,14 @@ import java.util.Set;
  * against - not an execution path.
  *
  * <p>Values are {@code Long} ({@code INT64}), {@link Int} (every other integer type, {@code SERIAL}
- * included, with its exact value), {@link Date}, {@code Boolean}, {@link Str} (UTF-8 bytes), {@link
- * InternalId}, a {@code List} of such values ({@code LIST}, {@code ARRAY}, and a {@code MAP}'s
- * key-value structs), a {@code NestedTestValues.Struct} ({@code STRUCT}), a {@code
- * NestedTestValues.Union} ({@code UNION}), or {@code null}. List, struct, map and union functions
- * and their comparisons call the same per-value definitions as the generated kernels over one-row
- * vectors ({@link ListReference}). A row maps unique names to values; an expression whose unique
- * name is in the row is read, not evaluated, as native reads an expression already computed into
- * the schema.
+ * included, with its exact value), {@code Double} ({@code DOUBLE}), {@code Float} ({@code FLOAT}),
+ * {@link Date}, {@code Boolean}, {@link Str} (UTF-8 bytes), {@link InternalId}, a {@code List} of
+ * such values ({@code LIST}, {@code ARRAY}, and a {@code MAP}'s key-value structs), a {@code
+ * NestedTestValues.Struct} ({@code STRUCT}), a {@code NestedTestValues.Union} ({@code UNION}), or
+ * {@code null}. List, struct, map and union functions and their comparisons call the same per-value
+ * definitions as the generated kernels over one-row vectors ({@link ListReference}). A row maps
+ * unique names to values; an expression whose unique name is in the row is read, not evaluated, as
+ * native reads an expression already computed into the schema.
  */
 public final class RowReferenceEvaluator {
 
@@ -120,6 +122,8 @@ public final class RowReferenceEvaluator {
       case BoundValue.BooleanValue b -> b.value();
       case BoundValue.IntegerValue i -> Int.of(i.type(), i.value());
       case BoundValue.Int128Value i -> new BigInteger(i.render());
+      case BoundValue.DoubleValue d -> d.value();
+      case BoundValue.FloatValue f -> f.value();
       case BoundValue.DateValue d -> new Date(d.days());
       case BoundValue.StringValue s -> new Str(s.value().copyBytes());
       case BoundValue.StringListValue s -> {
@@ -461,6 +465,12 @@ public final class RowReferenceEvaluator {
         if (operand instanceof Int integer) {
           return negate(function.type().id(), integer.value());
         }
+        if (operand instanceof Double floating) {
+          return -floating;
+        }
+        if (operand instanceof Float floating) {
+          return -floating;
+        }
         return operand == null ? null : ScalarFunctions.negate((Long) operand);
       }
       case CAST_TO_INT64,
@@ -470,7 +480,9 @@ public final class RowReferenceEvaluator {
           CAST_TO_UINT64,
           CAST_TO_UINT32,
           CAST_TO_UINT16,
-          CAST_TO_UINT8 -> {
+          CAST_TO_UINT8,
+          CAST_TO_DOUBLE,
+          CAST_TO_FLOAT -> {
         Object operand = evaluate(function.children().getFirst(), row);
         return operand == null ? null : cast(operand, function.type().id());
       }
@@ -494,6 +506,15 @@ public final class RowReferenceEvaluator {
     Object right = evaluate(function.children().get(1), row);
     if (left == null || right == null) {
       return null;
+    }
+    if ((left instanceof Double || left instanceof Float)
+        && (implementation == ScalarImplementation.ADD
+            || implementation == ScalarImplementation.SUBTRACT
+            || implementation == ScalarImplementation.MULTIPLY
+            || implementation == ScalarImplementation.DIVIDE
+            || implementation == ScalarImplementation.MODULO
+            || implementation == ScalarImplementation.POWER)) {
+      return floatingArithmetic(implementation, left, right);
     }
     switch (implementation) {
       case ADD, SUBTRACT, MULTIPLY, DIVIDE, MODULO -> {
@@ -530,6 +551,8 @@ public final class RowReferenceEvaluator {
           default -> throw new AssertionError(implementation);
         };
       }
+      case Double l -> floatingCompare(implementation, l, (Double) right);
+      case Float l -> floatingCompare(implementation, l, (Float) right);
       case Date d -> ScalarFunctions.compareDate(implementation, d.days(), ((Date) right).days());
       case Boolean b -> ScalarFunctions.compareBool(implementation, b, (Boolean) right);
       case Str s -> {
@@ -664,12 +687,135 @@ public final class RowReferenceEvaluator {
   }
 
   private static Object cast(Object operand, LogicalTypeId target) {
+    if (target == LogicalTypeId.DOUBLE) {
+      return operand instanceof Double
+          ? operand
+          : operand instanceof Float f
+              ? (double) f
+              : new BigDecimal(exactOrDecimal(operand)).doubleValue();
+    }
+    if (target == LogicalTypeId.FLOAT) {
+      // Native narrows a DOUBLE with one rounding; an integer converts with one rounding too.
+      return operand instanceof Double d
+          ? (float) (double) d
+          : operand instanceof Float f ? f : new BigDecimal(exactOrDecimal(operand)).floatValue();
+    }
+    if (operand instanceof Double || operand instanceof Float) {
+      double source = ((Number) operand).doubleValue();
+      // Native: min <= v < max over the target's bounds, then half-even rounding; a rounded value
+      // at max fails too (design P3).
+      BigDecimal low = new BigDecimal(min(target));
+      BigDecimal high = new BigDecimal(max(target).add(BigInteger.ONE));
+      boolean fails = !Double.isFinite(source);
+      BigInteger rounded = null;
+      if (!fails) {
+        BigDecimal exact = new BigDecimal(source);
+        rounded = exact.setScale(0, java.math.RoundingMode.HALF_EVEN).toBigIntegerExact();
+        fails =
+            exact.compareTo(low) < 0
+                || exact.compareTo(high) >= 0
+                || new BigDecimal(rounded).compareTo(high) >= 0;
+      }
+      if (fails) {
+        throw FunctionValueException.overflow(
+            "Value "
+                + FloatingText.fixed(source)
+                + " is not within "
+                + rangeName(target)
+                + " range");
+      }
+      return integer(target, rounded);
+    }
     BigInteger value = exact(operand);
     if (!inRange(target, value)) {
       throw FunctionValueException.overflow(
           "Value " + value + " is not within " + rangeName(target) + " range");
     }
     return integer(target, value);
+  }
+
+  private static BigInteger exactOrDecimal(Object value) {
+    return value instanceof BigInteger wide ? wide : exact(value);
+  }
+
+  // FLOAT and DOUBLE, from IEEE primitives in native's operator form, independent of the
+  // definitions: x86-64 propagates the left NaN of two, quieted; fmod and pow follow C.
+
+  private static boolean floatingCompare(ScalarImplementation operator, double l, double r) {
+    return switch (operator) {
+      case EQUALS -> l == r;
+      case NOT_EQUALS -> l != r;
+      case LESS_THAN -> !(l >= r);
+      case LESS_THAN_EQUALS -> !(l > r);
+      case GREATER_THAN -> l > r;
+      case GREATER_THAN_EQUALS -> l >= r;
+      default -> throw new AssertionError(operator);
+    };
+  }
+
+  private static Object floatingArithmetic(
+      ScalarImplementation operator, Object left, Object right) {
+    if (left instanceof Float l) {
+      float r = (Float) right;
+      if (Float.isNaN(l) || Float.isNaN(r)) {
+        float nan =
+            Float.isNaN(l)
+                    && (!Float.isNaN(r)
+                        || Float.floatToRawIntBits(l) >= 0
+                        || operator != ScalarImplementation.MODULO)
+                ? l
+                : r;
+        return Float.intBitsToFloat(Float.floatToRawIntBits(nan) | 0x00400000);
+      }
+      return switch (operator) {
+        case ADD -> l + r;
+        case SUBTRACT -> l - r;
+        case MULTIPLY -> l * r;
+        case DIVIDE -> l / r;
+        case MODULO -> Float.isInfinite(l) || r == 0 ? Float.intBitsToFloat(0xffc00000) : l % r;
+        default -> throw new AssertionError(operator);
+      };
+    }
+    double l = (Double) left;
+    double r = (Double) right;
+    if (operator == ScalarImplementation.POWER) {
+      if (r == 0 || l == 1 || (l == -1 && Double.isInfinite(r))) {
+        return 1.0;
+      }
+      if (Double.isNaN(l)) {
+        boolean odd =
+            !Double.isNaN(r)
+                && Math.abs(r) < 0x1p53
+                && r == Math.rint(r)
+                && Math.rint(r / 2) != r / 2;
+        long bits = Double.doubleToRawLongBits(l) | 0x0008000000000000L;
+        return Double.longBitsToDouble(odd ? bits & Long.MAX_VALUE : bits);
+      }
+      if (Double.isNaN(r)) {
+        return Double.longBitsToDouble(Double.doubleToRawLongBits(r) | 0x0008000000000000L);
+      }
+      double result = StrictMath.pow(l, r);
+      return Double.isNaN(result) ? Double.longBitsToDouble(0xfff8000000000000L) : result;
+    }
+    if (Double.isNaN(l) || Double.isNaN(r)) {
+      double nan =
+          Double.isNaN(l)
+                  && (!Double.isNaN(r)
+                      || Double.doubleToRawLongBits(l) >= 0
+                      || operator != ScalarImplementation.MODULO)
+              ? l
+              : r;
+      return Double.longBitsToDouble(Double.doubleToRawLongBits(nan) | 0x0008000000000000L);
+    }
+    return switch (operator) {
+      case ADD -> l + r;
+      case SUBTRACT -> l - r;
+      case MULTIPLY -> l * r;
+      case DIVIDE -> l / r;
+      case MODULO ->
+          Double.isInfinite(l) || r == 0 ? Double.longBitsToDouble(0xfff8000000000000L) : l % r;
+      default -> throw new AssertionError(operator);
+    };
   }
 
   private static byte truth(Object value) {

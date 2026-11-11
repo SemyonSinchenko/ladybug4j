@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import decimal
 import gc
+import math
 
 import _child
 import pyarrow as pa
@@ -43,11 +44,21 @@ def test_parameters(connection):
 
 
 def test_supported_values_round_trip(connection):
-    values = {"b": True, "i": -7, "s": "Grüße", "d": datetime.date(2011, 1, 1), "n": None}
-    table = connection.execute("RETURN $b, $i, $s, $d, $n", values).get_as_arrow()
-    assert table.column_names == ["$b", "$i", "$s", "$d", "$n"]
-    assert [field.type for field in table.schema][:4] == [pa.bool_(), pa.int64(), pa.large_utf8(), pa.date32()]
-    assert rows(table) == [(True, -7, "Grüße", datetime.date(2011, 1, 1), None)]
+    values = {"b": True, "i": -7, "s": "Grüße", "d": datetime.date(2011, 1, 1), "n": None, "x": -0.0}
+    table = connection.execute("RETURN $b, $i, $s, $d, $n, $x", values).get_as_arrow()
+    assert table.column_names == ["$b", "$i", "$s", "$d", "$n", "$x"]
+    types = [field.type for field in table.schema]
+    assert types[:4] == [pa.bool_(), pa.int64(), pa.large_utf8(), pa.date32()]
+    assert types[5] == pa.float64()
+    assert rows(table)[0][:5] == (True, -7, "Grüße", datetime.date(2011, 1, 1), None)
+    assert math.copysign(1.0, rows(table)[0][5]) == -1.0
+
+
+def test_special_floats_round_trip(connection):
+    table = connection.execute("RETURN $a, $b", {"a": float("nan"), "b": float("inf")}).get_as_arrow()
+    assert [field.type for field in table.schema] == [pa.float64(), pa.float64()]
+    nan, inf = rows(table)[0]
+    assert math.isnan(nan) and inf == math.inf
 
 
 def test_boolean_is_not_an_integer(connection):
@@ -67,7 +78,7 @@ def test_integer_out_of_range(connection, monkeypatch, value):
 
 
 @pytest.mark.parametrize(
-    "value", [1.5, datetime.datetime(2011, 1, 1), [1], {"a": 1}, decimal.Decimal("1")]
+    "value", [datetime.datetime(2011, 1, 1), [1], {"a": 1}, decimal.Decimal("1")]
 )
 def test_unsupported_value_type(connection, monkeypatch, value):
     prepared = []

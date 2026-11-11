@@ -63,7 +63,9 @@ class KernelCoverageTest {
                   LogicalTypeId.UINT64,
                   LogicalTypeId.UINT32,
                   LogicalTypeId.UINT16,
-                  LogicalTypeId.UINT8),
+                  LogicalTypeId.UINT8,
+                  LogicalTypeId.DOUBLE,
+                  LogicalTypeId.FLOAT),
               List.of(),
               false),
           new RegionHarness.ChunkSpec(
@@ -80,7 +82,9 @@ class KernelCoverageTest {
                   LogicalTypeId.UINT64,
                   LogicalTypeId.UINT32,
                   LogicalTypeId.UINT16,
-                  LogicalTypeId.UINT8),
+                  LogicalTypeId.UINT8,
+                  LogicalTypeId.DOUBLE,
+                  LogicalTypeId.FLOAT),
               List.of(),
               false));
 
@@ -122,7 +126,7 @@ class KernelCoverageTest {
         checked++;
       }
     }
-    assertEquals(185 * 2, checked);
+    assertEquals(246 * 2, checked);
   }
 
   /**
@@ -192,7 +196,8 @@ class KernelCoverageTest {
 
   /**
    * Change 121: a CASE of every integer result width compiles, flat and unflat, and equals scalar,
-   * including the unsigned widths' values at and above the sign bit.
+   * including the unsigned widths' values at and above the sign bit. Change 122 adds the floating
+   * result types, with NaN, signed zeros and infinities.
    */
   @Test
   void aCaseOfEveryIntegerWidthCompilesFlatAndUnflatAndEqualsScalar() {
@@ -204,7 +209,9 @@ class KernelCoverageTest {
             LogicalTypeId.UINT64,
             LogicalTypeId.UINT32,
             LogicalTypeId.UINT16,
-            LogicalTypeId.UINT8)) {
+            LogicalTypeId.UINT8,
+            LogicalTypeId.DOUBLE,
+            LogicalTypeId.FLOAT)) {
       PhysicalTypeId physical = type.physicalType();
       for (boolean flat : new boolean[] {false, true}) {
         int chunk = flat ? 1 : 0;
@@ -355,6 +362,12 @@ class KernelCoverageTest {
 
   /** Zero in the runtime constant form of an integer width. */
   private static Object zero(PhysicalTypeId type) {
+    if (type == PhysicalTypeId.DOUBLE) {
+      return 0.0;
+    }
+    if (type == PhysicalTypeId.FLOAT) {
+      return 0.0f;
+    }
     return switch (type.width()) {
       case 8 -> 0L;
       case 4 -> 0;
@@ -366,6 +379,13 @@ class KernelCoverageTest {
   /** A small non-zero value in the runtime form of an integer width, so no kernel fails. */
   private static Object small(PhysicalTypeId type, int row) {
     long value = row % 9 + 1;
+    if (type == PhysicalTypeId.DOUBLE) {
+      // Halves exercise the casts' half-even rounding.
+      return value + 0.5;
+    }
+    if (type == PhysicalTypeId.FLOAT) {
+      return value + 0.5f;
+    }
     return switch (type.width()) {
       case 8 -> value;
       case 4 -> (int) value;
@@ -403,7 +423,7 @@ class KernelCoverageTest {
       for (PhysicalTypeId input : descriptor.inputTypes()) {
         boolean cast = descriptor.implementation().name().startsWith("CAST_TO_");
         if ((input == PhysicalTypeId.INT64 && !cast)
-            || !GeneratedRegionStage.isIntegerWidth(input)) {
+            || !GeneratedRegionStage.isFixedWidthValue(input)) {
           continue;
         }
         for (RegionHarness.ChunkBatch chunk : batch.chunks()) {
@@ -445,6 +465,9 @@ class KernelCoverageTest {
       case CAST_TO_UINT32 -> "TO_UINT32";
       case CAST_TO_UINT16 -> "TO_UINT16";
       case CAST_TO_UINT8 -> "TO_UINT8";
+      case CAST_TO_DOUBLE -> "TO_DOUBLE";
+      case CAST_TO_FLOAT -> "TO_FLOAT";
+      case POWER -> "^";
       case EQUALS,
           NOT_EQUALS,
           LESS_THAN,
@@ -516,6 +539,8 @@ class KernelCoverageTest {
       case UINT32 -> LogicalTypeId.UINT32;
       case UINT16 -> LogicalTypeId.UINT16;
       case UINT8 -> LogicalTypeId.UINT8;
+      case DOUBLE -> LogicalTypeId.DOUBLE;
+      case FLOAT -> LogicalTypeId.FLOAT;
       case STRING -> LogicalTypeId.STRING;
       case INTERNAL_ID -> LogicalTypeId.INTERNAL_ID;
       default -> throw new IllegalArgumentException("no logical type for " + type);
@@ -536,6 +561,8 @@ class KernelCoverageTest {
       case UINT32 -> 9;
       case UINT16 -> 10;
       case UINT8 -> 11;
+      case DOUBLE -> 12;
+      case FLOAT -> 13;
       default -> throw new IllegalArgumentException("no slot for " + type);
     };
   }

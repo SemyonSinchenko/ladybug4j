@@ -362,11 +362,11 @@ class ArrowNestedExportTest {
     }
     for (LogicalType type :
         List.of(
-            LogicalType.list(LogicalType.of(LogicalTypeId.FLOAT)),
-            LogicalType.list(LogicalType.list(LogicalType.of(LogicalTypeId.FLOAT))),
+            LogicalType.list(LogicalType.of(LogicalTypeId.INT128)),
+            LogicalType.list(LogicalType.list(LogicalType.of(LogicalTypeId.INT128))),
             LogicalType.struct(
-                List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.FLOAT)))),
-            LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.DOUBLE)),
+                List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.INT128)))),
+            LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.INT128)),
             LogicalType.union(
                 List.of(
                     new LogicalType.StructField("a", LogicalType.INT64),
@@ -383,6 +383,17 @@ class ArrowNestedExportTest {
             LogicalType.struct(List.of(new LogicalType.StructField("a", LogicalType.INT64))),
             LogicalType.map(LogicalType.STRING, LogicalType.INT64),
             LogicalType.union(List.of(new LogicalType.StructField("a", LogicalType.INT64)))));
+    // Change 122: floating leaves export inside nested shapes.
+    ArrowExport.requireExportable(
+        List.of("d", "f", "s", "m"),
+        List.of(
+            LogicalType.list(LogicalType.of(LogicalTypeId.DOUBLE)),
+            LogicalType.array(LogicalType.of(LogicalTypeId.FLOAT), 3),
+            LogicalType.struct(
+                List.of(
+                    new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.FLOAT)),
+                    new LogicalType.StructField("b", LogicalType.of(LogicalTypeId.DOUBLE)))),
+            LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.DOUBLE))));
     assertEquals(reserved, holder.governor().outstandingBytes(), "nothing was reserved");
     assertEquals(List.of("nested test"), holderNames());
   }

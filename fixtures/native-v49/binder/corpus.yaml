@@ -989,9 +989,9 @@
   query: "MATCH (p:Person) WHERE p.firstName ENDS WITH \"A\" RETURN p.ID"
   feature: LBJ-binder-unsupported-expressions
 - id: unsupported-double-literal
-  intent: unsupported
+  intent: bound
   query: "MATCH (c:Comment) WHERE c.length > 1.5 RETURN c.ID"
-  feature: LBJ-binder-unsupported-literals
+  note: "bound since change 122; the id keeps its pre-122 name"
 - id: int128-literal-beyond-int64
   intent: bound
   query: "RETURN 9223372036854775808"
@@ -1984,9 +1984,9 @@
   query: "MATCH (p:Person) RETURN p.birthday - p.birthday"
   feature: LBJ-function-unsupported-builtin
 - id: arith-power-unsupported
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) RETURN p.ID ^ 2"
-  feature: LBJ-binder-unsupported-casts
+  note: "bound since change 122; the id keeps its pre-122 name"
 - id: arith-int128-unsupported
   intent: unsupported
   query: "MATCH (p:Person) RETURN p.ID + 9223372036854775808"
@@ -2370,8 +2370,7 @@
   feature: LBJ-binder-unsupported-casts
   query: "RETURN CAST(1 AS STRING)"
 - id: int-width-cast-int64-to-double
-  intent: unsupported
-  feature: LBJ-binder-unsupported-casts
+  intent: bound
   query: "RETURN CAST(1 AS DOUBLE)"
 - id: int-width-cast-int64-to-int128
   intent: unsupported
@@ -2499,3 +2498,156 @@
   feature: LBJ-binder-unsupported-types
   query: "MATCH (a:Person) RETURN a.ID = $id"
   parameters: {"id": {"UINT64": 3}}
+# Floating types (change 122), over the float-types schema unless noted.
+- id: float-properties
+  intent: bound
+  query: "MATCH (n:T) RETURN n.f, n.d"
+  schema: float-types
+- id: float-double-literals
+  intent: bound
+  query: "RETURN 1.5, .5, 1e3, -2.5E-3, 1e400"
+  schema: float-types
+- id: float-literal-specials
+  intent: bound
+  query: "RETURN 1.0 / 0.0, -1.0 / 0.0, 0.0 / 0.0, 5.5 % 2.0, -0.0, 0.1 + 0.2"
+  schema: float-types
+- id: float-compare-int-double-literal
+  intent: bound
+  query: "MATCH (n:T) WHERE n.i64 > 1.5 RETURN n.i64"
+  schema: float-types
+- id: float-implicit-cast-names
+  intent: bound
+  query: "MATCH (n:T) RETURN n.i64 > 1.5, n.f = 1, n.d = 1, n.i8 * 1.5, n.u64 + n.d"
+  schema: float-types
+- id: float-integer-meets-float
+  intent: bound
+  query: "MATCH (n:T) RETURN n.i64 + n.f, n.u64 = n.f"
+  schema: float-types
+- id: float-float-meets-double
+  intent: bound
+  query: "MATCH (n:T) RETURN n.f * n.d, n.f < 0.5"
+  schema: float-types
+- id: float-compare-same-type
+  intent: bound
+  query: "MATCH (n:T) RETURN n.f = n.f, n.f <> n.f, n.f < n.f, n.f <= n.f, n.f > n.f, n.f >= n.f, n.d = n.d, n.d <> n.d, n.d < n.d, n.d <= n.d, n.d > n.d, n.d >= n.d"
+  schema: float-types
+- id: float-arith-same-type
+  intent: bound
+  query: "MATCH (n:T) RETURN n.f + n.f, n.f - n.f, n.f * n.f, n.f / n.f, n.f % n.f, -n.f, n.d + n.d, n.d - n.d, n.d * n.d, n.d / n.d, n.d % n.d, -n.d"
+  schema: float-types
+- id: float-power
+  intent: bound
+  query: "MATCH (n:T) RETURN 2 ^ 3, n.f ^ 2"
+  schema: float-types
+- id: float-power-constants
+  intent: bound
+  query: "RETURN 2 ^ 3, 2.0 ^ 0.5, 2 ^ -1"
+  schema: float-types
+- id: float-power-mixed
+  intent: bound
+  query: "MATCH (n:T) RETURN n.d ^ n.f, n.i64 ^ n.d, n.f % 2, n.u64 ^ 2"
+  schema: float-types
+- id: float-cast-columns
+  intent: bound
+  query: "MATCH (n:T) RETURN CAST(n.d AS INT32), to_float(n.i8), CAST(n.f, 'DOUBLE')"
+  schema: float-types
+- id: float-cast-columns-more
+  intent: bound
+  query: "MATCH (n:T) RETURN CAST(n.f AS UINT64), CAST(n.d AS INT8), to_double(n.u64), to_float(n.d), CAST(n.i32 AS FLOAT)"
+  schema: float-types
+- id: float-cast-type-names
+  intent: bound
+  query: "RETURN CAST(1 AS REAL), CAST(1 AS FLOAT4), CAST(1, 'float8')"
+  schema: float-types
+- id: float-cast-fold
+  intent: bound
+  query: "RETURN CAST(1.5 AS FLOAT) AS f, CAST(2.5 AS INT8) AS i"
+  schema: float-types
+- id: float-cast-fold-functions
+  intent: bound
+  query: "RETURN to_float(1.5), to_double(1), to_int8(1.5), to_int64(-2.5)"
+  schema: float-types
+- id: float-cast-fold-narrow-to-inf
+  intent: bound
+  query: "RETURN CAST(1e300 AS FLOAT)"
+  schema: float-types
+- id: float-cast-fold-int128-to-double
+  intent: bound
+  query: "RETURN CAST(170141183460469231731687303715884105727 AS DOUBLE)"
+  schema: float-types
+- id: float-cast-fold-int128-to-float
+  intent: bound
+  query: "RETURN CAST(9223372036854775808 AS FLOAT), 9223372036854775808 * 1.5"
+  schema: float-types
+- id: float-cast-fold-overflow-int8
+  intent: overflow-error
+  query: "RETURN CAST(300.5 AS INT8)"
+  schema: float-types
+  span: "CAST(300.5 AS INT8)"
+- id: float-cast-fold-overflow-uint32
+  intent: overflow-error
+  query: "RETURN CAST(-0.5 AS UINT32)"
+  schema: float-types
+  span: "CAST(-0.5 AS UINT32)"
+- id: float-cast-fold-overflow-int32
+  intent: overflow-error
+  query: "RETURN to_int32(CAST(1e10 AS FLOAT))"
+  schema: float-types
+  span: "to_int32(CAST(1e10 AS FLOAT))"
+- id: float-cast-fold-overflow-int64-bound
+  intent: overflow-error
+  query: "RETURN CAST(9223372036854775807.0 AS INT64)"
+  schema: float-types
+  span: "CAST(9223372036854775807.0 AS INT64)"
+- id: float-aggregates
+  intent: bound
+  query: "MATCH (n:T) RETURN SUM(n.f), AVG(n.f), MIN(n.f), MAX(n.f), SUM(n.d), AVG(n.d), MIN(n.d), MAX(n.d)"
+  schema: float-types
+- id: float-aggregates-distinct
+  intent: bound
+  query: "MATCH (n:T) RETURN COUNT(DISTINCT n.f), SUM(DISTINCT n.d), MIN(DISTINCT n.f)"
+  schema: float-types
+- id: float-no-implicit-narrowing
+  intent: binder-error
+  query: "RETURN RANGE(1.5, 3)"
+  schema: float-types
+  span: "RANGE(1.5, 3)"
+- id: float-cast-string-source
+  intent: unsupported
+  feature: LBJ-binder-unsupported-casts
+  query: "RETURN CAST('1.5' AS DOUBLE)"
+  schema: float-types
+- id: float-cast-string-target
+  intent: unsupported
+  feature: LBJ-binder-unsupported-casts
+  query: "RETURN CAST(1.5 AS STRING)"
+  schema: float-types
+- id: float-to-double-string
+  intent: unsupported
+  feature: LBJ-binder-unsupported-casts
+  query: "RETURN to_double('1.5')"
+  schema: float-types
+- id: float-cast-int128-target
+  intent: unsupported
+  feature: LBJ-binder-unsupported-casts
+  query: "RETURN CAST(1.5 AS INT128)"
+  schema: float-types
+- id: float-param-typed
+  intent: bound
+  query: "RETURN $x, $y, $x + $y, $x AS z"
+  parameters: {"x": {"DOUBLE": 1.5}, "y": {"FLOAT": 0.25}}
+  schema: float-types
+- id: float-param-filter
+  intent: bound
+  query: "MATCH (n:T) WHERE n.f = $y AND n.d > $x RETURN n.id"
+  parameters: {"x": {"DOUBLE": 1.5}, "y": {"FLOAT": 0.25}}
+  schema: float-types
+- id: float-param-narrow-column
+  intent: bound
+  query: "MATCH (n:T) WHERE n.i8 < $y RETURN n.i8"
+  parameters: {"y": {"FLOAT": 0.25}}
+  schema: float-types
+- id: float-param-integer-context
+  intent: bound
+  query: "MATCH (a:Person) WHERE a.ID = $x RETURN a.ID"
+  parameters: {"x": {"DOUBLE": 1.5}}

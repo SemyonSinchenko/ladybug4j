@@ -103,6 +103,8 @@ class FunctionRegistryTest {
             "STRUCT_PACK",
             "SUM",
             "TO_DATE",
+            "TO_DOUBLE",
+            "TO_FLOAT",
             "TO_INT16",
             "TO_INT32",
             "TO_INT64",
@@ -145,8 +147,8 @@ class FunctionRegistryTest {
     String fingerprint = HexFormat.of().formatHex(digest.digest());
     assertEquals(
         List.of(
-            "ladybug4j-functions-v0.22.1-change121",
-            "b913520a5ad64ab28840e30f071af639241ef7bb9fb0dc99a509a1c0db6051a5"),
+            "ladybug4j-functions-v0.22.1-change122",
+            "f254c7a60b1876c84a0cdc0695ee7df362d4292ff3926c627dfcc4ba70c83bef"),
         List.of(FunctionRegistry.VERSION, fingerprint),
         "the registry changed: bump FunctionRegistry.VERSION and pin the new fingerprint");
   }
@@ -273,8 +275,11 @@ class FunctionRegistryTest {
     FunctionDescriptor avg = registry.lookup("AVG").orElseThrow();
     for (FunctionOverload overload : avg.overloads()) {
       assertEquals(LogicalTypeId.DOUBLE, overload.returnType(), overload.toString());
+      LogicalTypeId argument = overload.parameterTypes().getFirst();
       assertEquals(
-          integers.contains(overload.parameterTypes().getFirst()),
+          integers.contains(argument)
+              || argument == LogicalTypeId.DOUBLE
+              || argument == LogicalTypeId.FLOAT,
           overload.isImplemented(),
           overload.toString());
     }
@@ -288,6 +293,8 @@ class FunctionRegistryTest {
         assertEquals(
             type == LogicalTypeId.BOOL
                 || integers.contains(type)
+                || type == LogicalTypeId.DOUBLE
+                || type == LogicalTypeId.FLOAT
                 || type == LogicalTypeId.DATE
                 || type == LogicalTypeId.STRING,
             overload.isImplemented(),
@@ -320,6 +327,8 @@ class FunctionRegistryTest {
                   LogicalTypeId.UINT32,
                   LogicalTypeId.UINT16,
                   LogicalTypeId.UINT8,
+                  LogicalTypeId.DOUBLE,
+                  LogicalTypeId.FLOAT,
                   LogicalTypeId.STRING,
                   LogicalTypeId.DATE,
                   LogicalTypeId.LIST,
