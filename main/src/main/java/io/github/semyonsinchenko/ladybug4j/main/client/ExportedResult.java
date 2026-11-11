@@ -286,6 +286,16 @@ final class ExportedResult {
     }
 
     /**
+     * Records {@code bytes} of {@code decimal128} values written for this array from narrower
+     * decimal values, in the holder's metrics and the database memory status's copied bytes, as the
+     * array is handed out.
+     */
+    void recordDecimalWideningCopy(long bytes) {
+      holder.governor().metrics().recordCopy(CopyReason.DECIMAL_WIDENING, bytes);
+      memory.recordExportCopies(0, bytes);
+    }
+
+    /**
      * A view of {@code [offset, offset + length)} of {@code retain}'s buffer that holds one token
      * of this array until its last Arrow reference drops.
      */

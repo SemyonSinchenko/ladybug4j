@@ -118,6 +118,9 @@ class TypesTest {
           LogicalTypeId.UINT8,
           LogicalTypeId.DOUBLE,
           LogicalTypeId.FLOAT,
+          LogicalTypeId.DECIMAL,
+          LogicalTypeId.INT128,
+          LogicalTypeId.UINT128,
           LogicalTypeId.STRING,
           LogicalTypeId.DATE,
           LogicalTypeId.LIST,
@@ -127,7 +130,6 @@ class TypesTest {
           LogicalTypeId.UNION);
   // Change 122 made the last scan-only rows queryable; the class stays in the vocabulary.
   private static final Set<LogicalTypeId> SCAN = EnumSet.noneOf(LogicalTypeId.class);
-  private static final Set<LogicalTypeId> RESULT = EnumSet.of(LogicalTypeId.INT128);
   private static final Set<LogicalTypeId> CATALOG =
       EnumSet.of(
           LogicalTypeId.ANY,
@@ -137,8 +139,6 @@ class TypesTest {
           LogicalTypeId.TIMESTAMP_NS,
           LogicalTypeId.TIMESTAMP_TZ,
           LogicalTypeId.INTERVAL,
-          LogicalTypeId.DECIMAL,
-          LogicalTypeId.UINT128,
           LogicalTypeId.BLOB,
           LogicalTypeId.POINTER,
           LogicalTypeId.UUID,
@@ -222,10 +222,10 @@ class TypesTest {
   void statusFollowsTheSupportClass() {
     assertEquals(SupportStatus.IMPLEMENTED, TypeSupport.QUERY.status());
     assertEquals(SupportStatus.PARTIAL, TypeSupport.SCAN.status());
-    assertEquals(SupportStatus.PARTIAL, TypeSupport.RESULT.status());
     assertEquals(SupportStatus.PARTIAL, TypeSupport.CATALOG.status());
     assertEquals(SupportStatus.PLACEHOLDER, TypeSupport.NONE.status());
-    assertEquals(5, TypeSupport.values().length);
+    // Change 123 removed RESULT: no row used it once INT128 became a query type.
+    assertEquals(4, TypeSupport.values().length);
     for (TypeSupport support : TypeSupport.values()) {
       assertTrue(!support.scope().isBlank(), support.name());
     }
@@ -239,14 +239,11 @@ class TypesTest {
               ? TypeSupport.QUERY
               : SCAN.contains(id)
                   ? TypeSupport.SCAN
-                  : RESULT.contains(id)
-                      ? TypeSupport.RESULT
-                      : CATALOG.contains(id) ? TypeSupport.CATALOG : TypeSupport.NONE;
+                  : CATALOG.contains(id) ? TypeSupport.CATALOG : TypeSupport.NONE;
       assertEquals(expected, id.support(), id.name());
     }
     assertEquals(
-        LogicalTypeId.values().length,
-        QUERY.size() + SCAN.size() + RESULT.size() + CATALOG.size() + NONE.size());
+        LogicalTypeId.values().length, QUERY.size() + SCAN.size() + CATALOG.size() + NONE.size());
     for (LogicalTypeId id : NONE) {
       assertEquals(TypeSupport.NONE, id.support(), id.name());
     }
@@ -294,6 +291,12 @@ class TypesTest {
     assertEquals("113", LogicalTypeId.REL.since());
     assertEquals("114", LogicalTypeId.RECURSIVE_REL.since());
     assertEquals(TypeSupport.QUERY, LogicalTypeId.RECURSIVE_REL.support());
-    assertEquals("42.1", LogicalTypeId.INT128.since());
+    for (LogicalTypeId id :
+        List.of(LogicalTypeId.DECIMAL, LogicalTypeId.INT128, LogicalTypeId.UINT128)) {
+      assertEquals("123", id.since(), id.name());
+      assertEquals(TypeSupport.QUERY, id.support(), id.name());
+    }
+    assertEquals("06", LogicalTypeId.UUID.since());
+    assertEquals(TypeSupport.CATALOG, LogicalTypeId.UUID.support());
   }
 }

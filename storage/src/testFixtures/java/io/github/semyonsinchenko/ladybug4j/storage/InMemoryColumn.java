@@ -50,6 +50,9 @@ final class InMemoryColumn {
     UINT32(4, false),
     UINT16(2, false),
     UINT8(1, false),
+    /** Change 123: two words per row, the high word in {@code highs}. */
+    INT128(16, true),
+    UINT128(16, false),
     DOUBLE(8, true),
     FLOAT(4, true),
     DATE(4, true),
@@ -67,9 +70,13 @@ final class InMemoryColumn {
   }
 
   private final LogicalTypeId type;
+  // The complete type of a decimal column, whose kind is its physical integer width; else null.
+  private final LogicalType decimalType;
   private final Kind kind;
   private final int rows;
   private final long[] values;
+  // The high words of a 16-byte column; null for the others.
+  private final long[] highs;
   private final byte[] bytes;
   private final int[] offsets;
   private final long[] validity;
@@ -81,18 +88,21 @@ final class InMemoryColumn {
   private final MemoryGovernor storeGovernor;
 
   private InMemoryColumn(
-      LogicalTypeId type,
+      LogicalType type,
       Kind kind,
       int rows,
       long[] values,
+      long[] highs,
       byte[] bytes,
       int[] offsets,
       long[] validity,
       boolean hasNulls) {
-    this.type = type;
+    this.type = type.id();
+    this.decimalType = type.id() == LogicalTypeId.DECIMAL ? type : null;
     this.kind = kind;
     this.rows = rows;
     this.values = values;
+    this.highs = highs;
     this.bytes = bytes;
     this.offsets = offsets;
     this.validity = validity;
@@ -110,9 +120,11 @@ final class InMemoryColumn {
       ValueVector store,
       MemoryGovernor storeGovernor) {
     this.type = nestedType.id();
+    this.decimalType = null;
     this.kind = Kind.NESTED;
     this.rows = rows;
     this.values = null;
+    this.highs = null;
     this.bytes = null;
     this.offsets = null;
     this.validity = null;
@@ -211,7 +223,22 @@ final class InMemoryColumn {
     return new InMemoryColumn(type, layout, rows, store, governor);
   }
 
-  /** The decoded body kind of {@code type}, or {@code null} when the native scan decodes none. */
+  /**
+   * The decoded body kind of {@code type}, or {@code null} when the native scan decodes none: a
+   * decimal decodes as the integer of its physical width (change 123).
+   */
+  private static Kind kindOf(LogicalType type) {
+    if (type.id() != LogicalTypeId.DECIMAL) {
+      return kindOf(type.id());
+    }
+    return switch (type.physicalType().width()) {
+      case 2 -> Kind.INT16;
+      case 4 -> Kind.INT32;
+      case 8 -> Kind.INT64;
+      default -> Kind.INT128;
+    };
+  }
+
   private static Kind kindOf(LogicalTypeId type) {
     return switch (type) {
       case INT64 -> Kind.INT64;
@@ -222,17 +249,19 @@ final class InMemoryColumn {
       case UINT32 -> Kind.UINT32;
       case UINT16 -> Kind.UINT16;
       case UINT8 -> Kind.UINT8;
+      case INT128 -> Kind.INT128;
+      case UINT128 -> Kind.UINT128;
       case DOUBLE -> Kind.DOUBLE;
       case FLOAT -> Kind.FLOAT;
       case DATE -> Kind.DATE;
       case BOOL -> Kind.BOOL;
       case STRING -> Kind.STRING;
+      // A decimal needs its precision; see kindOf(LogicalType).
       case ANY,
           NODE,
           REL,
           RECURSIVE_REL,
           SERIAL,
-          INT128,
           TIMESTAMP,
           TIMESTAMP_SEC,
           TIMESTAMP_MS,
@@ -240,7 +269,6 @@ final class InMemoryColumn {
           TIMESTAMP_TZ,
           INTERVAL,
           DECIMAL,
-          UINT128,
           BLOB,
           LIST,
           ARRAY,
@@ -259,7 +287,7 @@ final class InMemoryColumn {
    * The execution layout the native column scan produces for {@code type}, or {@code null} when the
    * native node scan decodes no such property body.
    */
-  static VectorLayout layoutOf(LogicalTypeId type) {
+  static VectorLayout layoutOf(LogicalType type) {
     Kind kind = kindOf(type);
     if (kind == null) {
       return null;
@@ -268,7 +296,19 @@ final class InMemoryColumn {
       case BOOL -> VectorLayout.booleanLayout(true);
       case STRING -> VectorLayout.utf8(true);
       case NESTED -> throw new IllegalStateException("nested layouts follow the complete type");
-      case INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT, DATE ->
+      case INT64,
+          INT32,
+          INT16,
+          INT8,
+          UINT64,
+          UINT32,
+          UINT16,
+          UINT8,
+          INT128,
+          UINT128,
+          DOUBLE,
+          FLOAT,
+          DATE ->
           VectorLayout.fixedWidth(kind.width, true);
     };
   }
@@ -278,7 +318,7 @@ final class InMemoryColumn {
    *
    * @throws IllegalArgumentException for a value that does not fit {@code type}
    */
-  static InMemoryColumn freeze(String where, LogicalTypeId type, Object[] input) {
+  static InMemoryColumn freeze(String where, LogicalType type, Object[] input) {
     int rows = input.length;
     long[] validity = new long[(rows + 63) >>> 6];
     boolean hasNulls = false;
@@ -303,7 +343,7 @@ final class InMemoryColumn {
           continue;
         }
         if (!(value instanceof String text)) {
-          throw misfit(where, row, type, value);
+          throw misfit(where, row, type.id(), value);
         }
         encoded[row] = text.getBytes(StandardCharsets.UTF_8);
         total += encoded[row].length;
@@ -321,15 +361,59 @@ final class InMemoryColumn {
         }
         offsets[row + 1] = cursor;
       }
-      return new InMemoryColumn(type, kind, rows, null, bytes, offsets, validity, hasNulls);
+      return new InMemoryColumn(type, kind, rows, null, null, bytes, offsets, validity, hasNulls);
     }
     long[] values = new long[rows];
+    long[] highs = kind.width == 16 ? new long[rows] : null;
     for (int row = 0; row < rows; row++) {
-      if (input[row] != null) {
-        values[row] = raw(where, row, kind, type, input[row]);
+      if (input[row] == null) {
+        continue;
+      }
+      if (type.id() == LogicalTypeId.DECIMAL || kind.width == 16) {
+        BigInteger exact = exact(where, row, type, input[row]);
+        values[row] = exact.longValue();
+        if (highs != null) {
+          highs[row] = exact.shiftRight(64).longValue();
+        }
+      } else {
+        values[row] = raw(where, row, kind, type.id(), input[row]);
       }
     }
-    return new InMemoryColumn(type, kind, rows, values, null, null, validity, hasNulls);
+    return new InMemoryColumn(type, kind, rows, values, highs, null, null, validity, hasNulls);
+  }
+
+  /**
+   * The exact integer of a 128-bit value ({@code BigInteger}, or a {@code Long} for {@code INT128})
+   * or the scaled integer of a decimal ({@code BigDecimal} whose scale is at most the type's), or
+   * the misfit failure when it leaves the type's range.
+   */
+  private static BigInteger exact(String where, int row, LogicalType type, Object value) {
+    BigInteger exact;
+    BigInteger min;
+    BigInteger max;
+    if (type.id() == LogicalTypeId.DECIMAL) {
+      LogicalType.DecimalTypeInfo decimal = (LogicalType.DecimalTypeInfo) type.extraTypeInfo();
+      if (!(value instanceof java.math.BigDecimal number) || number.scale() > decimal.scale()) {
+        throw misfit(where, row, type.id(), value);
+      }
+      exact = number.setScale(decimal.scale()).unscaledValue();
+      max = BigInteger.TEN.pow(decimal.precision()).subtract(BigInteger.ONE);
+      min = max.negate();
+    } else {
+      exact =
+          switch (value) {
+            case BigInteger big -> big;
+            case Long l when type.id() == LogicalTypeId.INT128 -> BigInteger.valueOf(l);
+            default -> throw misfit(where, row, type.id(), value);
+          };
+      boolean unsigned = type.id() == LogicalTypeId.UINT128;
+      min = unsigned ? BigInteger.ZERO : BigInteger.ONE.shiftLeft(127).negate();
+      max = BigInteger.ONE.shiftLeft(unsigned ? 128 : 127).subtract(BigInteger.ONE);
+    }
+    if (exact.compareTo(min) < 0 || exact.compareTo(max) > 0) {
+      throw misfit(where, row, type.id(), value);
+    }
+    return exact;
   }
 
   /** The raw bits of one non-null value, or the misfit failure. */
@@ -380,6 +464,7 @@ final class InMemoryColumn {
         }
         throw misfit(where, row, type, value);
       }
+      case INT128, UINT128 -> throw new IllegalStateException("16-byte values are two words");
       case STRING -> throw new IllegalStateException("strings have no raw form");
       case NESTED -> throw new IllegalStateException("nested values have no raw form");
     };
@@ -420,7 +505,9 @@ final class InMemoryColumn {
 
   /** The execution layout scans of this column produce. */
   VectorLayout layout() {
-    return kind == Kind.NESTED ? nestedLayout : layoutOf(type);
+    return kind == Kind.NESTED
+        ? nestedLayout
+        : layoutOf(decimalType != null ? decimalType : LogicalType.of(type));
   }
 
   /** Whether the column is a nested store, scanned through {@link NestedValues}. */
@@ -515,7 +602,26 @@ final class InMemoryColumn {
       case DOUBLE -> Double.longBitsToDouble(values[row]);
       case FLOAT -> Float.intBitsToFloat((int) values[row]);
       case DATE -> LocalDate.ofEpochDay(values[row]);
-      case INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8 -> values[row];
+      case INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8 ->
+          decimalType == null
+              ? values[row]
+              : new java.math.BigDecimal(
+                  BigInteger.valueOf(values[row]),
+                  ((LogicalType.DecimalTypeInfo) decimalType.extraTypeInfo()).scale());
+      case INT128, UINT128 -> {
+        BigInteger words =
+            BigInteger.valueOf(highs[row])
+                .shiftLeft(64)
+                .add(new BigInteger(Long.toUnsignedString(values[row])));
+        BigInteger exact =
+            kind == Kind.UINT128 && words.signum() < 0
+                ? words.add(BigInteger.ONE.shiftLeft(128))
+                : words;
+        yield decimalType == null
+            ? exact
+            : new java.math.BigDecimal(
+                exact, ((LogicalType.DecimalTypeInfo) decimalType.extraTypeInfo()).scale());
+      }
       case NESTED -> throw new IllegalStateException("nested values are read above");
     };
   }
@@ -544,6 +650,11 @@ final class InMemoryColumn {
       case BOOL -> {
         for (int i = 0; i < count; i++) {
           out.setBoolean(i, values[rows[i]] != 0);
+        }
+      }
+      case INT128, UINT128 -> {
+        for (int i = 0; i < count; i++) {
+          out.setInt128(i, values[rows[i]], highs[rows[i]]);
         }
       }
       case INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT, DATE -> {

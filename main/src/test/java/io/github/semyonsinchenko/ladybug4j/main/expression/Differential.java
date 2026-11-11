@@ -14,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.testing.TestVectors;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
@@ -211,6 +212,9 @@ final class Differential {
     LogicalTypeId type = shape.type().id();
     if (type != LogicalTypeId.BOOL
         && type != LogicalTypeId.DATE
+        && type != LogicalTypeId.INT128
+        && type != LogicalTypeId.UINT128
+        && type != LogicalTypeId.DECIMAL
         && !FunctionRegistry.isKernelInteger(type)) {
       return;
     }
@@ -245,7 +249,7 @@ final class Differential {
       for (int i = 0; i < positions.length; i++) {
         assertEquals(
             oracle.values().get(i),
-            valueAt(result, flat ? 0 : positions[i], type),
+            valueAt(result, flat ? 0 : positions[i], shape.type()),
             context + " (projection) row " + positions[i]);
       }
     }
@@ -341,7 +345,7 @@ final class Differential {
         int position = evaluator.isResultFlat() ? flatRow(result) : positions[i];
         assertEquals(
             exactly(oracle.values().get(i)),
-            exactly(valueAt(result, position, shape.type().id())),
+            exactly(valueAt(result, position, shape.type())),
             context + " row " + positions[i]);
         compared++;
       }
@@ -422,15 +426,43 @@ final class Differential {
     return value;
   }
 
+  /** The two's complement value of a 16-byte row. */
+  private static java.math.BigInteger words(ValueVector result, int position) {
+    return java.math.BigInteger.valueOf(result.int128High(position))
+        .shiftLeft(64)
+        .add(new java.math.BigInteger(Long.toUnsignedString(result.int128Low(position))));
+  }
+
   private static int flatRow(ValueVector result) {
     return result.state().selection().lastPosition();
   }
 
-  private static Object valueAt(ValueVector result, int position, LogicalTypeId type) {
+  private static Object valueAt(ValueVector result, int position, LogicalType logical) {
     if (result.isNull(position)) {
       return null;
     }
+    LogicalTypeId type = logical.id();
     return switch (type) {
+      // Change 123: 128-bit values as their exact value, decimals at their scale.
+      case INT128, UINT128 -> {
+        java.math.BigInteger words = words(result, position);
+        yield new RowReferenceEvaluator.Int(
+            type,
+            type == LogicalTypeId.UINT128 && words.signum() < 0
+                ? words.add(java.math.BigInteger.ONE.shiftLeft(128))
+                : words);
+      }
+      case DECIMAL -> {
+        java.math.BigInteger unscaled =
+            switch (logical.physicalType().width()) {
+              case 16 -> words(result, position);
+              case 8 -> java.math.BigInteger.valueOf(result.getLong(position));
+              case 4 -> java.math.BigInteger.valueOf(result.getInt(position));
+              default -> java.math.BigInteger.valueOf(result.getShort(position));
+            };
+        yield new java.math.BigDecimal(
+            unscaled, ((LogicalType.DecimalTypeInfo) logical.extraTypeInfo()).scale());
+      }
       case BOOL -> result.getBoolean(position);
       case INT64 -> result.getLong(position);
       case INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, SERIAL -> {

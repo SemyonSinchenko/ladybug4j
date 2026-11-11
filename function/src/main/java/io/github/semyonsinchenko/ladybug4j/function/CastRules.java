@@ -483,8 +483,9 @@ public final class CastRules {
    * combines its child types, an array of equal size its child types, an array with an array of
    * another size or with a list combines to a list of the combined child type; a struct combines
    * field by field when both have the same field names in order; a map combines its key and value
-   * types; and scalars combine by type ID, keeping a complete operand type when the result is its
-   * ID. Decimal combinations are outside the supported types and have no common type here.
+   * types; scalars combine by type ID, keeping a complete operand type when the result is its ID;
+   * and decimals combine by native's digit rules ({@link #combineDecimals}, {@link
+   * #combineDecimalWithNumeric}).
    *
    * @throws FunctionValueException with native's {@code Union casting is not supported} when two
    *     unions differ, as native throws its {@code ConversionException} at bind
@@ -500,6 +501,15 @@ public final class CastRules {
     }
     if (canAlwaysCast(rightId)) {
       return left;
+    }
+    if (leftId == DECIMAL && rightId == DECIMAL) {
+      return combineDecimals(left, right);
+    }
+    if (leftId == DECIMAL && LogicalTypeUtils.isNumerical(rightId)) {
+      return combineDecimalWithNumeric(left, rightId);
+    }
+    if (rightId == DECIMAL && LogicalTypeUtils.isNumerical(leftId)) {
+      return combineDecimalWithNumeric(right, leftId);
     }
     boolean leftList = left.extraTypeInfo() instanceof LogicalType.ListTypeInfo;
     boolean rightList = right.extraTypeInfo() instanceof LogicalType.ListTypeInfo;
@@ -540,6 +550,70 @@ public final class CastRules {
       return null;
     }
     return scalarMax(left, right);
+  }
+
+  /**
+   * Native {@code tryCombineDecimalTypes}: scale {@code max(s1, s2)} and the larger integer digit
+   * count, or {@code DOUBLE} above precision 38.
+   */
+  private static LogicalType combineDecimals(LogicalType left, LogicalType right) {
+    LogicalType.DecimalTypeInfo l = (LogicalType.DecimalTypeInfo) left.extraTypeInfo();
+    LogicalType.DecimalTypeInfo r = (LogicalType.DecimalTypeInfo) right.extraTypeInfo();
+    int scale = Math.max(l.scale(), r.scale());
+    int precision = Math.max(l.precision() - l.scale(), r.precision() - r.scale()) + scale;
+    return precision > LogicalType.MAX_DECIMAL_PRECISION
+        ? LogicalType.of(DOUBLE)
+        : LogicalType.decimal(precision, scale);
+  }
+
+  /**
+   * Native {@code tryCombineDecimalWithNumeric}: the integer's digit count ({@code maxNumDigits})
+   * before the decimal's scale, or {@code DOUBLE} when that exceeds precision 38, as it does for
+   * {@code INT128}, {@code UINT128}, {@code SERIAL} and the floating types.
+   */
+  private static LogicalType combineDecimalWithNumeric(LogicalType decimal, LogicalTypeId other) {
+    LogicalType.DecimalTypeInfo info = (LogicalType.DecimalTypeInfo) decimal.extraTypeInfo();
+    int digits =
+        switch (other) {
+          case INT8, UINT8 -> 3;
+          case INT16, UINT16 -> 5;
+          case INT32, UINT32 -> 10;
+          case INT64 -> 19;
+          case UINT64 -> 20;
+          case INT128, UINT128 -> 39;
+          case ANY,
+              NODE,
+              REL,
+              RECURSIVE_REL,
+              SERIAL,
+              BOOL,
+              DATE,
+              TIMESTAMP,
+              TIMESTAMP_SEC,
+              TIMESTAMP_MS,
+              TIMESTAMP_NS,
+              TIMESTAMP_TZ,
+              INTERVAL,
+              DECIMAL,
+              INTERNAL_ID,
+              STRING,
+              BLOB,
+              LIST,
+              ARRAY,
+              STRUCT,
+              MAP,
+              UNION,
+              POINTER,
+              UUID,
+              JSON,
+              DOUBLE,
+              FLOAT ->
+              LogicalType.MAX_DECIMAL_PRECISION + 1;
+        };
+    if (digits + info.scale() > LogicalType.MAX_DECIMAL_PRECISION) {
+      return LogicalType.of(DOUBLE);
+    }
+    return LogicalType.decimal(Math.max(digits + info.scale(), info.precision()), info.scale());
   }
 
   private static LogicalType scalarMax(LogicalType left, LogicalType right) {
@@ -681,8 +755,8 @@ public final class CastRules {
   /** Native {@code CastFunction::hasImplicitCast} for types without extra type information. */
   /**
    * Native {@code CastFunction::hasImplicitCast} over complete types: a list or array casts to a
-   * list, or to an array of the same size, when its child type casts; scalars by type ID. Struct,
-   * map, and union casts are outside the supported types and report no cast.
+   * list, or to an array of the same size, when its child type casts; scalars, decimals included,
+   * by type ID. Struct, map, and union casts are outside the supported types and report no cast.
    */
   public static boolean hasImplicitCast(LogicalType source, LogicalType target) {
     boolean sourceList =
@@ -700,11 +774,17 @@ public final class CastRules {
       }
       return hasImplicitCast(elementType(source), elementType(target));
     }
-    if (source.extraTypeInfo() != LogicalType.None.NONE
-        || target.extraTypeInfo() != LogicalType.None.NONE) {
+    // A decimal's precision and scale do not affect whether it casts: native allows every cast
+    // between numerical types.
+    if (!scalarInfo(source) || !scalarInfo(target)) {
       return false;
     }
     return hasImplicitCast(source.id(), target.id());
+  }
+
+  private static boolean scalarInfo(LogicalType type) {
+    return type.extraTypeInfo() == LogicalType.None.NONE
+        || type.extraTypeInfo() instanceof LogicalType.DecimalTypeInfo;
   }
 
   public static boolean hasImplicitCast(LogicalTypeId source, LogicalTypeId target) {

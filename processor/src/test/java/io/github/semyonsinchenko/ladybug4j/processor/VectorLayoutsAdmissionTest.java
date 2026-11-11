@@ -46,14 +46,14 @@ class VectorLayoutsAdmissionTest {
     for (LogicalType type :
         List.of(
             LogicalType.struct(
-                List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.INT128)))),
-            LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.INT128)),
+                List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.INTERVAL)))),
+            LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.INTERVAL)),
             LogicalType.union(
                 List.of(
                     new LogicalType.StructField("a", LogicalType.INT64),
                     new LogicalType.StructField("b", LogicalType.of(LogicalTypeId.TIMESTAMP)))),
             LogicalType.struct(List.of()),
-            LogicalType.list(LogicalType.decimal(10, 2)))) {
+            LogicalType.list(LogicalType.of(LogicalTypeId.UUID)))) {
       VectorLayout layout = VectorLayouts.of(type);
       assertTrue(!layout.isSupported(), type + " -> " + layout);
       assertTrue(layout.unsupportedKind().contains(type.toString()), layout.unsupportedKind());

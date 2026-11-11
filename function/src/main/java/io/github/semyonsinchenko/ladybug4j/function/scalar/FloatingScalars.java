@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ArithmeticDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.CastDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.Int128Definitions;
 
 /**
  * Per-value {@code FLOAT} and {@code DOUBLE} operations for constant folding (change 122), through
@@ -90,7 +91,16 @@ public final class FloatingScalars {
           CAST_TO_UINT8,
           POWER,
           CAST_TO_DOUBLE,
-          CAST_TO_FLOAT ->
+          CAST_TO_FLOAT,
+          CAST_TO_INT128,
+          CAST_TO_UINT128,
+          DECIMAL_ADD,
+          DECIMAL_SUBTRACT,
+          DECIMAL_MULTIPLY,
+          CAST_TO_DECIMAL,
+          DECIMAL_UPSCALE,
+          DECIMAL_DOWNSCALE,
+          CAST_FROM_DECIMAL ->
           throw new IllegalArgumentException(operator + " is not binary arithmetic");
     };
   }
@@ -168,7 +178,16 @@ public final class FloatingScalars {
           CAST_TO_UINT8,
           POWER,
           CAST_TO_DOUBLE,
-          CAST_TO_FLOAT ->
+          CAST_TO_FLOAT,
+          CAST_TO_INT128,
+          CAST_TO_UINT128,
+          DECIMAL_ADD,
+          DECIMAL_SUBTRACT,
+          DECIMAL_MULTIPLY,
+          CAST_TO_DECIMAL,
+          DECIMAL_UPSCALE,
+          DECIMAL_DOWNSCALE,
+          CAST_FROM_DECIMAL ->
           throw new IllegalArgumentException(operator + " is not binary arithmetic");
     };
   }
@@ -201,22 +220,16 @@ public final class FloatingScalars {
   }
 
   /**
-   * Native {@code CastInt128ToFloating<double>} ({@code int128_t.cpp}) of an {@code INT128}
-   * constant {@code high·2^64 + unsigned(low)}: {@code -double(UINT64_MAX - low) - 1} for {@code
-   * high} -1, else {@code double(high) * double(UINT64_MAX) + double(low)}, each step rounded as
-   * native rounds it. Only constants fold through it (design P4).
+   * Native {@code CastInt128ToFloating<double>} of an {@code INT128} constant, through {@link
+   * Int128Definitions#castInt128ToDouble}. Only constants fold through it (design P4).
    */
   public static double int128ToDouble(long low, long high) {
-    if (high == -1) {
-      return -CastDefinitions.castUInt64ToDouble(~low) - 1;
-    }
-    return CastDefinitions.castInt64ToDouble(high) * 1.8446744073709552E19
-        + CastDefinitions.castUInt64ToDouble(low);
+    return Int128Definitions.castInt128ToDouble(low, high);
   }
 
   /** Native's {@code INT128} to {@code FLOAT}: the {@code DOUBLE} conversion, then narrowed. */
   public static float int128ToFloat(long low, long high) {
-    return CastDefinitions.castDoubleToFloat(int128ToDouble(low, high));
+    return Int128Definitions.castInt128ToFloat(low, high);
   }
 
   /**

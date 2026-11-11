@@ -125,10 +125,10 @@ class SupportMatrixTest {
                   "width": null,
                   "alignment": null,
                   "arrowFormat": "DECIMAL",
-                  "arrowExport": null,
-                  "support": "CATALOG",
-                  "status": "PARTIAL",
-                  "since": "06",
+                  "arrowExport": { "level": "A0", "format": "d:p,s", "copy": "DECIMAL_WIDENING" },
+                  "support": "QUERY",
+                  "status": "IMPLEMENTED",
+                  "since": "123",
             """),
         types);
     assertTrue(
@@ -147,7 +147,8 @@ class SupportMatrixTest {
   void committedMatrixClaimsA0ForExactlyTheExportedTypes() throws IOException {
     String json = Files.readString(Path.of("../support-matrix.json"), StandardCharsets.UTF_8);
     String types = section(json, "types", "codecs");
-    assertEquals(24, countOccurrences(types, "\"level\": \"A0\""));
+    // Change 123 adds DECIMAL; UINT128 stays without an export.
+    assertEquals(25, countOccurrences(types, "\"level\": \"A0\""));
     for (String exported :
         List.of(
             "\"name\": \"INT64\"",
@@ -160,6 +161,7 @@ class SupportMatrixTest {
             "\"name\": \"UINT16\"",
             "\"name\": \"UINT8\"",
             "\"name\": \"INT128\"",
+            "\"name\": \"DECIMAL\"",
             "\"name\": \"DOUBLE\"",
             "\"name\": \"FLOAT\"",
             "\"name\": \"DATE\"",
@@ -188,6 +190,9 @@ class SupportMatrixTest {
         types.contains(
             "\"arrowExport\": { \"level\": \"A0\", \"format\": \"d:38,0\", \"copy\":"
                 + " \"ZERO_COPY\" }"));
+    String uint128 = types.substring(types.indexOf("\"name\": \"UINT128\""));
+    assertTrue(
+        uint128.substring(0, uint128.indexOf("}")).contains("\"arrowExport\": null"), uint128);
     assertTrue(types.contains("\"format\": \"+l\", \"copy\": \"ZERO_COPY\""));
     assertTrue(types.contains("\"format\": \"+w:<size>\", \"copy\": \"ZERO_COPY\""));
     assertTrue(types.contains("\"format\": \"+s\", \"copy\": \"ZERO_COPY\""));

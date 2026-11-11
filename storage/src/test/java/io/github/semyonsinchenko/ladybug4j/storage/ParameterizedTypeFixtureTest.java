@@ -1,13 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
-import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -21,8 +18,8 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * The parameterized-type declaration fixture {@code typed-decl-db}, written by the released {@code
  * lbug_cli} v0.22.1: every property decodes to the native type name the oracle reported, the nested
- * column chunks validate at open, and every parameterized column refuses a scan before any page is
- * read.
+ * column chunks validate at open, and the decimal columns open as scaled integers of their physical
+ * type.
  */
 class ParameterizedTypeFixtureTest {
 
@@ -101,16 +98,11 @@ class ParameterizedTypeFixtureTest {
               expected, table.scanVectorLayouts(new int[] {columnId}).getFirst().form(), name);
           continue;
         }
-        long loadsBefore = opened.cache().status().loads();
-        int projected = columnId;
-        UnsupportedFeatureException failure =
-            assertThrows(
-                UnsupportedFeatureException.class,
-                () -> TestReads.scan(table, List.of(projected)).close(),
-                table.columnName(columnId));
-        assertEquals("NodeTable", failure.contract(), table.columnName(columnId));
-        assertTrue(failure.getMessage().contains("no decodable value body"), failure.getMessage());
-        assertEquals(loadsBefore, opened.cache().status().loads(), table.columnName(columnId));
+        // Change 123: decimals open as the scaled integers of their physical type.
+        assertEquals(
+            VectorLayout.fixedWidth(name.equals("d38") ? 16 : 8, true),
+            table.scanVectorLayouts(new int[] {columnId}).getFirst(),
+            name);
       }
     }
   }

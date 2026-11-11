@@ -768,11 +768,13 @@ final class Transformer {
     }
     if (!isNumberLiteral) {
       // Native wraps one NEGATE per minus sign, innermost first, each with raw name "-" + child;
-      // each wrapper's span starts at its own minus sign.
+      // each wrapper's span starts at its own minus sign and ends with the operand's source text,
+      // a closing parenthesis included.
       List<TerminalNode> minuses = ctx.MINUS();
+      SourceSpan operand =
+          SourceSpan.cover(result.span(), span(ctx.oC_PropertyOrLabelsExpression()));
       for (int i = minuses.size() - 1; i >= 0; i--) {
-        SourceSpan span =
-            SourceSpan.cover(positions.span(minuses.get(i).getSymbol()), result.span());
+        SourceSpan span = SourceSpan.cover(positions.span(minuses.get(i).getSymbol()), operand);
         result =
             new ParsedFunctionExpression(
                 "NEGATE", false, List.of(result), "-" + result.rawName(), span);

@@ -5,11 +5,14 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.testing.TestVectors;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -35,8 +38,22 @@ import java.util.function.IntFunction;
  */
 public final class RandomBatch implements AutoCloseable {
 
-  /** One generated column: the unique name rows key it by, and its logical type. */
-  public record Column(String uniqueName, LogicalTypeId type) {}
+  /**
+   * One generated column: the unique name rows key it by, and its complete logical type, which a
+   * decimal needs for its precision and scale.
+   */
+  public record Column(String uniqueName, LogicalType logicalType) {
+
+    /** A column of a type without parameters. */
+    public Column(String uniqueName, LogicalTypeId type) {
+      this(uniqueName, LogicalType.of(type));
+    }
+
+    /** The column's logical type ID. */
+    public LogicalTypeId type() {
+      return logicalType.id();
+    }
+  }
 
   private static final String[] STRINGS = {
     "",
@@ -105,8 +122,8 @@ public final class RandomBatch implements AutoCloseable {
       DataChunk chunk = DataChunk.create(capacity, governor, scope);
       batch.chunks.add(chunk);
       for (Column column : unflat) {
-        Object[] values = randomValues(random, column.type(), base + rowCount, invalidDates);
-        ValueVector vector = vectorOf(column.type(), values, chunk.state(), governor, scope);
+        Object[] values = randomValues(random, column.logicalType(), base + rowCount, invalidDates);
+        ValueVector vector = vectorOf(column.logicalType(), values, chunk.state(), governor, scope);
         chunk.setVector(chunk.vectorSlots(), vector);
         vector.setBaseAndCount(base, rowCount);
         if (column.type() == LogicalTypeId.STRING) {
@@ -123,10 +140,10 @@ public final class RandomBatch implements AutoCloseable {
         DataChunk flatChunk = DataChunk.create(flatCapacity, governor, scope);
         batch.chunks.add(flatChunk);
         for (Column column : flat) {
-          Object[] values = randomValues(random, column.type(), flatCapacity, invalidDates);
+          Object[] values = randomValues(random, column.logicalType(), flatCapacity, invalidDates);
           flatChunk.setVector(
               flatChunk.vectorSlots(),
-              vectorOf(column.type(), values, flatChunk.state(), governor, scope));
+              vectorOf(column.logicalType(), values, flatChunk.state(), governor, scope));
           for (Map<String, Object> row : batch.rows) {
             row.put(column.uniqueName(), values[flatRow]);
           }
@@ -260,7 +277,8 @@ public final class RandomBatch implements AutoCloseable {
   };
 
   private static Object[] randomValues(
-      Random random, LogicalTypeId type, int count, boolean invalidDates) {
+      Random random, LogicalType logical, int count, boolean invalidDates) {
+    LogicalTypeId type = logical.id();
     double nulls = new double[] {0, 0.1, 0.5, 1.0}[random.nextInt(4)];
     Object[] values = new Object[count];
     for (int i = 0; i < count; i++) {
@@ -281,6 +299,8 @@ public final class RandomBatch implements AutoCloseable {
                         : random.nextInt(9) - 4 + 18000);
             case INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, SERIAL ->
                 integerValue(random, type);
+            case INT128, UINT128 -> wideValue(random, type);
+            case DECIMAL -> decimalValue(random, logical);
             case DOUBLE -> FLOATING[random.nextInt(FLOATING.length)];
             case FLOAT -> (float) FLOATING[random.nextInt(FLOATING.length)];
             case BOOL -> random.nextBoolean();
@@ -321,12 +341,59 @@ public final class RandomBatch implements AutoCloseable {
     return new RowReferenceEvaluator.Int(type, value);
   }
 
+  /**
+   * A 128-bit value (change 123): an extreme now and then, a value at the carry between the words,
+   * or a small value, so arithmetic both succeeds and overflows and carries cross the words.
+   */
+  private static RowReferenceEvaluator.Int wideValue(Random random, LogicalTypeId type) {
+    boolean unsigned = type == LogicalTypeId.UINT128;
+    BigInteger min = unsigned ? BigInteger.ZERO : BigInteger.ONE.shiftLeft(127).negate();
+    BigInteger max = BigInteger.ONE.shiftLeft(unsigned ? 128 : 127).subtract(BigInteger.ONE);
+    BigInteger twoTo64 = BigInteger.ONE.shiftLeft(64);
+    BigInteger value =
+        switch (random.nextInt(16)) {
+          case 0 -> min;
+          case 1 -> max;
+          case 2 -> twoTo64.subtract(BigInteger.ONE);
+          case 3 -> twoTo64;
+          case 4 -> unsigned ? twoTo64.add(BigInteger.TWO) : twoTo64.negate();
+          case 5 -> max.shiftRight(1).add(BigInteger.ONE);
+          default -> BigInteger.valueOf(unsigned ? random.nextInt(9) : random.nextInt(9) - 4);
+        };
+    return new RowReferenceEvaluator.Int(type, value);
+  }
+
+  /**
+   * A decimal at its type's scale (change 123): the precision's extremes now and then, a value
+   * ending in 5, which ties when the scale drops a digit, or a small value.
+   */
+  private static BigDecimal decimalValue(Random random, LogicalType type) {
+    LogicalType.DecimalTypeInfo decimal = (LogicalType.DecimalTypeInfo) type.extraTypeInfo();
+    BigInteger max = BigInteger.TEN.pow(decimal.precision()).subtract(BigInteger.ONE);
+    BigInteger unscaled =
+        switch (random.nextInt(16)) {
+          case 0 -> max;
+          case 1 -> max.negate();
+          case 2 -> BigInteger.valueOf(random.nextBoolean() ? 5 : -5);
+          case 3 -> BigInteger.valueOf(random.nextBoolean() ? 15 : -25).min(max).max(max.negate());
+          case 4 -> max.divide(BigInteger.TWO);
+          default -> BigInteger.valueOf(random.nextInt(9) - 4);
+        };
+    return new BigDecimal(unscaled, decimal.scale());
+  }
+
   private static ValueVector vectorOf(
-      LogicalTypeId type,
+      LogicalType logical,
       Object[] values,
       DataChunkState state,
       MemoryGovernor governor,
       MemoryScope scope) {
+    LogicalTypeId type = logical.id();
+    if (type == LogicalTypeId.INT128
+        || type == LogicalTypeId.UINT128
+        || type == LogicalTypeId.DECIMAL) {
+      return exactVector(logical, values, state, governor, scope);
+    }
     return switch (type) {
       case INT64 -> TestVectors.int64(state, governor, scope, cast(values, Long[]::new));
       case DATE -> {
@@ -379,6 +446,41 @@ public final class RandomBatch implements AutoCloseable {
       }
       default -> throw new IllegalArgumentException(type.name());
     };
+  }
+
+  /** A vector of 128-bit values or of decimals' scaled integers, in the physical width. */
+  private static ValueVector exactVector(
+      LogicalType type,
+      Object[] values,
+      DataChunkState state,
+      MemoryGovernor governor,
+      MemoryScope scope) {
+    ValueVector vector =
+        ValueVector.allocate(
+            VectorLayout.forPhysicalType(type.physicalType()),
+            state.capacity(),
+            state,
+            governor,
+            scope);
+    for (int row = 0; row < values.length; row++) {
+      Object value = values[row];
+      if (value == null) {
+        vector.setNull(row);
+        continue;
+      }
+      BigInteger exact =
+          value instanceof BigDecimal decimal
+              ? decimal.unscaledValue()
+              : ((RowReferenceEvaluator.Int) value).value();
+      switch (type.physicalType().width()) {
+        case 16 -> vector.setInt128(row, exact.longValue(), exact.shiftRight(64).longValue());
+        case 8 -> vector.setLong(row, exact.longValue());
+        case 4 -> vector.setInt(row, exact.intValue());
+        default -> vector.setShort(row, exact.shortValue());
+      }
+    }
+    vector.setBaseAndCount(0, values.length);
+    return vector;
   }
 
   private static <T> T[] cast(Object[] values, IntFunction<T[]> factory) {

@@ -20,6 +20,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyHashing;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
@@ -305,6 +306,73 @@ class VectorHashFunctionsTest {
       checked++;
     }
     assertEquals(16, checked);
+  }
+
+  /**
+   * Change 123, spec scenario "Exact numeric hash values": a 128-bit key hashes both words, and a
+   * decimal key as the integer of its physical width, through the vector kernel and the row hashing
+   * of {@link KeyHashing}; the {@code exact-hash} records are derived from the cited native
+   * formula. A {@code DECIMAL(4, 2)} -0.01 hashes as the {@code INT16} -1.
+   */
+  @Test
+  void exactNumericHashesEqualTheSourceDerivedManifestValues() {
+    int checked = 0;
+    for (String[] record : ExpressionCases.records("exact-hash")) {
+      java.math.BigInteger value;
+      int width;
+      KeyType keyType;
+      java.util.regex.Matcher decimal =
+          java.util.regex.Pattern.compile("DECIMAL\\((\\d+), (\\d+)\\)").matcher(record[0]);
+      if (decimal.matches()) {
+        int precision = Integer.parseInt(decimal.group(1));
+        value =
+            new java.math.BigDecimal(record[1])
+                .setScale(Integer.parseInt(decimal.group(2)))
+                .unscaledValue();
+        width = precision <= 4 ? 2 : precision <= 9 ? 4 : precision <= 18 ? 8 : 16;
+        keyType =
+            switch (width) {
+              case 2 -> KeyType.INT16;
+              case 4 -> KeyType.INT32;
+              case 8 -> KeyType.INT64;
+              default -> KeyType.INT128;
+            };
+      } else {
+        value = new java.math.BigInteger(record[1]);
+        width = 16;
+        keyType = KeyType.valueOf(record[0]);
+      }
+      ValueVector keys =
+          ValueVector.allocate(
+              io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.fixedWidth(
+                  width, true),
+              state.capacity(),
+              state,
+              governor,
+              scope);
+      switch (width) {
+        case 16 -> keys.setInt128(0, value.longValue(), value.shiftRight(64).longValue());
+        case 8 -> keys.setLong(0, value.longValue());
+        case 4 -> keys.setInt(0, value.intValue());
+        default -> keys.setShort(0, value.shortValue());
+      }
+      keys.setBaseAndCount(0, 1);
+      long expected = ExpressionCases.hash(record[2]);
+      try (ValueVector hashes = hashVector();
+          SelectionVector selection =
+              TestVectors.selection(SelectionForm.ALL, new int[] {0}, 1, governor, scope)) {
+        VectorView out = hashes.openWriteView(0, 1);
+        VectorHashFunctions.computeHash(keyType, keys, selection, out);
+        assertEquals(expected, out.getLong(0), String.join(" ", record));
+      }
+      assertEquals(expected, KeyHashing.hashAt(keyType, keys.view(), 0), String.join(" ", record));
+      long[] rowHashes = new long[1];
+      KeyHashing.hashInto(keyType, keys.view(), new int[] {0}, 1, rowHashes);
+      assertEquals(expected, rowHashes[0], String.join(" ", record));
+      keys.close();
+      checked++;
+    }
+    assertEquals(22, checked);
   }
 
   @Test

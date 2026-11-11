@@ -64,7 +64,8 @@ class StageCacheTest {
             kernel.kernelVersion() + 1,
             kernel.kernelAbiVersion(),
             kernel.unfusableReason(),
-            kernel.nativeSource());
+            kernel.nativeSource(),
+            List.of());
     ExpressionDescription.Function changed =
         new ExpressionDescription.Function(
             current.overload(), next, current.children(), current.type(), current.source());

@@ -78,8 +78,10 @@ final class ArrowBatches {
         case UInt2Vector v -> v.setSafe(i, (char) ((Number) value).longValue());
         case UInt1Vector v -> v.setSafe(i, (byte) ((Number) value).longValue());
         case DecimalVector v -> {
-          // Wider than decimal precision 38 allows through the checked setters: write the bytes.
-          BigInteger integer = new BigInteger((String) value);
+          // Wider than decimal precision 38 allows through the checked setters: write the bytes
+          // of the scaled integer.
+          BigInteger integer =
+              new java.math.BigDecimal((String) value).setScale(v.getScale()).unscaledValue();
           v.getDataBuffer().setLong((long) i * 16, integer.longValue());
           v.getDataBuffer().setLong((long) i * 16 + 8, integer.shiftRight(64).longValue());
           BitVectorHelper.setBit(v.getValidityBuffer(), i);
@@ -114,7 +116,7 @@ final class ArrowBatches {
 
   private static FieldVector empty(BufferAllocator allocator, String name, String type) {
     ArrowType arrowType =
-        switch (type) {
+        switch (type.startsWith("DECIMAL(") ? "DECIMAL" : type) {
           case "INT64", "SERIAL" -> new ArrowType.Int(64, true);
           case "INT32" -> new ArrowType.Int(32, true);
           case "INT16" -> new ArrowType.Int(16, true);
@@ -124,6 +126,12 @@ final class ArrowBatches {
           case "UINT16" -> new ArrowType.Int(16, false);
           case "UINT8" -> new ArrowType.Int(8, false);
           case "INT128" -> new ArrowType.Decimal(38, 0, 128);
+          // DECIMAL(p,s), exported as decimal128(p, s) since change 123.
+          case "DECIMAL" -> {
+            String[] parts = type.substring(8, type.length() - 1).split(",");
+            yield new ArrowType.Decimal(
+                Integer.parseInt(parts[0].trim()), Integer.parseInt(parts[1].trim()), 128);
+          }
           case "DOUBLE" -> new ArrowType.FloatingPoint(FloatingPointPrecision.DOUBLE);
           case "FLOAT" -> new ArrowType.FloatingPoint(FloatingPointPrecision.SINGLE);
           case "DATE" -> new ArrowType.Date(DateUnit.DAY);

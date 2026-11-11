@@ -362,10 +362,10 @@ class AggregateFunctionTest {
     assertEquals(3, AggregateFunction.stateBytes(AggregateKind.MAX, PhysicalTypeId.INT16));
     assertEquals(5, AggregateFunction.stateBytes(AggregateKind.MAX, PhysicalTypeId.UINT32));
     assertEquals(9, AggregateFunction.stateBytes(AggregateKind.MIN, PhysicalTypeId.UINT64));
-    // An unsigned SUM returns UINT128, which is no query type.
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new AggregateFunction(AggregateKind.SUM, PhysicalTypeId.UINT32, 0));
+    // Change 123: an unsigned SUM returns UINT128, and the 128-bit types aggregate.
+    assertEquals(17, AggregateFunction.stateBytes(AggregateKind.SUM, PhysicalTypeId.UINT32));
+    assertEquals(17, AggregateFunction.stateBytes(AggregateKind.MIN, PhysicalTypeId.INT128));
+    assertEquals(24, AggregateFunction.stateBytes(AggregateKind.AVG, PhysicalTypeId.UINT128));
     assertThrows(
         IllegalArgumentException.class,
         () -> new AggregateFunction(AggregateKind.SUM, PhysicalTypeId.BOOL, 0));
@@ -414,16 +414,40 @@ class AggregateFunctionTest {
       doubleBits[i] = i % 7 == 0 ? null : Double.doubleToRawLongBits(i * 0.25 - 3);
     }
     ValueVector doubles = keep(TestVectors.integers(state, governor, scope, 8, doubleBits));
+    // Change 123: 128-bit inputs, small enough that no measured iteration overflows a sum, with
+    // the high word in use for the negative INT128 values.
+    ValueVector int128s =
+        keep(
+            ValueVector.allocate(
+                VectorLayout.fixedWidth(16, true), CAPACITY, state, governor, scope));
+    ValueVector uint128s =
+        keep(
+            ValueVector.allocate(
+                VectorLayout.fixedWidth(16, true), CAPACITY, state, governor, scope));
+    for (int i = 0; i < CAPACITY; i++) {
+      if (i % 8 == 0) {
+        int128s.setNull(i);
+        uint128s.setNull(i);
+      } else {
+        int128s.setInt128(i, i - 32L, (i - 32L) >> 63);
+        uint128s.setInt128(i, i * 1000L, 0L);
+      }
+    }
+    int128s.setBaseAndCount(0, CAPACITY);
+    uint128s.setBaseAndCount(0, CAPACITY);
     List<Area> widthAreas = new ArrayList<>();
     List<ValueVector> widthArguments = new ArrayList<>();
     for (AggregateKind kind :
         List.of(AggregateKind.SUM, AggregateKind.AVG, AggregateKind.MIN, AggregateKind.MAX)) {
       widthAreas.add(new Area(kind, PhysicalTypeId.INT8, CAPACITY));
       widthArguments.add(int8s);
-      if (kind != AggregateKind.SUM) {
-        widthAreas.add(new Area(kind, PhysicalTypeId.UINT64, CAPACITY));
-        widthArguments.add(uint64s);
-      }
+      // Change 123: an unsigned SUM returns UINT128.
+      widthAreas.add(new Area(kind, PhysicalTypeId.UINT64, CAPACITY));
+      widthArguments.add(uint64s);
+      widthAreas.add(new Area(kind, PhysicalTypeId.INT128, CAPACITY));
+      widthArguments.add(int128s);
+      widthAreas.add(new Area(kind, PhysicalTypeId.UINT128, CAPACITY));
+      widthArguments.add(uint128s);
       // Change 122: the floating state of every kind over a DOUBLE input.
       widthAreas.add(new Area(kind, PhysicalTypeId.DOUBLE, CAPACITY));
       widthArguments.add(doubles);

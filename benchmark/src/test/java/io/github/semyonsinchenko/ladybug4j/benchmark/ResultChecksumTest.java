@@ -82,7 +82,11 @@ class ResultChecksumTest {
   private static ResultChecksum checksum(
       BufferAllocator allocator, List<String> types, List<List<Object>> rows, int batchRows) {
     ResultChecksum checksum = new ResultChecksum();
-    checksum.reset();
+    boolean[] decimals = new boolean[types.size()];
+    for (int c = 0; c < decimals.length; c++) {
+      decimals[c] = baseType(types.get(c)).equals("DECIMAL");
+    }
+    checksum.reset(decimals);
     for (int from = 0; from < Math.max(rows.size(), 1); from += batchRows) {
       int to = Math.min(rows.size(), from + batchRows);
       try (VectorSchemaRoot root = ArrowBatches.batch(allocator, types, rows, from, to)) {
@@ -98,10 +102,10 @@ class ResultChecksumTest {
     Set<String> withNull = new HashSet<>();
     for (Vector vector : exportableVectors()) {
       for (int c = 0; c < vector.types().size(); c++) {
-        covered.add(vector.types().get(c));
+        covered.add(baseType(vector.types().get(c)));
         for (List<Object> row : vector.rows()) {
           if (row.get(c) == null) {
-            withNull.add(vector.types().get(c));
+            withNull.add(baseType(vector.types().get(c)));
           }
         }
       }

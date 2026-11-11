@@ -3,8 +3,11 @@ package io.github.semyonsinchenko.ladybug4j.main;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.IntegerRanges;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.time.LocalDate;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -13,9 +16,10 @@ import java.util.Objects;
 
 /**
  * Query parameter values by name: an untyped null, {@code BOOL}, an integer of any width from
- * {@code INT8} to {@code UINT64}, {@code DATE} or {@code STRING}. Each {@code with} method returns
- * a copy with one value set or replaced; a name is the text after {@code $}, so {@code $`my p`} is
- * named {@code `my p`} with its backquotes, as native names it.
+ * {@code INT8} to {@code UINT64}, {@code INT128}, {@code DECIMAL(p, s)}, {@code DOUBLE}, {@code
+ * FLOAT}, {@code DATE} or {@code STRING}. Each {@code with} method returns a copy with one value
+ * set or replaced; a name is the text after {@code $}, so {@code $`my p`} is named {@code `my p`}
+ * with its backquotes, as native names it.
  *
  * <p>Values given to {@link Connection#prepare(String, QueryParameters)} bind the statement and are
  * its defaults; values given to {@link Connection#execute(PreparedStatement, QueryParameters)}
@@ -28,8 +32,8 @@ public final class QueryParameters {
   private static final QueryParameters EMPTY = new QueryParameters(Map.of());
 
   /**
-   * Values as {@code null} (untyped null), {@code Boolean}, typed integers, typed floating values,
-   * dates or strings.
+   * Values as {@code null} (untyped null), {@code Boolean}, typed integers ({@code INT128} and
+   * decimals as their bound values), typed floating values, dates or strings.
    */
   private final Map<String, Object> values;
 
@@ -114,8 +118,80 @@ public final class QueryParameters {
     return with(name, new BoundValue.FloatValue(value));
   }
 
+  /**
+   * @throws IllegalArgumentException for a value outside the {@code INT128} range
+   */
+  public QueryParameters withInt128(String name, BigInteger value) {
+    Objects.requireNonNull(value, "value");
+    if (value.bitLength() > 127) {
+      throw new IllegalArgumentException(
+          "parameter " + name + ": " + value + " is outside the INT128 range");
+    }
+    return with(
+        name, new BoundValue.Int128Value(value.longValue(), value.shiftRight(64).longValue()));
+  }
+
+  /**
+   * A copy with {@code name} set to {@code value} as a {@code DECIMAL(p, s)}: {@code s} is {@code
+   * max(scale, 0)} of {@code value}, and {@code p} is {@code max(digits, s, 1)}, where {@code
+   * digits} counts the digits of the scaled integer at scale {@code s}. So {@code 12.340} is {@code
+   * DECIMAL(5, 3)}, {@code 1E+3} is {@code DECIMAL(4, 0)}, and {@code 0.05} is {@code DECIMAL(2,
+   * 2)}.
+   *
+   * @throws IllegalArgumentException for a value whose precision is above 38
+   */
+  public QueryParameters withDecimal(String name, BigDecimal value) {
+    Objects.requireNonNull(value, "value");
+    BigDecimal scaled = value.scale() < 0 ? value.setScale(0) : value;
+    int scale = scaled.scale();
+    int precision = Math.max(Math.max(scaled.precision(), scale), 1);
+    if (precision > LogicalType.MAX_DECIMAL_PRECISION) {
+      throw new IllegalArgumentException(
+          "parameter "
+              + name
+              + ": "
+              + value.toPlainString()
+              + " needs precision "
+              + precision
+              + ", above "
+              + LogicalType.MAX_DECIMAL_PRECISION);
+    }
+    return withDecimal(name, scaled.unscaledValue(), precision, scale);
+  }
+
+  /**
+   * A copy with {@code name} set to the {@code DECIMAL(precision, scale)} whose scaled integer is
+   * {@code unscaled}, so the value is {@code unscaled · 10^-scale}.
+   *
+   * @throws IllegalArgumentException for a precision outside 1 to 38, a scale outside 0 to the
+   *     precision, or a scaled integer whose magnitude reaches {@code 10^precision}
+   */
+  public QueryParameters withDecimal(String name, BigInteger unscaled, int precision, int scale) {
+    Objects.requireNonNull(unscaled, "unscaled");
+    LogicalType type;
+    try {
+      type = LogicalType.decimal(precision, scale);
+    } catch (IllegalArgumentException invalid) {
+      throw new IllegalArgumentException("parameter " + name + ": " + invalid.getMessage());
+    }
+    if (unscaled.abs().compareTo(BigInteger.TEN.pow(precision)) >= 0) {
+      throw new IllegalArgumentException(
+          "parameter "
+              + name
+              + ": "
+              + new BigDecimal(unscaled, scale).toPlainString()
+              + " is outside the "
+              + type
+              + " range");
+    }
+    return with(
+        name,
+        new BoundValue.DecimalValue(
+            unscaled.longValue(), unscaled.shiftRight(64).longValue(), type));
+  }
+
   private QueryParameters withInteger(String name, LogicalTypeId type, long value) {
-    if (!IntegerRanges.contains(type, java.math.BigInteger.valueOf(value))) {
+    if (!IntegerRanges.contains(type, BigInteger.valueOf(value))) {
       throw new IllegalArgumentException(
           "parameter " + name + ": " + value + " is outside the " + type + " range");
     }
@@ -186,6 +262,8 @@ public final class QueryParameters {
               case null -> new BoundValue.NullValue();
               case Boolean b -> new BoundValue.BooleanValue(b);
               case BoundValue.IntegerValue integer -> integer;
+              case BoundValue.Int128Value integer -> integer;
+              case BoundValue.DecimalValue decimal -> decimal;
               case BoundValue.DoubleValue floating -> floating;
               case BoundValue.FloatValue floating -> floating;
               case LocalDate date -> new BoundValue.DateValue((int) date.toEpochDay());

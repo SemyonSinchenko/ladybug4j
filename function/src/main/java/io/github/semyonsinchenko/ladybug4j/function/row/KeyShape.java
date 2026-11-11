@@ -152,7 +152,10 @@ public final class KeyShape {
         || FunctionRegistry.isFloating(id)
         || id == LogicalTypeId.DATE
         || id == LogicalTypeId.STRING
-        || id == LogicalTypeId.INTERNAL_ID;
+        || id == LogicalTypeId.INTERNAL_ID
+        || id == LogicalTypeId.INT128
+        || id == LogicalTypeId.UINT128
+        || id == LogicalTypeId.DECIMAL;
   }
 
   private static LogicalType logicalOfPhysical(PhysicalTypeId type) {
@@ -168,14 +171,14 @@ public final class KeyShape {
       case UINT8 -> LogicalType.of(LogicalTypeId.UINT8);
       case DOUBLE -> LogicalType.of(LogicalTypeId.DOUBLE);
       case FLOAT -> LogicalType.of(LogicalTypeId.FLOAT);
+      case INT128 -> LogicalType.of(LogicalTypeId.INT128);
+      case UINT128 -> LogicalType.of(LogicalTypeId.UINT128);
       case STRING -> LogicalType.STRING;
       case INTERNAL_ID -> LogicalType.INTERNAL_ID;
       case ANY,
-          INT128,
           INTERVAL,
           ALP_EXCEPTION_FLOAT,
           ALP_EXCEPTION_DOUBLE,
-          UINT128,
           JSON,
           LIST,
           ARRAY,

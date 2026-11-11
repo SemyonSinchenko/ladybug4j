@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.Int128Definitions;
 import io.github.semyonsinchenko.ladybug4j.function.row.FixedWidthValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.InternalIdValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
@@ -930,6 +931,12 @@ public final class HashTable implements OperatorSharedState {
       case INT64, UINT64 ->
           ComparisonDefinitions.equalsInt64(
               FixedWidthValues.longValueAt(values, local), probe.getLong(position));
+      case INT128, UINT128 ->
+          Int128Definitions.equalsInt128(
+              FixedWidthValues.int128LowAt(values, local),
+              FixedWidthValues.int128HighAt(values, local),
+              probe.int128Low(position),
+              probe.int128High(position));
       case FLOAT ->
           ComparisonDefinitions.equalsFloat(
               Float.intBitsToFloat((int) FixedWidthValues.intAt(values, local)),
@@ -978,6 +985,12 @@ public final class HashTable implements OperatorSharedState {
           ComparisonDefinitions.equalsInt64(probe.getInt(left), probe.getInt(right));
       case INT64, UINT64 ->
           ComparisonDefinitions.equalsInt64(probe.getLong(left), probe.getLong(right));
+      case INT128, UINT128 ->
+          Int128Definitions.equalsInt128(
+              probe.int128Low(left),
+              probe.int128High(left),
+              probe.int128Low(right),
+              probe.int128High(right));
       case FLOAT -> ComparisonDefinitions.equalsFloat(probe.getFloat(left), probe.getFloat(right));
       case DOUBLE ->
           ComparisonDefinitions.equalsDouble(probe.getDouble(left), probe.getDouble(right));
@@ -1067,6 +1080,12 @@ public final class HashTable implements OperatorSharedState {
                 ComparisonDefinitions.equalsInt64(
                     FixedWidthValues.longValueAt(leftValues, l),
                     FixedWidthValues.longValueAt(rightValues, r));
+            case INT128, UINT128 ->
+                Int128Definitions.equalsInt128(
+                    FixedWidthValues.int128LowAt(leftValues, l),
+                    FixedWidthValues.int128HighAt(leftValues, l),
+                    FixedWidthValues.int128LowAt(rightValues, r),
+                    FixedWidthValues.int128HighAt(rightValues, r));
             case FLOAT ->
                 ComparisonDefinitions.equalsFloat(
                     Float.intBitsToFloat((int) FixedWidthValues.intAt(leftValues, l)),

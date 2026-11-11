@@ -7,7 +7,7 @@ Executes Cypher `ORDER BY`, with and without `SKIP` and `LIMIT`, as a native-sha
 ## Requirements
 
 ### Requirement: Key ordering
-Rows SHALL be ordered by the order keys from left to right, each ascending or descending as written. `BOOL` SHALL order false before true, the signed integer types, `SERIAL` and `DATE` numerically, the unsigned integer types numerically as unsigned values, `FLOAT` and `DOUBLE` in native `v0.22.1`'s encoded-key order, and `STRING` by unsigned byte comparison, where a proper prefix is smaller. Descending SHALL reverse each value order.
+Rows SHALL be ordered by the order keys from left to right, each ascending or descending as written. `BOOL` SHALL order false before true, the signed integer types, `SERIAL`, `INT128`, `DECIMAL` and `DATE` numerically, the unsigned integer types and `UINT128` numerically as unsigned values, `FLOAT` and `DOUBLE` in native `v0.22.1`'s encoded-key order, and `STRING` by unsigned byte comparison, where a proper prefix is smaller. Descending SHALL reverse each value order.
 
 #### Scenario: Mixed directions
 - **WHEN** rows `(1, "b")`, `(2, "a")`, `(1, "a")`, and `(2, "b")` are ordered by the first key ascending and the second descending
@@ -28,6 +28,10 @@ Rows SHALL be ordered by the order keys from left to right, each ascending or de
 #### Scenario: Floating keys
 - **WHEN** rows are ordered ascending by a `DOUBLE` key and by a `FLOAT` key holding -inf, -1.5, the smallest negative subnormal, -0.0, 0.0, 1.5, +inf, a NaN with the sign bit clear, a NaN with the sign bit set, and a null
 - **THEN** each order equals the order native `v0.22.1` returns for the same rows, recorded in the node-scan fixture manifest, finite non-zero values order numerically, the null is last, and descending reverses the order
+
+#### Scenario: Exact numeric keys
+- **WHEN** rows are ordered ascending by an `INT128` key holding `-2^127`, -1, 0, 2^64 − 1, 2^64 and `2^127 − 1`, by a `UINT128` key holding 0, 2^64 and 2^128 − 1, and by `DECIMAL(4, 2)` and `DECIMAL(38, 10)` keys holding negative, zero and positive values
+- **THEN** each order is numeric, equals the order native returns for the same rows, the null is last, and descending reverses it
 
 ### Requirement: Null placement
 A null key value SHALL sort after every non-null value of that key when the key is ascending, and before every non-null value when it is descending, as native `v0.22.1` does. Two null values of one key SHALL be equal for that key.
@@ -151,10 +155,10 @@ The execution profile SHALL report, per order-by operator: input rows, rows stor
 - **THEN** the profile reports 50 000 input rows, at least one reduction, a positive count of boundary-rejected rows, and 5 rows emitted
 
 ### Requirement: One order-key encoding per value form
-Each order-key type SHALL be encoded by the owner of its value form: `BOOL` as a Boolean, each integer type, `SERIAL` and `DATE` as a fixed width of the type's byte width with a sign flip for signed types and none for unsigned types, `FLOAT` and `DOUBLE` as native's encoding of their bit pattern (all bits inverted when the value compares below zero, otherwise the sign bit flipped), and `STRING` as UTF-8. The value normalization (sign flip, floating transform and descending inversion) SHALL be a per-value kernel definition. The encoded bytes of `BOOL`, `INT64`, `DATE` and `STRING` keys SHALL be unchanged, and the admitted order-key types SHALL be `BOOL`, every integer type from `INT8` to `UINT64`, `SERIAL`, `DOUBLE`, `FLOAT`, `DATE` and `STRING`.
+Each order-key type SHALL be encoded by the owner of its value form: `BOOL` as a Boolean, each integer type, `SERIAL` and `DATE` as a fixed width of the type's byte width with a sign flip for signed types and none for unsigned types, `INT128` as its big-endian high word with the sign bit flipped followed by its big-endian low word, `UINT128` as its big-endian high word followed by its big-endian low word, `DECIMAL` as its physical integer type, `FLOAT` and `DOUBLE` as native's encoding of their bit pattern (all bits inverted when the value compares below zero, otherwise the sign bit flipped), and `STRING` as UTF-8. The value normalization (sign flip, floating transform and descending inversion) SHALL be a per-value kernel definition. The encoded bytes of `BOOL`, `INT64`, `DATE` and `STRING` keys SHALL be unchanged, and the admitted order-key types SHALL be `BOOL`, every integer type from `INT8` to `UINT64`, `SERIAL`, `INT128`, `UINT128`, `DECIMAL`, `DOUBLE`, `FLOAT`, `DATE` and `STRING`.
 
 #### Scenario: Encoded keys are pinned
-- **WHEN** a value, an extreme value, and a null of each order-key type, the `DOUBLE` and `FLOAT` values -0.0, 0.0, ±inf and NaNs of both signs, and strings shorter than, equal to and longer than the 12-byte prefix, are encoded ascending and descending
+- **WHEN** a value, an extreme value, and a null of each order-key type, the `DOUBLE` and `FLOAT` values -0.0, 0.0, ±inf and NaNs of both signs, the `INT128` values -1 and 2^64, and strings shorter than, equal to and longer than the 12-byte prefix, are encoded ascending and descending
 - **THEN** each encoded key equals its pinned byte pattern
 
 #### Scenario: Encoded order equals the reference order

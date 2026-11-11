@@ -670,10 +670,10 @@ class PhysicalMappingTest {
     assertEquals(
         "DISTINCT payload " + id.render() + " of type " + id.type(), propertyPayload.getMessage());
 
-    // An INT128 property is not admitted inside a value, so the value has no execution layout.
+    // An INTERVAL property is not admitted inside a value, so the value has no execution layout.
     List<LogicalType.StructField> fields =
         new ArrayList<>(((LogicalType.StructTypeInfo) b.type().extraTypeInfo()).fields());
-    fields.add(new LogicalType.StructField("huge", LogicalType.of(LogicalTypeId.INT128)));
+    fields.add(new LogicalType.StructField("span", LogicalType.of(LogicalTypeId.INTERVAL)));
     BoundExpression.NodeExpression unsupported =
         new BoundExpression.NodeExpression(
             b.uniqueName(),

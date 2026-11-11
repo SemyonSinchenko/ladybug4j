@@ -172,33 +172,30 @@ class BinderScenarioTest {
         ((LiteralExpression) columns.get(0).expression()).value());
   }
 
+  /** Change 123: INT128 is a query type, so its constants are inputs like any other. */
   @Test
-  void int128IsNeverAnInput() {
+  void int128IsAnInput() {
     for (String query :
         new String[] {
           "RETURN 9223372036854775808 = 1",
           "MATCH (p:Person) WHERE p.ID < 9223372036854775808 RETURN p.ID",
-          "MATCH (p:Person) WHERE 9223372036854775808 RETURN p.ID",
           "MATCH (p:Person) RETURN p.ID ORDER BY 9223372036854775808",
           "RETURN DISTINCT 9223372036854775808 AS big",
           "RETURN COUNT(9223372036854775808)",
           "MATCH (p:Person) RETURN 9223372036854775808 AS big, COUNT(*)",
-          "MATCH (p:Person {ID: 9223372036854775808}) RETURN p.ID",
         }) {
-      UnsupportedFeatureException failure =
-          assertThrows(UnsupportedFeatureException.class, () -> bind(query), query);
-      assertEquals("LBJ-binder-unsupported-types", failure.diagnosticId(), query);
-      assertTrue(failure.getMessage().contains("INT128 is returned only: "), failure.getMessage());
+      bind(query);
     }
   }
 
   @Test
-  void uint128LiteralsStayUnsupported() {
-    for (String query : new String[] {"RETURN 170141183460469231731687303715884105728"}) {
-      UnsupportedFeatureException failure =
-          assertThrows(UnsupportedFeatureException.class, () -> bind(query), query);
-      assertEquals("LBJ-binder-unsupported-literals", failure.diagnosticId(), query);
-    }
+  void uint128LiteralsBindAsUint128() {
+    BoundRegularQuery query = bind("RETURN 170141183460469231731687303715884105728");
+    BoundStatementResult.Column column = query.statementResult().columns().getFirst();
+    assertEquals(LogicalType.of(LogicalTypeId.UINT128), column.type());
+    assertEquals(
+        new BoundValue.Uint128Value(0, Long.MIN_VALUE),
+        ((LiteralExpression) column.expression()).value());
   }
 
   @Test
@@ -256,31 +253,19 @@ class BinderScenarioTest {
           };
       assertEquals(expected, type, property);
     }
-    UnsupportedFeatureException filtered =
-        assertThrows(
-            UnsupportedFeatureException.class,
-            () ->
-                Binder.bind(
-                    BinderFixtures.parse("MATCH (t:T) WHERE t.d > 1 RETURN t.id"),
-                    snapshot,
-                    REGISTRY,
-                    TestConstants.evaluator()));
-    assertEquals("LBJ-binder-unsupported-types", filtered.diagnosticId());
-    assertTrue(
-        filtered.getMessage().contains("property t.d of nested type"), filtered.getMessage());
-    for (String property : new String[] {"d38"}) {
-      UnsupportedFeatureException failure =
-          assertThrows(
-              UnsupportedFeatureException.class,
-              () ->
-                  Binder.bind(
-                      BinderFixtures.parse("MATCH (t:T) RETURN t." + property),
-                      snapshot,
-                      REGISTRY,
-                      TestConstants.evaluator()),
-              property);
-      assertEquals("LBJ-binder-unsupported-types", failure.diagnosticId(), property);
-    }
+    // Change 123: decimals are query types, filtered and returned with their precision and scale.
+    Binder.bind(
+        BinderFixtures.parse("MATCH (t:T) WHERE t.d > 1 RETURN t.id"),
+        snapshot,
+        REGISTRY,
+        TestConstants.evaluator());
+    BoundStatement wide =
+        Binder.bind(
+            BinderFixtures.parse("MATCH (t:T) RETURN t.d38"),
+            snapshot,
+            REGISTRY,
+            TestConstants.evaluator());
+    assertEquals(LogicalType.decimal(38, 10), wide.statementResult().columns().getFirst().type());
   }
 
   @Test

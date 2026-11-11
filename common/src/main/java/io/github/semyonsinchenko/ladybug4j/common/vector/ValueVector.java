@@ -1772,7 +1772,8 @@ public final class ValueVector implements AutoCloseable {
 
   /**
    * Writes the {@code INT128} value {@code high·2^64 + unsigned(low)} at {@code index}: 16
-   * little-endian bytes, low word first, as native {@code int128_t} and Arrow {@code decimal128}.
+   * little-endian bytes, low word first, as native {@code int128_t} and Arrow {@code decimal128}. A
+   * {@code UINT128} value uses the same words, with an unsigned high word ({@code uint128_t}).
    */
   public void setInt128(int index, long low, long high) {
     ensureOpen();

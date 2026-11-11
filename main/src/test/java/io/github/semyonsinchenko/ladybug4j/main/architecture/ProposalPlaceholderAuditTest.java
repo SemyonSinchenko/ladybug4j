@@ -8,7 +8,6 @@ import io.github.semyonsinchenko.ladybug4j.binder.Binder;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedCasts;
 import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedExpressions;
-import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedLiterals;
 import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedPatterns;
 import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedTypes;
 import io.github.semyonsinchenko.ladybug4j.catalog.ExtensionTypes;
@@ -119,11 +118,6 @@ class ProposalPlaceholderAuditTest {
         "binder",
         "LBJ-binder-unsupported-expressions",
         () -> UnsupportedExpressions.reject("OR")),
-    new Row(
-        "binder literal types outside the benchmark subset",
-        "binder",
-        "LBJ-binder-unsupported-literals",
-        () -> UnsupportedLiterals.reject("1.5")),
     new Row(
         "binder runtime casts",
         "binder",

@@ -304,6 +304,35 @@ class VectorKeyEqualityTest {
     }
   }
 
+  /**
+   * Change 123, spec scenario "128-bit key equality": the pairs (2^64, 2^64), (2^64, 0) and (1,
+   * 2^64 + 1), which share a low or high word, compare true, false and false for both 128-bit key
+   * types.
+   */
+  @Test
+  void oneHundredTwentyEightBitKeysCompareBothWords() {
+    for (KeyType type : new KeyType[] {KeyType.INT128, KeyType.UINT128}) {
+      ValueVector keys =
+          ValueVector.allocate(
+              VectorLayout.forPhysicalType(type.physicalType()), CAPACITY, state, governor, scope);
+      keys.setBaseAndCount(0, 4);
+      VectorView write = keys.openWriteView(0, 4);
+      long[][] words = {{0, 1}, {0, 0}, {1, 0}, {1, 1}};
+      for (int row = 0; row < words.length; row++) {
+        write.setValid(row);
+        write.setInt128(row, words[row][0], words[row][1]);
+      }
+      try (ValueVector out = output()) {
+        VectorView view = out.openWriteView(0, 3);
+        VectorKeyEquality.equalsAt(
+            type, keys, positions(0, 0, 2), keys, positions(0, 1, 3), 3, true, view);
+        assertResults(view, true, false, false);
+      } finally {
+        keys.close();
+      }
+    }
+  }
+
   private static boolean scalarEquals(
       PhysicalTypeId type, VectorView l, int a, VectorView r, int b) {
     ScalarImplementation eq = ScalarImplementation.EQUALS;

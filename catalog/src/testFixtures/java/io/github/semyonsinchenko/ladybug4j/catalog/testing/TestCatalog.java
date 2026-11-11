@@ -66,6 +66,8 @@ public final class TestCatalog {
           LogicalTypeId.UINT32,
           LogicalTypeId.UINT16,
           LogicalTypeId.UINT8,
+          LogicalTypeId.INT128,
+          LogicalTypeId.UINT128,
           LogicalTypeId.DOUBLE,
           LogicalTypeId.FLOAT,
           LogicalTypeId.DATE,

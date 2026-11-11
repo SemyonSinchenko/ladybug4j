@@ -8,13 +8,17 @@ Stdlib-only. Three kinds of facts:
   tables, checked INT64 arithmetic, checked and wrapping arithmetic and casts over the other
   integer widths,
   comparison null and order rules, IS NOT NULL, the date conversion message, counts, hashing,
-  and the floating comparisons, arithmetic, power, casts and hashes),
+  the floating comparisons, arithmetic, power, casts and hashes, and the 128-bit and decimal
+  arithmetic, casts, messages and hashes),
   each located with `git show v0.22.1:<path>` in the ladybug/ checkout.
 * `oracle`: results and exact error messages of a fixed query list, run by the released
   `liblbug` v0.22.1 through its C API (exact query text) on an in-memory database built from a
   fixed list of `CREATE` statements.
   Floating results are recorded as their raw IEEE bits (lowercase hex), read through
   `lbug_value_get_float`/`_double`, never through the value's text.
+  The P4 Arrow capture records the data bytes native exports for narrow negative decimals.
+  Exact-numeric results are checked against reference rules of native's semantics; a native
+  result that differs is recorded as `beyond-native` with the value Ladybug4j returns instead.
 * `derivedFromSource`: fixed-width, floating and internal-ID key hashes. They have no Cypher-visible
   native function at the tag, so they are computed here from the cited native formula and are
   not oracle-captured.
@@ -211,6 +215,61 @@ NATIVE_FACTS = [
      "result = murmurhash64(*reinterpret_cast<const uint64_t*>(&key));"),
     ("float-hash-bits", "src/include/function/hash/hash_functions.h",
      "result = murmurhash64(*reinterpret_cast<const uint32_t*>(&key));"),
+    # Exact numerics (change 123).
+    ("int128-hash", "src/include/function/hash/hash_functions.h",
+     "result = murmurhash64(key.low) ^ murmurhash64(key.high);", 1),
+    ("uint128-hash", "src/include/function/hash/hash_functions.h",
+     "result = murmurhash64(key.low) ^ murmurhash64(key.high);", 2),
+    ("int128-add-overflow-message", "src/common/types/int128_t.cpp",
+     'throw common::OverflowException("INT128 is out of range: cannot add.");'),
+    ("int128-subtract-rejects-minimum-result", "src/common/types/int128_t.cpp",
+     "if (lhs.high == INT64_MIN && lhs.low == 0) {"),
+    ("int128-subtract-overflow-message", "src/common/types/int128_t.cpp",
+     'throw common::OverflowException("INT128 is out of range: cannot subtract.");'),
+    ("int128-multiply-negates-operands", "src/common/types/int128_t.cpp",
+     "bool lhs_negative = lhs.high < 0;", 1),
+    ("int128-divide-negates-operands", "src/common/types/int128_t.cpp",
+     "bool lhs_negative = lhs.high < 0;", 2),
+    ("int128-multiply-overflow-message", "src/common/types/int128_t.cpp",
+     'throw common::OverflowException("INT128 is out of range: cannot multiply.");'),
+    ("int128-negate-minimum-message", "src/include/common/types/int128_t.h",
+     'throw common::OverflowException("INT128 is out of range: cannot negate INT128_MIN");'),
+    ("uint128-add-overflow-check", "src/common/types/uint128_t.cpp",
+     "if (lhs.high > UINT64_MAX - rhs.high - overflow ||"),
+    ("uint128-add-overflow-message", "src/common/types/uint128_t.cpp",
+     'throw common::OverflowException("UINT128 is out of range: cannot add.");'),
+    ("int128-to-uint128-negative-message", "src/common/types/int128_t.cpp",
+     '"Cannot cast negative INT128 value {} to UINT128", common::TypeUtils::toString(*this)));'),
+    ("to-uint128-negative-message", "src/common/types/uint128_t.cpp",
+     'throw common::OverflowException("Cannot cast negative value to UINT128.");'),
+    ("uint128-to-int128-range-message", "src/common/types/uint128_t.cpp",
+     'throw common::OverflowException(std::format("Value {} is not within INT128 range.",'),
+    ("floating-to-int128-ignores-failure", "src/include/function/cast/functions/cast_functions.h",
+     "common::Int128_t::tryCastTo(input, result);"),
+    ("floating-to-uint128-ignores-failure", "src/include/function/cast/functions/cast_functions.h",
+     "common::UInt128_t::tryCastTo(input, result);"),
+    ("decimal-add-scale-adjustment", "src/function/vector_arithmetic_functions.cpp",
+     "s = min(p, DECIMAL_PRECISION_LIMIT) - max(p1 - s1, p2 - s2);", 1),
+    ("decimal-add-overflow-message", "src/function/vector_arithmetic_functions.cpp",
+     'throw OverflowException("Decimal Addition result is out of range");'),
+    ("decimal-subtract-overflow-message", "src/function/vector_arithmetic_functions.cpp",
+     'throw OverflowException("Decimal Subtraction result is out of range");'),
+    ("decimal-multiply-precision-message", "src/function/vector_arithmetic_functions.cpp",
+     '"Resulting precision of decimal multiplication greater than 38");'),
+    ("decimal-to-integer-intermediate-type", "src/include/function/cast/functions/cast_decimal.h",
+     "using T = typename pickDecimalPhysicalType<SRC, DST>::RES;", 1),
+    ("decimal-to-integer-overflow-message", "src/include/function/cast/functions/cast_decimal.h",
+     'throw OverflowException(std::format("Cast Failed: {} is not in {} range",'),
+    ("floating-to-decimal-rounds-then-converts",
+     "src/include/function/cast/functions/cast_decimal.h",
+     "output = (DST)((double)pow10s[scale] * input + roundconst);"),
+    ("integer-to-decimal-narrows-before-check",
+     "src/include/function/cast/functions/cast_decimal.h",
+     "output = (DST)(pow10s[scale] * input);"),
+    ("to-decimal-overflow-message", "src/include/function/cast/functions/cast_decimal.h",
+     'throw OverflowException(std::format("To Decimal Cast Failed: {} is not in {} range",'),
+    ("decimal-rescale-overflow-message", "src/include/function/cast/functions/cast_decimal.h",
+     '"Decimal Cast Failed: input {} is not in range of {}",'),
 ]
 
 
@@ -435,7 +494,7 @@ def setup_statements() -> list[str]:
         for index, value in enumerate(floating_cast_values()):
             field = "" if value is None else f", v: {value}"
             statements.append(f"CREATE (:FC_{type_name} {{id: {index}{field}}});")
-    return statements
+    return statements + exact_setup_statements()
 
 
 def int64_literal(value: int) -> str:
@@ -500,6 +559,7 @@ def queries() -> list[tuple[str, str]]:
                             f"MATCH (c:C_{source}) WHERE c.id = {index} "
                             f"RETURN CAST(c.v AS {target});"))
     out += floating_queries()
+    out += exact_queries()
     # CASE results that cannot fail, so they do not depend on batch makeup (design D8).
     out.append(("case-string",
                 "MATCH (x:V) RETURN x.id, CASE WHEN x.i > 0 THEN 'pos' WHEN x.i > -5 THEN 'small' "
@@ -543,6 +603,472 @@ def floating_queries() -> list[tuple[str, str]]:
     return out
 
 
+# ---------------------------------------------------------------------------------------------
+# Exact numerics (change 123): INT128, UINT128 and DECIMAL of every physical width.
+
+INT128_RANGE = (-(2**127), 2**127 - 1)
+UINT128_RANGE = (0, 2**128 - 1)
+# Operands of the pair tables X_INT128 and X_UINT128: extremes, zero, small values, and values
+# whose low word is all ones or zero, so that carries cross the 64-bit words.
+INT128_PAIR_VALUES = [-(2**127), 2**127 - 1, 0, 1, -1, 2, -7, 2**64 - 1, 2**64, -(2**64), None]
+UINT128_PAIR_VALUES = [0, 1, 2, 7, 2**64 - 1, 2**64, 2**127, 2**128 - 1, None]
+# One decimal pair table XD_<physical type> per physical width: (precision, scale).
+DECIMAL_WIDTHS = {"INT16": (4, 2), "INT32": (9, 3), "INT64": (18, 4), "INT128": (38, 10)}
+# DECIMAL(38, 10) * DECIMAL(38, 10) fails at binding, so table XD_MUL multiplies a DECIMAL(20, 5)
+# by a DECIMAL(17, 3) into DECIMAL(38, 8), over INT128 and INT64 operands.
+DECIMAL_MULTIPLY = ((20, 5), (17, 3))
+DECIMAL_OPERATORS = [("ADD", "+"), ("SUBTRACT", "-"), ("MULTIPLY", "*"), ("MODULO", "%")]
+DECIMAL_CAST_TARGETS = [(4, 2), (9, 3), (18, 4), (38, 10), (3, 1), (18, 0), (38, 0)]
+# Integer and floating cast tables of the earlier changes that also feed the exact targets.
+EXACT_INTEGER_SOURCES = ["INT64", "UINT64", "INT8"]
+EXACT_FLOATING_SOURCES = FLOATING_TYPES
+INTEGER_RANGES = {"INT64": INT64_RANGE, **INTEGER_WIDTHS, "INT128": INT128_RANGE,
+                  "UINT128": UINT128_RANGE}
+
+
+def decimal_name(precision: int, scale: int) -> str:
+    return f"DECIMAL({precision}, {scale})"
+
+
+def decimal_text(units: int, scale: int) -> str:
+    """Native DecimalType::insertDecimalPoint over the scaled integer's text."""
+    if scale == 0:
+        return str(units)
+    sign, digits = ("-", str(-units)) if units < 0 else ("", str(units))
+    if scale > len(digits):
+        return f"{sign}0.{'0' * (scale - len(digits))}{digits}"
+    whole = digits[:len(digits) - scale] or "0"
+    return f"{sign}{whole}.{digits[len(digits) - scale:]}"
+
+
+def decimal_pair_units(precision: int, scale: int) -> list:
+    """Zero, one unit of either sign, 1.25, -1.10, 2.25, the largest magnitude of either sign,
+    then null, as scaled integers."""
+    hundredth = 10 ** (scale - 2)
+    largest = 10**precision - 1
+    return [0, 1, -1, 125 * hundredth, -110 * hundredth, 225 * hundredth, largest, -largest, None]
+
+
+def decimal_pairs(precision: int, scale: int) -> list:
+    values = decimal_pair_units(precision, scale)
+    return [(left, right) for left in values for right in values]
+
+
+def decimal_multiply_pairs() -> list:
+    (left_p, left_s), (right_p, right_s) = DECIMAL_MULTIPLY
+    lefts = decimal_pair_units(left_p, left_s)
+    rights = decimal_pair_units(right_p, right_s)
+    return [(left, right) for left in lefts for right in rights]
+
+
+def decimal_cast_units(precision: int, scale: int) -> list:
+    """Cast sources of XC_DECIMAL tables as scaled integers: zero, one unit, halves and values
+    ending in 5 at every dropped digit of the targets (0.5, 1.5, 2.5, 12.35, 0.005), large
+    values that overflow narrower targets, and the largest magnitude, each of either sign,
+    within the type's range, then null."""
+    largest = 10**precision - 1
+    candidates = [0, 1]
+    for text in ("0.5", "1.5", "2.5", "12.35", "0.005", "0.125", "99.95", "127.5", "255.5",
+                 "32767.5"):
+        whole, fraction = text.split(".")
+        if len(fraction) <= scale:
+            candidates.append(int(whole + fraction) * 10 ** (scale - len(fraction)))
+    candidates += [10 ** (precision - 1) + 5, largest]
+    values = []
+    for magnitude in candidates:
+        for value in (magnitude, -magnitude):
+            if abs(value) <= largest and value not in values:
+                values.append(value)
+    return values + [None]
+
+
+INT128_CAST_VALUES = [0, 1, -1, 127, 128, -129, 255, 256, 32767, 65535, 2**31 - 1, 2**32,
+                      2**63 - 1, 2**63, -(2**63) - 1, 2**64 - 1, 2**64, 9999, 10000, -99999,
+                      10**18, 10**28, 2**127 - 1, -(2**127), None]
+UINT128_CAST_VALUES = [0, 1, 255, 256, 2**63, 2**64 - 1, 2**64, 9999, 10**28, 2**127 - 1, 2**127,
+                       2**128 - 1, None]
+EXACT_TARGETS = ["INT64", *INTEGER_WIDTHS, "INT128", "UINT128", "FLOAT", "DOUBLE",
+                 *(decimal_name(p, s) for p, s in DECIMAL_CAST_TARGETS)]
+NEW_EXACT_TARGETS = ["INT128", "UINT128", *(decimal_name(p, s) for p, s in DECIMAL_CAST_TARGETS)]
+
+
+def exact_cast_tables() -> list[tuple[str, str, list]]:
+    """(table, source type, values) of the XC_ cast tables; decimal values are scaled integers."""
+    tables = [("XC_INT128", "INT128", INT128_CAST_VALUES),
+              ("XC_UINT128", "UINT128", UINT128_CAST_VALUES)]
+    for physical, (precision, scale) in DECIMAL_WIDTHS.items():
+        tables.append((f"XC_D_{physical}", decimal_name(precision, scale),
+                       decimal_cast_units(precision, scale)))
+    return tables
+
+
+def decimal_type(type_name: str) -> tuple[int, int] | None:
+    if not type_name.startswith("DECIMAL("):
+        return None
+    precision, scale = type_name[len("DECIMAL("):-1].split(", ")
+    return int(precision), int(scale)
+
+
+def exact_literal(value, type_name: str) -> str:
+    """A Cypher expression of the given exact type: a cast of a literal, or of decimal text."""
+    decimal = decimal_type(type_name)
+    if decimal is not None:
+        return f'CAST("{decimal_text(value, decimal[1])}" AS {type_name})'
+    return f"CAST({value} AS {type_name})"
+
+
+def exact_setup_statements() -> list[str]:
+    statements = []
+    for table, left_type, right_type, pairs, _ in exact_pair_tables():
+        statements.append(f"CREATE NODE TABLE {table}(id INT64 PRIMARY KEY, l {left_type}, "
+                          f"r {right_type});")
+        for index, (left, right) in enumerate(pairs):
+            fields = f"id: {index}" + "".join(
+                f", {name}: {exact_literal(value, type_name)}"
+                for name, value, type_name in (("l", left, left_type), ("r", right, right_type))
+                if value is not None)
+            statements.append(f"CREATE (:{table} {{{fields}}});")
+    for table, type_name, values in exact_cast_tables():
+        statements.append(f"CREATE NODE TABLE {table}(id INT64 PRIMARY KEY, v {type_name});")
+        for index, value in enumerate(values):
+            field = "" if value is None else f", v: {exact_literal(value, type_name)}"
+            statements.append(f"CREATE (:{table} {{id: {index}{field}}});")
+    return statements
+
+
+def exact_pair_tables() -> list[tuple[str, str, str, list, list]]:
+    """(table, left type, right type, pairs, operators) of the exact arithmetic pair tables."""
+    tables = [("X_INT128", "INT128", "INT128",
+               [(l, r) for l in INT128_PAIR_VALUES for r in INT128_PAIR_VALUES],
+               ARITHMETIC_OPERATORS),
+              ("X_UINT128", "UINT128", "UINT128",
+               [(l, r) for l in UINT128_PAIR_VALUES for r in UINT128_PAIR_VALUES],
+               ARITHMETIC_OPERATORS)]
+    for physical, (precision, scale) in DECIMAL_WIDTHS.items():
+        name = decimal_name(precision, scale)
+        operators = [op for op in DECIMAL_OPERATORS if not (physical == "INT128" and op[0] == "MULTIPLY")]
+        tables.append((f"XD_{physical}", name, name, decimal_pairs(precision, scale), operators))
+    (lp, ls), (rp, rs) = DECIMAL_MULTIPLY
+    tables.append(("XD_MUL", decimal_name(lp, ls), decimal_name(rp, rs), decimal_multiply_pairs(),
+                   [("MULTIPLY", "*")]))
+    return tables
+
+
+def exact_queries() -> list[tuple[str, str]]:
+    """Comparisons and decimal negation cannot fail, so each runs once over its whole pair
+    table; arithmetic, 128-bit negation and casts can fail, so they run once per row."""
+    out = []
+    for table, left_type, _, pairs, operators in exact_pair_tables():
+        if table != "XD_MUL":
+            tests = ", ".join(f"a.l {symbol} a.r" for _, symbol in OPERATORS)
+            negate = ", -a.l" if left_type.startswith("DECIMAL") else ""
+            out.append((f"exact-compare-{table}",
+                        f"MATCH (a:{table}) RETURN a.id, {tests}{negate} ORDER BY a.id;"))
+        for index in range(len(pairs)):
+            for operator, symbol in operators:
+                out.append((f"exact-arith-{table}-{operator}-{index}",
+                            f"MATCH (a:{table}) WHERE a.id = {index} RETURN a.l {symbol} a.r;"))
+    for table, values in (("X_INT128", INT128_PAIR_VALUES), ("X_UINT128", UINT128_PAIR_VALUES)):
+        for index in range(len(values)):
+            out.append((f"exact-negate-{table}-{index}",
+                        f"MATCH (a:{table}) WHERE a.id = {index * len(values)} RETURN -a.l;"))
+    for table, _, values in exact_cast_tables():
+        for index in range(len(values)):
+            for target in EXACT_TARGETS:
+                out.append((f"exact-cast-{table}-{target}-{index}",
+                            f"MATCH (c:{table}) WHERE c.id = {index} RETURN CAST(c.v AS {target});"))
+    for source in EXACT_INTEGER_SOURCES:
+        for index in range(len(cast_values(source))):
+            for target in NEW_EXACT_TARGETS:
+                out.append((f"exact-cast-C_{source}-{target}-{index}",
+                            f"MATCH (c:C_{source}) WHERE c.id = {index} "
+                            f"RETURN CAST(c.v AS {target});"))
+    for source in EXACT_FLOATING_SOURCES:
+        for index in range(len(floating_cast_values())):
+            for target in NEW_EXACT_TARGETS:
+                out.append((f"exact-cast-FC_{source}-{target}-{index}",
+                            f"MATCH (c:FC_{source}) WHERE c.id = {index} "
+                            f"RETURN CAST(c.v AS {target});"))
+    return out
+
+
+# P4: native exports a narrow decimal through its INT128 path without sign extension; the
+# worker captures the 16 data bytes of each column's first row.
+ARROW_DECIMAL_QUERY = ("RETURN CAST(-1.5 AS DECIMAL(4, 1)), CAST(-1.5 AS DECIMAL(9, 1)), "
+                       "CAST(-1.5 AS DECIMAL(18, 1)), CAST(-1.5 AS DECIMAL(38, 1)), "
+                       "CAST(1.5 AS DECIMAL(4, 1));")
+
+
+def truncating_divide(left: int, right: int) -> int:
+    quotient = abs(left) // abs(right)
+    return quotient if (left < 0) == (right < 0) else -quotient
+
+
+def round_half_away(units: int, digits: int) -> int:
+    """Drop `digits` decimal digits of a scaled integer, rounding half away from zero."""
+    if digits == 0:
+        return units
+    magnitude = (abs(units) + 5 * 10 ** (digits - 1)) // 10**digits
+    return -magnitude if units < 0 else magnitude
+
+
+def exact_cast_rule(source: str, value, target: str):
+    """Ladybug4j's cast result as ("value", text) or ("fail",), or None for a floating target,
+    whose bits only the oracle defines. `value` is an integer, a decimal's scaled integer, or a
+    floating source's raw bits."""
+    if target in FLOATING_TYPES:
+        return None
+    source_decimal = decimal_type(source)
+    target_decimal = decimal_type(target)
+    if source in FLOATING_TYPES:
+        number = floating_value(value, source)
+        if math.isnan(number) or math.isinf(number):
+            return ("fail",)
+        if target_decimal is not None:
+            precision, scale = target_decimal
+            scaled = float(10**scale) * number + (-0.5 if number < 0 else 0.5)
+            if math.isinf(scaled) or abs(math.trunc(scaled)) >= 10**precision:
+                return ("fail",)
+            units = math.trunc(scaled)
+            if abs(units) >= 10**precision:
+                return ("fail",)
+            return ("value", decimal_text(units, scale))
+        low, high = INTEGER_RANGES[target]
+        if not (number >= low and number < high + 1):
+            return ("fail",)
+        return ("value", str(round(number)))
+    if target_decimal is not None:
+        precision, scale = target_decimal
+        if source_decimal is None:
+            units = value * 10**scale
+        elif source_decimal[1] <= scale:
+            units = value * 10 ** (scale - source_decimal[1])
+        else:
+            units = round_half_away(value, source_decimal[1] - scale)
+        if abs(units) >= 10**precision:
+            return ("fail",)
+        return ("value", decimal_text(units, scale))
+    if source_decimal is not None and target == "UINT128" \
+            and (source_decimal[0] > 18 or value < 0):
+        # Native fails every INT128-backed decimal and every negative decimal, before rounding.
+        return ("fail",)
+    integer = value if source_decimal is None else round_half_away(value, source_decimal[1])
+    low, high = INTEGER_RANGES[target]
+    return ("value", str(integer)) if low <= integer <= high else ("fail",)
+
+
+def decimal_result_type(operator: str, left: tuple, right: tuple) -> tuple[int, int]:
+    """Native resultingParams of the decimal overloads (vector_arithmetic_functions.cpp)."""
+    (p1, s1), (p2, s2) = left, right
+    if operator in ("ADD", "SUBTRACT"):
+        precision = min(38, max(s1, s2) + max(p1 - s1, p2 - s2) + 1)
+        scale = min(precision, max(s1, s2))
+        if max(p1 - s1, p2 - s2) < min(38, precision) - scale:
+            scale = min(precision, 38) - max(p1 - s1, p2 - s2)
+        return precision, scale
+    if operator == "MULTIPLY":
+        return p1 + p2 + 1, s1 + s2
+    precision = min(38, min(p1 - s1, p2 - s2) + max(s1, s2))
+    return precision, min(precision, max(s1, s2))
+
+
+def exact_arith_rule(left_type: str, right_type: str, operator: str, left: int, right: int):
+    """The expected outcome of a non-null pair as ("value", text) or ("fail",)."""
+    left_decimal = decimal_type(left_type)
+    if left_decimal is not None:
+        right_decimal = decimal_type(right_type)
+        precision, scale = decimal_result_type(operator, left_decimal, right_decimal)
+        if operator == "MULTIPLY":
+            units = left * right
+        else:
+            left_units = left * 10 ** (scale - left_decimal[1])
+            right_units = right * 10 ** (scale - right_decimal[1])
+            if operator == "ADD":
+                units = left_units + right_units
+            elif operator == "SUBTRACT":
+                units = left_units - right_units
+            elif right_units == 0:
+                return ("fail",)
+            else:
+                units = left_units - truncating_divide(left_units, right_units) * right_units
+        return ("value", decimal_text(units, scale)) if abs(units) < 10**precision else ("fail",)
+    low, high = INTEGER_RANGES[left_type]
+    # Native negates negative operands of *, / and % first, and its subtraction rejects an
+    # INT128_MIN result.
+    if left_type == "INT128" and operator in ("MULTIPLY", "DIVIDE", "MODULO") \
+            and low in (left, right):
+        return ("fail",)
+    if left_type == "INT128" and operator == "SUBTRACT" and left - right == low:
+        return ("fail",)
+    if operator in ("DIVIDE", "MODULO") and right == 0:
+        return ("fail",)
+    result = {"ADD": left + right, "SUBTRACT": left - right, "MULTIPLY": left * right,
+              "DIVIDE": truncating_divide(left, right) if right else 0,
+              "MODULO": left - truncating_divide(left, right) * right if right else 0}[operator]
+    return ("value", str(result)) if low <= result <= high else ("fail",)
+
+
+def beyond_native(rule, native: dict) -> bool:
+    """Whether native returns a value where Ladybug4j fails or returns another value."""
+    return rule is not None and "error" not in native and (
+        rule == ("fail",) or rule[1] != single_value(native))
+
+
+def expected_text(rule) -> str:
+    return "fail" if rule == ("fail",) else rule[1]
+
+
+def exact_operand(value, type_name: str) -> str:
+    if value is None:
+        return NULL
+    decimal = decimal_type(type_name)
+    return decimal_text(value, decimal[1]) if decimal else str(value)
+
+
+def exact_cases(results: dict) -> list[str]:
+    """Exact-numeric records; 128-bit values are integer text, decimals native's decimal text,
+    and floating values raw IEEE bits: `exact-compare TYPE OP l r result`, `exact-arith[-error]
+    LTYPE RTYPE OP l r value-or-message`, `exact-arith-beyond-native LTYPE RTYPE OP l r
+    native-value expected`, `exact-negate[-error] TYPE v value-or-message`,
+    `exact-cast[-error] SOURCE TARGET v value-or-message`, `exact-cast-beyond-native SOURCE
+    TARGET v native-value expected` (native wraps through a narrowing or unsigned intermediate,
+    ignores a failed range check, or rounds twice; Ladybug4j returns `expected`, or fails with
+    native's message for that operation when `expected` is `fail`, design P5), and
+    `exact-hash TYPE v hash`."""
+    lines = []
+    for table, left_type, right_type, pairs, operators in exact_pair_tables():
+        if table != "XD_MUL":
+            decimal = left_type.startswith("DECIMAL")
+            count = len(decimal_pair_units(*decimal_type(left_type))) if decimal else 0
+            for identifier, *outcomes in results[f"exact-compare-{table}"]["rows"]:
+                left, right = pairs[int(identifier)]
+                for (operator, _), outcome in zip(OPERATORS, outcomes):
+                    lines.append("\t".join(["exact-compare", left_type, operator,
+                                            exact_operand(left, left_type),
+                                            exact_operand(right, right_type), truth(outcome)]))
+                if decimal and int(identifier) % count == 0:
+                    lines.append("\t".join(["exact-negate", left_type,
+                                            exact_operand(left, left_type), operand(outcomes[-1])]))
+        for index, (left, right) in enumerate(pairs):
+            for operator, _ in operators:
+                entry = results[f"exact-arith-{table}-{operator}-{index}"]
+                operands = [exact_operand(left, left_type), exact_operand(right, right_type)]
+                rule = (None if left is None or right is None else
+                        exact_arith_rule(left_type, right_type, operator, left, right))
+                if "error" in entry:
+                    record = ["exact-arith-error", left_type, right_type, operator, *operands,
+                              entry["error"]]
+                elif beyond_native(rule, entry):
+                    record = ["exact-arith-beyond-native", left_type, right_type, operator,
+                              *operands, single_value(entry), expected_text(rule)]
+                else:
+                    record = ["exact-arith", left_type, right_type, operator, *operands,
+                              single_value(entry)]
+                lines.append("\t".join(record))
+    for table, type_name, values in (("X_INT128", "INT128", INT128_PAIR_VALUES),
+                                     ("X_UINT128", "UINT128", UINT128_PAIR_VALUES)):
+        for index, value in enumerate(values):
+            entry = results[f"exact-negate-{table}-{index}"]
+            record = (["exact-negate-error", type_name, operand(value), entry["error"]]
+                      if "error" in entry else
+                      ["exact-negate", type_name, operand(value), single_value(entry)])
+            lines.append("\t".join(record))
+    for name, source, value, target, entry in exact_cast_entries(results):
+        rendered = value if source in FLOATING_TYPES else exact_operand(value, source)
+        if "error" in entry:
+            lines.append("\t".join(["exact-cast-error", source, target, operand(rendered),
+                                    entry["error"]]))
+            continue
+        rule = None if value is None else exact_cast_rule(source, value, target)
+        if beyond_native(rule, entry):
+            lines.append("\t".join(["exact-cast-beyond-native", source, target, operand(rendered),
+                                    single_value(entry), expected_text(rule)]))
+        else:
+            lines.append("\t".join(["exact-cast", source, target, operand(rendered),
+                                    single_value(entry)]))
+    for key in exact_hashes():
+        lines.append("\t".join(["exact-hash", key["type"], key["value"], key["hash"]]))
+    return lines
+
+
+def exact_cast_entries(results: dict):
+    """(query name, source type, source value, target, oracle entry) of every exact cast; a
+    floating source value is its raw bits as the FC_ table captured them."""
+    for table, source, values in exact_cast_tables():
+        for index, value in enumerate(values):
+            for target in EXACT_TARGETS:
+                name = f"exact-cast-{table}-{target}-{index}"
+                yield name, source, value, target, results[name]
+    for source in EXACT_INTEGER_SOURCES:
+        for index, value in enumerate(cast_values(source)):
+            for target in NEW_EXACT_TARGETS:
+                name = f"exact-cast-C_{source}-{target}-{index}"
+                yield name, source, value, target, results[name]
+    for source in EXACT_FLOATING_SOURCES:
+        sources = {int(row[0]): row[1] for row in results[f"float-cast-{source}-floating"]["rows"]}
+        for index in range(len(floating_cast_values())):
+            for target in NEW_EXACT_TARGETS:
+                name = f"exact-cast-FC_{source}-{target}-{index}"
+                yield name, source, sources[index], target, results[name]
+
+
+def exact_hashes() -> list[dict]:
+    """A 128-bit key hashes as murmurhash64(low) ^ murmurhash64(high); a decimal key as its
+    physical integer type, sign-extended to 64 bits for the narrow widths."""
+    keys = []
+    for type_name, values in (("INT128", (-1, 0, 2**64, -(2**127), 2**127 - 1, 12345)),
+                              ("UINT128", (0, 2**128 - 1, 2**64, 2**127))):
+        for value in values:
+            words = value & ((1 << 128) - 1)
+            hashed = murmurhash64(words & MASK) ^ murmurhash64(words >> 64)
+            keys.append({"type": type_name, "value": str(value), "hash": f"{hashed:016x}"})
+    for precision, scale in ((4, 2), (9, 2), (18, 2), (38, 2)):
+        for units in (-1, 0, 12345):
+            if precision <= 18:
+                hashed = murmurhash64(units)
+            else:
+                words = units & ((1 << 128) - 1)
+                hashed = murmurhash64(words & MASK) ^ murmurhash64(words >> 64)
+            keys.append({"type": decimal_name(precision, scale),
+                         "value": decimal_text(units, scale), "hash": f"{hashed:016x}"})
+    return keys
+
+
+def exact_coverage(document: dict, results: dict) -> list[str]:
+    """Every successful exact result agrees with the reference rules above, every failure is
+    one the rules predict, and the design's edge cases are captured: P4's unextended Arrow
+    bytes, P5 wraps, and P9's INT128_MIN division."""
+    problems = []
+    for table, left_type, right_type, pairs, operators in exact_pair_tables():
+        for index, (left, right) in enumerate(pairs):
+            for operator, _ in operators:
+                entry = results[f"exact-arith-{table}-{operator}-{index}"]
+                if left is None or right is None:
+                    if "error" in entry or single_value(entry) != NULL:
+                        problems.append(f"{table} {operator} {index}: null operand, non-null result")
+                    continue
+                rule = exact_arith_rule(left_type, right_type, operator, left, right)
+                if ("error" in entry) != (rule == ("fail",)) and not beyond_native(rule, entry):
+                    problems.append(f"{table} {left} {operator} {right}: native {entry}, rule {rule}")
+    for name, source, value, target, entry in exact_cast_entries(results):
+        if value is None:
+            continue
+        rule = exact_cast_rule(source, value, target)
+        if "error" in entry and rule not in (None, ("fail",)):
+            problems.append(f"{name}: native failed, rule {rule}")
+    beyond = sum(1 for _, source, value, target, entry in exact_cast_entries(results)
+                 if value is not None and beyond_native(exact_cast_rule(source, value, target), entry))
+    if not beyond:
+        problems.append("no native wrap (design P5) captured")
+    division = results[f"exact-arith-X_INT128-DIVIDE-{INT128_PAIR_VALUES.index(-1)}"]
+    if "cannot negate INT128_MIN" not in division.get("error", ""):
+        problems.append("INT128_MIN / -1 does not fail with the negate message (design P9)")
+    arrow = document["oracle"]["arrowDecimalExport"]
+    if arrow["valuesHex"][0][4:] != "0" * 28:
+        problems.append("narrow negative decimal exported with sign extension; design P4 expects none")
+    return problems
+
+
 def worker(library_path: str) -> None:
     """Run the setup statements, then every query; print rows or error messages as JSON."""
     import ctypes
@@ -550,6 +1076,8 @@ def worker(library_path: str) -> None:
     from lbug_capi import (
         FLOATING_TYPES as FLOATING_VALUE_TYPES,
         FlatTuple,
+        arrow_first_row_bytes,
+        arrow_formats,
         QueryResult,
         Value,
         close,
@@ -600,24 +1128,35 @@ def worker(library_path: str) -> None:
         if "error" in answer:
             raise SystemExit(f"setup failed: {statement}: {answer['error']}")
     answers = [run(query) for query in request["queries"]]
+    result = QueryResult()
+    lib.lbug_connection_query(ctypes.byref(connection), request["arrowQuery"].encode(),
+                              ctypes.byref(result))
+    if not lib.lbug_query_result_is_success(ctypes.byref(result)):
+        raise SystemExit("the Arrow export query failed")
+    arrow = {"query": request["arrowQuery"], "formats": arrow_formats(lib, result),
+             "valuesHex": arrow_first_row_bytes(lib, result, 16)}
+    lib.lbug_query_result_destroy(ctypes.byref(result))
     close(lib, database, connection)
-    print(json.dumps({"version": version(lib), "answers": answers}))
+    print(json.dumps({"version": version(lib), "answers": answers, "arrow": arrow}))
 
 
-def run_oracle(library: Path) -> list[dict]:
+def run_oracle(library: Path) -> tuple[list[dict], dict]:
+    """The oracle results of every query, and the P4 Arrow export capture."""
     named = queries()
-    request = {"setup": setup_statements(), "queries": [query for _, query in named]}
+    request = {"setup": setup_statements(), "queries": [query for _, query in named],
+               "arrowQuery": ARROW_DECIMAL_QUERY}
     with tempfile.TemporaryDirectory(prefix="expression-oracle-") as scratch:
         result = subprocess.run(
             [sys.executable, "-I", str(Path(__file__).resolve()), "--worker", str(library)],
-            input=json.dumps(request), text=True, capture_output=True, cwd=scratch, timeout=300)
+            input=json.dumps(request), text=True, capture_output=True, cwd=scratch, timeout=1500)
     if result.returncode:
         raise SystemExit(f"oracle worker failed ({result.returncode}): {result.stderr[-800:]}")
     answer = json.loads(result.stdout)
     if answer["version"] != ORACLE_ASSET["reportedVersion"]:
         raise SystemExit(f"wrong oracle version {answer['version']!r}")
-    return [{"name": name, "query": query, **outcome}
-            for (name, query), outcome in zip(named, answer["answers"])]
+    results = [{"name": name, "query": query, **outcome}
+               for (name, query), outcome in zip(named, answer["answers"])]
+    return results, answer["arrow"]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -772,6 +1311,7 @@ def cases(document: dict) -> list[str]:
     lines.append("\t".join(["arith-first-error", results["arith-first-error"]["error"]]))
     lines += integer_width_cases(results)
     lines += floating_cases(results)
+    lines += exact_cases(results)
     for name in ("case-string", "case-int64"):
         for identifier, outcome in results[name]["rows"]:
             lines.append("\t".join([name, identifier, NULL if outcome is None else outcome]))
@@ -938,7 +1478,7 @@ def cases_text(document: dict) -> str:
 # Manifest
 
 
-def manifest(facts: list[dict], results: list[dict], cases_sha: str) -> dict:
+def manifest(facts: list[dict], results: list[dict], arrow: dict, cases_sha: str) -> dict:
     return {
         "schema": SCHEMA,
         "generator": "python3 tools/generate-expression-fixtures.py",
@@ -951,6 +1491,7 @@ def manifest(facts: list[dict], results: list[dict], cases_sha: str) -> dict:
             "source": "released binary used as-is; no compilation performed",
             "setup": setup_statements(),
             "results": results,
+            "arrowDecimalExport": arrow,
         },
         "derivedFromSource": derived_hashes(),
         "casesFile": {"path": CASES.name, "sha256": cases_sha},
@@ -965,7 +1506,7 @@ def coverage(document: dict) -> list[str]:
         problems.append("oracle results differ from the generator's query list")
     for name, entry in results.items():
         if name.startswith(("arith-", "negate-", "int-arith-", "int-negate-", "int-cast-",
-                            "float-cast-")) and not name.endswith("-floating"):
+                            "float-cast-", "exact-")) and not name.endswith("-floating"):
             if name == "arith-first-error" and "error" not in entry:
                 problems.append(f"{name}: expected an error")
             continue
@@ -974,6 +1515,7 @@ def coverage(document: dict) -> list[str]:
             problems.append(f"{name}: expected {'an error' if expect_error else 'rows'}")
     problems += integer_width_coverage(results)
     problems += floating_coverage(results)
+    problems += exact_coverage(document, results)
     if {row[4] for row in VALUE_ROWS} != {True, False, None}:
         problems.append("AND and NOT inputs do not cover true, false and null")
     if [fact["fact"] for fact in document["nativeFacts"]] != [fact[0] for fact in NATIVE_FACTS]:
@@ -1043,11 +1585,11 @@ def floating_coverage(results: dict) -> list[str]:
 
 def generate() -> None:
     facts = native_facts()
-    results = run_oracle(oracle_library())
+    results, arrow = run_oracle(oracle_library())
     ROOT.mkdir(parents=True, exist_ok=True)
-    draft = manifest(facts, results, "")
+    draft = manifest(facts, results, arrow, "")
     text = cases_text(draft)
-    document = manifest(facts, results, hashlib.sha256(text.encode()).hexdigest())
+    document = manifest(facts, results, arrow, hashlib.sha256(text.encode()).hexdigest())
     problems = coverage(document)
     if problems:
         raise SystemExit("; ".join(problems))
@@ -1067,12 +1609,14 @@ def check(offline: bool) -> None:
     if not CASES.is_file() or CASES.read_text() != expected_text:
         problems.append(f"{CASES.name} is stale or was hand-edited")
     if recorded != manifest(recorded["nativeFacts"], recorded["oracle"]["results"],
+                            recorded["oracle"]["arrowDecimalExport"],
                             hashlib.sha256(expected_text.encode()).hexdigest()):
         problems.append("manifest is stale or was hand-edited")
     if not offline and not problems:
         if native_facts() != recorded["nativeFacts"]:
             problems.append("cited native lines moved or changed at the tag")
-        if run_oracle(oracle_library()) != recorded["oracle"]["results"]:
+        if run_oracle(oracle_library()) != (recorded["oracle"]["results"],
+                                            recorded["oracle"]["arrowDecimalExport"]):
             problems.append("the oracle no longer reproduces the recorded results")
     for problem in problems:
         print(f"FAIL {problem}")

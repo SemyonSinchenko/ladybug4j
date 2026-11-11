@@ -543,14 +543,14 @@ class NodeTableScanTest {
   @Test
   void unsupportedPhysicalPairingsFailAtScanOpen() {
     long[] values = {1, 2, 3};
-    // A DECIMAL logical type paired with the INT64 physical body has no decodable value body.
-    LogicalTypeFrame decimal =
+    // A TIMESTAMP logical type is declared in the catalog only, so it has no decodable value body.
+    LogicalTypeFrame timestamp =
         new LogicalTypeFrame(
-            new SerializedLogicalType(41, PhysicalTypeId.INT64.nativeCode(), 0),
-            LogicalType.decimal(18, 3));
+            new SerializedLogicalType(35, PhysicalTypeId.INT64.nativeCode(), 0),
+            LogicalType.TIMESTAMP);
     SyntheticScanTable.Opened opened =
-        SyntheticScanTable.named("decimal")
-            .column("v", decimal, values, null, SyntheticScanTable.SegmentCodec.UNCOMPRESSED)
+        SyntheticScanTable.named("timestamp")
+            .column("v", timestamp, values, null, SyntheticScanTable.SegmentCodec.UNCOMPRESSED)
             .build(tempDir);
     try (PageFile file = opened.file();
         opened) {

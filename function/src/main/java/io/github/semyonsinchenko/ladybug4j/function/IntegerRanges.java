@@ -5,8 +5,8 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import java.math.BigInteger;
 
 /**
- * The value ranges of the integer types with kernels, by their physical width and signedness. A
- * {@code SERIAL} value has the {@code INT64} range.
+ * The value ranges of the integer types, {@code INT128} and {@code UINT128} included, by their
+ * physical width and signedness. A {@code SERIAL} value has the {@code INT64} range.
  */
 public final class IntegerRanges {
 
@@ -15,7 +15,7 @@ public final class IntegerRanges {
   /** Whether {@code type} is an unsigned integer type. */
   public static boolean unsigned(LogicalTypeId type) {
     return switch (type.physicalType()) {
-      case UINT64, UINT32, UINT16, UINT8 -> true;
+      case UINT128, UINT64, UINT32, UINT16, UINT8 -> true;
       case ANY,
           BOOL,
           INT64,
@@ -29,7 +29,6 @@ public final class IntegerRanges {
           INTERNAL_ID,
           ALP_EXCEPTION_FLOAT,
           ALP_EXCEPTION_DOUBLE,
-          UINT128,
           STRING,
           JSON,
           LIST,

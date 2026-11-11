@@ -230,8 +230,9 @@ public final class PhysicalMapper {
     for (AggregateFunctionExpression function : aggregate.aggregates()) {
       try {
         AggregateKind kind = AggregateKind.of(function.overload());
-        LogicalTypeId argument =
-            function.children().isEmpty() ? null : function.children().getFirst().type().id();
+        // A decimal argument's physical type comes from its precision (change 123).
+        LogicalType argument =
+            function.children().isEmpty() ? null : function.children().getFirst().type();
         new AggregateFunction(kind, argument == null ? null : argument.physicalType(), 0);
       } catch (IllegalArgumentException unimplemented) {
         throw new PlannerInvariantException(
@@ -276,7 +277,7 @@ public final class PhysicalMapper {
   private static void requireOrderBy(LogicalOperator.OrderBy orderBy) {
     Schema input = orderBy.child().schema();
     for (BoundExpression key : orderBy.keys()) {
-      if (OrderKeys.formOf(key.type().id()) == null) {
+      if (OrderKeys.formOf(key.type()) == null) {
         throw new PlannerInvariantException(
             "ORDER_BY key " + key.render() + " of type " + key.type().id());
       }
@@ -1655,7 +1656,7 @@ public final class PhysicalMapper {
       AggregateFunction state =
           new AggregateFunction(
               AggregateKind.of(function.overload()),
-              argumentType == null ? null : argumentType.id().physicalType(),
+              argumentType == null ? null : argumentType.physicalType(),
               offset);
       offset += state.stateBytes();
       List<Integer> multiplicity = new ArrayList<>();
@@ -1875,7 +1876,7 @@ public final class PhysicalMapper {
     int[] keyColumns = new int[orderBy.keys().size()];
     for (int k = 0; k < keyColumns.length; k++) {
       BoundExpression key = orderBy.keys().get(k);
-      kinds.add(OrderKeys.formOf(key.type().id()));
+      kinds.add(OrderKeys.formOf(key.type()));
       unsigned.add(OrderKeys.unsignedKey(key.type().id()));
       floating.add(OrderKeys.floatingKey(key.type().id()));
       descending.add(!orderBy.ascending().get(k));
@@ -2485,9 +2486,12 @@ public final class PhysicalMapper {
       case BoundValue.StringValue value
           when type == LogicalTypeId.STRING && code == ColumnPredicate.EQUALS ->
           Optional.of(ColumnPredicate.stringEquals(value.value().copyBytes()));
-      // Floating predicates are not pushed into zone maps (a design non-goal of change 122).
+      // Floating predicates are not pushed into zone maps (a design non-goal of change 122), and
+      // 16-byte statistics never feed the 64-bit bounds (change 123).
       case BoundValue.IntegerValue _,
           BoundValue.Int128Value _,
+          BoundValue.Uint128Value _,
+          BoundValue.DecimalValue _,
           BoundValue.DoubleValue _,
           BoundValue.FloatValue _,
           BoundValue.DateValue _,

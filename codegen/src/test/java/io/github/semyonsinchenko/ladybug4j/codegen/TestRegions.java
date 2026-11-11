@@ -1,11 +1,13 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
@@ -85,5 +87,49 @@ final class TestRegions {
 
   static ExpressionStageRegion region(ExpressionStageRegion.Step... steps) {
     return region(Set.of(), steps);
+  }
+
+  static ExpressionDescription.Reference ref(LogicalType type, int chunk, int slot) {
+    return new ExpressionDescription.Reference(
+        type, new DataPos(chunk, slot), source("c" + chunk + "." + slot));
+  }
+
+  /** A CAST as the binder builds it, dropped when the operand already has the type. */
+  static ExpressionDescription cast(ExpressionDescription operand, LogicalType target) {
+    if (operand.logicalType().equals(target)) {
+      return operand;
+    }
+    FunctionOverload overload =
+        REGISTRY.lookup("CAST").orElseThrow().overloads().stream()
+            .filter(
+                o ->
+                    o.parameterTypes().equals(List.of(operand.logicalType().id()))
+                        && o.returnType() == target.id())
+            .findFirst()
+            .orElseThrow();
+    return function(overload, target, operand);
+  }
+
+  /** A call of {@code name} with an explicit result type, as the binder types exact numerics. */
+  static ExpressionDescription call(
+      String name, LogicalType result, ExpressionDescription... operands) {
+    List<LogicalTypeId> ids = new ArrayList<>();
+    for (ExpressionDescription operand : operands) {
+      ids.add(operand.logicalType().id());
+    }
+    return function(REGISTRY.lookup(name).orElseThrow().matchScalar(ids), result, operands);
+  }
+
+  /** A function with the kernel the physical mapper chooses for its logical types. */
+  static ExpressionDescription function(
+      FunctionOverload overload, LogicalType result, ExpressionDescription... operands) {
+    List<LogicalType> types = new ArrayList<>();
+    for (ExpressionDescription operand : operands) {
+      types.add(operand.logicalType());
+    }
+    KernelDescriptor kernel =
+        KernelDescriptors.forTypes(overload.scalarImplementation(), types, result).orElseThrow();
+    return new ExpressionDescription.Function(
+        overload, kernel, List.of(operands), result, source(overload.name()));
   }
 }

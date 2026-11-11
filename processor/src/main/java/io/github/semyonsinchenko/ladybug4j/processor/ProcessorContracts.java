@@ -574,8 +574,9 @@ public final class ProcessorContracts {
           "HashTable",
           "LBJ-processor-hash-table",
           Set.of(StateOwnership.EXECUTION_GLOBAL, StateOwnership.WORKER_LOCAL),
-          "keys of one or more BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, or"
-              + " INTERNAL_ID columns hashed and compared natively, nulls skipped or equal;"
+          "keys of one or more BOOL, INT8-INT64, UINT8-UINT64, INT128, UINT128, DECIMAL (as"
+              + " the key type of its physical width), FLOAT, DOUBLE, STRING, or INTERNAL_ID"
+              + " columns hashed and compared natively, nulls skipped or equal;"
               + " per-worker partitions chosen by hash bits merged per partition without copies;"
               + " Arrow-layout key, payload, and list columns, 64-bit entry references, zeroed"
               + " per-entry state as one column array per chunk, partitions released independently;"
@@ -622,10 +623,11 @@ public final class ProcessorContracts {
               StateOwnership.EXECUTION_GLOBAL,
               StateOwnership.WORKER_LOCAL),
           "grouped (HashAggregate, HashAggregateScan) and ungrouped (SimpleAggregate,"
-              + " SimpleAggregateScan) COUNT, COUNT(*), SUM over the signed integer widths and"
-              + " SERIAL, AVG over every integer width and SERIAL, SUM and AVG over FLOAT and"
-              + " DOUBLE, MIN and MAX over BOOL, every integer width, SERIAL, FLOAT, DOUBLE, DATE,"
-              + " and STRING, and the DISTINCT form of each, with"
+              + " SimpleAggregateScan) COUNT (DECIMAL included), COUNT(*), SUM over every integer"
+              + " width, INT128, UINT128 and SERIAL (unsigned inputs as a checked UINT128 sum),"
+              + " AVG over every integer width, INT128, UINT128 and SERIAL, SUM and AVG over FLOAT"
+              + " and DOUBLE, MIN and MAX over BOOL, every integer width, INT128, UINT128, SERIAL,"
+              + " FLOAT, DOUBLE, DATE, and STRING, and the DISTINCT form of each, with"
               + " native result"
               + " types, null and empty-input semantics, and multiplicity over factorized input;"
               + " group keys of the QUERY types with null as one group; a node or relationship"
@@ -675,8 +677,10 @@ public final class ProcessorContracts {
               StateOwnership.EXECUTION_GLOBAL,
               StateOwnership.WORKER_LOCAL),
           "ORDER BY without a limit as a full sort (ORDER_BY, ORDER_BY_SCAN) and with one as a"
-              + " top-k (TOP_K, TOP_K_SCAN); keys of BOOL, every integer width, SERIAL, FLOAT and"
-              + " DOUBLE (native's floating key encoding), DATE, and STRING, ascending or"
+              + " top-k (TOP_K, TOP_K_SCAN); keys of BOOL, every integer width, INT128 and UINT128"
+              + " (17-byte keys, high word first), DECIMAL (as the integer of its physical width),"
+              + " SERIAL, FLOAT and DOUBLE (native's floating key encoding), DATE, and STRING,"
+              + " ascending or"
               + " descending, in byte-comparable records with native null placement (last"
               + " ascending, first descending) and full comparison of strings longer than 12 bytes;"
               + " ties in any order, deterministic with one worker; SKIP and LIMIT count result"

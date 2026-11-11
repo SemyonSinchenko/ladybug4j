@@ -19,6 +19,11 @@ class RowReferenceEvaluatorIndependenceTest {
           "src/testFixtures/java/io/github/semyonsinchenko/ladybug4j/processor/testing/"
               + "RowReferenceEvaluator.java");
 
+  private static final Path EXACT =
+      Path.of(
+          "src/testFixtures/java/io/github/semyonsinchenko/ladybug4j/processor/testing/"
+              + "ExactReference.java");
+
   @Test
   void theRowOracleImportsNothingFromTheExpressionModule() throws Exception {
     List<String> imports =
@@ -39,5 +44,23 @@ class RowReferenceEvaluatorIndependenceTest {
     assertFalse(source.contains("ComparisonKernels"), "hand-written kernel reference");
     assertTrue(source.contains("import io.github.semyonsinchenko.ladybug4j.function.scalar"));
     assertTrue(source.contains("import io.github.semyonsinchenko.ladybug4j.function.kernel"));
+  }
+
+  /** The exact numeric oracle (change 123) computes with BigInteger and BigDecimal only. */
+  @Test
+  void theExactNumericOracleSharesNoDefinition() throws Exception {
+    for (Path file : List.of(SOURCE, EXACT)) {
+      String source = Files.readString(file);
+      for (String forbidden :
+          List.of(
+              "Int128Definitions",
+              "DecimalDefinitions",
+              "Int128Math",
+              "ladybug4j.function.kernel.CastDefinitions",
+              "ladybug4j.expression",
+              "ladybug4j.codegen")) {
+        assertFalse(source.contains(forbidden), file.getFileName() + " uses " + forbidden);
+      }
+    }
   }
 }

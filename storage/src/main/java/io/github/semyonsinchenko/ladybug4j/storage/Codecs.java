@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CodecSupport;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
+import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
@@ -171,6 +172,46 @@ public final class Codecs {
   }
 
   /**
+   * Prepares the codec of one 16-byte segment: {@code INT128}, an {@code INT128}-backed {@code
+   * DECIMAL} ({@code signed}) or {@code UINT128}. Native writes {@code UINT128} uncompressed only
+   * and fills its statistics with placeholders, so any other {@code UINT128} codec is rejected and
+   * its statistics are never read. A signed segment may also be {@code CONSTANT} or {@code
+   * INTEGER_BITPACKING}; a packed width of 128 bits, which native stores uncompressed instead, is
+   * rejected. Every check runs before any page read.
+   */
+  public static Codec openWide(
+      int compressionCode,
+      boolean signed,
+      StorageMetadata.ColumnChunkMetadata metadata,
+      String sourceLocation) {
+    CompressionType type = compressionType(compressionCode);
+    if (type == null) {
+      throw outsideSupportedSet(compressionCode, sourceLocation);
+    }
+    if (!signed && type != CompressionType.UNCOMPRESSED) {
+      throw new FormatException(
+          sourceLocation
+              + ": "
+              + type.name()
+              + " UINT128 segment; native writes UNCOMPRESSED only");
+    }
+    return switch (type) {
+      case UNCOMPRESSED -> new Uncompressed(WIDE_WIDTH, sourceLocation);
+      case CONSTANT -> new WideConstant(metadata.compression().min());
+      case INTEGER_BITPACKING ->
+          new WideBitpacking(
+              wideBitpackInfo(metadata.compression().min(), metadata.compression().max()),
+              sourceLocation);
+      case BOOLEAN_BITPACKING, ALP ->
+          throw new FormatException(
+              sourceLocation + ": " + type.name() + " is not a codec of a 16-byte column");
+    };
+  }
+
+  /** The value width of 16-byte bodies. */
+  static final int WIDE_WIDTH = 16;
+
+  /**
    * The value bits of a constant floating segment. Native stores a floating minimum as a {@code
    * double} ({@code StorageValue}) and decodes a constant {@code FLOAT} segment as {@code (float)}
    * of it (compression.cpp).
@@ -232,6 +273,65 @@ public final class Codecs {
     }
     return new CodecBitpackInfo(bitWidth, hasNegative, offset);
   }
+
+  /**
+   * Native {@code IntegerBitpacking<int128_t>::getPackingInfo} over the 16-byte statistics: a frame
+   * of reference only when both bounds are positive (or both negative) and it saves a bit, else a
+   * width covering the larger magnitude plus a sign bit when the minimum is negative. A minimum of
+   * {@code INT128_MIN} or a width of 128 is the full-width layout that native stores {@code
+   * UNCOMPRESSED}; it is returned with width 128, which {@link WideBitpacking} rejects.
+   */
+  public static WideBitpackInfo wideBitpackInfo(Int128 min, Int128 max) {
+    long minLow = min.low();
+    long minHigh = min.high();
+    long maxLow = max.low();
+    long maxHigh = max.high();
+    if (minHigh == Long.MIN_VALUE && minLow == 0) {
+      return new WideBitpackInfo(128, false, 0, 0);
+    }
+    boolean minPositive = Int128Math.compare(minLow, minHigh, 0, 0) > 0;
+    boolean maxPositive = Int128Math.compare(maxLow, maxHigh, 0, 0) > 0;
+    int maxBits = bitWidth128(maxLow, maxHigh);
+    if (minPositive && maxPositive) {
+      long rangeLow = Int128Math.subtractLow(maxLow, minLow);
+      long rangeHigh = Int128Math.subtractHigh(maxLow, maxHigh, minLow, minHigh);
+      int rangeBits = bitWidth128(rangeLow, rangeHigh);
+      if (rangeBits < maxBits) {
+        return new WideBitpackInfo(rangeBits, false, minLow, minHigh);
+      }
+    }
+    boolean minNegative = minHigh < 0;
+    if (minNegative && maxHigh < 0) {
+      // Unreachable for min < max, as native: (U)(min - max) is never small. Kept as a port.
+      long rangeLow = Int128Math.subtractLow(minLow, maxLow);
+      long rangeHigh = Int128Math.subtractHigh(minLow, minHigh, maxLow, maxHigh);
+      int rangeBits = bitWidth128(rangeLow, rangeHigh);
+      if (rangeBits < maxBits) {
+        return checkedWide(new WideBitpackInfo(rangeBits + 1, true, maxLow, maxHigh));
+      }
+    }
+    long absMinLow = minNegative ? Int128Math.negateLow(minLow) : minLow;
+    long absMinHigh = minNegative ? Int128Math.negateHigh(minLow, minHigh) : minHigh;
+    long absMaxLow = maxHigh < 0 ? Int128Math.negateLow(maxLow) : maxLow;
+    long absMaxHigh = maxHigh < 0 ? Int128Math.negateHigh(maxLow, maxHigh) : maxHigh;
+    boolean minLarger =
+        Int128Math.compareUnsigned(absMinLow, absMinHigh, absMaxLow, absMaxHigh) > 0;
+    int bits = minLarger ? bitWidth128(absMinLow, absMinHigh) : bitWidth128(absMaxLow, absMaxHigh);
+    return checkedWide(new WideBitpackInfo(minNegative ? bits + 1 : bits, minNegative, 0, 0));
+  }
+
+  private static WideBitpackInfo checkedWide(WideBitpackInfo info) {
+    return info.bitWidth() >= 128 ? new WideBitpackInfo(128, false, 0, 0) : info;
+  }
+
+  /** Bits needed for one unsigned 128-bit value; zero for zero. */
+  static int bitWidth128(long low, long high) {
+    return high != 0 ? 128 - Long.numberOfLeadingZeros(high) : bitWidthUnsigned(low);
+  }
+
+  /** The derived integer-bit-packing parameters of one 16-byte segment. */
+  public record WideBitpackInfo(
+      int bitWidth, boolean hasNegative, long offsetLow, long offsetHigh) {}
 
   /** Reads {@code width} little-endian bytes as a two's-complement long. */
   static long readLe(byte[] bytes, int offset, int width) {
@@ -676,6 +776,217 @@ public final class Codecs {
       // Native adds the offset in the stored type: wrap to its width, then extend by signedness.
       return signed ? (value << widthShift) >> widthShift : (value << widthShift) >>> widthShift;
     }
+  }
+
+  /** A 16-byte constant: both words of the statistics minimum; zero pages. */
+  private static final class WideConstant implements Codec {
+    private final long low;
+    private final long high;
+
+    WideConstant(Int128 min) {
+      this.low = min.low();
+      this.high = min.high();
+    }
+
+    @Override
+    public int code() {
+      return CompressionType.CONSTANT.nativeCode();
+    }
+
+    @Override
+    public long numValuesPerPage(int pageSize) {
+      return Long.MAX_VALUE;
+    }
+
+    @Override
+    public void decode(
+        MemorySegment page,
+        int offsetInPage,
+        int count,
+        MemorySegment dst,
+        long dstByteOffset,
+        int dstWidth) {
+      requireWideDestination(dstWidth);
+      long end = dstByteOffset + (long) count * WIDE_WIDTH;
+      for (long at = dstByteOffset; at < end; at += WIDE_WIDTH) {
+        dst.set(NativeLayouts.LE_LONG, at, low);
+        dst.set(NativeLayouts.LE_LONG, at + 8, high);
+      }
+    }
+
+    @Override
+    public long decodeOne(MemorySegment page, int offsetInPage) {
+      throw notAWord();
+    }
+
+    @Override
+    public void gather(
+        MemorySegment page,
+        MemorySegment positions,
+        int from,
+        int count,
+        MemorySegment dst,
+        long dstByteOffset) {
+      throw notAWord();
+    }
+
+    @Override
+    public boolean decodeBits(
+        MemorySegment page,
+        int offsetInPage,
+        int count,
+        MemorySegment dst,
+        long dstBit,
+        boolean invert) {
+      throw notAWord();
+    }
+  }
+
+  /**
+   * Native's 128-bit packer ({@code bitpacking_int128.cpp}): 32-value chunks of {@code 32 *
+   * bitWidth} bits in which value {@code v} occupies bits {@code [v * bitWidth, (v + 1) *
+   * bitWidth)} of the chunk's LSB-first stream over little-endian 32-bit words. Chunks are
+   * contiguous, so as for {@link IntegerBitpacking} a page is one bit stream. A value is read as
+   * two words from at most 17 bytes, sign-extended from {@code bitWidth} when the segment may hold
+   * negative values, and the offset is added modulo 2^128.
+   */
+  private static final class WideBitpacking implements Codec {
+    private final int bitWidth;
+    private final boolean hasNegative;
+    private final long offsetLow;
+    private final long offsetHigh;
+    private final String sourceLocation;
+
+    WideBitpacking(WideBitpackInfo info, String sourceLocation) {
+      if (info.bitWidth() == 0 || info.bitWidth() >= 128) {
+        // Native stores a full-width layout UNCOMPRESSED and a zero-width one CONSTANT.
+        throw new FormatException(
+            sourceLocation
+                + ": INT128 bit-packed width "
+                + info.bitWidth()
+                + " is never written by native; it stores such segments otherwise");
+      }
+      this.bitWidth = info.bitWidth();
+      this.hasNegative = info.hasNegative();
+      this.offsetLow = info.offsetLow();
+      this.offsetHigh = info.offsetHigh();
+      this.sourceLocation = sourceLocation;
+    }
+
+    @Override
+    public int code() {
+      return CompressionType.INTEGER_BITPACKING.nativeCode();
+    }
+
+    @Override
+    public long numValuesPerPage(int pageSize) {
+      return (long) pageSize * 8 / bitWidth;
+    }
+
+    @Override
+    public void decode(
+        MemorySegment page,
+        int offsetInPage,
+        int count,
+        MemorySegment dst,
+        long dstByteOffset,
+        int dstWidth) {
+      requireWideDestination(dstWidth);
+      long bitsNeeded = (long) count * bitWidth;
+      if (offsetInPage < 0
+          || count < 0
+          || (long) offsetInPage * bitWidth > page.byteSize() * 8 - bitsNeeded) {
+        throw new FormatException(
+            sourceLocation + ": bit-packed payload of " + bitsNeeded + " bits leaves the page");
+      }
+      long bit = (long) offsetInPage * bitWidth;
+      // Values whose 17-byte window stays inside the page take the word path.
+      long fastEndBit = page.byteSize() >= 17 ? (page.byteSize() - 17) * 8 : -1;
+      long end = dstByteOffset + (long) count * WIDE_WIDTH;
+      for (long at = dstByteOffset; at < end; at += WIDE_WIDTH, bit += bitWidth) {
+        long byteIndex = bit >>> 3;
+        int shift = (int) (bit & 7);
+        long first;
+        long second;
+        long third;
+        if (bit <= fastEndBit) {
+          first = page.get(NativeLayouts.LE_LONG, byteIndex);
+          second = page.get(NativeLayouts.LE_LONG, byteIndex + 8);
+          third = page.get(ValueLayout.JAVA_BYTE, byteIndex + 16) & 0xFFL;
+        } else {
+          int bytes = (shift + bitWidth + 7) >>> 3;
+          first = loadTail(page, byteIndex, Math.min(bytes, 8));
+          second = bytes > 8 ? loadTail(page, byteIndex + 8, Math.min(bytes - 8, 8)) : 0;
+          third = bytes > 16 ? page.get(ValueLayout.JAVA_BYTE, byteIndex + 16) & 0xFFL : 0;
+        }
+        long low = shift == 0 ? first : (first >>> shift) | (second << (64 - shift));
+        long high = shift == 0 ? second : (second >>> shift) | (third << (64 - shift));
+        if (bitWidth <= 64) {
+          low = bitWidth == 64 ? low : low & ((1L << bitWidth) - 1);
+          high = 0;
+          if (hasNegative) {
+            low = (low << (64 - bitWidth)) >> (64 - bitWidth);
+            high = low >> 63;
+          }
+        } else {
+          int highBits = bitWidth - 64;
+          high &= (1L << highBits) - 1;
+          if (hasNegative) {
+            high = (high << (64 - highBits)) >> (64 - highBits);
+          }
+        }
+        dst.set(NativeLayouts.LE_LONG, at, Int128Math.addLow(low, offsetLow));
+        dst.set(
+            NativeLayouts.LE_LONG, at + 8, Int128Math.addHigh(low, high, offsetLow, offsetHigh));
+      }
+    }
+
+    private static long loadTail(MemorySegment page, long byteIndex, int bytes) {
+      long value = 0;
+      for (int i = 0; i < bytes; i++) {
+        value |= (page.get(ValueLayout.JAVA_BYTE, byteIndex + i) & 0xFFL) << (i << 3);
+      }
+      return value;
+    }
+
+    @Override
+    public long decodeOne(MemorySegment page, int offsetInPage) {
+      throw notAWord();
+    }
+
+    @Override
+    public void gather(
+        MemorySegment page,
+        MemorySegment positions,
+        int from,
+        int count,
+        MemorySegment dst,
+        long dstByteOffset) {
+      throw notAWord();
+    }
+
+    @Override
+    public boolean decodeBits(
+        MemorySegment page,
+        int offsetInPage,
+        int count,
+        MemorySegment dst,
+        long dstBit,
+        boolean invert) {
+      throw notAWord();
+    }
+  }
+
+  private static void requireWideDestination(int dstWidth) {
+    if (dstWidth != WIDE_WIDTH) {
+      throw new IllegalStateException("16-byte values decode into 16-byte slots, not " + dstWidth);
+    }
+  }
+
+  private static IllegalStateException notAWord() {
+    return new IllegalStateException(
+        "16-byte bodies decode only into 16-byte slots; they are never dictionary offsets, "
+            + "header words or bits");
   }
 
   /** One bit per value, LSB-first inside little-endian 64-bit words (native NullMask order). */

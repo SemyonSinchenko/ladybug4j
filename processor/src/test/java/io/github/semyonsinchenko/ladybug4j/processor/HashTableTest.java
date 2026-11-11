@@ -101,8 +101,8 @@ class HashTableTest {
         }
       }
       // Nested keys whose complete schema holds an unsupported descendant.
-      LogicalType int128 = LogicalType.of(LogicalTypeId.INT128);
-      rejected.add(LogicalType.list(int128));
+      LogicalType interval = LogicalType.of(LogicalTypeId.INTERVAL);
+      rejected.add(LogicalType.list(interval));
       rejected.add(LogicalType.array(LogicalType.of(LogicalTypeId.INTERVAL), 2));
       rejected.add(LogicalType.struct(List.of()));
       rejected.add(LogicalType.list(LogicalType.struct(List.of())));
@@ -116,8 +116,8 @@ class HashTableTest {
           LogicalType.union(
               List.of(
                   new LogicalType.StructField("a", LogicalType.INT64),
-                  new LogicalType.StructField("b", int128))));
-      rejected.add(LogicalType.map(LogicalType.STRING, int128));
+                  new LogicalType.StructField("b", interval))));
+      rejected.add(LogicalType.map(LogicalType.STRING, interval));
       for (LogicalType type : rejected) {
         assertEquals(null, KeyShape.ofOrNull(type), "KeyShape rejects " + type);
         QueryExecutionException failure =
@@ -146,7 +146,7 @@ class HashTableTest {
         LogicalType type = KeyShape.scalar(key.physicalType()).type();
         assertDoesNotThrow(() -> table(fixture, List.of(type)), type.toString());
       }
-      assertEquals(13, admitted, "every key type is admitted");
+      assertEquals(15, admitted, "every key type, INT128 and UINT128 included, is admitted");
       for (LogicalType type : NestedKeyTypes.ALL) {
         assertDoesNotThrow(() -> table(fixture, List.of(type)), type.toString());
       }

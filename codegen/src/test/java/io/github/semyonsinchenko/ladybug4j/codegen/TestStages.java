@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
@@ -75,6 +76,16 @@ final class TestStages {
             // subnormal now and then.
             case DOUBLE -> DOUBLES[random.nextInt(DOUBLES.length)];
             case FLOAT -> (float) (double) DOUBLES[random.nextInt(DOUBLES.length)];
+            // 128-bit values (change 123): carries between the words, both signs, and the extremes.
+            case INT128, UINT128 ->
+                switch (random.nextInt(8)) {
+                  case 0 -> new Int128(-1L, 0L);
+                  case 1 -> new Int128(0L, 1L);
+                  case 2 -> new Int128(0L, Long.MIN_VALUE);
+                  case 3 -> new Int128(-1L, Long.MAX_VALUE);
+                  case 4 -> new Int128(-5L, -1L);
+                  default -> new Int128(random.nextInt(2000), 0L);
+                };
             case BOOL -> random.nextBoolean();
             case STRING -> STRINGS[random.nextInt(STRINGS.length)];
             case INTERNAL_ID -> new long[] {random.nextInt(3), random.nextInt(40)};

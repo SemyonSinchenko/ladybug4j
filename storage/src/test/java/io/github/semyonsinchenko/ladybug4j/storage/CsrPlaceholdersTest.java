@@ -27,10 +27,10 @@ class CsrPlaceholdersTest {
   private static final LogicalTypeFrame NESTED_TYPE =
       new LogicalTypeFrame(
           new SerializedLogicalType(
-              LogicalTypeId.DECIMAL.nativeCode(),
+              LogicalTypeId.LIST.nativeCode(),
               PhysicalTypeId.LIST.nativeCode(),
               SerializedLogicalType.CATEGORY_INTERNAL),
-          LogicalType.decimal(18, 3));
+          LogicalType.list(LogicalType.INT64));
 
   @Test
   void everyUnsupportedCsrOperationFailsWithTheStableDiagnostic(@TempDir Path tempDir) {

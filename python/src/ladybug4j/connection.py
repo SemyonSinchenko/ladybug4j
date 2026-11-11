@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import decimal
 import threading
 import weakref
 from collections.abc import Mapping
@@ -17,6 +18,31 @@ from .query_result import QueryResult
 
 _INT64_MIN = -(2**63)
 _INT64_MAX = 2**63 - 1
+_INT128_MIN = -(2**127)
+_INT128_MAX = 2**127 - 1
+_MAX_DECIMAL_PRECISION = 38
+
+
+def _decimal_parameter(name: str, value: decimal.Decimal) -> tuple[int, int, int]:
+    """The scaled integer, precision and scale of ``value``, by the Java ``BigDecimal`` rule.
+
+    The scale is ``max(-exponent, 0)``; the precision is ``max(digits, scale, 1)``, where ``digits``
+    counts the digits of the scaled integer at that scale.
+    """
+    if not value.is_finite():
+        raise QueryError("LBJ-python-parameter-range", f"parameter {name} is {value}, which is not a finite decimal")
+    sign, digits, exponent = value.as_tuple()
+    unscaled = int("".join(map(str, digits)) or "0")
+    if exponent > 0:
+        unscaled *= 10**exponent
+    scale = max(-exponent, 0)
+    precision = max(len(str(unscaled)), scale, 1)
+    if precision > _MAX_DECIMAL_PRECISION:
+        raise QueryError(
+            "LBJ-python-parameter-range",
+            f"parameter {name} is {value}, which needs more than {_MAX_DECIMAL_PRECISION} digits",
+        )
+    return (-unscaled if sign else unscaled), precision, scale
 _EPOCH = datetime.date(1970, 1, 1)
 
 
@@ -34,14 +60,19 @@ def _parameter_values(parameters: Mapping[str, object] | None) -> list[tuple[str
         elif isinstance(value, bool):
             values.append(("bool", name, value))
         elif isinstance(value, int):
-            if not _INT64_MIN <= value <= _INT64_MAX:
+            if _INT64_MIN <= value <= _INT64_MAX:
+                values.append(("int64", name, value))
+            elif _INT128_MIN <= value <= _INT128_MAX:
+                values.append(("int128", name, value))
+            else:
                 raise QueryError(
                     "LBJ-python-parameter-range",
-                    f"parameter {name} is {value}, which is outside the 64-bit integer range",
+                    f"parameter {name} is {value}, which is outside the 128-bit integer range",
                 )
-            values.append(("int64", name, value))
         elif isinstance(value, float):
             values.append(("double", name, value))
+        elif isinstance(value, decimal.Decimal):
+            values.append(("decimal", name, _decimal_parameter(name, value)))
         elif isinstance(value, str):
             try:
                 value.encode("utf-8")
@@ -56,7 +87,7 @@ def _parameter_values(parameters: Mapping[str, object] | None) -> list[tuple[str
             raise UnsupportedFeatureError(
                 "LBJ-main-client-parameter-types",
                 f"parameter {name} has the type {type(value).__name__}; supported are None, bool,"
-                " int, float, str and datetime.date",
+                " int, float, decimal.Decimal, str and datetime.date",
             )
     return values
 
@@ -89,7 +120,8 @@ class Connection:
         """Prepares and runs ``query`` and returns its forward-only result stream.
 
         ``parameters`` maps names to values for ``$name`` in the query: ``None``, ``bool``,
-        ``int`` (64-bit), ``str`` and ``datetime.date``. ``None`` or an empty mapping runs the
+        ``int`` (up to 128-bit), ``float``, ``decimal.Decimal`` (up to 38 digits), ``str`` and
+        ``datetime.date``. ``None`` or an empty mapping runs the
         query without values. With ``profile=True`` the result keeps the query's execution
         profile once it is read to its end; see :meth:`QueryResult.get_profile`.
 

@@ -3,10 +3,12 @@
 
 Stdlib-only. The oracle is the released v0.22.1 liblbug shared library (shared loading in
 lbug_oracle.py). Each corpus entry runs in its own child process against a throwaway
-in-memory database holding only its schema (the benchmark schema, or the integer-width or
-floating-type schema for entries with `schema: int-widths` or `schema: float-types`): `lbug_connection_prepare` binds and
+in-memory database holding only its schema (the benchmark schema, or the integer-width,
+floating-type or exact-numeric schema for entries with `schema: int-widths`, `schema: float-types`
+or `schema: exact-types`): `lbug_connection_prepare` binds and
 plans the exact query text, and a successfully prepared statement is executed on the empty
-tables so the result reports native column names, LogicalTypeID codes, and the native renderings
+tables so the result reports native column names, LogicalTypeID codes (with `DECIMAL(p, s)` from the
+Arrow schema for decimal columns, whose code carries no precision), and the native renderings
 of up to MAX_ROWS result rows (constant projections produce one row, which pins folding). Errors
 keep their exact message and the phase (prepare or execute) that raised them.
 
@@ -19,6 +21,7 @@ Usage:
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -30,6 +33,7 @@ from lbug_oracle import (  # noqa: E402
     NATIVE_TARGET,
     ORACLE_ASSET,
     REPO,
+    EXACT_TYPES_SCHEMA,
     FLOAT_TYPES_SCHEMA,
     INT_WIDTHS_SCHEMA,
     SCHEMA_FILE,
@@ -64,8 +68,9 @@ PREFIXES = {
 }
 # A native exception without a class prefix (plain `common::Exception`).
 PLAIN_ERROR = "plain-error"
-# A query native fails on internally (native-failure) that Ladybug4j binds on purpose; unit tests
-# pin its result.
+# A query native fails on (native-failure) that Ladybug4j binds on purpose: an internal native
+# failure, or a binder error for a deliberate extension such as COUNT over DECIMAL (change 123, I3);
+# unit tests pin its result.
 BEYOND_NATIVE = "beyond-native"
 INTENTS = {"bound", "unsupported", BEYOND_NATIVE, PLAIN_ERROR, *PREFIXES.values()}
 FIELDS = {
@@ -87,9 +92,10 @@ SCHEMAS = {
     DEFAULT_SCHEMA: benchmark_schema,
     "int-widths": lambda: list(INT_WIDTHS_SCHEMA),
     "float-types": lambda: list(FLOAT_TYPES_SCHEMA),
+    "exact-types": lambda: list(EXACT_TYPES_SCHEMA),
 }
 # Parameter value types a corpus entry may bind, as `{name: {type: value}}`; `ANY` is an
-# untyped null and a DATE value is an ISO date string.
+# untyped null, a DATE value is an ISO date string, and a `DECIMAL(p, s)` value is decimal text.
 PARAMETER_TYPES = {
     "BOOL": bool,
     "INT64": int,
@@ -100,6 +106,7 @@ PARAMETER_TYPES = {
     "UINT32": int,
     "UINT16": int,
     "UINT8": int,
+    "INT128": int,
     "DOUBLE": float,
     "FLOAT": float,
     "DATE": str,
@@ -116,17 +123,27 @@ PARAMETER_RANGES = {
     "UINT32": (0, 2**32 - 1),
     "UINT16": (0, 2**16 - 1),
     "UINT8": (0, 2**8 - 1),
+    "INT128": (-(2**127), 2**127 - 1),
 }
+# The decimal parameter type `DECIMAL(p, s)`; its value is decimal text.
+DECIMAL_PARAMETER = re.compile(r"DECIMAL\(([1-9]|[12][0-9]|3[0-8]), ([0-9]|[1-3][0-9])\)")
+# The LogicalTypeID code of DECIMAL; its columns also record the Arrow schema's precision and scale.
+DECIMAL_TYPE_ID = 41
+UINT128_TYPE_ID = 43
 # An `unsupported` entry whose native oracle crashes the process, or reports an internal error
 # (a message native's own text marks as unreachable), names that failure: Ladybug4j then fails
 # with the entry's stable feature instead of reproducing the defect.
 CRASH = "crash"
-NATIVE_FAILURES = {CRASH: CRASH, "internal-error": "runtime-error", "assertion": PLAIN_ERROR}
+NATIVE_FAILURES = {
+    CRASH: CRASH,
+    "internal-error": "runtime-error",
+    "assertion": PLAIN_ERROR,
+    "binder-error": "binder-error",
+}
 # The message prefix of a failed native assertion (UNREACHABLE_CODE, DASSERT).
 ASSERTION_PREFIX = "Assertion failed in file "
 UNSUPPORTED_FEATURES = {
     "LBJ-binder-unsupported-expressions",
-    "LBJ-binder-unsupported-literals",
     "LBJ-binder-unsupported-casts",
     "LBJ-binder-unsupported-types",
     "LBJ-binder-unsupported-patterns",
@@ -182,6 +199,14 @@ REQUIRED_ID_PREFIXES = [
     "param-",
     "int-width-",
     "float-",
+    "exact-literal-",
+    "exact-type-name-",
+    "exact-common-",
+    "exact-arith-",
+    "exact-cast-",
+    "exact-fold-",
+    "exact-aggregate-",
+    "exact-param-",
 ]
 
 # Task 1.1: the v0.22.1 source lines the binder port relies on, as (fact, path, text[, occurrence]);
@@ -362,7 +387,7 @@ def check_parameters(ident: str, parameters) -> dict:
         if not name or not isinstance(typed, dict) or len(typed) != 1:
             raise SystemExit(f"{ident}: parameter {name!r} needs exactly one {{type: value}}")
         ((type_name, value),) = typed.items()
-        expected = PARAMETER_TYPES.get(type_name)
+        expected = str if DECIMAL_PARAMETER.fullmatch(type_name) else PARAMETER_TYPES.get(type_name)
         if expected is None or type(value) is not expected:
             raise SystemExit(f"{ident}: parameter {name!r} has no valid {type_name} value")
         low, high = PARAMETER_RANGES.get(type_name, (None, None))
@@ -421,6 +446,7 @@ def worker(library_path: str) -> None:
 
     from lbug_capi import (
         FlatTuple,
+        arrow_formats,
         bind_parameters,
         LogicalType,
         PreparedStatement,
@@ -473,6 +499,15 @@ def worker(library_path: str) -> None:
                 type_id = lib.lbug_data_type_get_id(ctypes.byref(data_type))
                 lib.lbug_data_type_destroy(ctypes.byref(data_type))
                 columns.append({"name": string_result(lib, name.value), "typeId": type_id})
+            if any(column["typeId"] == DECIMAL_TYPE_ID for column in columns):
+                # Native's Arrow schema fails for a UINT128 column, so an entry returns decimal
+                # and UINT128 columns in separate entries.
+                if any(column["typeId"] == UINT128_TYPE_ID for column in columns):
+                    raise SystemExit("an entry may not return both DECIMAL and UINT128 columns")
+                for column, arrow in zip(columns, arrow_formats(lib, result)):
+                    if column["typeId"] == DECIMAL_TYPE_ID:
+                        precision, scale = arrow.removeprefix("d:").split(",")
+                        column["type"] = f"DECIMAL({precision}, {scale})"
             answer["columns"] = columns
             rows = []
             while len(rows) < MAX_ROWS and lib.lbug_query_result_has_next(ctypes.byref(result)):
@@ -642,8 +677,10 @@ def manifest(facts: list[dict]) -> dict:
             "Java tests bind against fixtures/native-v49/catalog/bench-schema-only-db, built "
             "from the same schema input, entries with schema int-widths against "
             "fixtures/native-v49/catalog/int-widths-schema-only-db, built from intWidthsSchema, "
-            "and entries with schema float-types against "
-            "fixtures/native-v49/catalog/float-types-schema-only-db, built from floatTypesSchema"
+            "entries with schema float-types against "
+            "fixtures/native-v49/catalog/float-types-schema-only-db, built from floatTypesSchema, "
+            "and entries with schema exact-types against "
+            "fixtures/native-v49/catalog/exact-types-schema-only-db, built from exactTypesSchema"
         ),
         "files": {
             path.name: {"sha256": sha(path), "size": path.stat().st_size}
@@ -655,6 +692,7 @@ def manifest(facts: list[dict]) -> dict:
         },
         "intWidthsSchema": list(INT_WIDTHS_SCHEMA),
         "floatTypesSchema": list(FLOAT_TYPES_SCHEMA),
+        "exactTypesSchema": list(EXACT_TYPES_SCHEMA),
         "nativeFacts": facts,
     }
 

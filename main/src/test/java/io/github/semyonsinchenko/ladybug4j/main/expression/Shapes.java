@@ -27,12 +27,16 @@ final class Shapes {
 
   /** A property column {@code <variable>.<name>}; its unique name keys the generated rows. */
   static PropertyExpression column(String variable, String name, LogicalTypeId type) {
-    return new PropertyExpression(
-        name, "_" + variable, variable, LogicalType.of(type), List.of(), null, SPAN);
+    return column(variable, name, LogicalType.of(type));
+  }
+
+  /** A property column of a complete type, such as a {@code DECIMAL(p, s)}. */
+  static PropertyExpression column(String variable, String name, LogicalType type) {
+    return new PropertyExpression(name, "_" + variable, variable, type, List.of(), null, SPAN);
   }
 
   static RandomBatch.Column generated(PropertyExpression column) {
-    return new RandomBatch.Column(column.uniqueName(), column.type().id());
+    return new RandomBatch.Column(column.uniqueName(), column.type());
   }
 
   static LiteralExpression int64(long value) {
@@ -64,6 +68,15 @@ final class Shapes {
 
   /** A call of the built-in {@code name}, resolved by its children's types. */
   static ScalarFunctionExpression call(String name, BoundExpression... children) {
+    return call(name, null, children);
+  }
+
+  /**
+   * A call of the built-in {@code name} with the result type the binder computes, as decimal
+   * arithmetic has (change 123); a {@code null} result is the overload's return type.
+   */
+  static ScalarFunctionExpression call(
+      String name, LogicalType result, BoundExpression... children) {
     List<LogicalTypeId> types = new ArrayList<>();
     for (BoundExpression child : children) {
       types.add(child.type().id());
@@ -89,10 +102,30 @@ final class Shapes {
         expressionType,
         overload,
         List.of(children),
-        LogicalType.of(overload.returnType()),
+        result != null ? result : LogicalType.of(overload.returnType()),
         !name.equals("IS_NOT_NULL") && !name.equals("IS_NULL"),
         null,
         SPAN);
+  }
+
+  /**
+   * The binder's implicit or explicit cast of {@code child} to {@code target}: the {@code CAST}
+   * overload of the two type IDs, or {@code child} itself when it already has the type.
+   */
+  static BoundExpression cast(BoundExpression child, LogicalType target) {
+    if (child.type().equals(target)) {
+      return child;
+    }
+    FunctionOverload overload =
+        REGISTRY.lookup("CAST").orElseThrow().overloads().stream()
+            .filter(
+                o ->
+                    o.parameterTypes().equals(List.of(child.type().id()))
+                        && o.returnType() == target.id())
+            .findFirst()
+            .orElseThrow(() -> new IllegalArgumentException("no CAST to " + target));
+    return new ScalarFunctionExpression(
+        ExpressionType.FUNCTION, overload, List.of(child), target, true, null, SPAN);
   }
 
   /** A typed null literal. */

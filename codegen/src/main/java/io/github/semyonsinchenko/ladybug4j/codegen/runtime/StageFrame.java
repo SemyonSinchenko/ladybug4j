@@ -61,6 +61,9 @@ public final class StageFrame {
   /** Flat node values: Boolean as 0 or 1, integers sign-extended. */
   public final long[] batchValue;
 
+  /** The high word of a two-word flat node value; unused for the others. */
+  public final long[] batchHigh;
+
   public final boolean[] batchValid;
 
   /** The surviving rows of each filter step's domain after the step. */
@@ -115,6 +118,7 @@ public final class StageFrame {
     outValidity = segments(outputs);
     outNulls = new boolean[outputs];
     batchValue = new long[batchValues];
+    batchHigh = new long[batchValues];
     batchValid = new boolean[batchValues];
     stepSelected = new long[steps];
     utf8 = segments(slots);

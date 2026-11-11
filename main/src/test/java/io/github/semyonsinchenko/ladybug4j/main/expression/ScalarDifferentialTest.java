@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
@@ -66,6 +67,18 @@ class ScalarDifferentialTest {
   private static final List<LogicalTypeId> FLOATING =
       List.of(LogicalTypeId.DOUBLE, LogicalTypeId.FLOAT);
 
+  /** The 128-bit types of change 123. */
+  private static final List<LogicalTypeId> WIDE =
+      List.of(LogicalTypeId.INT128, LogicalTypeId.UINT128);
+
+  /** A decimal of each physical width (change 123). */
+  private static final List<LogicalType> DECIMALS =
+      List.of(
+          LogicalType.decimal(4, 2),
+          LogicalType.decimal(9, 3),
+          LogicalType.decimal(18, 4),
+          LogicalType.decimal(38, 10));
+
   private record Shape(
       String name,
       BoundExpression expression,
@@ -105,14 +118,20 @@ class ScalarDifferentialTest {
     // and change 119's twenty-two; then per integer width of change 121 six comparisons in two
     // input forms, five arithmetic operators, negation, and a narrowing and a widening cast; then
     // per floating type of change 122 the same comparisons, arithmetic and negation, casts to
-    // INT8, UINT64, DOUBLE and FLOAT, and ^ over DOUBLE.
+    // INT8, UINT64, DOUBLE and FLOAT, and ^ over DOUBLE; then per 128-bit type of change 123 the
+    // same comparisons, arithmetic and negation and three casts, and per decimal width two
+    // comparisons in two input forms, +, -, %, negation, four casts from it and one to it, and *
+    // where the product's precision fits.
     assertEquals(
         TYPES.size() * (COMPARISONS.size() * 4 + 1)
             + 16
             + 22
             + INTEGER_WIDTHS.size() * (COMPARISONS.size() * 2 + 5 + 1 + 2)
             + FLOATING.size() * (COMPARISONS.size() * 2 + 5 + 1 + 4)
-            + 1,
+            + 1
+            + WIDE.size() * (COMPARISONS.size() * 2 + 5 + 1 + 3)
+            + DECIMALS.size() * (2 * 2 + 2 + 1 + 1 + 5)
+            + 3,
         shapes().size());
   }
 
@@ -200,6 +219,115 @@ class ScalarDifferentialTest {
     return shapes;
   }
 
+  /**
+   * Change 123: per 128-bit type the comparisons unflat and flat, the checked arithmetic, the
+   * negation and casts to INT64, DOUBLE and the other 128-bit type; per decimal width comparisons,
+   * the arithmetic over the binder's result types and operand casts, negation, rescaling casts with
+   * ties, casts to INT64, DOUBLE and UINT128, and a cast from INT64. The values reach each type's
+   * extremes and the carries between the 64-bit words, so overflow errors and their row order are
+   * compared too.
+   */
+  private static List<Shape> exactShapes() {
+    List<Shape> shapes = new ArrayList<>();
+    for (LogicalTypeId type : WIDE) {
+      PropertyExpression a = column("u", "a", type);
+      PropertyExpression b = column("u", "b", type);
+      PropertyExpression f = column("f", "a", type);
+      for (String comparison : COMPARISONS) {
+        shapes.add(
+            new Shape(
+                comparison + " " + type + " unflat-unflat",
+                call(comparison, a, b),
+                List.of(a, b),
+                List.of(),
+                false));
+        shapes.add(
+            new Shape(
+                comparison + " " + type + " flat-unflat",
+                call(comparison, f, a),
+                List.of(a),
+                List.of(f),
+                false));
+      }
+      for (String operator : List.of("+", "-", "*", "/", "%")) {
+        shapes.add(
+            new Shape(
+                operator + " " + type, call(operator, a, b), List.of(a, b), List.of(), false));
+      }
+      shapes.add(new Shape("NEGATE " + type, call("NEGATE", a), List.of(a), List.of(), false));
+      String other = type == LogicalTypeId.INT128 ? "TO_UINT128" : "TO_INT128";
+      for (String cast : List.of("TO_INT64", "TO_DOUBLE", other)) {
+        shapes.add(new Shape(cast + " " + type, call(cast, a), List.of(a), List.of(), false));
+      }
+    }
+    for (LogicalType type : DECIMALS) {
+      LogicalType.DecimalTypeInfo info = (LogicalType.DecimalTypeInfo) type.extraTypeInfo();
+      int p = info.precision();
+      int s = info.scale();
+      PropertyExpression a = column("u", "a", type);
+      PropertyExpression b = column("u", "b", type);
+      PropertyExpression f = column("f", "a", type);
+      for (String comparison : List.of("LESS_THAN", "EQUALS")) {
+        shapes.add(
+            new Shape(
+                comparison + " " + type + " unflat-unflat",
+                call(comparison, a, b),
+                List.of(a, b),
+                List.of(),
+                false));
+        shapes.add(
+            new Shape(
+                comparison + " " + type + " flat-unflat",
+                call(comparison, f, a),
+                List.of(a),
+                List.of(f),
+                false));
+      }
+      // Native resultingParams of + and - over two equal types: one more digit and one more
+      // decimal place below precision 38, the operands' type at 38.
+      LogicalType sum = p < 38 ? LogicalType.decimal(p + 1, s + 1) : type;
+      for (String operator : List.of("+", "-")) {
+        shapes.add(
+            new Shape(
+                operator + " " + type,
+                call(operator, sum, Shapes.cast(a, sum), Shapes.cast(b, sum)),
+                List.of(a, b),
+                List.of(),
+                false));
+      }
+      if (2 * p + 1 <= 38) {
+        shapes.add(
+            new Shape(
+                "* " + type,
+                call("*", LogicalType.decimal(2 * p + 1, 2 * s), a, b),
+                List.of(a, b),
+                List.of(),
+                false));
+      }
+      shapes.add(new Shape("% " + type, call("%", type, a, b), List.of(a, b), List.of(), false));
+      shapes.add(
+          new Shape("NEGATE " + type, call("NEGATE", type, a), List.of(a), List.of(), false));
+      for (LogicalType target :
+          List.of(
+              LogicalType.INT64,
+              LogicalType.of(LogicalTypeId.DOUBLE),
+              LogicalType.of(LogicalTypeId.UINT128),
+              LogicalType.decimal(p, s - 1))) {
+        shapes.add(
+            new Shape(
+                "CAST " + type + " AS " + target,
+                Shapes.cast(a, target),
+                List.of(a),
+                List.of(),
+                false));
+      }
+      PropertyExpression x = column("u", "x", LogicalTypeId.INT64);
+      shapes.add(
+          new Shape("CAST INT64 AS " + type, Shapes.cast(x, type), List.of(x), List.of(), false));
+    }
+    return shapes;
+  }
+
   @Test
   void aDeliberatelyFlippedOperatorFailsTheDifferential() {
     PropertyExpression a = column("u", "a", LogicalTypeId.INT64);
@@ -242,6 +370,7 @@ class ScalarDifferentialTest {
     List<Shape> shapes = new ArrayList<>();
     shapes.addAll(integerWidthShapes());
     shapes.addAll(floatingShapes());
+    shapes.addAll(exactShapes());
     for (LogicalTypeId type : TYPES) {
       PropertyExpression a = column("u", "a", type);
       PropertyExpression b = column("u", "b", type);

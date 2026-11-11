@@ -159,14 +159,26 @@ public final class VectorLayout {
 
   /**
    * The nullable execution layout of a physical type: bit-packed booleans, fixed widths from the
-   * contract table (16-byte little-endian two's complement for {@code INT128}, low word first),
-   * UTF-8 strings, and internal IDs. Every other physical type gets an unsupported layout named
-   * after it: a nested physical type ID alone never supplies its child layouts.
+   * contract table (16 little-endian bytes for {@code INT128} and {@code UINT128}, low word first,
+   * the high word signed for {@code INT128}), UTF-8 strings, and internal IDs. Every other physical
+   * type gets an unsupported layout named after it: a nested physical type ID alone never supplies
+   * its child layouts.
    */
   public static VectorLayout forPhysicalType(PhysicalTypeId type) {
     return switch (type) {
       case BOOL -> booleanLayout(true);
-      case INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, INT128, DOUBLE, FLOAT ->
+      case INT64,
+          INT32,
+          INT16,
+          INT8,
+          UINT64,
+          UINT32,
+          UINT16,
+          UINT8,
+          INT128,
+          UINT128,
+          DOUBLE,
+          FLOAT ->
           fixedWidth(type.width(), true);
       case STRING -> utf8(true);
       case INTERNAL_ID -> internalId();
@@ -174,7 +186,6 @@ public final class VectorLayout {
           INTERVAL,
           ALP_EXCEPTION_FLOAT,
           ALP_EXCEPTION_DOUBLE,
-          UINT128,
           JSON,
           LIST,
           ARRAY,

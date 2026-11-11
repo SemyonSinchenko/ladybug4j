@@ -9,9 +9,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import io.github.semyonsinchenko.ladybug4j.common.testing.TestVectors;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -34,6 +37,13 @@ class ExpressionAllocationBudgetTest {
   private static final ExpressionDescription BOOL = ref(LogicalTypeId.BOOL, 0, 3);
   private static final ExpressionDescription ID = ref(LogicalTypeId.INTERNAL_ID, 0, 4);
   private static final ExpressionDescription OTHER_ID = ref(LogicalTypeId.INTERNAL_ID, 0, 5);
+
+  /** Change 123: an INT128 column and a DECIMAL(38, 10) column, both 16 bytes per row. */
+  private static final LogicalType INT128_TYPE = LogicalType.of(LogicalTypeId.INT128);
+
+  private static final LogicalType DECIMAL_38 = LogicalType.decimal(38, 10);
+  private static final ExpressionDescription INT128 = Descriptions.ref(INT128_TYPE, 0, 6);
+  private static final ExpressionDescription DECIMAL = Descriptions.ref(DECIMAL_38, 0, 7);
 
   private record Case(String name, ExpressionDescription description, int views, boolean filter) {}
 
@@ -59,6 +69,32 @@ class ExpressionAllocationBudgetTest {
           new Case("INT64 / literal", call("/", INT64, literal(LogicalTypeId.INT64, 7L)), 3, false),
           new Case("INT64 % literal", call("%", INT64, literal(LogicalTypeId.INT64, 7L)), 3, false),
           new Case("NEGATE", call("NEGATE", INT64), 2, false),
+          new Case("INT128 + INT128", call("+", INT128, INT128), 3, false),
+          new Case(
+              "INT128 * literal",
+              call(
+                  "*",
+                  INT128,
+                  literal(
+                      LogicalTypeId.INT128,
+                      new io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128(3, 0))),
+              3,
+              false),
+          new Case("INT128 / INT128", call("/", INT128, INT128), 3, false),
+          new Case("NEGATE INT128", call("NEGATE", INT128), 2, false),
+          new Case(
+              "DECIMAL(38, 10) + DECIMAL(38, 10)",
+              Descriptions.call("+", DECIMAL_38, DECIMAL, DECIMAL),
+              3,
+              false),
+          new Case(
+              "DECIMAL(38, 10) - DECIMAL(38, 10)",
+              Descriptions.call("-", DECIMAL_38, DECIMAL, DECIMAL),
+              3,
+              false),
+          new Case(
+              "DECIMAL(38, 10) % DECIMAL(38, 10)",
+              Descriptions.call("%", DECIMAL_38, DECIMAL, DECIMAL), 3, false),
           // Two alternatives and an ELSE: per batch, the branch views it reads, the WHEN results,
           // the THEN result, and the writer's output view.
           new Case(
@@ -152,6 +188,21 @@ class ExpressionAllocationBudgetTest {
       batch.add(chunk, TestVectors.bools(state, batch.governor, batch.scope, bools));
       batch.add(chunk, TestVectors.ids(state, batch.governor, batch.scope, tables, offsets));
       batch.add(chunk, TestVectors.ids(state, batch.governor, batch.scope, offsets, tables));
+      // Non-zero values with both words in use, so no division fails and the carries are real.
+      for (int column = 0; column < 2; column++) {
+        ValueVector wide =
+            ValueVector.allocate(
+                VectorLayout.fixedWidth(16, true), rows, state, batch.governor, batch.scope);
+        for (int i = 0; i < rows; i++) {
+          if (i % 9 == 0) {
+            wide.setNull(i);
+          } else {
+            wide.setInt128(i, -1L - i, i % 2);
+          }
+        }
+        wide.setBaseAndCount(0, rows);
+        batch.add(chunk, wide);
+      }
       int[] positions = new int[rows / 2];
       for (int i = 0; i < positions.length; i++) {
         positions[i] = 2 * i + 1;

@@ -20,6 +20,9 @@ from ladybug4j import _bridge, _jvm
 
 ITERATIONS = 50
 BULK_QUERY = "MATCH (b:bulk) RETURN b.id"
+# Every batch of a narrow decimal is widened into an export-owned decimal128 buffer.
+WIDENED_QUERY = "MATCH (b:bulk) RETURN CAST(b.id AS DECIMAL(18, 2))"
+QUERIES = pytest.mark.parametrize("query", [BULK_QUERY, WIDENED_QUERY], ids=["int64", "widened-decimal"])
 
 
 @pytest.fixture(scope="module")
@@ -65,12 +68,13 @@ def test_an_ordered_result_keeps_its_order_across_batches_and_workers(jvm):
         assert baselines(database) == baseline
 
 
-def test_arrays_and_stream_released_in_random_order(bulk):
+@QUERIES
+def test_arrays_and_stream_released_in_random_order(bulk, query):
     rng = random.Random(3901)
     baseline = baselines(bulk)
     connection = ladybug4j.Connection(bulk)
     for _ in range(ITERATIONS):
-        result = connection.execute(BULK_QUERY)
+        result = connection.execute(query)
         owners: list = read_batches(result) + [result]
         assert len(owners) > 2
         rng.shuffle(owners)
@@ -83,13 +87,14 @@ def test_arrays_and_stream_released_in_random_order(bulk):
         assert baselines(bulk) == baseline
 
 
-def test_arrays_released_from_foreign_threads(bulk, jvm):
+@QUERIES
+def test_arrays_released_from_foreign_threads(bulk, jvm, query):
     rng = random.Random(3902)
     baseline = baselines(bulk)
     problems = logged_problems(jvm)
     connection = ladybug4j.Connection(bulk)
     for _ in range(ITERATIONS):
-        with connection.execute(BULK_QUERY) as result:
+        with connection.execute(query) as result:
             batches = read_batches(result)
         rng.shuffle(batches)
         handoff = [batches[index::4] for index in range(4)]
@@ -109,11 +114,12 @@ def test_arrays_released_from_foreign_threads(bulk, jvm):
     assert logged_problems(jvm) == problems
 
 
-def test_arrays_released_only_by_garbage_collection(bulk):
+@QUERIES
+def test_arrays_released_only_by_garbage_collection(bulk, query):
     baseline = baselines(bulk)
     connection = ladybug4j.Connection(bulk)
     for _ in range(ITERATIONS):
-        table = connection.execute(BULK_QUERY).get_as_arrow()
+        table = connection.execute(query).get_as_arrow()
         chunks = table.column(0).chunks
         cycle = [table, chunks]
         cycle.append(cycle)
@@ -129,13 +135,14 @@ def cancel_quietly(result: ladybug4j.QueryResult) -> None:
         assert error.code == "LBJ-client-stale-handle", error
 
 
-def test_cancellation_during_a_batch_read(bulk):
+@QUERIES
+def test_cancellation_during_a_batch_read(bulk, query):
     rng = random.Random(3904)
     baseline = baselines(bulk)
     connection = ladybug4j.Connection(bulk)
     outcomes = set()
     for _ in range(ITERATIONS):
-        result = connection.execute(BULK_QUERY)
+        result = connection.execute(query)
         canceller = threading.Timer(rng.uniform(0, 0.01), cancel_quietly, args=(result,))
         canceller.start()
         try:

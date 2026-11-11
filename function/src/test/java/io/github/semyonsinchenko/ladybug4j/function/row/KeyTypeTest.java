@@ -11,7 +11,7 @@ import java.util.EnumSet;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-/** The one key-type admission: the 13 admitted physical types, the 11 rejected, and the mapping. */
+/** The one key-type admission: the 15 admitted physical types, the 9 rejected, and the mapping. */
 class KeyTypeTest {
 
   @Test
@@ -36,11 +36,9 @@ class KeyTypeTest {
     for (PhysicalTypeId type :
         new PhysicalTypeId[] {
           PhysicalTypeId.ANY,
-          PhysicalTypeId.INT128,
           PhysicalTypeId.INTERVAL,
           PhysicalTypeId.ALP_EXCEPTION_FLOAT,
           PhysicalTypeId.ALP_EXCEPTION_DOUBLE,
-          PhysicalTypeId.UINT128,
           PhysicalTypeId.JSON,
           PhysicalTypeId.LIST,
           PhysicalTypeId.ARRAY,
@@ -67,8 +65,9 @@ class KeyTypeTest {
         assertEquals(type, key.physicalType());
       }
     }
-    assertEquals(13, admitted);
-    assertEquals(11, rejected);
+    // Change 123 admits INT128 and UINT128.
+    assertEquals(15, admitted);
+    assertEquals(9, rejected);
     assertEquals(PhysicalTypeId.values().length, admitted + rejected);
     assertEquals(EnumSet.allOf(PhysicalTypeId.class).size(), admitted + rejected);
   }

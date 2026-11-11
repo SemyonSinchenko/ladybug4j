@@ -201,7 +201,7 @@ The system SHALL decode the version-49 extra type information of `DECIMAL`, `LIS
 
 #### Scenario: Bounded scalar extra info is decoded
 - **WHEN** a property declares `DECIMAL(18, 3)`
-- **THEN** its decoded type is `DECIMAL(18, 3)` with physical type `INT64`, and the property stays unsupported for scanning and binding
+- **THEN** its decoded type is `DECIMAL(18, 3)` with physical type `INT64`, and the property scans and binds with that type
 
 #### Scenario: Nested type frame is decoded
 - **WHEN** a property type frame declares a list, array, struct, map, or union type, including one nested inside another

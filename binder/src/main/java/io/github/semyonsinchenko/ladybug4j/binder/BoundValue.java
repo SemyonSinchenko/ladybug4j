@@ -1,6 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingText;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
@@ -11,9 +13,10 @@ import java.util.Objects;
 
 /**
  * A typed constant of a bound literal, in its physical form: integers as a typed {@code long},
- * {@code INT128} as two {@code long} words, {@code DOUBLE} and {@code FLOAT} as their exact bits,
- * {@code DATE} as {@code int} days since 1970-01-01, {@code BOOL} as {@code boolean}, and strings
- * as validated immutable UTF-8 constants. No variant holds a {@link String} value.
+ * {@code INT128}, {@code UINT128} and decimals as two {@code long} words, {@code DOUBLE} and {@code
+ * FLOAT} as their exact bits, {@code DATE} as {@code int} days since 1970-01-01, {@code BOOL} as
+ * {@code boolean}, and strings as validated immutable UTF-8 constants. No variant holds a {@link
+ * String} value.
  *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  */
@@ -87,6 +90,54 @@ public sealed interface BoundValue {
           .shiftLeft(64)
           .or(BigInteger.valueOf(low).and(BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE)))
           .toString();
+    }
+  }
+
+  /**
+   * A {@code UINT128} constant as its words: the value is {@code unsigned(high)·2^64 +
+   * unsigned(low)}.
+   */
+  record Uint128Value(long low, long high) implements BoundValue {
+    /** The words of {@code value}, which must lie in the {@code UINT128} range. */
+    static Uint128Value of(BigInteger value) {
+      if (value.signum() < 0 || value.bitLength() > 128) {
+        throw new IllegalArgumentException("UINT128 value out of range: " + value);
+      }
+      return new Uint128Value(value.longValue(), value.shiftRight(64).longValue());
+    }
+
+    @Override
+    public String render() {
+      return Int128Math.toUnsignedString(low, high);
+    }
+  }
+
+  /**
+   * A {@code DECIMAL(p, s)} constant: its scaled integer {@code value · 10^s} as two's complement
+   * words, for every precision, and its type. Native renders the integer with a point {@code s}
+   * digits from the end.
+   */
+  record DecimalValue(long low, long high, LogicalType type) implements BoundValue {
+    public DecimalValue {
+      Objects.requireNonNull(type, "type");
+      if (!(type.extraTypeInfo() instanceof LogicalType.DecimalTypeInfo)) {
+        throw new IllegalArgumentException(type + " is not a decimal type");
+      }
+    }
+
+    /** The decimal's scale. */
+    public int scale() {
+      return ((LogicalType.DecimalTypeInfo) type.extraTypeInfo()).scale();
+    }
+
+    /** The decimal's precision. */
+    public int precision() {
+      return ((LogicalType.DecimalTypeInfo) type.extraTypeInfo()).precision();
+    }
+
+    @Override
+    public String render() {
+      return Int128Math.toDecimalString(low, high, scale());
     }
   }
 

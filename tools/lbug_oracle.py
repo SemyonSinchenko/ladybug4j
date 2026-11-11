@@ -1,7 +1,7 @@
 """Shared access to the released Ladybug v0.22.1 `liblbug` oracle for fixture generators.
 
 Stdlib-only and offline-safe: the pinned release assets (URL, size, SHA-256) of the
-library and of the `lbug_cli` shell, the library's download/extraction cache, the benchmark, integer-width and floating-type schema DDL, and the restricted YAML corpus reader.
+library and of the `lbug_cli` shell, the library's download/extraction cache, the benchmark, integer-width, floating-type and exact-numeric schema DDL, and the restricted YAML corpus reader.
 The ctypes C API layouts live in lbug_capi.py so that `--check` paths never import ctypes.
 """
 
@@ -56,6 +56,17 @@ INT_WIDTHS_SCHEMA = [
 FLOAT_TYPES_SCHEMA = [
     "CREATE NODE TABLE T(id SERIAL, i64 INT64, i32 INT32, i8 INT8, u64 UINT64, f FLOAT, "
     "d DOUBLE, PRIMARY KEY(id));",
+]
+
+# The exact-numeric schema (change 123): one node table with DECIMAL properties of every physical
+# width and the precisions and scales the binder scenarios name, INT128, UINT128, integer and
+# DOUBLE properties. Binder corpus entries name it as `schema: exact-types`, and the catalog
+# fixture exact-types-schema-only-db is built from the same statements.
+EXACT_TYPES_SCHEMA = [
+    "CREATE NODE TABLE T(id SERIAL, i64 INT64, i32 INT32, i8 INT8, u64 UINT64, dbl DOUBLE, "
+    "h INT128, u UINT128, d DECIMAL(18, 3), d4 DECIMAL(4, 1), d9 DECIMAL(9, 2), "
+    "d38 DECIMAL(38, 10), a DECIMAL(10, 2), b DECIMAL(6, 4), c DECIMAL(12, 4), "
+    "e DECIMAL(20, 2), g DECIMAL(38, 20), s2 DECIMAL(18, 2), PRIMARY KEY(id));",
 ]
 
 

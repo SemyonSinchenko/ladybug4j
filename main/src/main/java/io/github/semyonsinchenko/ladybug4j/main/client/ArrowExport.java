@@ -83,11 +83,27 @@ public final class ArrowExport {
     /** Views of the result batches' own buffers. */
     ZERO_COPY,
     /** One copy per exported batch, counted as {@code CopyReason.INTEROP}. */
-    INTEROP
+    INTEROP,
+    /**
+     * Views for a {@code DECIMAL} of precision above 18, whose values are 16 bytes; a narrower
+     * decimal's 2-, 4- or 8-byte values are sign-extended into 16-byte {@code decimal128} values,
+     * one copy per exported batch, counted as {@code CopyReason.DECIMAL_WIDENING}.
+     */
+    DECIMAL_WIDENING
   }
 
-  /** The export of one logical type: its C Data format string, Arrow type, and copy class. */
+  /**
+   * The export of one logical type: its C Data format string, Arrow type, and copy class. The bare
+   * {@code DECIMAL} mapping has the format {@code d:p,s} and no Arrow type, because both need the
+   * precision and scale; {@link #mapping(LogicalType)} gives a decimal's own.
+   */
   public record Mapping(String format, ArrowType arrowType, Copy copy) {}
+
+  /** Native {@code ArrowConverter} exports every decimal as {@code decimal128(p, s)}. */
+  private static final int DECIMAL_BIT_WIDTH = 128;
+
+  /** The largest precision whose decimal values are narrower than 16 bytes. */
+  private static final int WIDENED_PRECISION = 18;
 
   private static final BufferAllocator ALLOCATOR = new RootAllocator(Long.MAX_VALUE);
 
@@ -112,7 +128,9 @@ public final class ArrowExport {
       case UINT16 -> new Mapping("S", new ArrowType.Int(16, false), Copy.ZERO_COPY);
       case UINT8 -> new Mapping("C", new ArrowType.Int(8, false), Copy.ZERO_COPY);
       // Native ArrowConverter exports INT128 as decimal128(38, 0): the same 16 bytes.
-      case INT128 -> new Mapping("d:38,0", new ArrowType.Decimal(38, 0, 128), Copy.ZERO_COPY);
+      case INT128 ->
+          new Mapping("d:38,0", new ArrowType.Decimal(38, 0, DECIMAL_BIT_WIDTH), Copy.ZERO_COPY);
+      case DECIMAL -> new Mapping("d:p,s", null, Copy.DECIMAL_WIDENING);
       case DOUBLE ->
           new Mapping(
               "g", new ArrowType.FloatingPoint(FloatingPointPrecision.DOUBLE), Copy.ZERO_COPY);
@@ -133,7 +151,7 @@ public final class ArrowExport {
           TIMESTAMP_NS,
           TIMESTAMP_TZ,
           INTERVAL,
-          DECIMAL,
+          // Native ArrowConverter has no UINT128 export either.
           UINT128,
           BLOB,
           LIST,
@@ -149,11 +167,27 @@ public final class ArrowExport {
   }
 
   /**
+   * The export mapping of the scalar {@code type}, a decimal's with its own precision and scale, or
+   * {@code null} when the type is not exportable as a scalar column.
+   */
+  public static Mapping mapping(LogicalType type) {
+    if (type.extraTypeInfo() instanceof LogicalType.DecimalTypeInfo decimal) {
+      return new Mapping(
+          "d:" + decimal.precision() + "," + decimal.scale(),
+          new ArrowType.Decimal(decimal.precision(), decimal.scale(), DECIMAL_BIT_WIDTH),
+          decimal.precision() > WIDENED_PRECISION ? Copy.ZERO_COPY : Copy.DECIMAL_WIDENING);
+    }
+    return mapping(type.id());
+  }
+
+  /**
    * Checks that every column of {@code names} and the complete {@code types} has an export mapping:
    * a scalar mapping, or a query-admitted nested type - {@code LIST} ({@code +l}), {@code ARRAY}
    * ({@code +w:<size>}), {@code STRUCT} ({@code +s}), {@code MAP} ({@code +m}) or {@code UNION}
    * ({@code +ud:i,...}) - whose descendants all have mappings, or a query-admitted top-level {@code
-   * NODE} or {@code REL} value ({@code +s} of its fields).
+   * NODE} or {@code REL} value ({@code +s} of its fields). A {@code DECIMAL} or {@code UINT128}
+   * descendant has no mapping: nested values cross without a copy, and a nested decimal would need
+   * its widening.
    *
    * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException {@code
    *     LBJ-main-arrow-export-type} naming the first column without one
@@ -162,8 +196,11 @@ public final class ArrowExport {
     for (int c = 0; c < names.size(); c++) {
       LogicalType type = types.get(c);
       boolean nested = isNested(type);
-      boolean exportable =
-          nested ? TypeAdmission.isQueryAdmitted(type) : mapping(type.id()) != null;
+      boolean exportable = nested ? TypeAdmission.isQueryAdmitted(type) : mapping(type) != null;
+      if (nested && exportable) {
+        // Throws for a descendant without a mapping.
+        field(names.get(c), names.get(c), type, false);
+      }
       if (!exportable) {
         throw Placeholder.fail(
             MainContracts.ARROW_EXPORT_TYPE,
@@ -295,7 +332,12 @@ public final class ArrowExport {
         yield new Field(
             name, FieldType.nullable(new ArrowType.Union(UnionMode.Dense, typeIds)), children);
       }
-      case LogicalType.DecimalTypeInfo decimal -> throw unmapped(column, type);
+      case LogicalType.DecimalTypeInfo decimal -> {
+        if (inside) {
+          throw unmapped(column, type);
+        }
+        yield new Field(name, FieldType.nullable(mapping(type).arrowType()), null);
+      }
       case LogicalType.None none -> leaf(column, name, type.id(), inside);
     };
   }
@@ -360,7 +402,7 @@ public final class ArrowExport {
 
   private static Field leaf(String column, String name, LogicalTypeId type, boolean inside) {
     Mapping mapping = mapping(type);
-    if (mapping == null) {
+    if (mapping == null || mapping.arrowType() == null) {
       throw unmapped(column, LogicalType.of(type));
     }
     if (type == LogicalTypeId.INTERNAL_ID) {
@@ -650,14 +692,16 @@ public final class ArrowExport {
       ResultStreamReader.Column exported =
           switch (column.form()) {
             case FIXED ->
-                new ResultStreamReader.Column(
-                    fixedLayout(column.width(), types.get(c).id()),
-                    column.validity(),
-                    column.values(),
-                    null,
-                    null,
-                    null,
-                    0);
+                column.width() < DECIMAL_BYTES && types.get(c).id() == LogicalTypeId.DECIMAL
+                    ? widenedDecimals(column, rows, into)
+                    : new ResultStreamReader.Column(
+                        fixedLayout(column.width(), types.get(c).id()),
+                        column.validity(),
+                        column.values(),
+                        null,
+                        null,
+                        null,
+                        0);
             case BOOLEAN -> {
               PublishedBuffer bits = into.allocate(bitmapBytes(rows));
               packBits(column.values().segment(), bits.segment(), rows);
@@ -689,6 +733,50 @@ public final class ArrowExport {
       columns.add(exported);
     }
     return new ResultStreamReader.Table(rows, columns);
+  }
+
+  private static final int DECIMAL_BYTES = 16;
+
+  /**
+   * A narrow decimal column's values sign-extended into an export-owned buffer of 16-byte {@code
+   * decimal128} values, counted as a decimal-widening copy; the validity stays the batch's own.
+   * Null rows widen whatever bytes they hold, which consumers never read.
+   */
+  private static ResultStreamReader.Column widenedDecimals(
+      ResultBatch.PublishedColumn column, long rows, ExportedResult.Batch into) {
+    long bytes = MemorySizes.checkedMultiply(rows, DECIMAL_BYTES);
+    PublishedBuffer wide = into.allocate(Math.max(1, bytes));
+    MemorySegment from = column.values().segment();
+    MemorySegment to = wide.segment();
+    switch (column.width()) {
+      case Long.BYTES -> {
+        for (long row = 0; row < rows; row++) {
+          long value = from.get(NativeLayouts.LE_LONG, row << 3);
+          to.set(NativeLayouts.LE_LONG, row << 4, value);
+          to.set(NativeLayouts.LE_LONG, (row << 4) + 8, value >> 63);
+        }
+      }
+      case Integer.BYTES -> {
+        for (long row = 0; row < rows; row++) {
+          long value = from.get(NativeLayouts.LE_INT, row << 2);
+          to.set(NativeLayouts.LE_LONG, row << 4, value);
+          to.set(NativeLayouts.LE_LONG, (row << 4) + 8, value >> 63);
+        }
+      }
+      case Short.BYTES -> {
+        for (long row = 0; row < rows; row++) {
+          long value = from.get(NativeLayouts.LE_SHORT, row << 1);
+          to.set(NativeLayouts.LE_LONG, row << 4, value);
+          to.set(NativeLayouts.LE_LONG, (row << 4) + 8, value >> 63);
+        }
+      }
+      default ->
+          throw new IllegalStateException(
+              "a DECIMAL result column has values of " + column.width() + " bytes");
+    }
+    into.recordDecimalWideningCopy(bytes);
+    return new ResultStreamReader.Column(
+        ResultStreamReader.Layout.FIXED_16, column.validity(), wide, null, null, null, 0);
   }
 
   /**

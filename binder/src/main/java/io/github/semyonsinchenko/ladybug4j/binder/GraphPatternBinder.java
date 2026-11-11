@@ -135,7 +135,6 @@ final class GraphPatternBinder {
       PropertyExpression lhs =
           expressions.nodeOrRelProperty(node.snapshot(), entry.key(), pattern.span());
       BoundExpression rhs = expressions.bind(entry.value());
-      ExpressionBinder.requireNotResultOnly(rhs, "inline property map value");
       expressions.requireBenchmarkType(lhs, "inline property map");
       rhs = expressions.forceCast(rhs, lhs.type());
       node.propertyData.putIfAbsent(
@@ -281,7 +280,6 @@ final class GraphPatternBinder {
       PropertyExpression lhs =
           expressions.nodeOrRelProperty(rel.snapshot(), entry.key(), pattern.span());
       BoundExpression rhs = expressions.bind(entry.value());
-      ExpressionBinder.requireNotResultOnly(rhs, "inline property map value");
       expressions.requireBenchmarkType(lhs, "inline property map");
       rhs = expressions.implicitCast(rhs, lhs.type());
       rel.propertyData.putIfAbsent(
@@ -338,7 +336,6 @@ final class GraphPatternBinder {
         PropertyExpression lhs =
             expressions.nodeOrRelProperty(comprehensionRel.snapshot(), entry.key(), pattern.span());
         BoundExpression rhs = expressions.bind(entry.value());
-        ExpressionBinder.requireNotResultOnly(rhs, "inline property map value");
         expressions.requireBenchmarkType(lhs, "inline property map");
         rhs = expressions.implicitCast(rhs, lhs.type());
         if (relPredicate != null) {

@@ -24,7 +24,8 @@ public final class ExpressionContracts {
               + " the implemented overloads (the six comparisons over BOOL, every integer width,"
               + " DATE, STRING, INTERNAL_ID, and query-admitted LIST, ARRAY, STRUCT, MAP and UNION"
               + " values, three-valued AND, OR and NOT, IS NULL, IS NOT NULL, CONTAINS, checked +,"
-              + " -, *, /, % and negation and the casts of every integer width, string-to-date"
+              + " -, *, /, % and negation and the casts of every integer width, INT128, UINT128"
+              + " and DECIMAL(p, s) comparisons, arithmetic and casts, string-to-date"
               + " conversion, the"
               + " list functions of change 109, and the struct, map and union functions of change"
               + " 112, where map keys and values keep fixed-width nulls, extracting an inactive"
@@ -61,8 +62,9 @@ public final class ExpressionContracts {
           "ExecutionParameters",
           "LBJ-expression-execution-parameters",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "one execution's parameter values by index as literal constants (BOOL, INT64, DATE days,"
-              + " UTF-8 STRING, null), resolved once per evaluator into a flat literal");
+          "one execution's parameter values by index as literal constants (BOOL, every integer"
+              + " width, INT128 and decimals as two words, DOUBLE, FLOAT, DATE days, UTF-8 STRING,"
+              + " null), resolved once per evaluator into a flat literal");
 
   /** Input vector position. */
   public static final SupportEntry DATA_POS =

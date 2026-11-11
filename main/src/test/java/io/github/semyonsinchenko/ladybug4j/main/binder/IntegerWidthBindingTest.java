@@ -11,9 +11,11 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
@@ -94,19 +96,32 @@ class IntegerWidthBindingTest {
   }
 
   @Test
-  void aCommonTypeOutsideTheQueryTypesNamesIt() {
-    for (String query : List.of("MATCH (n:T) RETURN n.u64 = 5", "MATCH (n:T) RETURN n.u64 + 1")) {
-      UnsupportedFeatureException e = rejected(query);
-      assertEquals("LBJ-binder-unsupported-types", e.diagnosticId(), query);
-      assertTrue(e.getMessage().contains("INT128"), e.getMessage());
-    }
+  void aUint64WithAnInt64CombinesToInt128() {
+    // Change 123: the INT128 common type is a query type, so both operands are cast to it.
+    BoundStatement bound =
+        Binder.bind(
+            BinderFixtures.parse("MATCH (n:T) RETURN n.u64 + 1"),
+            BinderFixtures.intWidthsSnapshot(),
+            REGISTRY,
+            TestConstants.evaluator());
+    assertEquals(
+        LogicalType.of(LogicalTypeId.INT128), bound.statementResult().columns().getFirst().type());
   }
 
   @Test
-  void anUnsignedSumNamesItsUint128Result() {
-    UnsupportedFeatureException e = rejected("MATCH (n:T) RETURN SUM(n.u16)");
-    assertEquals("LBJ-binder-unsupported-types", e.diagnosticId());
-    assertTrue(e.getMessage().contains("UINT128"), e.getMessage());
+  void anUnsignedSumIsUint128() {
+    // Change 123: UINT128 is a query type, so an unsigned sum binds.
+    assertEquals(
+        LogicalType.of(LogicalTypeId.UINT128),
+        Binder.bind(
+                BinderFixtures.parse("MATCH (n:T) RETURN SUM(n.u16)"),
+                BinderFixtures.intWidthsSnapshot(),
+                REGISTRY,
+                TestConstants.evaluator())
+            .statementResult()
+            .columns()
+            .getFirst()
+            .type());
   }
 
   @Test
@@ -116,7 +131,6 @@ class IntegerWidthBindingTest {
             "RETURN CAST('1' AS INT8)",
             "RETURN CAST(1 AS STRING)",
             "RETURN CAST(1.5 AS STRING)",
-            "RETURN CAST(1 AS INT128)",
             "RETURN to_int8('1')")) {
       assertEquals("LBJ-binder-unsupported-casts", rejected(query).diagnosticId(), query);
     }

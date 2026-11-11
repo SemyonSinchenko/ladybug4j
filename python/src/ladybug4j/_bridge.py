@@ -194,6 +194,13 @@ def _set_parameter(session: Session, handle: int, kind: str, name: str, value: o
         call(lambda: java.setBoolParameter(handle, name, value))
     elif kind == "int64":
         call(lambda: java.setInt64Parameter(handle, name, value))
+    elif kind == "int128":
+        low, high = _words(value)
+        call(lambda: java.setInt128Parameter(handle, name, low, high))
+    elif kind == "decimal":
+        unscaled, precision, scale = value
+        low, high = _words(unscaled)
+        call(lambda: java.setDecimalParameter(handle, name, low, high, precision, scale))
     elif kind == "double":
         call(lambda: java.setDoubleParameter(handle, name, value))
     elif kind == "date":
@@ -202,6 +209,14 @@ def _set_parameter(session: Session, handle: int, kind: str, name: str, value: o
         call(lambda: java.setStringParameter(handle, name, value))
     else:
         raise ValueError(f"unknown parameter kind {kind!r}")
+
+
+def _words(value: int) -> tuple[int, int]:
+    """The signed 64-bit low and high words of a 128-bit two's complement integer."""
+    low = value & 0xFFFF_FFFF_FFFF_FFFF
+    if low >= 1 << 63:
+        low -= 1 << 64
+    return low, value >> 64
 
 
 def open_parameter_sets(session: Session) -> int:

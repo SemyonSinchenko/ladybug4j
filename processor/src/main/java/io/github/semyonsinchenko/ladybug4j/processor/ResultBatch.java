@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
@@ -11,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import java.lang.foreign.MemorySegment;
+import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -253,14 +255,37 @@ public final class ResultBatch implements AutoCloseable {
   }
 
   /**
-   * The exact value of an {@code INT128} column. Allocates per call; for API and diagnostic
+   * The exact value of an {@code INT128} or {@code UINT128} column, or the scaled integer of a
+   * {@code DECIMAL} column of precision above 18. Allocates per call; for API and diagnostic
    * callers, while value loops use {@link #getInt128Low} and {@link #getInt128High}.
    */
   public BigInteger getBigInteger(int row, int column) {
     long local = checkRow(row);
     long low = rows.int128LowAt(local, column);
     long high = rows.int128HighAt(local, column);
-    return BigInteger.valueOf(high).shiftLeft(64).or(BigInteger.valueOf(low).and(LOW_WORD));
+    BigInteger highPart =
+        types.get(column).id() == LogicalTypeId.UINT128
+            ? new BigInteger(Long.toUnsignedString(high))
+            : BigInteger.valueOf(high);
+    return highPart.shiftLeft(64).or(BigInteger.valueOf(low).and(LOW_WORD));
+  }
+
+  /**
+   * The exact value of a {@code DECIMAL(p, s)} column of any precision, at scale {@code s}.
+   * Allocates per call; for API and diagnostic callers.
+   *
+   * @throws IllegalStateException if the column is not a decimal
+   */
+  public BigDecimal getBigDecimal(int row, int column) {
+    LogicalType type = types.get(column);
+    if (!(type.extraTypeInfo() instanceof LogicalType.DecimalTypeInfo decimal)) {
+      throw new IllegalStateException("column " + column + " is " + type + ", not a decimal");
+    }
+    BigInteger unscaled =
+        type.physicalType() == PhysicalTypeId.INT128
+            ? getBigInteger(row, column)
+            : BigInteger.valueOf(rows.getFixed(checkRow(row), column));
+    return new BigDecimal(unscaled, decimal.scale());
   }
 
   /** The value of a {@code BOOL} column. */

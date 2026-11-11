@@ -203,7 +203,21 @@ final class AggregateMerge implements AutoCloseable {
                 target, 0, FixedWidthValues.longValueAt(keys.values(keyCount), local));
           }
         }
-        case FIXED_16 -> throw new IllegalStateException(function.kind() + " over a 16-byte value");
+        case FIXED_16 -> {
+          MemorySegment values = keys.values(keyCount);
+          for (long local = 0; local < rows; local++) {
+            long entry = partitionBits | chunkBits | local;
+            if (!locateGroup(
+                distinct, p, c, keyCount, groupTable, groups, target, entry, keys, local)) {
+              continue;
+            }
+            function.addInt128(
+                target,
+                0,
+                FixedWidthValues.int128LowAt(values, local),
+                FixedWidthValues.int128HighAt(values, local));
+          }
+        }
         case UTF8 -> {
           MemorySegment bytes = keys.bytes(keyCount);
           MemorySegment ends = keys.offsets(keyCount);

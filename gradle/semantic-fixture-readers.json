@@ -57,6 +57,10 @@
       "reason": "native INT128 sum, count, and x87 AVG edge values and the overflow message of the pipeline fixture"
     },
     {
+      "class": "io.github.semyonsinchenko.ladybug4j.function.ExactAggregatesTest",
+      "reason": "native SUM, AVG, COUNT, MIN and MAX of unsigned and 128-bit lists and the INT128 and UINT128 sum overflow messages of the pipeline fixture"
+    },
+    {
       "class": "io.github.semyonsinchenko.ladybug4j.function.DateParserTest",
       "reason": "native Date::fromCString results of every oracle DATE entry"
     },
@@ -97,8 +101,24 @@
       "reason": "native int-compare, int-arith, int-negate and int-cast records check the integer-width definitions, including overflow and cast error text"
     },
     {
+      "class": "io.github.semyonsinchenko.ladybug4j.function.kernel.ExactDefinitionsTest",
+      "reason": "native exact-compare, exact-arith, exact-negate, exact-cast and exact-hash records check the INT128, UINT128 and decimal definitions, including native's overflow and cast messages and the beyond-native outcomes"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.expression.ExactKernelsTest",
+      "reason": "native exact-compare, exact-arith, exact-negate and exact-cast records check the INT128, UINT128 and decimal interpreter kernels through the vector evaluators, including native's overflow and cast messages and the beyond-native outcomes"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.processor.testing.ExactReferenceTest",
+      "reason": "native exact-arith, exact-negate and exact-cast records check the row oracle's independent INT128, UINT128 and decimal semantics and messages"
+    },
+    {
       "class": "io.github.semyonsinchenko.ladybug4j.function.kernel.FloatingDefinitionsTest",
       "reason": "native float-compare, float-arith, float-power and float-cast records check the floating definitions bit for bit, including NaN results, the pow ulp differences and cast error text"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.processor.ExactOrderKeysTest",
+      "reason": "native ORDER BY over the INT128, UINT128, DECIMAL(4, 1) and DECIMAL(38, 10) columns of exact-db, captured through liblbug, checks the exact numeric order-key encoding"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.processor.FloatingOrderKeysTest",

@@ -105,11 +105,13 @@ class FunctionRegistryTest {
             "TO_DATE",
             "TO_DOUBLE",
             "TO_FLOAT",
+            "TO_INT128",
             "TO_INT16",
             "TO_INT32",
             "TO_INT64",
             "TO_INT8",
             "TO_SERIAL",
+            "TO_UINT128",
             "TO_UINT16",
             "TO_UINT32",
             "TO_UINT64",
@@ -147,8 +149,8 @@ class FunctionRegistryTest {
     String fingerprint = HexFormat.of().formatHex(digest.digest());
     assertEquals(
         List.of(
-            "ladybug4j-functions-v0.22.1-change122",
-            "f254c7a60b1876c84a0cdc0695ee7df362d4292ff3926c627dfcc4ba70c83bef"),
+            "ladybug4j-functions-v0.22.1-change123",
+            "08eafac1d282bcb0db162b0fd71ad8a58b77884326d74e88bb57906c7cadab44"),
         List.of(FunctionRegistry.VERSION, fingerprint),
         "the registry changed: bump FunctionRegistry.VERSION and pin the new fingerprint");
   }
@@ -222,7 +224,10 @@ class FunctionRegistryTest {
   void countRegistersEveryNativeTypeTimesDistinct() {
     FunctionDescriptor count = registry.lookup("COUNT").orElseThrow();
     assertEquals(FunctionKind.AGGREGATE, count.kind());
-    assertEquals(2 * LogicalTypeUtils.ALL_VALID.size(), count.overloads().size());
+    // Every native type, then COUNT over DECIMAL beyond native (change 123, I14).
+    assertEquals(2 * LogicalTypeUtils.ALL_VALID.size() + 2, count.overloads().size());
+    assertEquals("(DECIMAL) -> INT64", count.overloads().getLast().signature());
+    assertTrue(count.matchAggregate(List.of(LogicalTypeId.DECIMAL), true).isImplemented());
     FunctionOverload distinctInt64 = count.matchAggregate(List.of(LogicalTypeId.INT64), true);
     assertTrue(distinctInt64.distinct());
     assertEquals(ScalarImplementation.COUNT, distinctInt64.scalarImplementation());
@@ -256,13 +261,18 @@ class FunctionRegistryTest {
         LogicalTypeId.DOUBLE, sum.matchAggregate(List.of(LogicalTypeId.FLOAT), true).returnType());
     assertEquals(
         LogicalTypeId.INT128, sum.matchAggregate(List.of(LogicalTypeId.SERIAL), true).returnType());
-    // Change 121: SUM is implemented over the signed widths; an unsigned width's UINT128 sum is not
-    // a query type.
+    // Change 123: SUM is implemented over every integer width; an unsigned one sums to UINT128.
     assertTrue(sum.matchAggregate(List.of(LogicalTypeId.INT32), false).isImplemented());
     assertTrue(sum.matchAggregate(List.of(LogicalTypeId.SERIAL), false).isImplemented());
-    assertFalse(sum.matchAggregate(List.of(LogicalTypeId.UINT8), false).isImplemented());
+    assertTrue(sum.matchAggregate(List.of(LogicalTypeId.UINT8), false).isImplemented());
+    assertEquals(
+        LogicalTypeId.UINT128,
+        sum.matchAggregate(List.of(LogicalTypeId.UINT128), false).returnType());
+    assertTrue(sum.matchAggregate(List.of(LogicalTypeId.INT128), true).isImplemented());
     List<LogicalTypeId> integers =
         List.of(
+            LogicalTypeId.INT128,
+            LogicalTypeId.UINT128,
             LogicalTypeId.INT64,
             LogicalTypeId.INT32,
             LogicalTypeId.INT16,
@@ -316,6 +326,8 @@ class FunctionRegistryTest {
       FunctionOverload overload = equals.overloads().get(i);
       boolean benchmark =
           List.of(
+                  LogicalTypeId.INT128,
+                  LogicalTypeId.UINT128,
                   LogicalTypeId.INTERNAL_ID,
                   LogicalTypeId.BOOL,
                   LogicalTypeId.INT64,
@@ -340,9 +352,9 @@ class FunctionRegistryTest {
       assertEquals(benchmark, overload.isImplemented(), type.name());
       assertEquals(List.of(type, type), overload.parameterTypes());
     }
-    assertEquals(
-        List.of(LogicalTypeId.DECIMAL, LogicalTypeId.DECIMAL),
-        equals.overloads().get(LogicalTypeUtils.ALL_VALID.size()).parameterTypes());
+    FunctionOverload decimal = equals.overloads().get(LogicalTypeUtils.ALL_VALID.size());
+    assertEquals(List.of(LogicalTypeId.DECIMAL, LogicalTypeId.DECIMAL), decimal.parameterTypes());
+    assertTrue(decimal.isImplemented());
     FunctionOverload and = registry.lookup("AND").orElseThrow().overloads().get(0);
     assertEquals(NullRule.THREE_VALUED_AND, and.nullRule());
     FunctionOverload isNotNull = registry.lookup("IS_NOT_NULL").orElseThrow().overloads().get(0);

@@ -45,6 +45,14 @@ public final class HashDefinitions {
         value == 0 ? 0 : Float.floatToRawIntBits(value) & 0xFFFF_FFFFL);
   }
 
+  /**
+   * An {@code INT128} or {@code UINT128} value: native {@code murmurhash64(low) ^
+   * murmurhash64(high)}. A decimal hashes as its physical integer type.
+   */
+  public static long hashInt128(long low, long high) {
+    return StringKernels.murmurHash64(low) ^ StringKernels.murmurHash64(high);
+  }
+
   /** Native {@code murmurhash64(offset) ^ murmurhash64(tableId)}. */
   public static long hashInternalId(long tableId, long offset) {
     return StringKernels.murmurHash64(offset) ^ StringKernels.murmurHash64(tableId);

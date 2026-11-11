@@ -94,6 +94,24 @@ public final class ConstantExpressionEvaluator implements ConstantEvaluator, Aut
           };
       return new BoundValue.IntegerValue(type, value);
     }
+    if (type == LogicalTypeId.INT128) {
+      return new BoundValue.Int128Value(view.int128Low(row), view.int128High(row));
+    }
+    if (type == LogicalTypeId.UINT128) {
+      return new BoundValue.Uint128Value(view.int128Low(row), view.int128High(row));
+    }
+    if (type == LogicalTypeId.DECIMAL) {
+      // The scaled integer, sign-extended to two words as BoundValue.DecimalValue holds it.
+      long low =
+          switch (constant.type().physicalType().width()) {
+            case Short.BYTES -> view.getShort(row);
+            case Integer.BYTES -> view.getInt(row);
+            case Long.BYTES -> view.getLong(row);
+            default -> view.int128Low(row);
+          };
+      long high = constant.type().physicalType().width() == 16 ? view.int128High(row) : low >> 63;
+      return new BoundValue.DecimalValue(low, high, constant.type());
+    }
     if (type == LogicalTypeId.DOUBLE) {
       return new BoundValue.DoubleValue(view.getDouble(row));
     }

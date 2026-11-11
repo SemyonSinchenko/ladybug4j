@@ -1,8 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.expression;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
 import java.util.ArrayList;
@@ -48,5 +50,40 @@ final class Descriptions {
         List.of(children),
         overload.returnType(),
         source(text.append(')').toString()));
+  }
+
+  /** A reference of a complete type, such as a {@code DECIMAL(p, s)}. */
+  static ExpressionDescription.Reference ref(LogicalType type, int chunk, int slot) {
+    return new ExpressionDescription.Reference(
+        type, new DataPos(chunk, slot), source("c" + chunk + "." + slot));
+  }
+
+  /**
+   * A call of the built-in {@code name} resolved by its operands' type IDs, with an explicit result
+   * type and the kernel the physical mapper chooses (change 123).
+   */
+  static ExpressionDescription call(
+      String name, LogicalType result, ExpressionDescription... operands) {
+    List<LogicalTypeId> ids = new ArrayList<>();
+    for (ExpressionDescription operand : operands) {
+      ids.add(operand.logicalType().id());
+    }
+    return function(REGISTRY.lookup(name).orElseThrow().matchScalar(ids), result, operands);
+  }
+
+  /** A function description with the kernel the physical mapper chooses for its logical types. */
+  static ExpressionDescription function(
+      FunctionOverload overload, LogicalType result, ExpressionDescription... operands) {
+    List<LogicalType> types = new ArrayList<>();
+    StringBuilder text = new StringBuilder(overload.name()).append('(');
+    for (int i = 0; i < operands.length; i++) {
+      types.add(operands[i].logicalType());
+      text.append(i == 0 ? "" : ",").append(operands[i].source().renderedText());
+    }
+    KernelDescriptor kernel =
+        KernelDescriptors.forTypes(overload.scalarImplementation(), types, result)
+            .orElseThrow(() -> new AssertionError("no kernel for " + overload + " " + types));
+    return new ExpressionDescription.Function(
+        overload, kernel, List.of(operands), result, source(text.append(')').toString()));
   }
 }

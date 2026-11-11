@@ -18,6 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
 import io.github.semyonsinchenko.ladybug4j.common.contract.SupportStatus;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionContracts;
@@ -80,11 +81,24 @@ class BinderOracleCorpusTest {
 
   /** The difference between the binder's outcome and the oracle record, or null when they agree. */
   static String mismatch(BinderFixtures.Entry entry) {
+    io.github.semyonsinchenko.ladybug4j.parser.Statement statement;
+    try {
+      statement = BinderFixtures.parse(entry.query());
+    } catch (io.github.semyonsinchenko.ladybug4j.parser.ConversionException e) {
+      // Native's transformer rejects a literal it cannot convert, such as an integer beyond
+      // UINT128, before binding.
+      if (!e.getMessage().equals(entry.message())) {
+        return "message " + e.getMessage() + " but native " + entry.message();
+      }
+      return e.span().startOffset() == entry.spanStart()
+          ? null
+          : "span " + e.span() + " but expected " + entry.spanStart();
+    }
     BoundStatement bound;
     try {
       bound =
           Binder.bind(
-              BinderFixtures.parse(entry.query()),
+              statement,
               BinderFixtures.snapshotFor(entry),
               REGISTRY,
               TestConstants.evaluator(),
@@ -95,8 +109,9 @@ class BinderOracleCorpusTest {
           || entry.intent().equals("beyond-native")) {
         return "unexpected binder error: " + e.getMessage();
       }
-      if (!e.getMessage().equals(entry.message())) {
-        return "message " + e.getMessage() + " but native " + entry.message();
+      String expected = withDecimalCount(entry.message());
+      if (!e.getMessage().equals(expected)) {
+        return "message " + e.getMessage() + " but native " + expected;
       }
       String text = e.span().textOf(entry.query());
       if (e.span().startOffset() != entry.spanStart() || !text.equals(entry.spanText())) {
@@ -126,17 +141,32 @@ class BinderOracleCorpusTest {
     if (entry.intent().equals("beyond-native")) {
       return null;
     }
+    // A value error over a parameter, which neither native nor Ladybug4j folds, is raised when the
+    // statement executes; the execution tests pin it.
+    if (entry.intent().equals("overflow-error") && "execute".equals(entry.phase())) {
+      return null;
+    }
     if (!entry.intent().equals("bound")) {
       return "bound, but native intent is " + entry.intent();
     }
     List<BoundStatementResult.Column> columns = bound.statementResult().columns();
     List<String> actual = new ArrayList<>();
     for (BoundStatementResult.Column column : columns) {
-      actual.add(column.name() + ":" + column.type().id().nativeCode());
+      // A decimal column also carries its precision and scale, which native's type ID lacks.
+      boolean decimal = column.type().id() == LogicalTypeId.DECIMAL;
+      actual.add(
+          column.name()
+              + ":"
+              + column.type().id().nativeCode()
+              + (decimal ? ":" + column.type() : ""));
     }
     List<String> expected = new ArrayList<>();
     for (BinderFixtures.Column column : entry.columns()) {
-      expected.add(column.name() + ":" + column.typeId());
+      expected.add(
+          column.name()
+              + ":"
+              + column.typeId()
+              + (column.type() == null ? "" : ":" + column.type()));
     }
     if (!actual.equals(expected)) {
       return "columns " + actual + " but native " + expected;
@@ -151,14 +181,15 @@ class BinderOracleCorpusTest {
       List<String> nativeValues = new ArrayList<>(entry.rows().get(0));
       List<BoundExpression> items = part.projectionBody().projectionExpressions();
       for (int i = items.size() - 1; i >= 0; i--) {
-        // A list-valued constant has no literal form and stays bound; execution tests pin it.
-        if (!(items.get(i) instanceof LiteralExpression) && isNested(items.get(i))) {
+        // A list-valued constant has no literal form and an aggregate is never folded; both stay
+        // bound, and execution tests pin their values.
+        if (!(items.get(i) instanceof LiteralExpression) && unfoldable(items.get(i))) {
           nativeValues.remove(i);
         }
       }
       for (BoundExpression expression : items) {
         if (!(expression instanceof LiteralExpression literal)) {
-          if (isNested(expression)) {
+          if (unfoldable(expression)) {
             continue;
           }
           return "projection " + expression.render() + " is not folded to a constant";
@@ -170,6 +201,24 @@ class BinderOracleCorpusTest {
       }
     }
     return null;
+  }
+
+  /**
+   * Native's message, with Ladybug4j's two COUNT-over-decimal overloads (change 123, I14) at the
+   * end of a COUNT mismatch's "Expected:" list.
+   */
+  private static String withDecimalCount(String nativeMessage) {
+    if (nativeMessage == null
+        || !nativeMessage.startsWith("Binder exception: Function COUNT did not receive")) {
+      return nativeMessage;
+    }
+    return nativeMessage.substring(0, nativeMessage.length() - 1)
+        + "          DISTINCT (DECIMAL) -> INT64\n          (DECIMAL) -> INT64\n\n";
+  }
+
+  private static boolean unfoldable(BoundExpression expression) {
+    return isNested(expression)
+        || expression instanceof BoundExpression.AggregateFunctionExpression;
   }
 
   private static boolean isNested(BoundExpression expression) {
@@ -210,6 +259,7 @@ class BinderOracleCorpusTest {
             q1.spanText(),
             q1.spanStart(),
             q1.outcome(),
+            q1.phase(),
             q1.message(),
             List.of(new BinderFixtures.Column("p.firstNameX", 50), q1.columns().get(1)),
             q1.rows(),
@@ -226,6 +276,7 @@ class BinderOracleCorpusTest {
             error.spanText(),
             error.spanStart(),
             error.outcome(),
+            error.phase(),
             error.message() + "!",
             error.columns(),
             error.rows(),

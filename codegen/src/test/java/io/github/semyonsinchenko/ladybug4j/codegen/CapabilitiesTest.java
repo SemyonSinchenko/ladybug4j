@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.function.ErrorBehavior;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
@@ -36,18 +37,34 @@ class CapabilitiesTest {
       int id = nodes.size();
       if (literalSecond && i == 1) {
         slots.add(new StageIR.Slot(StageIR.valueSlotType(type), null));
-        nodes.add(leaf(id, StageIR.Op.LITERAL, slots.size() - 1, -1, type, StageIR.FLAT));
+        nodes.add(
+            leaf(
+                id,
+                StageIR.Op.LITERAL,
+                slots.size() - 1,
+                -1,
+                inputType(kernel, type),
+                type,
+                StageIR.FLAT));
       } else {
         int domain = flat ? StageIR.FLAT : 0;
         columns.add(
             new StageIR.Column(
                 new DataPos(0, i),
-                LogicalTypeId.ANY,
+                inputType(kernel, type),
                 type,
                 true,
                 flat ? StageIR.Encoding.FLAT : StageIR.Encoding.PLAIN,
                 domain));
-        nodes.add(leaf(id, StageIR.Op.COLUMN, -1, columns.size() - 1, type, domain));
+        nodes.add(
+            leaf(
+                id,
+                StageIR.Op.COLUMN,
+                -1,
+                columns.size() - 1,
+                inputType(kernel, type),
+                type,
+                domain));
       }
       inputs.add(id);
     }
@@ -63,7 +80,7 @@ class CapabilitiesTest {
             kernel,
             kernel.errorBehavior() != ErrorBehavior.NEVER ? slots.size() - 1 : -1,
             -1,
-            LogicalTypeId.ANY,
+            outputType(kernel),
             kernel.outputType(),
             kernel.nullRule() != NullRule.NEVER_NULL_INPUT_SENSITIVE,
             allFlat ? StageIR.Encoding.FLAT : StageIR.Encoding.PLAIN,
@@ -82,8 +99,49 @@ class CapabilitiesTest {
         slots);
   }
 
+  /**
+   * The logical type of an input of {@code kernel}: a decimal of the input's physical width when
+   * the kernel reads decimals (change 123), whose constants come from the logical types, else
+   * {@code ANY}. A downscale's input has scale 1, every other decimal scale 0.
+   */
+  private static LogicalType inputType(KernelDescriptor kernel, PhysicalTypeId physical) {
+    return switch (kernel.implementation()) {
+      case DECIMAL_ADD, DECIMAL_SUBTRACT, DECIMAL_MULTIPLY, DECIMAL_UPSCALE, CAST_FROM_DECIMAL ->
+          widestDecimal(physical, 0);
+      case DECIMAL_DOWNSCALE -> widestDecimal(physical, 1);
+      default -> LogicalType.of(LogicalTypeId.ANY);
+    };
+  }
+
+  /** The logical result type of {@code kernel}: a decimal when it returns one, else {@code ANY}. */
+  private static LogicalType outputType(KernelDescriptor kernel) {
+    return switch (kernel.implementation()) {
+      case DECIMAL_ADD, DECIMAL_SUBTRACT, DECIMAL_MULTIPLY, DECIMAL_DOWNSCALE, CAST_TO_DECIMAL ->
+          widestDecimal(kernel.outputType(), 0);
+      case DECIMAL_UPSCALE -> widestDecimal(kernel.outputType(), 1);
+      default -> LogicalType.of(LogicalTypeId.ANY);
+    };
+  }
+
+  private static LogicalType widestDecimal(PhysicalTypeId physical, int scale) {
+    return LogicalType.decimal(
+        switch (physical.width()) {
+          case 2 -> 4;
+          case 4 -> 9;
+          case 8 -> 18;
+          default -> 38;
+        },
+        scale);
+  }
+
   private static StageIR.Node leaf(
-      int id, StageIR.Op op, int slot, int column, PhysicalTypeId type, int domain) {
+      int id,
+      StageIR.Op op,
+      int slot,
+      int column,
+      LogicalType logical,
+      PhysicalTypeId type,
+      int domain) {
     return new StageIR.Node(
         id,
         op,
@@ -91,7 +149,7 @@ class CapabilitiesTest {
         null,
         slot,
         column,
-        LogicalTypeId.ANY,
+        logical,
         type,
         true,
         domain == StageIR.FLAT ? StageIR.Encoding.FLAT : StageIR.Encoding.PLAIN,
@@ -122,7 +180,8 @@ class CapabilitiesTest {
         1,
         1,
         reason,
-        "synthetic");
+        "synthetic",
+        List.of());
   }
 
   @Test
@@ -146,8 +205,9 @@ class CapabilitiesTest {
       checked++;
     }
     // Change 121 adds the comparison, arithmetic and cast kernels of every integer width; change
-    // 122 the 61 floating comparison, arithmetic and cast kernels (^ is a scalar-only kernel).
-    assertEquals(246, checked);
+    // 122 the 61 floating comparison, arithmetic and cast kernels (^ is a scalar-only kernel);
+    // change 123 the 227 INT128, UINT128 and decimal kernels.
+    assertEquals(473, checked);
   }
 
   @Test

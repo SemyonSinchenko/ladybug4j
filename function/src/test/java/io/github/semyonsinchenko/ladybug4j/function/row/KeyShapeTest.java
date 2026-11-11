@@ -66,12 +66,40 @@ class KeyShapeTest {
     assertEquals(2, union.children().size(), "the native tag is not a member");
   }
 
+  /**
+   * Change 123, spec scenario "Exact numeric key leaves": {@code STRUCT(a INT128, b DECIMAL(9,
+   * 2))[]} is admitted with an {@code INT128} and an {@code INT32} leaf, ordered, and distinct from
+   * the same shape at another scale.
+   */
+  @Test
+  void exactNumericLeavesAreAdmitted() {
+    LogicalType element =
+        LogicalType.struct(
+            List.of(
+                new StructField("a", LogicalType.of(LogicalTypeId.INT128)),
+                new StructField("b", LogicalType.decimal(9, 2))));
+    KeyShape shape = KeyShape.of(LogicalType.list(element));
+    KeyShape struct = shape.children().getFirst();
+    assertEquals(KeyType.INT128, struct.children().get(0).scalar());
+    assertEquals(KeyType.INT32, struct.children().get(1).scalar());
+    assertTrue(shape.orderable());
+    assertEquals(KeyType.UINT128, KeyShape.of(LogicalType.of(LogicalTypeId.UINT128)).scalar());
+    assertEquals(KeyType.INT128, KeyShape.of(LogicalType.decimal(38, 2)).scalar());
+    LogicalType otherScale =
+        LogicalType.list(
+            LogicalType.struct(
+                List.of(
+                    new StructField("a", LogicalType.of(LogicalTypeId.INT128)),
+                    new StructField("b", LogicalType.decimal(9, 3)))));
+    assertNotEquals(shape, KeyShape.of(otherScale));
+  }
+
   @Test
   void unsupportedNestedKeysAreRejected() {
     assertNull(KeyShape.ofOrNull(LogicalType.struct(List.of())), "empty struct key");
     assertNull(
         KeyShape.ofOrNull(LogicalType.list(LogicalType.struct(List.of()))), "nested empty struct");
-    assertNull(KeyShape.ofOrNull(LogicalType.list(LogicalType.of(LogicalTypeId.INT128))));
+    assertNull(KeyShape.ofOrNull(LogicalType.list(LogicalType.of(LogicalTypeId.INTERVAL))));
     assertNull(KeyShape.ofOrNull(LogicalType.list(LogicalType.NODE)));
     assertNull(KeyShape.ofOrNull(LogicalType.REL));
     // A complete top-level NODE or REL is a value, never a hash or comparison key.
@@ -95,8 +123,8 @@ class KeyShapeTest {
     IllegalArgumentException failure =
         assertThrows(
             IllegalArgumentException.class,
-            () -> KeyShape.of(LogicalType.list(LogicalType.of(LogicalTypeId.INT128))));
-    assertTrue(failure.getMessage().contains("INT128"), failure.getMessage());
+            () -> KeyShape.of(LogicalType.list(LogicalType.of(LogicalTypeId.INTERVAL))));
+    assertTrue(failure.getMessage().contains("INTERVAL"), failure.getMessage());
   }
 
   @Test

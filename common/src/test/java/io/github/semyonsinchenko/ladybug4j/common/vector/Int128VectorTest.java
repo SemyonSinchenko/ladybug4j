@@ -11,14 +11,16 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
+import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * The {@code INT128} execution layout: 16 little-endian bytes of two's complement, low word first,
- * read and written as two 64-bit words.
+ * The {@code INT128} and {@code UINT128} execution layouts: 16 little-endian bytes, low word first,
+ * read and written as two 64-bit words; decimals as scaled integers of their physical type.
  */
 class Int128VectorTest {
 
@@ -56,6 +58,70 @@ class Int128VectorTest {
         assertEquals(BOUNDARIES[row][1], view.int128High(row), "view high " + row);
       }
       vector.close();
+    }
+  }
+
+  @Test
+  void uint128BoundaryValuesRoundTripInNativeByteOrder() {
+    // 0, 1, 2^64, 2^127, 2^128 - 1 and 2^127 + 2: low, high.
+    long[][] values = {
+      {0L, 0L}, {1L, 0L}, {0L, 1L}, {0L, Long.MIN_VALUE}, {-1L, -1L}, {2L, Long.MIN_VALUE},
+    };
+    try (MemoryScope scope = MemoryScope.create("uint128", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      int rows = values.length + 1;
+      DataChunkState state = DataChunkState.create(rows, governor, scope);
+      VectorLayout layout = VectorLayout.forPhysicalType(PhysicalTypeId.UINT128);
+      assertEquals(16, layout.byteWidth());
+      ValueVector vector = ValueVector.allocate(layout, rows, state, governor, scope);
+      for (int row = 0; row < values.length; row++) {
+        vector.setInt128(row, values[row][0], values[row][1]);
+      }
+      vector.setNull(values.length);
+      for (int row = 0; row < values.length; row++) {
+        assertEquals(values[row][0], vector.int128Low(row), "low " + row);
+        assertEquals(values[row][1], vector.int128High(row), "high " + row);
+        assertFalse(vector.isNull(row), "valid " + row);
+      }
+      assertTrue(vector.isNull(values.length));
+      byte[] bytes = vector.dataSnapshot().asSlice(16L * 5, 16).toArray(ValueLayout.JAVA_BYTE);
+      assertArrayEquals(
+          new byte[] {2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (byte) 0x80}, bytes);
+      vector.close();
+    }
+  }
+
+  @Test
+  void decimalsAreScaledIntegersOfTheirPhysicalType() {
+    try (MemoryScope scope = MemoryScope.create("decimal", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      DataChunkState state = DataChunkState.create(3, governor, scope);
+      PhysicalTypeId narrow = LogicalType.decimal(4, 2).physicalType();
+      assertEquals(PhysicalTypeId.INT16, narrow);
+      ValueVector small =
+          ValueVector.allocate(VectorLayout.forPhysicalType(narrow), 3, state, governor, scope);
+      // 12.34 and -0.05 as DECIMAL(4, 2).
+      small.setShort(0, (short) 1234);
+      small.setShort(1, (short) -5);
+      small.setNull(2);
+      assertEquals(1234, small.getShort(0));
+      assertEquals(-5, small.getShort(1));
+      assertTrue(small.isNull(2));
+      assertFalse(small.isNull(0) || small.isNull(1));
+      small.close();
+
+      PhysicalTypeId wide = LogicalType.decimal(38, 10).physicalType();
+      assertEquals(PhysicalTypeId.INT128, wide);
+      ValueVector large =
+          ValueVector.allocate(VectorLayout.forPhysicalType(wide), 3, state, governor, scope);
+      // -9999999999999999999999999999.9999999999 is the scaled integer -(10^38 - 1).
+      long low = Int128Math.negateLow(Int128Math.pow10Low(38) - 1);
+      long high = Int128Math.negateHigh(Int128Math.pow10Low(38) - 1, Int128Math.pow10High(38));
+      large.setInt128(0, low, high);
+      assertEquals(
+          "-9999999999999999999999999999.9999999999",
+          Int128Math.toDecimalString(large.int128Low(0), large.int128High(0), 10));
+      large.close();
     }
   }
 

@@ -47,7 +47,7 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change122";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change123";
 
   /**
    * The internal {@code LABEL} rewrite overload over {@code (_ID, labels)}. It is not in the
@@ -132,9 +132,9 @@ public final class FunctionRegistry {
           LogicalTypeId.UINT8);
 
   /**
-   * The integer types with kernels (change 121): every width from {@code INT8} to {@code UINT64},
-   * and {@code SERIAL}, whose kernels are the {@code INT64} ones. {@code INT128} and {@code
-   * UINT128} stay result-only.
+   * The integer types with 64-bit-or-narrower kernels (change 121): every width from {@code INT8}
+   * to {@code UINT64}, and {@code SERIAL}, whose kernels are the {@code INT64} ones. The 128-bit
+   * types have their own word-pair kernels ({@link #WIDE_INTEGERS}).
    */
   static final List<LogicalTypeId> KERNEL_INTEGERS =
       List.of(
@@ -147,6 +147,10 @@ public final class FunctionRegistry {
           LogicalTypeId.UINT32,
           LogicalTypeId.UINT16,
           LogicalTypeId.UINT8);
+
+  /** {@code INT128} and {@code UINT128}, whose kernels work on two 64-bit words (change 123). */
+  private static final List<LogicalTypeId> WIDE_INTEGERS =
+      List.of(LogicalTypeId.INT128, LogicalTypeId.UINT128);
 
   /** Native's cast functions to numeric types, in {@code vector_cast_functions.cpp} order. */
   private static final List<Map.Entry<String, LogicalTypeId>> NUMERIC_CAST_FUNCTIONS =
@@ -162,7 +166,10 @@ public final class FunctionRegistry {
           Map.entry("TO_UINT8", LogicalTypeId.UINT8),
           // Change 122: the floating targets, implemented over the same source types.
           Map.entry("TO_DOUBLE", LogicalTypeId.DOUBLE),
-          Map.entry("TO_FLOAT", LogicalTypeId.FLOAT));
+          Map.entry("TO_FLOAT", LogicalTypeId.FLOAT),
+          // Change 123: the 128-bit targets. Native defines no TO_DECIMAL.
+          Map.entry("TO_INT128", LogicalTypeId.INT128),
+          Map.entry("TO_UINT128", LogicalTypeId.UINT128));
 
   private static final List<LogicalTypeId> UNSIGNED =
       List.of(
@@ -337,6 +344,18 @@ public final class FunctionRegistry {
                 implemented ? ScalarImplementation.COUNT : ScalarImplementation.UNIMPLEMENTED));
       }
     }
+    // Beyond native, which has no such overload: COUNT over a decimal counts its non-null values
+    // (change 123, I14). Appended after native's overloads, so a COUNT mismatch message lists
+    // them last.
+    for (boolean distinct : new boolean[] {true, false}) {
+      count.add(
+          aggregate(
+              "COUNT",
+              List.of(LogicalTypeId.DECIMAL),
+              LogicalTypeId.INT64,
+              distinct,
+              ScalarImplementation.COUNT));
+    }
     register(descriptors, new FunctionDescriptor("COUNT", FunctionKind.AGGREGATE, count));
     register(
         descriptors,
@@ -454,8 +473,9 @@ public final class FunctionRegistry {
    * Native {@code vector_arithmetic_functions.cpp}: {@code + - * / % NEGATE} over every numerical
    * type in {@code getNumericalLogicalTypeIDs} order, then each operator's DECIMAL, LIST, STRING,
    * INTERVAL, DATE and TIMESTAMP overloads in native order, and {@code ^} over {@code DOUBLE} only.
-   * The numerical overloads of {@code + - * / % NEGATE} over {@link #KERNEL_INTEGERS} are
-   * implemented.
+   * The numerical overloads of {@code + - * / % NEGATE} over {@link #KERNEL_INTEGERS}, the 128-bit
+   * types and the floating types, and the decimal overloads of {@code + - * % NEGATE}, are
+   * implemented; the binder gives a decimal overload its result type.
    */
   private static void arithmetic(Map<String, FunctionDescriptor> descriptors) {
     LogicalTypeId int64 = LogicalTypeId.INT64;
@@ -463,7 +483,7 @@ public final class FunctionRegistry {
     LogicalTypeId interval = LogicalTypeId.INTERVAL;
     LogicalTypeId timestamp = LogicalTypeId.TIMESTAMP;
     List<FunctionOverload> add = numerical("+", ScalarImplementation.ADD, 2);
-    add.add(unimplemented("+", List.of(LogicalTypeId.DECIMAL, LogicalTypeId.DECIMAL)));
+    add.add(decimal("+", ScalarImplementation.ADD, 2, ErrorBehavior.OVERFLOW));
     add.add(unimplemented("+", List.of(LogicalTypeId.LIST, LogicalTypeId.LIST)));
     add.add(unimplemented("+", List.of(LogicalTypeId.STRING, LogicalTypeId.STRING)));
     add.add(unimplemented("+", List.of(interval, interval)));
@@ -475,7 +495,7 @@ public final class FunctionRegistry {
     add.add(unimplemented("+", List.of(interval, timestamp), timestamp));
     register(descriptors, new FunctionDescriptor("+", FunctionKind.SCALAR, add));
     List<FunctionOverload> subtract = numerical("-", ScalarImplementation.SUBTRACT, 2);
-    subtract.add(unimplemented("-", List.of(LogicalTypeId.DECIMAL, LogicalTypeId.DECIMAL)));
+    subtract.add(decimal("-", ScalarImplementation.SUBTRACT, 2, ErrorBehavior.OVERFLOW));
     subtract.add(unimplemented("-", List.of(date, date), int64));
     subtract.add(unimplemented("-", List.of(date, int64), date));
     subtract.add(unimplemented("-", List.of(date, interval), date));
@@ -484,13 +504,14 @@ public final class FunctionRegistry {
     subtract.add(unimplemented("-", List.of(interval, interval)));
     register(descriptors, new FunctionDescriptor("-", FunctionKind.SCALAR, subtract));
     List<FunctionOverload> multiply = numerical("*", ScalarImplementation.MULTIPLY, 2);
-    multiply.add(unimplemented("*", List.of(LogicalTypeId.DECIMAL, LogicalTypeId.DECIMAL)));
+    // The product's precision p1 + p2 + 1 holds every product, so it cannot overflow.
+    multiply.add(decimal("*", ScalarImplementation.MULTIPLY, 2, ErrorBehavior.NEVER));
     register(descriptors, new FunctionDescriptor("*", FunctionKind.SCALAR, multiply));
     List<FunctionOverload> divide = numerical("/", ScalarImplementation.DIVIDE, 2);
     divide.add(unimplemented("/", List.of(interval, int64), interval));
     register(descriptors, new FunctionDescriptor("/", FunctionKind.SCALAR, divide));
     List<FunctionOverload> modulo = numerical("%", ScalarImplementation.MODULO, 2);
-    modulo.add(unimplemented("%", List.of(LogicalTypeId.DECIMAL, LogicalTypeId.DECIMAL)));
+    modulo.add(decimal("%", ScalarImplementation.MODULO, 2, ErrorBehavior.RUNTIME));
     register(descriptors, new FunctionDescriptor("%", FunctionKind.SCALAR, modulo));
     register(
         descriptors,
@@ -507,7 +528,8 @@ public final class FunctionRegistry {
                     ScalarImplementation.POWER,
                     VectorCapability.SCALAR_ONLY))));
     List<FunctionOverload> negate = numerical("NEGATE", ScalarImplementation.NEGATE, 1);
-    negate.add(unimplemented("NEGATE", List.of(LogicalTypeId.DECIMAL)));
+    // A decimal negates through its physical integer kernel, which carries the overflow check.
+    negate.add(decimal("NEGATE", ScalarImplementation.NEGATE, 1, ErrorBehavior.OVERFLOW));
     register(descriptors, new FunctionDescriptor("NEGATE", FunctionKind.SCALAR, negate));
   }
 
@@ -524,7 +546,7 @@ public final class FunctionRegistry {
             || implementation == ScalarImplementation.MODULO;
     for (LogicalTypeId type : NUMERICAL) {
       List<LogicalTypeId> parameters = java.util.Collections.nCopies(arity, type);
-      if (KERNEL_INTEGERS.contains(type)) {
+      if (KERNEL_INTEGERS.contains(type) || WIDE_INTEGERS.contains(type)) {
         // Unsigned negation wraps, so it cannot fail.
         boolean wraps = implementation == ScalarImplementation.NEGATE && UNSIGNED.contains(type);
         overloads.add(
@@ -554,6 +576,19 @@ public final class FunctionRegistry {
       }
     }
     return overloads;
+  }
+
+  /** A decimal arithmetic overload; the binder computes its result's precision and scale. */
+  private static FunctionOverload decimal(
+      String name, ScalarImplementation implementation, int arity, ErrorBehavior errorBehavior) {
+    return scalar(
+        name,
+        java.util.Collections.nCopies(arity, LogicalTypeId.DECIMAL),
+        LogicalTypeId.DECIMAL,
+        NullRule.PROPAGATE,
+        errorBehavior,
+        implementation,
+        VectorCapability.PRIMITIVE_LANES);
   }
 
   /** An unimplemented arithmetic overload returning its first parameter type. */
@@ -604,6 +639,7 @@ public final class FunctionRegistry {
               implemented ? operator : ScalarImplementation.UNIMPLEMENTED,
               capability));
     }
+    // Decimals compare as their scaled integers, once the binder has cast both to one type.
     overloads.add(
         scalar(
             name,
@@ -611,8 +647,8 @@ public final class FunctionRegistry {
             LogicalTypeId.BOOL,
             NullRule.PROPAGATE,
             ErrorBehavior.NEVER,
-            ScalarImplementation.UNIMPLEMENTED,
-            VectorCapability.SCALAR_ONLY));
+            operator,
+            VectorCapability.PRIMITIVE_LANES));
     register(descriptors, new FunctionDescriptor(name, FunctionKind.SCALAR, overloads));
   }
 
@@ -1034,9 +1070,8 @@ public final class FunctionRegistry {
   /**
    * Native {@code appendSumOrAvgFuncs} over {@code getNumericalLogicalTypeIDs}: a signed integer
    * sums to {@code INT128}, an unsigned one to {@code UINT128}, a floating-point one to {@code
-   * DOUBLE}, and {@code AVG} always returns {@code DOUBLE}. {@code AVG} is implemented over {@link
-   * #KERNEL_INTEGERS}; {@code SUM} only over the signed ones, because the {@code UINT128} sum of an
-   * unsigned type is not a query type.
+   * DOUBLE}, and {@code AVG} always returns {@code DOUBLE}. Both are implemented over every integer
+   * type, the 128-bit ones included, and the floating types.
    */
   private static void sumOrAvg(
       Map<String, FunctionDescriptor> descriptors,
@@ -1067,18 +1102,17 @@ public final class FunctionRegistry {
 
   private static boolean implementedSumOrAvg(
       ScalarImplementation implementation, LogicalTypeId type) {
-    return isFloating(type)
-        || KERNEL_INTEGERS.contains(type)
-            && (implementation == ScalarImplementation.AVG || !UNSIGNED.contains(type));
+    return isFloating(type) || KERNEL_INTEGERS.contains(type) || WIDE_INTEGERS.contains(type);
   }
 
   /**
    * Native {@code CastTo<T>Function::getFunctionSet} for every integer and floating target: one
    * overload per numerical source type in {@code getNumericalLogicalTypeIDs} order, then {@code
-   * STRING}, returning the target. The overloads between {@link #KERNEL_INTEGERS} and the floating
-   * types are implemented by the target's cast; every other source stays unimplemented. The
-   * internal {@code CAST} descriptor holds the same implemented overloads under native's {@code
-   * CAST} name, for {@code CAST(x AS T)} and for the binder's implicit casts.
+   * STRING}, returning the target. The overloads between the integer, 128-bit and floating types
+   * are implemented by the target's cast; every other source stays unimplemented. The internal
+   * {@code CAST} descriptor holds the same implemented overloads under native's {@code CAST} name,
+   * for {@code CAST(x AS T)} and for the binder's implicit casts, and the casts to, from and
+   * between decimals, which native has under {@code CAST} only.
    */
   private static void integerCasts(Map<String, FunctionDescriptor> descriptors) {
     List<FunctionOverload> cast = new ArrayList<>();
@@ -1089,7 +1123,9 @@ public final class FunctionRegistry {
       List<LogicalTypeId> sources = new ArrayList<>(NUMERICAL);
       sources.add(LogicalTypeId.STRING);
       for (LogicalTypeId source : sources) {
-        if (KERNEL_INTEGERS.contains(source) || isFloating(source)) {
+        if (KERNEL_INTEGERS.contains(source)
+            || WIDE_INTEGERS.contains(source)
+            || isFloating(source)) {
           overloads.add(integerCast(name, source, target));
           // The binder drops a CAST to the argument's own type, as native does.
           if (source != target) {
@@ -1101,7 +1137,33 @@ public final class FunctionRegistry {
       }
       register(descriptors, new FunctionDescriptor(name, FunctionKind.SCALAR, overloads));
     }
+    // Change 123: the decimal casts. A decimal target's precision and scale come from the cast's
+    // type, so one overload per source serves every DECIMAL(p, s).
+    for (LogicalTypeId type : NUMERICAL) {
+      cast.add(decimalCast(type, LogicalTypeId.DECIMAL));
+      cast.add(decimalCast(LogicalTypeId.DECIMAL, type));
+    }
+    cast.add(decimalCast(LogicalTypeId.DECIMAL, LogicalTypeId.DECIMAL));
     register(descriptors, new FunctionDescriptor("CAST", FunctionKind.SCALAR, cast));
+  }
+
+  /**
+   * A cast to, from or between decimals. Only a cast from a decimal to {@code DOUBLE}, {@code
+   * FLOAT} or {@code INT128} never fails.
+   */
+  private static FunctionOverload decimalCast(LogicalTypeId source, LogicalTypeId target) {
+    boolean fails =
+        target == LogicalTypeId.DECIMAL || !(isFloating(target) || target == LogicalTypeId.INT128);
+    return scalar(
+        "CAST",
+        List.of(source),
+        target,
+        NullRule.PROPAGATE,
+        fails ? ErrorBehavior.OVERFLOW : ErrorBehavior.NEVER,
+        target == LogicalTypeId.DECIMAL
+            ? ScalarImplementation.CAST_TO_DECIMAL
+            : castImplementation(target),
+        VectorCapability.PRIMITIVE_LANES);
   }
 
   /** The cast overload of {@code source} to the integer {@code target}. */
@@ -1180,14 +1242,14 @@ public final class FunctionRegistry {
       case UINT8 -> ScalarImplementation.CAST_TO_UINT8;
       case DOUBLE -> ScalarImplementation.CAST_TO_DOUBLE;
       case FLOAT -> ScalarImplementation.CAST_TO_FLOAT;
+      case INT128 -> ScalarImplementation.CAST_TO_INT128;
+      case UINT128 -> ScalarImplementation.CAST_TO_UINT128;
       case ANY,
           BOOL,
-          INT128,
           INTERVAL,
           INTERNAL_ID,
           ALP_EXCEPTION_FLOAT,
           ALP_EXCEPTION_DOUBLE,
-          UINT128,
           STRING,
           JSON,
           LIST,

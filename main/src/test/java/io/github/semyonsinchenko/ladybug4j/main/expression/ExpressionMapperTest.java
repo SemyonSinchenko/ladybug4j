@@ -123,21 +123,22 @@ class ExpressionMapperTest {
 
   @Test
   void anOverloadWithoutAScalarKernelFailsWithTheStableDiagnostic() {
-    FunctionOverload wideEquals =
+    // A string-to-integer conversion is registered for native's overload list, with no kernel.
+    FunctionOverload fromString =
         FunctionRegistry.builtIn()
-            .lookup("EQUALS")
+            .lookup("TO_INT64")
             .orElseThrow()
-            .matchScalar(List.of(LogicalTypeId.INT128, LogicalTypeId.INT128));
+            .matchScalar(List.of(LogicalTypeId.STRING));
     SourceSpan span = new SourceSpan(0, 3, 1, 0);
     PropertyExpression score =
         new PropertyExpression(
-            "score", "_0_n", "n", LogicalType.of(LogicalTypeId.INT128), List.of(), null, span);
+            "score", "_0_n", "n", LogicalType.of(LogicalTypeId.STRING), List.of(), null, span);
     BoundExpression equals =
         new ScalarFunctionExpression(
-            ExpressionType.EQUALS,
-            wideEquals,
-            List.of(score, score),
-            LogicalType.of(LogicalTypeId.BOOL),
+            ExpressionType.FUNCTION,
+            fromString,
+            List.of(score),
+            LogicalType.INT64,
             true,
             null,
             span);
@@ -151,8 +152,7 @@ class ExpressionMapperTest {
                         Optional.of(new DataPos(0, 0))
                             .filter(ignored -> name.equals("_0_n.score"))));
     assertEquals("LBJ-function-unsupported-builtin", failure.diagnosticId());
-    assertTrue(
-        failure.getMessage().contains("EQUALS(INT128,INT128) -> BOOL"), failure.getMessage());
+    assertTrue(failure.getMessage().contains("TO_INT64(STRING) -> INT64"), failure.getMessage());
   }
 
   @Test

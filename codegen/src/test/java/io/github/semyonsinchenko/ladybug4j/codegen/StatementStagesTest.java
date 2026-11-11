@@ -14,7 +14,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
@@ -90,8 +89,9 @@ class StatementStagesTest {
 
   /**
    * Spec scenario “Operation outside the pinned set”. The binder accepts only operations inside the
-   * pinned coverage, so no query reaches this path; the region is built directly. An INT128 literal
-   * has a scalar layout but no generated-stage constant slot, so its node is unsupported.
+   * pinned coverage, so no query reaches this path; the region is built directly. An INTERNAL_ID
+   * literal, the typed null of a cast, has a scalar layout but no generated-stage constant slot, so
+   * its node is unsupported.
    */
   @Test
   void aRegionOutsideThePinnedCoverageRunsScalarInEagerMode() {
@@ -105,7 +105,7 @@ class StatementStagesTest {
                         "GREATER_THAN",
                         ref(LogicalTypeId.INT64, 0, 0),
                         literal(LogicalTypeId.INT64, 0L)),
-                    call("IS_NOT_NULL", literal(LogicalTypeId.INT128, new Int128(5, 0)))),
+                    call("IS_NULL", literal(LogicalTypeId.INTERNAL_ID, null))),
                 0));
     StatementStages stages =
         prepare(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER), region);
@@ -113,7 +113,7 @@ class StatementStagesTest {
     assertEquals("UNSUPPORTED_NODE", stages.regionStatus().get(1), report);
     assertTrue(
         report.contains(
-            "status UNSUPPORTED_NODE: n3 UNSUPPORTED (Int128[low=5, high=0]): placeholder"
+            "status UNSUPPORTED_NODE: n3 UNSUPPORTED (null): placeholder"
                 + " expression family or literal type"),
         report);
     StageBindings bindings = stages.bindingsForExecution();

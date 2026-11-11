@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.function.ErrorBehavior;
@@ -42,7 +43,7 @@ class StageIRTest {
         null,
         -1,
         column,
-        LogicalTypeId.ANY,
+        LogicalType.of(LogicalTypeId.ANY),
         type,
         true,
         domain == StageIR.FLAT ? StageIR.Encoding.FLAT : StageIR.Encoding.PLAIN,
@@ -62,7 +63,7 @@ class StageIRTest {
         kernel(ScalarImplementation.GREATER_THAN, type),
         -1,
         -1,
-        LogicalTypeId.BOOL,
+        LogicalType.of(LogicalTypeId.BOOL),
         PhysicalTypeId.BOOL,
         true,
         StageIR.Encoding.PLAIN,
@@ -76,7 +77,12 @@ class StageIRTest {
 
   private static StageIR.Column plain(int chunk, int slot, PhysicalTypeId type) {
     return new StageIR.Column(
-        new DataPos(chunk, slot), LogicalTypeId.ANY, type, true, StageIR.Encoding.PLAIN, chunk);
+        new DataPos(chunk, slot),
+        LogicalType.of(LogicalTypeId.ANY),
+        type,
+        true,
+        StageIR.Encoding.PLAIN,
+        chunk);
   }
 
   private static ExpressionStageRegion emptyRegion() {
@@ -91,7 +97,7 @@ class StageIRTest {
         null,
         -1,
         -1,
-        LogicalTypeId.INT64,
+        LogicalType.of(LogicalTypeId.INT64),
         PhysicalTypeId.INT64,
         nullable,
         StageIR.Encoding.PLAIN,
@@ -185,7 +191,7 @@ class StageIRTest {
             null,
             0,
             -1,
-            LogicalTypeId.INT64,
+            LogicalType.of(LogicalTypeId.INT64),
             PhysicalTypeId.INT64,
             true,
             StageIR.Encoding.FLAT,

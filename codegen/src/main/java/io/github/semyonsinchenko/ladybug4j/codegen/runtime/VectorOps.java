@@ -15,7 +15,7 @@ import java.lang.foreign.ValueLayout;
 public final class VectorOps {
 
   /** The helper ABI version. */
-  public static final int VERSION = 4;
+  public static final int VERSION = 5;
 
   private VectorOps() {}
 
@@ -68,6 +68,25 @@ public final class VectorOps {
   /** The little-endian {@code INT64} at row {@code row}. */
   public static long longAt(MemorySegment data, long row) {
     return data.get(NativeLayouts.LE_LONG, row << 3);
+  }
+
+  /** The low word of the 16-byte little-endian value at row {@code row}. */
+  public static long int128LowAt(MemorySegment data, long row) {
+    return data.get(NativeLayouts.LE_LONG, row << 4);
+  }
+
+  /** The high word of the 16-byte little-endian value at row {@code row}. */
+  public static long int128HighAt(MemorySegment data, long row) {
+    return data.get(NativeLayouts.LE_LONG, (row << 4) + 8);
+  }
+
+  /**
+   * Stores the 16-byte little-endian value of words {@code low} and {@code high} at row {@code
+   * row}.
+   */
+  public static void setInt128(MemorySegment data, long row, long low, long high) {
+    data.set(NativeLayouts.LE_LONG, row << 4, low);
+    data.set(NativeLayouts.LE_LONG, (row << 4) + 8, high);
   }
 
   /** The little-endian {@code INT32} at row {@code row}. */

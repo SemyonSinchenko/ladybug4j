@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.Completions;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
+import java.math.BigInteger;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -304,6 +305,36 @@ public final class ClientSession implements AutoCloseable {
    */
   public void setUInt64Parameter(long parameters, String name, long bits) {
     resolveParameters(parameters).set(name, values -> values.withUInt64(name, bits));
+  }
+
+  /**
+   * Sets {@code name} to the {@code INT128} {@code high·2^64 + unsigned(low)} in {@code
+   * parameters}, replacing any value.
+   */
+  public void setInt128Parameter(long parameters, String name, long low, long high) {
+    resolveParameters(parameters).set(name, values -> values.withInt128(name, words(low, high)));
+  }
+
+  /**
+   * Sets {@code name} to the {@code DECIMAL(precision, scale)} whose scaled integer is the two's
+   * complement {@code high·2^64 + unsigned(low)} in {@code parameters}, replacing any value: {@code
+   * -123.45} as {@code DECIMAL(5, 2)} is the words of {@code -12345}.
+   *
+   * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a precision outside 1 to
+   *     38, a scale outside 0 to the precision, or a scaled integer whose magnitude reaches {@code
+   *     10^precision}; the set is unchanged
+   */
+  public void setDecimalParameter(
+      long parameters, String name, long low, long high, int precision, int scale) {
+    resolveParameters(parameters)
+        .set(name, values -> values.withDecimal(name, words(low, high), precision, scale));
+  }
+
+  /** The two's complement 128-bit integer of the words {@code low} and {@code high}. */
+  private static BigInteger words(long low, long high) {
+    return BigInteger.valueOf(high)
+        .shiftLeft(64)
+        .or(BigInteger.valueOf(low).and(BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE)));
   }
 
   /**

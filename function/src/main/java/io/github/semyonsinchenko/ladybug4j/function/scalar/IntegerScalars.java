@@ -110,7 +110,16 @@ public final class IntegerScalars {
           CAST_TO_UINT8,
           POWER,
           CAST_TO_DOUBLE,
-          CAST_TO_FLOAT ->
+          CAST_TO_FLOAT,
+          CAST_TO_INT128,
+          CAST_TO_UINT128,
+          DECIMAL_ADD,
+          DECIMAL_SUBTRACT,
+          DECIMAL_MULTIPLY,
+          CAST_TO_DECIMAL,
+          DECIMAL_UPSCALE,
+          DECIMAL_DOWNSCALE,
+          CAST_FROM_DECIMAL ->
           throw new IllegalArgumentException(operator + " is not integer arithmetic");
     };
   }
@@ -187,7 +196,16 @@ public final class IntegerScalars {
           CAST_TO_UINT8,
           POWER,
           CAST_TO_DOUBLE,
-          CAST_TO_FLOAT ->
+          CAST_TO_FLOAT,
+          CAST_TO_INT128,
+          CAST_TO_UINT128,
+          DECIMAL_ADD,
+          DECIMAL_SUBTRACT,
+          DECIMAL_MULTIPLY,
+          CAST_TO_DECIMAL,
+          DECIMAL_UPSCALE,
+          DECIMAL_DOWNSCALE,
+          CAST_FROM_DECIMAL ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }

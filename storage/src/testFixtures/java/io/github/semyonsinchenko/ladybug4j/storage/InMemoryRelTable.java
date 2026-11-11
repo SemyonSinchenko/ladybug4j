@@ -213,9 +213,7 @@ final class InMemoryRelTable implements RelTableSource {
       layouts.add(
           columnId == ABSENT_COLUMN_ID
               ? null
-              : columnId < 2
-                  ? VectorLayout.internalId()
-                  : InMemoryColumn.layoutOf(columns[columnId].type()));
+              : columnId < 2 ? VectorLayout.internalId() : columns[columnId].layout());
     }
     return new InMemoryRelTableScan(
         this, adjacency, ids, java.util.Collections.unmodifiableList(layouts), mask);

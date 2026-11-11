@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
-import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
@@ -121,12 +121,12 @@ final class StageIRBuilder {
       case ExpressionDescription.Parameter parameter -> parameter(parameter);
       case ExpressionDescription.Function function ->
           function.kernel().capability() == VectorCapability.STRUCTURAL
-              ? structural(function.kernel(), function.type(), function.source())
+              ? structural(function.kernel(), function.logicalType(), function.source())
               : call(function);
       case ExpressionDescription.ListLambda lambda ->
-          structural(lambda.kernel(), lambda.type(), lambda.source());
+          structural(lambda.kernel(), lambda.logicalType(), lambda.source());
       case ExpressionDescription.LambdaVariable variable ->
-          unsupported(variable.type(), variable.source());
+          unsupported(variable.logicalType(), variable.source());
       case ExpressionDescription.Case caseExpression -> caseNode(caseExpression);
     };
   }
@@ -136,7 +136,7 @@ final class StageIRBuilder {
    * descriptor, so the classification reports its specific fusion boundary. Its operands are not
    * lowered; the region falls back to the scalar path, which runs the generated kernels.
    */
-  private int structural(KernelDescriptor kernel, LogicalTypeId type, SourceRef source) {
+  private int structural(KernelDescriptor kernel, LogicalType type, SourceRef source) {
     return node(
         StageIR.Op.UNSUPPORTED,
         List.of(),
@@ -163,15 +163,16 @@ final class StageIRBuilder {
     if (existing != null) {
       return existing;
     }
-    PhysicalTypeId physical = reference.type().physicalType();
+    PhysicalTypeId physical = reference.logicalType().physicalType();
     if (physical == null) {
-      return unsupported(reference.type(), reference.source());
+      return unsupported(reference.logicalType(), reference.source());
     }
     boolean flat = region.flatChunks().contains(position.chunkPosition());
     int domain = flat ? StageIR.FLAT : position.chunkPosition();
     StageIR.Encoding encoding = flat ? StageIR.Encoding.FLAT : StageIR.Encoding.PLAIN;
     int column = columns.size();
-    columns.add(new StageIR.Column(position, reference.type(), physical, true, encoding, domain));
+    columns.add(
+        new StageIR.Column(position, reference.logicalType(), physical, true, encoding, domain));
     int id =
         node(
             StageIR.Op.COLUMN,
@@ -179,7 +180,7 @@ final class StageIRBuilder {
             null,
             -1,
             column,
-            reference.type(),
+            reference.logicalType(),
             physical,
             true,
             encoding,
@@ -192,10 +193,10 @@ final class StageIRBuilder {
   }
 
   private int literal(ExpressionDescription.Literal literal) {
-    PhysicalTypeId physical = literal.type().physicalType();
+    PhysicalTypeId physical = literal.logicalType().physicalType();
     StageIR.SlotType type = physical == null ? null : StageIR.valueSlotType(physical);
     if (type == null) {
-      return unsupported(literal.type(), literal.source());
+      return unsupported(literal.logicalType(), literal.source());
     }
     int slot = slots.size();
     slots.add(new StageIR.Slot(type, literal.value()));
@@ -205,7 +206,7 @@ final class StageIRBuilder {
         null,
         slot,
         -1,
-        literal.type(),
+        literal.logicalType(),
         physical,
         true,
         StageIR.Encoding.FLAT,
@@ -221,10 +222,10 @@ final class StageIRBuilder {
    * type and runs scalar.
    */
   private int parameter(ExpressionDescription.Parameter parameter) {
-    PhysicalTypeId physical = parameter.type().physicalType();
+    PhysicalTypeId physical = parameter.logicalType().physicalType();
     StageIR.SlotType type = physical == null ? null : StageIR.valueSlotType(physical);
     if (type == null) {
-      return unsupported(parameter.type(), parameter.source());
+      return unsupported(parameter.logicalType(), parameter.source());
     }
     int slot = slots.size();
     slots.add(new StageIR.Slot(type, null, parameter.index()));
@@ -234,7 +235,7 @@ final class StageIRBuilder {
         null,
         slot,
         -1,
-        parameter.type(),
+        parameter.logicalType(),
         physical,
         true,
         StageIR.Encoding.FLAT,
@@ -250,7 +251,8 @@ final class StageIRBuilder {
       inputs.add(lower(child));
     }
     KernelDescriptor kernel = function.kernel();
-    List<Object> key = List.of(kernel, inputs);
+    // A decimal kernel's constants come from the result type, so the type is part of the key.
+    List<Object> key = List.of(kernel, inputs, function.logicalType());
     Integer existing = stepCalls.get(key);
     if (existing != null) {
       return existing;
@@ -260,7 +262,7 @@ final class StageIRBuilder {
     for (int input : inputs) {
       StageIR.Node node = nodes.get(input);
       if (node.op() == StageIR.Op.UNSUPPORTED) {
-        return unsupported(function.type(), function.source());
+        return unsupported(function.logicalType(), function.source());
       }
       if (node.domain() != StageIR.FLAT && domain == StageIR.FLAT) {
         domain = node.domain();
@@ -282,7 +284,7 @@ final class StageIRBuilder {
             kernel,
             slot,
             -1,
-            function.type(),
+            function.logicalType(),
             kernel.outputType(),
             nullable,
             domain == StageIR.FLAT ? StageIR.Encoding.FLAT : StageIR.Encoding.PLAIN,
@@ -307,13 +309,13 @@ final class StageIRBuilder {
       inputs.add(lower(child));
     }
     stepCalls = outer;
-    PhysicalTypeId physical = description.type().physicalType();
+    PhysicalTypeId physical = description.logicalType().physicalType();
     int domain = StageIR.FLAT;
     boolean nullable = false;
     for (int i = 0; i < inputs.size(); i++) {
       StageIR.Node node = nodes.get(inputs.get(i));
       if (node.op() == StageIR.Op.UNSUPPORTED || physical == null) {
-        return unsupported(description.type(), description.source());
+        return unsupported(description.logicalType(), description.source());
       }
       if (node.domain() != StageIR.FLAT && domain == StageIR.FLAT) {
         domain = node.domain();
@@ -327,7 +329,7 @@ final class StageIRBuilder {
         null,
         -1,
         -1,
-        description.type(),
+        description.logicalType(),
         physical,
         nullable,
         domain == StageIR.FLAT ? StageIR.Encoding.FLAT : StageIR.Encoding.PLAIN,
@@ -337,7 +339,7 @@ final class StageIRBuilder {
         description.source());
   }
 
-  private int unsupported(LogicalTypeId type, SourceRef source) {
+  private int unsupported(LogicalType type, SourceRef source) {
     return node(
         StageIR.Op.UNSUPPORTED,
         List.of(),
@@ -360,7 +362,7 @@ final class StageIRBuilder {
       KernelDescriptor kernel,
       int slot,
       int column,
-      LogicalTypeId logicalType,
+      LogicalType logicalType,
       PhysicalTypeId physicalType,
       boolean nullable,
       StageIR.Encoding encoding,

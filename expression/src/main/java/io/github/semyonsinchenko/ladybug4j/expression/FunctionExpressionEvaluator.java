@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
 import java.util.List;
 
@@ -66,7 +67,15 @@ final class FunctionExpressionEvaluator implements ExpressionEvaluator {
       List<ExpressionEvaluator> children,
       MemoryGovernor governor,
       MemoryScope scope) {
-    Kernel kernel = GeneratedKernels.lookup(function.kernel());
+    Kernel kernel =
+        GeneratedKernels.lookup(
+            function.kernel(),
+            function.kernel().constants().isEmpty()
+                ? new long[0]
+                : KernelDescriptors.constants(
+                    function.kernel(),
+                    function.children().getFirst().logicalType(),
+                    function.logicalType()));
     DataChunkState shared = null;
     for (ExpressionEvaluator child : children) {
       if (child.isResultFlat()) {

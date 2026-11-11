@@ -149,7 +149,28 @@ public enum ScalarImplementation implements StableCode {
   // Floating types (change 122): ^ over DOUBLE (C pow), and the casts to the floating types.
   POWER(124),
   CAST_TO_DOUBLE(125),
-  CAST_TO_FLOAT(126);
+  CAST_TO_FLOAT(126),
+
+  CAST_TO_INT128(127),
+  CAST_TO_UINT128(128),
+  /** {@code CAST(x AS DECIMAL(p, s))}; over a decimal the mapper refines it to a rescale. */
+  CAST_TO_DECIMAL(129),
+
+  /**
+   * Kernel refinements the expression mapper chooses for decimal operands from their bound types;
+   * no registry overload names them. Each decimal kernel takes the result's precision bound and
+   * rescaling factor as constants (change 123).
+   */
+  DECIMAL_ADD(130),
+  DECIMAL_SUBTRACT(131),
+  /** Decimal {@code *}, whose operands keep their types; the result width varies. */
+  DECIMAL_MULTIPLY(132),
+  /** A cast between decimals to a scale at least the source's. */
+  DECIMAL_UPSCALE(133),
+  /** A cast between decimals to a smaller scale, rounding half away from zero. */
+  DECIMAL_DOWNSCALE(134),
+  /** A cast from a decimal to an integer, 128-bit or floating type. */
+  CAST_FROM_DECIMAL(135);
 
   private final int stableCode;
 
@@ -190,6 +211,15 @@ public enum ScalarImplementation implements StableCode {
           POWER,
           CAST_TO_DOUBLE,
           CAST_TO_FLOAT,
+          CAST_TO_INT128,
+          CAST_TO_UINT128,
+          DECIMAL_ADD,
+          DECIMAL_SUBTRACT,
+          DECIMAL_MULTIPLY,
+          CAST_TO_DECIMAL,
+          DECIMAL_UPSCALE,
+          DECIMAL_DOWNSCALE,
+          CAST_FROM_DECIMAL,
           CONTAINS,
           TO_DATE,
           LIST_CREATION,
@@ -282,6 +312,15 @@ public enum ScalarImplementation implements StableCode {
           POWER,
           CAST_TO_DOUBLE,
           CAST_TO_FLOAT,
+          CAST_TO_INT128,
+          CAST_TO_UINT128,
+          DECIMAL_ADD,
+          DECIMAL_SUBTRACT,
+          DECIMAL_MULTIPLY,
+          CAST_TO_DECIMAL,
+          DECIMAL_UPSCALE,
+          DECIMAL_DOWNSCALE,
+          CAST_FROM_DECIMAL,
           CONTAINS,
           TO_DATE,
           COUNT,
@@ -360,6 +399,15 @@ public enum ScalarImplementation implements StableCode {
           POWER,
           CAST_TO_DOUBLE,
           CAST_TO_FLOAT,
+          CAST_TO_INT128,
+          CAST_TO_UINT128,
+          DECIMAL_ADD,
+          DECIMAL_SUBTRACT,
+          DECIMAL_MULTIPLY,
+          CAST_TO_DECIMAL,
+          DECIMAL_UPSCALE,
+          DECIMAL_DOWNSCALE,
+          CAST_FROM_DECIMAL,
           CONTAINS,
           TO_DATE,
           COUNT,
@@ -396,6 +444,33 @@ public enum ScalarImplementation implements StableCode {
         || this == STRUCT_PACK
         || this == PATTERN_PACK
         || this == PATH_PACK;
+  }
+
+  /**
+   * Whether a kernel of this implementation evaluates an overload registered with {@code
+   * registered}: the same implementation, or the decimal kernel the physical mapper chooses for it
+   * from the call's logical types (change 123, {@link KernelDescriptors#forTypes}).
+   */
+  public boolean evaluates(ScalarImplementation registered) {
+    if (this == registered) {
+      return true;
+    }
+    if (this == DECIMAL_ADD) {
+      return registered == ADD;
+    }
+    if (this == DECIMAL_SUBTRACT) {
+      return registered == SUBTRACT;
+    }
+    if (this == DECIMAL_MULTIPLY) {
+      return registered == MULTIPLY;
+    }
+    if (this == DECIMAL_UPSCALE || this == DECIMAL_DOWNSCALE) {
+      return registered == CAST_TO_DECIMAL;
+    }
+    // Every cast to a non-decimal numeric type reads a decimal through CAST_FROM_DECIMAL.
+    return this == CAST_FROM_DECIMAL
+        && registered.name().startsWith("CAST_TO_")
+        && registered != CAST_TO_DECIMAL;
   }
 
   /** Whether the function's second argument is a lambda, as native {@code isListLambda}. */

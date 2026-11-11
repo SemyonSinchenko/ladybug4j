@@ -20,6 +20,9 @@ public enum KeyType {
   UINT16(ValueForm.FIXED_2, PhysicalTypeId.UINT16),
   UINT32(ValueForm.FIXED_4, PhysicalTypeId.UINT32),
   UINT64(ValueForm.FIXED_8, PhysicalTypeId.UINT64),
+  /** Change 123: two words, compared and hashed word by word; a 128-bit decimal included. */
+  INT128(ValueForm.FIXED_16, PhysicalTypeId.INT128),
+  UINT128(ValueForm.FIXED_16, PhysicalTypeId.UINT128),
   FLOAT(ValueForm.FIXED_4, PhysicalTypeId.FLOAT),
   DOUBLE(ValueForm.FIXED_8, PhysicalTypeId.DOUBLE),
   STRING(ValueForm.UTF8, PhysicalTypeId.STRING),
@@ -59,16 +62,16 @@ public enum KeyType {
       case UINT16 -> UINT16;
       case UINT32 -> UINT32;
       case UINT64 -> UINT64;
+      case INT128 -> INT128;
+      case UINT128 -> UINT128;
       case FLOAT -> FLOAT;
       case DOUBLE -> DOUBLE;
       case STRING -> STRING;
       case INTERNAL_ID -> INTERNAL_ID;
       case ANY,
-          INT128,
           INTERVAL,
           ALP_EXCEPTION_FLOAT,
           ALP_EXCEPTION_DOUBLE,
-          UINT128,
           JSON,
           LIST,
           ARRAY,

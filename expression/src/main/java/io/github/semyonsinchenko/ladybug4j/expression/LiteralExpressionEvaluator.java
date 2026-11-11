@@ -84,6 +84,8 @@ final class LiteralExpressionEvaluator implements ExpressionEvaluator {
     }
     if (!FunctionRegistry.isKernelInteger(type)
         && type != LogicalTypeId.INT128
+        && type != LogicalTypeId.UINT128
+        && type != LogicalTypeId.DECIMAL
         && type != LogicalTypeId.DOUBLE
         && type != LogicalTypeId.FLOAT
         && type != LogicalTypeId.DATE
@@ -91,7 +93,7 @@ final class LiteralExpressionEvaluator implements ExpressionEvaluator {
         && type != LogicalTypeId.BOOL) {
       throw new IllegalArgumentException("no literal layout for " + type);
     }
-    return VectorLayout.forPhysicalType(type.physicalType());
+    return VectorLayout.forPhysicalType(literal.logicalType().physicalType());
   }
 
   /** Writes one {@code LIST(STRING)} row, the LABEL rewrite's table-indexed label list. */

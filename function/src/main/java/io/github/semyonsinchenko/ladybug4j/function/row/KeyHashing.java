@@ -32,6 +32,8 @@ public final class KeyHashing {
       case UINT16 -> HashDefinitions.hashInteger(Short.toUnsignedLong(view.getShort(position)));
       case UINT32 -> HashDefinitions.hashInteger(Integer.toUnsignedLong(view.getInt(position)));
       case UINT64 -> HashDefinitions.hashInteger(view.getLong(position));
+      case INT128, UINT128 ->
+          HashDefinitions.hashInt128(view.int128Low(position), view.int128High(position));
       case FLOAT -> HashDefinitions.hashFloat(view.getFloat(position));
       case DOUBLE -> HashDefinitions.hashDouble(view.getDouble(position));
       case STRING -> {
@@ -102,6 +104,15 @@ public final class KeyHashing {
               nulls && !view.isValid(p)
                   ? NativeFormat.HASH_NULL
                   : HashDefinitions.hashInteger(view.getLong(p));
+        }
+      }
+      case INT128, UINT128 -> {
+        for (int i = 0; i < count; i++) {
+          int p = positions[i];
+          out[i] =
+              nulls && !view.isValid(p)
+                  ? NativeFormat.HASH_NULL
+                  : HashDefinitions.hashInt128(view.int128Low(p), view.int128High(p));
         }
       }
       case FLOAT -> {

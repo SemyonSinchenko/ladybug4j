@@ -44,7 +44,8 @@ public sealed interface ExpressionDescription {
 
   /**
    * A constant: a {@code Boolean} ({@code BOOL}), {@code Long} ({@code INT64}), {@link Int128}
-   * ({@code INT128}), {@code Integer} day count ({@code DATE}), {@link Utf8Constant} ({@code
+   * ({@code INT128}, {@code UINT128}), the scaled integer of a {@code DECIMAL} in its physical
+   * width's wrapper, {@code Integer} day count ({@code DATE}), {@link Utf8Constant} ({@code
    * STRING}), or {@code null} of any of those types or of {@code ANY}.
    */
   final class Literal implements ExpressionDescription {
@@ -76,7 +77,17 @@ public sealed interface ExpressionDescription {
             case INT32, UINT32 -> value == null || value instanceof Integer;
             case INT16, UINT16 -> value == null || value instanceof Short;
             case INT8, UINT8 -> value == null || value instanceof Byte;
-            case INT128 -> value == null || value instanceof Int128;
+            // UINT128 holds its bit pattern.
+            case INT128, UINT128 -> value == null || value instanceof Int128;
+            // A decimal holds its scaled integer in the wrapper of its physical width.
+            case DECIMAL ->
+                value == null
+                    || switch (logicalType.physicalType().width()) {
+                      case Short.BYTES -> value instanceof Short;
+                      case Integer.BYTES -> value instanceof Integer;
+                      case Long.BYTES -> value instanceof Long;
+                      default -> value instanceof Int128;
+                    };
             case DOUBLE -> value == null || value instanceof Double;
             case FLOAT -> value == null || value instanceof Float;
             case DATE -> value == null || value instanceof Integer;
@@ -94,8 +105,6 @@ public sealed interface ExpressionDescription {
                 TIMESTAMP_NS,
                 TIMESTAMP_TZ,
                 INTERVAL,
-                DECIMAL,
-                UINT128,
                 BLOB,
                 POINTER,
                 UUID,
@@ -365,7 +374,7 @@ public sealed interface ExpressionDescription {
       this.children = List.copyOf(children);
       this.type = Objects.requireNonNull(type, "type");
       this.source = Objects.requireNonNull(source, "source");
-      if (kernel.implementation() != overload.scalarImplementation()) {
+      if (!kernel.implementation().evaluates(overload.scalarImplementation())) {
         throw new IllegalArgumentException(
             "kernel " + kernel.implementation() + " does not implement " + overload.name());
       }

@@ -25,6 +25,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.ResultBatches;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultHolder;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
+import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -377,27 +378,117 @@ class ArrowExportTest {
     assertEquals(0, memory.status().exportCopiedBytes());
   }
 
+  /**
+   * Change 123, scenario "Decimals of every physical width": every precision exports as {@code
+   * decimal128(p, s)}; precision 38 crosses as views, and each narrower column records its widened
+   * bytes under the decimal-widening copy reason, also in the memory status.
+   */
+  @Test
+  void decimalsOfEveryPhysicalWidthExportAsDecimal128() throws IOException {
+    List<String> names = List.of("d4", "d9", "d18", "d38");
+    List<LogicalType> types =
+        List.of(
+            LogicalType.decimal(4, 2),
+            LogicalType.decimal(9, 0),
+            LogicalType.decimal(18, 3),
+            LogicalType.decimal(38, 10));
+    BigInteger max38 = BigInteger.TEN.pow(38).subtract(BigInteger.ONE);
+    Object[] d4 = {(short) -9999, (short) 9999, (short) 0, (short) -1, null};
+    Object[] d9 = {-999_999_999, 999_999_999, 0, -1, null};
+    Object[] d18 = {-999_999_999_999_999_999L, 999_999_999_999_999_999L, 0L, -1L, null};
+    Object[] d38 = {max38.negate(), max38, BigInteger.ZERO, BigInteger.ONE.negate(), null};
+    int rows = d4.length;
+    List<ResultBatch> batches =
+        ResultBatches.ofTypes(names, types, List.of(List.of(d4, d9, d18, d38)), holder);
+    List<List<BigDecimal>> expected = new ArrayList<>();
+    for (int c = 0; c < types.size(); c++) {
+      List<BigDecimal> column = new ArrayList<>();
+      for (int row = 0; row < rows; row++) {
+        column.add(
+            batches.getFirst().isNull(row, c) ? null : batches.getFirst().getBigDecimal(row, c));
+      }
+      expected.add(column);
+    }
+    assertEquals(new BigDecimal("-99.99"), expected.get(0).get(0));
+    assertEquals(new BigDecimal("-999999999999999.999"), expected.get(2).get(0));
+    assertEquals(new BigDecimal(max38, 10), expected.get(3).get(1));
+    ResultBatch.Published published = batches.getFirst().publish();
+    long d38Address = published.columns().get(3).values().segment().address();
+    for (PublicationRetain retain : published.retains()) {
+      retain.close();
+    }
+    long wideningBefore = holder.governor().metrics().snapshot().decimalWideningCopyBytes();
+    Deque<ResultBatch> left = new ArrayDeque<>(batches);
+    ResultStreamReader reader =
+        ArrowExport.resultStream(
+            names, types, left::pollFirst, () -> left.forEach(ResultBatch::close), holder, memory);
+    try (BufferAllocator consumer = new RootAllocator();
+        ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
+      export(reader, stream);
+      try (ArrowReader imported = Data.importArrayStream(consumer, stream)) {
+        List<String> formats = new ArrayList<>();
+        for (Field field : imported.getVectorSchemaRoot().getSchema().getFields()) {
+          formats.add(format(field.getType()));
+        }
+        assertEquals(List.of("d:4,2/128", "d:9,0/128", "d:18,3/128", "d:38,10/128"), formats);
+        assertTrue(imported.loadNextBatch());
+        for (int c = 0; c < types.size(); c++) {
+          DecimalVector vector = (DecimalVector) imported.getVectorSchemaRoot().getVector(c);
+          for (int row = 0; row < rows; row++) {
+            assertEquals(expected.get(c).get(row), vector.getObject(row), names.get(c) + " " + row);
+          }
+        }
+        assertEquals(
+            d38Address,
+            ((DecimalVector) imported.getVectorSchemaRoot().getVector(3))
+                .getDataBuffer()
+                .memoryAddress(),
+            "precision 38 is zero-copy");
+        assertFalse(imported.loadNextBatch());
+      }
+    }
+    long widened = 3L * rows * 16;
+    assertEquals(
+        widened,
+        holder.governor().metrics().snapshot().decimalWideningCopyBytes() - wideningBefore);
+    assertEquals(widened, memory.status().exportCopiedBytes());
+    assertEquals(0, memory.status().exportInteropCopyBytes());
+  }
+
+  /** Change 123, scenario "UINT128 is not exportable". */
+  @Test
+  void uint128IsNotExportable() {
+    UnsupportedFeatureException failure =
+        assertThrows(
+            UnsupportedFeatureException.class,
+            () ->
+                ArrowExport.requireExportable(
+                    List.of("s"), List.of(LogicalType.of(LogicalTypeId.UINT128))));
+    assertEquals("LBJ-main-arrow-export-type", failure.diagnosticId());
+    assertTrue(failure.getMessage().contains("UINT128"), failure.getMessage());
+  }
+
   @Test
   void everyTypeThatCanReachAResultColumnHasAMapping() {
     List<LogicalTypeId> exportable = new ArrayList<>();
     for (LogicalTypeId type : LogicalTypeId.values()) {
       boolean projectable =
-          type.support() == TypeSupport.SCAN
-              || type.support() == TypeSupport.RESULT
-              || type.support() == TypeSupport.QUERY;
+          type.support() == TypeSupport.SCAN || type.support() == TypeSupport.QUERY;
       boolean vectorLayout =
           type.physicalType() != null
               && VectorLayout.forPhysicalType(type.physicalType()).form()
                   != VectorLayout.Form.UNSUPPORTED;
-      if (projectable && vectorLayout) {
+      // Change 123, I1: UINT128 reaches result columns but has no export, as in native.
+      if (projectable && vectorLayout && type != LogicalTypeId.UINT128) {
         assertNotNull(ArrowExport.mapping(type), type + " reaches result columns");
       }
       if (ArrowExport.mapping(type) != null) {
         exportable.add(type);
       }
     }
-    // Change 121 adds SERIAL, exported as int64.
-    assertEquals(16, exportable.size(), exportable.toString());
+    // Change 121 adds SERIAL, exported as int64; change 123 adds DECIMAL as decimal128(p, s).
+    assertEquals(17, exportable.size(), exportable.toString());
+    assertNull(ArrowExport.mapping(LogicalTypeId.UINT128));
   }
 
   @Test

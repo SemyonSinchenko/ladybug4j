@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
@@ -49,7 +50,7 @@ class OrderKeysGoldenTest {
   }
 
   @Test
-  void admissionIsBoolTheIntegerTypesDateAndString() {
+  void admissionIsBoolTheIntegerTypesDecimalsDateAndString() {
     assertEquals(ValueForm.BOOLEAN, OrderKeys.formOf(LogicalTypeId.BOOL));
     assertEquals(ValueForm.FIXED_8, OrderKeys.formOf(LogicalTypeId.INT64));
     assertEquals(ValueForm.FIXED_4, OrderKeys.formOf(LogicalTypeId.DATE));
@@ -59,10 +60,17 @@ class OrderKeysGoldenTest {
     assertEquals(ValueForm.FIXED_8, OrderKeys.formOf(LogicalTypeId.SERIAL));
     assertEquals(ValueForm.FIXED_2, OrderKeys.formOf(LogicalTypeId.UINT16));
     assertEquals(ValueForm.FIXED_1, OrderKeys.formOf(LogicalTypeId.INT8));
-    assertEquals(null, OrderKeys.formOf(LogicalTypeId.INT128));
+    // Change 123: the 128-bit types are FIXED_16 keys and a decimal the key of its physical type.
+    assertEquals(ValueForm.FIXED_16, OrderKeys.formOf(LogicalTypeId.INT128));
+    assertEquals(ValueForm.FIXED_16, OrderKeys.formOf(LogicalTypeId.UINT128));
+    assertEquals(ValueForm.FIXED_2, OrderKeys.formOf(LogicalType.decimal(4, 2)));
+    assertEquals(ValueForm.FIXED_16, OrderKeys.formOf(LogicalType.decimal(38, 10)));
+    assertEquals(17, OrderKeys.orderKeyBytes(ValueForm.FIXED_16));
+    assertEquals(null, OrderKeys.formOf(LogicalTypeId.INTERVAL));
     // Change 122: the floating types are FIXED_8 and FIXED_4 keys with their own normalization.
     assertEquals(ValueForm.FIXED_8, OrderKeys.formOf(LogicalTypeId.DOUBLE));
     assertEquals(ValueForm.FIXED_4, OrderKeys.formOf(LogicalTypeId.FLOAT));
+    // A decimal's form needs its precision.
     assertEquals(null, OrderKeys.formOf(LogicalTypeId.DECIMAL));
     assertEquals(2, OrderKeys.orderKeyBytes(ValueForm.BOOLEAN));
     assertEquals(9, OrderKeys.orderKeyBytes(ValueForm.FIXED_8));

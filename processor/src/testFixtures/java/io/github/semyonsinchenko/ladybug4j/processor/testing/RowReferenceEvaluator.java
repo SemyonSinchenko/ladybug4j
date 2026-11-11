@@ -35,15 +35,17 @@ import java.util.Set;
  * or their kernels. It is test infrastructure - the oracle the vector evaluators are checked
  * against - not an execution path.
  *
- * <p>Values are {@code Long} ({@code INT64}), {@link Int} (every other integer type, {@code SERIAL}
- * included, with its exact value), {@code Double} ({@code DOUBLE}), {@code Float} ({@code FLOAT}),
- * {@link Date}, {@code Boolean}, {@link Str} (UTF-8 bytes), {@link InternalId}, a {@code List} of
- * such values ({@code LIST}, {@code ARRAY}, and a {@code MAP}'s key-value structs), a {@code
- * NestedTestValues.Struct} ({@code STRUCT}), a {@code NestedTestValues.Union} ({@code UNION}), or
- * {@code null}. List, struct, map and union functions and their comparisons call the same per-value
- * definitions as the generated kernels over one-row vectors ({@link ListReference}). A row maps
- * unique names to values; an expression whose unique name is in the row is read, not evaluated, as
- * native reads an expression already computed into the schema.
+ * <p>Values are {@code Long} ({@code INT64}), {@link Int} (every other integer type, {@code
+ * SERIAL}, {@code INT128} and {@code UINT128} included, with its exact value), {@link BigDecimal}
+ * ({@code DECIMAL(p, s)}, at scale {@code s}; the precision is the expression's type), {@code
+ * Double} ({@code DOUBLE}), {@code Float} ({@code FLOAT}), {@link Date}, {@code Boolean}, {@link
+ * Str} (UTF-8 bytes), {@link InternalId}, a {@code List} of such values ({@code LIST}, {@code
+ * ARRAY}, and a {@code MAP}'s key-value structs), a {@code NestedTestValues.Struct} ({@code
+ * STRUCT}), a {@code NestedTestValues.Union} ({@code UNION}), or {@code null}. List, struct, map
+ * and union functions and their comparisons call the same per-value definitions as the generated
+ * kernels over one-row vectors ({@link ListReference}). A row maps unique names to values; an
+ * expression whose unique name is in the row is read, not evaluated, as native reads an expression
+ * already computed into the schema.
  */
 public final class RowReferenceEvaluator {
 
@@ -121,7 +123,9 @@ public final class RowReferenceEvaluator {
       case BoundValue.NullValue ignored -> null;
       case BoundValue.BooleanValue b -> b.value();
       case BoundValue.IntegerValue i -> Int.of(i.type(), i.value());
-      case BoundValue.Int128Value i -> new BigInteger(i.render());
+      case BoundValue.Int128Value i -> new Int(LogicalTypeId.INT128, new BigInteger(i.render()));
+      case BoundValue.Uint128Value i -> new Int(LogicalTypeId.UINT128, new BigInteger(i.render()));
+      case BoundValue.DecimalValue d -> new BigDecimal(d.render());
       case BoundValue.DoubleValue d -> d.value();
       case BoundValue.FloatValue f -> f.value();
       case BoundValue.DateValue d -> new Date(d.days());
@@ -462,6 +466,10 @@ public final class RowReferenceEvaluator {
       }
       case NEGATE -> {
         Object operand = evaluate(function.children().getFirst(), row);
+        if (operand instanceof BigDecimal
+            || operand instanceof Int integer && wide(integer.type())) {
+          return ExactReference.negate(operand);
+        }
         if (operand instanceof Int integer) {
           return negate(function.type().id(), integer.value());
         }
@@ -482,9 +490,13 @@ public final class RowReferenceEvaluator {
           CAST_TO_UINT16,
           CAST_TO_UINT8,
           CAST_TO_DOUBLE,
-          CAST_TO_FLOAT -> {
-        Object operand = evaluate(function.children().getFirst(), row);
-        return operand == null ? null : cast(operand, function.type().id());
+          CAST_TO_FLOAT,
+          CAST_TO_INT128,
+          CAST_TO_UINT128,
+          CAST_TO_DECIMAL -> {
+        BoundExpression child = function.children().getFirst();
+        Object operand = evaluate(child, row);
+        return operand == null ? null : ExactReference.cast(operand, child.type(), function.type());
       }
       case TO_DATE -> {
         Object text = evaluate(function.children().getFirst(), row);
@@ -518,6 +530,13 @@ public final class RowReferenceEvaluator {
     }
     switch (implementation) {
       case ADD, SUBTRACT, MULTIPLY, DIVIDE, MODULO -> {
+        if (left instanceof BigDecimal l) {
+          return ExactReference.decimalArithmetic(
+              implementation, function.type(), l, (BigDecimal) right);
+        }
+        if (left instanceof Int l && wide(l.type())) {
+          return ExactReference.wideArithmetic(implementation, l, (Int) right);
+        }
         // The overload's type defines the arithmetic: SERIAL + SERIAL is the INT64 overload.
         if (left instanceof Int || right instanceof Int) {
           return arithmetic(implementation, function.type().id(), exact(left), exact(right));
@@ -541,6 +560,18 @@ public final class RowReferenceEvaluator {
       case Long l -> ScalarFunctions.compareInt64(implementation, l, (Long) right);
       case Int l -> {
         int order = l.value().compareTo(((Int) right).value());
+        yield switch (implementation) {
+          case EQUALS -> order == 0;
+          case NOT_EQUALS -> order != 0;
+          case LESS_THAN -> order < 0;
+          case LESS_THAN_EQUALS -> order <= 0;
+          case GREATER_THAN -> order > 0;
+          case GREATER_THAN_EQUALS -> order >= 0;
+          default -> throw new AssertionError(implementation);
+        };
+      }
+      case BigDecimal l -> {
+        int order = l.compareTo((BigDecimal) right);
         yield switch (implementation) {
           case EQUALS -> order == 0;
           case NOT_EQUALS -> order != 0;
@@ -585,39 +616,43 @@ public final class RowReferenceEvaluator {
 
   // Integer widths other than INT64, with BigInteger arithmetic and explicit range checks.
 
-  private static boolean unsignedType(LogicalTypeId type) {
+  private static boolean wide(LogicalTypeId type) {
+    return type == LogicalTypeId.INT128 || type == LogicalTypeId.UINT128;
+  }
+
+  static boolean unsignedType(LogicalTypeId type) {
     return type.name().startsWith("UINT");
   }
 
-  private static int bits(LogicalTypeId type) {
+  static int bits(LogicalTypeId type) {
     return type.physicalType().width() * 8;
   }
 
-  private static BigInteger min(LogicalTypeId type) {
+  static BigInteger min(LogicalTypeId type) {
     return unsignedType(type) ? BigInteger.ZERO : BigInteger.ONE.shiftLeft(bits(type) - 1).negate();
   }
 
-  private static BigInteger max(LogicalTypeId type) {
+  static BigInteger max(LogicalTypeId type) {
     return (unsignedType(type)
             ? BigInteger.ONE.shiftLeft(bits(type))
             : BigInteger.ONE.shiftLeft(bits(type) - 1))
         .subtract(BigInteger.ONE);
   }
 
-  private static boolean inRange(LogicalTypeId type, BigInteger value) {
+  static boolean inRange(LogicalTypeId type, BigInteger value) {
     return value.compareTo(min(type)) >= 0 && value.compareTo(max(type)) <= 0;
   }
 
   /** Native's range name: SERIAL values are INT64 values. */
-  private static String rangeName(LogicalTypeId type) {
+  static String rangeName(LogicalTypeId type) {
     return type == LogicalTypeId.SERIAL ? "INT64" : type.name();
   }
 
-  private static BigInteger exact(Object value) {
+  static BigInteger exact(Object value) {
     return value instanceof Int integer ? integer.value() : BigInteger.valueOf((Long) value);
   }
 
-  private static Object integer(LogicalTypeId type, BigInteger value) {
+  static Object integer(LogicalTypeId type, BigInteger value) {
     return type == LogicalTypeId.INT64 ? (Object) value.longValueExact() : new Int(type, value);
   }
 
@@ -686,7 +721,7 @@ public final class RowReferenceEvaluator {
     return integer(type, result);
   }
 
-  private static Object cast(Object operand, LogicalTypeId target) {
+  static Object cast(Object operand, LogicalTypeId target) {
     if (target == LogicalTypeId.DOUBLE) {
       return operand instanceof Double
           ? operand

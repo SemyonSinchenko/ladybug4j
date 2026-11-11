@@ -14,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.Int128Definitions;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
@@ -1321,6 +1322,20 @@ public final class NestedValues implements AutoCloseable {
           }
         }
       }
+      case INT128, UINT128 -> {
+        for (int i = 0; i < n; i++) {
+          if (state[i] == UNRESOLVED) {
+            state[i] =
+                Int128Definitions.equalsInt128(
+                        lv.int128Low(lp[i]),
+                        lv.int128High(lp[i]),
+                        rv.int128Low(rp[i]),
+                        rv.int128High(rp[i]))
+                    ? 0
+                    : 1;
+          }
+        }
+      }
       case FLOAT -> {
         for (int i = 0; i < n; i++) {
           if (state[i] == UNRESOLVED) {
@@ -1463,10 +1478,42 @@ public final class NestedValues implements AutoCloseable {
                   : ComparisonDefinitions.greaterThanFloat(a, b) ? 1 : 0;
         }
       }
-    } else if (FunctionRegistry.isKernelInteger(id)) {
+    } else if (FunctionRegistry.isKernelInteger(id)
+        || id == LogicalTypeId.INT128
+        || id == LogicalTypeId.UINT128
+        || id == LogicalTypeId.DECIMAL) {
       // The other integer widths of change 121, signed or unsigned by their key type; SERIAL is
-      // an INT64 key. One dispatch per call, then one loop.
+      // an INT64 key, and a decimal (change 123) the signed key of its physical width. One
+      // dispatch per call, then one loop.
       switch (leafKeys[node]) {
+        case INT128 -> {
+          for (int i = 0; i < n; i++) {
+            if (state[i] == UNRESOLVED) {
+              long al = lv.int128Low(lp[i]);
+              long ah = lv.int128High(lp[i]);
+              long bl = rv.int128Low(rp[i]);
+              long bh = rv.int128High(rp[i]);
+              state[i] =
+                  Int128Definitions.lessThanInt128(al, ah, bl, bh)
+                      ? -1
+                      : Int128Definitions.greaterThanInt128(al, ah, bl, bh) ? 1 : 0;
+            }
+          }
+        }
+        case UINT128 -> {
+          for (int i = 0; i < n; i++) {
+            if (state[i] == UNRESOLVED) {
+              long al = lv.int128Low(lp[i]);
+              long ah = lv.int128High(lp[i]);
+              long bl = rv.int128Low(rp[i]);
+              long bh = rv.int128High(rp[i]);
+              state[i] =
+                  Int128Definitions.lessThanUInt128(al, ah, bl, bh)
+                      ? -1
+                      : Int128Definitions.greaterThanUInt128(al, ah, bl, bh) ? 1 : 0;
+            }
+          }
+        }
         case INT64 -> {
           for (int i = 0; i < n; i++) {
             if (state[i] == UNRESOLVED) {

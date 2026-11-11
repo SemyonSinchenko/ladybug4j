@@ -189,9 +189,6 @@ class BooleanArithmeticCaseBindingTest {
     assertEquals(
         "LBJ-function-unsupported-builtin",
         unsupported("MATCH (p:Person) RETURN p.birthday - p.birthday"));
-    assertEquals(
-        "LBJ-binder-unsupported-types",
-        unsupported("MATCH (p:Person) RETURN p.ID + 9223372036854775808"));
   }
 
   @Test

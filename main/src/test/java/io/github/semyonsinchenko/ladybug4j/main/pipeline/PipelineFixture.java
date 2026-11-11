@@ -389,6 +389,24 @@ public final class PipelineFixture implements AutoCloseable {
       case BOOL -> table.getBoolean(row, column);
       case DOUBLE, FLOAT -> table.getDouble(row, column);
       case INT128 -> table.getBigInteger(row, column);
+      // Change 123: UINT128 as its unsigned value, a decimal at its scale.
+      case UINT128 -> {
+        java.math.BigInteger words = table.getBigInteger(row, column);
+        yield words.signum() < 0 ? words.add(java.math.BigInteger.ONE.shiftLeft(128)) : words;
+      }
+      case DECIMAL -> {
+        io.github.semyonsinchenko.ladybug4j.common.types.LogicalType type =
+            table.stream().columnLogicalType(column);
+        java.math.BigInteger unscaled =
+            type.physicalType().width() == 16
+                ? table.getBigInteger(row, column)
+                : java.math.BigInteger.valueOf(table.getLong(row, column));
+        yield new java.math.BigDecimal(
+            unscaled,
+            ((io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.DecimalTypeInfo)
+                    type.extraTypeInfo())
+                .scale());
+      }
       default -> table.getLong(row, column);
     };
   }

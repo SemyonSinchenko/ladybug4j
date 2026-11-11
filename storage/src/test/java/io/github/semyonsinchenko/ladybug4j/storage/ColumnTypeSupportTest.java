@@ -73,6 +73,9 @@ class ColumnTypeSupportTest {
             LogicalTypeId.UINT8,
             LogicalTypeId.DOUBLE,
             LogicalTypeId.FLOAT,
+            LogicalTypeId.INT128,
+            LogicalTypeId.UINT128,
+            LogicalTypeId.DECIMAL,
             LogicalTypeId.LIST,
             LogicalTypeId.ARRAY,
             LogicalTypeId.STRUCT,
@@ -112,7 +115,7 @@ class ColumnTypeSupportTest {
     for (LogicalType refused :
         List.of(
             LogicalType.list(LogicalType.TIMESTAMP),
-            LogicalType.list(LogicalType.of(LogicalTypeId.INT128)),
+            LogicalType.list(LogicalType.of(LogicalTypeId.UUID)),
             LogicalType.struct(List.of(new LogicalType.StructField("a", LogicalType.TIMESTAMP))),
             LogicalType.map(LogicalType.STRING, LogicalType.TIMESTAMP),
             LogicalType.union(

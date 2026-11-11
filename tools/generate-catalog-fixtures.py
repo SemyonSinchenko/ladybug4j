@@ -6,7 +6,8 @@ recorded in .build-cache/oracle-v0.22.1/oracle-identity.json; the generator asse
 the oracle version, builds three small benchmark-schema databases (full schema,
 schema-only, schema+explicit index), one parameterized-type declaration database
 (typed-decl-db), one integer-width schema-only database (int-widths-schema-only-db), one floating-type
-schema-only database (float-types-schema-only-db), and one LIST-partitioned database (partition-list-db), extracts the catalog and metadata page ranges
+schema-only database (float-types-schema-only-db), one exact-numeric schema-only database
+(exact-types-schema-only-db), and one LIST-partitioned database (partition-list-db), extracts the catalog and metadata page ranges
 named by the page-zero header, captures native `CALL show_tables()` /
 `CALL table_info()` output, derives negative fixtures by byte mutation, and records
 everything in fixtures/native-v49/catalog/catalog-manifest.json.
@@ -28,6 +29,8 @@ Usage:
         # (re)generate only int-widths-schema-only-db and its manifest section, likewise
     python3 tools/generate-catalog-fixtures.py --float-types-only
         # (re)generate only float-types-schema-only-db and its manifest section, likewise
+    python3 tools/generate-catalog-fixtures.py --exact-types-only
+        # (re)generate only exact-types-schema-only-db and its manifest section, likewise
 """
 
 from __future__ import annotations
@@ -45,7 +48,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lbug_oracle import FLOAT_TYPES_SCHEMA, INT_WIDTHS_SCHEMA  # noqa: E402
+from lbug_oracle import EXACT_TYPES_SCHEMA, FLOAT_TYPES_SCHEMA, INT_WIDTHS_SCHEMA  # noqa: E402
 ORACLE_DIR = REPO / ".build-cache/oracle-v0.22.1"
 IDENTITY = ORACLE_DIR / "oracle-identity.json"
 FIXTURE_ROOT = REPO / "fixtures/native-v49/catalog"
@@ -955,6 +958,7 @@ def build_typed_decl_db(binary: Path, db_path: Path, history_dir: Path) -> None:
 # Manifest section -> (database, statements, description).
 INT_WIDTHS_DB = "int-widths-schema-only-db"
 FLOAT_TYPES_DB = "float-types-schema-only-db"
+EXACT_TYPES_DB = "exact-types-schema-only-db"
 BINDER_SCHEMA_TABLE = "T"
 BINDER_SCHEMA_DBS = {
     "integerWidths": (INT_WIDTHS_DB, INT_WIDTHS_SCHEMA,
@@ -963,6 +967,10 @@ BINDER_SCHEMA_DBS = {
     "floatTypes": (FLOAT_TYPES_DB, FLOAT_TYPES_SCHEMA,
                    "the floating-type binder schema: one node table T with a SERIAL primary "
                    "key, FLOAT and DOUBLE properties and integer properties, with no rows"),
+    "exactTypes": (EXACT_TYPES_DB, EXACT_TYPES_SCHEMA,
+                   "the exact-numeric binder schema: one node table T with a SERIAL primary "
+                   "key, DECIMAL properties of every physical width, INT128, UINT128, integer "
+                   "and DOUBLE properties, with no rows"),
 }
 
 
@@ -2592,6 +2600,8 @@ def main() -> int:
                         help="regenerate only the integer-width schema-only database")
     parser.add_argument("--float-types-only", action="store_true",
                         help="regenerate only the floating-type schema-only database")
+    parser.add_argument("--exact-types-only", action="store_true",
+                        help="regenerate only the exact-numeric schema-only database")
     args = parser.parse_args()
     if args.check:
         return check()
@@ -2601,6 +2611,8 @@ def main() -> int:
         return generate_binder_schema_only("integerWidths")
     if args.float_types_only:
         return generate_binder_schema_only("floatTypes")
+    if args.exact_types_only:
+        return generate_binder_schema_only("exactTypes")
     return generate()
 
 

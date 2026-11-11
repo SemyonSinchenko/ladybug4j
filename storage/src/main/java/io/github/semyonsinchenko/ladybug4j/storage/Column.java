@@ -50,6 +50,11 @@ final class Column {
     INTEGER,
     /** {@code FLOAT} and {@code DOUBLE} IEEE bit patterns at their physical width. */
     FLOATING,
+    /**
+     * 16-byte {@code INT128}, {@code INT128}-backed {@code DECIMAL} and {@code UINT128} values, low
+     * word first.
+     */
+    WIDE,
     /** One bit per value booleans. */
     BOOLEAN,
     /** Dictionary-encoded UTF-8 byte views. */
@@ -519,6 +524,7 @@ final class Column {
                 compressionCode,
                 pairing,
                 segmentData.metadata(),
+                tableName + " column " + columnName,
                 segmentData.sourceLocation()),
             null,
             pairing.valueWidth(),
@@ -561,7 +567,7 @@ final class Column {
       SupportEntry support) {
     Pairing pairing = pairing(tableName, columnId, columnName, type, support);
     return switch (pairing.form()) {
-      case INTEGER, FLOATING -> VectorLayout.fixedWidth(pairing.valueWidth(), true);
+      case INTEGER, FLOATING, WIDE -> VectorLayout.fixedWidth(pairing.valueWidth(), true);
       case BOOLEAN -> VectorLayout.booleanLayout(true);
       case STRING -> VectorLayout.utf8(true);
       case INTERNAL_ID -> VectorLayout.internalId();
@@ -626,19 +632,28 @@ final class Column {
         // On disk one eight-byte unsigned offset, not the 16-byte in-memory internalID_t.
         yield new Pairing(ValueForm.INTERNAL_ID, 8, false);
       }
+      case INT128, UINT128 -> {
+        requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
+        yield new Pairing(ValueForm.WIDE, 16, id == LogicalTypeId.INT128);
+      }
+      case DECIMAL -> {
+        // A decimal is a scaled integer of the physical type its precision selects.
+        PhysicalTypeId decimalPhysical = type.type().physicalType();
+        requirePhysical(tableName, columnId, columnName, type, physical, decimalPhysical);
+        yield decimalPhysical == PhysicalTypeId.INT128
+            ? new Pairing(ValueForm.WIDE, 16, true)
+            : new Pairing(ValueForm.INTEGER, decimalPhysical.width(), true);
+      }
       case ANY,
           NODE,
           REL,
           RECURSIVE_REL,
-          INT128,
           TIMESTAMP,
           TIMESTAMP_SEC,
           TIMESTAMP_MS,
           TIMESTAMP_NS,
           TIMESTAMP_TZ,
           INTERVAL,
-          DECIMAL,
-          UINT128,
           BLOB,
           LIST,
           ARRAY,
@@ -694,10 +709,17 @@ final class Column {
       int compressionCode,
       Pairing pairing,
       StorageMetadata.ColumnChunkMetadata metadata,
+      String column,
       String location) {
-    return form == ValueForm.FLOATING
-        ? Codecs.openFloating(compressionCode, pairing.valueWidth(), metadata, location)
-        : Codec.open(compressionCode, pairing.valueWidth(), pairing.signed(), metadata, location);
+    return switch (form) {
+      case FLOATING ->
+          Codecs.openFloating(compressionCode, pairing.valueWidth(), metadata, location);
+      // A 16-byte codec failure names the column as well: the codec alone is legal elsewhere.
+      case WIDE ->
+          Codecs.openWide(compressionCode, pairing.signed(), metadata, column + ", " + location);
+      case INTEGER, BOOLEAN, STRING, BYTES, INTERNAL_ID, LIST, STRUCT ->
+          Codec.open(compressionCode, pairing.valueWidth(), pairing.signed(), metadata, location);
+    };
   }
 
   /** Opens and validates the segment chain of one column chunk. */
@@ -724,6 +746,7 @@ final class Column {
                   data.metadata().compression().compressionCode(),
                   pairing,
                   data.metadata(),
+                  tableName + " column " + columnName,
                   location);
       Codec nullCodec = null;
       if (data.nullData() != null) {
@@ -747,7 +770,7 @@ final class Column {
   /** The execution vector layout of this column. */
   VectorLayout layout() {
     return switch (form) {
-      case INTEGER, FLOATING -> VectorLayout.fixedWidth(valueWidth, true);
+      case INTEGER, FLOATING, WIDE -> VectorLayout.fixedWidth(valueWidth, true);
       case BOOLEAN -> VectorLayout.booleanLayout(true);
       case STRING -> VectorLayout.utf8(true);
       case INTERNAL_ID -> VectorLayout.internalId();
@@ -808,7 +831,11 @@ final class Column {
   }
 
   private Long mergedBound(boolean min) {
-    if (form == ValueForm.STRING || form == ValueForm.BYTES || segments.isEmpty()) {
+    // 16-byte statistics do not fit a long, and native fills UINT128 statistics with placeholders.
+    if (form == ValueForm.STRING
+        || form == ValueForm.BYTES
+        || form == ValueForm.WIDE
+        || segments.isEmpty()) {
       return null;
     }
     Long bound = null;
@@ -956,7 +983,7 @@ final class Column {
       case STRING -> scanStrings(null, null, first, count, output, outRow);
       case LIST -> list.scanRange(first, count, output, outRow);
       case STRUCT -> struct.scanRange(first, count, output, outRow);
-      case INTEGER, FLOATING, BOOLEAN, INTERNAL_ID -> {
+      case INTEGER, FLOATING, WIDE, BOOLEAN, INTERNAL_ID -> {
         VectorView out = openOutput(output, outRow, count);
         decodeRun(out, 0, first, count);
       }
@@ -995,7 +1022,7 @@ final class Column {
           levelTotals[ListColumn.STRING_BYTES] =
               MemorySizes.checkedAdd(
                   levelTotals[ListColumn.STRING_BYTES], preflightStrings(first, count));
-      case INTEGER, FLOATING, BOOLEAN, INTERNAL_ID -> {}
+      case INTEGER, FLOATING, WIDE, BOOLEAN, INTERNAL_ID -> {}
       case BYTES -> throw new IllegalStateException("byte bodies are not list elements");
     }
   }
@@ -1007,6 +1034,7 @@ final class Column {
   boolean decodesInPlace() {
     return form == ValueForm.INTEGER
         || form == ValueForm.FLOATING
+        || form == ValueForm.WIDE
         || form == ValueForm.BOOLEAN
         || form == ValueForm.INTERNAL_ID;
   }
@@ -1063,7 +1091,7 @@ final class Column {
         output.commitUtf8(outRow, count);
       }
       case LIST -> list.writeNulls(output, outRow, count);
-      case INTEGER, FLOATING, BOOLEAN, INTERNAL_ID -> {}
+      case INTEGER, FLOATING, WIDE, BOOLEAN, INTERNAL_ID -> {}
       case BYTES -> throw new IllegalStateException("byte bodies do not decode into vectors");
     }
     VectorView out = output.openWriteView(outRow, outRow + count);
@@ -1100,7 +1128,7 @@ final class Column {
       int step = (int) Math.min(remaining, segment.endValue - position);
       long bufferRow = (long) out.base() + row;
       switch (form) {
-        case INTEGER, FLOATING ->
+        case INTEGER, FLOATING, WIDE ->
             segment.decodeValues(
                 inSegment, step, out.data(), bufferRow * valueWidth, valueWidth, false);
         case BOOLEAN -> segment.decodeBooleans(inSegment, step, out.data(), bufferRow);

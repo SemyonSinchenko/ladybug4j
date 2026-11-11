@@ -4,8 +4,10 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.CaseExpression
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.CastDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.ExactScalars;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingScalars;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.IntegerScalars;
@@ -78,8 +80,19 @@ final class ConstantFolder {
           CAST_TO_UINT16,
           CAST_TO_UINT8,
           CAST_TO_DOUBLE,
-          CAST_TO_FLOAT ->
+          CAST_TO_FLOAT,
+          CAST_TO_INT128,
+          CAST_TO_UINT128,
+          CAST_TO_DECIMAL ->
           anyNull ? new BoundValue.NullValue() : cast(function, arguments.get(0));
+      // Kernel refinements of the mapper; no bound overload names them.
+      case DECIMAL_ADD,
+          DECIMAL_SUBTRACT,
+          DECIMAL_MULTIPLY,
+          DECIMAL_UPSCALE,
+          DECIMAL_DOWNSCALE,
+          CAST_FROM_DECIMAL ->
+          throw new IllegalStateException(implementation + " is not a bound function");
       case CONTAINS ->
           anyNull
               ? new BoundValue.NullValue()
@@ -156,6 +169,14 @@ final class ConstantFolder {
       BoundValue left,
       BoundValue right) {
     LogicalTypeId type = function.overload().returnType();
+    if (ExactScalars.isExact(type)) {
+      try {
+        return value(
+            ExactScalars.arithmetic(implementation, exact(left), exact(right), function.type()));
+      } catch (FunctionValueException e) {
+        throw new BinderException(e.nativeMessage(), function.span());
+      }
+    }
     if (type == LogicalTypeId.DOUBLE) {
       return new BoundValue.DoubleValue(
           FloatingScalars.arithmetic(
@@ -185,6 +206,13 @@ final class ConstantFolder {
 
   private static BoundValue negate(ScalarFunctionExpression function, BoundValue operand) {
     LogicalTypeId type = function.overload().returnType();
+    if (ExactScalars.isExact(type)) {
+      try {
+        return value(ExactScalars.negate(exact(operand)));
+      } catch (FunctionValueException e) {
+        throw new BinderException(e.nativeMessage(), function.span());
+      }
+    }
     if (operand instanceof BoundValue.DoubleValue value) {
       return new BoundValue.DoubleValue(FloatingScalars.negate(value.value()));
     }
@@ -200,13 +228,16 @@ final class ConstantFolder {
   }
 
   /**
-   * A cast between integer and floating types, through the cast definitions; an out-of-range value
-   * fails binding. An {@code INT128} constant folds to a floating target with native's conversion
-   * (design P4).
+   * A cast between integer, 128-bit, decimal and floating types, through the cast definitions; an
+   * out-of-range value fails binding. A 128-bit or decimal constant folds to a floating target with
+   * native's conversion (design P4).
    */
   private static BoundValue cast(ScalarFunctionExpression function, BoundValue operand) {
     LogicalTypeId target = function.overload().returnType();
     try {
+      if (ExactScalars.isExact(target) || isExactValue(operand)) {
+        return exactCast(operand, function.type());
+      }
       return switch (operand) {
         case BoundValue.IntegerValue value ->
             target == LogicalTypeId.DOUBLE
@@ -230,12 +261,8 @@ final class ConstantFolder {
                     ? new BoundValue.DoubleValue(CastDefinitions.castFloatToDouble(value.value()))
                     : new BoundValue.IntegerValue(
                         target, FloatingScalars.toInteger(target, value.value()));
-        case BoundValue.Int128Value value ->
-            target == LogicalTypeId.DOUBLE
-                ? new BoundValue.DoubleValue(
-                    FloatingScalars.int128ToDouble(value.low(), value.high()))
-                : new BoundValue.FloatValue(
-                    FloatingScalars.int128ToFloat(value.low(), value.high()));
+        case BoundValue.Int128Value _, BoundValue.Uint128Value _, BoundValue.DecimalValue _ ->
+            throw new IllegalStateException("exact operand outside the exact cast: " + operand);
         case BoundValue.NullValue _,
             BoundValue.BooleanValue _,
             BoundValue.DateValue _,
@@ -248,7 +275,73 @@ final class ConstantFolder {
     }
   }
 
+  /** A cast whose operand or target is a 128-bit or decimal type. */
+  private static BoundValue exactCast(BoundValue operand, LogicalType target) {
+    if (operand instanceof BoundValue.DoubleValue value) {
+      return value(ExactScalars.castFloating(value.value(), false, target));
+    }
+    if (operand instanceof BoundValue.FloatValue value) {
+      return value(ExactScalars.castFloating(value.value(), true, target));
+    }
+    ExactScalars.Value source = exact(operand);
+    if (target.id() == LogicalTypeId.DOUBLE) {
+      return new BoundValue.DoubleValue(ExactScalars.toDouble(source));
+    }
+    if (target.id() == LogicalTypeId.FLOAT) {
+      return new BoundValue.FloatValue(ExactScalars.toFloat(source));
+    }
+    return value(ExactScalars.cast(source, target));
+  }
+
+  private static boolean isExactValue(BoundValue value) {
+    return value instanceof BoundValue.Int128Value
+        || value instanceof BoundValue.Uint128Value
+        || value instanceof BoundValue.DecimalValue;
+  }
+
+  /** An integer, 128-bit or decimal constant as the words {@link ExactScalars} computes on. */
+  private static ExactScalars.Value exact(BoundValue value) {
+    return switch (value) {
+      case BoundValue.IntegerValue integer ->
+          ExactScalars.Value.ofInteger(integer.type(), integer.value());
+      case BoundValue.Int128Value integer ->
+          new ExactScalars.Value(
+              LogicalType.of(LogicalTypeId.INT128), integer.low(), integer.high());
+      case BoundValue.Uint128Value integer ->
+          new ExactScalars.Value(
+              LogicalType.of(LogicalTypeId.UINT128), integer.low(), integer.high());
+      case BoundValue.DecimalValue decimal ->
+          new ExactScalars.Value(decimal.type(), decimal.low(), decimal.high());
+      case BoundValue.NullValue _,
+          BoundValue.BooleanValue _,
+          BoundValue.DoubleValue _,
+          BoundValue.FloatValue _,
+          BoundValue.DateValue _,
+          BoundValue.StringValue _,
+          BoundValue.StringListValue _ ->
+          throw new IllegalStateException("not an exact operand: " + value);
+    };
+  }
+
+  /** The constant of an exact folding result. */
+  private static BoundValue value(ExactScalars.Value value) {
+    LogicalType type = value.type();
+    if (type.id() == LogicalTypeId.INT128) {
+      return new BoundValue.Int128Value(value.low(), value.high());
+    }
+    if (type.id() == LogicalTypeId.UINT128) {
+      return new BoundValue.Uint128Value(value.low(), value.high());
+    }
+    if (type.id() == LogicalTypeId.DECIMAL) {
+      return new BoundValue.DecimalValue(value.low(), value.high(), type);
+    }
+    return new BoundValue.IntegerValue(type.id(), value.low());
+  }
+
   private static boolean compare(ScalarImplementation operator, BoundValue left, BoundValue right) {
+    if (isExactValue(left)) {
+      return ExactScalars.compare(operator, exact(left), exact(right));
+    }
     return switch (left) {
       case BoundValue.IntegerValue l ->
           IntegerScalars.compare(
@@ -268,8 +361,8 @@ final class ConstantFolder {
           ScalarFunctions.compareStrings(
               operator, l.value(), ((BoundValue.StringValue) right).value());
       case BoundValue.NullValue ignored -> throw new IllegalStateException("null operand");
-      // The binder rejects INT128 and list operands before folding.
-      case BoundValue.Int128Value ignored -> throw new IllegalStateException("INT128 operand");
+      case BoundValue.Int128Value _, BoundValue.Uint128Value _, BoundValue.DecimalValue _ ->
+          throw new IllegalStateException("exact operand outside the exact comparison");
       case BoundValue.StringListValue ignored -> throw new IllegalStateException("list operand");
     };
   }

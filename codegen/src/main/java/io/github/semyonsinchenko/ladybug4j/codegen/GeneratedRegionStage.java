@@ -102,10 +102,12 @@ final class GeneratedRegionStage implements RegionStage {
 
   /**
    * Whether {@code type} is a fixed-width value a generated stage loads and stores: an integer
-   * width, {@code DOUBLE} or {@code FLOAT}.
+   * width, the two-word {@code INT128} and {@code UINT128}, {@code DOUBLE} or {@code FLOAT}.
    */
   static boolean isFixedWidthValue(PhysicalTypeId type) {
-    return type == PhysicalTypeId.DOUBLE
+    return type == PhysicalTypeId.INT128
+        || type == PhysicalTypeId.UINT128
+        || type == PhysicalTypeId.DOUBLE
         || type == PhysicalTypeId.FLOAT
         || type == PhysicalTypeId.INT64
         || type == PhysicalTypeId.INT32
@@ -139,13 +141,13 @@ final class GeneratedRegionStage implements RegionStage {
           io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.fixedWidth(8, true);
       case FLOAT ->
           io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.fixedWidth(4, true);
+      case INT128, UINT128 ->
+          io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.fixedWidth(16, true);
       case ANY,
-          INT128,
           INTERVAL,
           INTERNAL_ID,
           ALP_EXCEPTION_FLOAT,
           ALP_EXCEPTION_DOUBLE,
-          UINT128,
           STRING,
           JSON,
           LIST,

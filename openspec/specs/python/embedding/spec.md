@@ -365,6 +365,7 @@ The pytest suite SHALL exercise, with fixed seeds and bounded timeouts: arrays r
 #### Scenario: Closed database
 - **WHEN** `memory_status()` is called after the database was closed
 - **THEN** it raises `LBJ-python-database-closed`
+
 ### Requirement: Database catalog
 `Database.catalog()` SHALL return the engine's catalog table as a `pyarrow.Table` with the columns `table`, `kind`, `property`, `type`, `support`, `primary_key`, and `index_mode`, one row per property of every node and relationship table. The table SHALL stay valid after the database is closed. A closed database SHALL raise `LBJ-python-database-closed`.
 
@@ -442,7 +443,7 @@ The pytest suite SHALL exercise, with fixed seeds and bounded timeouts: arrays r
 - **THEN** `CLIENT_RESULTS` current bytes return to their value before the query
 
 ### Requirement: Parameter value mapping
-`execute` SHALL map each parameter value by its Python type: `None` to an untyped null, `bool` to `BOOL`, `int` to `INT64`, `float` to `DOUBLE`, `str` to `STRING`, and `datetime.date` that is not a `datetime.datetime` to `DATE`. Other types SHALL fail with the parameter-type unsupported-feature error before anything is prepared. Keys MUST be `str`.
+`execute` SHALL map each parameter value by its Python type: `None` to an untyped null, `bool` to `BOOL`, `int` to `INT64`, or to `INT128` when it is outside the `INT64` range, `float` to `DOUBLE`, `decimal.Decimal` to `DECIMAL` by the Java `BigDecimal` rule, `str` to `STRING`, and `datetime.date` that is not a `datetime.datetime` to `DATE`. Other types SHALL fail with the parameter-type unsupported-feature error before anything is prepared. Keys MUST be `str`.
 
 #### Scenario: Supported values round-trip
 - **WHEN** `RETURN $b, $i, $s, $d, $n, $x` is executed with `True`, `-7`, `"Grüße"`, `date(2011, 1, 1)`, `None` and `-0.0`
@@ -452,16 +453,24 @@ The pytest suite SHALL exercise, with fixed seeds and bounded timeouts: arrays r
 - **WHEN** `RETURN $a, $b` is executed with `float('nan')` and `float('inf')`
 - **THEN** both columns are `double` and hold a NaN and +inf
 
+#### Scenario: Exact numerics round-trip
+- **WHEN** `RETURN $w, $d` is executed with `2**100` and `Decimal("-123.45")`
+- **THEN** the columns are `decimal128(38, 0)` and `decimal128(5, 2)` and hold those exact values
+
 #### Scenario: Boolean is not an integer
 - **WHEN** `True` is passed where an `INT64` comparison is needed
 - **THEN** it is sent as `BOOL`, and binding fails with native's message for that comparison
 
 #### Scenario: Integer out of range
-- **WHEN** an `int` outside the `INT64` range is passed
+- **WHEN** an `int` outside the `INT128` range is passed
+- **THEN** `execute` raises a query error naming the parameter before anything is prepared
+
+#### Scenario: Decimal out of range
+- **WHEN** `Decimal("NaN")`, `Decimal("Infinity")` or a `Decimal` with 39 significant digits is passed
 - **THEN** `execute` raises a query error naming the parameter before anything is prepared
 
 #### Scenario: Unsupported value type
-- **WHEN** a `datetime.datetime`, `list`, `dict` or `Decimal` value is passed
+- **WHEN** a `datetime.datetime`, `list` or `dict` value is passed
 - **THEN** `execute` raises `UnsupportedFeatureError` with the parameter-type diagnostic naming the parameter and the Python type, and nothing is prepared
 
 #### Scenario: Non-string key

@@ -358,6 +358,41 @@ class ScanAllocationBudgetTest {
 
   @Test
   @Timeout(300)
+  void wideBatchesStayWithinTheBudget() {
+    // exact-db N: bit-packed INT128 at widths 9, 91 and 13 with a frame of reference (h_small,
+    // h_wide, h_for), uncompressed INT128 and UINT128 (h_full, u_mix), a 16-byte constant
+    // (h_const) and a bit-packed DECIMAL(38, 10) (d38_pack), all with nulls.
+    int vector = Limits.DEFAULT_VECTOR_CAPACITY;
+    MemoryMetrics metrics = new MemoryMetrics();
+    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+    List<Integer> projection = List.of(1, 2, 3, 5, 6, 7, 15);
+    try (NodeScanFixtures.Opened opened = NodeScanFixtures.open("exact-db", "N");
+        MemoryScope scope = MemoryScope.create("wide-budget", ScopeRole.WORKER);
+        NodeTableScanState scan =
+            opened.table().scan(opened.file().acquireReadSnapshot(), projection, governor, scope);
+        // The default retention ceiling is below one batch of seven 16-byte columns; above it a
+        // returned slot would be discarded and reallocated on every batch.
+        DataChunkPool pool = DataChunkPool.create("wide", 1, vector, governor, scope, 1L << 20)) {
+      pool.defineShape(scan.vectorLayouts());
+      RangeBatch batch = new RangeBatch(scan, pool, 0, vector);
+      for (int i = 0; i < AllocationBudget.DEFAULT_WARMUP; i++) {
+        batch.run();
+      }
+      MemoryMetrics.Snapshot before = metrics.snapshot();
+      long bytes = AllocationBudget.bytesPerIteration(batch);
+      MemoryMetrics.Snapshot after = metrics.snapshot();
+      assertEquals(before.ownersAllocated(), after.ownersAllocated(), "wide native allocation");
+      assertEquals(before.arenasCreated(), after.arenasCreated(), "wide arena creation");
+      long budget =
+          DataChunkPool.borrowShellBudgetBytes(projection.size())
+              + NodeTableScanState.SCAN_STATE_BUDGET_BYTES;
+      assertTrue(bytes <= budget, "wide batch allocated " + bytes + " bytes; budget " + budget);
+      assertTrue(batch.rows > 0);
+    }
+  }
+
+  @Test
+  @Timeout(300)
   void sparseStringReferenceBatchesStayWithinTheBudget(@TempDir Path dir) throws Exception {
     // Every row holds its own dictionary entry, and the mask keeps every seventh row, so each
     // morsel references about 293 entries scattered over a 2,048-entry span: the sparse path.

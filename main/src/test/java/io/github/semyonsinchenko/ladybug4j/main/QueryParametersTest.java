@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -169,6 +171,77 @@ class QueryParametersTest {
     assertThrows(IllegalArgumentException.class, () -> values.withUInt8("x", -1));
     assertThrows(IllegalArgumentException.class, () -> values.withUInt16("x", 65536));
     assertThrows(IllegalArgumentException.class, () -> values.withUInt32("x", 1L << 32));
+  }
+
+  /** Change 123: INT128 and explicit DECIMAL values keep their types and exact values. */
+  @Test
+  void exactNumericValuesKeepTheirTypes() {
+    BigInteger min = BigInteger.ONE.shiftLeft(127).negate();
+    QueryResults.Rows rows =
+        QueryResults.materialize(
+            connection.query(
+                "RETURN $b, $d",
+                QueryParameters.empty()
+                    .withInt128("b", min)
+                    .withDecimal("d", BigInteger.valueOf(-12345), 5, 2)));
+    assertEquals(List.of(LogicalTypeId.INT128, LogicalTypeId.DECIMAL), rows.types());
+    Object[] row = rows.rows().getFirst();
+    assertEquals(min, row[0]);
+    assertEquals(new BigDecimal("-123.45"), row[1]);
+  }
+
+  /**
+   * Change 123 "Decimal parameter types": a BigDecimal's own precision and scale; a change plans
+   * again.
+   */
+  @Test
+  void decimalParameterTypes() {
+    PreparedStatement statement =
+        connection.prepare(
+            "RETURN $d", QueryParameters.empty().withDecimal("d", new BigDecimal("12.340")));
+    List<String> types = new ArrayList<>();
+    List<Object> values = new ArrayList<>();
+    for (String text : List.of("12.340", "1E+3", "0.05")) {
+      try (QueryResult result =
+          connection.execute(
+              statement, QueryParameters.empty().withDecimal("d", new BigDecimal(text)))) {
+        types.add(result.columnLogicalType(0).toString());
+        QueryResults.Rows rows = QueryResults.materialize(result);
+        values.add(rows.rows().getFirst()[0]);
+      }
+    }
+    assertEquals(List.of("DECIMAL(5, 3)", "DECIMAL(4, 0)", "DECIMAL(2, 2)"), types);
+    assertEquals(
+        List.of(new BigDecimal("12.340"), new BigDecimal("1000"), new BigDecimal("0.05")), values);
+    assertEquals(3, statement.plannings(), "each precision and scale plans once");
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> QueryParameters.empty().withDecimal("d", new BigDecimal("1" + "0".repeat(38))));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            QueryParameters.empty().withDecimal("d", new BigDecimal("0." + "0".repeat(38) + "1")));
+  }
+
+  @Test
+  void outOfRangeExactNumericValuesAreRejected() {
+    QueryParameters values = QueryParameters.empty();
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> values.withInt128("x", BigInteger.ONE.shiftLeft(127)));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            values.withInt128(
+                "x", BigInteger.ONE.shiftLeft(127).negate().subtract(BigInteger.ONE)));
+    assertThrows(
+        IllegalArgumentException.class, () -> values.withDecimal("x", BigInteger.ONE, 39, 0));
+    assertThrows(
+        IllegalArgumentException.class, () -> values.withDecimal("x", BigInteger.ONE, 5, 6));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> values.withDecimal("x", BigInteger.valueOf(-100_000), 5, 2));
+    values.withDecimal("x", BigInteger.valueOf(99_999), 5, 2);
   }
 
   @Test

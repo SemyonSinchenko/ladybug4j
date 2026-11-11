@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -66,7 +67,8 @@ public final class RegionHarness {
    * selection of {@code form} over the given ascending {@code positions} (ignored for {@code ALL}),
    * for a flat chunk the selected {@code flatPosition}; and one value array per filled slot: {@code
    * Long}, {@code Integer} days, {@code Boolean}, {@code String} or its UTF-8 {@code byte[]}, a
-   * {@code long[]{table, offset}} internal ID, or {@code null}.
+   * {@code long[]{table, offset}} internal ID, the {@link Int128} words of a 16-byte value, or
+   * {@code null}.
    */
   public record ChunkBatch(
       int rows,
@@ -486,6 +488,7 @@ public final class RegionHarness {
       case INT8, UINT8 -> VectorLayout.fixedWidth(1, true);
       case DOUBLE -> VectorLayout.fixedWidth(8, true);
       case FLOAT -> VectorLayout.fixedWidth(4, true);
+      case INT128, UINT128 -> VectorLayout.fixedWidth(16, true);
       case STRING -> VectorLayout.utf8(true);
       case INTERNAL_ID -> VectorLayout.internalId(true);
       default -> throw new IllegalArgumentException("no harness layout for " + type);
@@ -648,6 +651,7 @@ public final class RegionHarness {
         case Double v -> vector.setDouble(row, v);
         case Float v -> vector.setFloat(row, v);
         case Boolean b -> vector.setBoolean(row, b);
+        case Int128 words -> vector.setInt128(row, words.low(), words.high());
         case String ignored -> {}
         case long[] id -> vector.openWriteView(row, row + 1).setId(0, id[0], id[1]);
         default -> throw new IllegalArgumentException("no harness value " + value.getClass());
@@ -792,6 +796,8 @@ public final class RegionHarness {
               case 1 -> String.valueOf(vector.getByte(row));
               case 2 -> String.valueOf(vector.getShort(row));
               case 4 -> String.valueOf(vector.getInt(row));
+              case 16 ->
+                  vector.int128High(row) + ":" + Long.toUnsignedString(vector.int128Low(row));
               default -> String.valueOf(vector.getLong(row));
             };
         default -> "?";

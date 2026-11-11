@@ -70,7 +70,7 @@ MATCH (c:Comment) WHERE c.length > 1.5 RETURN c.ID
 ```cypher
 RETURN 170141183460469231731687303715884105728
 ```
-<!-- expect: unsupported LBJ-binder-unsupported-literals -->
+<!-- expect: bound 170141183460469231731687303715884105728:UINT128 -->
 
 ```cypher
 MATCH (p:Person) WHERE p.ID = "1" RETURN p.ID

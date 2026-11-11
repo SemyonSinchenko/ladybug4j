@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.function.kernel;
 import io.github.semyonsinchenko.ladybug4j.function.ErrorBehavior;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.KernelMethod;
+import io.github.semyonsinchenko.ladybug4j.function.NullRule;
 import java.util.List;
 
 /**
@@ -18,6 +19,11 @@ import java.util.List;
  * failure in the error sink; the emitter checks the sink after the definition and hands the
  * rendered failure-method call to the caller's handler, so the error object exists only on the
  * failure path.
+ *
+ * <p>A descriptor with an {@code INT128} or {@code UINT128} output names a {@code Low} and a {@code
+ * High} definition (change 123): the operation assigns the caller-declared locals {@code
+ * <result>Low} and {@code <result>High}, the low word first, and the high word's definition owns
+ * the error sink and the failure method. Only the propagating null rule has 128-bit outputs.
  *
  * <p>Every local the emitter declares contains {@code $}, which definitions may not use, so an
  * inlined body never collides with the renderer's names. The emitter renders no literal value and
@@ -57,7 +63,8 @@ public final class KernelEmitter {
    * @param descriptor the node's kernel; it must name a definition
    * @param arguments the value arguments, one per definition parameter except the sink, in order
    * @param validities one validity expression per descriptor input
-   * @param result the caller-declared result local the operation assigns
+   * @param result the caller-declared result local the operation assigns, or for a 128-bit output
+   *     the prefix of its {@code Low} and {@code High} locals
    * @param validity the caller-declared validity local the operation assigns
    * @param sink the caller's {@link ErrorSink} expression, used by fallible definitions
    * @param indent the indentation of every emitted line
@@ -83,12 +90,24 @@ public final class KernelEmitter {
       throw new IllegalStateException(
           "no definition for " + descriptor.implementation() + " " + descriptor.inputTypes());
     }
-    KernelBody body = KernelBodies.body(definition.owner(), definition.method());
-    if (body == null) {
+    boolean wide = descriptor.wideOutput();
+    KernelBody body =
+        KernelBodies.body(definition.owner(), definition.method() + (wide ? "High" : ""));
+    KernelBody lowBody =
+        wide ? KernelBodies.body(definition.owner(), definition.method() + "Low") : null;
+    if (body == null || (wide && lowBody == null)) {
       throw new IllegalStateException(
           "no extracted body for " + definition.reference() + "; run generateKernelBodies");
     }
     int expectedArguments = body.parameterTypes().size() - (body.fallible() ? 1 : 0);
+    if (wide && (lowBody.fallible() || lowBody.parameterTypes().size() != expectedArguments)) {
+      throw new IllegalStateException(
+          definition.reference() + "Low must take the high word's arguments without a sink");
+    }
+    if (wide && descriptor.nullRule() != NullRule.PROPAGATE) {
+      throw new IllegalStateException(
+          definition.reference() + ": a 128-bit output needs the propagating null rule");
+    }
     if (arguments.size() != expectedArguments) {
       throw new IllegalStateException(
           definition.reference()
@@ -116,6 +135,7 @@ public final class KernelEmitter {
               form,
               descriptor,
               body,
+              lowBody,
               arguments,
               validities,
               result,
@@ -146,6 +166,7 @@ public final class KernelEmitter {
       Form form,
       KernelDescriptor descriptor,
       KernelBody body,
+      KernelBody lowBody,
       List<String> arguments,
       List<String> validities,
       String result,
@@ -167,7 +188,20 @@ public final class KernelEmitter {
     }
     out.append(";\n");
     out.append(indent).append("if (").append(validity).append(") {\n");
-    arguments(out, form, body, arguments, result, sink, indent + "  ");
+    if (lowBody != null) {
+      arguments(
+          out,
+          form,
+          body,
+          arguments,
+          result + "High",
+          sink,
+          indent + "  ",
+          lowBody,
+          result + "Low");
+    } else {
+      arguments(out, form, body, arguments, result, sink, indent + "  ", null, null);
+    }
     if (descriptor.errorBehavior() != ErrorBehavior.NEVER) {
       failure(out, body, arguments.size(), sink, indent + "  ", onFailure);
     }
@@ -247,7 +281,9 @@ public final class KernelEmitter {
       List<String> arguments,
       String result,
       String sink,
-      String indent) {
+      String indent,
+      KernelBody lowBody,
+      String lowResult) {
     for (int i = 0; i < arguments.size(); i++) {
       out.append(indent)
           .append("final ")
@@ -257,6 +293,10 @@ public final class KernelEmitter {
           .append(" = ")
           .append(arguments.get(i))
           .append(";\n");
+    }
+    if (lowBody != null) {
+      // Both words are pure functions of the same arguments; the low word comes first.
+      definition(out, form, lowBody, prefixed(arguments.size(), "a$"), lowResult, indent, sink);
     }
     definition(out, form, body, prefixed(arguments.size(), "a$"), result, indent, sink);
   }

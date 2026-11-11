@@ -67,7 +67,58 @@ def test_boolean_is_not_an_integer(connection):
     assert "Cannot compare types INT64 and BOOL" in raised.value.message
 
 
-@pytest.mark.parametrize("value", [2**63, -(2**63) - 1])
+@pytest.mark.parametrize("value", [2**100, 2**63, -(2**63) - 1, -(2**127), 2**127 - 1])
+def test_integers_beyond_int64_round_trip_as_int128(connection, value):
+    table = connection.execute("RETURN $w", {"w": value}).get_as_arrow()
+    assert table.schema.field(0).type == pa.decimal128(38, 0)
+    assert rows(table) == [(decimal.Decimal(value),)]
+    assert _bridge.open_parameter_sets(connection._session) == 0
+
+
+def test_exact_numerics_round_trip(connection):
+    table = connection.execute("RETURN $w, $d", {"w": 2**100, "d": decimal.Decimal("-123.45")}).get_as_arrow()
+    assert [field.type for field in table.schema] == [pa.decimal128(38, 0), pa.decimal128(5, 2)]
+    assert rows(table) == [(decimal.Decimal(2**100), decimal.Decimal("-123.45"))]
+
+
+@pytest.mark.parametrize(
+    ("value", "arrow_type"),
+    [
+        (decimal.Decimal("12.340"), pa.decimal128(5, 3)),
+        (decimal.Decimal("1E+3"), pa.decimal128(4, 0)),
+        (decimal.Decimal("0.05"), pa.decimal128(2, 2)),
+        (decimal.Decimal("-0"), pa.decimal128(1, 0)),
+        (decimal.Decimal("9" * 38), pa.decimal128(38, 0)),
+    ],
+)
+def test_decimal_parameter_types(connection, value, arrow_type):
+    table = connection.execute("RETURN $d", {"d": value}).get_as_arrow()
+    assert table.schema.field(0).type == arrow_type
+    assert rows(table) == [(value,)]
+
+
+@pytest.mark.parametrize(
+    "value", [decimal.Decimal("NaN"), decimal.Decimal("Infinity"), decimal.Decimal("1" * 39), decimal.Decimal("0." + "0" * 38 + "1")]
+)
+def test_decimal_out_of_range(connection, monkeypatch, value):
+    prepared = []
+    monkeypatch.setattr(connection_module._bridge, "prepare", lambda *args: prepared.append(args))
+    with pytest.raises(ladybug4j.QueryError) as raised:
+        connection.execute("RETURN $dec", {"dec": value})
+    assert "dec" in raised.value.message
+    assert prepared == []
+
+
+def test_narrow_decimals_export_as_decimal128(connection):
+    # Native exports a negative narrow decimal with its upper bytes zero; Ladybug4j sign-extends.
+    table = connection.execute(
+        "RETURN CAST(-1.5 AS DECIMAL(4, 1)) AS a, CAST(-123456.789 AS DECIMAL(18, 3)) AS b"
+    ).get_as_arrow()
+    assert [field.type for field in table.schema] == [pa.decimal128(4, 1), pa.decimal128(18, 3)]
+    assert rows(table) == [(decimal.Decimal("-1.5"), decimal.Decimal("-123456.789"))]
+
+
+@pytest.mark.parametrize("value", [2**127, -(2**127) - 1])
 def test_integer_out_of_range(connection, monkeypatch, value):
     prepared = []
     monkeypatch.setattr(connection_module._bridge, "prepare", lambda *args: prepared.append(args))
@@ -78,7 +129,7 @@ def test_integer_out_of_range(connection, monkeypatch, value):
 
 
 @pytest.mark.parametrize(
-    "value", [datetime.datetime(2011, 1, 1), [1], {"a": 1}, decimal.Decimal("1")]
+    "value", [datetime.datetime(2011, 1, 1), [1], {"a": 1}]
 )
 def test_unsupported_value_type(connection, monkeypatch, value):
     prepared = []

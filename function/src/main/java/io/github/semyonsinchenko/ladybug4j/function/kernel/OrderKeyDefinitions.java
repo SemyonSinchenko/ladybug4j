@@ -76,4 +76,27 @@ public final class OrderKeyDefinitions {
     int bits = Float.floatToRawIntBits(value);
     return (value < 0 ? ~bits : bits ^ Integer.MIN_VALUE) ^ mask;
   }
+
+  /**
+   * The high word of an {@code INT128} order key: the sign flipped, as {@link #normalizeInt64}. The
+   * low word follows unsigned, through {@link #normalizeInt128Low}.
+   */
+  public static long normalizeInt128High(long high, long mask) {
+    return (high ^ Long.MIN_VALUE) ^ mask;
+  }
+
+  /** The low word of an {@code INT128} order key, which already compares unsigned. */
+  public static long normalizeInt128Low(long low, long mask) {
+    return low ^ mask;
+  }
+
+  /** The high word of a {@code UINT128} order key. */
+  public static long normalizeUInt128High(long high, long mask) {
+    return high ^ mask;
+  }
+
+  /** The low word of a {@code UINT128} order key. */
+  public static long normalizeUInt128Low(long low, long mask) {
+    return low ^ mask;
+  }
 }

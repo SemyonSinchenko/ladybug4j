@@ -1,11 +1,14 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
 import io.github.semyonsinchenko.ladybug4j.function.ErrorBehavior;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
+import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
 import io.github.semyonsinchenko.ladybug4j.function.NullRule;
 import io.github.semyonsinchenko.ladybug4j.function.SideEffect;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
@@ -98,7 +101,14 @@ public final class StageIR {
     FLOAT,
     BOOLEAN,
     UTF8,
-    SOURCE_REF
+    SOURCE_REF,
+    /**
+     * An {@code INT128} constant or the scaled integer of a decimal above precision 18, held as its
+     * two words (change 123).
+     */
+    INT128,
+    /** A {@code UINT128} constant, held as the two words of its bit pattern (change 123). */
+    UINT128
   }
 
   /**
@@ -111,7 +121,7 @@ public final class StageIR {
    */
   public record Column(
       DataPos position,
-      LogicalTypeId logicalType,
+      LogicalType logicalType,
       PhysicalTypeId physicalType,
       boolean nullable,
       Encoding encoding,
@@ -135,7 +145,7 @@ public final class StageIR {
       KernelDescriptor kernel,
       int slot,
       int column,
-      LogicalTypeId logicalType,
+      LogicalType logicalType,
       PhysicalTypeId physicalType,
       boolean nullable,
       Encoding encoding,
@@ -711,6 +721,7 @@ public final class StageIR {
           .append(i)
           .append(' ')
           .append(column.physicalType())
+          .append(decimalText(column.logicalType()))
           .append(column.nullable() ? " nullable " : " valid ")
           .append(column.encoding())
           .append(' ')
@@ -737,6 +748,9 @@ public final class StageIR {
               .append(kernel.kernelVersion())
               .append(" abi")
               .append(kernel.kernelAbiVersion());
+          if (!kernel.constants().isEmpty()) {
+            out.append(" constants=").append(Arrays.toString(constants(node)));
+          }
           if (node.fallible()) {
             out.append(" source=s").append(node.slot());
           }
@@ -748,6 +762,7 @@ public final class StageIR {
           .append(node.inputs())
           .append(" -> ")
           .append(node.physicalType())
+          .append(decimalText(node.logicalType()))
           .append(node.nullable() ? " nullable " : " valid ")
           .append(node.validitySource())
           .append(' ')
@@ -788,6 +803,28 @@ public final class StageIR {
     return out.append('\n').toString();
   }
 
+  /**
+   * The values of a call node's kernel constants, in argument order: a decimal kernel's precision
+   * bound and rescaling factor, from its first input's and its own logical type (change 123). Empty
+   * for every other kernel.
+   */
+  public long[] constants(Node node) {
+    KernelDescriptor kernel = node.kernel();
+    if (kernel == null || kernel.constants().isEmpty()) {
+      return new long[0];
+    }
+    return KernelDescriptors.constants(
+        kernel, nodes.get(node.inputs().getFirst()).logicalType(), node.logicalType());
+  }
+
+  /**
+   * The precision and scale of a decimal type, which its physical type does not show, for the
+   * canonical form and so the cache key; empty for every other type.
+   */
+  private static String decimalText(LogicalType type) {
+    return type.id() == LogicalTypeId.DECIMAL ? " " + type.toString().replace(" ", "") : "";
+  }
+
   private static String domain(int domain, Map<Integer, Integer> dense) {
     return domain == FLAT ? "flat" : "d" + dense.get(domain);
   }
@@ -806,13 +843,13 @@ public final class StageIR {
       case FLOAT -> SlotType.FLOAT;
       case BOOL -> SlotType.BOOLEAN;
       case STRING -> SlotType.UTF8;
+      case INT128 -> SlotType.INT128;
+      case UINT128 -> SlotType.UINT128;
       case ANY,
-          INT128,
           INTERVAL,
           INTERNAL_ID,
           ALP_EXCEPTION_FLOAT,
           ALP_EXCEPTION_DOUBLE,
-          UINT128,
           JSON,
           LIST,
           ARRAY,
@@ -834,6 +871,7 @@ public final class StageIR {
       case BOOLEAN -> value == null || value instanceof Boolean;
       case UTF8 -> value == null || value instanceof Utf8Constant;
       case SOURCE_REF -> value instanceof SourceRef;
+      case INT128, UINT128 -> value == null || value instanceof Int128;
     };
   }
 

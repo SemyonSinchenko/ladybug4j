@@ -5,7 +5,7 @@ Stdlib-only. The databases are created by the released Ladybug v0.22.1 CLI oracl
 recorded in .build-cache/oracle-v0.22.1/oracle-identity.json; the generator asserts
 the oracle version, builds five databases under fixtures/native-v49/node-scan/
 (scan-db, scan-multi-group-db, scan-deletes-db, scan-multi-segment-string-db,
-scan-list-db, scan-struct-db, int-widths-db, floats-db),
+scan-list-db, scan-struct-db, int-widths-db, floats-db, exact-db),
 decodes their catalog and metadata sections with an embedded copy of the stage-06 reference decoder, captures expected
 oracle query outputs read-only (CSV output mode), derives negative fixtures by
 mutating copies of the database files at recorded byte offsets, and records
@@ -27,6 +27,7 @@ Usage:
     python3 tools/generate-node-scan-fixtures.py --database scan-list-db
     python3 tools/generate-node-scan-fixtures.py --database int-widths-db
     python3 tools/generate-node-scan-fixtures.py --database floats-db
+    python3 tools/generate-node-scan-fixtures.py --database exact-db
 """
 
 from __future__ import annotations
@@ -188,6 +189,8 @@ def value(r):
     elif ph == "UINT8": payload = r.u8()
     elif ph == "DOUBLE": payload = struct.unpack("<d", r.raw(8))[0]
     elif ph == "FLOAT": payload = struct.unpack("<f", r.raw(4))[0]
+    elif ph == "INT128": payload = int.from_bytes(r.raw(16), "little", signed=True)
+    elif ph == "UINT128": payload = int.from_bytes(r.raw(16), "little")
     elif ph in ("STRING", "JSON"): payload = r.s()
     elif ph in ("LIST", "ARRAY", "STRUCT"): payload = [value(r) for _ in range(nchild)]
     elif ph == "ANY":
@@ -709,10 +712,13 @@ def packing_info(comp: dict, physical: str) -> dict:
     signed = physical.startswith("INT")
     mn = decode_storage_value(comp["min"], physical, signed=signed)
     mx = decode_storage_value(comp["max"], physical, signed=signed)
-    full = {"INT64": 64, "INT32": 32, "INT16": 16, "INT8": 8,
+    full = {"INT128": 128, "INT64": 64, "INT32": 32, "INT16": 16, "INT8": 8,
             "UINT64": 64, "UINT32": 32, "UINT16": 16, "UINT8": 8}.get(physical)
     if full is None:
         raise AssertionError(f"bitpacking not implemented here for {physical}")
+    if physical == "INT128" and mn == -(1 << 127):
+        # Native forces a raw full-width layout, which the metadata layer stores UNCOMPRESSED.
+        return {"bitWidth": 128, "hasNegative": False, "offset": 0, "min": mn, "max": mx}
     # Native casts each difference and bound to the unsigned type U of the value width before
     # measuring it. (U)(min - max) is never small when min < max, so the all-negative
     # frame-of-reference branch is taken only for min == max; an all-negative range packs like a
@@ -734,11 +740,17 @@ def packing_info(comp: dict, physical: str) -> dict:
     else:
         bit_width = bits_needed(max(abs(mn), abs(mx)))
         has_negative = False
+    if physical == "INT128" and bit_width >= full:
+        return {"bitWidth": 128, "hasNegative": False, "offset": 0, "min": mn, "max": mx}
     return {"bitWidth": bit_width, "hasNegative": has_negative, "offset": offset,
             "min": mn, "max": mx}
 
 
 def decode_storage_value(raw16: bytes, physical: str, signed: bool = True):
+    if physical == "INT128":
+        return int.from_bytes(raw16[:16], "little", signed=True)
+    if physical == "UINT128":
+        return int.from_bytes(raw16[:16], "little", signed=False)
     if physical == "INT64":
         return struct.unpack_from("<q" if signed else "<Q", raw16, 0)[0]
     if physical == "INT32":
@@ -766,8 +778,8 @@ def values_per_page(alg: int, physical: str, bit_width: int) -> int:
     if alg == 2:  # BOOLEAN_BITPACKING
         return PAGE_SIZE * 8
     if alg == 0:  # UNCOMPRESSED
-        width = {"INT64": 64, "INT32": 32, "INT16": 16, "INT8": 8,
-                 "UINT64": 64, "UINT32": 32, "UINT16": 16, "UINT8": 8,
+        width = {"INT128": 128, "UINT128": 128, "INT64": 64, "INT32": 32, "INT16": 16,
+                 "INT8": 8, "UINT64": 64, "UINT32": 32, "UINT16": 16, "UINT8": 8,
                  "BOOL": 8}[physical]
         return PAGE_SIZE // (width // 8)
     if alg == 1:  # INTEGER_BITPACKING
@@ -791,6 +803,15 @@ def decode_segment(seg: dict, db_bytes: bytes, physical: str):
         if num_values == 0:
             return []
         raise AssertionError(f"segment declares {num_values} values but no pages")
+    if alg == 0 and physical in ("INT128", "UINT128"):
+        per_page = values_per_page(0, physical, 0)
+        out = []
+        for p in range(meta["numPages"]):
+            base = (meta["startPageIdx"] + p) * PAGE_SIZE
+            take = min(per_page, num_values - p * per_page)
+            out.extend(decode_storage_value(db_bytes[base + 16 * i:base + 16 * i + 16], physical)
+                       for i in range(take))
+        return out
     if alg == 0:
         width = {"INT64": 8, "INT32": 4, "INT16": 2, "INT8": 1,
                  "UINT64": 8, "UINT32": 4, "UINT16": 2, "UINT8": 1, "BOOL": 1}[physical]
@@ -850,8 +871,10 @@ def decode_segment(seg: dict, db_bytes: bytes, physical: str):
                     if info["hasNegative"]:
                         v = sign_extend(v, bw)
                     out.append(v + info["offset"])
-        if physical in ("INT64", "INT32", "INT16", "INT8"):
-            bits = {"INT64": 64, "INT32": 32, "INT16": 16, "INT8": 8}[physical]
+        if physical in ("INT128", "INT64", "INT32", "INT16", "INT8"):
+            # The offset is added with wrap-around in the value width.
+            bits = {"INT128": 128, "INT64": 64, "INT32": 32, "INT16": 16, "INT8": 8}[physical]
+            out = [v & ((1 << bits) - 1) for v in out]
             half = 1 << (bits - 1)
             out = [(v - (1 << bits) if v >= half else v) for v in out]
         return out
@@ -5529,6 +5552,580 @@ def generate_floats_only() -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------
+# exact-db (change 123): INT128, UINT128 and DECIMAL in every form native writes
+# ---------------------------------------------------------------------------
+
+EXACT_DB = "exact-db"
+EXACT_TABLE = "N"
+EXACT_ORDER_TABLE = "X"
+EXACT_REL_TABLE = "R"
+EXACT_KEY_TABLE = "K"
+EXACT_ROWS = 3000
+EXACT_NULL_EVERY = 11
+EXACT_VALUES_FILE = f"{EXACT_DB}/expected-values.json"
+EXACT_VALUES_SCHEMA = "ladybug4j.exact-scan-expected-values/1"
+EXACT_CAPTURES_FILE = f"{EXACT_DB}/api-captures.json"
+INT128_MIN = -(1 << 127)
+INT128_MAX = (1 << 127) - 1
+UINT128_MAX = (1 << 128) - 1
+# The columns of N: (name, declared type, case). Decimal values are scaled integers.
+EXACT_COLUMNS = [
+    ("h_small", "INT128", "small"),
+    ("h_wide", "INT128", "wide"),
+    ("h_for", "INT128", "for"),
+    ("h_neg", "INT128", "neg"),
+    ("h_full", "INT128", "full"),
+    ("h_const", "INT128", "const"),
+    ("u_mix", "UINT128", "mix"),
+    ("u_rep", "UINT128", "rep"),
+    ("d4_pack", "DECIMAL(4, 1)", "pack"),
+    ("d4_const", "DECIMAL(4, 1)", "const"),
+    ("d9_pack", "DECIMAL(9, 2)", "pack"),
+    ("d9_const", "DECIMAL(9, 2)", "const"),
+    ("d18_pack", "DECIMAL(18, 3)", "pack"),
+    ("d18_const", "DECIMAL(18, 3)", "const"),
+    ("d38_pack", "DECIMAL(38, 10)", "pack"),
+    ("d38_full", "DECIMAL(38, 10)", "full"),
+    ("d38_const", "DECIMAL(38, 10)", "const"),
+]
+EXACT_CASES = {
+    "small": "mixed-sign values below 2^9 in magnitude: a bit-packed width below 64, nulls",
+    "wide": "mixed-sign values near 2^80: a bit-packed width between 64 and 127, nulls",
+    "for": "positive values 2^100 + k: bit-packed with a frame-of-reference offset, nulls",
+    "neg": "all-negative values near -2^90: native packs them like a mixed-sign range",
+    "full": "INT128_MIN, INT128_MAX and values across the range: stored UNCOMPRESSED, nulls",
+    "const": "one repeated value whose high word is non-zero (decimals: a fractional value)",
+    "mix": "0, 2^64, 2^128 - 1 and other values with nulls: UINT128 is always UNCOMPRESSED",
+    "rep": "one repeated UINT128 value: still UNCOMPRESSED",
+    "pack": "mixed-sign scaled values with nulls, including +-(10^p - 1) below precision 38: "
+            "bit-packed",
+}
+
+
+def exact_decimal(type_name: str):
+    if not type_name.startswith("DECIMAL("):
+        return None
+    precision, scale = type_name[len("DECIMAL("):-1].split(", ")
+    return int(precision), int(scale)
+
+
+def exact_physical(type_name: str) -> str:
+    decimal = exact_decimal(type_name)
+    if decimal is None:
+        return type_name
+    precision = decimal[0]
+    return "INT16" if precision <= 4 else "INT32" if precision <= 9 else \
+        "INT64" if precision <= 18 else "INT128"
+
+
+def exact_text(value, type_name: str):
+    """Native's value text: an integer, or a decimal's scaled integer with its point inserted
+    (DecimalType::insertDecimalPoint)."""
+    if value is None:
+        return None
+    decimal = exact_decimal(type_name)
+    if decimal is None or decimal[1] == 0:
+        return str(value)
+    scale = decimal[1]
+    sign, digits = ("-", str(-value)) if value < 0 else ("", str(value))
+    if scale > len(digits):
+        return f"{sign}0.{'0' * (scale - len(digits))}{digits}"
+    whole = digits[:len(digits) - scale] or "0"
+    return f"{sign}{whole}.{digits[len(digits) - scale:]}"
+
+
+def exact_value(type_name: str, case: str, column_index: int, row: int):
+    """The recipe value of one cell; decimals as scaled integers; None is null."""
+    nullable = case not in ("const", "rep", "neg")
+    if nullable and (row + column_index) % EXACT_NULL_EVERY == 0:
+        return None
+    decimal = exact_decimal(type_name)
+    if decimal is not None:
+        precision, scale = decimal
+        largest = 10**precision - 1
+        if case == "const":
+            return {4: 125, 9: -1234567, 18: 123456789012345678,
+                    38: 12345678901234567890123456789012345}[precision]
+        if case == "full":
+            return (largest, -largest, row * 10**30 + row, -row)[row % 4]
+        # +-(10^38 - 1) needs 128 bits, which native stores uncompressed (d38_full).
+        if row % 97 == 1 and precision < 38:
+            return largest
+        if row % 97 == 2 and precision < 38:
+            return -largest
+        bound = min(largest, 10**30)
+        return (row * 7919 % (2 * min(bound, 10**6) + 1)) - min(bound, 10**6) \
+            if precision < 38 else (row * 1_000_000_007 * 10**15) % (2 * bound) - bound
+    if case == "small":
+        return row % 511 - 255
+    if case == "wide":
+        return (row * 0x1_0000_0001_0000) * (1 if row % 2 else -1) * (1 << 30) + row
+    if case == "for":
+        return (1 << 100) + row * 3 % 5000
+    if case == "neg":
+        return -(1 << 90) - row * 13
+    if case == "full":
+        return (INT128_MIN, INT128_MAX, (row << 100) - (row << 60), -row)[row % 4]
+    if case == "const":
+        return (1 << 80) + 7
+    if case == "mix":
+        return (0, 1 << 64, UINT128_MAX, 5, (row << 64) + row, 1 << 127)[row % 6]
+    return (1 << 70) + 3
+
+
+def exact_rows() -> list:
+    return [[row] + [exact_value(t, case, i, row) for i, (_, t, case) in enumerate(EXACT_COLUMNS)]
+            for row in range(EXACT_ROWS)]
+
+
+# X holds every ORDER BY boundary of each exact type: (h, u, d4, d38), with nulls.
+EXACT_ORDER_ROWS = [
+    [0, INT128_MIN, 0, -9999, -(10**38 - 1)],
+    [1, -(1 << 64), 1, -5, -1],
+    [2, -1, 1 << 63, -1, 0],
+    [3, 0, (1 << 64) - 1, 0, 1],
+    [4, 1, 1 << 64, 1, 10**37],
+    [5, (1 << 64) - 1, 1 << 127, 5, 10**38 - 1],
+    [6, 1 << 64, UINT128_MAX, 9999, -(1 << 64)],
+    [7, INT128_MAX, 5, 25, 1 << 64],
+    [8, None, None, None, None],
+]
+EXACT_ORDER_COLUMNS = [("h", "INT128"), ("u", "UINT128"), ("d4", "DECIMAL(4, 1)"),
+                       ("d38", "DECIMAL(38, 10)")]
+EXACT_REL_COLUMNS = [("d2", "DECIMAL(18, 2)"), ("d4", "DECIMAL(38, 4)"), ("h", "INT128"),
+                     ("u", "UINT128")]
+EXACT_KEYS = [-(1 << 100), -1, 0, 7, 1 << 90]
+
+
+def exact_rel_rows() -> list:
+    """R rows [from, to, d2, d4, h, u]: one edge per N row, small mixed-sign INT128 values so
+    the column is bit-packed, with nulls."""
+    out = []
+    for row in range(EXACT_ROWS):
+        if row % 13 == 0:
+            values = [None, None, None, None]
+        else:
+            values = [row * 4099 % 200001 - 100000, (row * 10**25 + row) * (1 if row % 3 else -1),
+                      row % 1023 - 511, None if row % 7 == 0 else (row << 64) + 1]
+        out.append([row, (row * 7 + 1) % EXACT_ROWS] + values)
+    return out
+
+
+def exact_ddl() -> list:
+    columns = ", ".join(f"{name} {type_name}" for name, type_name, _ in EXACT_COLUMNS)
+    order = ", ".join(f"{name} {type_name}" for name, type_name in EXACT_ORDER_COLUMNS)
+    rel = ", ".join(f"{name} {type_name}" for name, type_name in EXACT_REL_COLUMNS)
+    return [
+        f"CREATE NODE TABLE {EXACT_TABLE}(id SERIAL, {columns}, PRIMARY KEY(id));",
+        f"CREATE NODE TABLE {EXACT_ORDER_TABLE}(id SERIAL, {order}, PRIMARY KEY(id));",
+        f"CREATE REL TABLE {EXACT_REL_TABLE}(FROM {EXACT_TABLE} TO {EXACT_TABLE}, {rel});",
+        f"CREATE NODE TABLE {EXACT_KEY_TABLE}(k INT128, v INT64, PRIMARY KEY(k));",
+    ]
+
+
+def exact_key_statements() -> list:
+    return [f"CREATE (:{EXACT_KEY_TABLE} {{k: CAST({key} AS INT128), v: {i}}});"
+            for i, key in enumerate(EXACT_KEYS)]
+
+
+def exact_csv_cell(value, type_name: str) -> str:
+    return "" if value is None else exact_text(value, type_name)
+
+
+def build_exact_db(binary: Path, db_path: Path, history_dir: Path, tmp_dir: Path) -> None:
+    """One single-threaded session creates the tables, loads N, X and R through serial COPYs,
+    inserts K and checkpoints; N and X take SERIAL keys, which COPY assigns in CSV order."""
+    tag = f"{db_path.parent.name}-{db_path.name}"
+    files = {}
+    node_types = [t for _, t, _ in EXACT_COLUMNS]
+    order_types = [t for _, t in EXACT_ORDER_COLUMNS]
+    rel_types = ["INT64", "INT64"] + [t for _, t in EXACT_REL_COLUMNS]
+    for table, rows, types in ((EXACT_TABLE, [r[1:] for r in exact_rows()], node_types),
+                               (EXACT_ORDER_TABLE, [r[1:] for r in EXACT_ORDER_ROWS], order_types),
+                               (EXACT_REL_TABLE, exact_rel_rows(), rel_types)):
+        files[table] = tmp_dir / f"{tag}-{table}.csv"
+        with files[table].open("w", newline="") as handle:
+            writer = csv.writer(handle)
+            for row in rows:
+                writer.writerow([exact_csv_cell(v, t) for v, t in zip(row, types)])
+    names = ", ".join(name for name, _, _ in EXACT_COLUMNS)
+    order_names = ", ".join(name for name, _ in EXACT_ORDER_COLUMNS)
+    script = "\n".join(["CALL threads=1;"] + exact_ddl() + [
+        f"COPY {EXACT_TABLE}({names}) FROM '{files[EXACT_TABLE]}' (header=false, parallel=false);",
+        f"COPY {EXACT_ORDER_TABLE}({order_names}) FROM '{files[EXACT_ORDER_TABLE]}' "
+        "(header=false, parallel=false);",
+        f"COPY {EXACT_REL_TABLE} FROM '{files[EXACT_REL_TABLE]}' (header=false, parallel=false);",
+        *exact_key_statements(), "CHECKPOINT;", ":quit", ""])
+    run_lbug_script(binary, db_path, script, history_dir, tmp_dir, f"{tag}-create")
+    assert_clean_close(db_path)
+
+
+def exact_segment_facts(seg: dict, physical: str, metadata_base: int | None = None) -> dict:
+    comp = seg["meta"]["comp"]
+    record = {"codec": CODEC_NAMES.get(comp["alg"], f"UNKNOWN({comp['alg']})"),
+              "numValues": seg["meta"]["numValues"], "numPages": seg["meta"]["numPages"],
+              "hasNullChunk": seg["nullMeta"] is not None}
+    if metadata_base is not None:
+        # The file offset of the codec byte, for derived negative cases.
+        record["algorithmOffset"] = metadata_base + comp["algOffset"]
+    if comp["alg"] == 1:
+        info = packing_info(comp, physical)
+        record.update({"bitWidth": info["bitWidth"], "hasNegative": info["hasNegative"],
+                       "offset": str(info["offset"]), "min": str(info["min"]),
+                       "max": str(info["max"])})
+    elif comp["alg"] == 3:
+        record["value"] = str(decode_storage_value(comp["min"], physical))
+    return record
+
+
+def exact_chunk_facts(decoded: dict) -> dict:
+    """Per N and X column and per R property column and direction, each segment's codec and
+    packing info, read from the native metadata."""
+    out = {}
+    tables = tables_by_name(decoded)
+    metadata_base = decoded["header"]["metadataStart"] * PAGE_SIZE
+    for table, columns in ((EXACT_TABLE, [(n, t) for n, t, _ in EXACT_COLUMNS]),
+                           (EXACT_ORDER_TABLE, EXACT_ORDER_COLUMNS)):
+        groups = decoded["walker"][tables[table]]["groups"]
+        if len(groups) != 1:
+            die(f"{EXACT_DB}.{table}: expected one node group, got {len(groups)}")
+        chunks = groups[0]["body"]["chunks"]
+        facts = {}
+        for (name, type_name), chunk in zip([("id", "SERIAL")] + columns, chunks):
+            if type_name == "SERIAL":
+                continue
+            physical = exact_physical(type_name)
+            facts[name] = {"type": type_name, "physical": physical,
+                           "segments": [exact_segment_facts(seg, physical, metadata_base)
+                                        for seg in chunk["segments"]]}
+        out[table] = facts
+    rel = {}
+    (_, inners), = decoded["rels"]
+    (_, _, forward, backward), = inners
+    for direction, (_, groups, _) in (("forward", forward), ("backward", backward)):
+        if len(groups) != 1:
+            die(f"{EXACT_DB}.{EXACT_REL_TABLE}: expected one {direction} node group")
+        _, _, _, body = groups[0]
+        chunks = [[segment_dict(s) for s in chunk[1]] for chunk in body[3][0]]
+        # The property chunks follow the neighbour-ID chunk, in declaration order.
+        properties = chunks[-len(EXACT_REL_COLUMNS):]
+        for (name, type_name), segs in zip(EXACT_REL_COLUMNS, properties):
+            physical = exact_physical(type_name)
+            if segs[0]["type"][1] != physical:
+                die(f"{EXACT_DB}.{EXACT_REL_TABLE}.{name}: physical {segs[0]['type'][1]}, "
+                    f"expected {physical}")
+            rel.setdefault(name, {"type": type_name, "physical": physical})[direction] = [
+                exact_segment_facts(seg, physical) for seg in segs]
+    out[EXACT_REL_TABLE] = rel
+    return out
+
+
+def exact_coverage_gaps(chunk_facts: dict) -> list:
+    """The node-scan delta's "Exact numeric fixture coverage is verified" check, plus the
+    relationship properties of the CSR delta."""
+    gaps = []
+    segments = {}
+    for table in (EXACT_TABLE, EXACT_ORDER_TABLE):
+        for name, fact in chunk_facts[table].items():
+            for seg in fact["segments"]:
+                segments.setdefault(fact["type"], []).append((name, seg))
+    int128 = [seg for _, seg in segments.get("INT128", [])]
+    packed = [s for s in int128 if s["codec"] == "INTEGER_BITPACKING"]
+    wanted = {
+        "INT128: an uncompressed segment": any(s["codec"] == "UNCOMPRESSED" for s in int128),
+        "INT128: a constant segment": any(s["codec"] == "CONSTANT" for s in int128),
+        "INT128: a bit-packed segment with a width above 64": any(s["bitWidth"] > 64
+                                                                  for s in packed),
+        "INT128: a bit-packed segment with a width below 64": any(s["bitWidth"] < 64
+                                                                  for s in packed),
+        "INT128: a bit-packed segment with a frame of reference": any(s["offset"] != "0"
+                                                                      for s in packed),
+        "INT128: nulls in a bit-packed segment": any(s["hasNullChunk"] for s in packed),
+        "UINT128: an uncompressed segment with nulls": any(
+            s["codec"] == "UNCOMPRESSED" and s["hasNullChunk"]
+            for _, s in segments.get("UINT128", [])),
+    }
+    for type_name in ("DECIMAL(4, 1)", "DECIMAL(9, 2)", "DECIMAL(18, 3)", "DECIMAL(38, 10)"):
+        segs = [s for _, s in segments.get(type_name, [])]
+        wanted[f"{type_name}: a bit-packed segment with negative values"] = any(
+            s["codec"] == "INTEGER_BITPACKING" and s["hasNegative"] for s in segs)
+        wanted[f"{type_name}: a constant segment"] = any(s["codec"] == "CONSTANT" for s in segs)
+    if any(s["codec"] != "UNCOMPRESSED" for _, s in segments.get("UINT128", [])):
+        gaps.append("UINT128: a segment that is not UNCOMPRESSED")
+    gaps += [what for what, present in wanted.items() if not present]
+    for name, fact in chunk_facts[EXACT_REL_TABLE].items():
+        for direction in ("forward", "backward"):
+            if direction not in fact:
+                gaps.append(f"{EXACT_REL_TABLE}.{name}: missing the {direction} direction")
+    for direction in ("forward", "backward"):
+        h = chunk_facts[EXACT_REL_TABLE]["h"].get(direction, [])
+        if not any(s["codec"] == "INTEGER_BITPACKING" and s["hasNullChunk"] for s in h):
+            gaps.append(f"{EXACT_REL_TABLE}.h {direction}: no bit-packed segment with nulls")
+    return gaps
+
+
+def exact_decoded_rows(decoded: dict, db_bytes: bytes, table: str, types: list) -> list:
+    """Rows [id, values...] of a node table decoded from the bytes by the reference decoder;
+    decimals as scaled integers."""
+    tid = tables_by_name(decoded)[table]
+    chunks = decoded["walker"][tid]["groups"][0]["body"]["chunks"]
+    if len(chunks) != len(types):
+        die(f"{EXACT_DB}.{table}: {len(chunks)} columns, expected {len(types)}")
+    columns = []
+    for chunk, type_name in zip(chunks, types):
+        physical = "INT64" if type_name == "SERIAL" else exact_physical(type_name)
+        values, nulls = [], []
+        for seg in chunk["segments"]:
+            values += decode_segment(seg, db_bytes, physical)
+            seg_nulls = decode_null_chunk(seg, db_bytes)
+            nulls += seg_nulls * seg["meta"]["numValues"] if len(seg_nulls) == 1 and \
+                seg["nullMeta"] is None else seg_nulls
+        columns.append([None if null else value for value, null in zip(values, nulls)])
+    return [list(row) for row in zip(*columns)]
+
+
+def exact_text_rows(rows: list, types: list) -> list:
+    return [[exact_text(v, t) for v, t in zip(row, types)] for row in rows]
+
+
+def exact_values_document(rows: list) -> bytes:
+    """Values as native's text: integers, and decimals with their point inserted; the scaled
+    integer of a decimal is its text without the point."""
+    types = ["SERIAL"] + [t for _, t, _ in EXACT_COLUMNS]
+    doc = {"schema": EXACT_VALUES_SCHEMA,
+           "encoding": "INT128 and UINT128 values are decimal integer text, DECIMAL values "
+                       "native's decimal text; null is JSON null",
+           "tables": {
+               EXACT_TABLE: {"columns": [["id", "SERIAL"]] + [[n, t] for n, t, _ in
+                                                             EXACT_COLUMNS],
+                             "rows": exact_text_rows(rows, types)},
+               EXACT_ORDER_TABLE: {"columns": [["id", "SERIAL"]] + [[n, t] for n, t in
+                                                                   EXACT_ORDER_COLUMNS],
+                                   "rows": exact_text_rows(
+                                       EXACT_ORDER_ROWS,
+                                       ["SERIAL"] + [t for _, t in EXACT_ORDER_COLUMNS])}}}
+    return (json.dumps(doc, separators=(",", ":")) + "\n").encode()
+
+
+# Queries captured through the released liblbug C API: native's value text of every exact type.
+EXACT_API_QUERIES = {
+    "full-projection-N": f"MATCH (n:{EXACT_TABLE}) RETURN n.* ORDER BY n.id",
+    "full-projection-X": f"MATCH (n:{EXACT_ORDER_TABLE}) RETURN n.* ORDER BY n.id",
+    **{f"order-by-X-{name}{suffix}": f"MATCH (n:{EXACT_ORDER_TABLE}) RETURN n.id, n.{name} "
+                                      f"ORDER BY n.{name}{' DESC' if suffix else ''}"
+       for name, _ in EXACT_ORDER_COLUMNS for suffix in ("", "-desc")},
+    "rel-projection-R": f"MATCH (a:{EXACT_TABLE})-[e:{EXACT_REL_TABLE}]->(b:{EXACT_TABLE}) "
+                        "RETURN a.id, b.id, e.d2, e.d4, e.h, e.u ORDER BY a.id, b.id",
+    "key-filter-K": f"MATCH (k:{EXACT_KEY_TABLE}) WHERE k.k = CAST(7 AS INT128) RETURN k.k, k.v",
+    "key-projection-K": f"MATCH (k:{EXACT_KEY_TABLE}) RETURN k.k, k.v ORDER BY k.v",
+}
+
+
+def exact_api_captures(db_path: Path) -> dict:
+    from lbug_oracle import ORACLE_ASSET, oracle_library
+
+    request = {"library": str(oracle_library()), "db": str(db_path), "queries": EXACT_API_QUERIES}
+    with tempfile.TemporaryDirectory(prefix="exact-api-") as scratch:
+        result = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()),
+                                 "--floats-api-worker"], input=json.dumps(request), text=True,
+                                capture_output=True, cwd=scratch, timeout=300)
+    if result.returncode:
+        die(f"{EXACT_DB}: liblbug capture failed ({result.returncode}): {result.stderr[-800:]}")
+    answer = json.loads(result.stdout)
+    if answer["version"] != ORACLE_ASSET["reportedVersion"]:
+        die(f"{EXACT_DB}: wrong liblbug version {answer['version']!r}")
+    results = dict(answer["results"])
+    for label in ("full-projection-N", "rel-projection-R"):
+        full = dict(results[label])
+        full["rowsSha256"] = rows_digest(full.pop("rows"))
+        results[label] = full
+    return {"oracle": {key: ORACLE_ASSET[key] for key in
+                       ("asset", "assetUrl", "assetSha256", "reportedVersion")},
+            "entryPoint": "lbug_connection_query on the shipped database opened read-only; "
+                          "values through lbug_value_to_string",
+            "queries": EXACT_API_QUERIES, "results": results}
+
+
+def exact_order_key(value, type_name: str) -> int:
+    """Native's ORDER BY key (order_by_key_encoder.cpp at v0.22.1): a decimal sorts as its
+    physical integer, INT128 as its high word with the sign flipped then the low word, UINT128
+    as high then low; each is numeric order."""
+    return value
+
+
+def exact_cross_check(captures: dict, rows: list) -> None:
+    results = captures["results"]
+    types = ["SERIAL"] + [t for _, t, _ in EXACT_COLUMNS]
+    if results["full-projection-N"]["rowsSha256"] != rows_digest(exact_text_rows(rows, types)):
+        die(f"{EXACT_DB}: liblbug rows of {EXACT_TABLE} disagree with the recipe")
+    order_types = ["SERIAL"] + [t for _, t in EXACT_ORDER_COLUMNS]
+    if results["full-projection-X"]["rows"] != exact_text_rows(EXACT_ORDER_ROWS, order_types):
+        die(f"{EXACT_DB}: liblbug rows of {EXACT_ORDER_TABLE} disagree with the recipe")
+    rel_types = ["SERIAL", "SERIAL"] + [t for _, t in EXACT_REL_COLUMNS]
+    rel = sorted(exact_rel_rows(), key=lambda r: (r[0], r[1]))
+    if results["rel-projection-R"]["rowsSha256"] != rows_digest(exact_text_rows(rel, rel_types)):
+        die(f"{EXACT_DB}: liblbug rows of {EXACT_REL_TABLE} disagree with the recipe")
+    for index, (name, type_name) in enumerate(EXACT_ORDER_COLUMNS, 1):
+        for suffix, reverse in (("", False), ("-desc", True)):
+            live = [r for r in EXACT_ORDER_ROWS if r[index] is not None]
+            nulls = [r for r in EXACT_ORDER_ROWS if r[index] is None]
+            ordered = sorted(live, key=lambda r: exact_order_key(r[index], type_name),
+                             reverse=reverse)
+            ordered = (nulls + ordered) if reverse else (ordered + nulls)
+            want = [[str(r[0]), exact_text(r[index], type_name)] for r in ordered]
+            got = results[f"order-by-X-{name}{suffix}"]["rows"]
+            if got != want:
+                die(f"{EXACT_DB}: ORDER BY {name}{suffix} {got} disagrees with numeric order "
+                    f"{want}")
+    if results["key-filter-K"]["rows"] != [["7", "3"]]:
+        die(f"{EXACT_DB}: INT128 key filter returned {results['key-filter-K']['rows']}")
+
+
+def generate_exact(binary: Path, history_dir: Path, tmp_dir: Path) -> dict:
+    """Builds twice, verifies, and captures exact-db; returns its manifest entry."""
+    builds = []
+    for attempt in ("build", "rebuild"):
+        build_dir = tmp_dir / f"exact-{attempt}"
+        build_dir.mkdir()
+        db_path = build_dir / EXACT_DB
+        build_exact_db(binary, db_path, history_dir, tmp_dir)
+        builds.append(db_path)
+    data = builds[0].read_bytes()
+    again = builds[1].read_bytes()
+    decoded = decode_database(data, EXACT_DB)
+    decoded["rels"] = read_rels(data, decoded)
+    excluded = struct_non_reproducible_ranges(decoded, data)
+    again_decoded = decode_database(again, EXACT_DB)
+    if struct_non_reproducible_ranges(again_decoded, again) != excluded:
+        die(f"{EXACT_DB}: rebuild has a different catalog, metadata, or free-page geometry")
+    differing = differing_outside(data, again, excluded)
+    if differing:
+        die(f"{EXACT_DB}: rebuild differs in {differing} bytes outside {excluded}")
+    chunk_facts = exact_chunk_facts(decoded)
+    gaps = exact_coverage_gaps(chunk_facts)
+    if gaps:
+        die(f"{EXACT_DB}: coverage gaps: " + "; ".join(gaps))
+    rows = exact_rows()
+    exact_verify_decode(decoded, data, rows)
+
+    shutil.rmtree(FIXTURE_ROOT / EXACT_DB, ignore_errors=True)
+    (FIXTURE_ROOT / EXACT_DB).mkdir(parents=True)
+    (FIXTURE_ROOT / EXACT_DB / EXACT_DB).write_bytes(data)
+    (FIXTURE_ROOT / EXACT_VALUES_FILE).write_bytes(exact_values_document(rows))
+    captures = exact_api_captures(builds[0])
+    if builds[0].read_bytes() != data:
+        die(f"{EXACT_DB}: read-only captures changed the database")
+    exact_cross_check(captures, rows)
+    (FIXTURE_ROOT / EXACT_CAPTURES_FILE).write_text(json.dumps(captures, indent=1) + "\n")
+    tfacts = table_facts(decoded, data, verify_values=False)
+    return {
+        "description": f"{EXACT_TABLE} node table ({EXACT_ROWS} rows, one node group) with a "
+                       "SERIAL key and INT128, UINT128 and DECIMAL columns per codec case; "
+                       f"{EXACT_ORDER_TABLE} holds each type's ORDER BY boundaries; "
+                       f"{EXACT_REL_TABLE} is a relationship table with DECIMAL(18, 2), "
+                       f"DECIMAL(38, 4), INT128 and UINT128 properties; {EXACT_KEY_TABLE} has an "
+                       "INT128 primary key",
+        "generatedAt": date.today().isoformat(),
+        "recipe": {
+            "statements": ["CALL threads=1;"] + exact_ddl() + [
+                f"COPY {EXACT_TABLE}(<every column but id>) FROM '<csv of exact_rows()>' "
+                "(header=false, parallel=false);",
+                f"COPY {EXACT_ORDER_TABLE}(<every column but id>) FROM "
+                "'<csv of EXACT_ORDER_ROWS>' (header=false, parallel=false);",
+                f"COPY {EXACT_REL_TABLE} FROM '<csv of exact_rel_rows()>' "
+                "(header=false, parallel=false);",
+                *exact_key_statements(), "CHECKPOINT;"],
+            "rows": EXACT_ROWS,
+            "cases": EXACT_CASES,
+            "valueRule": "exact_value, EXACT_ORDER_ROWS and exact_rel_rows in "
+                         "tools/generate-node-scan-fixtures.py; CSV spells decimals as their "
+                         "native text",
+        },
+        "codecChoice": "INT128 and decimals use integer bit-packing through their physical type "
+                       "(getPackingInfo in compression.cpp at v0.22.1), CONSTANT when min == "
+                       "max, and UNCOMPRESSED when the packed width would be the full width or "
+                       "the minimum is INT128_MIN; UINT128 is always UNCOMPRESSED",
+        "int128Packing": "32-value chunks as one LSB-first bit stream over little-endian 32-bit "
+                         "words, value i at bits [i*w, (i+1)*w) of its page's chunk; sign "
+                         "extension from w when hasNegative; then the offset added modulo "
+                         "2^128 (bitpacking_int128.cpp)",
+        "header": decoded["header"],
+        "dbFile": {"path": f"{EXACT_DB}/{EXACT_DB}", "size": len(data),
+                   "sha256": sha256_bytes(data)},
+        "walOrShadowFiles": [],
+        "reproducibility": {
+            "excludedByteRanges": excluded,
+            "verifiedAtGeneration": "a second build from the same recipe matched every byte "
+                                    "outside the excluded ranges",
+        },
+        "tables": public_table_facts(tfacts),
+        "chunkFacts": chunk_facts,
+        "valuesFile": EXACT_VALUES_FILE,
+        "capturesFile": EXACT_CAPTURES_FILE,
+    }
+
+
+def exact_verify_decode(decoded: dict, data: bytes, rows: list) -> None:
+    types = ["SERIAL"] + [t for _, t, _ in EXACT_COLUMNS]
+    if exact_decoded_rows(decoded, data, EXACT_TABLE, types) != rows:
+        die(f"{EXACT_DB}: the reference decoder disagrees with the recipe for {EXACT_TABLE}")
+    order_types = ["SERIAL"] + [t for _, t in EXACT_ORDER_COLUMNS]
+    if exact_decoded_rows(decoded, data, EXACT_ORDER_TABLE, order_types) != EXACT_ORDER_ROWS:
+        die(f"{EXACT_DB}: the reference decoder disagrees with the recipe for "
+            f"{EXACT_ORDER_TABLE}")
+
+
+def check_exact(manifest: dict) -> None:
+    entry = manifest["databases"][EXACT_DB]
+    data = (FIXTURE_ROOT / entry["dbFile"]["path"]).read_bytes()
+    if entry["dbFile"]["sha256"] != sha256_bytes(data) or entry["dbFile"]["size"] != len(data):
+        die(f"{EXACT_DB}: shipped database bytes disagree with the manifest record")
+    leftovers = sorted(p.name for p in (FIXTURE_ROOT / EXACT_DB).glob(EXACT_DB + ".*"))
+    if leftovers or entry["walOrShadowFiles"]:
+        die(f"{EXACT_DB}: pending artifacts present: {leftovers}")
+    decoded = decode_database(data, EXACT_DB)
+    decoded["rels"] = read_rels(data, decoded)
+    if entry["reproducibility"]["excludedByteRanges"] != struct_non_reproducible_ranges(decoded,
+                                                                                     data):
+        die(f"{EXACT_DB}: reproducibility exclusions drifted from the shipped geometry")
+    chunk_facts = exact_chunk_facts(decoded)
+    if entry["chunkFacts"] != json.loads(json.dumps(chunk_facts)):
+        die(f"{EXACT_DB}: recorded chunk facts drifted from the shipped bytes")
+    gaps = exact_coverage_gaps(chunk_facts)
+    if gaps:
+        die(f"{EXACT_DB}: coverage gaps: " + "; ".join(gaps))
+    rows = exact_rows()
+    exact_verify_decode(decoded, data, rows)
+    if (FIXTURE_ROOT / entry["valuesFile"]).read_bytes() != exact_values_document(rows):
+        die(f"{EXACT_DB}: {entry['valuesFile']} disagrees with the recipe")
+    captures = json.loads((FIXTURE_ROOT / entry["capturesFile"]).read_text())
+    if captures["queries"] != EXACT_API_QUERIES:
+        die(f"{EXACT_DB}: captured queries drifted from the generator")
+    exact_cross_check(captures, rows)
+
+
+def generate_exact_only() -> int:
+    """Regenerates only exact-db and merges its entry and files into the manifest."""
+    binary = oracle_binary()
+    verify_oracle(binary)
+    target_commit()
+    manifest = json.loads(MANIFEST.read_text())
+    tmp_dir = Path(tempfile.mkdtemp(prefix="lbug-node-scan-exact-"))
+    history_dir = tmp_dir / "cli-history"
+    history_dir.mkdir()
+    entry = generate_exact(binary, history_dir, tmp_dir)
+    manifest["databases"][EXACT_DB] = entry
+    files = {rel: rec for rel, rec in manifest["files"].items()
+             if (FIXTURE_ROOT / rel).is_file()}
+    record_tree_files(files)
+    manifest["files"] = files
+    MANIFEST.write_text(json.dumps(manifest, indent=1) + "\n")
+    shutil.rmtree(tmp_dir, ignore_errors=True)
+    print(f"generated {EXACT_DB}: {entry['dbFile']['size']} bytes")
+    return 0
+
+
 def generate() -> int:
     binary = oracle_binary()
     identity = verify_oracle(binary)
@@ -5577,6 +6174,7 @@ def generate() -> int:
     negatives.extend(struct_negative_records)
     int_entry = generate_int(binary, history_dir, tmp_dir)
     floats_entry = generate_floats(binary, history_dir, tmp_dir)
+    exact_entry = generate_exact(binary, history_dir, tmp_dir)
 
     multi_size = len(db_bytes_by_name["scan-multi-group-db"])
     if multi_size > MULTI_GROUP_SIZE_BUDGET_BYTES:
@@ -5648,6 +6246,7 @@ def generate() -> int:
     databases[STRUCT_DB] = struct_entry
     databases[INT_DB] = int_entry
     databases[FLOATS_DB] = floats_entry
+    databases[EXACT_DB] = exact_entry
 
     manifest = {
         "schema": SCHEMA_ID,
@@ -5844,6 +6443,7 @@ def check() -> int:
     check_struct(manifest)
     check_int(manifest)
     check_floats(manifest)
+    check_exact(manifest)
 
     budget = manifest["databases"]["scan-multi-group-db"]["sizeBudget"]
     if budget["budgetBytes"] != MULTI_GROUP_SIZE_BUDGET_BYTES:
@@ -5943,7 +6543,8 @@ def main() -> int:
     parser.add_argument("--check", action="store_true", help="verify instead of generate")
     parser.add_argument("--profile", choices=["stage", "mid-scale"], default="stage",
                         help="stage: the stage fixtures; mid-scale: the shared mid-scale database")
-    parser.add_argument("--database", choices=[MSS_DB, LIST_DB, STRUCT_DB, INT_DB, FLOATS_DB],
+    parser.add_argument("--database", choices=[MSS_DB, LIST_DB, STRUCT_DB, INT_DB, FLOATS_DB,
+                                                  EXACT_DB],
                         help="regenerate only this database and merge it into the manifest")
     args = parser.parse_args()
     if args.profile == "mid-scale":
@@ -5964,6 +6565,8 @@ def main() -> int:
         return generate_int_only()
     if args.database == FLOATS_DB:
         return generate_floats_only()
+    if args.database == EXACT_DB:
+        return generate_exact_only()
     return generate()
 
 

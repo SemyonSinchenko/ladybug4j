@@ -145,8 +145,7 @@ class FloatingBindingTest {
         List.of(
             "RETURN CAST('1.5' AS DOUBLE)",
             "RETURN CAST(1.5 AS STRING)",
-            "RETURN to_double('1.5')",
-            "RETURN CAST(1.5 AS INT128)")) {
+            "RETURN to_double('1.5')")) {
       assertEquals(
           "LBJ-binder-unsupported-casts",
           assertThrows(UnsupportedFeatureException.class, () -> items(query)).diagnosticId(),

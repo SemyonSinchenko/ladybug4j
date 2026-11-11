@@ -2,6 +2,8 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.IntegerRanges;
@@ -56,11 +58,23 @@ final class OrderKeys {
       ValueLayout.JAVA_LONG_UNALIGNED.withOrder(java.nio.ByteOrder.BIG_ENDIAN);
 
   /**
-   * The value form of the order-key type {@code type}, or {@code null} when it is not an order-key
-   * type: {@code BOOL}, every integer type from {@code INT8} to {@code UINT64}, {@code SERIAL},
+   * The value form of the order-key type {@code logical}, or {@code null} when it is not an
+   * order-key type: {@code BOOL}, every integer type from {@code INT8} to {@code UINT64}, {@code
+   * SERIAL}, {@code INT128}, {@code UINT128}, {@code DECIMAL} (the form of its physical type),
    * {@code DOUBLE}, {@code FLOAT}, {@code DATE} and {@code STRING}.
    */
+  static ValueForm formOf(LogicalType logical) {
+    if (logical.id() == LogicalTypeId.DECIMAL) {
+      return ValueForm.of(VectorLayout.forPhysicalType(logical.physicalType()));
+    }
+    return formOf(logical.id());
+  }
+
+  /** {@link #formOf(LogicalType)} of a type without parameters; {@code null} for a decimal. */
   static ValueForm formOf(LogicalTypeId type) {
+    if (type == LogicalTypeId.INT128 || type == LogicalTypeId.UINT128) {
+      return ValueForm.FIXED_16;
+    }
     if (type == LogicalTypeId.BOOL) {
       return ValueForm.BOOLEAN;
     }
@@ -94,7 +108,8 @@ final class OrderKeys {
 
   /** Whether the order-key type {@code type} orders as unsigned values. */
   static boolean unsignedKey(LogicalTypeId type) {
-    return FunctionRegistry.isKernelInteger(type) && IntegerRanges.unsigned(type);
+    return (FunctionRegistry.isKernelInteger(type) || type == LogicalTypeId.UINT128)
+        && IntegerRanges.unsigned(type);
   }
 
   /**
@@ -109,8 +124,9 @@ final class OrderKeys {
       case FIXED_4 -> 5;
       case FIXED_2 -> 3;
       case FIXED_1 -> 2;
+      case FIXED_16 -> 17;
       case UTF8 -> 1 + STRING_PREFIX_BYTES + 1;
-      case FIXED_16, INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
+      case INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
           throw new IllegalArgumentException("no order key for " + form);
     };
   }
@@ -267,9 +283,12 @@ final class OrderKeys {
               forms[key], unsigned[key], view, positions, count, records, at, stride, desc);
         }
       }
+      case FIXED_16 ->
+          FixedWidthValues.encodeOrderKeys(
+              forms[key], unsigned[key], view, positions, count, records, at, stride, desc);
       case UTF8 -> Utf8Values.encodeOrderKeys(view, positions, count, records, at, stride, desc);
       // The constructor admits only order-key forms; nested values are payloads, never keys.
-      case FIXED_16, INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
+      case INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
           throw new IllegalStateException("unreachable order-key form " + forms[key]);
     }
   }

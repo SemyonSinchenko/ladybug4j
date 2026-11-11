@@ -323,13 +323,15 @@ final class VerifyingRegionStage implements RegionStage {
                   case FLOAT ->
                       Float.floatToRawIntBits(expected.getFloat(row))
                           == Float.floatToRawIntBits(actual.getFloat(row));
+                  // Both words of a 128-bit output.
+                  case INT128, UINT128 ->
+                      expected.int128Low(row) == actual.int128Low(row)
+                          && expected.int128High(row) == actual.int128High(row);
                   case ANY,
-                      INT128,
                       INTERVAL,
                       INTERNAL_ID,
                       ALP_EXCEPTION_FLOAT,
                       ALP_EXCEPTION_DOUBLE,
-                      UINT128,
                       STRING,
                       JSON,
                       LIST,

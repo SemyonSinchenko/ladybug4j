@@ -197,26 +197,29 @@ public final class MainContracts {
               + " ArrowArrayStream export into a consumer-allocated struct, streamed from the"
               + " running query with one array per result batch: INT64, SERIAL (int64), INT32,"
               + " INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT, DATE (date32),"
-              + " INTERNAL_ID (struct<offset,"
-              + " table>), and INT128 (decimal128(38, 0)) as whole-batch views of the batch's own"
+              + " INTERNAL_ID (struct<offset, table>), INT128 (decimal128(38, 0)) and DECIMAL(p, s)"
+              + " of precision above 18 (decimal128(p, s)) as whole-batch views of the batch's own"
               + " buffers, STRING as zero-copy large_utf8 with per-batch offsets and bytes, BOOL"
-              + " bit-packed as one counted interop copy per batch; get_next has one consumer and"
-              + " reports query failures through get_last_error; bytes stay in CLIENT_RESULTS until"
-              + " each array's release, from any thread and after the database closed; a"
+              + " bit-packed as one counted interop copy per batch, DECIMAL(p, s) of precision 18"
+              + " or less as decimal128(p, s) widened to 16 bytes, one counted decimal-widening"
+              + " copy per batch; UINT128 has no export, as in native; get_next has one consumer"
+              + " and reports query failures through get_last_error; bytes stay in CLIENT_RESULTS"
+              + " until each array's release, from any thread and after the database closed; a"
               + " process-wide count of live exports. Query-admitted LIST, ARRAY, STRUCT, MAP and"
               + " UNION columns export with recursive complete child schemas: list (+l), fixed-size"
               + " list (+w:<size>), struct (+s), map (+m of a non-nullable entries struct of a"
               + " non-nullable KEY and a nullable VALUE), and dense union (+ud:0..n-1, nullable"
               + " field, no validity buffer, a null union as type 0 with a null member value, each"
               + " row's stored tag as its type ID, a recorded divergence for same-typed members),"
-              + " nested STRING children as utf8, and zero-copy descendant buffers of the one"
-              + " materialized result; a map with a null key fails its batch with native's"
-              + " conversion text, earlier batches staying valid. Top-level NODE and REL values"
-              + " export as struct (+s) of their fields in type order, with the field metadata"
-              + " entry ladybug4j.graph_value = node or rel that native does not export; a"
-              + " top-level graph list as list (+l) of such a value field, and a top-level"
-              + " RECURSIVE_REL path as struct (+s) of its _NODES and _RELS graph lists with"
-              + " ladybug4j.graph_value = path, all borrowing the result buffers");
+              + " nested STRING children as utf8, nested DECIMAL and UINT128 leaves without an"
+              + " export, and zero-copy descendant buffers of the one materialized result; a map"
+              + " with a null key fails its batch with native's conversion text, earlier batches"
+              + " staying valid. Top-level NODE and REL values export as struct (+s) of their"
+              + " fields in type order, with the field metadata entry ladybug4j.graph_value = node"
+              + " or rel that native does not export; a top-level graph list as list (+l) of such a"
+              + " value field, and a top-level RECURSIVE_REL path as struct (+s) of its _NODES and"
+              + " _RELS graph lists with ladybug4j.graph_value = path, all borrowing the result"
+              + " buffers");
 
   /**
    * The stable diagnostic of an Arrow C Data JNI library that could not be extracted or loaded, for
@@ -231,16 +234,17 @@ public final class MainContracts {
           "ClientParameters",
           "LBJ-main-client-parameters",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "parameter-set handles in the session table, validated like result handles, with"
-              + " setters for untyped null, BOOL, every integer width from INT8 to UINT64"
-              + " (range-checked; UINT64 as its 64 bits), DOUBLE and FLOAT (bit for bit), DATE"
-              + " days since the epoch and STRING;"
-              + " prepare consumes a set whether it succeeds or fails, and session close drops"
-              + " open sets");
+          "parameter-set handles in the session table, validated like result handles, with setters"
+              + " for untyped null, BOOL, every integer width from INT8 to UINT64 (range-checked;"
+              + " UINT64 as its 64 bits), INT128 as its two 64-bit words, DECIMAL(p, s) as the two"
+              + " words of its scaled integer with its precision and scale (checked against 10^p),"
+              + " DOUBLE and FLOAT (bit for bit), DATE days since the epoch and STRING; prepare"
+              + " consumes a set whether it succeeds or fails, and session close drops open sets");
 
   /**
-   * Parameter value types no client surface can pass yet: lists, structs, maps, unions, timestamps
-   * and the other scalar types beyond BOOL, the integer widths, DOUBLE, FLOAT, DATE and STRING.
+   * Parameter value types no client surface can pass yet: lists, structs, maps, unions, timestamps,
+   * UINT128 (native's C API cannot bind one either) and the other scalar types beyond BOOL, the
+   * integer widths up to INT128, DECIMAL, DOUBLE, FLOAT, DATE and STRING.
    */
   public static final SupportEntry CLIENT_PARAMETER_TYPES =
       placeholder("main", "ClientParameterTypes", "LBJ-main-client-parameter-types");
@@ -274,8 +278,10 @@ public final class MainContracts {
               + " zero-copy import of the exported result stream into pyarrow, closable from any"
               + " thread during a read; Java calls without the GIL and KeyboardInterrupt as"
               + " cancellation; pandas, polars, and Textual (tui) as optional extras; query"
-              + " parameters as a mapping of str keys to None, bool, int (INT64), str and"
-              + " datetime.date values, other value types failing with the parameter-type"
+              + " parameters as a mapping of str keys to None, bool, int (INT64, or INT128 beyond"
+              + " the INT64 range), float (DOUBLE), decimal.Decimal (DECIMAL(p, s) by the Java"
+              + " BigDecimal rule), str and datetime.date values, other value types failing with"
+              + " the parameter-type"
               + " diagnostic");
 
   /** The {@code ladybug4j} console command of the Python package; listed like the embedding. */

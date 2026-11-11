@@ -182,7 +182,11 @@ public final class FunctionContracts {
               + " TO_<integer> casts between those types, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM"
               + " over the signed integer widths and SERIAL, AVG over every integer width and"
               + " SERIAL, and MIN and MAX over BOOL, every integer width, SERIAL, DATE, and STRING,"
-              + " each aggregate with its DISTINCT form and native result type; other native"
+              + " each aggregate with its DISTINCT form and native result type; INT128, UINT128"
+              + " and DECIMAL(p, s) comparisons, + - * / % and NEGATE (decimal / as native's"
+              + " DOUBLE overload), CAST, TO_INT128 and TO_UINT128 among the integer, decimal and"
+              + " floating types, SUM, AVG, MIN and MAX over INT128 and UINT128, SUM over the"
+              + " unsigned widths, and COUNT over DECIMAL beyond native; other native"
               + " overloads registered unimplemented; the ID rewrite over node and relationship"
               + " patterns, the LENGTH rewrite over paths and the COST rewrite's native message;"
               + " native function name list");
@@ -314,6 +318,26 @@ public final class FunctionContracts {
           "v0.22.1 std::to_string of FLOAT and DOUBLE values: exact binary value rounded half-even"
               + " to six places, signed zero, inf and nan with the sign bit");
 
+  /** Native's DECIMAL(p, s) name in decimal failure messages (change 123). */
+  public static final SupportEntry DECIMAL_TEXT =
+      implemented(
+          "function",
+          "DecimalText",
+          "LBJ-function-decimal-text",
+          Set.of(),
+          "v0.22.1 DECIMAL(p, s) type name read back from a decimal kernel's bound and factor,"
+              + " on the failure path only");
+
+  /** Per-value 128-bit and decimal operations for constant folding (change 123). */
+  public static final SupportEntry EXACT_SCALARS =
+      implemented(
+          "function",
+          "ExactScalars",
+          "LBJ-function-exact-scalars",
+          Set.of(),
+          "INT128, UINT128 and decimal casts, arithmetic, negation and comparison of one constant"
+              + " through the kernel definitions, with native's messages");
+
   /** Per-value floating operations for constant folding (change 122). */
   public static final SupportEntry FLOATING_SCALARS =
       implemented(
@@ -363,7 +387,18 @@ public final class FunctionContracts {
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "per-value definition method, physical input and output types, null rule, error"
               + " behavior, side effect, vector capability, relative cost, kernel version, kernel"
-              + " ABI version, the reason against fusion (empty when fusable), and native source");
+              + " ABI version, the reason against fusion (empty when fusable), native source, and"
+              + " the decimal constants after the value arguments");
+
+  /** A decimal definition's trailing constant (change 123). */
+  public static final SupportEntry KERNEL_CONSTANT =
+      implemented(
+          "function",
+          "KernelConstant",
+          "LBJ-function-kernel-constant",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "precision bound 10^p, rescaling factor 10^k and source scale of a decimal kernel, one"
+              + " long argument each, two words when the computation is 128-bit");
 
   /** The per-value definition method a descriptor names. */
   public static final SupportEntry KERNEL_METHOD =
@@ -390,7 +425,12 @@ public final class FunctionContracts {
               + " widths, AVG over every integer width, and MIN and MAX over BOOL, every integer"
               + " width, and STRING; for FLOAT and DOUBLE the six comparisons, unchecked + - * / %"
               + " and NEGATE, ^ over DOUBLE, the casts between integer and floating types, COUNT,"
-              + " SUM, AVG, MIN, and MAX");
+              + " SUM, AVG, MIN, and MAX; for INT128 and UINT128 the six comparisons, checked + - *"
+              + " / % and NEGATE, the casts to and from the integer, floating and decimal types,"
+              + " SUM, AVG, MIN, and MAX, and SUM over the unsigned widths; for DECIMAL, per"
+              + " physical width, the six comparisons, + - * % and NEGATE, the casts to and from"
+              + " the integer, floating and decimal types, and COUNT, with the precision bound and"
+              + " rescaling factor as kernel constants");
 
   /** Native vector key hashing. */
   public static final SupportEntry VECTOR_HASH_FUNCTIONS =
@@ -465,10 +505,12 @@ public final class FunctionContracts {
           "AggregateFunction",
           "LBJ-function-aggregate-function",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.22.1 COUNT, COUNT_STAR, SUM over the signed integer widths, AVG over every integer"
-              + " width (unsigned ones in an unsigned 128-bit sum), SUM and AVG over FLOAT and"
-              + " DOUBLE as native's double sum added once per unit of multiplicity, and MIN and"
-              + " MAX over BOOL, every integer width, FLOAT, DOUBLE, and STRING as Arrow-layout"
+          "v0.22.1 COUNT, COUNT_STAR, SUM over the signed integer widths and INT128, SUM over"
+              + " the unsigned widths and UINT128 as a checked UINT128 sum, AVG over every integer"
+              + " width, INT128 and UINT128 (unsigned ones in an unsigned 128-bit sum), SUM and AVG"
+              + " over FLOAT and DOUBLE as native's double sum added once per unit of"
+              + " multiplicity, COUNT over DECIMAL beyond native, and MIN and MAX over BOOL, every"
+              + " integer width, INT128, UINT128, FLOAT, DOUBLE, and STRING as Arrow-layout"
               + " state columns (int64 counts,"
               + " int128 sums, validity bitmaps, Utf8View string views); per-entry, all-rows, and"
               + " combine kernels dispatched once per call, nulls skipped, multiplicity weighed for"
@@ -513,7 +555,7 @@ public final class FunctionContracts {
           "AggregateOverflowException",
           "LBJ-function-aggregate-overflow-exception",
           Set.of(),
-          "native INT128 add overflow text and checked count overflow");
+          "native INT128 and UINT128 add overflow texts and checked count overflow");
 
   /** Table functions placeholder. */
   public static final SupportEntry TABLE_FUNCTIONS =
@@ -565,12 +607,15 @@ public final class FunctionContracts {
         INTEGER_SCALARS,
         INTEGER_RANGES,
         FLOATING_TEXT,
+        DECIMAL_TEXT,
+        EXACT_SCALARS,
         FLOATING_MATH,
         FLOATING_SCALARS,
         DATE_PARSER,
         FUNCTION_CONVERSION_EXCEPTION,
         KERNEL_DESCRIPTOR,
         KERNEL_METHOD,
+        KERNEL_CONSTANT,
         KERNEL_DESCRIPTORS,
         VECTOR_HASH_FUNCTIONS,
         VECTOR_KEY_EQUALITY,

@@ -8,6 +8,7 @@ rejects, so no `--check` path may import this module.
 from __future__ import annotations
 
 import ctypes
+import re
 
 
 class Config(ctypes.Structure):
@@ -77,6 +78,25 @@ class ArrowSchema(ctypes.Structure):
     pass
 
 
+class ArrowArray(ctypes.Structure):
+    pass
+
+
+# The Arrow C Data Interface array struct, as lbug.h declares it.
+ArrowArray._fields_ = [
+    ("length", ctypes.c_int64),
+    ("null_count", ctypes.c_int64),
+    ("offset", ctypes.c_int64),
+    ("n_buffers", ctypes.c_int64),
+    ("n_children", ctypes.c_int64),
+    ("buffers", ctypes.POINTER(ctypes.c_void_p)),
+    ("children", ctypes.POINTER(ctypes.POINTER(ArrowArray))),
+    ("dictionary", ctypes.POINTER(ArrowArray)),
+    ("release", ctypes.CFUNCTYPE(None, ctypes.POINTER(ArrowArray))),
+    ("private_data", ctypes.c_void_p),
+]
+
+
 # The Arrow C Data Interface schema struct, as lbug.h declares it.
 ArrowSchema._fields_ = [
     ("format", ctypes.c_char_p),
@@ -112,6 +132,8 @@ INTEGER_BIND_TYPES = {
 # c_api/value.cpp at v0.22.1). A Python float passes through c_float or c_double unchanged
 # except for FLOAT's narrowing, which the corpus checker rules out.
 FLOATING_TYPES = {"FLOAT": ctypes.c_float, "DOUBLE": ctypes.c_double}
+# A typed DECIMAL parameter or column type as a corpus entry writes it, such as `DECIMAL(5, 3)`.
+DECIMAL_TYPE = re.compile(r"DECIMAL\((\d+), (\d+)\)")
 
 
 def load(library_path: str):
@@ -151,6 +173,16 @@ def load(library_path: str):
     for name in ("bool", "date", "string", "value"):
         getattr(lib, f"lbug_prepared_statement_bind_{name}").restype = ctypes.c_int
     lib.lbug_value_create_null.restype = ctypes.POINTER(Value)
+    lib.lbug_value_create_int128.argtypes = [Int128]
+    lib.lbug_value_create_int128.restype = ctypes.POINTER(Value)
+    lib.lbug_value_create_decimal.argtypes = [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32]
+    lib.lbug_value_create_decimal.restype = ctypes.POINTER(Value)
+    lib.lbug_value_get_int128.argtypes = [ctypes.POINTER(Value), ctypes.POINTER(Int128)]
+    lib.lbug_value_get_int128.restype = ctypes.c_int
+    lib.lbug_value_get_decimal_as_string.argtypes = [
+        ctypes.POINTER(Value), ctypes.POINTER(ctypes.c_void_p)
+    ]
+    lib.lbug_value_get_decimal_as_string.restype = ctypes.c_int
     lib.lbug_value_destroy.argtypes = [ctypes.POINTER(Value)]
     return lib
 
@@ -186,6 +218,20 @@ def bind_parameters(lib, statement: PreparedStatement, parameters: dict) -> None
             null = lib.lbug_value_create_null()
             state = lib.lbug_prepared_statement_bind_value(ctypes.byref(statement), key, null)
             lib.lbug_value_destroy(null)
+        elif type_name == "INT128":
+            if not -(2**127) <= value < 2**127:
+                raise SystemExit(f"parameter {name}: {value} is outside the INT128 range")
+            words = Int128(value & (2**64 - 1), value >> 64)
+            created = lib.lbug_value_create_int128(words)
+            state = lib.lbug_prepared_statement_bind_value(ctypes.byref(statement), key, created)
+            lib.lbug_value_destroy(created)
+        elif DECIMAL_TYPE.fullmatch(type_name):
+            precision, scale = map(int, DECIMAL_TYPE.fullmatch(type_name).groups())
+            created = lib.lbug_value_create_decimal(value.encode(), precision, scale)
+            if not created:
+                raise SystemExit(f"parameter {name}: {value} is not a valid {type_name}")
+            state = lib.lbug_prepared_statement_bind_value(ctypes.byref(statement), key, created)
+            lib.lbug_value_destroy(created)
         else:
             raise SystemExit(f"parameter {name}: unknown type {type_name}")
         if state != 0:
@@ -208,6 +254,22 @@ def floating_bits(lib, value: Value, type_name: str) -> str:
     # Read the stored little-endian bytes: converting to a Python float would quiet a
     # signalling FLOAT NaN.
     return bytes(out)[::-1].hex()
+
+
+def int128_text(lib, value: Value) -> str:
+    """The exact decimal text of a non-null INT128 value, read as words, not through its text."""
+    out = Int128()
+    if lib.lbug_value_get_int128(ctypes.byref(value), ctypes.byref(out)) != 0:
+        raise SystemExit("lbug_value_get_int128 failed")
+    return str((out.high << 64) | out.low)
+
+
+def decimal_text(lib, value: Value) -> str:
+    """Native's text of a non-null DECIMAL value through lbug_value_get_decimal_as_string."""
+    pointer = ctypes.c_void_p()
+    if lib.lbug_value_get_decimal_as_string(ctypes.byref(value), ctypes.byref(pointer)) != 0:
+        raise SystemExit("lbug_value_get_decimal_as_string failed")
+    return string_result(lib, pointer.value)
 
 
 def column_types(lib, result: QueryResult) -> list[str]:
@@ -264,6 +326,27 @@ def arrow_schema_tree(lib, result: QueryResult) -> list[dict]:
     finally:
         if schema.release:
             schema.release(ctypes.byref(schema))
+
+
+def arrow_first_row_bytes(lib, result: QueryResult, width: int) -> list[str]:
+    """The data-buffer bytes of the first row of each column of the next Arrow chunk, as
+    lowercase hex in buffer order; every column must be fixed-width with `width` bytes."""
+    array = ArrowArray()
+    lib.lbug_query_result_get_next_arrow_chunk.argtypes = [
+        ctypes.POINTER(QueryResult), ctypes.c_int64, ctypes.POINTER(ArrowArray)
+    ]
+    if lib.lbug_query_result_get_next_arrow_chunk(ctypes.byref(result), 1, ctypes.byref(array)) != 0:
+        raise SystemExit("lbug_query_result_get_next_arrow_chunk failed")
+    try:
+        values = []
+        for index in range(array.n_children):
+            child = array.children[index].contents
+            start = child.buffers[1] + (array.offset + child.offset) * width
+            values.append(ctypes.string_at(start, width).hex())
+        return values
+    finally:
+        if array.release:
+            array.release(ctypes.byref(array))
 
 
 def version(lib) -> str:

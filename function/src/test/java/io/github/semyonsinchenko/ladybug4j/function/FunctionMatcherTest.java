@@ -38,7 +38,22 @@ class FunctionMatcherTest {
                 descriptor.matchAggregate(inputs, aggregateDistinct);
               }
             });
-    assertEquals(BinderOracleRecords.entry(id).message(), BINDER_PREFIX + failure.getMessage(), id);
+    assertEquals(
+        withDecimalCount(BinderOracleRecords.entry(id).message()),
+        BINDER_PREFIX + failure.getMessage(),
+        id);
+  }
+
+  /**
+   * Native's message with Ladybug4j's two COUNT-over-decimal overloads (change 123, I14), which the
+   * "Expected:" list of a COUNT mismatch names after native's overloads.
+   */
+  static String withDecimalCount(String nativeMessage) {
+    if (!nativeMessage.startsWith(BINDER_PREFIX + "Function COUNT did not receive")) {
+      return nativeMessage;
+    }
+    String overloads = "          DISTINCT (DECIMAL) -> INT64\n          (DECIMAL) -> INT64\n";
+    return nativeMessage.substring(0, nativeMessage.length() - 1) + overloads + "\n";
   }
 
   @Test

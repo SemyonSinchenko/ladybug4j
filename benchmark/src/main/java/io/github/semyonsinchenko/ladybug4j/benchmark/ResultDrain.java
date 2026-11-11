@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.benchmark;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
 import io.github.semyonsinchenko.ladybug4j.main.client.ArrowExport;
@@ -32,6 +33,10 @@ final class ResultDrain implements AutoCloseable {
    * @throws UncheckedIOException when the stream reports a failure of the execution
    */
   void drain(QueryResult result, Database database) {
+    boolean[] decimals = new boolean[result.columnCount()];
+    for (int c = 0; c < decimals.length; c++) {
+      decimals[c] = result.columnLogicalType(c).id() == LogicalTypeId.DECIMAL;
+    }
     try (ArrowArrayStream stream = ArrowArrayStream.allocateNew(allocator)) {
       try {
         ArrowExport.exportStream(result, database, stream.memoryAddress());
@@ -43,13 +48,20 @@ final class ResultDrain implements AutoCloseable {
         }
         throw failure;
       }
-      drain(stream);
+      drain(stream, decimals);
     }
   }
 
-  /** Imports the exported {@code stream} and reads it to the end; releases it either way. */
+  /**
+   * Imports the exported {@code stream}, which has no decimal columns, and reads it to the end;
+   * releases it either way.
+   */
   void drain(ArrowArrayStream stream) {
-    checksum.reset();
+    drain(stream, new boolean[0]);
+  }
+
+  private void drain(ArrowArrayStream stream, boolean[] decimals) {
+    checksum.reset(decimals);
     try (ArrowReader reader = Data.importArrayStream(allocator, stream)) {
       VectorSchemaRoot root = reader.getVectorSchemaRoot();
       while (reader.loadNextBatch()) {

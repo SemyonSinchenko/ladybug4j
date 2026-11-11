@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.hash.VectorKeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.Int128Definitions;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
@@ -112,6 +113,16 @@ class HashTableEqualityAgreementTest {
       case UINT16 -> new Object[][] {{(long) 60_000}, {(long) 60_000}, {(long) 1}, {null}};
       case UINT32 -> new Object[][] {{4_000_000_000L}, {4_000_000_000L}, {(long) 1}, {null}};
       case UINT64 -> new Object[][] {{-1L}, {-1L}, {Long.MAX_VALUE}, {null}};
+      // Change 123: values that share one word with another value.
+      case INT128, UINT128 ->
+          new Object[][] {
+            {new long[] {0, 1}},
+            {new long[] {0, 1}},
+            {new long[] {1, 1}},
+            {null},
+            {new long[] {0, 0}},
+            {new long[] {1, 0}}
+          };
       case FLOAT -> new Object[][] {{-0.0d}, {0.0d}, {1.5d}, {null}, {Double.NaN}, {Double.NaN}};
       case DOUBLE -> new Object[][] {{-0.0d}, {0.0d}, {1.5d}, {null}, {Double.NaN}, {Double.NaN}};
       case STRING -> new Object[][] {{"ab"}, {"ab"}, {"abc"}, {null}, {""}, {""}};
@@ -143,6 +154,9 @@ class HashTableEqualityAgreementTest {
       case INT32, UINT32 ->
           ComparisonDefinitions.equalsInt64((int) (long) (Long) left, (int) (long) (Long) right);
       case INT64, UINT64 -> ComparisonDefinitions.equalsInt64((Long) left, (Long) right);
+      case INT128, UINT128 ->
+          Int128Definitions.equalsInt128(
+              ((long[]) left)[0], ((long[]) left)[1], ((long[]) right)[0], ((long[]) right)[1]);
       case FLOAT ->
           ComparisonDefinitions.equalsFloat(
               (float) (double) (Double) left, (float) (double) (Double) right);

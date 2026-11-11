@@ -24,7 +24,9 @@ public final class CodegenContracts {
               + " errors, source spans, last uses, actions, and typed constant slots; validated at"
               + " construction; filters, projections, comparisons, AND, OR, NOT, IS_NULL,"
               + " IS_NOT_NULL, CONTAINS, TO_DATE, checked + - * / %, NEGATE and casts of every"
-              + " integer width written at their physical width, and fixed-width CASE nodes over"
+              + " integer width written at their physical width, INT128 and UINT128 values as two"
+              + " 64-bit words, DECIMAL kernels with their precision bound and rescaling factor as"
+              + " stage constants, and fixed-width CASE nodes over"
               + " branches in CASE order,"
               + " fused as branch-free selects or guarded per-row branches");
 

@@ -29,8 +29,9 @@ import java.util.List;
  *
  * <p>Key values are Java objects: {@code Boolean}, {@code Long} for every integer type (truncated
  * to the width), {@code Double} for {@code FLOAT} and {@code DOUBLE}, {@code String}, and {@code
- * long[] {tableId, offset}} for internal IDs; {@code null} is a null key. A nested key, built with
- * {@link #nested}, takes {@link NestedTestValues} values and hashes through the table's shapes.
+ * long[] {tableId, offset}} for internal IDs and {@code long[] {low, high}} for 128-bit keys;
+ * {@code null} is a null key. A nested key, built with {@link #nested}, takes {@link
+ * NestedTestValues} values and hashes through the table's shapes.
  */
 final class HashTableFixture implements AutoCloseable {
 
@@ -348,6 +349,7 @@ final class HashTableFixture implements AutoCloseable {
           case INT16, UINT16 -> view.setShort(i, (short) (long) (Long) value);
           case INT32, UINT32 -> view.setInt(i, (int) (long) (Long) value);
           case INT64, UINT64 -> view.setLong(i, (Long) value);
+          case INT128, UINT128 -> view.setInt128(i, ((long[]) value)[0], ((long[]) value)[1]);
           case FLOAT -> view.setFloat(i, (float) (double) (Double) value);
           case DOUBLE -> view.setDouble(i, (Double) value);
           case STRING -> {}

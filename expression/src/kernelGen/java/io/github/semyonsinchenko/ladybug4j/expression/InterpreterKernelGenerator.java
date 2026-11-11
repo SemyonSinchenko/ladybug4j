@@ -55,45 +55,66 @@ public final class InterpreterKernelGenerator {
     StringBuilder lookup = new StringBuilder();
     lookup.append("package ").append(PACKAGE).append(";\n\n");
     lookup.append("import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;\n");
-    lookup.append("import java.util.Map;\n\n");
+    lookup.append("import java.util.Map;\n");
+    lookup.append("import java.util.function.Function;\n\n");
     lookup.append("/**\n");
     lookup.append(
         " * Generated lookup of the interpreter's batch kernels, keyed by implementation\n");
     lookup.append(" * and physical input types. Do not edit.\n");
     lookup.append(" */\n");
     lookup.append("final class GeneratedKernels {\n\n");
-    lookup.append("  private static final Map<String, Kernel> KERNELS = kernels();\n\n");
-    lookup.append("  private static Map<String, Kernel> kernels() {\n");
+    lookup.append(
+        "  private static final Map<String, Function<long[], Kernel>> KERNELS = kernels();\n\n");
+    lookup.append("  private static Map<String, Function<long[], Kernel>> kernels() {\n");
     lookup.append("    return Map.ofEntries(\n");
     for (int i = 0; i < descriptors.size(); i++) {
       KernelDescriptor descriptor = descriptors.get(i);
       String name = className(descriptor);
       String source = kernelSource(descriptor, name);
       Files.writeString(directory.resolve(name + ".java"), source, StandardCharsets.UTF_8);
+      // A kernel without constants is shared; one with constants is built per evaluator.
+      String factory =
+          descriptor.constants().isEmpty() ? "shared(new " + name + "())" : name + "::new";
       lookup
           .append("        Map.entry(")
           .append(javaString(key(descriptor)))
-          .append(", new ")
-          .append(name)
-          .append("())")
+          .append(", ")
+          .append(factory)
+          .append(")")
           .append(i == descriptors.size() - 1 ? "" : ",")
           .append('\n');
     }
     lookup.append("    );\n");
     lookup.append("  }\n\n");
+    lookup.append("  private static Function<long[], Kernel> shared(Kernel kernel) {\n");
+    lookup.append("    return constants -> kernel;\n");
+    lookup.append("  }\n\n");
     lookup.append(
         "  /** The kernel of {@code descriptor}, or {@code IllegalArgumentException}. */\n");
     lookup.append("  static Kernel lookup(KernelDescriptor descriptor) {\n");
-    lookup.append("    Kernel kernel = KERNELS.get(key(descriptor));\n");
+    lookup.append("    return lookup(descriptor, new long[0]);\n");
+    lookup.append("  }\n\n");
+    lookup.append(
+        "  /** The kernel of {@code descriptor} over its decimal {@code constants}. */\n");
+    lookup.append("  static Kernel lookup(KernelDescriptor descriptor, long[] constants) {\n");
+    lookup.append("    Function<long[], Kernel> kernel = KERNELS.get(key(descriptor));\n");
     lookup.append("    if (kernel == null) {\n");
     lookup.append("      throw new IllegalArgumentException(\n");
     lookup.append(
         "          descriptor.implementation() + \" has no scalar evaluation kernel\");\n");
     lookup.append("    }\n");
-    lookup.append("    return kernel;\n");
+    lookup.append("    if (constants.length != descriptor.constants().size()) {\n");
+    lookup.append("      throw new IllegalArgumentException(\n");
+    lookup.append(
+        "          descriptor.implementation() + \" takes the constants \"\n"
+            + "              + descriptor.constants());\n");
+    lookup.append("    }\n");
+    lookup.append("    return kernel.apply(constants);\n");
     lookup.append("  }\n\n");
     lookup.append("  private static String key(KernelDescriptor descriptor) {\n");
-    lookup.append("    return descriptor.implementation().name() + descriptor.inputTypes();\n");
+    lookup.append(
+        "    return descriptor.implementation().name() + descriptor.inputTypes() + \"->\"\n"
+            + "        + descriptor.outputType();\n");
     lookup.append("  }\n\n");
     lookup.append("  private GeneratedKernels() {}\n");
     lookup.append("}\n");
@@ -101,9 +122,12 @@ public final class InterpreterKernelGenerator {
         directory.resolve("GeneratedKernels.java"), lookup.toString(), StandardCharsets.UTF_8);
   }
 
-  /** The lookup key of a descriptor: implementation and physical input types. */
+  /** The lookup key of a descriptor: implementation, physical input types and output type. */
   private static String key(KernelDescriptor descriptor) {
-    return descriptor.implementation().name() + descriptor.inputTypes();
+    return descriptor.implementation().name()
+        + descriptor.inputTypes()
+        + "->"
+        + descriptor.outputType();
   }
 
   private static String kernelSource(KernelDescriptor descriptor, String name) {
@@ -133,6 +157,22 @@ public final class InterpreterKernelGenerator {
         .append(descriptor.inputTypes())
         .append(". Do not edit. */\n");
     out.append("final class ").append(name).append(" implements Kernel {\n\n");
+    int constants = descriptor.constants().size();
+    StringBuilder constantArguments = new StringBuilder();
+    StringBuilder constantParameters = new StringBuilder();
+    if (constants > 0) {
+      // The decimal constants of one evaluator, read once per batch into the loop's locals.
+      for (int i = 0; i < constants; i++) {
+        out.append("  private final long constant").append(i).append(";\n");
+        constantArguments.append(", constant").append(i);
+        constantParameters.append(",\n      long constant").append(i);
+      }
+      out.append("\n  ").append(name).append("(long[] constants) {\n");
+      for (int i = 0; i < constants; i++) {
+        out.append("    this.constant").append(i).append(" = constants[").append(i).append("];\n");
+      }
+      out.append("  }\n\n");
+    }
     out.append("  @Override\n");
     out.append("  public void execute(\n");
     out.append("      Operand[] operands,\n");
@@ -141,11 +181,21 @@ public final class InterpreterKernelGenerator {
     out.append("      StructuralContext context,\n");
     out.append("      SourceRef source,\n");
     out.append("      ErrorSink errors$) {\n");
+    for (int i = 0; i < constants; i++) {
+      out.append("    final long constant")
+          .append(i)
+          .append(" = this.constant")
+          .append(i)
+          .append(";\n");
+    }
     out.append("    switch (selection.form()) {\n");
     out.append("      case ALL -> {\n");
     out.append("        final int end = selection.start() + selection.count();\n");
     out.append("        for (int position = selection.start(); position < end; position++) {\n");
-    out.append("          eval(operands, position, out, context, source, errors$);\n");
+    out.append(
+        "          eval(operands, position, out, context, source, errors$"
+            + constantArguments
+            + ");\n");
     out.append("        }\n");
     out.append("      }\n");
     out.append("      case INDEXED -> {\n");
@@ -154,7 +204,9 @@ public final class InterpreterKernelGenerator {
     out.append("        for (int i = 0; i < count; i++) {\n");
     out.append(
         "          eval(operands, positions.get(NativeLayouts.LE_INT, (long) i << 2), out,"
-            + " context, source, errors$);\n");
+            + " context, source, errors$"
+            + constantArguments
+            + ");\n");
     out.append("        }\n");
     out.append("      }\n");
     out.append("      case BITMASK -> {\n");
@@ -165,7 +217,10 @@ public final class InterpreterKernelGenerator {
     out.append("          while (word != 0) {\n");
     out.append("            final int position = (w << 6) + Long.numberOfTrailingZeros(word);\n");
     out.append("            word &= word - 1;\n");
-    out.append("            eval(operands, position, out, context, source, errors$);\n");
+    out.append(
+        "            eval(operands, position, out, context, source, errors$"
+            + constantArguments
+            + ");\n");
     out.append("          }\n");
     out.append("        }\n");
     out.append("      }\n");
@@ -177,7 +232,7 @@ public final class InterpreterKernelGenerator {
     out.append("      VectorView out,\n");
     out.append("      StructuralContext context,\n");
     out.append("      SourceRef source,\n");
-    out.append("      ErrorSink errors$) {\n");
+    out.append("      ErrorSink errors$").append(constantParameters).append(") {\n");
     List<String> arguments = new ArrayList<>();
     List<String> validities = new ArrayList<>();
     boolean varLength = descriptor.implementation().isVarLength();
@@ -201,6 +256,9 @@ public final class InterpreterKernelGenerator {
       // A variable-arity kernel reads every argument, nulls included, through its arguments.
       validities.add("true");
     }
+    for (int i = 0; i < constants; i++) {
+      arguments.add("constant" + i);
+    }
     if (descriptor.nullRule() == NullRule.NEVER_NULL_INPUT_SENSITIVE) {
       // The null-sensitive rule passes the inputs' validity to the definition.
       arguments.clear();
@@ -220,12 +278,17 @@ public final class InterpreterKernelGenerator {
         }
       }
     }
-    String resultType = writer != null ? "boolean" : resultType(descriptor.outputType());
-    out.append("    ")
-        .append(resultType)
-        .append(" result = ")
-        .append(defaultValue(resultType))
-        .append(";\n");
+    if (writer == null && descriptor.wideOutput()) {
+      out.append("    long resultLow = 0L;\n");
+      out.append("    long resultHigh = 0L;\n");
+    } else {
+      String resultType = writer != null ? "boolean" : resultType(descriptor.outputType());
+      out.append("    ")
+          .append(resultType)
+          .append(" result = ")
+          .append(defaultValue(resultType))
+          .append(";\n");
+    }
     out.append("    boolean valid = false;\n");
     String rendered =
         KernelEmitter.render(
@@ -334,12 +397,15 @@ public final class InterpreterKernelGenerator {
         arguments.add("operands[" + operand + "].view.tableIdAt(row" + operand + ")");
         arguments.add("operands[" + operand + "].view.offsetAt(row" + operand + ")");
       }
+      case INT128, UINT128 -> {
+        // Two little-endian words, low first.
+        arguments.add(at + ".get(NativeLayouts.LE_LONG, " + row + " << 4)");
+        arguments.add(at + ".get(NativeLayouts.LE_LONG, (" + row + " << 4) + 8)");
+      }
       case ANY -> {}
-      case INT128,
-          INTERVAL,
+      case INTERVAL,
           ALP_EXCEPTION_FLOAT,
           ALP_EXCEPTION_DOUBLE,
-          UINT128,
           JSON,
           LIST,
           ARRAY,
@@ -376,6 +442,10 @@ public final class InterpreterKernelGenerator {
     for (String type : types) {
       name.append(type);
     }
+    if (descriptor.definition().owner().equals("DecimalDefinitions")) {
+      // Decimal kernels share inputs and differ in their result width.
+      name.append("To").append(typeName(descriptor.outputType()));
+    }
     return name.append("Kernel").toString();
   }
 
@@ -398,7 +468,9 @@ public final class InterpreterKernelGenerator {
       case LIST -> "List";
       case ARRAY -> "Array";
       case STRUCT -> "Struct";
-      case INT128, INTERVAL, ALP_EXCEPTION_FLOAT, ALP_EXCEPTION_DOUBLE, UINT128, JSON, POINTER ->
+      case INT128 -> "Int128";
+      case UINT128 -> "UInt128";
+      case INTERVAL, ALP_EXCEPTION_FLOAT, ALP_EXCEPTION_DOUBLE, JSON, POINTER ->
           throw new IllegalArgumentException("no interpreter kernel type name for " + type);
     };
   }
@@ -458,14 +530,13 @@ public final class InterpreterKernelGenerator {
       case INT8, UINT8 -> "out.setByte(position, result);";
       case DOUBLE -> "out.setDouble(position, result);";
       case FLOAT -> "out.setFloat(position, result);";
+      case INT128, UINT128 -> "out.setInt128(position, resultLow, resultHigh);";
       case ANY,
-          INT128,
           INTERVAL,
           INTERNAL_ID,
           STRING,
           ALP_EXCEPTION_FLOAT,
           ALP_EXCEPTION_DOUBLE,
-          UINT128,
           JSON,
           LIST,
           ARRAY,

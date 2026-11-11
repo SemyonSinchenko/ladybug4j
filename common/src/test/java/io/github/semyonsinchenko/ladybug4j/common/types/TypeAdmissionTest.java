@@ -153,16 +153,16 @@ class TypeAdmissionTest {
             FLOATING_SCAN_ONLY));
     assertTrue(
         TypeAdmission.isQueryAdmitted(node(struct("a", LogicalType.of(LogicalTypeId.FLOAT)))));
+    // Exact numeric property fields are query types since change 123.
+    assertTrue(
+        TypeAdmission.isQueryAdmitted(
+            node(
+                LogicalType.decimal(18, 2),
+                LogicalType.of(LogicalTypeId.INT128),
+                LogicalType.of(LogicalTypeId.UINT128))));
     for (LogicalTypeId unreadable :
-        List.of(
-            LogicalTypeId.TIMESTAMP,
-            LogicalTypeId.TIMESTAMP_TZ,
-            LogicalTypeId.INT128,
-            LogicalTypeId.DECIMAL)) {
-      LogicalType property =
-          unreadable == LogicalTypeId.DECIMAL
-              ? LogicalType.decimal(18, 3)
-              : LogicalType.of(unreadable);
+        List.of(LogicalTypeId.TIMESTAMP, LogicalTypeId.TIMESTAMP_TZ, LogicalTypeId.UUID)) {
+      LogicalType property = LogicalType.of(unreadable);
       LogicalType type = node(property);
       assertFalse(TypeAdmission.isQueryAdmitted(type), unreadable.name());
       assertFalse(TypeAdmission.isStorageReadable(type), unreadable.name());
@@ -395,21 +395,36 @@ class TypeAdmissionTest {
   }
 
   @Test
-  void graphDecimalResultOnlyAndCatalogDescendantsAreRejected() {
+  void graphAndCatalogDescendantsAreRejected() {
     for (LogicalType type :
         List.of(
             LogicalType.list(LogicalType.NODE),
             LogicalType.list(LogicalType.REL),
             LogicalType.struct(List.of(new LogicalType.StructField("n", LogicalType.NODE))),
             LogicalType.union(List.of(new LogicalType.StructField("n", LogicalType.REL))),
-            LogicalType.list(LogicalType.of(LogicalTypeId.INT128)),
-            LogicalType.struct(
-                List.of(new LogicalType.StructField("big", LogicalType.of(LogicalTypeId.INT128)))),
             LogicalType.list(LogicalType.TIMESTAMP),
-            LogicalType.list(LogicalType.decimal(18, 3)))) {
+            LogicalType.struct(
+                List.of(new LogicalType.StructField("id", LogicalType.of(LogicalTypeId.UUID)))))) {
       assertFalse(TypeAdmission.isQueryAdmitted(type), type.toString());
       assertFalse(TypeAdmission.isStorageReadable(type), type.toString());
       assertTrue(TypeAdmission.firstNonQuery(type) != null, type.toString());
+    }
+  }
+
+  @Test
+  void exactNumericLeavesAreAdmittedInNestedShapes() {
+    for (LogicalType type :
+        List.of(
+            LogicalType.list(LogicalType.decimal(9, 2)),
+            LogicalType.struct(
+                List.of(
+                    new LogicalType.StructField("a", LogicalType.decimal(38, 10)),
+                    new LogicalType.StructField("b", LogicalType.of(LogicalTypeId.INT128)))),
+            LogicalType.map(LogicalType.STRING, LogicalType.decimal(4, 1)),
+            LogicalType.list(LogicalType.of(LogicalTypeId.UINT128)))) {
+      assertTrue(TypeAdmission.isQueryAdmitted(type), type.toString());
+      assertTrue(TypeAdmission.isStorageReadable(type), type.toString());
+      assertNull(TypeAdmission.firstNonQuery(type), type.toString());
     }
   }
 

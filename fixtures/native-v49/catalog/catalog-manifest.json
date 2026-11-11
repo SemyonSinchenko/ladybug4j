@@ -8273,6 +8273,18 @@
     "float-types-schema-only-db/native-table-info-T.csv": {
       "sha256": "01782e1cec4a26475a76691878987fc44fafc41a64b7b57c94261b68bdc009c8",
       "size": 76
+    },
+    "exact-types-schema-only-db/catalog.bin": {
+      "sha256": "57a7bf13793c3d6ee6cbce1685bb54144e6ae390fd6fa705521f97b15edf8fbe",
+      "size": 4096
+    },
+    "exact-types-schema-only-db/metadata.bin": {
+      "sha256": "69dec3279768d597fe53adf75dfe5730b29bbf2ec6c1e66b0932e75d65d019b3",
+      "size": 8192
+    },
+    "exact-types-schema-only-db/native-table-info-T.csv": {
+      "sha256": "38553082767456a59acf883f34ba666016b9abd3f87464235c61cad08e02a230",
+      "size": 283
     }
   },
   "notes": [
@@ -8611,6 +8623,65 @@
       ],
       "exitCode": 0,
       "file": "float-types-schema-only-db/native-table-info-T.csv"
+    }
+  },
+  "exactTypes": {
+    "database": "exact-types-schema-only-db",
+    "description": "the exact-numeric binder schema: one node table T with a SERIAL primary key, DECIMAL properties of every physical width, INT128, UINT128, integer and DOUBLE properties, with no rows",
+    "statements": [
+      "CREATE NODE TABLE T(id SERIAL, i64 INT64, i32 INT32, i8 INT8, u64 UINT64, dbl DOUBLE, h INT128, u UINT128, d DECIMAL(18, 3), d4 DECIMAL(4, 1), d9 DECIMAL(9, 2), d38 DECIMAL(38, 10), a DECIMAL(10, 2), b DECIMAL(6, 4), c DECIMAL(12, 4), e DECIMAL(20, 2), g DECIMAL(38, 20), s2 DECIMAL(18, 2), PRIMARY KEY(id));"
+    ],
+    "header": {
+      "storageVersion": 49,
+      "catalogStart": 1,
+      "catalogNumPages": 1,
+      "metadataStart": 2,
+      "metadataNumPages": 2,
+      "databaseId": "ac8ecd91b586bbbd4c464c3e81ae2c84",
+      "headerFormatVersion": 2,
+      "dataFileNumPages": 4,
+      "fileSize": 16384,
+      "filePages": 4,
+      "trailingStalePages": 0,
+      "dataFileNumPagesField": "u32 at offset 45; page-zero bytes 49+ are stale uninitialized bytes and must not be decoded"
+    },
+    "dbFile": {
+      "size": 16384,
+      "sha256": "54e66b9319e0ad3c73ec7a73031566e63ff406d65470e404c1bbd0b46706e13d"
+    },
+    "walOrShadowFiles": [],
+    "table": "T",
+    "nativeTypeNames": {
+      "id": "SERIAL",
+      "i64": "INT64",
+      "i32": "INT32",
+      "i8": "INT8",
+      "u64": "UINT64",
+      "dbl": "DOUBLE",
+      "h": "INT128",
+      "u": "UINT128",
+      "d": "DECIMAL(18, 3)",
+      "d4": "DECIMAL(4, 1)",
+      "d9": "DECIMAL(9, 2)",
+      "d38": "DECIMAL(38, 10)",
+      "a": "DECIMAL(10, 2)",
+      "b": "DECIMAL(6, 4)",
+      "c": "DECIMAL(12, 4)",
+      "e": "DECIMAL(20, 2)",
+      "g": "DECIMAL(38, 20)",
+      "s2": "DECIMAL(18, 2)"
+    },
+    "nativeCapture": {
+      "statement": "CALL table_info('T') RETURN name, type;",
+      "cliFlags": [
+        "-m",
+        "csv",
+        "-s",
+        "-b",
+        "-r"
+      ],
+      "exitCode": 0,
+      "file": "exact-types-schema-only-db/native-table-info-T.csv"
     }
   }
 }

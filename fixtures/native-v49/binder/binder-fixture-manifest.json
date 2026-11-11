@@ -18,15 +18,15 @@
     "source": "released binary used as-is; no compilation performed"
   },
   "oracleChoice": "liblbug C API instead of lbug_cli: the v0.22.1 shell rewrites query text before Connection::query, and only the C API reports column LogicalTypeID codes",
-  "catalogFixture": "Java tests bind against fixtures/native-v49/catalog/bench-schema-only-db, built from the same schema input, entries with schema int-widths against fixtures/native-v49/catalog/int-widths-schema-only-db, built from intWidthsSchema, and entries with schema float-types against fixtures/native-v49/catalog/float-types-schema-only-db, built from floatTypesSchema",
+  "catalogFixture": "Java tests bind against fixtures/native-v49/catalog/bench-schema-only-db, built from the same schema input, entries with schema int-widths against fixtures/native-v49/catalog/int-widths-schema-only-db, built from intWidthsSchema, entries with schema float-types against fixtures/native-v49/catalog/float-types-schema-only-db, built from floatTypesSchema, and entries with schema exact-types against fixtures/native-v49/catalog/exact-types-schema-only-db, built from exactTypesSchema",
   "files": {
     "corpus.yaml": {
-      "sha256": "167abb0b2902851387fb1ac9112e4625e99ad468dff6744769ebc342e909978a",
-      "size": 98791
+      "sha256": "a24af2fc2e317751a2705a053b1534a3c9bb5bef2bcae90f6427ece248afc70a",
+      "size": 113306
     },
     "expected.json": {
-      "sha256": "853b9d663553176ba711412b2394558548a052419b9d937b9994eb8454c7c244",
-      "size": 372010
+      "sha256": "3b1d7e75c4abf3b3d13f24fa9b38c3e45e7db80c44b7a2d547fea5a6e5f0123c",
+      "size": 434974
     }
   },
   "schemaInput": {
@@ -38,6 +38,9 @@
   ],
   "floatTypesSchema": [
     "CREATE NODE TABLE T(id SERIAL, i64 INT64, i32 INT32, i8 INT8, u64 UINT64, f FLOAT, d DOUBLE, PRIMARY KEY(id));"
+  ],
+  "exactTypesSchema": [
+    "CREATE NODE TABLE T(id SERIAL, i64 INT64, i32 INT32, i8 INT8, u64 UINT64, dbl DOUBLE, h INT128, u UINT128, d DECIMAL(18, 3), d4 DECIMAL(4, 1), d9 DECIMAL(9, 2), d38 DECIMAL(38, 10), a DECIMAL(10, 2), b DECIMAL(6, 4), c DECIMAL(12, 4), e DECIMAL(20, 2), g DECIMAL(38, 20), s2 DECIMAL(18, 2), PRIMARY KEY(id));"
   ],
   "nativeFacts": [
     {

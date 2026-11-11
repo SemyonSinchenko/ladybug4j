@@ -5273,9 +5273,8 @@
     },
     {
       "id": "unsupported-int128-compare",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "RETURN 9223372036854775808 = 1",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -5295,9 +5294,8 @@
     },
     {
       "id": "unsupported-int128-where",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) WHERE p.ID < 9223372036854775808 RETURN p.ID",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -5313,9 +5311,8 @@
     },
     {
       "id": "unsupported-int128-order-key",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) RETURN p.ID ORDER BY 9223372036854775808",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -5331,9 +5328,8 @@
     },
     {
       "id": "unsupported-int128-distinct",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "RETURN DISTINCT 9223372036854775808 AS big",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -5353,9 +5349,8 @@
     },
     {
       "id": "unsupported-int128-count",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "RETURN COUNT(9223372036854775808)",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -5375,9 +5370,8 @@
     },
     {
       "id": "unsupported-int128-group-key",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) RETURN 9223372036854775808 AS big, COUNT(*)",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -5397,9 +5391,8 @@
     },
     {
       "id": "unsupported-uint128-literal",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "RETURN 170141183460469231731687303715884105728",
-      "feature": "LBJ-binder-unsupported-literals",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -7011,9 +7004,8 @@
     },
     {
       "id": "list-of-int128-unsupported",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) RETURN [p.ID, 170141183460469231731687303715884105727]",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -10572,9 +10564,8 @@
     },
     {
       "id": "arith-int128-unsupported",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) RETURN p.ID + 9223372036854775808",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -12021,10 +12012,9 @@
     },
     {
       "id": "int-width-compare-uint64-int64",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (n:T) RETURN n.u64 = 5",
       "schema": "int-widths",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -12040,10 +12030,9 @@
     },
     {
       "id": "int-width-compare-int8-uint64",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (n:T) RETURN n.i8 = n.u64",
       "schema": "int-widths",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -12207,10 +12196,9 @@
     },
     {
       "id": "int-width-arith-uint64-int64",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (n:T) RETURN n.u64 + 1",
       "schema": "int-widths",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -12780,9 +12768,8 @@
     },
     {
       "id": "int-width-cast-int64-to-int128",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "RETURN CAST(1 AS INT128)",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -12802,10 +12789,9 @@
     },
     {
       "id": "int-width-cast-uint8-to-int128",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (n:T) RETURN CAST(n.u8 AS INT128)",
       "schema": "int-widths",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -12821,9 +12807,8 @@
     },
     {
       "id": "int-width-cast-int64-to-uint128",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "RETURN CAST(1 AS UINT128)",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -13017,10 +13002,9 @@
     },
     {
       "id": "int-width-sum-u8",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (n:T) RETURN SUM(n.u8)",
       "schema": "int-widths",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -13040,10 +13024,9 @@
     },
     {
       "id": "int-width-sum-u16",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (n:T) RETURN SUM(n.u16)",
       "schema": "int-widths",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -13063,10 +13046,9 @@
     },
     {
       "id": "int-width-sum-u32",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (n:T) RETURN SUM(n.u32)",
       "schema": "int-widths",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -13086,10 +13068,9 @@
     },
     {
       "id": "int-width-sum-u64",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (n:T) RETURN SUM(n.u64)",
       "schema": "int-widths",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -13667,14 +13648,13 @@
     },
     {
       "id": "int-width-param-uint64-int64",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (a:Person) RETURN a.ID = $id",
       "parameters": {
         "id": {
           "UINT64": 3
         }
       },
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -14575,10 +14555,9 @@
     },
     {
       "id": "float-cast-int128-target",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "RETURN CAST(1.5 AS INT128)",
       "schema": "float-types",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -14710,6 +14689,2030 @@
           }
         ],
         "rows": []
+      }
+    },
+    {
+      "id": "exact-literal-uint128",
+      "intent": "bound",
+      "query": "RETURN 170141183460469231731687303715884105728 AS big, 340282366920938463463374607431768211455, -9223372036854775809",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "big",
+            "typeId": 43
+          },
+          {
+            "name": "340282366920938463463374607431768211455",
+            "typeId": 43
+          },
+          {
+            "name": "-9223372036854775809",
+            "typeId": 31
+          }
+        ],
+        "rows": [
+          [
+            "170141183460469231731687303715884105728",
+            "340282366920938463463374607431768211455",
+            "-9223372036854775809"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "exact-literal-beyond-uint128",
+      "intent": "conversion-error",
+      "query": "RETURN 340282366920938463463374607431768211456",
+      "span": {
+        "text": "340282366920938463463374607431768211456",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Cast failed. Could not convert \"340282366920938463463374607431768211456\" to UINT128.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-literal-below-int128",
+      "intent": "conversion-error",
+      "query": "RETURN -170141183460469231731687303715884105729",
+      "span": {
+        "text": "-170141183460469231731687303715884105729",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Cast failed. Could not convert \"-170141183460469231731687303715884105729\" to UINT128.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-literal-uint128-compare",
+      "intent": "bound",
+      "query": "RETURN 170141183460469231731687303715884105728 = 170141183460469231731687303715884105729, 170141183460469231731687303715884105728 > 1",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "EQUALS(170141183460469231731687303715884105728,170141183460469231731687303715884105729)",
+            "typeId": 22
+          },
+          {
+            "name": "GREATER_THAN(CAST(170141183460469231731687303715884105728, DOUBLE),CAST(1, DOUBLE))",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "False",
+            "True"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "exact-literal-uint128-arith-int64",
+      "intent": "binder-error",
+      "query": "RETURN 170141183460469231731687303715884105728 + 1",
+      "span": {
+        "text": "170141183460469231731687303715884105728 + 1",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot match a built-in function for given function +(UINT128,INT64). Supported inputs are\n(INT128,INT128) -> INT128\n(INT64,INT64) -> INT64\n(INT32,INT32) -> INT32\n(INT16,INT16) -> INT16\n(INT8,INT8) -> INT8\n(SERIAL,SERIAL) -> SERIAL\n(UINT128,UINT128) -> UINT128\n(UINT64,UINT64) -> UINT64\n(UINT32,UINT32) -> UINT32\n(UINT16,UINT16) -> UINT16\n(UINT8,UINT8) -> UINT8\n(DOUBLE,DOUBLE) -> DOUBLE\n(FLOAT,FLOAT) -> FLOAT\n(DECIMAL,DECIMAL) -> DECIMAL\n(LIST,LIST) -> LIST\n(STRING,STRING) -> STRING\n(INTERVAL,INTERVAL) -> INTERVAL\n(DATE,INT64) -> DATE\n(INT64,DATE) -> DATE\n(DATE,INTERVAL) -> DATE\n(INTERVAL,DATE) -> DATE\n(TIMESTAMP,INTERVAL) -> TIMESTAMP\n(INTERVAL,TIMESTAMP) -> TIMESTAMP\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-literal-properties",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.d4, n.d9, n.d, n.d38, n.h",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n.d4",
+            "typeId": 41,
+            "type": "DECIMAL(4, 1)"
+          },
+          {
+            "name": "n.d9",
+            "typeId": 41,
+            "type": "DECIMAL(9, 2)"
+          },
+          {
+            "name": "n.d",
+            "typeId": 41,
+            "type": "DECIMAL(18, 3)"
+          },
+          {
+            "name": "n.d38",
+            "typeId": 41,
+            "type": "DECIMAL(38, 10)"
+          },
+          {
+            "name": "n.h",
+            "typeId": 31
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "exact-literal-uint128-property",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.u",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n.u",
+            "typeId": 43
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "exact-type-name-parameterized",
+      "intent": "bound",
+      "query": "RETURN CAST(1 AS DECIMAL(10, 2)), CAST(1, 'NUMERIC(4,1)'), CAST(1 AS DECIMAL), CAST(1 AS NUMERIC)",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(1, DECIMAL(10, 2))",
+            "typeId": 41,
+            "type": "DECIMAL(10, 2)"
+          },
+          {
+            "name": "CAST(1, DECIMAL(4, 1))",
+            "typeId": 41,
+            "type": "DECIMAL(4, 1)"
+          },
+          {
+            "name": "CAST(1, DECIMAL(18, 3))",
+            "typeId": 41,
+            "type": "DECIMAL(18, 3)"
+          },
+          {
+            "name": "CAST(1, DECIMAL(18, 3))",
+            "typeId": 41,
+            "type": "DECIMAL(18, 3)"
+          }
+        ],
+        "rows": [
+          [
+            "1.00",
+            "1.0",
+            "1.000",
+            "1.000"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "exact-type-name-precision",
+      "intent": "binder-error",
+      "query": "RETURN CAST(1, 'DECIMAL(39, 0)')",
+      "schema": "exact-types",
+      "span": {
+        "text": "CAST(1, 'DECIMAL(39, 0)')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Precision of DECIMAL/NUMERIC must be a positive integer no greater than 38",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-type-name-zero-precision",
+      "intent": "binder-error",
+      "query": "RETURN CAST(1 AS DECIMAL(0, 0))",
+      "schema": "exact-types",
+      "span": {
+        "text": "CAST(1 AS DECIMAL(0, 0))",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Precision of DECIMAL/NUMERIC must be a positive integer no greater than 38",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-type-name-scale",
+      "intent": "binder-error",
+      "query": "RETURN CAST(1, 'DECIMAL(5, 6)')",
+      "schema": "exact-types",
+      "span": {
+        "text": "CAST(1, 'DECIMAL(5, 6)')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Scale of DECIMAL/NUMERIC must be a nonnegative integer no greater than the precision",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-type-name-one-parameter",
+      "intent": "binder-error",
+      "query": "RETURN CAST(1, 'DECIMAL(5)')",
+      "schema": "exact-types",
+      "span": {
+        "text": "CAST(1, 'DECIMAL(5)')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Only found 1 parameter for NUMERIC/DECIMAL type, expected 2",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-common-decimal-compare",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.a = n.c, n.a = n.i32, n.d4 < n.d38, n.d = 1",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "EQUALS(CAST(n.a, DECIMAL(12, 4)),n.c)",
+            "typeId": 22
+          },
+          {
+            "name": "EQUALS(CAST(n.a, DECIMAL(12, 2)),CAST(n.i32, DECIMAL(12, 2)))",
+            "typeId": 22
+          },
+          {
+            "name": "LESS_THAN(CAST(n.d4, DECIMAL(38, 10)),n.d38)",
+            "typeId": 22
+          },
+          {
+            "name": "EQUALS(CAST(n.d, DECIMAL(22, 3)),CAST(1, DECIMAL(22, 3)))",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "exact-common-double",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.g = n.i64, n.s2 = n.dbl, n.s2 = n.h, n.d = 1.5",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "EQUALS(CAST(n.g, DOUBLE),CAST(n.i64, DOUBLE))",
+            "typeId": 22
+          },
+          {
+            "name": "EQUALS(CAST(n.s2, DOUBLE),n.dbl)",
+            "typeId": 22
+          },
+          {
+            "name": "EQUALS(CAST(n.s2, DOUBLE),CAST(n.h, DOUBLE))",
+            "typeId": 22
+          },
+          {
+            "name": "EQUALS(CAST(n.d, DOUBLE),1.500000)",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "exact-common-128",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.i64 = n.h, n.h = n.u, n.h = 1, n.u = 1, n.u < 340282366920938463463374607431768211455",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "EQUALS(CAST(n.i64, INT128),n.h)",
+            "typeId": 22
+          },
+          {
+            "name": "EQUALS(CAST(n.h, DOUBLE),CAST(n.u, DOUBLE))",
+            "typeId": 22
+          },
+          {
+            "name": "EQUALS(n.h,CAST(1, INT128))",
+            "typeId": 22
+          },
+          {
+            "name": "EQUALS(CAST(n.u, DOUBLE),CAST(1, DOUBLE))",
+            "typeId": 22
+          },
+          {
+            "name": "LESS_THAN(n.u,340282366920938463463374607431768211455)",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "exact-common-uint128-uint64",
+      "intent": "binder-error",
+      "query": "MATCH (n:T) RETURN n.u = n.u64",
+      "schema": "exact-types",
+      "span": {
+        "text": "n.u = n.u64",
+        "startOffset": 19
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Type Mismatch: Cannot compare types UINT128 and UINT64",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-common-list",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN [n.d, n.d4], [n.i64, 170141183460469231731687303715884105727]",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LIST_CREATION(n.d,CAST(n.d4, DECIMAL(18, 3)))",
+            "typeId": 52
+          },
+          {
+            "name": "LIST_CREATION(CAST(n.i64, INT128),170141183460469231731687303715884105727)",
+            "typeId": 52
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "exact-arith-decimal-result-types",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.a + n.b, n.a - 1, n.a * n.b, n.a % n.b, -n.a, n.a / n.b",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(CAST(n.a, DECIMAL(13, 5)),CAST(n.b, DECIMAL(13, 5)))",
+            "typeId": 41,
+            "type": "DECIMAL(13, 5)"
+          },
+          {
+            "name": "-(CAST(n.a, DECIMAL(11, 3)),CAST(1, DECIMAL(11, 3)))",
+            "typeId": 41,
+            "type": "DECIMAL(11, 3)"
+          },
+          {
+            "name": "*(n.a,n.b)",
+            "typeId": 41,
+            "type": "DECIMAL(17, 6)"
+          },
+          {
+            "name": "%(CAST(n.a, DECIMAL(6, 4)),n.b)",
+            "typeId": 41,
+            "type": "DECIMAL(6, 4)"
+          },
+          {
+            "name": "NEGATE(n.a)",
+            "typeId": 41,
+            "type": "DECIMAL(10, 2)"
+          },
+          {
+            "name": "/(CAST(n.a, DOUBLE),CAST(n.b, DOUBLE))",
+            "typeId": 32
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "exact-arith-decimal-integer",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.d9 + n.i32, n.d * n.i32, n.d38 % n.d4, n.d + n.h",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(CAST(n.d9, DECIMAL(10, 3)),CAST(n.i32, DECIMAL(10, 3)))",
+            "typeId": 41,
+            "type": "DECIMAL(10, 3)"
+          },
+          {
+            "name": "*(n.d,CAST(n.i32, DECIMAL(18, 3)))",
+            "typeId": 41,
+            "type": "DECIMAL(37, 6)"
+          },
+          {
+            "name": "%(CAST(n.d38, DECIMAL(13, 10)),CAST(n.d4, DECIMAL(13, 10)))",
+            "typeId": 41,
+            "type": "DECIMAL(13, 10)"
+          },
+          {
+            "name": "+(CAST(n.d, DECIMAL(19, 4)),CAST(n.h, DECIMAL(19, 4)))",
+            "typeId": 41,
+            "type": "DECIMAL(19, 4)"
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "exact-arith-decimal-double",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.d + n.dbl, n.d + 1.5, n.h ^ 2, n.d ^ 2",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(CAST(n.d, DOUBLE),n.dbl)",
+            "typeId": 32
+          },
+          {
+            "name": "+(CAST(n.d, DOUBLE),1.500000)",
+            "typeId": 32
+          },
+          {
+            "name": "^(CAST(n.h, DOUBLE),CAST(2, DOUBLE))",
+            "typeId": 32
+          },
+          {
+            "name": "^(CAST(n.d, DOUBLE),CAST(2, DOUBLE))",
+            "typeId": 32
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "exact-arith-decimal-multiply-precision",
+      "intent": "overflow-error",
+      "query": "MATCH (n:T) RETURN n.e * n.e",
+      "schema": "exact-types",
+      "span": {
+        "text": "n.e * n.e",
+        "startOffset": 19
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: Resulting precision of decimal multiplication greater than 38",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-arith-decimal-multiply-integer-precision",
+      "intent": "overflow-error",
+      "query": "MATCH (n:T) RETURN n.d38 * n.i64",
+      "schema": "exact-types",
+      "span": {
+        "text": "n.d38 * n.i64",
+        "startOffset": 19
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: Resulting precision of decimal multiplication greater than 38",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-arith-128",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.h + n.h, n.h + n.i64, n.h * n.u64, -n.h, n.h / n.i32",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(n.h,n.h)",
+            "typeId": 31
+          },
+          {
+            "name": "+(n.h,CAST(n.i64, INT128))",
+            "typeId": 31
+          },
+          {
+            "name": "*(n.h,CAST(n.u64, INT128))",
+            "typeId": 31
+          },
+          {
+            "name": "NEGATE(n.h)",
+            "typeId": 31
+          },
+          {
+            "name": "/(n.h,CAST(n.i32, INT128))",
+            "typeId": 31
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "exact-arith-uint128",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.u + n.u, n.u - n.u, n.u * n.u, n.u / n.u, n.u % n.u, -n.u",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(n.u,n.u)",
+            "typeId": 43
+          },
+          {
+            "name": "-(n.u,n.u)",
+            "typeId": 43
+          },
+          {
+            "name": "*(n.u,n.u)",
+            "typeId": 43
+          },
+          {
+            "name": "/(n.u,n.u)",
+            "typeId": 43
+          },
+          {
+            "name": "%(n.u,n.u)",
+            "typeId": 43
+          },
+          {
+            "name": "NEGATE(n.u)",
+            "typeId": 43
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "exact-arith-uint128-int64",
+      "intent": "binder-error",
+      "query": "MATCH (n:T) RETURN n.u + 1",
+      "schema": "exact-types",
+      "span": {
+        "text": "n.u + 1",
+        "startOffset": 19
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot match a built-in function for given function +(UINT128,INT64). Supported inputs are\n(INT128,INT128) -> INT128\n(INT64,INT64) -> INT64\n(INT32,INT32) -> INT32\n(INT16,INT16) -> INT16\n(INT8,INT8) -> INT8\n(SERIAL,SERIAL) -> SERIAL\n(UINT128,UINT128) -> UINT128\n(UINT64,UINT64) -> UINT64\n(UINT32,UINT32) -> UINT32\n(UINT16,UINT16) -> UINT16\n(UINT8,UINT8) -> UINT8\n(DOUBLE,DOUBLE) -> DOUBLE\n(FLOAT,FLOAT) -> FLOAT\n(DECIMAL,DECIMAL) -> DECIMAL\n(LIST,LIST) -> LIST\n(STRING,STRING) -> STRING\n(INTERVAL,INTERVAL) -> INTERVAL\n(DATE,INT64) -> DATE\n(INT64,DATE) -> DATE\n(DATE,INTERVAL) -> DATE\n(INTERVAL,DATE) -> DATE\n(TIMESTAMP,INTERVAL) -> TIMESTAMP\n(INTERVAL,TIMESTAMP) -> TIMESTAMP\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-arith-int128-uint128",
+      "intent": "binder-error",
+      "query": "MATCH (n:T) RETURN n.h + n.u",
+      "schema": "exact-types",
+      "span": {
+        "text": "n.h + n.u",
+        "startOffset": 19
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot match a built-in function for given function +(INT128,UINT128). Supported inputs are\n(INT128,INT128) -> INT128\n(INT64,INT64) -> INT64\n(INT32,INT32) -> INT32\n(INT16,INT16) -> INT16\n(INT8,INT8) -> INT8\n(SERIAL,SERIAL) -> SERIAL\n(UINT128,UINT128) -> UINT128\n(UINT64,UINT64) -> UINT64\n(UINT32,UINT32) -> UINT32\n(UINT16,UINT16) -> UINT16\n(UINT8,UINT8) -> UINT8\n(DOUBLE,DOUBLE) -> DOUBLE\n(FLOAT,FLOAT) -> FLOAT\n(DECIMAL,DECIMAL) -> DECIMAL\n(LIST,LIST) -> LIST\n(STRING,STRING) -> STRING\n(INTERVAL,INTERVAL) -> INTERVAL\n(DATE,INT64) -> DATE\n(INT64,DATE) -> DATE\n(DATE,INTERVAL) -> DATE\n(INTERVAL,DATE) -> DATE\n(TIMESTAMP,INTERVAL) -> TIMESTAMP\n(INTERVAL,TIMESTAMP) -> TIMESTAMP\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-arith-fold-128",
+      "intent": "bound",
+      "query": "RETURN 9223372036854775808 / 7, 9223372036854775808 % 7, -9223372036854775809 % 7",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "/(9223372036854775808,CAST(7, INT128))",
+            "typeId": 31
+          },
+          {
+            "name": "%(9223372036854775808,CAST(7, INT128))",
+            "typeId": 31
+          },
+          {
+            "name": "%(-9223372036854775809,CAST(7, INT128))",
+            "typeId": 31
+          }
+        ],
+        "rows": [
+          [
+            "1317624576693539401",
+            "1",
+            "-2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "exact-arith-fold-decimal",
+      "intent": "bound",
+      "query": "RETURN CAST(1 AS DECIMAL(4, 1)) + CAST(2 AS DECIMAL(4, 1)), CAST(1.5 AS DECIMAL(4, 1)) * CAST(2.5 AS DECIMAL(4, 1)), -CAST(1.5 AS DECIMAL(4, 1)), CAST(7.5 AS DECIMAL(4, 1)) % CAST(2 AS DECIMAL(4, 1)), CAST(7.5 AS DECIMAL(4, 1)) / 2",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(CAST(CAST(1, DECIMAL(4, 1)), DECIMAL(5, 2)),CAST(CAST(2, DECIMAL(4, 1)), DECIMAL(5, 2)))",
+            "typeId": 41,
+            "type": "DECIMAL(5, 2)"
+          },
+          {
+            "name": "*(CAST(1.500000, DECIMAL(4, 1)),CAST(2.500000, DECIMAL(4, 1)))",
+            "typeId": 41,
+            "type": "DECIMAL(9, 2)"
+          },
+          {
+            "name": "NEGATE(CAST(1.500000, DECIMAL(4, 1)))",
+            "typeId": 41,
+            "type": "DECIMAL(4, 1)"
+          },
+          {
+            "name": "%(CAST(7.500000, DECIMAL(4, 1)),CAST(2, DECIMAL(4, 1)))",
+            "typeId": 41,
+            "type": "DECIMAL(4, 1)"
+          },
+          {
+            "name": "/(CAST(CAST(7.500000, DECIMAL(4, 1)), DOUBLE),CAST(2, DOUBLE))",
+            "typeId": 32
+          }
+        ],
+        "rows": [
+          [
+            "3.00",
+            "3.75",
+            "-1.5",
+            "1.5",
+            "3.750000"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "exact-arith-fold-add-overflow",
+      "intent": "overflow-error",
+      "query": "RETURN 170141183460469231731687303715884105727 + 1",
+      "span": {
+        "text": "170141183460469231731687303715884105727 + 1",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: INT128 is out of range: cannot add.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-arith-fold-subtract-overflow",
+      "intent": "overflow-error",
+      "query": "RETURN -170141183460469231731687303715884105728 - 1",
+      "span": {
+        "text": "-170141183460469231731687303715884105728 - 1",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: INT128 is out of range: cannot subtract.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-arith-fold-multiply-overflow",
+      "intent": "overflow-error",
+      "query": "RETURN 170141183460469231731687303715884105727 * 2",
+      "span": {
+        "text": "170141183460469231731687303715884105727 * 2",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: INT128 is out of range: cannot multiply.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-arith-fold-negate-overflow",
+      "intent": "overflow-error",
+      "query": "RETURN -(-170141183460469231731687303715884105728)",
+      "span": {
+        "text": "-(-170141183460469231731687303715884105728)",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: INT128 is out of range: cannot negate INT128_MIN",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-arith-fold-divide-min",
+      "intent": "overflow-error",
+      "query": "RETURN -170141183460469231731687303715884105728 / -1",
+      "span": {
+        "text": "-170141183460469231731687303715884105728 / -1",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: INT128 is out of range: cannot negate INT128_MIN",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-arith-fold-modulo-min",
+      "intent": "overflow-error",
+      "query": "RETURN -170141183460469231731687303715884105728 % -1",
+      "span": {
+        "text": "-170141183460469231731687303715884105728 % -1",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: INT128 is out of range: cannot negate INT128_MIN",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-arith-fold-divide-zero",
+      "intent": "runtime-error",
+      "query": "RETURN 9223372036854775808 / 0",
+      "span": {
+        "text": "9223372036854775808 / 0",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "prepare",
+        "message": "Runtime exception: Divide by zero.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-arith-fold-modulo-zero",
+      "intent": "runtime-error",
+      "query": "RETURN 9223372036854775808 % 0",
+      "span": {
+        "text": "9223372036854775808 % 0",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "prepare",
+        "message": "Runtime exception: Modulo by zero.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-arith-fold-decimal-add-overflow",
+      "intent": "overflow-error",
+      "query": "RETURN CAST(999.9 AS DECIMAL(4, 1)) + CAST(999.9 AS DECIMAL(4, 1))",
+      "span": {
+        "text": "CAST(999.9 AS DECIMAL(4, 1)) + CAST(999.9 AS DECIMAL(4, 1))",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: Decimal Addition result is out of range",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-arith-fold-decimal-modulo-zero",
+      "intent": "runtime-error",
+      "query": "RETURN CAST(1 AS DECIMAL(4, 1)) % CAST(0 AS DECIMAL(4, 1))",
+      "span": {
+        "text": "CAST(1 AS DECIMAL(4, 1)) % CAST(0 AS DECIMAL(4, 1))",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "prepare",
+        "message": "Runtime exception: Modulo by zero.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-cast-columns",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN CAST(n.i64 AS DECIMAL(20, 2)), CAST(n.d AS INT32), to_int128(n.u64), CAST(n.d, 'DOUBLE')",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(n.i64, DECIMAL(20, 2))",
+            "typeId": 41,
+            "type": "DECIMAL(20, 2)"
+          },
+          {
+            "name": "CAST(n.d, INT32)",
+            "typeId": 24
+          },
+          {
+            "name": "TO_INT128(n.u64)",
+            "typeId": 31
+          },
+          {
+            "name": "CAST(n.d, DOUBLE)",
+            "typeId": 32
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "exact-cast-128-columns",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN CAST(n.h AS INT64), CAST(n.h AS UINT128), CAST(n.u AS INT128), CAST(n.u AS DOUBLE), CAST(n.u AS INT64)",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(n.h, INT64)",
+            "typeId": 23
+          },
+          {
+            "name": "CAST(n.h, UINT128)",
+            "typeId": 43
+          },
+          {
+            "name": "CAST(n.u, INT128)",
+            "typeId": 31
+          },
+          {
+            "name": "CAST(n.u, DOUBLE)",
+            "typeId": 32
+          },
+          {
+            "name": "CAST(n.u, INT64)",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "exact-cast-decimal-columns",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN CAST(n.h AS DECIMAL(38, 2)), CAST(n.d AS INT128), CAST(n.d AS DECIMAL(4,1)), CAST(n.dbl AS DECIMAL(9,2)), CAST(n.d AS FLOAT), CAST(n.d AS UINT8), CAST(n.u AS DECIMAL(38, 0))",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(n.h, DECIMAL(38, 2))",
+            "typeId": 41,
+            "type": "DECIMAL(38, 2)"
+          },
+          {
+            "name": "CAST(n.d, INT128)",
+            "typeId": 31
+          },
+          {
+            "name": "CAST(n.d, DECIMAL(4, 1))",
+            "typeId": 41,
+            "type": "DECIMAL(4, 1)"
+          },
+          {
+            "name": "CAST(n.dbl, DECIMAL(9, 2))",
+            "typeId": 41,
+            "type": "DECIMAL(9, 2)"
+          },
+          {
+            "name": "CAST(n.d, FLOAT)",
+            "typeId": 33
+          },
+          {
+            "name": "CAST(n.d, UINT8)",
+            "typeId": 30
+          },
+          {
+            "name": "CAST(n.u, DECIMAL(38, 0))",
+            "typeId": 41,
+            "type": "DECIMAL(38, 0)"
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "exact-cast-decimal-to-uint128",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN CAST(n.d AS UINT128)",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(n.d, UINT128)",
+            "typeId": 43
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "exact-cast-to-functions",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN to_int128(n.dbl), to_uint128(n.dbl), to_int128(n.h), to_uint128(n.u), to_int128(n.u), to_uint128(n.h), to_int8(n.h), to_uint64(n.u), to_double(n.u), to_uint128(n.i8)",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_INT128(n.dbl)",
+            "typeId": 31
+          },
+          {
+            "name": "TO_UINT128(n.dbl)",
+            "typeId": 43
+          },
+          {
+            "name": "TO_INT128(n.h)",
+            "typeId": 31
+          },
+          {
+            "name": "TO_UINT128(n.u)",
+            "typeId": 43
+          },
+          {
+            "name": "TO_INT128(n.u)",
+            "typeId": 31
+          },
+          {
+            "name": "TO_UINT128(n.h)",
+            "typeId": 43
+          },
+          {
+            "name": "TO_INT8(n.h)",
+            "typeId": 26
+          },
+          {
+            "name": "TO_UINT64(n.u)",
+            "typeId": 27
+          },
+          {
+            "name": "TO_DOUBLE(n.u)",
+            "typeId": 32
+          },
+          {
+            "name": "TO_UINT128(n.i8)",
+            "typeId": 43
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "exact-cast-to-functions-over-decimal",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN to_int64(n.d), to_double(n.d), to_float(n.d), to_int32(n.d), to_int128(n.d), to_uint128(n.d)",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_INT64(CAST(n.d, DOUBLE))",
+            "typeId": 23
+          },
+          {
+            "name": "TO_DOUBLE(CAST(n.d, DOUBLE))",
+            "typeId": 32
+          },
+          {
+            "name": "TO_FLOAT(CAST(n.d, DOUBLE))",
+            "typeId": 33
+          },
+          {
+            "name": "TO_INT32(CAST(n.d, DOUBLE))",
+            "typeId": 24
+          },
+          {
+            "name": "TO_INT128(CAST(n.d, DOUBLE))",
+            "typeId": 31
+          },
+          {
+            "name": "TO_UINT128(CAST(n.d, DOUBLE))",
+            "typeId": 43
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "exact-cast-no-to-decimal",
+      "intent": "catalog-error",
+      "query": "RETURN to_decimal(1)",
+      "schema": "exact-types",
+      "span": {
+        "text": "to_decimal(1)",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "catalog-error",
+        "phase": "prepare",
+        "message": "Catalog exception: function TO_DECIMAL does not exist.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-cast-string-to-decimal",
+      "intent": "unsupported",
+      "query": "RETURN CAST('1.5' AS DECIMAL(4, 1))",
+      "schema": "exact-types",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(1.5, DECIMAL(4, 1))",
+            "typeId": 41,
+            "type": "DECIMAL(4, 1)"
+          }
+        ],
+        "rows": [
+          [
+            "1.5"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "exact-cast-string-to-int128",
+      "intent": "unsupported",
+      "query": "RETURN to_int128('7')",
+      "schema": "exact-types",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_INT128(7)",
+            "typeId": 31
+          }
+        ],
+        "rows": [
+          [
+            "7"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "exact-cast-decimal-to-string",
+      "intent": "unsupported",
+      "query": "RETURN CAST(CAST(1 AS DECIMAL(4,1)) AS STRING)",
+      "schema": "exact-types",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(CAST(1, DECIMAL(4, 1)), STRING)",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "1.0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "exact-fold-decimal",
+      "intent": "bound",
+      "query": "RETURN CAST(1.375 AS DECIMAL(5, 2)) AS d, CAST(-7 AS DECIMAL(4, 1)) AS e",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "d",
+            "typeId": 41,
+            "type": "DECIMAL(5, 2)"
+          },
+          {
+            "name": "e",
+            "typeId": 41,
+            "type": "DECIMAL(4, 1)"
+          }
+        ],
+        "rows": [
+          [
+            "1.38",
+            "-7.0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "exact-fold-decimal-text",
+      "intent": "bound",
+      "query": "RETURN CAST(0.05 AS DECIMAL(4, 2)), CAST(-0.005 AS DECIMAL(4, 3)), CAST(-1 AS DECIMAL(38, 37))",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(0.050000, DECIMAL(4, 2))",
+            "typeId": 41,
+            "type": "DECIMAL(4, 2)"
+          },
+          {
+            "name": "CAST(-0.005000, DECIMAL(4, 3))",
+            "typeId": 41,
+            "type": "DECIMAL(4, 3)"
+          },
+          {
+            "name": "CAST(-1, DECIMAL(38, 37))",
+            "typeId": 41,
+            "type": "DECIMAL(38, 37)"
+          }
+        ],
+        "rows": [
+          [
+            "0.05",
+            "-0.005",
+            "-1.0000000000000000000000000000000000000"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "exact-fold-decimal-rounding",
+      "intent": "bound",
+      "query": "RETURN CAST(CAST(-3.25 AS DECIMAL(4,2)) AS INT8), CAST(CAST(2.5 AS DECIMAL(4,1)) AS INT64), CAST(CAST(-2.5 AS DECIMAL(4,1)) AS INT64), CAST(CAST(1.25 AS DECIMAL(4,2)) AS DECIMAL(3,1)), CAST(CAST(-1.25 AS DECIMAL(4,2)) AS DECIMAL(3,1))",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(CAST(-3.250000, DECIMAL(4, 2)), INT8)",
+            "typeId": 26
+          },
+          {
+            "name": "CAST(CAST(2.500000, DECIMAL(4, 1)), INT64)",
+            "typeId": 23
+          },
+          {
+            "name": "CAST(CAST(-2.500000, DECIMAL(4, 1)), INT64)",
+            "typeId": 23
+          },
+          {
+            "name": "CAST(CAST(1.250000, DECIMAL(4, 2)), DECIMAL(3, 1))",
+            "typeId": 41,
+            "type": "DECIMAL(3, 1)"
+          },
+          {
+            "name": "CAST(CAST(-1.250000, DECIMAL(4, 2)), DECIMAL(3, 1))",
+            "typeId": 41,
+            "type": "DECIMAL(3, 1)"
+          }
+        ],
+        "rows": [
+          [
+            "-3",
+            "3",
+            "-3",
+            "1.3",
+            "-1.3"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "exact-fold-decimal-to-floating",
+      "intent": "bound",
+      "query": "RETURN CAST(CAST(1.5 AS DECIMAL(4,1)) AS DOUBLE), CAST(CAST(1.5 AS DECIMAL(4,1)) AS FLOAT), CAST(CAST(1.5 AS DECIMAL(4,1)) AS DECIMAL(38, 30)), to_int64(CAST(1.5 AS DECIMAL(4,1)))",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(CAST(1.500000, DECIMAL(4, 1)), DOUBLE)",
+            "typeId": 32
+          },
+          {
+            "name": "CAST(CAST(1.500000, DECIMAL(4, 1)), FLOAT)",
+            "typeId": 33
+          },
+          {
+            "name": "CAST(CAST(1.500000, DECIMAL(4, 1)), DECIMAL(38, 30))",
+            "typeId": 41,
+            "type": "DECIMAL(38, 30)"
+          },
+          {
+            "name": "TO_INT64(CAST(CAST(1.500000, DECIMAL(4, 1)), DOUBLE))",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "1.500000",
+            "1.500000",
+            "1.500000000000000000000000000000",
+            "2"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "exact-fold-wide-decimal",
+      "intent": "bound",
+      "query": "RETURN CAST(9223372036854775808 AS DECIMAL(38, 0)), CAST(9223372036854775808 AS DECIMAL(19, 0)), CAST(12345678901234567890 AS DECIMAL(20, 0)), CAST(1e38 AS DECIMAL(38, 0))",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(9223372036854775808, DECIMAL(38, 0))",
+            "typeId": 41,
+            "type": "DECIMAL(38, 0)"
+          },
+          {
+            "name": "CAST(9223372036854775808, DECIMAL(19, 0))",
+            "typeId": 41,
+            "type": "DECIMAL(19, 0)"
+          },
+          {
+            "name": "CAST(12345678901234567890, DECIMAL(20, 0))",
+            "typeId": 41,
+            "type": "DECIMAL(20, 0)"
+          },
+          {
+            "name": "CAST(99999999999999997748809823456034029568.000000, DECIMAL(38, 0))",
+            "typeId": 41,
+            "type": "DECIMAL(38, 0)"
+          }
+        ],
+        "rows": [
+          [
+            "9223372036854775808",
+            "9223372036854775808",
+            "12345678901234567890",
+            "99999999999999997748809823456034029568"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "exact-fold-128",
+      "intent": "bound",
+      "query": "RETURN CAST(1.5 AS INT128), CAST(-2.5 AS INT128), CAST(2.5 AS UINT128), CAST(1e30 AS INT128), to_int128(1.5), to_uint128(7), to_int128(9223372036854775808), to_uint128(170141183460469231731687303715884105728)",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(1.500000, INT128)",
+            "typeId": 31
+          },
+          {
+            "name": "CAST(-2.500000, INT128)",
+            "typeId": 31
+          },
+          {
+            "name": "CAST(2.500000, UINT128)",
+            "typeId": 43
+          },
+          {
+            "name": "CAST(1000000000000000019884624838656.000000, INT128)",
+            "typeId": 31
+          },
+          {
+            "name": "TO_INT128(1.500000)",
+            "typeId": 31
+          },
+          {
+            "name": "TO_UINT128(7)",
+            "typeId": 43
+          },
+          {
+            "name": "TO_INT128(9223372036854775808)",
+            "typeId": 31
+          },
+          {
+            "name": "TO_UINT128(170141183460469231731687303715884105728)",
+            "typeId": 43
+          }
+        ],
+        "rows": [
+          [
+            "2",
+            "-2",
+            "2",
+            "1000000000000000019884624838656",
+            "2",
+            "7",
+            "9223372036854775808",
+            "170141183460469231731687303715884105728"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "exact-fold-to-decimal-overflow",
+      "intent": "overflow-error",
+      "query": "RETURN CAST(1000 AS DECIMAL(4, 1))",
+      "schema": "exact-types",
+      "span": {
+        "text": "CAST(1000 AS DECIMAL(4, 1))",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: To Decimal Cast Failed: 1000 is not in DECIMAL(4, 1) range",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-fold-to-decimal-scale-overflow",
+      "intent": "overflow-error",
+      "query": "RETURN CAST(1 AS DECIMAL(38, 38))",
+      "schema": "exact-types",
+      "span": {
+        "text": "CAST(1 AS DECIMAL(38, 38))",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: To Decimal Cast Failed: 1 is not in DECIMAL(38, 38) range",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-fold-to-narrow-decimal-overflow",
+      "intent": "overflow-error",
+      "query": "RETURN CAST(9223372036854775808 AS DECIMAL(18, 0))",
+      "schema": "exact-types",
+      "span": {
+        "text": "CAST(9223372036854775808 AS DECIMAL(18, 0))",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: To Decimal Cast Failed: 9223372036854775808 is not in DECIMAL(18, 0) range",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-fold-decimal-rescale-overflow",
+      "intent": "overflow-error",
+      "query": "RETURN CAST(CAST(99.99 AS DECIMAL(4, 2)) AS DECIMAL(3, 1))",
+      "schema": "exact-types",
+      "span": {
+        "text": "CAST(CAST(99.99 AS DECIMAL(4, 2)) AS DECIMAL(3, 1))",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: Decimal Cast Failed: input 99.99 is not in range of DECIMAL(3, 1)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-fold-decimal-to-int8-overflow",
+      "intent": "overflow-error",
+      "query": "RETURN CAST(CAST(300 AS DECIMAL(4,1)) AS INT8)",
+      "schema": "exact-types",
+      "span": {
+        "text": "CAST(CAST(300 AS DECIMAL(4,1)) AS INT8)",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: Cast Failed: 300.0 is not in INT8 range",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-fold-decimal-to-uint8-overflow",
+      "intent": "overflow-error",
+      "query": "RETURN CAST(CAST(-1 AS DECIMAL(4,1)) AS UINT8)",
+      "schema": "exact-types",
+      "span": {
+        "text": "CAST(CAST(-1 AS DECIMAL(4,1)) AS UINT8)",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: Cast Failed: -1.0 is not in UINT8 range",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-fold-int64-to-uint128-negative",
+      "intent": "overflow-error",
+      "query": "RETURN CAST(-1 AS UINT128)",
+      "schema": "exact-types",
+      "span": {
+        "text": "CAST(-1 AS UINT128)",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: Cannot cast negative value to UINT128.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-fold-int128-to-uint128-negative",
+      "intent": "overflow-error",
+      "query": "RETURN CAST(-9223372036854775809 AS UINT128)",
+      "schema": "exact-types",
+      "span": {
+        "text": "CAST(-9223372036854775809 AS UINT128)",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: Cannot cast negative INT128 value -9223372036854775809 to UINT128",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-fold-uint128-to-int128",
+      "intent": "overflow-error",
+      "query": "RETURN CAST(170141183460469231731687303715884105728 AS INT128)",
+      "schema": "exact-types",
+      "span": {
+        "text": "CAST(170141183460469231731687303715884105728 AS INT128)",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: Value 170141183460469231731687303715884105728 is not within INT128 range.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-fold-int128-to-int64",
+      "intent": "overflow-error",
+      "query": "RETURN CAST(9223372036854775808 AS INT64)",
+      "schema": "exact-types",
+      "span": {
+        "text": "CAST(9223372036854775808 AS INT64)",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: Value 9223372036854775808 is not within INT64 range",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-aggregate-128",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN SUM(n.h), AVG(n.h), MIN(n.h), MAX(n.h), SUM(n.u), AVG(n.u), MIN(n.u), MAX(n.u)",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "SUM(n.h)",
+            "typeId": 31
+          },
+          {
+            "name": "AVG(n.h)",
+            "typeId": 32
+          },
+          {
+            "name": "MIN(n.h)",
+            "typeId": 31
+          },
+          {
+            "name": "MAX(n.h)",
+            "typeId": 31
+          },
+          {
+            "name": "SUM(n.u)",
+            "typeId": 43
+          },
+          {
+            "name": "AVG(n.u)",
+            "typeId": 32
+          },
+          {
+            "name": "MIN(n.u)",
+            "typeId": 43
+          },
+          {
+            "name": "MAX(n.u)",
+            "typeId": 43
+          }
+        ],
+        "rows": [
+          [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "exact-aggregate-distinct",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN SUM(DISTINCT n.h), AVG(DISTINCT n.u), MIN(DISTINCT n.u), COUNT(DISTINCT n.h)",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "SUM(DISTINCT n.h)",
+            "typeId": 31
+          },
+          {
+            "name": "AVG(DISTINCT n.u)",
+            "typeId": 32
+          },
+          {
+            "name": "MIN(DISTINCT n.u)",
+            "typeId": 43
+          },
+          {
+            "name": "COUNT(DISTINCT n.h)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            null,
+            null,
+            null,
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "exact-aggregate-unsigned-sum",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN SUM(n.u64), SUM(CAST(n.i8 AS UINT8))",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "SUM(n.u64)",
+            "typeId": 43
+          },
+          {
+            "name": "SUM(CAST(n.i8, UINT8))",
+            "typeId": 43
+          }
+        ],
+        "rows": [
+          [
+            null,
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "exact-aggregate-decimal-key",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.d38 AS k, COUNT(*), COUNT(n.h), COUNT(n.u)",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "k",
+            "typeId": 41,
+            "type": "DECIMAL(38, 10)"
+          },
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          },
+          {
+            "name": "COUNT(n.h)",
+            "typeId": 23
+          },
+          {
+            "name": "COUNT(n.u)",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "exact-aggregate-decimal-count",
+      "intent": "beyond-native",
+      "query": "MATCH (n:T) RETURN COUNT(n.s2), COUNT(DISTINCT n.d4)",
+      "schema": "exact-types",
+      "nativeFailure": "binder-error",
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function COUNT did not receive correct arguments:\nActual:   (DECIMAL(18, 2))\nExpected: DISTINCT (INTERNAL_ID) -> INT64\n          (INTERNAL_ID) -> INT64\n          DISTINCT (BOOL) -> INT64\n          (BOOL) -> INT64\n          DISTINCT (INT64) -> INT64\n          (INT64) -> INT64\n          DISTINCT (INT32) -> INT64\n          (INT32) -> INT64\n          DISTINCT (INT16) -> INT64\n          (INT16) -> INT64\n          DISTINCT (INT8) -> INT64\n          (INT8) -> INT64\n          DISTINCT (UINT64) -> INT64\n          (UINT64) -> INT64\n          DISTINCT (UINT32) -> INT64\n          (UINT32) -> INT64\n          DISTINCT (UINT16) -> INT64\n          (UINT16) -> INT64\n          DISTINCT (UINT8) -> INT64\n          (UINT8) -> INT64\n          DISTINCT (INT128) -> INT64\n          (INT128) -> INT64\n          DISTINCT (UINT128) -> INT64\n          (UINT128) -> INT64\n          DISTINCT (DOUBLE) -> INT64\n          (DOUBLE) -> INT64\n          DISTINCT (STRING) -> INT64\n          (STRING) -> INT64\n          DISTINCT (BLOB) -> INT64\n          (BLOB) -> INT64\n          DISTINCT (UUID) -> INT64\n          (UUID) -> INT64\n          DISTINCT (JSON) -> INT64\n          (JSON) -> INT64\n          DISTINCT (DATE) -> INT64\n          (DATE) -> INT64\n          DISTINCT (TIMESTAMP) -> INT64\n          (TIMESTAMP) -> INT64\n          DISTINCT (TIMESTAMP_NS) -> INT64\n          (TIMESTAMP_NS) -> INT64\n          DISTINCT (TIMESTAMP_MS) -> INT64\n          (TIMESTAMP_MS) -> INT64\n          DISTINCT (TIMESTAMP_SEC) -> INT64\n          (TIMESTAMP_SEC) -> INT64\n          DISTINCT (TIMESTAMP_TZ) -> INT64\n          (TIMESTAMP_TZ) -> INT64\n          DISTINCT (INTERVAL) -> INT64\n          (INTERVAL) -> INT64\n          DISTINCT (LIST) -> INT64\n          (LIST) -> INT64\n          DISTINCT (ARRAY) -> INT64\n          (ARRAY) -> INT64\n          DISTINCT (MAP) -> INT64\n          (MAP) -> INT64\n          DISTINCT (FLOAT) -> INT64\n          (FLOAT) -> INT64\n          DISTINCT (SERIAL) -> INT64\n          (SERIAL) -> INT64\n          DISTINCT (NODE) -> INT64\n          (NODE) -> INT64\n          DISTINCT (REL) -> INT64\n          (REL) -> INT64\n          DISTINCT (RECURSIVE_REL) -> INT64\n          (RECURSIVE_REL) -> INT64\n          DISTINCT (STRUCT) -> INT64\n          (STRUCT) -> INT64\n          DISTINCT (UNION) -> INT64\n          (UNION) -> INT64\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-aggregate-decimal-sum",
+      "intent": "binder-error",
+      "query": "MATCH (n:T) RETURN SUM(n.s2)",
+      "schema": "exact-types",
+      "span": {
+        "text": "SUM(n.s2)",
+        "startOffset": 19
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function SUM did not receive correct arguments:\nActual:   (DECIMAL(18, 2))\nExpected: DISTINCT (INT128) -> INT128\n          (INT128) -> INT128\n          DISTINCT (INT64) -> INT128\n          (INT64) -> INT128\n          DISTINCT (INT32) -> INT128\n          (INT32) -> INT128\n          DISTINCT (INT16) -> INT128\n          (INT16) -> INT128\n          DISTINCT (INT8) -> INT128\n          (INT8) -> INT128\n          DISTINCT (SERIAL) -> INT128\n          (SERIAL) -> INT128\n          DISTINCT (UINT128) -> UINT128\n          (UINT128) -> UINT128\n          DISTINCT (UINT64) -> UINT128\n          (UINT64) -> UINT128\n          DISTINCT (UINT32) -> UINT128\n          (UINT32) -> UINT128\n          DISTINCT (UINT16) -> UINT128\n          (UINT16) -> UINT128\n          DISTINCT (UINT8) -> UINT128\n          (UINT8) -> UINT128\n          DISTINCT (DOUBLE) -> DOUBLE\n          (DOUBLE) -> DOUBLE\n          DISTINCT (FLOAT) -> DOUBLE\n          (FLOAT) -> DOUBLE\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-aggregate-decimal-avg",
+      "intent": "binder-error",
+      "query": "MATCH (n:T) RETURN AVG(n.s2)",
+      "schema": "exact-types",
+      "span": {
+        "text": "AVG(n.s2)",
+        "startOffset": 19
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function AVG did not receive correct arguments:\nActual:   (DECIMAL(18, 2))\nExpected: DISTINCT (INT128) -> DOUBLE\n          (INT128) -> DOUBLE\n          DISTINCT (INT64) -> DOUBLE\n          (INT64) -> DOUBLE\n          DISTINCT (INT32) -> DOUBLE\n          (INT32) -> DOUBLE\n          DISTINCT (INT16) -> DOUBLE\n          (INT16) -> DOUBLE\n          DISTINCT (INT8) -> DOUBLE\n          (INT8) -> DOUBLE\n          DISTINCT (SERIAL) -> DOUBLE\n          (SERIAL) -> DOUBLE\n          DISTINCT (UINT128) -> DOUBLE\n          (UINT128) -> DOUBLE\n          DISTINCT (UINT64) -> DOUBLE\n          (UINT64) -> DOUBLE\n          DISTINCT (UINT32) -> DOUBLE\n          (UINT32) -> DOUBLE\n          DISTINCT (UINT16) -> DOUBLE\n          (UINT16) -> DOUBLE\n          DISTINCT (UINT8) -> DOUBLE\n          (UINT8) -> DOUBLE\n          DISTINCT (DOUBLE) -> DOUBLE\n          (DOUBLE) -> DOUBLE\n          DISTINCT (FLOAT) -> DOUBLE\n          (FLOAT) -> DOUBLE\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-aggregate-decimal-min",
+      "intent": "binder-error",
+      "query": "MATCH (n:T) RETURN MIN(n.s2)",
+      "schema": "exact-types",
+      "span": {
+        "text": "MIN(n.s2)",
+        "startOffset": 19
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function MIN did not receive correct arguments:\nActual:   (DECIMAL(18, 2))\nExpected: DISTINCT (BOOL) -> BOOL\n          (BOOL) -> BOOL\n          DISTINCT (INT64) -> INT64\n          (INT64) -> INT64\n          DISTINCT (INT32) -> INT32\n          (INT32) -> INT32\n          DISTINCT (INT16) -> INT16\n          (INT16) -> INT16\n          DISTINCT (INT8) -> INT8\n          (INT8) -> INT8\n          DISTINCT (UINT64) -> UINT64\n          (UINT64) -> UINT64\n          DISTINCT (UINT32) -> UINT32\n          (UINT32) -> UINT32\n          DISTINCT (UINT16) -> UINT16\n          (UINT16) -> UINT16\n          DISTINCT (UINT8) -> UINT8\n          (UINT8) -> UINT8\n          DISTINCT (INT128) -> INT128\n          (INT128) -> INT128\n          DISTINCT (UINT128) -> UINT128\n          (UINT128) -> UINT128\n          DISTINCT (DOUBLE) -> DOUBLE\n          (DOUBLE) -> DOUBLE\n          DISTINCT (FLOAT) -> FLOAT\n          (FLOAT) -> FLOAT\n          DISTINCT (DATE) -> DATE\n          (DATE) -> DATE\n          DISTINCT (TIMESTAMP) -> TIMESTAMP\n          (TIMESTAMP) -> TIMESTAMP\n          DISTINCT (TIMESTAMP_NS) -> TIMESTAMP_NS\n          (TIMESTAMP_NS) -> TIMESTAMP_NS\n          DISTINCT (TIMESTAMP_MS) -> TIMESTAMP_MS\n          (TIMESTAMP_MS) -> TIMESTAMP_MS\n          DISTINCT (TIMESTAMP_SEC) -> TIMESTAMP_SEC\n          (TIMESTAMP_SEC) -> TIMESTAMP_SEC\n          DISTINCT (TIMESTAMP_TZ) -> TIMESTAMP_TZ\n          (TIMESTAMP_TZ) -> TIMESTAMP_TZ\n          DISTINCT (INTERVAL) -> INTERVAL\n          (INTERVAL) -> INTERVAL\n          DISTINCT (BLOB) -> BLOB\n          (BLOB) -> BLOB\n          DISTINCT (UUID) -> UUID\n          (UUID) -> UUID\n          DISTINCT (STRING) -> STRING\n          (STRING) -> STRING\n          DISTINCT (SERIAL) -> SERIAL\n          (SERIAL) -> SERIAL\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-aggregate-decimal-max",
+      "intent": "binder-error",
+      "query": "MATCH (n:T) RETURN MAX(n.s2)",
+      "schema": "exact-types",
+      "span": {
+        "text": "MAX(n.s2)",
+        "startOffset": 19
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function MAX did not receive correct arguments:\nActual:   (DECIMAL(18, 2))\nExpected: DISTINCT (BOOL) -> BOOL\n          (BOOL) -> BOOL\n          DISTINCT (INT64) -> INT64\n          (INT64) -> INT64\n          DISTINCT (INT32) -> INT32\n          (INT32) -> INT32\n          DISTINCT (INT16) -> INT16\n          (INT16) -> INT16\n          DISTINCT (INT8) -> INT8\n          (INT8) -> INT8\n          DISTINCT (UINT64) -> UINT64\n          (UINT64) -> UINT64\n          DISTINCT (UINT32) -> UINT32\n          (UINT32) -> UINT32\n          DISTINCT (UINT16) -> UINT16\n          (UINT16) -> UINT16\n          DISTINCT (UINT8) -> UINT8\n          (UINT8) -> UINT8\n          DISTINCT (INT128) -> INT128\n          (INT128) -> INT128\n          DISTINCT (UINT128) -> UINT128\n          (UINT128) -> UINT128\n          DISTINCT (DOUBLE) -> DOUBLE\n          (DOUBLE) -> DOUBLE\n          DISTINCT (FLOAT) -> FLOAT\n          (FLOAT) -> FLOAT\n          DISTINCT (DATE) -> DATE\n          (DATE) -> DATE\n          DISTINCT (TIMESTAMP) -> TIMESTAMP\n          (TIMESTAMP) -> TIMESTAMP\n          DISTINCT (TIMESTAMP_NS) -> TIMESTAMP_NS\n          (TIMESTAMP_NS) -> TIMESTAMP_NS\n          DISTINCT (TIMESTAMP_MS) -> TIMESTAMP_MS\n          (TIMESTAMP_MS) -> TIMESTAMP_MS\n          DISTINCT (TIMESTAMP_SEC) -> TIMESTAMP_SEC\n          (TIMESTAMP_SEC) -> TIMESTAMP_SEC\n          DISTINCT (TIMESTAMP_TZ) -> TIMESTAMP_TZ\n          (TIMESTAMP_TZ) -> TIMESTAMP_TZ\n          DISTINCT (INTERVAL) -> INTERVAL\n          (INTERVAL) -> INTERVAL\n          DISTINCT (BLOB) -> BLOB\n          (BLOB) -> BLOB\n          DISTINCT (UUID) -> UUID\n          (UUID) -> UUID\n          DISTINCT (STRING) -> STRING\n          (STRING) -> STRING\n          DISTINCT (SERIAL) -> SERIAL\n          (SERIAL) -> SERIAL\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-aggregate-keys",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN DISTINCT n.h, n.d4 ORDER BY n.h, n.d4",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n.h",
+            "typeId": 31
+          },
+          {
+            "name": "n.d4",
+            "typeId": 41,
+            "type": "DECIMAL(4, 1)"
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "exact-aggregate-uint128-order",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.u ORDER BY n.u",
+      "schema": "exact-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n.u",
+            "typeId": 43
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "exact-param-typed",
+      "intent": "bound",
+      "query": "RETURN $x, $y, $y + $y",
+      "schema": "exact-types",
+      "parameters": {
+        "x": {
+          "INT128": 170141183460469231731687303715884105727
+        },
+        "y": {
+          "DECIMAL(5, 3)": "12.345"
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "$x",
+            "typeId": 31
+          },
+          {
+            "name": "$y",
+            "typeId": 41,
+            "type": "DECIMAL(5, 3)"
+          },
+          {
+            "name": "+(CAST($y, DECIMAL(6, 4)),CAST($y, DECIMAL(6, 4)))",
+            "typeId": 41,
+            "type": "DECIMAL(6, 4)"
+          }
+        ],
+        "rows": [
+          [
+            "170141183460469231731687303715884105727",
+            "12.345",
+            "24.6900"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "exact-param-decimal-text",
+      "intent": "bound",
+      "query": "RETURN $x",
+      "schema": "exact-types",
+      "parameters": {
+        "x": {
+          "DECIMAL(38, 10)": "-1.5"
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "$x",
+            "typeId": 41,
+            "type": "DECIMAL(38, 10)"
+          }
+        ],
+        "rows": [
+          [
+            "-1.5000000000"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "exact-param-filter",
+      "intent": "bound",
+      "query": "MATCH (n:T) WHERE n.h = $x AND n.d < $y RETURN n.id",
+      "schema": "exact-types",
+      "parameters": {
+        "x": {
+          "INT128": -5
+        },
+        "y": {
+          "DECIMAL(4, 2)": "1.25"
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n.id",
+            "typeId": 13
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "exact-param-narrow-column",
+      "intent": "bound",
+      "query": "MATCH (n:T) WHERE n.i8 = $x RETURN n.id",
+      "schema": "exact-types",
+      "parameters": {
+        "x": {
+          "INT128": 5
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n.id",
+            "typeId": 13
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "exact-param-overflow",
+      "intent": "overflow-error",
+      "query": "RETURN $x + 1",
+      "schema": "exact-types",
+      "parameters": {
+        "x": {
+          "INT128": 170141183460469231731687303715884105727
+        }
+      },
+      "span": {
+        "text": "$x + 1",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "execute",
+        "message": "Overflow exception: INT128 is out of range: cannot add.",
+        "columns": null,
+        "rows": null
       }
     }
   ]

@@ -32,8 +32,15 @@ import java.util.Map;
  */
 public final class BinderFixtures {
 
-  /** One native result column. */
-  record Column(String name, int typeId) {}
+  /**
+   * One native result column: its name, native type ID and, for a decimal, the type text read from
+   * the Arrow schema ({@code null} otherwise).
+   */
+  record Column(String name, int typeId, String type) {
+    Column(String name, int typeId) {
+      this(name, typeId, null);
+    }
+  }
 
   /** One corpus entry with its native outcome. */
   record Entry(
@@ -45,6 +52,7 @@ public final class BinderFixtures {
       String spanText,
       int spanStart,
       String outcome,
+      String phase,
       String message,
       List<Column> columns,
       List<List<String>> rows,
@@ -80,7 +88,30 @@ public final class BinderFixtures {
                 new BoundValue.DateValue(
                     Math.toIntExact(java.time.LocalDate.parse((String) value).toEpochDay()));
             case "STRING" -> new BoundValue.StringValue(PARAMETER_STRINGS.encode((String) value));
-            default -> throw new IllegalArgumentException("parameter type " + typed.getKey());
+            case "INT128" -> {
+              java.math.BigInteger wide =
+                  value instanceof java.math.BigInteger big
+                      ? big
+                      : java.math.BigInteger.valueOf(((Number) value).longValue());
+              yield new BoundValue.Int128Value(wide.longValue(), wide.shiftRight(64).longValue());
+            }
+            default -> {
+              java.util.regex.Matcher decimal =
+                  java.util.regex.Pattern.compile("DECIMAL\\((\\d+), (\\d+)\\)")
+                      .matcher(typed.getKey());
+              if (!decimal.matches()) {
+                throw new IllegalArgumentException("parameter type " + typed.getKey());
+              }
+              int precision = Integer.parseInt(decimal.group(1));
+              int scale = Integer.parseInt(decimal.group(2));
+              java.math.BigInteger unscaled =
+                  new java.math.BigDecimal((String) value).setScale(scale).unscaledValue();
+              yield new BoundValue.DecimalValue(
+                  unscaled.longValue(),
+                  unscaled.shiftRight(64).longValue(),
+                  io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.decimal(
+                      precision, scale));
+            }
           });
     }
     return ParameterValues.of(values);
@@ -89,6 +120,7 @@ public final class BinderFixtures {
   private static CatalogSnapshot benchmarkSnapshot;
   private static CatalogSnapshot intWidthsSnapshot;
   private static CatalogSnapshot floatTypesSnapshot;
+  private static CatalogSnapshot exactTypesSnapshot;
   private static List<Entry> entries;
 
   /** The schema of each entry that names one; the others bind against the benchmark schema. */
@@ -120,15 +152,18 @@ public final class BinderFixtures {
 
   /**
    * The catalog an entry binds against: {@code int-widths-schema-only-db} for entries with {@code
-   * schema: int-widths}, {@code float-types-schema-only-db} for {@code schema: float-types}, else
-   * the benchmark schema.
+   * schema: int-widths}, {@code float-types-schema-only-db} for {@code schema: float-types}, {@code
+   * exact-types-schema-only-db} for {@code schema: exact-types}, else the benchmark schema.
    */
   public static synchronized CatalogSnapshot snapshotFor(Entry entry) {
     entries();
     String schema = SCHEMAS.get(entry.id());
-    return "int-widths".equals(schema)
-        ? intWidthsSnapshot()
-        : "float-types".equals(schema) ? floatTypesSnapshot() : benchmarkSnapshot();
+    return switch (schema == null ? "" : schema) {
+      case "int-widths" -> intWidthsSnapshot();
+      case "float-types" -> floatTypesSnapshot();
+      case "exact-types" -> exactTypesSnapshot();
+      default -> benchmarkSnapshot();
+    };
   }
 
   /**
@@ -160,6 +195,22 @@ public final class BinderFixtures {
       floatTypesSnapshot = snapshot(String.valueOf(record.get("database")), header);
     }
     return floatTypesSnapshot;
+  }
+
+  /**
+   * The decoded catalog of {@code exact-types-schema-only-db}: node table {@code T} with a SERIAL
+   * primary key {@code id} and {@code INT128}, {@code UINT128} and decimal properties of every
+   * physical width (change 123).
+   */
+  public static synchronized CatalogSnapshot exactTypesSnapshot() {
+    if (exactTypesSnapshot == null) {
+      @SuppressWarnings("unchecked")
+      Map<String, Object> record = (Map<String, Object>) catalogManifest().get("exactTypes");
+      @SuppressWarnings("unchecked")
+      Map<String, Object> header = (Map<String, Object>) record.get("header");
+      exactTypesSnapshot = snapshot(String.valueOf(record.get("database")), header);
+    }
+    return exactTypesSnapshot;
   }
 
   /** A freshly decoded snapshot of one catalog fixture database. */
@@ -275,7 +326,10 @@ public final class BinderFixtures {
         for (Object column : (List<Object>) oracle.get("columns")) {
           Map<String, Object> fields = (Map<String, Object>) column;
           columns.add(
-              new Column((String) fields.get("name"), ((Number) fields.get("typeId")).intValue()));
+              new Column(
+                  (String) fields.get("name"),
+                  ((Number) fields.get("typeId")).intValue(),
+                  (String) fields.get("type")));
         }
       }
       List<List<String>> rows = null;
@@ -299,6 +353,7 @@ public final class BinderFixtures {
               span == null ? null : (String) span.get("text"),
               span == null ? -1 : ((Number) span.get("startOffset")).intValue(),
               (String) oracle.get("outcome"),
+              (String) oracle.get("phase"),
               (String) oracle.get("message"),
               columns,
               rows,

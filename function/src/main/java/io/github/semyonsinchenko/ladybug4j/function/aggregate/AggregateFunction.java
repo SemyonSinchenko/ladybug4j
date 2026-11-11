@@ -2,10 +2,12 @@ package io.github.semyonsinchenko.ladybug4j.function.aggregate;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.Int128Definitions;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
 import java.lang.foreign.MemorySegment;
@@ -22,7 +24,8 @@ import java.lang.foreign.ValueLayout;
  *
  * <ul>
  *   <li>{@code COUNT_STAR}, {@code COUNT}: {@code int64} count;
- *   <li>{@code SUM}: {@code int128} sum, then a validity bitmap ("seen");
+ *   <li>{@code SUM}: a 128-bit sum, signed {@code int128} over the signed types and unsigned {@code
+ *       uint128} over the unsigned types (change 123), then a validity bitmap ("seen");
  *   <li>{@code AVG}: a 128-bit sum, then the {@code int64} count; null while the count is 0. The
  *       sum is a signed {@code int128} over the signed widths and an unsigned {@code uint128} over
  *       the unsigned widths, native's {@code AvgState<int128_t>} and {@code AvgState<uint128_t>};
@@ -31,8 +34,8 @@ import java.lang.foreign.ValueLayout;
  *       once per unit of multiplicity, in row order, as native's {@code SumFunction} adds it, since
  *       a single multiply would round differently;
  *   <li>{@code MIN}, {@code MAX}: the value in the argument's layout (a bit-packed Boolean, a 1-,
- *       2-, 4- or 8-byte integer whose unsigned values keep their bit pattern, a {@code FLOAT} or
- *       {@code DOUBLE} with its exact bits, or a 16-byte Arrow {@code Utf8View} view whose
+ *       2-, 4-, 8- or 16-byte integer whose unsigned values keep their bit pattern, a {@code FLOAT}
+ *       or {@code DOUBLE} with its exact bits, or a 16-byte Arrow {@code Utf8View} view whose
  *       out-of-line bytes live in the entry's {@link ByteStore}), then a validity bitmap.
  * </ul>
  *
@@ -43,15 +46,9 @@ import java.lang.foreign.ValueLayout;
  * multiply-add, which equals native's repeated adds whenever those succeed. Narrow signed values
  * are sign-extended and unsigned values zero-extended into the 128-bit sum.
  *
- * <p>An unsigned {@code AVG} sum never overflows and never reaches {@code 2^127}: it adds values
- * below {@code 2^64} at most {@code count} times, and the count stays below {@code 2^63}. A
- * zero-extended narrow unsigned value is therefore added through the signed path unchanged, and
- * only a {@code UINT64} value needs unsigned arithmetic.
- *
- * <p>Every kernel dispatches once per call on the kind and argument type and then loops over
- * primitives; nothing is allocated per value.
- *
- * <p>Lifetime: immutable plan configuration ({@code IMMUTABLE_PLAN}); safe to share.
+ * <p>An unsigned sum (change 123) adds every value through unsigned 128-bit arithmetic and fails
+ * with native's {@code UINT128} message when it passes {@code 2^128 - 1}; a signed sum fails with
+ * the {@code INT128} message. A 128-bit value times its multiplicity is checked before it is added.
  */
 public final class AggregateFunction {
 
@@ -117,7 +114,7 @@ public final class AggregateFunction {
             case INT32, UINT32 -> Integer.BYTES;
             case INT64, UINT64, DOUBLE -> Long.BYTES;
             case FLOAT -> Float.BYTES;
-            case STRING -> 16;
+            case INT128, UINT128, STRING -> 16;
             case INTERNAL_ID -> throw new IllegalStateException("not a value type");
           };
     };
@@ -138,7 +135,7 @@ public final class AggregateFunction {
         type != null
             && switch (type) {
               case INT8, INT16, INT32, INT64 -> true;
-              case UINT8, UINT16, UINT32, UINT64 -> kind != AggregateKind.SUM;
+              case UINT8, UINT16, UINT32, UINT64, INT128, UINT128 -> true;
               case BOOL, STRING -> kind == AggregateKind.MIN || kind == AggregateKind.MAX;
               case FLOAT, DOUBLE -> true;
               case INTERNAL_ID -> false;
@@ -263,7 +260,8 @@ public final class AggregateFunction {
         for (int i = 0; i < count; i++) {
           int position = positions[i];
           if (!nullable || argument.isValid(position)) {
-            addWeighted(entries, i, Byte.toUnsignedLong(argument.getByte(position)), multiplicity);
+            addWeightedUnsigned(
+                entries, i, Byte.toUnsignedLong(argument.getByte(position)), multiplicity);
           }
         }
       }
@@ -271,7 +269,7 @@ public final class AggregateFunction {
         for (int i = 0; i < count; i++) {
           int position = positions[i];
           if (!nullable || argument.isValid(position)) {
-            addWeighted(
+            addWeightedUnsigned(
                 entries, i, Short.toUnsignedLong(argument.getShort(position)), multiplicity);
           }
         }
@@ -280,7 +278,7 @@ public final class AggregateFunction {
         for (int i = 0; i < count; i++) {
           int position = positions[i];
           if (!nullable || argument.isValid(position)) {
-            addWeighted(
+            addWeightedUnsigned(
                 entries, i, Integer.toUnsignedLong(argument.getInt(position)), multiplicity);
           }
         }
@@ -290,6 +288,21 @@ public final class AggregateFunction {
           int position = positions[i];
           if (!nullable || argument.isValid(position)) {
             addWeightedUnsigned(entries, i, argument.getLong(position), multiplicity);
+          }
+        }
+      }
+      case INT128, UINT128 -> {
+        boolean unsigned = valueType == KeyType.UINT128;
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            addWeighted128(
+                entries,
+                i,
+                argument.int128Low(position),
+                argument.int128High(position),
+                multiplicity,
+                unsigned);
           }
         }
       }
@@ -345,12 +358,53 @@ public final class AggregateFunction {
     }
   }
 
-  /** {@code AVG} only: adds the unsigned {@code value} times {@code multiplicity}. */
+  /** Adds the unsigned {@code value} times {@code multiplicity} to the entry's sum and count. */
   private void addWeightedUnsigned(
       AggregateEntries entries, int index, long value, long multiplicity) {
     addUnsignedSum(
         entries, index, value * multiplicity, Math.unsignedMultiplyHigh(value, multiplicity));
-    addCount(entries, index, second, multiplicity);
+    seen(entries, index, multiplicity);
+  }
+
+  /**
+   * Adds the 128-bit {@code (high, low)} times {@code multiplicity} to the entry's sum and count
+   * (change 123); the product is checked first.
+   *
+   * @throws AggregateOverflowException with native's message when the product or the sum leaves the
+   *     range
+   */
+  private void addWeighted128(
+      AggregateEntries entries,
+      int index,
+      long low,
+      long high,
+      long multiplicity,
+      boolean unsigned) {
+    if (multiplicity == 0) {
+      return;
+    }
+    if (unsigned) {
+      if (Int128Math.unsignedMultiplyOverflows(low, high, multiplicity, 0)) {
+        throw new AggregateOverflowException(AggregateOverflowException.UINT128_ADD);
+      }
+      addUnsignedSum(
+          entries,
+          index,
+          Int128Math.multiplyLow(low, multiplicity),
+          Int128Math.multiplyHigh(low, high, multiplicity, 0));
+    } else {
+      addSum(entries, index, low * multiplicity, multiplyHigh128(high, low, multiplicity));
+    }
+    seen(entries, index, multiplicity);
+  }
+
+  /** Marks a {@code SUM} seen, or counts {@code multiplicity} rows of an {@code AVG}. */
+  private void seen(AggregateEntries entries, int index, long multiplicity) {
+    if (kind == AggregateKind.SUM) {
+      setBit(entries, index, second);
+    } else {
+      addCount(entries, index, second, multiplicity);
+    }
   }
 
   /**
@@ -462,6 +516,23 @@ public final class AggregateFunction {
           }
         }
       }
+      // Change 123: a 128-bit value is added row by row, so overflow is checked in native's order.
+      case INT128, UINT128 -> {
+        boolean unsigned = valueType == KeyType.UINT128;
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || view.isValid(position)) {
+            addWeighted128(
+                entries,
+                index,
+                view.int128Low(position),
+                view.int128High(position),
+                multiplicity,
+                unsigned);
+          }
+        }
+        return;
+      }
       case INT64 -> {
         long high = 0;
         for (int i = 0; i < count; i++) {
@@ -494,7 +565,12 @@ public final class AggregateFunction {
       case BOOL, FLOAT, DOUBLE, STRING, INTERNAL_ID ->
           throw new IllegalStateException(kind + " over " + valueType);
     }
-    addBatch(entries, index, total, total >> 63, valid, multiplicity);
+    // A narrow batch total is non-negative for the unsigned widths, whose sum is unsigned.
+    if (unsignedSum()) {
+      addBatchUnsigned(entries, index, total, 0, valid, multiplicity);
+    } else {
+      addBatch(entries, index, total, total >> 63, valid, multiplicity);
+    }
   }
 
   /** Adds a signed 128-bit batch total of {@code valid} rows times {@code multiplicity}. */
@@ -514,9 +590,9 @@ public final class AggregateFunction {
   }
 
   /**
-   * {@code AVG} only: adds an unsigned 128-bit batch total of {@code valid} rows times {@code
-   * multiplicity}. The rows' count is checked first; once it is below 2^63 the product is below
-   * 2^127.
+   * Adds an unsigned 128-bit batch total of {@code valid} rows times {@code multiplicity}. The
+   * rows' count is checked first; once it is below 2^63 the product of a batch total below 2^64 per
+   * row is below 2^127.
    */
   private void addBatchUnsigned(
       AggregateEntries entries, int index, long low, long high, long valid, long multiplicity) {
@@ -526,7 +602,11 @@ public final class AggregateFunction {
     long rows = timesValid(valid, multiplicity);
     long productHigh = high * multiplicity + Math.unsignedMultiplyHigh(low, multiplicity);
     addUnsignedSum(entries, index, low * multiplicity, productHigh);
-    addCount(entries, index, second, rows);
+    if (kind == AggregateKind.SUM) {
+      setBit(entries, index, second);
+    } else {
+      addCount(entries, index, second, rows);
+    }
   }
 
   private static long countInput(
@@ -555,16 +635,11 @@ public final class AggregateFunction {
    * @throws AggregateOverflowException when the product leaves the 128-bit range
    */
   private static long multiplyHigh128(long high, long low, long multiplicity) {
-    long carry = Math.unsignedMultiplyHigh(low, multiplicity);
-    long upper = high * multiplicity;
-    if (Math.multiplyHigh(high, multiplicity) != (upper >> 63)) {
+    long multiplicityHigh = multiplicity >> 63;
+    if (Int128Math.multiplyOverflows(low, high, multiplicity, multiplicityHigh)) {
       throw new AggregateOverflowException(AggregateOverflowException.INT128_ADD);
     }
-    long result = upper + carry;
-    if (result < upper) {
-      throw new AggregateOverflowException(AggregateOverflowException.INT128_ADD);
-    }
-    return result;
+    return Int128Math.multiplyHigh(low, high, multiplicity, multiplicityHigh);
   }
 
   private static void requireMultiplicity(long multiplicity) {
@@ -592,8 +667,9 @@ public final class AggregateFunction {
           addFloating(entries, index, Double.longBitsToDouble(value), 1);
         } else if (valueType == KeyType.FLOAT) {
           addFloating(entries, index, Float.intBitsToFloat((int) value), 1);
-        } else if (valueType == KeyType.UINT64) {
-          addWeightedUnsigned(entries, index, value, 1);
+        } else if (unsignedSum()) {
+          addWeightedUnsigned(
+              entries, index, valueType == KeyType.UINT64 ? value : extended(value), 1);
         } else {
           addWeighted(entries, index, extended(value), 1);
         }
@@ -612,9 +688,26 @@ public final class AggregateFunction {
           case FLOAT -> offerFloat(entries, index, Float.intBitsToFloat((int) value));
           case DOUBLE -> offerDouble(entries, index, Double.longBitsToDouble(value));
           case STRING -> throw new IllegalStateException("a STRING value is added with addString");
+          case INT128, UINT128 ->
+              throw new IllegalStateException("a 128-bit value is added with addInt128");
           case INTERNAL_ID -> throw new IllegalStateException(kind + " over " + valueType);
         }
       }
+    }
+  }
+
+  /**
+   * Adds one non-null 128-bit argument value with multiplicity 1, as {@link #addValue} does for the
+   * narrower types (change 123).
+   *
+   * @throws AggregateOverflowException when a count or a sum leaves its range
+   */
+  public void addInt128(AggregateEntries entries, int index, long low, long high) {
+    switch (kind) {
+      case COUNT_STAR -> throw new IllegalStateException("COUNT_STAR has no distinct form");
+      case COUNT -> addCount(entries, index, first, 1);
+      case SUM, AVG -> addWeighted128(entries, index, low, high, 1, valueType == KeyType.UINT128);
+      case MIN, MAX -> offerInt128(entries, index, low, high);
     }
   }
 
@@ -630,7 +723,7 @@ public final class AggregateFunction {
       case UINT8 -> value & 0xFFL;
       case UINT16 -> value & 0xFFFFL;
       case UINT32 -> value & 0xFFFF_FFFFL;
-      case BOOL, UINT64, FLOAT, DOUBLE, STRING, INTERNAL_ID ->
+      case BOOL, UINT64, INT128, UINT128, FLOAT, DOUBLE, STRING, INTERNAL_ID ->
           throw new IllegalStateException(kind + " over " + valueType);
     };
   }
@@ -668,6 +761,9 @@ public final class AggregateFunction {
         }
         if (floatingSum()) {
           writeSum(target, to, readSum(target, to) + readSum(source, from));
+        } else if (unsignedSum()) {
+          addUnsignedSum(
+              target, to, readInt128(source, from, first, 0), readInt128(source, from, first, 8));
         } else {
           addSum(
               target, to, readInt128(source, from, first, 0), readInt128(source, from, first, 8));
@@ -706,11 +802,11 @@ public final class AggregateFunction {
     return valueType == KeyType.FLOAT || valueType == KeyType.DOUBLE;
   }
 
-  /** Whether the 128-bit sum is unsigned: an {@code AVG} over an unsigned width. */
+  /** Whether the 128-bit sum is unsigned: a {@code SUM} or {@code AVG} over an unsigned type. */
   private boolean unsignedSum() {
     return switch (valueType) {
-      case UINT8, UINT16, UINT32, UINT64 -> true;
-      case BOOL, INT8, INT16, INT32, INT64, FLOAT, DOUBLE, STRING, INTERNAL_ID -> false;
+      case UINT8, UINT16, UINT32, UINT64, UINT128 -> true;
+      case BOOL, INT8, INT16, INT32, INT64, INT128, FLOAT, DOUBLE, STRING, INTERNAL_ID -> false;
     };
   }
 
@@ -768,6 +864,9 @@ public final class AggregateFunction {
           case INT32, UINT32 -> out.setInt(row, readInt(entries, index, first));
           case INT64, UINT64, DOUBLE -> out.setLong(row, readLong(entries, index, first));
           case FLOAT -> out.setInt(row, readInt(entries, index, first));
+          case INT128, UINT128 ->
+              out.setInt128(
+                  row, readInt128(entries, index, first, 0), readInt128(entries, index, first, 8));
           case STRING ->
               throw new IllegalStateException("a STRING result is copied with copyString");
           case INTERNAL_ID -> throw new IllegalStateException(kind + " over " + valueType);
@@ -907,6 +1006,14 @@ public final class AggregateFunction {
           }
         }
       }
+      case INT128, UINT128 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            offerInt128(entries, i, argument.int128Low(position), argument.int128High(position));
+          }
+        }
+      }
       case INTERNAL_ID -> throw new IllegalStateException(kind + " over " + valueType);
     }
   }
@@ -1012,6 +1119,14 @@ public final class AggregateFunction {
           }
         }
       }
+      case INT128, UINT128 -> {
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || view.isValid(position)) {
+            offerInt128(entries, index, view.int128Low(position), view.int128High(position));
+          }
+        }
+      }
       case INTERNAL_ID -> throw new IllegalStateException(kind + " over " + valueType);
     }
   }
@@ -1050,6 +1165,31 @@ public final class AggregateFunction {
             : ComparisonDefinitions.greaterThanInt32(value, readInt(entries, index, first)))) {
       writeInt(entries, index, first, value);
     }
+    setBit(entries, index, second);
+  }
+
+  /** Change 123: the comparison definitions of the value's signedness, high word first. */
+  private void offerInt128(AggregateEntries entries, int index, long low, long high) {
+    if (bit(entries, index, second)) {
+      long storedLow = readInt128(entries, index, first, 0);
+      long storedHigh = readInt128(entries, index, first, 8);
+      boolean unsigned = valueType == KeyType.UINT128;
+      boolean wins =
+          kind == AggregateKind.MIN
+              ? unsigned
+                  ? Int128Definitions.lessThanUInt128(low, high, storedLow, storedHigh)
+                  : Int128Definitions.lessThanInt128(low, high, storedLow, storedHigh)
+              : unsigned
+                  ? Int128Definitions.greaterThanUInt128(low, high, storedLow, storedHigh)
+                  : Int128Definitions.greaterThanInt128(low, high, storedLow, storedHigh);
+      if (!wins) {
+        return;
+      }
+    }
+    MemorySegment region = entries.regions[index];
+    long at = column(entries, index, first) + (entries.rows[index] << 4);
+    region.set(NativeLayouts.LE_LONG, at, low);
+    region.set(NativeLayouts.LE_LONG, at + 8, high);
     setBit(entries, index, second);
   }
 
@@ -1161,6 +1301,9 @@ public final class AggregateFunction {
       case UINT16 -> offerUInt16(target, to, readShort(source, from, first));
       case UINT32 -> offerUInt32(target, to, readInt(source, from, first));
       case UINT64 -> offerUInt64(target, to, readLong(source, from, first));
+      case INT128, UINT128 ->
+          offerInt128(
+              target, to, readInt128(source, from, first, 0), readInt128(source, from, first, 8));
       case FLOAT -> offerFloat(target, to, Float.intBitsToFloat(readInt(source, from, first)));
       case DOUBLE ->
           offerDouble(target, to, Double.longBitsToDouble(readLong(source, from, first)));
@@ -1347,19 +1490,20 @@ public final class AggregateFunction {
 
   /**
    * Adds the unsigned 128-bit {@code (high, low)} to the entry's {@code uint128} sum in the first
-   * column. It cannot overflow: an unsigned sum stays below 2^127 (see the class comment).
+   * column.
+   *
+   * @throws AggregateOverflowException with native's message when the sum passes 2^128 - 1
    */
   private void addUnsignedSum(AggregateEntries entries, int index, long low, long high) {
     MemorySegment region = entries.regions[index];
     long at = column(entries, index, first) + (entries.rows[index] << 4);
     long sumLow = region.get(NativeLayouts.LE_LONG, at);
-    long nextLow = sumLow + low;
-    long nextHigh =
-        region.get(NativeLayouts.LE_LONG, at + 8)
-            + high
-            + (Long.compareUnsigned(nextLow, sumLow) < 0 ? 1 : 0);
-    region.set(NativeLayouts.LE_LONG, at, nextLow);
-    region.set(NativeLayouts.LE_LONG, at + 8, nextHigh);
+    long sumHigh = region.get(NativeLayouts.LE_LONG, at + 8);
+    if (Int128Math.unsignedAddOverflows(sumLow, sumHigh, low, high)) {
+      throw new AggregateOverflowException(AggregateOverflowException.UINT128_ADD);
+    }
+    region.set(NativeLayouts.LE_LONG, at, Int128Math.addLow(sumLow, low));
+    region.set(NativeLayouts.LE_LONG, at + 8, Int128Math.addHigh(sumLow, sumHigh, low, high));
   }
 
   /**
@@ -1373,13 +1517,10 @@ public final class AggregateFunction {
     long at = column(entries, index, first) + (entries.rows[index] << 4);
     long sumLow = region.get(NativeLayouts.LE_LONG, at);
     long sumHigh = region.get(NativeLayouts.LE_LONG, at + 8);
-    long nextLow = sumLow + low;
-    long nextHigh = sumHigh + high + (Long.compareUnsigned(nextLow, sumLow) < 0 ? 1 : 0);
-    // A signed 128-bit overflow: both operands share a sign the result does not have.
-    if (((sumHigh ^ nextHigh) & (high ^ nextHigh)) < 0) {
+    if (Int128Math.addOverflows(sumLow, sumHigh, low, high)) {
       throw new AggregateOverflowException(AggregateOverflowException.INT128_ADD);
     }
-    region.set(NativeLayouts.LE_LONG, at, nextLow);
-    region.set(NativeLayouts.LE_LONG, at + 8, nextHigh);
+    region.set(NativeLayouts.LE_LONG, at, Int128Math.addLow(sumLow, low));
+    region.set(NativeLayouts.LE_LONG, at + 8, Int128Math.addHigh(sumLow, sumHigh, low, high));
   }
 }

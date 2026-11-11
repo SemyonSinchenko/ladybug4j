@@ -208,12 +208,16 @@ Each switch over the key type, the value form, or a byte width in the hash table
 Nested key admission SHALL resolve complete ordered child schemas once at construction through the shared key-admission boundary. Equality SHALL require the same parameterized schema. A nested physical type ID alone SHALL not supply child semantics. Stored/probe, probe/probe and stored/stored comparisons SHALL reuse one nested traversal and the same leaf definitions.
 
 #### Scenario: Schema mismatch
-- **WHEN** keys have equal leaf bytes but different array sizes, field names, field order or union member declarations
+- **WHEN** keys have equal leaf bytes but different array sizes, field names, field order, union member declarations, or decimal precisions or scales
 - **THEN** they cannot compare equal or be probed as interchangeable schemas
 
 #### Scenario: Unsupported key leaf
-- **WHEN** a nested key contains an unsupported hash leaf, such as INT128, an empty STRUCT, or a NODE, REL or path semantic type
+- **WHEN** a nested key contains an unsupported hash leaf, such as UUID, an empty STRUCT, or a NODE, REL or path semantic type
 - **THEN** admission fails with the stable key diagnostic before allocation and all hash/equality entry points reject the same schema
+
+#### Scenario: Exact numeric key leaves
+- **WHEN** a nested key `STRUCT(a INT128, b DECIMAL(9, 2))[]` is admitted and used for grouping
+- **THEN** admission succeeds, and hashing and equality use the 128-bit and `INT32` leaf definitions
 
 ### Requirement: Native nested key semantics
 Lists and arrays SHALL hash by folding child hashes left to right from the native null hash. Structs SHALL fold from their first field hash in declaration order. Equality SHALL compare lengths and corresponding children, treating nested nulls as equal. Dense unions SHALL preserve native tagged-struct semantics, including null inactive members. Existing leaf and top-level null-key policies SHALL remain unchanged.

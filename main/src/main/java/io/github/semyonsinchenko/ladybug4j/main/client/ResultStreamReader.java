@@ -23,7 +23,8 @@ import org.apache.arrow.vector.types.pojo.Schema;
  * buffer, or one the export allocated; a nested column's buffers are the bounded ranges its
  * publication names, node by node in schema preorder. Arrays are loaded through the reader's one
  * reused root and loader; producing one allocates no native memory beyond its packed Boolean
- * bitmaps and a constant number of objects per column and per nested schema node.
+ * bitmaps and widened decimal values, and a constant number of objects per column and per nested
+ * schema node.
  *
  * <p>A failure of the source becomes an {@link IOException} whose text starts with the failure's
  * stable diagnostic; Arrow Java's stream exporter reports it as {@code get_next} error {@code EIO}
@@ -36,7 +37,7 @@ final class ResultStreamReader extends ArrowReader {
 
   /** How one column's buffers become Arrow buffers. */
   enum Layout {
-    /** {@code decimal128(38, 0)}: validity and 16-byte values. */
+    /** {@code decimal128(p, s)}, {@code INT128} included: validity and 16-byte values. */
     FIXED_16,
     /** {@code int64}, {@code uint64}, or {@code float64}: validity and 8-byte values. */
     FIXED_8,

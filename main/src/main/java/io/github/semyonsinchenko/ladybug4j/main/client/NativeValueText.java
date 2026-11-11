@@ -1,6 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.main.client;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
@@ -13,13 +15,14 @@ import java.util.List;
 /**
  * Native {@code v0.22.1} value text ({@code ValueVector} to-string rendering, as {@code
  * arrow_row_batch.cpp} puts it into conversion errors) for the query-admitted types: integers in
- * decimal (unsigned ones as unsigned), floating point in C {@code %f} form ({@link #appendFixed}),
- * Booleans as {@code True}/{@code False}, dates as {@code YYYY-MM-DD}, strings as their text,
- * internal IDs as {@code table:offset}, lists as {@code [a,b]}, structs as {@code {a: 1, b: x}},
- * maps as {@code {k=v, k2=v2}}, a union as its active value, a node as {@code {_ID: 0:1, _LABEL: A,
- * id: 2}} and a relationship as {@code (0:0)-{_LABEL: R, _ID: 2:0, w: 5}->(1:0)}, both without
- * their null properties, and a null as the empty text. Used on failure paths and by tests that
- * compare results with native shell captures; it allocates freely.
+ * decimal (unsigned ones as unsigned, {@code INT128} and {@code UINT128} included), decimals with
+ * their point {@code scale} digits from the end ({@code 0.05}, {@code -1.50}), floating point in C
+ * {@code %f} form ({@link #appendFixed}), Booleans as {@code True}/{@code False}, dates as {@code
+ * YYYY-MM-DD}, strings as their text, internal IDs as {@code table:offset}, lists as {@code [a,b]},
+ * structs as {@code {a: 1, b: x}}, maps as {@code {k=v, k2=v2}}, a union as its active value, a
+ * node as {@code {_ID: 0:1, _LABEL: A, id: 2}} and a relationship as {@code (0:0)-{_LABEL: R, _ID:
+ * 2:0, w: 5}->(1:0)}, both without their null properties, and a null as the empty text. Used on
+ * failure paths and by tests that compare results with native shell captures; it allocates freely.
  *
  * <p>Lifetime: stateless utility.
  */
@@ -48,6 +51,10 @@ final class NativeValueText {
       case UINT32 -> out.append(Integer.toUnsignedString(view.getInt(row)));
       case UINT16 -> out.append(Short.toUnsignedInt(view.getShort(row)));
       case UINT8 -> out.append(Byte.toUnsignedInt(view.getByte(row)));
+      case INT128 -> out.append(Int128Math.toString(view.int128Low(row), view.int128High(row)));
+      case UINT128 ->
+          out.append(Int128Math.toUnsignedString(view.int128Low(row), view.int128High(row)));
+      case DECIMAL -> appendDecimal(out, view, row, type);
       case DOUBLE -> appendFixed(out, view.getDouble(row));
       // Native promotes a FLOAT to double before formatting; the widening is exact.
       case FLOAT -> appendFixed(out, view.getFloat(row));
@@ -130,15 +137,12 @@ final class NativeValueText {
         out.append(')');
       }
       case ANY,
-          INT128,
           TIMESTAMP,
           TIMESTAMP_SEC,
           TIMESTAMP_MS,
           TIMESTAMP_NS,
           TIMESTAMP_TZ,
           INTERVAL,
-          DECIMAL,
-          UINT128,
           BLOB,
           POINTER,
           UUID,
@@ -171,6 +175,28 @@ final class NativeValueText {
       out.append(fields.get(k).name()).append(": ");
       append(out, child, row, fields.get(k).type());
     }
+  }
+
+  /**
+   * Native {@code DecimalType::insertDecimalPoint} text of a decimal of any physical width: the
+   * scaled integer with a point {@code scale} digits from the end.
+   */
+  private static void appendDecimal(StringBuilder out, VectorView view, int row, LogicalType type) {
+    int scale = ((LogicalType.DecimalTypeInfo) type.extraTypeInfo()).scale();
+    PhysicalTypeId physical = type.physicalType();
+    long low;
+    long high;
+    if (physical == PhysicalTypeId.INT128) {
+      low = view.int128Low(row);
+      high = view.int128High(row);
+    } else {
+      low =
+          physical == PhysicalTypeId.INT64
+              ? view.getLong(row)
+              : physical == PhysicalTypeId.INT32 ? view.getInt(row) : view.getShort(row);
+      high = low >> 63;
+    }
+    out.append(Int128Math.toDecimalString(low, high, scale));
   }
 
   /** Native {@code %f} text; see {@link FloatingText}. */

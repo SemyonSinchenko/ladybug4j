@@ -41,7 +41,9 @@ public final class ResultBatches {
    * {@code Byte[]} for {@code INT8} and {@code UINT8}, {@code Double[]} for {@code DOUBLE}, {@code
    * Float[]} for {@code FLOAT}, {@code Boolean[]} for {@code BOOL}, {@code String[]} for {@code
    * STRING}, {@code InternalId[]} for {@code INTERNAL_ID}, and {@code BigInteger[]} for {@code
-   * INT128}; a {@code null} element is a null cell.
+   * INT128}; a {@code null} element is a null cell. Through {@link #ofTypes}, a decimal holds its
+   * scaled integers in the array of its physical width: {@code Short[]}, {@code Integer[]}, {@code
+   * Long[]} or {@code BigInteger[]}.
    */
   public static List<ResultBatch> of(
       List<String> names,
@@ -91,7 +93,14 @@ public final class ResultBatches {
 
   private static VectorLayout layoutOf(LogicalType type) {
     VectorLayout layout = NestedVectors.layoutOf(type);
-    return layout.isNested() ? layout : nullable(VectorLayouts.of(type.id()));
+    if (layout.isNested()) {
+      return layout;
+    }
+    // A decimal's layout is its physical width's, which only the complete type knows.
+    return nullable(
+        type.id() == LogicalTypeId.DECIMAL
+            ? VectorLayout.forPhysicalType(type.physicalType())
+            : VectorLayouts.of(type.id()));
   }
 
   /**

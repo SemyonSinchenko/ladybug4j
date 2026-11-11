@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelBodies;
 import java.lang.foreign.MemorySegment;
@@ -53,6 +54,18 @@ class KernelDescriptorsTest {
           used.addAll(list);
           continue;
         }
+        if (overload.parameterTypes().contains(LogicalTypeId.DECIMAL)
+            || overload.returnType() == LogicalTypeId.DECIMAL) {
+          // A decimal overload's kernel depends on the precision: one per physical width.
+          List<KernelDescriptor> decimal = decimalDescriptors(overload);
+          assertFalse(decimal.isEmpty(), overload.toString());
+          for (KernelDescriptor descriptor : decimal) {
+            assertEquals(overload.nullRule(), descriptor.nullRule(), overload.toString());
+            assertEquals(overload.vectorCapability(), descriptor.capability(), overload.toString());
+          }
+          used.addAll(decimal);
+          continue;
+        }
         KernelDescriptor descriptor =
             KernelDescriptors.forOverload(overload)
                 .orElseThrow(() -> new AssertionError("no descriptor for " + overload));
@@ -94,7 +107,19 @@ class KernelDescriptorsTest {
             d.implementation() == ScalarImplementation.LABEL
                 || d.implementation() == ScalarImplementation.PATTERN_PACK
                 || d.implementation() == ScalarImplementation.PATH_PACK);
-    assertEquals(Set.copyOf(registered), used, "descriptors without an overload");
+    List<String> withoutOverload = new ArrayList<>();
+    for (KernelDescriptor descriptor : registered) {
+      if (!used.contains(descriptor)) {
+        withoutOverload.add(
+            descriptor.implementation()
+                + ""
+                + descriptor.inputTypes()
+                + "->"
+                + descriptor.outputType());
+      }
+    }
+    assertEquals(List.of(), withoutOverload, "descriptors without an overload");
+    assertTrue(registered.containsAll(used), "overloads resolved to unregistered descriptors");
   }
 
   @Test
@@ -103,10 +128,15 @@ class KernelDescriptorsTest {
         KernelDescriptors.lookup(ScalarImplementation.IS_NOT_NULL, List.of(PhysicalTypeId.STRING))
             .orElseThrow();
     assertEquals(List.of(PhysicalTypeId.ANY), isNotNull.inputTypes());
-    assertTrue(
+    // Change 123: one equality definition serves both 128-bit types.
+    assertEquals(
+        "equalsInt128",
         KernelDescriptors.lookup(
-                ScalarImplementation.EQUALS, List.of(PhysicalTypeId.INT128, PhysicalTypeId.INT128))
-            .isEmpty());
+                ScalarImplementation.EQUALS,
+                List.of(PhysicalTypeId.UINT128, PhysicalTypeId.UINT128))
+            .orElseThrow()
+            .definition()
+            .method());
     // Change 122: "=" over the floating types names the equality bodies change 106 left in place.
     assertEquals(
         "equalsDouble",
@@ -150,6 +180,72 @@ class KernelDescriptorsTest {
     assertEquals(PhysicalTypeId.INT32, minDate.outputType());
   }
 
+  /**
+   * The kernels a decimal overload resolves to through {@link KernelDescriptors#forTypes}: one
+   * decimal type of each physical width, every product width of {@code *}, and both scale
+   * directions of a cast between decimals.
+   */
+  private static List<KernelDescriptor> decimalDescriptors(FunctionOverload overload) {
+    List<LogicalType> widths =
+        List.of(
+            LogicalType.decimal(4, 2),
+            LogicalType.decimal(9, 3),
+            LogicalType.decimal(18, 4),
+            LogicalType.decimal(38, 10));
+    ScalarImplementation implementation = overload.scalarImplementation();
+    List<KernelDescriptor> out = new ArrayList<>();
+    List<LogicalTypeId> parameters = overload.parameterTypes();
+    if (implementation == ScalarImplementation.MULTIPLY) {
+      for (int p1 = 1; p1 <= 38; p1++) {
+        for (int p2 = 1; p1 + p2 + 1 <= 38; p2++) {
+          LogicalType left = LogicalType.decimal(p1, 0);
+          LogicalType right = LogicalType.decimal(p2, 0);
+          out.add(
+              KernelDescriptors.forTypes(
+                      implementation, List.of(left, right), LogicalType.decimal(p1 + p2 + 1, 0))
+                  .orElseThrow(() -> new AssertionError(left + " * " + right)));
+        }
+      }
+      return out;
+    }
+    for (LogicalType decimal : widths) {
+      if (parameters.stream().allMatch(type -> type == LogicalTypeId.DECIMAL)
+          && overload.returnType() == LogicalTypeId.DECIMAL
+          && implementation == ScalarImplementation.CAST_TO_DECIMAL) {
+        LogicalType unscaled = LogicalType.decimal(precision(decimal), 0);
+        for (LogicalType target : widths) {
+          // A target scale at least the source's casts up, a smaller one down.
+          out.add(
+              KernelDescriptors.forTypes(implementation, List.of(unscaled), target).orElseThrow());
+          LogicalType integral = LogicalType.decimal(precision(target), 0);
+          out.add(
+              KernelDescriptors.forTypes(implementation, List.of(decimal), integral).orElseThrow());
+        }
+        continue;
+      }
+      List<LogicalType> inputs = new ArrayList<>();
+      for (LogicalTypeId parameter : parameters) {
+        inputs.add(parameter == LogicalTypeId.DECIMAL ? decimal : LogicalType.of(parameter));
+      }
+      LogicalType output =
+          overload.returnType() == LogicalTypeId.DECIMAL
+              ? decimal
+              : LogicalType.of(overload.returnType());
+      out.add(
+          KernelDescriptors.forTypes(implementation, inputs, output)
+              .orElseThrow(() -> new AssertionError("no kernel for " + overload + " " + inputs)));
+    }
+    return out;
+  }
+
+  private static int precision(LogicalType type) {
+    return ((LogicalType.DecimalTypeInfo) type.extraTypeInfo()).precision();
+  }
+
+  private static int scale(LogicalType type) {
+    return ((LogicalType.DecimalTypeInfo) type.extraTypeInfo()).scale();
+  }
+
   /** A semantic change to a kernel must bump its version here, visibly. */
   @Test
   void kernelVersionsArePinned() {
@@ -159,8 +255,13 @@ class KernelDescriptorsTest {
           .append(descriptor.implementation())
           .append(descriptor.inputTypes())
           .append(" -> v")
-          .append(descriptor.kernelVersion())
-          .append('\n');
+          .append(descriptor.kernelVersion());
+      // The decimal kernels share inputs and differ in their result width.
+      if (!descriptor.definition().isNone()
+          && descriptor.definition().owner().equals("DecimalDefinitions")) {
+        actual.append(' ').append(descriptor.outputType());
+      }
+      actual.append('\n');
     }
     StringBuilder expected = new StringBuilder();
     for (String comparison :
@@ -359,7 +460,99 @@ class KernelDescriptorsTest {
         expected.append(aggregate).append("[" + type + "] -> v1\n");
       }
     }
-    expected.append("bodies=da3f28cec114d79fdd05245fbdccd3f85b5772be339ea80949d8dedba316f291\n");
+    // Change 123 appends the exact numeric kernels; every earlier line above is unchanged.
+    List<String> wide = List.of("INT128", "UINT128");
+    for (String comparison :
+        List.of(
+            "EQUALS",
+            "NOT_EQUALS",
+            "LESS_THAN",
+            "LESS_THAN_EQUALS",
+            "GREATER_THAN",
+            "GREATER_THAN_EQUALS")) {
+      for (String type : wide) {
+        expected.append(comparison).append("[" + type + ", " + type + "] -> v1\n");
+      }
+    }
+    for (String type : wide) {
+      for (String arithmetic : List.of("ADD", "SUBTRACT", "MULTIPLY", "DIVIDE", "MODULO")) {
+        expected.append(arithmetic).append("[" + type + ", " + type + "] -> v1\n");
+      }
+      expected.append("NEGATE[" + type + "] -> v1\n");
+    }
+    List<String> numeric = new ArrayList<>(integerWidths);
+    numeric.addAll(List.of("INT128", "UINT128", "FLOAT", "DOUBLE"));
+    for (String target : wide) {
+      for (String source : numeric) {
+        expected.append("CAST_TO_" + target + "[" + source + "] -> v1\n");
+      }
+    }
+    for (String source : wide) {
+      for (String target : integerWidths) {
+        expected.append("CAST_TO_" + target + "[" + source + "] -> v1\n");
+      }
+      expected.append("CAST_TO_FLOAT[" + source + "] -> v1\n");
+      expected.append("CAST_TO_DOUBLE[" + source + "] -> v1\n");
+    }
+    List<String> decimalWidths = List.of("INT16", "INT32", "INT64", "INT128");
+    for (String arithmetic : List.of("DECIMAL_ADD", "DECIMAL_SUBTRACT")) {
+      for (String width : decimalWidths) {
+        expected.append(arithmetic).append("[" + width + ", " + width + "] -> v1 " + width + "\n");
+      }
+    }
+    for (String pair :
+        List.of(
+            "INT16, INT16] -> INT16",
+            "INT16, INT16] -> INT32",
+            "INT16, INT32] -> INT32",
+            "INT16, INT32] -> INT64",
+            "INT16, INT64] -> INT64",
+            "INT16, INT64] -> INT128",
+            "INT16, INT128] -> INT128",
+            "INT32, INT16] -> INT32",
+            "INT32, INT16] -> INT64",
+            "INT32, INT32] -> INT64",
+            "INT32, INT32] -> INT128",
+            "INT32, INT64] -> INT64",
+            "INT32, INT64] -> INT128",
+            "INT32, INT128] -> INT128",
+            "INT64, INT16] -> INT64",
+            "INT64, INT16] -> INT128",
+            "INT64, INT32] -> INT64",
+            "INT64, INT32] -> INT128",
+            "INT64, INT64] -> INT128",
+            "INT64, INT128] -> INT128",
+            "INT128, INT16] -> INT128",
+            "INT128, INT32] -> INT128",
+            "INT128, INT64] -> INT128")) {
+      expected.append("DECIMAL_MULTIPLY[" + pair.replace("] -> ", "] -> v1 ") + "\n");
+    }
+    for (String source : numeric) {
+      for (String width : decimalWidths) {
+        expected.append("CAST_TO_DECIMAL[" + source + "] -> v1 " + width + "\n");
+      }
+    }
+    for (String rescale : List.of("DECIMAL_UPSCALE", "DECIMAL_DOWNSCALE")) {
+      for (String source : decimalWidths) {
+        for (String width : decimalWidths) {
+          expected.append(rescale + "[" + source + "] -> v1 " + width + "\n");
+        }
+      }
+    }
+    for (String source : decimalWidths) {
+      for (String target : numeric) {
+        expected.append("CAST_FROM_DECIMAL[" + source + "] -> v1 " + target + "\n");
+      }
+    }
+    for (String type : wide) {
+      for (String aggregate : List.of("COUNT", "SUM", "AVG", "MIN", "MAX")) {
+        expected.append(aggregate).append("[" + type + "] -> v1\n");
+      }
+    }
+    for (String type : List.of("UINT64", "UINT32", "UINT16", "UINT8")) {
+      expected.append("SUM[" + type + "] -> v1\n");
+    }
+    expected.append("bodies=96ef3d29651dc3eb941795bc3d93ba604758ae2a2a110c2b98f18228f0df5deb\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }
@@ -419,12 +612,14 @@ class KernelDescriptorsTest {
               parameters.add(long.class);
               parameters.add(long.class);
             }
+            case INT128, UINT128 -> {
+              parameters.add(long.class);
+              parameters.add(long.class);
+            }
             case ANY -> throw new AssertionError("ANY input outside IS_NOT_NULL: " + descriptor);
-            case INT128,
-                INTERVAL,
+            case INTERVAL,
                 ALP_EXCEPTION_FLOAT,
                 ALP_EXCEPTION_DOUBLE,
-                UINT128,
                 JSON,
                 LIST,
                 ARRAY,
@@ -433,6 +628,22 @@ class KernelDescriptorsTest {
                 throw new AssertionError("unexpected definition input type " + type);
           }
         }
+      }
+      for (int i = 0; i < descriptor.constants().size(); i++) {
+        parameters.add(long.class);
+      }
+      if (descriptor.wideOutput()) {
+        // A 128-bit result is a pure low-word definition and a high-word one with the sink.
+        String name = descriptor.definition().method();
+        Method low = owner.getMethod(name + "Low", parameters.toArray(Class<?>[]::new));
+        assertEquals(long.class, low.getReturnType(), descriptor.toString());
+        if (descriptor.errorBehavior() != ErrorBehavior.NEVER) {
+          parameters.add(ErrorSink.class);
+        }
+        Method high = owner.getMethod(name + "High", parameters.toArray(Class<?>[]::new));
+        assertEquals(long.class, high.getReturnType(), descriptor.toString());
+        assertTrue(Modifier.isStatic(low.getModifiers()) && Modifier.isStatic(high.getModifiers()));
+        continue;
       }
       if (descriptor.errorBehavior() != ErrorBehavior.NEVER) {
         parameters.add(ErrorSink.class);

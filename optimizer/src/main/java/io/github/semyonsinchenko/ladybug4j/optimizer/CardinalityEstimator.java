@@ -441,6 +441,8 @@ public final class CardinalityEstimator {
       case BoundValue.NullValue _,
           BoundValue.BooleanValue _,
           BoundValue.Int128Value _,
+          BoundValue.Uint128Value _,
+          BoundValue.DecimalValue _,
           BoundValue.StringValue _,
           BoundValue.StringListValue _ ->
           Double.NaN;

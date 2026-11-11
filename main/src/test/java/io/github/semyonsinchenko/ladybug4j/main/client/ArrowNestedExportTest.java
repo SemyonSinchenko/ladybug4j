@@ -361,12 +361,13 @@ class ArrowNestedExportTest {
       assertEquals(null, ArrowExport.mapping(id));
     }
     for (LogicalType type :
+        // Change 123, I17: nested UINT128 and DECIMAL leaves have no export.
         List.of(
-            LogicalType.list(LogicalType.of(LogicalTypeId.INT128)),
-            LogicalType.list(LogicalType.list(LogicalType.of(LogicalTypeId.INT128))),
+            LogicalType.list(LogicalType.of(LogicalTypeId.UINT128)),
+            LogicalType.list(LogicalType.list(LogicalType.decimal(38, 2))),
             LogicalType.struct(
-                List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.INT128)))),
-            LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.INT128)),
+                List.of(new LogicalType.StructField("a", LogicalType.decimal(4, 1)))),
+            LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.UINT128)),
             LogicalType.union(
                 List.of(
                     new LogicalType.StructField("a", LogicalType.INT64),
@@ -383,6 +384,13 @@ class ArrowNestedExportTest {
             LogicalType.struct(List.of(new LogicalType.StructField("a", LogicalType.INT64))),
             LogicalType.map(LogicalType.STRING, LogicalType.INT64),
             LogicalType.union(List.of(new LogicalType.StructField("a", LogicalType.INT64)))));
+    // Change 123: INT128 leaves export inside nested shapes, as the same 16 bytes.
+    ArrowExport.requireExportable(
+        List.of("l", "s"),
+        List.of(
+            LogicalType.list(LogicalType.of(LogicalTypeId.INT128)),
+            LogicalType.struct(
+                List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.INT128))))));
     // Change 122: floating leaves export inside nested shapes.
     ArrowExport.requireExportable(
         List.of("d", "f", "s", "m"),

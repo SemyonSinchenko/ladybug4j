@@ -37,6 +37,10 @@ final class Capabilities {
           NodeClass.UNSUPPORTED,
           "CASE result is an internal ID, which generated stages do not write");
     }
+    // Change 123, design D6: a CASE selects one local per value, so a two-word result stays scalar.
+    if (type == PhysicalTypeId.INT128 || type == PhysicalTypeId.UINT128) {
+      return new Classification(NodeClass.UNSUPPORTED, "CASE result is a 128-bit value");
+    }
     if (type != PhysicalTypeId.BOOL && !GeneratedRegionStage.isFixedWidthValue(type)) {
       return new Classification(NodeClass.UNSUPPORTED, "CASE result is not fixed-width");
     }

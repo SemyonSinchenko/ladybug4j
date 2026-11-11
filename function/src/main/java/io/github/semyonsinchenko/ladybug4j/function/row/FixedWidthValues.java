@@ -271,10 +271,11 @@ public final class FixedWidthValues {
   }
 
   /**
-   * Encodes the 8-, 4-, 2- and 1-byte integer order keys of {@code positions} into {@code records},
-   * each at {@code at + i * stride}: the null byte, then the big-endian value, sign-flipped for a
-   * signed type and unchanged for an {@code unsigned} one, all inverted when {@code desc}. The
-   * width and signedness are dispatched once per call; each case is one primitive loop.
+   * Encodes the 16-, 8-, 4-, 2- and 1-byte integer order keys of {@code positions} into {@code
+   * records}, each at {@code at + i * stride}: the null byte, then the big-endian value,
+   * sign-flipped for a signed type and unchanged for an {@code unsigned} one, all inverted when
+   * {@code desc}. The width and signedness are dispatched once per call; each case is one primitive
+   * loop.
    */
   public static void encodeOrderKeys(
       ValueForm form,
@@ -412,7 +413,35 @@ public final class FixedWidthValues {
           }
         }
       }
-      case FIXED_16, BOOLEAN, UTF8, INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
+      // Change 123: the high word, then the low word, both big-endian; INT128 flips the sign.
+      case FIXED_16 -> {
+        long mask = desc ? -1L : 0L;
+        for (int i = 0; i < count; i++, at += stride) {
+          int position = positions[i];
+          if (view.mayHaveNulls() && !view.isValid(position)) {
+            records.set(ValueLayout.JAVA_BYTE, at, (byte) ~flag);
+            records.set(BE_LONG, at + 1, ~mask);
+            records.set(BE_LONG, at + 9, ~mask);
+          } else {
+            long low = view.int128Low(position);
+            long high = view.int128High(position);
+            records.set(ValueLayout.JAVA_BYTE, at, flag);
+            records.set(
+                BE_LONG,
+                at + 1,
+                unsigned
+                    ? OrderKeyDefinitions.normalizeUInt128High(high, mask)
+                    : OrderKeyDefinitions.normalizeInt128High(high, mask));
+            records.set(
+                BE_LONG,
+                at + 9,
+                unsigned
+                    ? OrderKeyDefinitions.normalizeUInt128Low(low, mask)
+                    : OrderKeyDefinitions.normalizeInt128Low(low, mask));
+          }
+        }
+      }
+      case BOOLEAN, UTF8, INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
           throw new IllegalArgumentException("no order key for " + form);
     }
   }

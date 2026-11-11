@@ -340,7 +340,7 @@ When a session method maps an unexpected throwable to the internal client error,
 - **THEN** the caller receives the internal client error without a stack trace in its message, and the engine log contains the exception's type, message, and stack trace
 
 ### Requirement: Parameter sets
-A session SHALL create parameter sets as handles validated like result handles. Typed setters SHALL store a value under a non-empty name: untyped null, `BOOL`, `INT64`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `DOUBLE`, `FLOAT`, `DATE` as days since the epoch, or `STRING`. A narrow or unsigned setter SHALL reject a value outside its type's range with the invalid-argument client error; the `UINT64` setter SHALL take the value's 64 bits. The `DOUBLE` and `FLOAT` setters SHALL take a Java `double` and `float` and keep every value, NaN and infinities included, bit for bit. Setting a name again replaces its value. Prepare SHALL take a parameter set handle, or zero for none, and SHALL consume a non-zero set whether preparation succeeds or fails.
+A session SHALL create parameter sets as handles validated like result handles. Typed setters SHALL store a value under a non-empty name: untyped null, `BOOL`, `INT64`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `INT128` as its two 64-bit words, `DECIMAL(p, s)` as the two words of its scaled integer with its precision and scale, `DOUBLE`, `FLOAT`, `DATE` as days since the epoch, or `STRING`. A narrow or unsigned setter SHALL reject a value outside its type's range with the invalid-argument client error; the `UINT64` setter SHALL take the value's 64 bits. The decimal setter SHALL reject an invalid precision or scale, or a scaled integer whose magnitude reaches `10^p`. The `DOUBLE` and `FLOAT` setters SHALL take a Java `double` and `float` and keep every value, NaN and infinities included, bit for bit. Setting a name again replaces its value. Prepare SHALL take a parameter set handle, or zero for none, and SHALL consume a non-zero set whether preparation succeeds or fails.
 
 #### Scenario: Prepare with a parameter set
 - **WHEN** a set holds `id` as an `INT64`, and `MATCH (p:Person) WHERE p.ID = $id RETURN p.ID` is prepared with it and run
@@ -354,6 +354,10 @@ A session SHALL create parameter sets as handles validated like result handles. 
 - **WHEN** a set holds `d` as `DOUBLE` -0.0, `n` as `DOUBLE` NaN and `f` as `FLOAT` 0.1, and `RETURN $d, $n, $f` is prepared with it and run
 - **THEN** the columns are typed `DOUBLE`, `DOUBLE` and `FLOAT` and hold those exact bit patterns
 
+#### Scenario: Exact numeric setters
+- **WHEN** a set holds `b` as `INT128` `-2^127` and `d` as `DECIMAL(5, 2)` -123.45, and `RETURN $b, $d` is prepared with it and run
+- **THEN** the columns are typed `INT128` and `DECIMAL(5, 2)` and hold those exact values
+
 #### Scenario: Failed prepare consumes the set
 - **WHEN** a query with a syntax error is prepared with a parameter set
 - **THEN** preparation fails with the native parser error, no result handle is created, and the set handle is stale
@@ -363,7 +367,7 @@ A session SHALL create parameter sets as handles validated like result handles. 
 - **THEN** preparation succeeds as before, and a query with a parameter fails with the missing-parameter binder error
 
 #### Scenario: Invalid setter arguments
-- **WHEN** a setter is called with an empty or null name, a string value that is not valid UTF-16, or a narrow or unsigned value outside its type's range
+- **WHEN** a setter is called with an empty or null name, a string value that is not valid UTF-16, a narrow or unsigned value outside its type's range, or a decimal with precision 39, scale above its precision, or scaled integer 10^5 at precision 5
 - **THEN** the call fails with the invalid-argument client error and the set is unchanged
 
 #### Scenario: Wrong handle kind
@@ -378,7 +382,7 @@ Closing a parameter set that no prepare consumed SHALL remove it from the table.
 - **THEN** later calls with its handle fail with the stale-handle client error
 
 ### Requirement: Java connection parameters
-`Connection` SHALL prepare, execute and query with an immutable typed parameter-value object that maps names to untyped null, `BOOL`, `INT64`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `DOUBLE`, `FLOAT`, `DATE` or `STRING` values. Values given at prepare SHALL bind the statement and be its defaults. Values given at execute SHALL override the defaults for that execution only.
+`Connection` SHALL prepare, execute and query with an immutable typed parameter-value object that maps names to untyped null, `BOOL`, `INT64`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `INT128` from a `BigInteger`, `DECIMAL` from a `BigDecimal`, `DOUBLE`, `FLOAT`, `DATE` or `STRING` values. A `BigDecimal` SHALL take scale `max(scale, 0)` and precision `max(digits, scale, 1)`, where `digits` counts the digits of its scaled integer at that scale, and SHALL be rejected above precision 38; a `BigInteger` outside the `INT128` range SHALL be rejected. Values given at prepare SHALL bind the statement and be its defaults. Values given at execute SHALL override the defaults for that execution only.
 
 #### Scenario: One statement, many values
 - **WHEN** `MATCH (p:Person) WHERE p.ID = $id RETURN p.ID` is prepared with `id` = 1 and executed with `id` = 1, 2 and 3
@@ -399,6 +403,10 @@ Closing a parameter set that no prepare consumed SHALL remove it from the table.
 #### Scenario: Floating type change plans again
 - **WHEN** `MATCH (a:Person) WHERE a.ID = $x RETURN a.ID` is executed with `x` as an `INT64` and then as a `DOUBLE`
 - **THEN** the second execution plans again over the `DOUBLE` comparison, and both return native's rows
+
+#### Scenario: Decimal parameter types
+- **WHEN** `RETURN $d` is executed with `d` as `new BigDecimal("12.340")`, `new BigDecimal("1E+3")` and `new BigDecimal("0.05")`
+- **THEN** the column types are `DECIMAL(5, 3)`, `DECIMAL(4, 0)` and `DECIMAL(2, 2)`, each holding the exact value, and a change of precision or scale plans again
 
 ### Requirement: Plans follow parameter types
 A prepared statement SHALL reuse its plan for every execution whose parameter types equal those it was planned for. An execution with other types SHALL bind and plan again, with the same errors a fresh prepare would raise, and the statement SHALL keep the newest plan. A statement with a parameter `SKIP` or `LIMIT` SHALL bind and plan for every execution.

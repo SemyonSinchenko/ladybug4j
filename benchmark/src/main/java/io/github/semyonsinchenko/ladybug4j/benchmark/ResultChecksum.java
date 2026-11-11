@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.benchmark;
 
 import java.util.HexFormat;
+import java.util.List;
 import org.apache.arrow.memory.ArrowBuf;
 import org.apache.arrow.vector.BigIntVector;
 import org.apache.arrow.vector.BitVector;
@@ -40,13 +41,26 @@ final class ResultChecksum {
   private static final long FNV_OFFSET_BASIS = 0xcbf29ce484222325L;
   private static final long FNV_PRIME = 0x100000001b3L;
 
+  private static final boolean[] NO_DECIMALS = new boolean[0];
+
   private long[] rowHashes = new long[1024];
+  // Per column, whether it is a logical DECIMAL; INT128 and DECIMAL(38, 0) share decimal128(38, 0).
+  private boolean[] decimalColumns = NO_DECIMALS;
   private long rows;
   private long ordered = K;
   private long unordered;
 
-  /** Starts a new result. */
+  /** Starts a new result without decimal columns. */
   void reset() {
+    reset(NO_DECIMALS);
+  }
+
+  /**
+   * Starts a new result whose column {@code c} is a logical {@code DECIMAL} when {@code
+   * decimalColumns[c]} is set; a {@code decimal128} column past its end is an {@code INT128}.
+   */
+  void reset(boolean[] decimalColumns) {
+    this.decimalColumns = decimalColumns;
     rows = 0;
     ordered = K;
     unordered = 0;
@@ -74,8 +88,9 @@ final class ResultChecksum {
     for (int row = 0; row < count; row++) {
       hashes[row] = K;
     }
-    for (FieldVector vector : root.getFieldVectors()) {
-      addColumn(vector, hashes, count);
+    List<FieldVector> vectors = root.getFieldVectors();
+    for (int c = 0; c < vectors.size(); c++) {
+      addColumn(vectors.get(c), c < decimalColumns.length && decimalColumns[c], hashes, count);
     }
     long s = ordered;
     long u = unordered;
@@ -90,7 +105,7 @@ final class ResultChecksum {
   }
 
   /** Folds the words of {@code vector}'s first {@code count} values into {@code hashes}. */
-  private static void addColumn(FieldVector vector, long[] hashes, int count) {
+  private static void addColumn(FieldVector vector, boolean decimal, long[] hashes, int count) {
     switch (vector) {
       case BigIntVector v -> {
         ArrowBuf data = v.getDataBuffer();
@@ -141,14 +156,20 @@ final class ResultChecksum {
         }
       }
       case DecimalVector v -> {
-        // INT128 crosses as decimal128(38, 0): two little-endian 64-bit halves, low first.
+        // INT128 crosses as decimal128(38, 0) and DECIMAL(p, s) as decimal128(p, s): the scaled
+        // integer in two little-endian 64-bit halves, low first. A decimal's word mixes its scale
+        // in, as the native runner's does.
         ArrowBuf data = v.getDataBuffer();
+        long scale = v.getScale();
         for (int i = 0; i < count; i++) {
           long word = NULL_WORD;
           if (!v.isNull(i)) {
             long low = data.getLong((long) i * 16);
             long high = data.getLong((long) i * 16 + 8);
             word = mix(low ^ mix(high));
+            if (decimal) {
+              word = mix(word ^ scale);
+            }
           }
           fold(hashes, i, word);
         }

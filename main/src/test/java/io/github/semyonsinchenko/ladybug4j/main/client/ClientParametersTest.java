@@ -165,6 +165,45 @@ class ClientParametersTest {
     }
   }
 
+  /**
+   * Change 123 "Exact numeric setters": an INT128 and a DECIMAL(5, 2) given as words keep their
+   * types and exact values through the export.
+   */
+  @Test
+  void exactNumericSettersKeepTheirTypes() {
+    try (Database database = benchmark();
+        ClientSession session = ClientSession.over(database);
+        org.apache.arrow.memory.BufferAllocator allocator =
+            new org.apache.arrow.memory.RootAllocator();
+        org.apache.arrow.c.ArrowArrayStream stream =
+            org.apache.arrow.c.ArrowArrayStream.allocateNew(allocator)) {
+      long parameters = session.createParameters();
+      session.setInt128Parameter(parameters, "b", 0L, Long.MIN_VALUE);
+      session.setDecimalParameter(parameters, "d", -12345L, -1L, 5, 2);
+      long handle = session.prepare("RETURN $b, $d", parameters);
+      session.run(handle);
+      session.exportStream(handle, stream.memoryAddress());
+      try (org.apache.arrow.vector.ipc.ArrowReader reader =
+          org.apache.arrow.c.Data.importArrayStream(allocator, stream)) {
+        org.apache.arrow.vector.VectorSchemaRoot root = reader.getVectorSchemaRoot();
+        assertEquals(
+            "Decimal(38, 0, 128)", root.getSchema().getFields().get(0).getType().toString());
+        assertEquals(
+            "Decimal(5, 2, 128)", root.getSchema().getFields().get(1).getType().toString());
+        assertTrue(reader.loadNextBatch());
+        assertEquals(
+            new java.math.BigDecimal(java.math.BigInteger.ONE.shiftLeft(127).negate()),
+            ((org.apache.arrow.vector.DecimalVector) root.getVector(0)).getObject(0));
+        assertEquals(
+            new java.math.BigDecimal("-123.45"),
+            ((org.apache.arrow.vector.DecimalVector) root.getVector(1)).getObject(0));
+      } catch (java.io.IOException failure) {
+        throw new java.io.UncheckedIOException(failure);
+      }
+      session.closeResult(handle);
+    }
+  }
+
   @Test
   void nestedIntegerLeavesExportWithTheirTypes() {
     try (Database database = benchmark();
@@ -228,6 +267,19 @@ class ClientParametersTest {
       fails(
           ClientErrorCodes.INVALID_ARGUMENT,
           () -> session.setUInt32Parameter(parameters, "a", 1L << 32));
+      // Change 123: precision 39, scale above the precision, and 10^5 at precision 5.
+      fails(
+          ClientErrorCodes.INVALID_ARGUMENT,
+          () -> session.setDecimalParameter(parameters, "a", 1, 0, 39, 0));
+      fails(
+          ClientErrorCodes.INVALID_ARGUMENT,
+          () -> session.setDecimalParameter(parameters, "a", 1, 0, 5, 6));
+      fails(
+          ClientErrorCodes.INVALID_ARGUMENT,
+          () -> session.setDecimalParameter(parameters, "a", 100_000, 0, 5, 0));
+      fails(
+          ClientErrorCodes.INVALID_ARGUMENT,
+          () -> session.setDecimalParameter(parameters, "a", -100_000, -1, 5, 0));
       ClientTable rows =
           result(session, session.prepare("RETURN CAST($a AS INT64) AS a", parameters));
       assertEquals(7, rows.column("a").int64(0), "the set kept its value");

@@ -9,8 +9,9 @@ import java.util.Objects;
 
 /**
  * The query parameter values of one bind or execution, by parameter name: an untyped null ({@link
- * BoundValue.NullValue}, typed {@code ANY}), {@code BOOL}, an integer type, {@code DOUBLE}, {@code
- * FLOAT}, {@code DATE} or {@code STRING}. Other value kinds are rejected at construction.
+ * BoundValue.NullValue}, typed {@code ANY}), {@code BOOL}, an integer type up to {@code INT128},
+ * {@code DECIMAL(p, s)}, {@code DOUBLE}, {@code FLOAT}, {@code DATE} or {@code STRING}. Other value
+ * kinds, {@code UINT128} included, are rejected at construction.
  *
  * <p>Lifetime: immutable; safe to share between threads.
  */
@@ -69,7 +70,12 @@ public final class ParameterValues {
       case BoundValue.FloatValue _ -> LogicalType.of(LogicalTypeId.FLOAT);
       case BoundValue.DateValue _ -> LogicalType.DATE;
       case BoundValue.StringValue _ -> LogicalType.STRING;
-      case BoundValue.Int128Value _, BoundValue.StringListValue _ ->
+      case BoundValue.Int128Value _ -> LogicalType.of(LogicalTypeId.INT128);
+      // The decimal's precision and scale are part of the signature, so another decimal type
+      // binds again.
+      case BoundValue.DecimalValue decimal -> decimal.type();
+      // Native binds no UINT128 parameter.
+      case BoundValue.Uint128Value _, BoundValue.StringListValue _ ->
           throw new IllegalArgumentException("not a parameter value type: " + value);
     };
   }

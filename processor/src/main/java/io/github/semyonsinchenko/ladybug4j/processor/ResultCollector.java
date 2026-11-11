@@ -205,7 +205,7 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
                   || type.id() == LogicalTypeId.RECURSIVE_REL
               ? NestedVectors.layoutOf(type)
               : VectorLayouts.of(type.id());
-      case LogicalType.DecimalTypeInfo decimal -> VectorLayouts.of(type.id());
+      case LogicalType.DecimalTypeInfo decimal -> VectorLayout.forPhysicalType(type.physicalType());
       case LogicalType.None none -> VectorLayouts.of(type.id());
     };
   }

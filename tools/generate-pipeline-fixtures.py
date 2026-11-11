@@ -22,7 +22,11 @@ Stdlib-only. Three kinds of facts:
   released `liblbug` v0.22.1 through its C API on a read-only scratch copy of the optimizer
   fixture database `benchmark-small-db`.
 * `aggregateEdgeValues`: SUM, AVG, and COUNT of fixed INT64 literal lists and the INT128
-  overflow message, run by the same library on an in-memory database.
+  overflow message, run by the same library on an in-memory database; change 123 adds
+  `typedValues` (SUM, AVG, COUNT, MIN and MAX of lists cast to an unsigned or 128-bit type) and
+  `typedOverflows` (sums leaving the INT128 or UINT128 range in processing order, and the UINT128
+  sum `(2^128 - 1) + (2^128 - 1)`, which native's unsigned add check misses and wraps while
+  Ladybug4j fails, recorded with `ladybug4j: "fail"`).
 
 Usage:
     python3 tools/generate-pipeline-fixtures.py                  # re-cite facts, rerun the oracle, rewrite the manifest
@@ -699,6 +703,44 @@ EDGE_VALUES = [
 EDGE_OVERFLOW = ("sum-int128-overflow",
                  "UNWIND [170141183460469231731687303715884105727, 1] AS x RETURN SUM(x);")
 
+# Change 123: lists of an unsigned or 128-bit type, with MIN and MAX. Sums stay in range; the AVG
+# lists reach 2^64 (where native converts an unsigned sum through long double) and the 128-bit
+# limits.
+UINT64_MAX = (1 << 64) - 1
+INT128_MAX = (1 << 127) - 1
+INT128_MIN = -(1 << 127)
+UINT128_MAX = (1 << 128) - 1
+TYPED_EDGE_VALUES = [
+    ("sum-uint8-to-uint128", "UINT8", [200, 255, 255]),
+    ("sum-uint64-max-thrice", "UINT64", [UINT64_MAX] * 3),
+    ("avg-uint64-near-max", "UINT64", [UINT64_MAX, UINT64_MAX - 2]),
+    ("avg-int128-limits", "INT128", [INT128_MAX, INT128_MIN, -1]),
+    ("avg-int128-mixed", "INT128", [-1, 1 << 64, INT128_MIN]),
+    ("avg-uint128-near-max", "UINT128", [UINT128_MAX, 0]),
+    ("avg-uint128-mixed", "UINT128", [1, 1 << 127, 1 << 64]),
+]
+# (name, type, inputs, whether native's result differs from Ladybug4j's failure)
+TYPED_EDGE_OVERFLOWS = [
+    ("sum-int128-overflow-in-order", "INT128", [INT128_MAX, INT128_MAX - 4, -3], False),
+    ("sum-uint128-overflow", "UINT128", [UINT128_MAX, 1], False),
+    ("sum-uint128-max-twice", "UINT128", [UINT128_MAX, UINT128_MAX], True),
+]
+
+
+def typed_list(type_name: str, values: list[int]) -> str:
+    # Each element is cast on its own: a literal list mixing a value above the INT128 range with
+    # small values loses the large value in native's list type, so a cast of the list is no test.
+    return "[" + ", ".join(f"CAST({v} AS {type_name})" for v in values) + "]"
+
+
+def typed_edge_query(type_name: str, values: list[int]) -> str:
+    return (f"UNWIND {typed_list(type_name, values)} AS y"
+            " RETURN SUM(y), AVG(y), COUNT(y), MIN(y), MAX(y);")
+
+
+def typed_overflow_query(type_name: str, values: list[int]) -> str:
+    return f"UNWIND {typed_list(type_name, values)} AS y RETURN SUM(y);"
+
 
 def edge_query(values: list[int]) -> str:
     return "UNWIND [" + ", ".join(str(v) for v in values) + "] AS x RETURN SUM(x), AVG(x), COUNT(x);"
@@ -797,7 +839,9 @@ def edge_worker(library_path: str) -> None:
 
 def run_edges(library: Path) -> dict:
     """The aggregate edge values: every list's SUM, AVG bits, and COUNT, and the overflow text."""
-    queries = [edge_query(values) for _, values in EDGE_VALUES] + [EDGE_OVERFLOW[1]]
+    queries = ([edge_query(values) for _, values in EDGE_VALUES] + [EDGE_OVERFLOW[1]]
+               + [typed_edge_query(t, values) for _, t, values in TYPED_EDGE_VALUES]
+               + [typed_overflow_query(t, values) for _, t, values, _ in TYPED_EDGE_OVERFLOWS])
     with tempfile.TemporaryDirectory(prefix="pipeline-edges-") as scratch:
         result = subprocess.run(
             [sys.executable, "-I", str(Path(__file__).resolve()), "--edge-worker", str(library)],
@@ -807,7 +851,11 @@ def run_edges(library: Path) -> dict:
     answer = json.loads(result.stdout)
     if answer["version"] != ORACLE_ASSET["reportedVersion"]:
         raise SystemExit(f"wrong oracle version {answer['version']!r}")
-    *values, overflow = answer["answers"]
+    answers = answer["answers"]
+    plain = len(EDGE_VALUES)
+    values, overflow = answers[:plain], answers[plain]
+    typed_answers = answers[plain + 1:plain + 1 + len(TYPED_EDGE_VALUES)]
+    overflow_answers = answers[plain + 1 + len(TYPED_EDGE_VALUES):]
     entries = []
     for (name, inputs), row in zip(EDGE_VALUES, values):
         if "values" not in row:
@@ -818,9 +866,33 @@ def run_edges(library: Path) -> dict:
                         "count": count["text"]})
     if "error" not in overflow:
         raise SystemExit(f"{EDGE_OVERFLOW[0]} did not fail: {overflow}")
+    typed = []
+    for (name, type_name, inputs), row in zip(TYPED_EDGE_VALUES, typed_answers):
+        if "values" not in row:
+            raise SystemExit(f"typed edge query {name} failed: {row['error']}")
+        total, average, count, minimum, maximum = row["values"]
+        typed.append({"name": name, "type": type_name, "inputs": [str(v) for v in inputs],
+                      "sum": total["text"], "avgText": average["text"],
+                      "avgBits": average["doubleBits"], "count": count["text"],
+                      "min": minimum["text"], "max": maximum["text"]})
+    typed_overflows = []
+    for (name, type_name, inputs, beyond), row in zip(TYPED_EDGE_OVERFLOWS, overflow_answers):
+        entry = {"name": name, "type": type_name, "inputs": [str(v) for v in inputs]}
+        if beyond:
+            if "values" not in row:
+                raise SystemExit(f"{name} was expected to return native's wrapped sum: {row}")
+            entry["nativeSum"] = row["values"][0]["text"]
+            entry["ladybug4j"] = "fail"
+        else:
+            if "error" not in row:
+                raise SystemExit(f"{name} did not fail: {row}")
+            entry["error"] = row["error"]
+        typed_overflows.append(entry)
     return {"values": entries,
             "overflow": {"name": EDGE_OVERFLOW[0], "query": EDGE_OVERFLOW[1],
-                         "error": overflow["error"]}}
+                         "error": overflow["error"]},
+            "typedValues": typed,
+            "typedOverflows": typed_overflows}
 
 
 def canonical(rows: list[list]) -> list[list]:
@@ -963,6 +1035,12 @@ def coverage(document: dict) -> list[str]:
         problems.append("aggregate edge values differ from the generator's edge list")
     if (edges["overflow"]["name"], edges["overflow"]["query"]) != EDGE_OVERFLOW:
         problems.append("aggregate overflow entry differs from the generator's")
+    if [(e["name"], e["type"], e["inputs"]) for e in edges.get("typedValues", [])] != [
+            (name, t, [str(v) for v in values]) for name, t, values in TYPED_EDGE_VALUES]:
+        problems.append("typed aggregate edge values differ from the generator's list")
+    if [(e["name"], e["type"], e["inputs"]) for e in edges.get("typedOverflows", [])] != [
+            (name, t, [str(v) for v in values]) for name, t, values, _ in TYPED_EDGE_OVERFLOWS]:
+        problems.append("typed aggregate overflows differ from the generator's list")
     if [fact["fact"] for fact in document["nativeFacts"]] != [fact[0] for fact in NATIVE_FACTS]:
         problems.append("nativeFacts do not match the generator's cited facts")
     return problems
@@ -988,7 +1066,8 @@ def check(offline: bool) -> None:
     cited = [(fact["fact"], fact["path"], fact["text"]) for fact in recorded["nativeFacts"]]
     if cited != [tuple(fact[:3]) for fact in NATIVE_FACTS]:
         problems.append("manifest nativeFacts do not match the generator's cited facts")
-    recorded_edges = {key: recorded["aggregateEdgeValues"][key] for key in ("values", "overflow")}
+    recorded_edges = {key: recorded["aggregateEdgeValues"][key]
+                      for key in ("values", "overflow", "typedValues", "typedOverflows")}
     if recorded != manifest(recorded["nativeFacts"], recorded["oracle"]["results"], recorded_edges):
         problems.append("manifest is stale or was hand-edited, or the database file changed")
     if not offline and not problems:

@@ -22,14 +22,12 @@ import io.github.semyonsinchenko.ladybug4j.function.FunctionDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionMismatchException;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
-import io.github.semyonsinchenko.ladybug4j.function.IntegerRanges;
 import io.github.semyonsinchenko.ladybug4j.function.NullRule;
 import io.github.semyonsinchenko.ladybug4j.function.RewriteFunctionSet;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.UnsupportedBuiltin;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
-import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingScalars;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
@@ -46,7 +44,6 @@ import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedSubqueryExpre
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedVariableExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.SubqueryType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.PatternElement;
-import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -200,7 +197,6 @@ final class ExpressionBinder {
   /** Native {@code Binder::bindWhereExpression}. */
   BoundExpression bindWhere(ParsedExpression parsed) {
     BoundExpression predicate = bind(parsed);
-    requireNotResultOnly(predicate, "WHERE predicate");
     return implicitCast(predicate, LogicalType.BOOL);
   }
 
@@ -303,7 +299,6 @@ final class ExpressionBinder {
     List<BoundExpression> children = new ArrayList<>();
     for (ParsedExpression child : parsed.children()) {
       BoundExpression bound = bind(child);
-      requireNotResultOnly(bound, parsed.type() + " operand");
       children.add(bound);
     }
     return switch (parsed.type()) {
@@ -400,7 +395,12 @@ final class ExpressionBinder {
     if (isNested(children.get(0).type()) || isNested(children.get(1).type())) {
       return bindNestedComparison(type, children, span);
     }
-    LogicalTypeId combined = tryCombineDataType(children);
+    // A decimal combines by its precision and scale, so its common type is a complete type.
+    boolean decimal =
+        children.stream().anyMatch(child -> child.type().id() == LogicalTypeId.DECIMAL);
+    LogicalType combinedType = decimal ? ListFunctionBinder.tryCombineDataType(children) : null;
+    LogicalTypeId combined =
+        decimal ? (combinedType == null ? null : combinedType.id()) : tryCombineDataType(children);
     if (combined == null) {
       throw new BinderException(
           BINDER
@@ -419,7 +419,10 @@ final class ExpressionBinder {
     if (!overload.isImplemented() && !allNull) {
       UnsupportedTypes.reject(type + " over " + combined + ": " + renderCall(type, children));
     }
-    LogicalType target = LogicalType.of(combined);
+    LogicalType target =
+        combinedType != null && combinedType.id() == combined
+            ? combinedType
+            : LogicalType.of(combined);
     List<BoundExpression> casted = new ArrayList<>();
     boolean nullable = false;
     for (BoundExpression child : children) {
@@ -795,16 +798,6 @@ final class ExpressionBinder {
     List<BoundExpression> children = new ArrayList<>();
     for (int i = 0; i < parsed.children().size(); i++) {
       BoundExpression bound = bind(parsed.children().get(i));
-      String function = upper(parsed.functionName());
-      // An INT128 constant may be cast to a numeric type: the cast folds at binding. As an
-      // arithmetic operand it folds into a floating overload (design P4); bindScalarFunction checks
-      // it once the overload is known.
-      if (!(isWideConstant(bound)
-          && (function.equals("CAST")
-              || FunctionRegistry.isNumericCastFunction(function)
-              || ARITHMETIC.contains(function)))) {
-        requireNotResultOnly(bound, function + " argument");
-      }
       String alias = parsed.childAlias(i);
       children.add(alias == null ? bound : bound.withAlias(alias));
     }
@@ -822,14 +815,6 @@ final class ExpressionBinder {
       UnsupportedBuiltin.reject(name);
     }
     FunctionOverload overload = matchScalar(descriptor.get(), children, parsed.span());
-    if (ARITHMETIC.contains(name)) {
-      for (int i = 0; i < children.size(); i++) {
-        if (isWideConstant(children.get(i))
-            && !FunctionRegistry.isFloating(overload.parameterTypes().get(i))) {
-          requireNotResultOnly(children.get(i), name + " argument");
-        }
-      }
-    }
     if (children.size() == 2 && children.get(1) instanceof LambdaExpression lambda) {
       if (!overload.scalarImplementation().isListLambda()) {
         throw new BinderException(BINDER + name + " does not support lambda input.", parsed.span());
@@ -847,15 +832,6 @@ final class ExpressionBinder {
     if (name.equals("PROPERTIES") && children.size() == 1) {
       // Native's one-argument PROPERTIES(value) returns a struct of a value's properties.
       UnsupportedBuiltin.reject("one-argument PROPERTIES: " + parsed.rawName());
-    }
-    if (FunctionRegistry.isNumericCastFunction(name)
-        && children.size() == 1
-        && isWideConstant(children.get(0))) {
-      return foldWideConstant(
-          (LiteralExpression) children.get(0),
-          LogicalType.of(overload.returnType()),
-          name + "(" + children.get(0).render() + ")",
-          parsed.span());
     }
     if (!overload.isImplemented()) {
       if (ARITHMETIC.contains(name)) {
@@ -875,9 +851,19 @@ final class ExpressionBinder {
     if (overload.scalarImplementation().isNested()) {
       return bindNestedFunction(overload, children, parsed, parsed.rawName(), parsed.span());
     }
+    List<LogicalType> parameterTypes = new ArrayList<>();
+    LogicalType resultType;
+    if (overload.returnType() == LogicalTypeId.DECIMAL) {
+      resultType = decimalArithmetic(overload, children, parameterTypes, parsed);
+    } else {
+      resultType = LogicalType.of(overload.returnType());
+      for (LogicalTypeId parameter : overload.parameterTypes()) {
+        parameterTypes.add(LogicalType.of(parameter));
+      }
+    }
     List<BoundExpression> casted = new ArrayList<>();
     for (int i = 0; i < children.size(); i++) {
-      casted.add(implicitCast(children.get(i), LogicalType.of(overload.parameterTypes().get(i))));
+      casted.add(implicitCast(children.get(i), parameterTypes.get(i)));
     }
     if (overload.scalarImplementation() == ScalarImplementation.TO_DATE
         && !(casted.get(0) instanceof LiteralExpression)) {
@@ -887,10 +873,71 @@ final class ExpressionBinder {
         ExpressionType.FUNCTION,
         overload,
         casted,
-        LogicalType.of(overload.returnType()),
+        resultType,
         nullable(overload, casted),
         null,
         parsed.span());
+  }
+
+  /**
+   * Native {@code genericBinaryArithmeticFunc} and {@code genericUnaryArithmeticFunc} over the
+   * decimal overloads: a non-decimal operand takes the other operand's decimal type, the result is
+   * the operator's {@code resultingParams}, and {@code +}, {@code -}, {@code %} and {@code NEGATE}
+   * cast their operands to the result type while {@code *} keeps them. Fills {@code parameterTypes}
+   * and returns the result type.
+   */
+  private static LogicalType decimalArithmetic(
+      FunctionOverload overload,
+      List<BoundExpression> children,
+      List<LogicalType> parameterTypes,
+      ParsedFunctionExpression parsed) {
+    LogicalType left = children.get(0).type();
+    if (children.size() == 1) {
+      parameterTypes.add(left);
+      return left;
+    }
+    LogicalType right = children.get(1).type();
+    if (left.id() != LogicalTypeId.DECIMAL) {
+      left = right;
+    }
+    if (right.id() != LogicalTypeId.DECIMAL) {
+      right = left;
+    }
+    LogicalType.DecimalTypeInfo l = (LogicalType.DecimalTypeInfo) left.extraTypeInfo();
+    LogicalType.DecimalTypeInfo r = (LogicalType.DecimalTypeInfo) right.extraTypeInfo();
+    int p1 = l.precision();
+    int s1 = l.scale();
+    int p2 = r.precision();
+    int s2 = r.scale();
+    int limit = LogicalType.MAX_DECIMAL_PRECISION;
+    LogicalType result;
+    if (overload.scalarImplementation() == ScalarImplementation.ADD
+        || overload.scalarImplementation() == ScalarImplementation.SUBTRACT) {
+      int precision = Math.min(limit, Math.max(s1, s2) + Math.max(p1 - s1, p2 - s2) + 1);
+      int scale = Math.min(precision, Math.max(s1, s2));
+      if (Math.max(p1 - s1, p2 - s2) < Math.min(limit, precision) - scale) {
+        scale = Math.min(precision, limit) - Math.max(p1 - s1, p2 - s2);
+      }
+      result = LogicalType.decimal(precision, scale);
+    } else if (overload.scalarImplementation() == ScalarImplementation.MULTIPLY) {
+      if (p1 + p2 + 1 > limit) {
+        throw new BinderException(
+            FunctionValueException.overflow(
+                    "Resulting precision of decimal multiplication greater than 38")
+                .nativeMessage(),
+            parsed.span());
+      }
+      result = LogicalType.decimal(p1 + p2 + 1, s1 + s2);
+    } else if (overload.scalarImplementation() == ScalarImplementation.MODULO) {
+      int precision = Math.min(limit, Math.min(p1 - s1, p2 - s2) + Math.max(s1, s2));
+      result = LogicalType.decimal(precision, Math.min(precision, Math.max(s1, s2)));
+    } else {
+      throw new IllegalStateException(overload + " is not a decimal arithmetic overload");
+    }
+    boolean matchToOutput = overload.scalarImplementation() != ScalarImplementation.MULTIPLY;
+    parameterTypes.add(matchToOutput ? result : left);
+    parameterTypes.add(matchToOutput ? result : right);
+    return result;
   }
 
   /** The native arithmetic operator function names. */
@@ -904,13 +951,6 @@ final class ExpressionBinder {
    */
   private static void rejectArithmetic(
       FunctionOverload overload, List<BoundExpression> children, ParsedFunctionExpression parsed) {
-    // A common type that is no query type, such as INT128 for UINT64 with INT64, is an unsupported
-    // type rather than a cast.
-    for (LogicalTypeId parameter : overload.parameterTypes()) {
-      if (parameter == LogicalTypeId.INT128 || parameter == LogicalTypeId.UINT128) {
-        UnsupportedTypes.reject(overload.name() + " over " + parameter);
-      }
-    }
     for (BoundExpression child : children) {
       if (child.type().id() != LogicalTypeId.ANY && !TypeAdmission.isQueryAdmitted(child.type())) {
         UnsupportedTypes.reject(overload.name() + " over " + types(children));
@@ -1145,7 +1185,6 @@ final class ExpressionBinder {
       } finally {
         state.bindingProjectionList = bindingProjectionList;
       }
-      requireNotResultOnly(body, "lambda body");
       return lambda.bound(variables, body);
     } finally {
       state.scope.restore(saved);
@@ -1430,12 +1469,13 @@ final class ExpressionBinder {
               BoundValue.Int128Value.of(value.value()),
               LogicalType.of(LogicalTypeId.INT128),
               parsed.span());
-      case LiteralValue.Uint128Value ignored -> rejectLiteral("UINT128", parsed);
+      // An integer beyond INT128 that fits UINT128 is a UINT128 constant.
+      case LiteralValue.Uint128Value value ->
+          literal(
+              BoundValue.Uint128Value.of(value.value()),
+              LogicalType.of(LogicalTypeId.UINT128),
+              parsed.span());
     };
-  }
-
-  private BoundExpression rejectLiteral(String type, ParsedLiteralExpression parsed) {
-    throw UnsupportedLiterals.reject(type + " literal " + parsed.rawName());
   }
 
   /**
@@ -1518,13 +1558,6 @@ final class ExpressionBinder {
     if (canCastStatically(expression)) {
       return castStatically(expression, target);
     }
-    if (isWideConstant(expression) && isPlainNumeric(target)) {
-      return foldWideConstant(
-          (LiteralExpression) expression,
-          target,
-          "CAST(" + expression.render() + ", " + target + ")",
-          span);
-    }
     Optional<FunctionOverload> integerCast =
         isPlainNumeric(expression.type()) && isPlainNumeric(target)
             ? state.registry.integerCast(expression.type().id(), target.id())
@@ -1552,9 +1585,16 @@ final class ExpressionBinder {
         "runtime cast of " + expression.render() + " from " + expression.type() + " to " + target);
   }
 
-  /** A complete integer type with kernels: {@code INT8} to {@code UINT64}, or {@code SERIAL}. */
+  /**
+   * A complete integer type: {@code INT8} to {@code UINT64}, {@code SERIAL}, {@code INT128} or
+   * {@code UINT128}.
+   */
   private static boolean isPlainInteger(LogicalType type) {
-    return FunctionRegistry.isKernelInteger(type.id()) && type.equals(LogicalType.of(type.id()));
+    boolean integer =
+        FunctionRegistry.isKernelInteger(type.id())
+            || type.id() == LogicalTypeId.INT128
+            || type.id() == LogicalTypeId.UINT128;
+    return integer && type.equals(LogicalType.of(type.id()));
   }
 
   /** {@code FLOAT} or {@code DOUBLE}. */
@@ -1562,46 +1602,11 @@ final class ExpressionBinder {
     return FunctionRegistry.isFloating(type.id()) && type.equals(LogicalType.of(type.id()));
   }
 
-  /** A type the numeric casts connect: a plain integer or floating type. */
+  /** A type the numeric casts connect: a plain integer or floating type, or a decimal. */
   private static boolean isPlainNumeric(LogicalType type) {
-    return isPlainInteger(type) || isPlainFloating(type);
-  }
-
-  /** An {@code INT128} constant: an integer literal outside the {@code INT64} range. */
-  private static boolean isWideConstant(BoundExpression expression) {
-    return expression instanceof LiteralExpression literal
-        && literal.value() instanceof BoundValue.Int128Value;
-  }
-
-  /**
-   * Native's folding of a cast of an {@code INT128} constant to an integer or floating type: the
-   * only way to write a {@code UINT64} constant above the {@code INT64} range. No runtime {@code
-   * INT128} cast is needed. A value outside an integer target's range fails with native's overflow
-   * message, which names {@code INT64} for a {@code SERIAL} target; a floating target takes
-   * native's conversion (design P4).
-   */
-  private BoundExpression foldWideConstant(
-      LiteralExpression literal, LogicalType target, String alias, SourceSpan span) {
-    if (isPlainFloating(target)) {
-      // Design P4: an INT128 constant folds to a floating type with native's conversion.
-      BoundValue.Int128Value wide = (BoundValue.Int128Value) literal.value();
-      BoundValue folded =
-          target.id() == LogicalTypeId.DOUBLE
-              ? new BoundValue.DoubleValue(FloatingScalars.int128ToDouble(wide.low(), wide.high()))
-              : new BoundValue.FloatValue(FloatingScalars.int128ToFloat(wide.low(), wide.high()));
-      return literal(folded, target, span).withAlias(alias);
-    }
-    BigInteger value = new BigInteger(literal.value().render());
-    if (!IntegerRanges.contains(target.id(), value)) {
-      String range =
-          target.id() == LogicalTypeId.SERIAL ? LogicalTypeId.INT64.name() : target.toString();
-      throw new BinderException(
-          FunctionValueException.overflow("Value " + value + " is not within " + range + " range")
-              .nativeMessage(),
-          span);
-    }
-    return literal(new BoundValue.IntegerValue(target.id(), value.longValue()), target, span)
-        .withAlias(alias);
+    return isPlainInteger(type)
+        || isPlainFloating(type)
+        || type.extraTypeInfo() instanceof LogicalType.DecimalTypeInfo;
   }
 
   /**
@@ -1627,6 +1632,9 @@ final class ExpressionBinder {
   private LogicalType castTarget(String name, ParsedFunctionExpression parsed) {
     String trimmed = name.strip();
     String upper = trimmed.toUpperCase(java.util.Locale.ROOT);
+    if (!upper.endsWith("]") && (upper.startsWith("DECIMAL") || upper.startsWith("NUMERIC"))) {
+      return decimalType(trimmed, parsed);
+    }
     if (upper.contains("(") || upper.contains("[")) {
       throw UnsupportedCasts.reject("cast to " + trimmed + ": " + parsed.rawName());
     }
@@ -1670,6 +1678,85 @@ final class ExpressionBinder {
           parsed.span());
     }
     return LogicalType.of(id);
+  }
+
+  /**
+   * Native {@code parseDecimalType} ({@code types.cpp}): {@code DECIMAL} and {@code NUMERIC}
+   * without parameters are {@code DECIMAL(18, 3)}; otherwise the text between the last parentheses
+   * holds the precision and scale, split at its last comma and read as C's {@code strtoll(text,
+   * 0)}.
+   */
+  private static LogicalType decimalType(String trimmed, ParsedFunctionExpression parsed) {
+    int left = trimmed.lastIndexOf('(');
+    if (left < 0) {
+      return LogicalType.decimal(18, 3);
+    }
+    int right = trimmed.lastIndexOf(')');
+    String parameters =
+        trimmed.substring(left + 1, right < left ? trimmed.length() : right).strip();
+    int comma = parameters.lastIndexOf(',');
+    if (comma < 0) {
+      throw new BinderException(
+          BINDER + "Only found 1 parameter for NUMERIC/DECIMAL type, expected 2", parsed.span());
+    }
+    long precision = strtoll(parameters.substring(0, comma).strip());
+    long scale = strtoll(parameters.substring(comma + 1).strip());
+    if (precision <= 0 || precision > LogicalType.MAX_DECIMAL_PRECISION) {
+      throw new BinderException(
+          BINDER + "Precision of DECIMAL/NUMERIC must be a positive integer no greater than 38",
+          parsed.span());
+    }
+    if (scale < 0 || scale > precision) {
+      throw new BinderException(
+          BINDER
+              + "Scale of DECIMAL/NUMERIC must be a nonnegative integer no greater than the"
+              + " precision",
+          parsed.span());
+    }
+    return LogicalType.decimal((int) precision, (int) scale);
+  }
+
+  /**
+   * C's {@code strtoll(text, nullptr, 0)}: an optional sign, then a hexadecimal ({@code 0x}), octal
+   * (leading {@code 0}) or decimal number read up to its first other character; 0 when no digit
+   * follows, and the {@code long} limit on overflow.
+   */
+  static long strtoll(String text) {
+    int i = 0;
+    boolean negative = false;
+    if (i < text.length() && (text.charAt(i) == '+' || text.charAt(i) == '-')) {
+      negative = text.charAt(i) == '-';
+      i++;
+    }
+    int radix = 10;
+    if (text.startsWith("0x", i) || text.startsWith("0X", i)) {
+      if (i + 2 < text.length() && asciiDigit(text.charAt(i + 2), 16) >= 0) {
+        radix = 16;
+        i += 2;
+      }
+    } else if (text.startsWith("0", i)) {
+      radix = 8;
+    }
+    java.math.BigInteger value = java.math.BigInteger.ZERO;
+    for (; i < text.length() && asciiDigit(text.charAt(i), radix) >= 0; i++) {
+      value =
+          value
+              .multiply(java.math.BigInteger.valueOf(radix))
+              .add(java.math.BigInteger.valueOf(asciiDigit(text.charAt(i), radix)));
+    }
+    if (negative) {
+      value = value.negate();
+    }
+    return value.bitLength() < 64 ? value.longValue() : negative ? Long.MIN_VALUE : Long.MAX_VALUE;
+  }
+
+  /** The value of an ASCII digit or letter in {@code radix}, or -1. */
+  private static int asciiDigit(char c, int radix) {
+    int digit =
+        c >= '0' && c <= '9'
+            ? c - '0'
+            : c >= 'a' && c <= 'z' ? c - 'a' + 10 : c >= 'A' && c <= 'Z' ? c - 'A' + 10 : -1;
+    return digit < radix ? digit : -1;
   }
 
   /**
@@ -1863,8 +1950,9 @@ final class ExpressionBinder {
 
   /**
    * Native {@code isIntegralZeroLiteral} ({@code value} 0) and {@code isNumericOneLiteral} ({@code
-   * value} 1) over the literals this tranche binds: a non-null integer or {@code INT128} literal
-   * equal to {@code value}, and for 1 also a {@code FLOAT} or {@code DOUBLE} literal equal to 1.
+   * value} 1) over the literals this tranche binds: a non-null integer, {@code INT128} or {@code
+   * UINT128} literal equal to {@code value}, and for 1 also a {@code FLOAT} or {@code DOUBLE}
+   * literal equal to 1.
    */
   private static boolean isIntegralLiteral(BoundExpression expression, long value) {
     if (!(expression instanceof LiteralExpression literal)) {
@@ -1873,9 +1961,12 @@ final class ExpressionBinder {
     return switch (literal.value()) {
       case BoundValue.IntegerValue int64 -> int64.value() == value;
       case BoundValue.Int128Value int128 -> int128.low() == value && int128.high() == 0;
+      case BoundValue.Uint128Value uint128 -> uint128.low() == value && uint128.high() == 0;
       case BoundValue.DoubleValue floating -> value == 1 && floating.value() == 1.0;
       case BoundValue.FloatValue floating -> value == 1 && floating.value() == 1.0f;
-      case BoundValue.NullValue _,
+      // Native excludes decimals: their scaled form makes the check scale-dependent.
+      case BoundValue.DecimalValue _,
+          BoundValue.NullValue _,
           BoundValue.BooleanValue _,
           BoundValue.StringValue _,
           BoundValue.DateValue _,
@@ -2001,19 +2092,6 @@ final class ExpressionBinder {
             ? node.internalId()
             : ((RelExpression) pattern).internalId();
     return id.at(pattern.span());
-  }
-
-  /**
-   * Rejects a value whose type has the {@code RESULT} support class wherever it would be an input:
-   * an operand, an argument, a {@code WHERE} predicate, or an ordering, grouping, or {@code
-   * DISTINCT} key. Such a value may only be returned.
-   */
-  static void requireNotResultOnly(BoundExpression expression, String use) {
-    LogicalTypeId type = expression.type().id();
-    if (type.support() == TypeSupport.RESULT) {
-      UnsupportedTypes.reject(
-          type + " is returned only: " + expression.render() + " used as " + use);
-    }
   }
 
   void requireBenchmarkType(BoundExpression expression, String operation) {

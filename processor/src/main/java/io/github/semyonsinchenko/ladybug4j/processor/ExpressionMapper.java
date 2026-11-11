@@ -273,10 +273,7 @@ public final class ExpressionMapper {
     FunctionOverload overload = function.overload();
     List<BoundExpression> children = function.children();
     Optional<KernelDescriptor> kernel =
-        overload.isImplemented()
-            ? KernelDescriptors.lookup(
-                overload.scalarImplementation(), kernelInputTypes(overload, children))
-            : Optional.empty();
+        overload.isImplemented() ? kernel(function, overload, children) : Optional.empty();
     if (kernel.isEmpty()) {
       throw Placeholder.fail(
           FunctionContracts.UNSUPPORTED_BUILTIN,
@@ -287,11 +284,53 @@ public final class ExpressionMapper {
       BoundExpression child = children.get(i);
       mapped.add(
           isUntypedNull(child)
-              ? untypedNull(child, LogicalType.of(parameterType(overload, i, child)))
+              ? untypedNull(
+                  child,
+                  overload.parameterTypes().get(i) == LogicalTypeId.DECIMAL
+                      ? decimalParameterType(overload, i, function)
+                      : LogicalType.of(parameterType(overload, i, child)))
               : mapper.apply(child, inputs));
     }
     return new ExpressionDescription.Function(
         overload, kernel.get(), mapped, function.type(), sourceOf(function));
+  }
+
+  /**
+   * The kernel of a call: by the physical input types, except that an exact numeric operation whose
+   * operand or result is a decimal takes the decimal kernel of the logical types (design D5).
+   */
+  private static Optional<KernelDescriptor> kernel(
+      ScalarFunctionExpression function,
+      FunctionOverload overload,
+      List<BoundExpression> children) {
+    ScalarImplementation implementation = overload.scalarImplementation();
+    boolean decimal = function.type().id() == LogicalTypeId.DECIMAL;
+    for (BoundExpression child : children) {
+      decimal |= child.type().id() == LogicalTypeId.DECIMAL;
+    }
+    if (!decimal || implementation.isVarLength()) {
+      return KernelDescriptors.lookup(implementation, kernelInputTypes(overload, children));
+    }
+    List<LogicalType> types = new ArrayList<>(children.size());
+    for (int i = 0; i < children.size(); i++) {
+      BoundExpression child = children.get(i);
+      types.add(
+          isUntypedNull(child) && overload.parameterTypes().get(i) != LogicalTypeId.ANY
+              ? decimalParameterType(overload, i, function)
+              : child.type());
+    }
+    return KernelDescriptors.forTypes(implementation, types, function.type());
+  }
+
+  /**
+   * The type an untyped {@code NULL} operand of a decimal call is evaluated as: its parameter type,
+   * which for a {@code DECIMAL} parameter is the call's decimal type, as the binder's implicit
+   * casts give it.
+   */
+  private static LogicalType decimalParameterType(
+      FunctionOverload overload, int index, ScalarFunctionExpression function) {
+    LogicalTypeId parameter = overload.parameterTypes().get(index);
+    return parameter == LogicalTypeId.DECIMAL ? function.type() : LogicalType.of(parameter);
   }
 
   /**
@@ -403,11 +442,26 @@ public final class ExpressionMapper {
       case BoundValue.BooleanValue b -> b.value();
       case BoundValue.IntegerValue i -> integerConstant(i);
       case BoundValue.Int128Value i -> new Int128(i.low(), i.high());
+      case BoundValue.Uint128Value i -> new Int128(i.low(), i.high());
+      case BoundValue.DecimalValue d -> decimalConstant(d);
       case BoundValue.DoubleValue d -> d.value();
       case BoundValue.FloatValue f -> f.value();
       case BoundValue.DateValue d -> d.days();
       case BoundValue.StringValue s -> s.value();
       case BoundValue.StringListValue s -> s.values();
+    };
+  }
+
+  /**
+   * The runtime form of a decimal constant: its scaled integer in the primitive wrapper of its
+   * physical type, or both words for a precision above 18.
+   */
+  static Object decimalConstant(BoundValue.DecimalValue value) {
+    return switch (value.type().physicalType().width()) {
+      case Short.BYTES -> (short) value.low();
+      case Integer.BYTES -> (int) value.low();
+      case Long.BYTES -> value.low();
+      default -> new Int128(value.low(), value.high());
     };
   }
 

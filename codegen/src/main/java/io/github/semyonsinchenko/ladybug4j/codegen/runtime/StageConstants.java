@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.codegen.runtime;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 import java.util.List;
@@ -15,17 +16,22 @@ import java.util.List;
 public final class StageConstants {
 
   private final long[] longs;
+
+  /** The high word of a two-word ({@code INT128}, {@code UINT128}) slot; zero for the others. */
+  private final long[] highs;
+
   private final boolean[] valid;
   private final Object[] objects;
 
   /**
    * Slots from {@code values}: {@code Long}, {@code Integer} day counts, {@code Double}, {@code
-   * Float}, {@code Boolean}, {@link Utf8Constant}, {@link SourceRef}, or {@code null} for a null
-   * literal.
+   * Float}, {@code Boolean}, {@link Int128} words, {@link Utf8Constant}, {@link SourceRef}, or
+   * {@code null} for a null literal.
    */
   public StageConstants(List<Object> values) {
     int size = values.size();
     longs = new long[size];
+    highs = new long[size];
     valid = new boolean[size];
     objects = new Object[size];
     for (int slot = 0; slot < size; slot++) {
@@ -41,6 +47,10 @@ public final class StageConstants {
         // Floating constants keep their exact bits; the accessors convert back without loss.
         case Double d -> longs[slot] = Double.doubleToRawLongBits(d);
         case Float f -> longs[slot] = Float.floatToRawIntBits(f);
+        case Int128 words -> {
+          longs[slot] = words.low();
+          highs[slot] = words.high();
+        }
         case Utf8Constant text -> objects[slot] = text;
         case SourceRef source -> objects[slot] = source;
         default ->
@@ -63,6 +73,11 @@ public final class StageConstants {
   /** The {@code INT64} value of slot {@code slot}; zero for null. */
   public long longAt(int slot) {
     return longs[slot];
+  }
+
+  /** The high word of the two-word value of slot {@code slot}; zero for null. */
+  public long highAt(int slot) {
+    return highs[slot];
   }
 
   /** The {@code INT32} value of slot {@code slot}; zero for null. */

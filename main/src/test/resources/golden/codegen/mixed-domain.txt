@@ -12,4 +12,4 @@ PIPELINE 0
       n8 GREATER_THAN[INT64, INT64] inputs [6, 7] SCALAR_LANE (inlined GREATER_THAN per selected row) span 23..32
       refine n8 step 2 #3
     materialized none
-    class Stage_HASH cache MISS source 4947 chars class form HIDDEN
+    class Stage_HASH cache MISS source 5087 chars class form HIDDEN

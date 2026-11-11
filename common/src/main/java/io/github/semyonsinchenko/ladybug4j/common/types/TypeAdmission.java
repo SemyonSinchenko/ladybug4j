@@ -36,9 +36,9 @@ import java.util.function.Function;
  * <p>Structural rules, checked before any allocation: a {@code STRUCT} has at least one field, a
  * {@code UNION} has one to {@link VectorLayout#MAX_UNION_MEMBERS} members, and nesting is at most
  * {@link Limits#MAX_NESTING_DEPTH} edges deep (a scalar has depth zero). A union's leading {@code
- * tag} field is metadata, not a member, and is skipped. Graph types below another type, {@code
- * DECIMAL}, {@code RESULT}-only ({@code INT128}) and every other non-leaf support class are
- * rejected.
+ * tag} field is metadata, not a member, and is skipped. A {@code DECIMAL(p, s)} leaf follows the
+ * {@code DECIMAL} support row whatever its precision and scale. Graph types below another type and
+ * every other non-leaf support class are rejected.
  *
  * <p>Key and ordering admission are separate: they are the function layer's key shapes.
  *
@@ -338,7 +338,12 @@ public final class TypeAdmission {
                   type,
                   type + " is not a " + (storage ? "storage-readable" : "query") + " type");
       case LogicalType.DecimalTypeInfo decimal ->
-          new Rejection(root, type, "DECIMAL has no decoder");
+          admitsLeaf(type, storage, support)
+              ? null
+              : new Rejection(
+                  root,
+                  type,
+                  type + " is not a " + (storage ? "storage-readable" : "query") + " type");
       case LogicalType.ListTypeInfo list -> {
         if (type.id() != LogicalTypeId.LIST && type.id() != LogicalTypeId.MAP) {
           yield new Rejection(root, type, type.id().name() + " cannot carry a list child");

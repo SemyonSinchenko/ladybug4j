@@ -58,6 +58,7 @@ public final class MemoryMetrics {
       long spillCopyBytes,
       long growCopyBytes,
       long resultCopyBytes,
+      long decimalWideningCopyBytes,
       long totalCopiedBytes) {}
 
   private final AtomicLong currentBytes = new AtomicLong();
@@ -330,6 +331,7 @@ public final class MemoryMetrics {
     long spill = copiedBytes[CopyReason.SPILL.ordinal()].sum();
     long grow = copiedBytes[CopyReason.GROW.ordinal()].sum();
     long result = copiedBytes[CopyReason.RESULT.ordinal()].sum();
+    long widening = copiedBytes[CopyReason.DECIMAL_WIDENING.ordinal()].sum();
     return new Snapshot(
         current,
         reserved,
@@ -362,6 +364,7 @@ public final class MemoryMetrics {
         spill,
         grow,
         result,
-        decoded + compactCopied + interop + spill + grow + result);
+        widening,
+        decoded + compactCopied + interop + spill + grow + result + widening);
   }
 }

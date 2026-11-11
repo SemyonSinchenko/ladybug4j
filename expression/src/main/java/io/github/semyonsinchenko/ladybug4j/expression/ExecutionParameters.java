@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.expression;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 
 /**
@@ -34,6 +35,7 @@ public final class ExecutionParameters {
           && !(value instanceof Byte)
           && !(value instanceof Double)
           && !(value instanceof Float)
+          && !(value instanceof Int128)
           && !(value instanceof Utf8Constant)) {
         throw new IllegalArgumentException(
             "not a parameter constant: " + value.getClass().getSimpleName());

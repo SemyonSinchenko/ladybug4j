@@ -245,13 +245,7 @@ final class StageEmitter {
       int id = node.id();
       String result = "r$" + id;
       String valid = "m$" + id;
-      body.append(indent)
-          .append(resultType(node.physicalType()))
-          .append(' ')
-          .append(result)
-          .append(" = ")
-          .append(defaultValue(node.physicalType()))
-          .append(";\n");
+      body.append(declaration(node, result, indent));
       body.append(indent).append("boolean ").append(valid).append(" = false;\n");
       if (node.op() == StageIR.Op.CASE) {
         if (ir.guardedCase(node)) {
@@ -338,13 +332,7 @@ final class StageEmitter {
       int slot = partition.storageIndex(id);
       String result = "r$" + id;
       String valid = "m$" + id;
-      out.append("    ")
-          .append(resultType(node.physicalType()))
-          .append(' ')
-          .append(result)
-          .append(" = ")
-          .append(defaultValue(node.physicalType()))
-          .append(";\n");
+      out.append(declaration(node, result, "    "));
       out.append("    boolean ").append(valid).append(" = false;\n");
       if (node.op() == StageIR.Op.CASE) {
         // A flat CASE is classified only when no branch node can fail.
@@ -354,7 +342,12 @@ final class StageEmitter {
         out.append(renderNode(node, result, valid, "      ", false, stopOnFailure));
         out.append("    }\n");
       }
-      if (node.physicalType() == PhysicalTypeId.BOOL) {
+      if (wide(node.physicalType())) {
+        out.append("    f$.batchValue[").append(slot).append("] = ").append(result);
+        out.append("Low;\n");
+        out.append("    f$.batchHigh[").append(slot).append("] = ").append(result);
+        out.append("High;\n");
+      } else if (node.physicalType() == PhysicalTypeId.BOOL) {
         out.append("    f$.batchValue[")
             .append(slot)
             .append("] = ")
@@ -382,7 +375,15 @@ final class StageEmitter {
       out.append("    f$.batchValid[").append(slot).append("] = ").append(valid).append(";\n");
       int output = outputOf[id];
       if (output >= 0) {
-        if (node.physicalType() == PhysicalTypeId.BOOL) {
+        if (wide(node.physicalType())) {
+          out.append("    VectorOps.setInt128(f$.outValues[")
+              .append(output)
+              .append("], 0L, ")
+              .append(result)
+              .append("Low, ")
+              .append(result)
+              .append("High);\n");
+        } else if (node.physicalType() == PhysicalTypeId.BOOL) {
           out.append("    VectorOps.setBit(f$.outValues[")
               .append(output)
               .append("], 0L, ")
@@ -432,6 +433,10 @@ final class StageEmitter {
         // The null-sensitive rule's definition arguments are the inputs' validity.
         arguments.clear();
         arguments.addAll(validities);
+      }
+      // A decimal kernel's precision bound and rescaling factor are constants of the stage.
+      for (long constant : ir.constants(node)) {
+        arguments.add(constant + "L");
       }
       return KernelEmitter.render(
           Form.INLINE,
@@ -519,7 +524,18 @@ final class StageEmitter {
       Partition.Storage storage = partition.storage(node.id());
       if (storage == Partition.Storage.SCRATCH) {
         int index = partition.storageIndex(node.id());
-        if (node.physicalType() == PhysicalTypeId.BOOL) {
+        if (wide(node.physicalType())) {
+          body.append(indent)
+              .append("VectorOps.setInt128(f$.scratchValues[")
+              .append(index)
+              .append("], ")
+              .append(position)
+              .append(", ")
+              .append(result)
+              .append("Low, ")
+              .append(result)
+              .append("High);\n");
+        } else if (node.physicalType() == PhysicalTypeId.BOOL) {
           body.append(indent)
               .append("VectorOps.setBit(f$.scratchValues[")
               .append(index)
@@ -554,7 +570,18 @@ final class StageEmitter {
         return;
       }
       int output = partition.storageIndex(node.id());
-      if (node.physicalType() == PhysicalTypeId.BOOL) {
+      if (wide(node.physicalType())) {
+        body.append(indent)
+            .append("VectorOps.setInt128(f$.outValues[")
+            .append(output)
+            .append("], ")
+            .append(position)
+            .append(", ")
+            .append(result)
+            .append("Low, ")
+            .append(result)
+            .append("High);\n");
+      } else if (node.physicalType() == PhysicalTypeId.BOOL) {
         body.append(indent)
             .append("VectorOps.setBit(f$.outValues[")
             .append(output)
@@ -638,12 +665,15 @@ final class StageEmitter {
           arguments.add("VectorOps.longAt(f$.tableIds[" + node.column() + "], " + at + ")");
           arguments.add("VectorOps.longAt(f$.idOffsets[" + node.column() + "], " + at + ")");
         }
+        case INT128, UINT128 -> {
+          String[] words = words(node);
+          arguments.add(words[0]);
+          arguments.add(words[1]);
+        }
         case ANY -> {}
-        case INT128,
-            INTERVAL,
+        case INTERVAL,
             ALP_EXCEPTION_FLOAT,
             ALP_EXCEPTION_DOUBLE,
-            UINT128,
             JSON,
             LIST,
             ARRAY,
@@ -651,6 +681,36 @@ final class StageEmitter {
             POINTER ->
             throw new IllegalStateException("no generated argument for " + node.physicalType());
       }
+    }
+
+    /** The low and high word expressions of a two-word ({@code INT128}, {@code UINT128}) node. */
+    private String[] words(StageIR.Node node) {
+      if (node.constant()) {
+        return new String[] {"c$.longAt(" + node.slot() + ")", "c$.highAt(" + node.slot() + ")"};
+      }
+      if (node.op() == StageIR.Op.COLUMN) {
+        String data = "f$.data[" + node.column() + "]";
+        String at = "(long) f$.base[" + node.column() + "] + " + row(node);
+        return new String[] {
+          "VectorOps.int128LowAt(" + data + ", " + at + ")",
+          "VectorOps.int128HighAt(" + data + ", " + at + ")"
+        };
+      }
+      if (node.kernel() != null && node.kernel().definition().isNone()) {
+        throw new IllegalStateException("unsupported node rendered: " + StageIR.name(node));
+      }
+      if (partition.runOf(node.id()) == run.index()) {
+        return new String[] {"r$" + node.id() + "Low", "r$" + node.id() + "High"};
+      }
+      if (partition.storage(node.id()) == Partition.Storage.BATCH) {
+        int slot = partition.storageIndex(node.id());
+        return new String[] {"f$.batchValue[" + slot + "]", "f$.batchHigh[" + slot + "]"};
+      }
+      String stored = stored(node)[0];
+      return new String[] {
+        "VectorOps.int128LowAt(" + stored + ", " + row(node) + ")",
+        "VectorOps.int128HighAt(" + stored + ", " + row(node) + ")"
+      };
     }
 
     private String value(StageIR.Node node) {
@@ -823,6 +883,28 @@ final class StageEmitter {
             throw new IllegalStateException("n" + node.id() + " is not stored");
       };
     }
+  }
+
+  /**
+   * The declaration of a node's result local: one local of its Java type, or the {@code Low} and
+   * {@code High} words of a two-word value, which the kernel emitter assigns.
+   */
+  private static String declaration(StageIR.Node node, String result, String indent) {
+    if (wide(node.physicalType())) {
+      return indent + "long " + result + "Low = 0L;\n" + indent + "long " + result + "High = 0L;\n";
+    }
+    return indent
+        + resultType(node.physicalType())
+        + " "
+        + result
+        + " = "
+        + defaultValue(node.physicalType())
+        + ";\n";
+  }
+
+  /** Whether values of {@code type} are two {@code long} words. */
+  private static boolean wide(PhysicalTypeId type) {
+    return type == PhysicalTypeId.INT128 || type == PhysicalTypeId.UINT128;
   }
 
   /** The {@code VectorOps} store of a fixed-width, non-Boolean node at its physical width. */

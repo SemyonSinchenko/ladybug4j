@@ -165,12 +165,24 @@ public final class CommonContracts {
               + " maps and unions in native layout; structural identity with cached hashes, native"
               + " type names, and physical types from the contract, decimals by precision;"
               + " expression types NODE, REL, RECURSIVE_REL, INTERNAL_ID, the integers INT64,"
-              + " INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8 and SERIAL, DOUBLE, FLOAT,"
+              + " INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, SERIAL, INT128 and UINT128,"
+              + " DECIMAL, DOUBLE, FLOAT,"
               + " STRING, DATE, and BOOL, and LIST, ARRAY, STRUCT, MAP and UNION types whose every"
               + " descendant is one"
               + " of them, where a NODE or REL must be a complete top-level value, the element of a"
               + " top-level graph list, or the element of a path's list, and a RECURSIVE_REL a"
               + " complete top-level path; other parameterized types are declarations only");
+
+  /** The one 128-bit integer word library. */
+  public static final SupportEntry INT128_MATH =
+      implemented(
+          "common",
+          "Int128Math",
+          "LBJ-common-int128-math",
+          Set.of(),
+          "allocation-free signed and unsigned 128-bit comparison, checked addition,"
+              + " subtraction and multiplication, division and remainder over two 64-bit words,"
+              + " powers of ten up to 10^38, and native integer and decimal text");
 
   /** The one shared serialized native logical-type vocabulary. */
   public static final SupportEntry SERIALIZED_LOGICAL_TYPE =
@@ -766,6 +778,7 @@ public final class CommonContracts {
         LIMITS,
         LOGICAL_TYPE_UTILS,
         LOGICAL_TYPE,
+        INT128_MATH,
         FORMAT_READER,
         FORMAT_EXCEPTION,
         UNSUPPORTED_FORMAT_EXCEPTION,

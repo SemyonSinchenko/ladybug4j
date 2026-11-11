@@ -97,7 +97,7 @@ public final class InMemoryTables implements AutoCloseable {
         new LogicalTypeFrame(
             new SerializedLogicalType(
                 type.id().nativeCode(),
-                type.id().physicalType().nativeCode(),
+                type.physicalType().nativeCode(),
                 SerializedLogicalType.CATEGORY_INTERNAL),
             type);
     CatalogSet tables = catalog.catalog().tables();
@@ -741,8 +741,9 @@ public final class InMemoryTables implements AutoCloseable {
           direction, bound.tableId(), neighbor.tableId(), boundRows, listStart, neighbors, edges);
     }
 
-    private static LogicalTypeId typeOf(String table, CatalogEntry.PropertyDefinition definition) {
-      LogicalTypeId type = LogicalTypeUtils.logicalOrNull(definition.type().logicalCode());
+    private static LogicalType typeOf(String table, CatalogEntry.PropertyDefinition definition) {
+      LogicalTypeId id = LogicalTypeUtils.logicalOrNull(definition.type().logicalCode());
+      LogicalType type = id == null ? null : definition.type().type();
       if (type == null || InMemoryColumn.layoutOf(type) == null) {
         throw new IllegalArgumentException(
             "table "
