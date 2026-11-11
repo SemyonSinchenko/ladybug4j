@@ -77,7 +77,10 @@ public final class MainContracts {
           "LBJ-main-query-parameters",
           Set.of(),
           "immutable values by name: untyped null, BOOL, every integer width from INT8 to UINT64"
-              + " (range-checked; UINT64 as its 64 bits), DATE and STRING (valid UTF-16)");
+              + " (range-checked; UINT64 as its 64 bits), DATE, TIMESTAMP, TIMESTAMP_SEC,"
+              + " TIMESTAMP_MS and TIMESTAMP_NS from a LocalDateTime and TIMESTAMP_TZ from an"
+              + " Instant (digits below the unit and counts outside INT64 rejected, never"
+              + " rounded), each timestamp type from its raw count, and STRING (valid UTF-16)");
 
   /** The query result contract. */
   public static final SupportEntry QUERY_RESULT =
@@ -197,6 +200,9 @@ public final class MainContracts {
               + " ArrowArrayStream export into a consumer-allocated struct, streamed from the"
               + " running query with one array per result batch: INT64, SERIAL (int64), INT32,"
               + " INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT, DATE (date32),"
+              + " TIMESTAMP (timestamp(us)), TIMESTAMP_SEC (timestamp(s)), TIMESTAMP_MS"
+              + " (timestamp(ms)), TIMESTAMP_NS (timestamp(ns)), TIMESTAMP_TZ (timestamp(us,"
+              + " UTC)),"
               + " INTERNAL_ID (struct<offset, table>), INT128 (decimal128(38, 0)) and DECIMAL(p, s)"
               + " of precision above 18 (decimal128(p, s)) as whole-batch views of the batch's own"
               + " buffers, STRING as zero-copy large_utf8 with per-batch offsets and bytes, BOOL"
@@ -238,13 +244,15 @@ public final class MainContracts {
               + " for untyped null, BOOL, every integer width from INT8 to UINT64 (range-checked;"
               + " UINT64 as its 64 bits), INT128 as its two 64-bit words, DECIMAL(p, s) as the two"
               + " words of its scaled integer with its precision and scale (checked against 10^p),"
-              + " DOUBLE and FLOAT (bit for bit), DATE days since the epoch and STRING; prepare"
+              + " DOUBLE and FLOAT (bit for bit), DATE days since the epoch, each timestamp type"
+              + " as its type name and its count since the epoch in the type's unit (other type"
+              + " names rejected) and STRING; prepare"
               + " consumes a set whether it succeeds or fails, and session close drops open sets");
 
   /**
-   * Parameter value types no client surface can pass yet: lists, structs, maps, unions, timestamps,
-   * UINT128 (native's C API cannot bind one either) and the other scalar types beyond BOOL, the
-   * integer widths up to INT128, DECIMAL, DOUBLE, FLOAT, DATE and STRING.
+   * Parameter value types no client surface can pass yet: lists, structs, maps, unions, UINT128
+   * (native's C API cannot bind one either) and the other scalar types beyond BOOL, the integer
+   * widths up to INT128, DECIMAL, DOUBLE, FLOAT, DATE, the five timestamp types and STRING.
    */
   public static final SupportEntry CLIENT_PARAMETER_TYPES =
       placeholder("main", "ClientParameterTypes", "LBJ-main-client-parameter-types");

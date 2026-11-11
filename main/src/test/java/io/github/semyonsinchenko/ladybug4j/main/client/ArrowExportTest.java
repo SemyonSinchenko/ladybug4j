@@ -486,8 +486,9 @@ class ArrowExportTest {
         exportable.add(type);
       }
     }
-    // Change 121 adds SERIAL, exported as int64; change 123 adds DECIMAL as decimal128(p, s).
-    assertEquals(17, exportable.size(), exportable.toString());
+    // Change 121 adds SERIAL, exported as int64; change 123 adds DECIMAL as decimal128(p, s);
+    // change 124 adds the five timestamp types.
+    assertEquals(22, exportable.size(), exportable.toString());
     assertNull(ArrowExport.mapping(LogicalTypeId.UINT128));
   }
 

@@ -33,8 +33,16 @@ public final class DateParser {
   /** Native {@code Date::MAX_YEAR}. */
   public static final int MAX_YEAR = 294247;
 
+  /** {@link #parsePrefix}'s result when the bytes do not start with a date. */
+  static final long INVALID_PREFIX = Long.MIN_VALUE;
+
+  /** The longest {@link #formatTo} output: an 8-digit year, month, day and {@code " (BC)"}. */
+  static final int MAX_TEXT_BYTES = 19;
+
   /** Days from 0000-01-01 to 1970-01-01, as {@link LocalDate} counts them. */
   private static final long DAYS_0000_TO_1970 = 719_528;
+
+  private static final byte[] BC_SUFFIX = " (BC)".getBytes(StandardCharsets.US_ASCII);
 
   private static final int[] NORMAL_DAYS = {0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
   private static final int[] LEAP_DAYS = {0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
@@ -83,19 +91,37 @@ public final class DateParser {
    * @throws IndexOutOfBoundsException if the range leaves the segment
    */
   public static int tryParse(MemorySegment buf, long offset, int len) {
+    checkRange(buf, offset, len);
+    long prefix = parsePrefix(buf, offset, len);
+    if (prefix == INVALID_PREFIX || (int) prefix != len) {
+      return INVALID;
+    }
+    return (int) (prefix >> 32);
+  }
+
+  static void checkRange(MemorySegment buf, long offset, int len) {
     if (offset < 0 || len < 0 || offset > buf.byteSize() - len) {
       throw new IndexOutOfBoundsException(
           "byte range [" + offset + ", " + (offset + len) + ") outside " + buf.byteSize());
     }
+  }
+
+  /**
+   * Native {@code Date::tryConvertDate} with trailing characters allowed, over a range the caller
+   * has checked: the date after leading spaces, with the spaces after it consumed. Returns {@code
+   * (days << 32) | end}, where {@code end} is the position after the consumed spaces relative to
+   * {@code offset}, or {@link #INVALID_PREFIX}. Timestamp parsing continues at {@code end}.
+   */
+  static long parsePrefix(MemorySegment buf, long offset, int len) {
     if (len == 0) {
-      return INVALID;
+      return INVALID_PREFIX;
     }
     int pos = 0;
     while (pos < len && isSpace(byteAt(buf, offset, pos))) {
       pos++;
     }
     if (pos >= len || !isDigit(byteAt(buf, offset, pos))) {
-      return INVALID;
+      return INVALID_PREFIX;
     }
     int year = 0;
     for (; pos < len && isDigit(byteAt(buf, offset, pos)); pos++) {
@@ -106,25 +132,25 @@ public final class DateParser {
       }
     }
     if (pos >= len) {
-      return INVALID;
+      return INVALID_PREFIX;
     }
     byte separator = byteAt(buf, offset, pos++);
     if (separator != ' ' && separator != '-' && separator != '/' && separator != '\\') {
-      return INVALID;
+      return INVALID_PREFIX;
     }
     // Native Date::parseDoubleDigit, inlined twice: one or two digits.
     if (pos >= len || !isDigit(byteAt(buf, offset, pos))) {
-      return INVALID;
+      return INVALID_PREFIX;
     }
     int month = byteAt(buf, offset, pos++) - '0';
     if (pos < len && isDigit(byteAt(buf, offset, pos))) {
       month = (byteAt(buf, offset, pos++) - '0') + month * 10;
     }
     if (pos + 1 >= len || byteAt(buf, offset, pos++) != separator) {
-      return INVALID;
+      return INVALID_PREFIX;
     }
     if (!isDigit(byteAt(buf, offset, pos))) {
-      return INVALID;
+      return INVALID_PREFIX;
     }
     int day = byteAt(buf, offset, pos++) - '0';
     if (pos < len && isDigit(byteAt(buf, offset, pos))) {
@@ -133,10 +159,10 @@ public final class DateParser {
     while (pos < len && isSpace(byteAt(buf, offset, pos))) {
       pos++;
     }
-    if (pos < len || !isValid(year, month, day)) {
-      return INVALID;
+    if (!isValid(year, month, day)) {
+      return INVALID_PREFIX;
     }
-    return epochDay(year, month, day);
+    return ((long) epochDay(year, month, day) << 32) | pos;
   }
 
   private static byte byteAt(MemorySegment buf, long offset, int pos) {
@@ -178,8 +204,26 @@ public final class DateParser {
    * Native {@code Date::toString}: zero-padded {@code YYYY-MM-DD} with a {@code " (BC)"} suffix.
    */
   public static String format(int days) {
-    LocalDate date = LocalDate.ofEpochDay(days);
-    long year = date.getYear();
+    byte[] out = new byte[MAX_TEXT_BYTES];
+    return new String(out, 0, formatTo(days, out, 0), StandardCharsets.US_ASCII);
+  }
+
+  /**
+   * Writes native {@code Date::toString} of {@code days} as ASCII at {@code position} and returns
+   * the position after it; allocates nothing. {@code out} needs {@link #MAX_TEXT_BYTES} bytes from
+   * {@code position}. The civil date is {@link LocalDate#ofEpochDay}'s, computed without the
+   * object.
+   */
+  static int formatTo(int days, byte[] out, int position) {
+    long shifted = days + DAYS_0000_TO_1970 - 60;
+    long era = Math.floorDiv(shifted, 146_097);
+    long dayOfEra = shifted - era * 146_097;
+    long yearOfEra = (dayOfEra - dayOfEra / 1460 + dayOfEra / 36_524 - dayOfEra / 146_096) / 365;
+    long dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100);
+    long monthIndex = (5 * dayOfYear + 2) / 153;
+    int day = (int) (dayOfYear - (153 * monthIndex + 2) / 5 + 1);
+    int month = (int) (monthIndex < 10 ? monthIndex + 3 : monthIndex - 9);
+    long year = yearOfEra + era * 400 + (month <= 2 ? 1 : 0);
     boolean bc = year <= 0;
     if (bc) {
       year = -year + 1;
@@ -189,16 +233,27 @@ public final class DateParser {
     yearLength += year >= 100000 ? 1 : 0;
     yearLength += year >= 1000000 ? 1 : 0;
     yearLength += year >= 10000000 ? 1 : 0;
-    StringBuilder out = new StringBuilder();
-    String digits = Long.toString(year);
-    out.append("0".repeat(Math.max(0, yearLength - digits.length()))).append(digits);
-    appendTwoDigits(out.append('-'), date.getMonthValue());
-    appendTwoDigits(out.append('-'), date.getDayOfMonth());
-    return bc ? out.append(" (BC)").toString() : out.toString();
+    for (int i = yearLength - 1; i >= 0; i--) {
+      out[position + i] = (byte) ('0' + year % 10);
+      year /= 10;
+    }
+    position += yearLength;
+    out[position++] = '-';
+    position = writeTwoDigits(out, position, month);
+    out[position++] = '-';
+    position = writeTwoDigits(out, position, day);
+    if (bc) {
+      for (int i = 0; i < BC_SUFFIX.length; i++) {
+        out[position++] = BC_SUFFIX[i];
+      }
+    }
+    return position;
   }
 
-  private static void appendTwoDigits(StringBuilder out, int value) {
-    out.append(value < 10 ? "0" : "").append(value);
+  static int writeTwoDigits(byte[] out, int position, int value) {
+    out[position] = (byte) ('0' + value / 10);
+    out[position + 1] = (byte) ('0' + value % 10);
+    return position + 2;
   }
 
   private static boolean isDigit(byte b) {

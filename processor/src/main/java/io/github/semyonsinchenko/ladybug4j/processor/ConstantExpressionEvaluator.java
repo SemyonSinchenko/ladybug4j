@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluators;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.IntegerRanges;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
@@ -120,6 +121,9 @@ public final class ConstantExpressionEvaluator implements ConstantEvaluator, Aut
     }
     if (type == LogicalTypeId.DATE) {
       return new BoundValue.DateValue(view.getInt(row));
+    }
+    if (TimestampText.isTimestamp(type)) {
+      return new BoundValue.TimestampValue(type, view.getLong(row));
     }
     if (type == LogicalTypeId.STRING) {
       long start = view.utf8Start(row);

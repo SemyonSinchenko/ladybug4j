@@ -65,11 +65,13 @@ final class SyntheticCsrTable {
   /** The INT64 type of the relationship {@code _ID} catalog property frame. */
   private static final LogicalTypeFrame ID_TYPE = SyntheticScanTable.INT64_TYPE;
 
-  /** The TIMESTAMP type: decodes as a frame but has no supported value body. */
-  static final LogicalTypeFrame TIMESTAMP_TYPE =
+  /** The UUID type: decodes as a frame but has no supported value body. */
+  static final LogicalTypeFrame UUID_TYPE =
       LogicalTypeFrame.scalar(
           new SerializedLogicalType(
-              35, PhysicalTypeId.INT64.nativeCode(), SerializedLogicalType.CATEGORY_INTERNAL));
+              LogicalTypeId.UUID.nativeCode(),
+              PhysicalTypeId.INT128.nativeCode(),
+              SerializedLogicalType.CATEGORY_INTERNAL));
 
   private SyntheticCsrTable() {}
 
@@ -1091,13 +1093,15 @@ final class SyntheticCsrTable {
       case INT16, UINT16 -> 2;
       case INT32, UINT32 -> 4;
       case INT64, UINT64 -> 8;
+      case INT128 -> 16;
       default -> throw new IllegalStateException("unsupported synthetic physical type " + type);
     };
   }
 
+  /** Writes the low {@code width} bytes of {@code value}, sign-extended past 8 bytes. */
   private static void writeLong(byte[] bytes, int offset, long value, int width) {
     for (int i = 0; i < width; i++) {
-      bytes[offset + i] = (byte) (value >>> (8 * i));
+      bytes[offset + i] = (byte) (i < Long.BYTES ? value >>> (8 * i) : value >> 63);
     }
   }
 

@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingScalars;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.IntegerScalars;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampScalars;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -85,6 +86,13 @@ final class ConstantFolder {
           CAST_TO_UINT128,
           CAST_TO_DECIMAL ->
           anyNull ? new BoundValue.NullValue() : cast(function, arguments.get(0));
+      case CAST_TO_DATE,
+          CAST_TO_TIMESTAMP,
+          CAST_TO_TIMESTAMP_SEC,
+          CAST_TO_TIMESTAMP_MS,
+          CAST_TO_TIMESTAMP_NS,
+          CAST_TO_TIMESTAMP_TZ ->
+          anyNull ? new BoundValue.NullValue() : temporalCast(function, arguments.get(0));
       // Kernel refinements of the mapper; no bound overload names them.
       case DECIMAL_ADD,
           DECIMAL_SUBTRACT,
@@ -266,6 +274,7 @@ final class ConstantFolder {
         case BoundValue.NullValue _,
             BoundValue.BooleanValue _,
             BoundValue.DateValue _,
+            BoundValue.TimestampValue _,
             BoundValue.StringValue _,
             BoundValue.StringListValue _ ->
             throw new IllegalStateException("not a numeric cast operand: " + operand);
@@ -273,6 +282,47 @@ final class ConstantFolder {
     } catch (FunctionValueException e) {
       throw new BinderException(e.nativeMessage(), function.span());
     }
+  }
+
+  /**
+   * A cast among {@code DATE} and the timestamp types through the cast definitions; an overflowing
+   * conversion fails binding with native's checked multiplication message, beyond native, which
+   * wraps (change 124, design I3).
+   */
+  private static BoundValue temporalCast(ScalarFunctionExpression function, BoundValue operand) {
+    LogicalTypeId target = function.overload().returnType();
+    LogicalTypeId source;
+    long value;
+    switch (operand) {
+      case BoundValue.DateValue date -> {
+        source = LogicalTypeId.DATE;
+        value = date.days();
+      }
+      case BoundValue.TimestampValue timestamp -> {
+        source = timestamp.type();
+        value = timestamp.value();
+      }
+      case BoundValue.NullValue _,
+          BoundValue.BooleanValue _,
+          BoundValue.IntegerValue _,
+          BoundValue.Int128Value _,
+          BoundValue.Uint128Value _,
+          BoundValue.DecimalValue _,
+          BoundValue.DoubleValue _,
+          BoundValue.FloatValue _,
+          BoundValue.StringValue _,
+          BoundValue.StringListValue _ ->
+          throw new IllegalStateException("not a temporal cast operand: " + operand);
+    }
+    long result;
+    try {
+      result = TimestampScalars.cast(source, target, value);
+    } catch (FunctionValueException e) {
+      throw new BinderException(e.nativeMessage(), function.span());
+    }
+    return target == LogicalTypeId.DATE
+        ? new BoundValue.DateValue(Math.toIntExact(result))
+        : new BoundValue.TimestampValue(target, result);
   }
 
   /** A cast whose operand or target is a 128-bit or decimal type. */
@@ -317,6 +367,7 @@ final class ConstantFolder {
           BoundValue.DoubleValue _,
           BoundValue.FloatValue _,
           BoundValue.DateValue _,
+          BoundValue.TimestampValue _,
           BoundValue.StringValue _,
           BoundValue.StringListValue _ ->
           throw new IllegalStateException("not an exact operand: " + value);
@@ -354,6 +405,13 @@ final class ConstantFolder {
               operator, l.value(), ((BoundValue.FloatValue) right).value());
       case BoundValue.DateValue l ->
           ScalarFunctions.compareDate(operator, l.days(), ((BoundValue.DateValue) right).days());
+      // A timestamp compares as its stored INT64 value (change 124, design D5).
+      case BoundValue.TimestampValue l ->
+          IntegerScalars.compare(
+              operator,
+              LogicalTypeId.INT64,
+              l.value(),
+              ((BoundValue.TimestampValue) right).value());
       case BoundValue.BooleanValue l ->
           ScalarFunctions.compareBool(
               operator, l.value(), ((BoundValue.BooleanValue) right).value());

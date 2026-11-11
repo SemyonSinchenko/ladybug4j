@@ -128,8 +128,39 @@ def test_integer_out_of_range(connection, monkeypatch, value):
     assert prepared == []
 
 
+def test_timestamps_round_trip(connection):
+    naive = datetime.datetime(1969, 12, 31, 23, 59, 59, 999999)
+    aware = datetime.datetime(2020, 1, 1, 2, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=2)))
+    table = connection.execute("RETURN $t, $z", {"t": naive, "z": aware}).get_as_arrow()
+    assert [field.type for field in table.schema] == [pa.timestamp("us"), pa.timestamp("us", tz="UTC")]
+    assert table.cast(pa.schema([("$t", pa.int64()), ("$z", pa.int64())])).to_pylist() == [
+        {"$t": -1, "$z": 1577836800000000}
+    ]
+    assert _bridge.open_parameter_sets(connection._session) == 0
+
+
 @pytest.mark.parametrize(
-    "value", [datetime.datetime(2011, 1, 1), [1], {"a": 1}]
+    ("value", "expected"),
+    [
+        (datetime.datetime(1, 1, 1), ("TIMESTAMP", -62135596800000000)),
+        (datetime.datetime(9999, 12, 31, 23, 59, 59, 999999), ("TIMESTAMP", 253402300799999999)),
+        (datetime.datetime(1970, 1, 1, 0, 0, 0, 1, tzinfo=datetime.timezone.utc), ("TIMESTAMP_TZ", 1)),
+        (
+            datetime.datetime(1, 1, 1, 23, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=23, minutes=59))),
+            ("TIMESTAMP_TZ", -62135596800000000 - 59 * 60_000_000),
+        ),
+    ],
+)
+def test_datetime_parameters_map_to_microseconds(value, expected):
+    assert connection_module._parameter_values({"t": value}) == [("timestamp", "t", expected)]
+
+
+def test_a_date_stays_a_date():
+    assert connection_module._parameter_values({"d": datetime.date(1969, 12, 31)}) == [("date", "d", -1)]
+
+
+@pytest.mark.parametrize(
+    "value", [datetime.time(1, 2), datetime.timedelta(days=1), [1], {"a": 1}]
 )
 def test_unsupported_value_type(connection, monkeypatch, value):
     prepared = []

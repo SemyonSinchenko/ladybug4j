@@ -71,6 +71,26 @@ final class Descriptions {
     return function(REGISTRY.lookup(name).orElseThrow().matchScalar(ids), result, operands);
   }
 
+  /**
+   * The binder's {@code CAST} of {@code operand} to {@code target}: the overload of the two type
+   * IDs with the kernel the physical mapper chooses; {@code operand} itself when it already has the
+   * type, as the binder drops such a cast.
+   */
+  static ExpressionDescription cast(ExpressionDescription operand, LogicalType target) {
+    if (operand.logicalType().equals(target)) {
+      return operand;
+    }
+    FunctionOverload overload =
+        REGISTRY.lookup("CAST").orElseThrow().overloads().stream()
+            .filter(
+                o ->
+                    o.parameterTypes().equals(List.of(operand.logicalType().id()))
+                        && o.returnType() == target.id())
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("no CAST " + operand.logicalType() + target));
+    return function(overload, target, operand);
+  }
+
   /** A function description with the kernel the physical mapper chooses for its logical types. */
   static ExpressionDescription function(
       FunctionOverload overload, LogicalType result, ExpressionDescription... operands) {

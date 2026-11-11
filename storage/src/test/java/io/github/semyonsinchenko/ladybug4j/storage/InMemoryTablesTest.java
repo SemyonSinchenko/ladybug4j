@@ -67,16 +67,16 @@ class InMemoryTablesTest {
         List<CatalogEntry.PropertyDefinition> definitions =
             new ArrayList<>(node.properties().definitions());
         CatalogEntry.PropertyDefinition age = definitions.get(1);
-        LogicalTypeFrame timestamp =
+        LogicalTypeFrame uuid =
             LogicalTypeFrame.scalar(
                 new SerializedLogicalType(
-                    LogicalTypeId.TIMESTAMP.nativeCode(),
-                    LogicalTypeId.TIMESTAMP.physicalType().nativeCode(),
+                    LogicalTypeId.UUID.nativeCode(),
+                    LogicalTypeId.UUID.physicalType().nativeCode(),
                     SerializedLogicalType.CATEGORY_INTERNAL));
         definitions.set(
             1,
             new CatalogEntry.PropertyDefinition(
-                age.propertyId(), age.name(), timestamp, age.defaultExpression()));
+                age.propertyId(), age.name(), uuid, age.defaultExpression()));
         CatalogEntry.PropertyCollection properties =
             new CatalogEntry.PropertyCollection(
                 node.properties().nextColumnId(),
@@ -125,7 +125,7 @@ class InMemoryTablesTest {
                 .column("Person", "age", 1L)
                 .column("Person", "name", "a"));
     assertEquals(
-        "table Person: property age has type TIMESTAMP(INT64), which the native node scan does not"
+        "table Person: property age has type UUID(INT128), which the native node scan does not"
             + " decode",
         message);
   }

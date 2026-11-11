@@ -141,7 +141,8 @@ CANONICAL_NAN = 0x7FF8000000000000
 FNV_OFFSET_BASIS = 0xCBF29CE484222325
 FNV_PRIME = 0x100000001B3
 SIGNED_TYPES = ("INT64", "SERIAL", "INT32", "INT16", "INT8", "UINT64", "UINT32", "UINT16", "UINT8",
-                "DATE", "TIMESTAMP")
+                "DATE", "TIMESTAMP", "TIMESTAMP_SEC", "TIMESTAMP_MS", "TIMESTAMP_NS",
+                "TIMESTAMP_TZ")
 
 
 def mix(z: int) -> int:
@@ -1093,9 +1094,11 @@ class Native:
                                 lambda out: (out.high << 64) | out.low)
         if type_name == "DATE":
             return struct_value(lib.lbug_value_get_date, capi.Date, lambda out: out.days)
-        if type_name == "TIMESTAMP":
-            return struct_value(lib.lbug_value_get_timestamp, capi.Timestamp,
-                                lambda out: out.value)
+        if type_name in capi.TIMESTAMP_SUFFIXES:
+            # The stored int64 count in the type's unit, through the exact-type getter.
+            return struct_value(
+                getattr(lib, "lbug_value_get_timestamp" + capi.TIMESTAMP_SUFFIXES[type_name]),
+                capi.Timestamp, lambda out: out.value)
         if type_name == "INTERVAL":
             return struct_value(lib.lbug_value_get_interval, capi.Interval,
                                 lambda out: (out.months, out.days, out.micros))

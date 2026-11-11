@@ -4,8 +4,8 @@
 Stdlib-only. The oracle is the released v0.22.1 liblbug shared library (shared loading in
 lbug_oracle.py). Each corpus entry runs in its own child process against a throwaway
 in-memory database holding only its schema (the benchmark schema, or the integer-width,
-floating-type or exact-numeric schema for entries with `schema: int-widths`, `schema: float-types`
-or `schema: exact-types`): `lbug_connection_prepare` binds and
+floating-type, exact-numeric or temporal schema for entries with `schema: int-widths`,
+`schema: float-types`, `schema: exact-types` or `schema: temporal-types`): `lbug_connection_prepare` binds and
 plans the exact query text, and a successfully prepared statement is executed on the empty
 tables so the result reports native column names, LogicalTypeID codes (with `DECIMAL(p, s)` from the
 Arrow schema for decimal columns, whose code carries no precision), and the native renderings
@@ -34,6 +34,7 @@ from lbug_oracle import (  # noqa: E402
     ORACLE_ASSET,
     REPO,
     EXACT_TYPES_SCHEMA,
+    TEMPORAL_TYPES_SCHEMA,
     FLOAT_TYPES_SCHEMA,
     INT_WIDTHS_SCHEMA,
     SCHEMA_FILE,
@@ -93,9 +94,11 @@ SCHEMAS = {
     "int-widths": lambda: list(INT_WIDTHS_SCHEMA),
     "float-types": lambda: list(FLOAT_TYPES_SCHEMA),
     "exact-types": lambda: list(EXACT_TYPES_SCHEMA),
+    "temporal-types": lambda: list(TEMPORAL_TYPES_SCHEMA),
 }
 # Parameter value types a corpus entry may bind, as `{name: {type: value}}`; `ANY` is an
-# untyped null, a DATE value is an ISO date string, and a `DECIMAL(p, s)` value is decimal text.
+# untyped null, a DATE value is an ISO date string, a timestamp value is its stored int64 count
+# in the type's unit, and a `DECIMAL(p, s)` value is decimal text.
 PARAMETER_TYPES = {
     "BOOL": bool,
     "INT64": int,
@@ -110,6 +113,11 @@ PARAMETER_TYPES = {
     "DOUBLE": float,
     "FLOAT": float,
     "DATE": str,
+    "TIMESTAMP": int,
+    "TIMESTAMP_SEC": int,
+    "TIMESTAMP_MS": int,
+    "TIMESTAMP_NS": int,
+    "TIMESTAMP_TZ": int,
     "STRING": str,
     "ANY": type(None),
 }
@@ -124,6 +132,11 @@ PARAMETER_RANGES = {
     "UINT16": (0, 2**16 - 1),
     "UINT8": (0, 2**8 - 1),
     "INT128": (-(2**127), 2**127 - 1),
+    "TIMESTAMP": (-(2**63), 2**63 - 1),
+    "TIMESTAMP_SEC": (-(2**63), 2**63 - 1),
+    "TIMESTAMP_MS": (-(2**63), 2**63 - 1),
+    "TIMESTAMP_NS": (-(2**63), 2**63 - 1),
+    "TIMESTAMP_TZ": (-(2**63), 2**63 - 1),
 }
 # The decimal parameter type `DECIMAL(p, s)`; its value is decimal text.
 DECIMAL_PARAMETER = re.compile(r"DECIMAL\(([1-9]|[12][0-9]|3[0-8]), ([0-9]|[1-3][0-9])\)")
@@ -207,6 +220,13 @@ REQUIRED_ID_PREFIXES = [
     "exact-fold-",
     "exact-aggregate-",
     "exact-param-",
+    "temporal-type-name-",
+    "temporal-literal-",
+    "temporal-common-",
+    "temporal-compare-",
+    "temporal-cast-",
+    "temporal-aggregate-",
+    "temporal-param-",
 ]
 
 # Task 1.1: the v0.22.1 source lines the binder port relies on, as (fact, path, text[, occurrence]);
@@ -679,8 +699,11 @@ def manifest(facts: list[dict]) -> dict:
             "fixtures/native-v49/catalog/int-widths-schema-only-db, built from intWidthsSchema, "
             "entries with schema float-types against "
             "fixtures/native-v49/catalog/float-types-schema-only-db, built from floatTypesSchema, "
-            "and entries with schema exact-types against "
-            "fixtures/native-v49/catalog/exact-types-schema-only-db, built from exactTypesSchema"
+            "entries with schema exact-types against "
+            "fixtures/native-v49/catalog/exact-types-schema-only-db, built from exactTypesSchema, "
+            "and entries with schema temporal-types against "
+            "fixtures/native-v49/catalog/temporal-types-schema-only-db, built from "
+            "temporalTypesSchema"
         ),
         "files": {
             path.name: {"sha256": sha(path), "size": path.stat().st_size}
@@ -693,6 +716,7 @@ def manifest(facts: list[dict]) -> dict:
         "intWidthsSchema": list(INT_WIDTHS_SCHEMA),
         "floatTypesSchema": list(FLOAT_TYPES_SCHEMA),
         "exactTypesSchema": list(EXACT_TYPES_SCHEMA),
+        "temporalTypesSchema": list(TEMPORAL_TYPES_SCHEMA),
         "nativeFacts": facts,
     }
 

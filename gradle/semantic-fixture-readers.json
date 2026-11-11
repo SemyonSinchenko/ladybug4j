@@ -123,6 +123,30 @@
     {
       "class": "io.github.semyonsinchenko.ladybug4j.processor.FloatingOrderKeysTest",
       "reason": "native ORDER BY over the special FLOAT and DOUBLE values of floats-db, captured through liblbug, checks the floating order-key encoding"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.processor.TimestampOrderKeysTest",
+      "reason": "native ORDER BY over the five timestamp columns of temporal-db's table X, with each unit's INT64 limits, captured through liblbug, checks the timestamp order-key encoding"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.expression.TimestampKernelsTest",
+      "reason": "native timestamp casts (with beyond-native failures), same-type and mixed comparisons of the v0.22.1 expression fixtures"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.function.TimestampTextTest",
+      "reason": "native timestamp parse results, parse errors and value text of the v0.22.1 expression fixtures and binder captures"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.function.kernel.TimestampDefinitionsTest",
+      "reason": "native timestamp cast values and the beyond-native overflow messages of the v0.22.1 expression fixtures"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.function.TimestampScalarsTest",
+      "reason": "native timestamp cast values for constant folding, from the v0.22.1 expression fixtures"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.processor.testing.TemporalReferenceTest",
+      "reason": "native timestamp casts and mixed comparisons of the v0.22.1 expression fixtures, checking the independent row oracle"
     }
   ]
 }

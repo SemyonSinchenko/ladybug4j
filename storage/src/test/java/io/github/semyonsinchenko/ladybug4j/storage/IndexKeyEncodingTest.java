@@ -50,28 +50,37 @@ class IndexKeyEncodingTest {
       {17, 16}, // UINT128
     };
     for (int[] entry : widths) {
-      IndexKeyEncoding keyType = IndexKeyEncoding.of(entry[0], false);
+      IndexKeyEncoding keyType = IndexKeyEncoding.of(entry[0], IndexKeyEncoding.UNKNOWN_LOGICAL);
       assertEquals(entry[1], keyType.fixedWidth(), "code " + entry[0]);
       assertTrue(keyType.isFixedWidth(), "code " + entry[0]);
     }
-    assertEquals(4, IndexKeyEncoding.of(PhysicalTypeId.INT32.nativeCode(), true).fixedWidth());
-    assertFalse(IndexKeyEncoding.of(PhysicalTypeId.STRING.nativeCode(), false).isFixedWidth());
+    assertEquals(
+        4,
+        IndexKeyEncoding.of(PhysicalTypeId.INT32.nativeCode(), LogicalTypeId.DATE.nativeCode())
+            .fixedWidth());
+    assertFalse(
+        IndexKeyEncoding.of(PhysicalTypeId.STRING.nativeCode(), IndexKeyEncoding.UNKNOWN_LOGICAL)
+            .isFixedWidth());
   }
 
   @Test
   void anInt32KeyIsDateOnlyWhenTheColumnIsLogicallyDate() {
-    assertTrue(IndexKeyEncoding.isLogicalDate(SyntheticScanTable.DATE_TYPE));
-    assertFalse(IndexKeyEncoding.isLogicalDate(INT32_TYPE));
-    assertFalse(IndexKeyEncoding.isLogicalDate(null));
+    assertEquals(
+        LogicalTypeId.DATE.nativeCode(),
+        IndexKeyEncoding.logicalCode(SyntheticScanTable.DATE_TYPE));
+    assertEquals(IndexKeyEncoding.UNKNOWN_LOGICAL, IndexKeyEncoding.logicalCode(null));
 
-    IndexKeyEncoding date = IndexKeyEncoding.of(PhysicalTypeId.INT32.nativeCode(), true);
+    IndexKeyEncoding date =
+        IndexKeyEncoding.of(PhysicalTypeId.INT32.nativeCode(), LogicalTypeId.DATE.nativeCode());
     assertSame(IndexKeyEncoding.DATE, date);
     assertEquals("DATE", date.displayName());
     assertTrue(date.isDate());
     assertTrue(date.isSupported());
     date.requireSupported("dateKey");
 
-    IndexKeyEncoding int32 = IndexKeyEncoding.of(PhysicalTypeId.INT32.nativeCode(), false);
+    IndexKeyEncoding int32 =
+        IndexKeyEncoding.of(
+            PhysicalTypeId.INT32.nativeCode(), IndexKeyEncoding.logicalCode(INT32_TYPE));
     assertEquals("INT32", int32.displayName());
     assertEquals(PhysicalTypeId.INT32.nativeCode(), int32.physicalCode());
     assertFalse(int32.isDate());
@@ -84,12 +93,42 @@ class IndexKeyEncodingTest {
 
   @Test
   void theSupportedKeysAreUnchanged() {
+    int int64 = PhysicalTypeId.INT64.nativeCode();
     assertSame(
-        IndexKeyEncoding.INT64, IndexKeyEncoding.of(PhysicalTypeId.INT64.nativeCode(), false));
+        IndexKeyEncoding.INT64, IndexKeyEncoding.of(int64, IndexKeyEncoding.UNKNOWN_LOGICAL));
     assertSame(
-        IndexKeyEncoding.STRING, IndexKeyEncoding.of(PhysicalTypeId.STRING.nativeCode(), false));
+        IndexKeyEncoding.INT64, IndexKeyEncoding.of(int64, LogicalTypeId.INT64.nativeCode()));
     assertSame(
-        IndexKeyEncoding.INT64, IndexKeyEncoding.of(PhysicalTypeId.INT64.nativeCode(), true));
+        IndexKeyEncoding.INT64, IndexKeyEncoding.of(int64, LogicalTypeId.SERIAL.nativeCode()));
+    assertSame(
+        IndexKeyEncoding.STRING,
+        IndexKeyEncoding.of(PhysicalTypeId.STRING.nativeCode(), IndexKeyEncoding.UNKNOWN_LOGICAL));
+  }
+
+  /**
+   * Change 124 (design I9): a physical INT64 key of another logical type, such as a timestamp or
+   * {@code DECIMAL(18, 2)}, is not the native INT64 key; its index is unavailable.
+   */
+  @Test
+  void physicalInt64KeysOfOtherLogicalTypesAreUnsupported() {
+    for (LogicalTypeId logical :
+        List.of(
+            LogicalTypeId.TIMESTAMP,
+            LogicalTypeId.TIMESTAMP_SEC,
+            LogicalTypeId.TIMESTAMP_MS,
+            LogicalTypeId.TIMESTAMP_NS,
+            LogicalTypeId.TIMESTAMP_TZ,
+            LogicalTypeId.DECIMAL)) {
+      IndexKeyEncoding keyType =
+          IndexKeyEncoding.of(PhysicalTypeId.INT64.nativeCode(), logical.nativeCode());
+      assertEquals(logical.name(), keyType.displayName());
+      assertFalse(keyType.isSupported(), logical.name());
+      assertFalse(keyType.supportsNativeHash(), logical.name());
+      assertFalse(keyType.supportsRebuild(), logical.name());
+      FormatException failure =
+          assertThrows(FormatException.class, () -> keyType.requireSupported("k"));
+      assertEquals("index k declares unsupported key type " + logical.name(), failure.getMessage());
+    }
   }
 
   @Test

@@ -3068,9 +3068,8 @@
     },
     {
       "id": "min-timestamp-unsupported",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) RETURN MIN(p.creationDate)",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -4137,9 +4136,8 @@
     },
     {
       "id": "variable-node-projection",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) RETURN p",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -4155,9 +4153,8 @@
     },
     {
       "id": "variable-node-group-key",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) RETURN p, COUNT(*)",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -5520,9 +5517,8 @@
     },
     {
       "id": "unsupported-timestamp-compare",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) WHERE p.creationDate > p.creationDate RETURN p.ID",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -5538,9 +5534,8 @@
     },
     {
       "id": "unsupported-timestamp-string",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) WHERE p.creationDate > \"2010-01-01\" RETURN p.ID",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -5556,9 +5551,8 @@
     },
     {
       "id": "unsupported-timestamp-is-not-null",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) WHERE p.creationDate IS NOT NULL RETURN p.ID",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -5574,9 +5568,8 @@
     },
     {
       "id": "unsupported-timestamp-count",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) RETURN COUNT(p.creationDate)",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -6338,9 +6331,8 @@
     },
     {
       "id": "unsupported-timestamp-group-key",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) RETURN p.creationDate, COUNT(*)",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -6360,9 +6352,8 @@
     },
     {
       "id": "unsupported-timestamp-distinct",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) RETURN DISTINCT p.creationDate",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -6378,9 +6369,8 @@
     },
     {
       "id": "unsupported-timestamp-order",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) RETURN p.ID ORDER BY p.creationDate",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -7352,9 +7342,8 @@
     },
     {
       "id": "var-length-path-value",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH p = (a:Person)-[:knows*1..2]->(b:Person) RETURN p",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -7370,9 +7359,8 @@
     },
     {
       "id": "var-length-rel-value",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (a:Person)-[e:knows*1..2]->(b:Person) RETURN e",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -7388,9 +7376,8 @@
     },
     {
       "id": "var-length-path-function",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH p = (a:Person)-[:knows*1..2]->(b:Person) RETURN nodes(p)",
-      "feature": "LBJ-binder-unsupported-types",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -16711,6 +16698,1680 @@
         "outcome": "overflow-error",
         "phase": "execute",
         "message": "Overflow exception: INT128 is out of range: cannot add.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "temporal-type-name-columns",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.ts, n.sec, n.s, n.ms, n.ns, n.tz, n.d",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n.ts",
+            "typeId": 35
+          },
+          {
+            "name": "n.sec",
+            "typeId": 36
+          },
+          {
+            "name": "n.s",
+            "typeId": 36
+          },
+          {
+            "name": "n.ms",
+            "typeId": 37
+          },
+          {
+            "name": "n.ns",
+            "typeId": 38
+          },
+          {
+            "name": "n.tz",
+            "typeId": 39
+          },
+          {
+            "name": "n.d",
+            "typeId": 34
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "temporal-type-name-alias",
+      "intent": "bound",
+      "query": "RETURN CAST(timestamp('2020-01-01') AS TIMESTAMP_S), CAST(timestamp('2020-01-01'), 'TIMESTAMP_S'), CAST(timestamp('2020-01-01'), 'TIMESTAMP_SEC')",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(TIMESTAMP(2020-01-01), TIMESTAMP_SEC)",
+            "typeId": 36
+          },
+          {
+            "name": "CAST(TIMESTAMP(2020-01-01), TIMESTAMP_SEC)",
+            "typeId": 36
+          },
+          {
+            "name": "CAST(TIMESTAMP(2020-01-01), TIMESTAMP_SEC)",
+            "typeId": 36
+          }
+        ],
+        "rows": [
+          [
+            "2020-01-01 00:00:00",
+            "2020-01-01 00:00:00",
+            "2020-01-01 00:00:00"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "temporal-literal-window",
+      "intent": "bound",
+      "query": "RETURN timestamp('2024-06-01 00:00:00.000001')",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TIMESTAMP(2024-06-01 00:00:00.000001)",
+            "typeId": 35
+          }
+        ],
+        "rows": [
+          [
+            "2024-06-01 00:00:00.000001"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "temporal-literal-offsets",
+      "intent": "bound",
+      "query": "RETURN timestamp('1970-01-01 00:00:00-10'), CAST('1970-01-01 00:00:00-10' AS TIMESTAMP_TZ)",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TIMESTAMP(1970-01-01 00:00:00-10)",
+            "typeId": 35
+          },
+          {
+            "name": "CAST(1970-01-01 00:00:00-10, TIMESTAMP_TZ)",
+            "typeId": 39
+          }
+        ],
+        "rows": [
+          [
+            "1970-01-01 00:00:00",
+            "1970-01-01 10:00:00+00"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "temporal-literal-grammar",
+      "intent": "bound",
+      "query": "RETURN timestamp('2020/01/02T03:04:05.1234567Z'), CAST('2020-01-02' AS TIMESTAMP_SEC), CAST('1970-01-01 00:00:00.0046' AS TIMESTAMP_MS)",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TIMESTAMP(2020/01/02T03:04:05.1234567Z)",
+            "typeId": 35
+          },
+          {
+            "name": "CAST(2020-01-02, TIMESTAMP_SEC)",
+            "typeId": 36
+          },
+          {
+            "name": "CAST(1970-01-01 00:00:00.0046, TIMESTAMP_MS)",
+            "typeId": 37
+          }
+        ],
+        "rows": [
+          [
+            "2020-01-02 03:04:05.123456",
+            "2020-01-02 00:00:00",
+            "1970-01-01 00:00:00.004"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "temporal-literal-separators",
+      "intent": "bound",
+      "query": "RETURN timestamp('2020\\\\01\\\\02 03:04:05'), timestamp('2020 01 02 03:04:05'), timestamp(' 2020-01-02 '), timestamp('2020-01-02  03:04:05'), timestamp('2020-1-2 3:04:05')",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TIMESTAMP(2020\\01\\02 03:04:05)",
+            "typeId": 35
+          },
+          {
+            "name": "TIMESTAMP(2020 01 02 03:04:05)",
+            "typeId": 35
+          },
+          {
+            "name": "TIMESTAMP( 2020-01-02 )",
+            "typeId": 35
+          },
+          {
+            "name": "TIMESTAMP(2020-01-02  03:04:05)",
+            "typeId": 35
+          },
+          {
+            "name": "TIMESTAMP(2020-1-2 3:04:05)",
+            "typeId": 35
+          }
+        ],
+        "rows": [
+          [
+            "2020-01-02 03:04:05",
+            "2020-01-02 03:04:05",
+            "2020-01-02 00:00:00",
+            "2020-01-02 03:04:05",
+            "2020-01-02 03:04:05"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "temporal-literal-offset-forms",
+      "intent": "bound",
+      "query": "RETURN timestamp('2020-01-02T03:04:05+0130'), timestamp('2020-01-02 03:04:05+01:30'), timestamp('2020-01-02T03:04:05Z+01'), timestamp('2020-01-02 03:04:05-00:30')",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TIMESTAMP(2020-01-02T03:04:05+0130)",
+            "typeId": 35
+          },
+          {
+            "name": "TIMESTAMP(2020-01-02 03:04:05+01:30)",
+            "typeId": 35
+          },
+          {
+            "name": "TIMESTAMP(2020-01-02T03:04:05Z+01)",
+            "typeId": 35
+          },
+          {
+            "name": "TIMESTAMP(2020-01-02 03:04:05-00:30)",
+            "typeId": 35
+          }
+        ],
+        "rows": [
+          [
+            "2020-01-02 03:04:05",
+            "2020-01-02 03:04:05",
+            "2020-01-02 03:04:05",
+            "2020-01-02 03:04:05"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "temporal-literal-offset-applied",
+      "intent": "bound",
+      "query": "RETURN CAST('2020-01-02T03:04:05+0130' AS TIMESTAMP_TZ), CAST('2020-01-02 03:04:05-01:30' AS TIMESTAMP_SEC), CAST('2020-01-02 03:04:05Z' AS TIMESTAMP_NS), CAST('2020-01-02 03:04:05+0130' AS TIMESTAMP_MS)",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(2020-01-02T03:04:05+0130, TIMESTAMP_TZ)",
+            "typeId": 39
+          },
+          {
+            "name": "CAST(2020-01-02 03:04:05-01:30, TIMESTAMP_SEC)",
+            "typeId": 36
+          },
+          {
+            "name": "CAST(2020-01-02 03:04:05Z, TIMESTAMP_NS)",
+            "typeId": 38
+          },
+          {
+            "name": "CAST(2020-01-02 03:04:05+0130, TIMESTAMP_MS)",
+            "typeId": 37
+          }
+        ],
+        "rows": [
+          [
+            "2020-01-02 01:34:05+00",
+            "2020-01-02 04:34:05",
+            "2020-01-02 03:04:05",
+            "2020-01-02 01:34:05"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "temporal-literal-fraction",
+      "intent": "bound",
+      "query": "RETURN timestamp('2020-01-02 03:04:05.123456789'), CAST('2020-01-02 03:04:05.123456789' AS TIMESTAMP_NS), timestamp('2020-01-02 03:04:05.'), CAST('1970-01-01 00:00:00.0046' AS TIMESTAMP_NS)",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TIMESTAMP(2020-01-02 03:04:05.123456789)",
+            "typeId": 35
+          },
+          {
+            "name": "CAST(2020-01-02 03:04:05.123456789, TIMESTAMP_NS)",
+            "typeId": 38
+          },
+          {
+            "name": "TIMESTAMP(2020-01-02 03:04:05.)",
+            "typeId": 35
+          },
+          {
+            "name": "CAST(1970-01-01 00:00:00.0046, TIMESTAMP_NS)",
+            "typeId": 38
+          }
+        ],
+        "rows": [
+          [
+            "2020-01-02 03:04:05.123456",
+            "2020-01-02 03:04:05.123456",
+            "2020-01-02 03:04:05",
+            "1970-01-01 00:00:00.0046"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "temporal-literal-truncation",
+      "intent": "bound",
+      "query": "RETURN CAST('1969-12-31 23:59:59.5' AS TIMESTAMP_SEC), CAST('1969-12-31 23:59:59.5-00:30' AS TIMESTAMP_SEC), CAST('1969-12-31 23:59:59.9996' AS TIMESTAMP_MS)",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(1969-12-31 23:59:59.5, TIMESTAMP_SEC)",
+            "typeId": 36
+          },
+          {
+            "name": "CAST(1969-12-31 23:59:59.5-00:30, TIMESTAMP_SEC)",
+            "typeId": 36
+          },
+          {
+            "name": "CAST(1969-12-31 23:59:59.9996, TIMESTAMP_MS)",
+            "typeId": 37
+          }
+        ],
+        "rows": [
+          [
+            "1970-01-01 00:00:00",
+            "1970-01-01 00:29:59",
+            "1970-01-01 00:00:00"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "temporal-literal-years",
+      "intent": "bound",
+      "query": "RETURN timestamp('20200-01-02'), timestamp('0001-01-01')",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TIMESTAMP(20200-01-02)",
+            "typeId": 35
+          },
+          {
+            "name": "TIMESTAMP(0001-01-01)",
+            "typeId": 35
+          }
+        ],
+        "rows": [
+          [
+            "20200-01-02 00:00:00",
+            "0001-01-01 00:00:00"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "temporal-literal-alias",
+      "intent": "bound",
+      "query": "RETURN timestamp('2020-01-02') AS t, timestamp(\"2020-01-02\")",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "t",
+            "typeId": 35
+          },
+          {
+            "name": "TIMESTAMP(2020-01-02)",
+            "typeId": 35
+          }
+        ],
+        "rows": [
+          [
+            "2020-01-02 00:00:00",
+            "2020-01-02 00:00:00"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "temporal-literal-invalid-1",
+      "intent": "conversion-error",
+      "query": "RETURN timestamp('2020-01-01 24:00:00')",
+      "schema": "temporal-types",
+      "span": {
+        "text": "timestamp('2020-01-01 24:00:00')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing TIMESTAMP. Given: \"2020-01-01 24:00:00\". Expected format: (YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "temporal-literal-invalid-2",
+      "intent": "conversion-error",
+      "query": "RETURN CAST('x' AS TIMESTAMP_NS)",
+      "schema": "temporal-types",
+      "span": {
+        "text": "CAST('x' AS TIMESTAMP_NS)",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing TIMESTAMP_NS. Given: \"x\". Expected format: (YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "temporal-literal-invalid-3",
+      "intent": "conversion-error",
+      "query": "RETURN timestamp('2020-01-02 03:04')",
+      "schema": "temporal-types",
+      "span": {
+        "text": "timestamp('2020-01-02 03:04')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing TIMESTAMP. Given: \"2020-01-02 03:04\". Expected format: (YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "temporal-literal-invalid-4",
+      "intent": "conversion-error",
+      "query": "RETURN timestamp('2020-01-02 03:04:05 +01')",
+      "schema": "temporal-types",
+      "span": {
+        "text": "timestamp('2020-01-02 03:04:05 +01')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing TIMESTAMP. Given: \"2020-01-02 03:04:05 +01\". Expected format: (YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "temporal-literal-invalid-5",
+      "intent": "conversion-error",
+      "query": "RETURN timestamp('2020-01-02 03:04:05+1')",
+      "schema": "temporal-types",
+      "span": {
+        "text": "timestamp('2020-01-02 03:04:05+1')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing TIMESTAMP. Given: \"2020-01-02 03:04:05+1\". Expected format: (YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "temporal-literal-invalid-6",
+      "intent": "conversion-error",
+      "query": "RETURN timestamp('2020-01-02x')",
+      "schema": "temporal-types",
+      "span": {
+        "text": "timestamp('2020-01-02x')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing TIMESTAMP. Given: \"2020-01-02x\". Expected format: (YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "temporal-literal-invalid-7",
+      "intent": "conversion-error",
+      "query": "RETURN timestamp('2020-02-30')",
+      "schema": "temporal-types",
+      "span": {
+        "text": "timestamp('2020-02-30')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing TIMESTAMP. Given: \"2020-02-30\". Expected format: (YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "temporal-literal-invalid-8",
+      "intent": "conversion-error",
+      "query": "RETURN timestamp('-0001-12-31 23:59:59.5')",
+      "schema": "temporal-types",
+      "span": {
+        "text": "timestamp('-0001-12-31 23:59:59.5')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing TIMESTAMP. Given: \"-0001-12-31 23:59:59.5\". Expected format: (YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "temporal-literal-invalid-9",
+      "intent": "conversion-error",
+      "query": "RETURN CAST('2020-01-02 03:04:05 Z' AS TIMESTAMP_TZ)",
+      "schema": "temporal-types",
+      "span": {
+        "text": "CAST('2020-01-02 03:04:05 Z' AS TIMESTAMP_TZ)",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing TIMESTAMP_TZ. Given: \"2020-01-02 03:04:05 Z\". Expected format: (YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "temporal-common-columns",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.d < n.ts, n.ns = n.ts, n.sec < n.ms, n.d > n.tz, n.ns > n.ms, n.tz = n.ns, n.d = n.sec, n.tz <= n.ts",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LESS_THAN(CAST(n.d, TIMESTAMP),n.ts)",
+            "typeId": 22
+          },
+          {
+            "name": "EQUALS(CAST(n.ns, TIMESTAMP),n.ts)",
+            "typeId": 22
+          },
+          {
+            "name": "LESS_THAN(CAST(n.sec, TIMESTAMP_MS),n.ms)",
+            "typeId": 22
+          },
+          {
+            "name": "GREATER_THAN(CAST(n.d, TIMESTAMP_TZ),n.tz)",
+            "typeId": 22
+          },
+          {
+            "name": "GREATER_THAN(n.ns,CAST(n.ms, TIMESTAMP_NS))",
+            "typeId": 22
+          },
+          {
+            "name": "EQUALS(CAST(n.tz, TIMESTAMP_NS),n.ns)",
+            "typeId": 22
+          },
+          {
+            "name": "EQUALS(CAST(n.d, TIMESTAMP_SEC),n.sec)",
+            "typeId": 22
+          },
+          {
+            "name": "LESS_THAN_EQUALS(CAST(n.tz, TIMESTAMP),n.ts)",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "temporal-common-filter",
+      "intent": "bound",
+      "query": "MATCH (n:T) WHERE n.d < n.ts AND n.ns >= n.ts RETURN CAST(n.ns AS DATE)",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(n.ns, DATE)",
+            "typeId": 34
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "temporal-common-truncation",
+      "intent": "bound",
+      "query": "RETURN $n = $t, $n > $t, $n = $m, $s = $m, $d = $z, $z = $u",
+      "schema": "temporal-types",
+      "parameters": {
+        "n": {
+          "TIMESTAMP_NS": 1500
+        },
+        "t": {
+          "TIMESTAMP": 1
+        },
+        "m": {
+          "TIMESTAMP_MS": 0
+        },
+        "s": {
+          "TIMESTAMP_SEC": 1
+        },
+        "d": {
+          "DATE": "1970-01-02"
+        },
+        "z": {
+          "TIMESTAMP_TZ": 86400000000
+        },
+        "u": {
+          "TIMESTAMP": 86400000000
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "EQUALS(CAST($n, TIMESTAMP),$t)",
+            "typeId": 22
+          },
+          {
+            "name": "GREATER_THAN(CAST($n, TIMESTAMP),$t)",
+            "typeId": 22
+          },
+          {
+            "name": "EQUALS($n,CAST($m, TIMESTAMP_NS))",
+            "typeId": 22
+          },
+          {
+            "name": "EQUALS(CAST($s, TIMESTAMP_MS),$m)",
+            "typeId": 22
+          },
+          {
+            "name": "EQUALS(CAST($d, TIMESTAMP_TZ),$z)",
+            "typeId": 22
+          },
+          {
+            "name": "EQUALS(CAST($z, TIMESTAMP),$u)",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "True",
+            "False",
+            "False",
+            "False",
+            "True",
+            "True"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "temporal-common-literals",
+      "intent": "bound",
+      "query": "RETURN timestamp('2020-01-01') < DATE('2020-01-02'), CAST('2020-01-01 00:00:00.5' AS TIMESTAMP_NS) > timestamp('2020-01-01')",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LESS_THAN(TIMESTAMP(2020-01-01),CAST(TO_DATE(2020-01-02), TIMESTAMP))",
+            "typeId": 22
+          },
+          {
+            "name": "GREATER_THAN(CAST(CAST(2020-01-01 00:00:00.5, TIMESTAMP_NS), TIMESTAMP),TIMESTAMP(2020-01-01))",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "True",
+            "True"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "temporal-common-string",
+      "intent": "bound",
+      "query": "MATCH (n:T) WHERE n.ts >= '2012-01-01' AND n.ns > '2020-01-01 00:00:00+01' RETURN n.id",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n.id",
+            "typeId": 13
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "temporal-common-string-folded",
+      "intent": "bound",
+      "query": "RETURN timestamp('2020-01-01') = '2020-01-01', '2020-01-01 00:00:00+01' = CAST('2019-12-31 23:00:00' AS TIMESTAMP_NS)",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "EQUALS(TIMESTAMP(2020-01-01),CAST(2020-01-01, TIMESTAMP))",
+            "typeId": 22
+          },
+          {
+            "name": "EQUALS(CAST(2020-01-01 00:00:00+01, TIMESTAMP_NS),CAST(2019-12-31 23:00:00, TIMESTAMP_NS))",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "True",
+            "True"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "temporal-common-number",
+      "intent": "binder-error",
+      "query": "MATCH (n:T) WHERE n.ts > n.i64 RETURN n.id",
+      "schema": "temporal-types",
+      "span": {
+        "text": "n.ts > n.i64",
+        "startOffset": 18
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Type Mismatch: Cannot compare types TIMESTAMP and INT64",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "temporal-common-date-string",
+      "intent": "conversion-error",
+      "query": "MATCH (n:T) WHERE n.d < '2020-01-01 10:00' RETURN n.id",
+      "schema": "temporal-types",
+      "span": {
+        "text": "'2020-01-01 10:00'",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing date. Given: \"2020-01-01 10:00\". Expected format: (YYYY-MM-DD)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "temporal-compare-same-type",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.ts = n.ts, n.sec <> n.s, n.ms < n.ms, n.ns <= n.ns, n.tz > n.tz, n.ts >= n.ts",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "EQUALS(n.ts,n.ts)",
+            "typeId": 22
+          },
+          {
+            "name": "NOT_EQUALS(n.sec,n.s)",
+            "typeId": 22
+          },
+          {
+            "name": "LESS_THAN(n.ms,n.ms)",
+            "typeId": 22
+          },
+          {
+            "name": "LESS_THAN_EQUALS(n.ns,n.ns)",
+            "typeId": 22
+          },
+          {
+            "name": "GREATER_THAN(n.tz,n.tz)",
+            "typeId": 22
+          },
+          {
+            "name": "GREATER_THAN_EQUALS(n.ts,n.ts)",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "temporal-compare-filter",
+      "intent": "bound",
+      "query": "MATCH (n:T) WHERE n.ts >= timestamp('2024-06-01 00:00:00') AND n.ts < timestamp('2024-06-02 00:00:00') RETURN count(*)",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "temporal-compare-null",
+      "intent": "bound",
+      "query": "MATCH (n:T) WHERE n.ts IS NOT NULL AND n.ns IS NULL RETURN n.id",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n.id",
+            "typeId": 13
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "temporal-cast-columns",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN CAST(n.ts AS DATE), CAST(n.ns AS TIMESTAMP_MS), CAST(n.d, 'TIMESTAMP_S')",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(n.ts, DATE)",
+            "typeId": 34
+          },
+          {
+            "name": "CAST(n.ns, TIMESTAMP_MS)",
+            "typeId": 37
+          },
+          {
+            "name": "CAST(n.d, TIMESTAMP_SEC)",
+            "typeId": 36
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "temporal-cast-from-date",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN CAST(n.d AS TIMESTAMP), CAST(n.d AS TIMESTAMP_SEC), CAST(n.d AS TIMESTAMP_MS), CAST(n.d AS TIMESTAMP_NS), CAST(n.d AS TIMESTAMP_TZ), CAST(n.d AS DATE)",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(n.d, TIMESTAMP)",
+            "typeId": 35
+          },
+          {
+            "name": "CAST(n.d, TIMESTAMP_SEC)",
+            "typeId": 36
+          },
+          {
+            "name": "CAST(n.d, TIMESTAMP_MS)",
+            "typeId": 37
+          },
+          {
+            "name": "CAST(n.d, TIMESTAMP_NS)",
+            "typeId": 38
+          },
+          {
+            "name": "CAST(n.d, TIMESTAMP_TZ)",
+            "typeId": 39
+          },
+          {
+            "name": "n.d",
+            "typeId": 34
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "temporal-cast-from-ts",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN CAST(n.ts AS DATE), CAST(n.ts AS TIMESTAMP), CAST(n.ts AS TIMESTAMP_SEC), CAST(n.ts AS TIMESTAMP_MS), CAST(n.ts AS TIMESTAMP_NS), CAST(n.ts AS TIMESTAMP_TZ)",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(n.ts, DATE)",
+            "typeId": 34
+          },
+          {
+            "name": "n.ts",
+            "typeId": 35
+          },
+          {
+            "name": "CAST(n.ts, TIMESTAMP_SEC)",
+            "typeId": 36
+          },
+          {
+            "name": "CAST(n.ts, TIMESTAMP_MS)",
+            "typeId": 37
+          },
+          {
+            "name": "CAST(n.ts, TIMESTAMP_NS)",
+            "typeId": 38
+          },
+          {
+            "name": "CAST(n.ts, TIMESTAMP_TZ)",
+            "typeId": 39
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "temporal-cast-from-sec",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN CAST(n.sec AS DATE), CAST(n.sec AS TIMESTAMP), CAST(n.sec AS TIMESTAMP_SEC), CAST(n.sec AS TIMESTAMP_MS), CAST(n.sec AS TIMESTAMP_NS), CAST(n.sec AS TIMESTAMP_TZ)",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(n.sec, DATE)",
+            "typeId": 34
+          },
+          {
+            "name": "CAST(n.sec, TIMESTAMP)",
+            "typeId": 35
+          },
+          {
+            "name": "n.sec",
+            "typeId": 36
+          },
+          {
+            "name": "CAST(n.sec, TIMESTAMP_MS)",
+            "typeId": 37
+          },
+          {
+            "name": "CAST(n.sec, TIMESTAMP_NS)",
+            "typeId": 38
+          },
+          {
+            "name": "CAST(n.sec, TIMESTAMP_TZ)",
+            "typeId": 39
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "temporal-cast-from-ms",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN CAST(n.ms AS DATE), CAST(n.ms AS TIMESTAMP), CAST(n.ms AS TIMESTAMP_SEC), CAST(n.ms AS TIMESTAMP_MS), CAST(n.ms AS TIMESTAMP_NS), CAST(n.ms AS TIMESTAMP_TZ)",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(n.ms, DATE)",
+            "typeId": 34
+          },
+          {
+            "name": "CAST(n.ms, TIMESTAMP)",
+            "typeId": 35
+          },
+          {
+            "name": "CAST(n.ms, TIMESTAMP_SEC)",
+            "typeId": 36
+          },
+          {
+            "name": "n.ms",
+            "typeId": 37
+          },
+          {
+            "name": "CAST(n.ms, TIMESTAMP_NS)",
+            "typeId": 38
+          },
+          {
+            "name": "CAST(n.ms, TIMESTAMP_TZ)",
+            "typeId": 39
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "temporal-cast-from-ns",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN CAST(n.ns AS DATE), CAST(n.ns AS TIMESTAMP), CAST(n.ns AS TIMESTAMP_SEC), CAST(n.ns AS TIMESTAMP_MS), CAST(n.ns AS TIMESTAMP_NS), CAST(n.ns AS TIMESTAMP_TZ)",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(n.ns, DATE)",
+            "typeId": 34
+          },
+          {
+            "name": "CAST(n.ns, TIMESTAMP)",
+            "typeId": 35
+          },
+          {
+            "name": "CAST(n.ns, TIMESTAMP_SEC)",
+            "typeId": 36
+          },
+          {
+            "name": "CAST(n.ns, TIMESTAMP_MS)",
+            "typeId": 37
+          },
+          {
+            "name": "n.ns",
+            "typeId": 38
+          },
+          {
+            "name": "CAST(n.ns, TIMESTAMP_TZ)",
+            "typeId": 39
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "temporal-cast-from-tz",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN CAST(n.tz AS DATE), CAST(n.tz AS TIMESTAMP), CAST(n.tz AS TIMESTAMP_SEC), CAST(n.tz AS TIMESTAMP_MS), CAST(n.tz AS TIMESTAMP_NS), CAST(n.tz AS TIMESTAMP_TZ)",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(n.tz, DATE)",
+            "typeId": 34
+          },
+          {
+            "name": "CAST(n.tz, TIMESTAMP)",
+            "typeId": 35
+          },
+          {
+            "name": "CAST(n.tz, TIMESTAMP_SEC)",
+            "typeId": 36
+          },
+          {
+            "name": "CAST(n.tz, TIMESTAMP_MS)",
+            "typeId": 37
+          },
+          {
+            "name": "CAST(n.tz, TIMESTAMP_NS)",
+            "typeId": 38
+          },
+          {
+            "name": "n.tz",
+            "typeId": 39
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "temporal-cast-fold",
+      "intent": "bound",
+      "query": "RETURN CAST(DATE('2020-01-02') AS TIMESTAMP_MS) AS t",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "t",
+            "typeId": 37
+          }
+        ],
+        "rows": [
+          [
+            "2020-01-02 00:00:00"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "temporal-cast-fold-date",
+      "intent": "bound",
+      "query": "RETURN CAST(timestamp('2020-01-02 10:00:00') AS DATE), CAST(DATE('2020-01-02') AS TIMESTAMP), CAST(DATE('2020-01-02') AS TIMESTAMP_TZ), CAST(DATE('2020-01-02') AS TIMESTAMP_NS), CAST(DATE('2020-01-02') AS TIMESTAMP_SEC)",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(TIMESTAMP(2020-01-02 10:00:00), DATE)",
+            "typeId": 34
+          },
+          {
+            "name": "CAST(TO_DATE(2020-01-02), TIMESTAMP)",
+            "typeId": 35
+          },
+          {
+            "name": "CAST(TO_DATE(2020-01-02), TIMESTAMP_TZ)",
+            "typeId": 39
+          },
+          {
+            "name": "CAST(TO_DATE(2020-01-02), TIMESTAMP_NS)",
+            "typeId": 38
+          },
+          {
+            "name": "CAST(TO_DATE(2020-01-02), TIMESTAMP_SEC)",
+            "typeId": 36
+          }
+        ],
+        "rows": [
+          [
+            "2020-01-02",
+            "2020-01-02 00:00:00",
+            "2020-01-02 00:00:00+00",
+            "2020-01-02 00:00:00",
+            "2020-01-02 00:00:00"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "temporal-cast-fold-rounding",
+      "intent": "bound",
+      "query": "RETURN CAST(CAST('1969-12-31 23:59:59.999999' AS TIMESTAMP) AS TIMESTAMP_MS), CAST(CAST('1969-12-31 23:59:59.999999' AS TIMESTAMP) AS DATE), CAST(CAST('1969-12-31 23:59:59.999999999' AS TIMESTAMP_NS) AS DATE)",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(CAST(1969-12-31 23:59:59.999999, TIMESTAMP), TIMESTAMP_MS)",
+            "typeId": 37
+          },
+          {
+            "name": "CAST(CAST(1969-12-31 23:59:59.999999, TIMESTAMP), DATE)",
+            "typeId": 34
+          },
+          {
+            "name": "CAST(CAST(1969-12-31 23:59:59.999999999, TIMESTAMP_NS), DATE)",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            "1970-01-01 00:00:00",
+            "1969-12-31",
+            "1969-12-31"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "temporal-cast-fold-tz",
+      "intent": "bound",
+      "query": "RETURN CAST(CAST('2020-01-02 03:04:05.5' AS TIMESTAMP_TZ) AS TIMESTAMP), CAST(timestamp('2020-01-02 03:04:05.5') AS TIMESTAMP_TZ)",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(CAST(2020-01-02 03:04:05.5, TIMESTAMP_TZ), TIMESTAMP)",
+            "typeId": 35
+          },
+          {
+            "name": "CAST(TIMESTAMP(2020-01-02 03:04:05.5), TIMESTAMP_TZ)",
+            "typeId": 39
+          }
+        ],
+        "rows": [
+          [
+            "2020-01-02 03:04:05.5",
+            "2020-01-02 03:04:05.5+00"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "temporal-cast-to-number",
+      "intent": "conversion-error",
+      "query": "MATCH (n:T) RETURN CAST(n.ts AS INT64)",
+      "schema": "temporal-types",
+      "span": {
+        "text": "CAST(n.ts AS INT64)",
+        "startOffset": 19
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Unsupported casting function from TIMESTAMP to INT64.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "temporal-cast-from-number",
+      "intent": "conversion-error",
+      "query": "MATCH (n:T) RETURN CAST(n.i64 AS TIMESTAMP_MS)",
+      "schema": "temporal-types",
+      "span": {
+        "text": "CAST(n.i64 AS TIMESTAMP_MS)",
+        "startOffset": 19
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Unsupported casting function from INT64 to TIMESTAMP_MS.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "temporal-cast-date-to-number",
+      "intent": "conversion-error",
+      "query": "RETURN CAST(DATE('2020-01-02') AS INT64)",
+      "schema": "temporal-types",
+      "span": {
+        "text": "CAST(DATE('2020-01-02') AS INT64)",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Unsupported casting function from DATE to INT64.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "temporal-cast-string-column",
+      "intent": "unsupported",
+      "query": "MATCH (n:T) RETURN CAST(n.str AS TIMESTAMP)",
+      "schema": "temporal-types",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(n.str, TIMESTAMP)",
+            "typeId": 35
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "temporal-cast-string-function",
+      "intent": "unsupported",
+      "query": "MATCH (n:T) RETURN timestamp(n.str)",
+      "schema": "temporal-types",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TIMESTAMP(n.str)",
+            "typeId": 35
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "temporal-cast-to-string",
+      "intent": "unsupported",
+      "query": "MATCH (n:T) RETURN CAST(n.ts AS STRING)",
+      "schema": "temporal-types",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(n.ts, STRING)",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "temporal-aggregate-min-max-count",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN MIN(n.ts), MAX(n.ns), COUNT(n.tz), MIN(n.sec), MAX(n.ms), MIN(n.tz), MAX(n.s), COUNT(n.ns)",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "MIN(n.ts)",
+            "typeId": 35
+          },
+          {
+            "name": "MAX(n.ns)",
+            "typeId": 38
+          },
+          {
+            "name": "COUNT(n.tz)",
+            "typeId": 23
+          },
+          {
+            "name": "MIN(n.sec)",
+            "typeId": 36
+          },
+          {
+            "name": "MAX(n.ms)",
+            "typeId": 37
+          },
+          {
+            "name": "MIN(n.tz)",
+            "typeId": 39
+          },
+          {
+            "name": "MAX(n.s)",
+            "typeId": 36
+          },
+          {
+            "name": "COUNT(n.ns)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            null,
+            null,
+            "0",
+            null,
+            null,
+            null,
+            null,
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "temporal-aggregate-distinct",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN MIN(DISTINCT n.ts), COUNT(DISTINCT n.ms), MAX(DISTINCT n.tz)",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "MIN(DISTINCT n.ts)",
+            "typeId": 35
+          },
+          {
+            "name": "COUNT(DISTINCT n.ms)",
+            "typeId": 23
+          },
+          {
+            "name": "MAX(DISTINCT n.tz)",
+            "typeId": 39
+          }
+        ],
+        "rows": [
+          [
+            null,
+            "0",
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "temporal-aggregate-sum",
+      "intent": "binder-error",
+      "query": "MATCH (n:T) RETURN SUM(n.ts)",
+      "schema": "temporal-types",
+      "span": {
+        "text": "SUM(n.ts)",
+        "startOffset": 19
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function SUM did not receive correct arguments:\nActual:   (TIMESTAMP)\nExpected: DISTINCT (INT128) -> INT128\n          (INT128) -> INT128\n          DISTINCT (INT64) -> INT128\n          (INT64) -> INT128\n          DISTINCT (INT32) -> INT128\n          (INT32) -> INT128\n          DISTINCT (INT16) -> INT128\n          (INT16) -> INT128\n          DISTINCT (INT8) -> INT128\n          (INT8) -> INT128\n          DISTINCT (SERIAL) -> INT128\n          (SERIAL) -> INT128\n          DISTINCT (UINT128) -> UINT128\n          (UINT128) -> UINT128\n          DISTINCT (UINT64) -> UINT128\n          (UINT64) -> UINT128\n          DISTINCT (UINT32) -> UINT128\n          (UINT32) -> UINT128\n          DISTINCT (UINT16) -> UINT128\n          (UINT16) -> UINT128\n          DISTINCT (UINT8) -> UINT128\n          (UINT8) -> UINT128\n          DISTINCT (DOUBLE) -> DOUBLE\n          (DOUBLE) -> DOUBLE\n          DISTINCT (FLOAT) -> DOUBLE\n          (FLOAT) -> DOUBLE\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "temporal-aggregate-avg",
+      "intent": "binder-error",
+      "query": "MATCH (n:T) RETURN AVG(n.ts)",
+      "schema": "temporal-types",
+      "span": {
+        "text": "AVG(n.ts)",
+        "startOffset": 19
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function AVG did not receive correct arguments:\nActual:   (TIMESTAMP)\nExpected: DISTINCT (INT128) -> DOUBLE\n          (INT128) -> DOUBLE\n          DISTINCT (INT64) -> DOUBLE\n          (INT64) -> DOUBLE\n          DISTINCT (INT32) -> DOUBLE\n          (INT32) -> DOUBLE\n          DISTINCT (INT16) -> DOUBLE\n          (INT16) -> DOUBLE\n          DISTINCT (INT8) -> DOUBLE\n          (INT8) -> DOUBLE\n          DISTINCT (SERIAL) -> DOUBLE\n          (SERIAL) -> DOUBLE\n          DISTINCT (UINT128) -> DOUBLE\n          (UINT128) -> DOUBLE\n          DISTINCT (UINT64) -> DOUBLE\n          (UINT64) -> DOUBLE\n          DISTINCT (UINT32) -> DOUBLE\n          (UINT32) -> DOUBLE\n          DISTINCT (UINT16) -> DOUBLE\n          (UINT16) -> DOUBLE\n          DISTINCT (UINT8) -> DOUBLE\n          (UINT8) -> DOUBLE\n          DISTINCT (DOUBLE) -> DOUBLE\n          (DOUBLE) -> DOUBLE\n          DISTINCT (FLOAT) -> DOUBLE\n          (FLOAT) -> DOUBLE\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "temporal-aggregate-group-order",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.ts, n.ns, COUNT(*) ORDER BY n.ts, n.ns DESC",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n.ts",
+            "typeId": 35
+          },
+          {
+            "name": "n.ns",
+            "typeId": 38
+          },
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "temporal-aggregate-distinct-keys",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN DISTINCT n.ns, n.tz, n.sec",
+      "schema": "temporal-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n.ns",
+            "typeId": 38
+          },
+          {
+            "name": "n.tz",
+            "typeId": 39
+          },
+          {
+            "name": "n.sec",
+            "typeId": 36
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "temporal-param-typed",
+      "intent": "bound",
+      "query": "RETURN $t, $n, $z, $s, $m",
+      "schema": "temporal-types",
+      "parameters": {
+        "t": {
+          "TIMESTAMP": -1
+        },
+        "n": {
+          "TIMESTAMP_NS": 9223372036854775807
+        },
+        "z": {
+          "TIMESTAMP_TZ": 0
+        },
+        "s": {
+          "TIMESTAMP_SEC": 1577836800
+        },
+        "m": {
+          "TIMESTAMP_MS": 1577836800123
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "$t",
+            "typeId": 35
+          },
+          {
+            "name": "$n",
+            "typeId": 38
+          },
+          {
+            "name": "$z",
+            "typeId": 39
+          },
+          {
+            "name": "$s",
+            "typeId": 36
+          },
+          {
+            "name": "$m",
+            "typeId": 37
+          }
+        ],
+        "rows": [
+          [
+            "1969-12-31 23:59:59.999999",
+            "2262-04-11 23:47:16.854775",
+            "1970-01-01 00:00:00+00",
+            "2020-01-01 00:00:00",
+            "2020-01-01 00:00:00.123"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "temporal-param-compare",
+      "intent": "bound",
+      "query": "MATCH (n:T) WHERE n.ts > $t RETURN n.id",
+      "schema": "temporal-types",
+      "parameters": {
+        "t": {
+          "TIMESTAMP_TZ": 0
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n.id",
+            "typeId": 13
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "temporal-param-date",
+      "intent": "bound",
+      "query": "MATCH (n:T) WHERE n.ts > $t RETURN n.id",
+      "schema": "temporal-types",
+      "parameters": {
+        "t": {
+          "DATE": "2020-01-01"
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n.id",
+            "typeId": 13
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "temporal-param-number",
+      "intent": "binder-error",
+      "query": "MATCH (n:T) WHERE n.ts > $t RETURN n.id",
+      "schema": "temporal-types",
+      "parameters": {
+        "t": {
+          "INT64": 5
+        }
+      },
+      "span": {
+        "text": "n.ts > $t",
+        "startOffset": 18
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "execute",
+        "message": "Binder exception: Type Mismatch: Cannot compare types TIMESTAMP and INT64",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "temporal-param-arithmetic",
+      "intent": "binder-error",
+      "query": "RETURN $t + 1",
+      "schema": "temporal-types",
+      "parameters": {
+        "t": {
+          "TIMESTAMP": 5
+        }
+      },
+      "span": {
+        "text": "$t + 1",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "execute",
+        "message": "Binder exception: Cannot match a built-in function for given function +(TIMESTAMP,INT64). Supported inputs are\n(INT128,INT128) -> INT128\n(INT64,INT64) -> INT64\n(INT32,INT32) -> INT32\n(INT16,INT16) -> INT16\n(INT8,INT8) -> INT8\n(SERIAL,SERIAL) -> SERIAL\n(UINT128,UINT128) -> UINT128\n(UINT64,UINT64) -> UINT64\n(UINT32,UINT32) -> UINT32\n(UINT16,UINT16) -> UINT16\n(UINT8,UINT8) -> UINT8\n(DOUBLE,DOUBLE) -> DOUBLE\n(FLOAT,FLOAT) -> FLOAT\n(DECIMAL,DECIMAL) -> DECIMAL\n(LIST,LIST) -> LIST\n(STRING,STRING) -> STRING\n(INTERVAL,INTERVAL) -> INTERVAL\n(DATE,INT64) -> DATE\n(INT64,DATE) -> DATE\n(DATE,INTERVAL) -> DATE\n(INTERVAL,DATE) -> DATE\n(TIMESTAMP,INTERVAL) -> TIMESTAMP\n(INTERVAL,TIMESTAMP) -> TIMESTAMP\n",
         "columns": null,
         "rows": null
       }

@@ -482,7 +482,8 @@ public final class RegionHarness {
   static VectorLayout layout(LogicalTypeId type) {
     return switch (type) {
       case BOOL -> VectorLayout.booleanLayout(true);
-      case INT64, UINT64 -> VectorLayout.fixedWidth(8, true);
+      case INT64, UINT64, TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS, TIMESTAMP_TZ ->
+          VectorLayout.fixedWidth(8, true);
       case DATE, INT32, UINT32 -> VectorLayout.fixedWidth(4, true);
       case INT16, UINT16 -> VectorLayout.fixedWidth(2, true);
       case INT8, UINT8 -> VectorLayout.fixedWidth(1, true);

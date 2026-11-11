@@ -364,6 +364,49 @@ class NestedValuesTest {
     assertThrows(IllegalStateException.class, () -> hashAt(copyOnly, vector.view(), 0));
   }
 
+  /**
+   * Change 124, design D8: timestamp leaves order numerically over the stored value, as signed
+   * {@code INT64}, and a {@code LIST(TIMESTAMP_NS)} never compares as a {@code LIST(INT64)}.
+   */
+  @Test
+  void timestampLeavesOrderAsSignedInt64() {
+    for (LogicalTypeId id :
+        List.of(
+            LogicalTypeId.TIMESTAMP,
+            LogicalTypeId.TIMESTAMP_SEC,
+            LogicalTypeId.TIMESTAMP_MS,
+            LogicalTypeId.TIMESTAMP_NS,
+            LogicalTypeId.TIMESTAMP_TZ)) {
+      LogicalType timestamps = LogicalType.list(LogicalType.of(id));
+      KeyShape shape = KeyShape.of(timestamps);
+      assertTrue(shape.orderable(), id.name());
+      ValueVector vector =
+          batch(
+              timestamps,
+              list(
+                  list(Long.MIN_VALUE),
+                  list(-1L),
+                  list(0L),
+                  list(1500L),
+                  list(Long.MAX_VALUE),
+                  list(1500L, 1000L),
+                  list(1500L, 1500L)));
+      NestedValues ops = track(new NestedValues(shape, governor));
+      for (int row = 0; row < 4; row++) {
+        assertEquals(
+            -1, compareAt(ops, vector.view(), row, vector.view(), row + 1), id + " " + row);
+        assertEquals(1, compareAt(ops, vector.view(), row + 1, vector.view(), row), id + " " + row);
+      }
+      assertEquals(-1, compareAt(ops, vector.view(), 5, vector.view(), 6), id.name());
+      assertEquals(0, compareAt(ops, vector.view(), 3, vector.view(), 3), id.name());
+      assertFalse(equalAt(ops, vector.view(), 5, vector.view(), 6), id.name());
+      KeyShape longShape = KeyShape.of(LIST_INT64);
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> ops.compareAt(longShape, vector.view(), 0, longShape, vector.view(), 1));
+    }
+  }
+
   @Test
   void sameLayoutDifferentLogicalSchemasNeverCompare() {
     LogicalType dates = LogicalType.list(LogicalType.DATE);

@@ -299,6 +299,8 @@ public final class RandomBatch implements AutoCloseable {
                         : random.nextInt(9) - 4 + 18000);
             case INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, SERIAL ->
                 integerValue(random, type);
+            case TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS, TIMESTAMP_TZ ->
+                timestampValue(random, type);
             case INT128, UINT128 -> wideValue(random, type);
             case DECIMAL -> decimalValue(random, logical);
             case DOUBLE -> FLOATING[random.nextInt(FLOATING.length)];
@@ -340,6 +342,35 @@ public final class RandomBatch implements AutoCloseable {
         };
     return new RowReferenceEvaluator.Int(type, value);
   }
+
+  /**
+   * A timestamp (change 124): the {@code INT64} limits or a value just past the range where a
+   * conversion to µs or ns multiplies without overflow now and then, else a small count of seconds,
+   * days or years near the epoch, of either sign, with a remainder below each unit, so casts both
+   * truncate, floor and overflow and mixed comparisons meet equal values.
+   */
+  private static RowReferenceEvaluator.Timestamp timestampValue(Random random, LogicalTypeId type) {
+    long sign = random.nextBoolean() ? 1 : -1;
+    long value =
+        switch (random.nextInt(24)) {
+          case 0 -> Long.MIN_VALUE;
+          case 1 -> Long.MAX_VALUE;
+          case 2 -> sign * (Long.MAX_VALUE / 1_000_000L + 1);
+          case 3 -> sign * (Long.MAX_VALUE / 1000L + 1);
+          default ->
+              (random.nextInt(9) - 4) * TIMESTAMP_SCALES[random.nextInt(TIMESTAMP_SCALES.length)]
+                  + TIMESTAMP_REMAINDERS[random.nextInt(TIMESTAMP_REMAINDERS.length)];
+        };
+    return new RowReferenceEvaluator.Timestamp(type, value);
+  }
+
+  /** Magnitudes of a second, a day and a year in each unit, and one. */
+  private static final long[] TIMESTAMP_SCALES = {
+    1L, 1000L, 1_000_000L, 1_000_000_000L, 86_400L, 86_400_000_000L, 31_536_000_000_000L
+  };
+
+  /** Remainders below a millisecond, a microsecond and a second, of both signs, and none. */
+  private static final long[] TIMESTAMP_REMAINDERS = {0L, 0L, 0L, 1L, -1L, 999L, -999L, 1001L};
 
   /**
    * A 128-bit value (change 123): an extreme now and then, a value at the carry between the words,
@@ -402,6 +433,13 @@ public final class RandomBatch implements AutoCloseable {
           days[i] = values[i] == null ? null : ((RowReferenceEvaluator.Date) values[i]).days();
         }
         yield TestVectors.int32(state, governor, scope, days);
+      }
+      case TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS, TIMESTAMP_TZ -> {
+        Long[] raw = new Long[values.length];
+        for (int i = 0; i < values.length; i++) {
+          raw[i] = values[i] == null ? null : ((RowReferenceEvaluator.Timestamp) values[i]).value();
+        }
+        yield TestVectors.int64(state, governor, scope, raw);
       }
       case INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, SERIAL -> {
         Long[] bits = new Long[values.length];

@@ -91,25 +91,15 @@ public sealed interface ExpressionDescription {
             case DOUBLE -> value == null || value instanceof Double;
             case FLOAT -> value == null || value instanceof Float;
             case DATE -> value == null || value instanceof Integer;
+            // A timestamp holds its count in the type's unit.
+            case TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS, TIMESTAMP_TZ ->
+                value == null || value instanceof Long;
             case STRING -> value == null || value instanceof Utf8Constant;
             // A LIST literal is the LABEL rewrite's table-indexed STRING list.
             case LIST -> value == null || value instanceof List<?>;
             // An INTERNAL_ID literal is only the typed null a cast gives a list's NULL element.
             case ANY, ARRAY, STRUCT, MAP, UNION, INTERNAL_ID -> value == null;
-            case NODE,
-                REL,
-                RECURSIVE_REL,
-                TIMESTAMP,
-                TIMESTAMP_SEC,
-                TIMESTAMP_MS,
-                TIMESTAMP_NS,
-                TIMESTAMP_TZ,
-                INTERVAL,
-                BLOB,
-                POINTER,
-                UUID,
-                JSON ->
-                false;
+            case NODE, REL, RECURSIVE_REL, INTERVAL, BLOB, POINTER, UUID, JSON -> false;
           };
       if (!typed) {
         throw new IllegalArgumentException(

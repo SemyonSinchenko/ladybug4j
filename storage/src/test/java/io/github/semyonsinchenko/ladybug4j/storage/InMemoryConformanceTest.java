@@ -364,10 +364,9 @@ class InMemoryConformanceTest {
    * {@code csr-scan-db} {@code knows}, for lists longer than one batch (2047, 2048, and 2049
    * children). Edges come from the manifest's forward {@code adjacency} ({@code [neighbor,
    * relationship offset]} per bound node) and are cross-checked against its backward adjacency.
-   * Only the neighbor and relationship IDs are compared: {@code w} and {@code note} are captured
-   * for a few lists only, and {@code ts} is a TIMESTAMP the node scan does not decode. {@code
-   * place} and {@code bulk} are declared only to give {@code knows} its native OIDs; they hold no
-   * rows here.
+   * Only the neighbor and relationship IDs are compared: {@code w}, {@code note} and {@code ts} are
+   * captured for a few lists only. {@code place} and {@code bulk} are declared only to give {@code
+   * knows} its native OIDs; they hold no rows here.
    */
   private static InMemoryTables csrScanKnows() {
     Map<String, Object> db =

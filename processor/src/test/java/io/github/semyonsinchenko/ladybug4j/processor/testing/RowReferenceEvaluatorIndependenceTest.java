@@ -24,6 +24,11 @@ class RowReferenceEvaluatorIndependenceTest {
           "src/testFixtures/java/io/github/semyonsinchenko/ladybug4j/processor/testing/"
               + "ExactReference.java");
 
+  private static final Path TEMPORAL =
+      Path.of(
+          "src/testFixtures/java/io/github/semyonsinchenko/ladybug4j/processor/testing/"
+              + "TemporalReference.java");
+
   @Test
   void theRowOracleImportsNothingFromTheExpressionModule() throws Exception {
     List<String> imports =
@@ -62,5 +67,29 @@ class RowReferenceEvaluatorIndependenceTest {
         assertFalse(source.contains(forbidden), file.getFileName() + " uses " + forbidden);
       }
     }
+  }
+
+  /**
+   * The temporal oracle (change 124, design D7) converts with BigInteger, explicit truncation and
+   * floor, and its own range checks: no timestamp definition, timestamp text conversion or cast
+   * definition.
+   */
+  @Test
+  void theTemporalOracleSharesNoDefinition() throws Exception {
+    for (Path file : List.of(SOURCE, TEMPORAL)) {
+      String source = Files.readString(file);
+      for (String forbidden :
+          List.of(
+              "TimestampDefinitions",
+              "TimestampScalars",
+              "TimestampText",
+              "DateParser",
+              "CastDefinitions",
+              "ladybug4j.expression",
+              "ladybug4j.codegen")) {
+        assertFalse(source.contains(forbidden), file.getFileName() + " uses " + forbidden);
+      }
+    }
+    assertTrue(Files.readString(TEMPORAL).contains("BigInteger"));
   }
 }

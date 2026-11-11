@@ -29,6 +29,7 @@ import io.github.semyonsinchenko.ladybug4j.function.UnsupportedBuiltin;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
@@ -833,6 +834,9 @@ final class ExpressionBinder {
       // Native's one-argument PROPERTIES(value) returns a struct of a value's properties.
       UnsupportedBuiltin.reject("one-argument PROPERTIES: " + parsed.rawName());
     }
+    if (name.equals("TIMESTAMP")) {
+      return bindTimestampFunction(overload, children, parsed);
+    }
     if (!overload.isImplemented()) {
       if (ARITHMETIC.contains(name)) {
         rejectArithmetic(overload, children, parsed);
@@ -877,6 +881,35 @@ final class ExpressionBinder {
         nullable(overload, casted),
         null,
         parsed.span());
+  }
+
+  /**
+   * Native's cast function {@code TIMESTAMP(STRING)}: a STRING constant folds at bind time through
+   * native's parser, which ignores a UTC offset for {@code TIMESTAMP}, into a literal named by the
+   * call; a null constant folds to a null {@code TIMESTAMP}. Any other argument is a run-time
+   * string cast, which change 126 owns.
+   */
+  private BoundExpression bindTimestampFunction(
+      FunctionOverload overload, List<BoundExpression> children, ParsedFunctionExpression parsed) {
+    BoundExpression argument = implicitCast(children.getFirst(), LogicalType.STRING);
+    if (!(argument instanceof LiteralExpression literal)) {
+      throw UnsupportedCasts.reject("TIMESTAMP over a non-constant argument: " + parsed.rawName());
+    }
+    BoundExpression call =
+        new ScalarFunctionExpression(
+            ExpressionType.FUNCTION,
+            overload,
+            List.of(argument),
+            LogicalType.of(LogicalTypeId.TIMESTAMP),
+            argument.nullable(),
+            null,
+            parsed.span());
+    String alias = call.render();
+    BoundValue value =
+        literal.value() instanceof BoundValue.StringValue string
+            ? parseTimestamp(LogicalTypeId.TIMESTAMP, string, parsed.span())
+            : new BoundValue.NullValue();
+    return literal(value, LogicalType.of(LogicalTypeId.TIMESTAMP), parsed.span()).withAlias(alias);
   }
 
   /**
@@ -1574,12 +1607,51 @@ final class ExpressionBinder {
               span);
       return isConstant(cast) ? fold(cast) : cast;
     }
+    Optional<FunctionOverload> temporalCast =
+        FunctionRegistry.isTemporal(expression.type().id())
+                && FunctionRegistry.isTemporal(target.id())
+            ? state.registry.integerCast(expression.type().id(), target.id())
+            : Optional.empty();
+    if (temporalCast.isPresent()) {
+      BoundExpression cast =
+          new ScalarFunctionExpression(
+              ExpressionType.FUNCTION,
+              temporalCast.get(),
+              List.of(expression),
+              target,
+              expression.nullable(),
+              null,
+              span);
+      return isConstant(cast) ? fold(cast) : cast;
+    }
     if (expression instanceof LiteralExpression literal
         && literal.value() instanceof BoundValue.StringValue string
         && target.id() == LogicalTypeId.DATE) {
       BoundValue.DateValue date = parseDate(string, expression.span());
       return literal(date, LogicalType.DATE, expression.span())
           .withAlias("CAST(" + expression.render() + ", " + target + ")");
+    }
+    if (expression instanceof LiteralExpression literal
+        && literal.value() instanceof BoundValue.StringValue string
+        && TimestampText.isTimestamp(target.id())) {
+      // Native keeps a comparison's cast of a STRING constant at run time; folding it here gives
+      // the same value and name, and fails earlier on invalid text (change 124, design I3(b)).
+      BoundValue.TimestampValue timestamp = parseTimestamp(target.id(), string, span);
+      return literal(timestamp, target, expression.span())
+          .withAlias("CAST(" + expression.render() + ", " + target + ")");
+    }
+    boolean temporalSource = FunctionRegistry.isTemporal(expression.type().id());
+    boolean temporalTarget = FunctionRegistry.isTemporal(target.id());
+    if ((temporalSource && isPlainNumeric(target))
+        || (isPlainNumeric(expression.type()) && temporalTarget)) {
+      // Native defines no cast between a temporal and a numeric type.
+      throw new BinderException(
+          "Conversion exception: Unsupported casting function from "
+              + expression.type()
+              + " to "
+              + target
+              + ".",
+          span);
     }
     throw UnsupportedCasts.reject(
         "runtime cast of " + expression.render() + " from " + expression.type() + " to " + target);
@@ -1970,6 +2042,7 @@ final class ExpressionBinder {
           BoundValue.BooleanValue _,
           BoundValue.StringValue _,
           BoundValue.DateValue _,
+          BoundValue.TimestampValue _,
           BoundValue.StringListValue _ ->
           false;
     };
@@ -2047,6 +2120,20 @@ final class ExpressionBinder {
     }
     String alias = expression.alias() != null ? expression.alias() : expression.render();
     return literal(value, expression.type(), expression.span()).withAlias(alias);
+  }
+
+  /**
+   * A STRING constant converted to the timestamp {@code type} by native's parser: the UTC offset is
+   * ignored for {@code TIMESTAMP} and applied for the other types.
+   */
+  static BoundValue.TimestampValue parseTimestamp(
+      LogicalTypeId type, BoundValue.StringValue value, SourceSpan span) {
+    try {
+      return new BoundValue.TimestampValue(
+          type, TimestampText.parse(type, value.value().copyBytes()));
+    } catch (FunctionValueException e) {
+      throw new BinderException(e.nativeMessage(), span);
+    }
   }
 
   static BoundValue.DateValue parseDate(BoundValue.StringValue value, SourceSpan span) {

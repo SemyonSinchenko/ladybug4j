@@ -1316,7 +1316,7 @@ REQUIRED_CASES = [
     "empty-list", "single-list", "mixed-list", "degree-2047", "degree-2048", "degree-2049",
     "tail-list", "batch-spanning-list", "both-directions", "fwd-only-storage",
     "bwd-only-storage", "self-edge", "checkpointed-delete", "multi-node-group",
-    "int64-property", "string-property", "timestamp-placeholder", "packed-csr-gap",
+    "int64-property", "string-property", "timestamp-property", "packed-csr-gap",
     "short-header", "constant-header", "bitpacked-header", "header-offset-negative",
     "header-length-negative", "data-row-negative", "data-column-negative",
     "page-range-negative", "header-count-negative",
@@ -1380,9 +1380,9 @@ def coverage_checks(manifest):
     add("string-property",
         any(column["logical"] == "STRING" for column in fwd_groups[0]["columns"]),
         "knows.note is STRING")
-    add("timestamp-placeholder",
+    add("timestamp-property",
         any(column["logical"] == "TIMESTAMP" for column in fwd_groups[0]["columns"]),
-        "knows.ts is TIMESTAMP and is not decoded by scans")
+        "knows.ts is TIMESTAMP and decodes as its stored INT64 microseconds")
     add("packed-csr-gap", any(group["gaps"] > 0 for group in fwd_groups),
         "packed-density gap rows follow region lists")
     add("short-header",
@@ -2024,7 +2024,7 @@ def generate() -> int:
                                     for node, degree in HIGH_DEGREE.items()},
                     "batchSize": 2048,
                     "propertyProjection": ["w", "note"],
-                    "timestampPlaceholder": "ts",
+                    "timestampProperty": "ts",
                 }
             elif name == "csr-direction-db":
                 databases[name]["expectedFwdLists"] = descriptions[name]["expectedFwdLists"]

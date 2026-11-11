@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
@@ -45,6 +46,7 @@ class ParameterDifferentialTest {
             case Boolean b -> new BoundValue.BooleanValue(b);
             case String s -> new BoundValue.StringValue(STRINGS.encode(s));
             case Integer days -> new BoundValue.DateValue(days);
+            case BoundValue bound -> bound;
             default -> throw new IllegalArgumentException(value.toString());
           });
     }
@@ -66,6 +68,21 @@ class ParameterDifferentialTest {
           new Case(
               "MATCH (p:Person) RETURN CASE WHEN p.ID > $min THEN $a ELSE p.ID END",
               values("min", 10L, "a", -1L)),
+          // Change 124: timestamp parameters, compared with a column of their type, and cast to
+          // native's common type with a DATE column or a column of another unit.
+          new Case(
+              "MATCH (p:Person) WHERE p.creationDate > $t RETURN p.ID",
+              values("t", new BoundValue.TimestampValue(LogicalTypeId.TIMESTAMP, -1001L))),
+          new Case(
+              "MATCH (p:Person) WHERE p.birthday < $tz RETURN p.creationDate = $ns,"
+                  + " p.creationDate >= $sec",
+              values(
+                  "tz",
+                  new BoundValue.TimestampValue(LogicalTypeId.TIMESTAMP_TZ, 86_400_000_001L),
+                  "ns",
+                  new BoundValue.TimestampValue(LogicalTypeId.TIMESTAMP_NS, -1_000_999L),
+                  "sec",
+                  new BoundValue.TimestampValue(LogicalTypeId.TIMESTAMP_SEC, -2L))),
           new Case(
               "MATCH (p:Person) RETURN size(list_filter([1, 2, 3], x -> x > p.ID + $a)),"
                   + " any(x IN [1, 2] WHERE x = p.ID - $a)",

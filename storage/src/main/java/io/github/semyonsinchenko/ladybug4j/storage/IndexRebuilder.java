@@ -66,7 +66,7 @@ final class IndexRebuilder {
               + columnType.physicalCode());
     }
     IndexKeyEncoding keyType =
-        IndexKeyEncoding.of(info.keyTypeCode(), IndexKeyEncoding.isLogicalDate(columnType));
+        IndexKeyEncoding.of(info.keyTypeCode(), IndexKeyEncoding.logicalCode(columnType));
     keyType.requireSupported(info.name());
     IndexCancellation.check(parentScope);
     long started = System.nanoTime();

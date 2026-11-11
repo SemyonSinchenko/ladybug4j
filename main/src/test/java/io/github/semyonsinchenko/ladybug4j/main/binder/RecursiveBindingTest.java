@@ -18,6 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.ConstantEvaluator;
 import io.github.semyonsinchenko.ladybug4j.binder.PathSemantic;
 import io.github.semyonsinchenko.ladybug4j.binder.RecursiveInfo;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
@@ -50,6 +51,33 @@ class RecursiveBindingTest {
 
   private static UnsupportedFeatureException bindUnsupported(String query) {
     return assertThrows(UnsupportedFeatureException.class, () -> bind(query));
+  }
+
+  /**
+   * A benchmark-like {@code Person} and {@code knows} whose {@code Person} declares the
+   * catalog-only {@code token UUID}, which no node value, and so no path, may carry.
+   */
+  private static CatalogSnapshot tokenSnapshot() {
+    CatalogSnapshot base =
+        new TestCatalog()
+            .node(
+                "Person",
+                "ID",
+                TestCatalog.property("ID", LogicalTypeId.INT64),
+                TestCatalog.property("firstName", LogicalTypeId.STRING),
+                TestCatalog.property("token", LogicalTypeId.INT64))
+            .rel("knows", "Person", "Person")
+            .build();
+    return InMemoryTables.withPropertyType(
+        base, "Person", "token", LogicalType.of(LogicalTypeId.UUID));
+  }
+
+  private static UnsupportedFeatureException bindUnsupportedOnTokens(String query) {
+    return assertThrows(
+        UnsupportedFeatureException.class,
+        () ->
+            Binder.bind(
+                BinderFixtures.parse(query), tokenSnapshot(), REGISTRY, TestConstants.evaluator()));
   }
 
   private static RelExpression recursiveRel(BoundRegularQuery query) {
@@ -263,16 +291,15 @@ class RecursiveBindingTest {
   }
 
   @Test
-  void returningABenchmarkPathFailsOnTheTimestampProperty() {
-    // Person declares creationDate TIMESTAMP, which no value of a path may carry.
+  void returningAPathFailsOnTheUuidProperty() {
     for (String query :
         List.of(
             "MATCH p = (a:Person)-[:knows*1..2]->(b:Person) RETURN p",
             "MATCH (a:Person)-[e:knows*1..2]->(b:Person) RETURN e")) {
-      UnsupportedFeatureException failure = bindUnsupported(query);
+      UnsupportedFeatureException failure = bindUnsupportedOnTokens(query);
       assertEquals("LBJ-binder-unsupported-types", failure.diagnosticId(), query);
-      assertTrue(failure.getMessage().contains("creationDate"), failure.getMessage());
-      assertTrue(failure.getMessage().contains("TIMESTAMP"), failure.getMessage());
+      assertTrue(failure.getMessage().contains("token"), failure.getMessage());
+      assertTrue(failure.getMessage().contains("UUID"), failure.getMessage());
     }
   }
 
@@ -280,7 +307,7 @@ class RecursiveBindingTest {
   void pathFunctionsCheckTheValueAndCountOfAPathIsUnsupported() {
     for (String call : List.of("nodes(p)", "rels(p)")) {
       UnsupportedFeatureException failure =
-          bindUnsupported("MATCH p = (a:Person)-[:knows*1..2]->(b:Person) RETURN " + call);
+          bindUnsupportedOnTokens("MATCH p = (a:Person)-[:knows*1..2]->(b:Person) RETURN " + call);
       assertEquals("LBJ-binder-unsupported-types", failure.diagnosticId(), call);
     }
     assertEquals(

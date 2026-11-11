@@ -71,7 +71,12 @@ class KernelCoverageTest {
                   LogicalTypeId.DOUBLE,
                   LogicalTypeId.FLOAT,
                   LogicalTypeId.INT128,
-                  LogicalTypeId.UINT128),
+                  LogicalTypeId.UINT128,
+                  LogicalTypeId.TIMESTAMP,
+                  LogicalTypeId.TIMESTAMP_SEC,
+                  LogicalTypeId.TIMESTAMP_MS,
+                  LogicalTypeId.TIMESTAMP_NS,
+                  LogicalTypeId.TIMESTAMP_TZ),
               List.of(),
               false),
           new RegionHarness.ChunkSpec(
@@ -92,7 +97,12 @@ class KernelCoverageTest {
                   LogicalTypeId.DOUBLE,
                   LogicalTypeId.FLOAT,
                   LogicalTypeId.INT128,
-                  LogicalTypeId.UINT128),
+                  LogicalTypeId.UINT128,
+                  LogicalTypeId.TIMESTAMP,
+                  LogicalTypeId.TIMESTAMP_SEC,
+                  LogicalTypeId.TIMESTAMP_MS,
+                  LogicalTypeId.TIMESTAMP_NS,
+                  LogicalTypeId.TIMESTAMP_TZ),
               List.of(),
               false));
 
@@ -137,6 +147,7 @@ class KernelCoverageTest {
       }
     }
     // Change 123 adds the INT128 and UINT128 kernels; the decimal kernels have their own test.
+    // Change 124 adds the temporal casts.
     assertEquals(NON_DECIMAL_FUSABLE * 2, checked);
   }
 
@@ -157,6 +168,7 @@ class KernelCoverageTest {
       }
       List<PhysicalTypeId> inputs = descriptor.inputTypes();
       // A parameter as the only input would make the predicate flat; another test covers that.
+      // The temporal casts have one input each.
       if (inputs.size() < 2) {
         continue;
       }
@@ -326,10 +338,36 @@ class KernelCoverageTest {
   }
 
   /**
-   * The fusable scalar descriptors outside the decimal kernels: change 122's 246 and change 123's
-   * 68 INT128 and UINT128 comparison, arithmetic, negation and cast kernels.
+   * The fusable scalar descriptors outside the decimal kernels: change 122's 246, change 123's 68
+   * INT128 and UINT128 comparison, arithmetic, negation and cast kernels, and change 124's 26 casts
+   * among {@code DATE} and the timestamp types.
    */
-  private static final int NON_DECIMAL_FUSABLE = 314;
+  private static final int NON_DECIMAL_FUSABLE = 340;
+
+  /** {@code DATE} and the timestamp types, the sources and targets of the temporal casts. */
+  private static final List<LogicalTypeId> TEMPORAL =
+      List.of(
+          LogicalTypeId.DATE,
+          LogicalTypeId.TIMESTAMP,
+          LogicalTypeId.TIMESTAMP_SEC,
+          LogicalTypeId.TIMESTAMP_MS,
+          LogicalTypeId.TIMESTAMP_NS,
+          LogicalTypeId.TIMESTAMP_TZ);
+
+  /**
+   * The first source and target logical types whose temporal cast the physical mapper resolves to
+   * {@code descriptor}; {@code TIMESTAMP} and {@code TIMESTAMP_TZ} share their µs descriptors.
+   */
+  private static LogicalTypeId[] temporalPair(KernelDescriptor descriptor) {
+    for (LogicalTypeId source : TEMPORAL) {
+      for (LogicalTypeId target : TEMPORAL) {
+        if (KernelDescriptors.temporalCast(source, target).orElse(null) == descriptor) {
+          return new LogicalTypeId[] {source, target};
+        }
+      }
+    }
+    throw new AssertionError("no temporal types resolve to " + descriptor);
+  }
 
   /** The decimal types whose operations reach every decimal kernel (change 123). */
   private static final List<LogicalType> DECIMALS =
@@ -591,6 +629,16 @@ class KernelCoverageTest {
    */
   private static ExpressionStageRegion filterRegion(
       KernelDescriptor descriptor, boolean flat, LogicalTypeId parameter) {
+    if (descriptor.implementation().isTemporalCast()) {
+      // A temporal cast's kernel takes its logical types: CAST(x AS target) > 0 over the source.
+      LogicalTypeId[] pair = temporalPair(descriptor);
+      ExpressionDescription cast =
+          TestRegions.cast(ref(pair[0], flat ? 1 : 0, slot(pair[0])), LogicalType.of(pair[1]));
+      Object zero = pair[1] == LogicalTypeId.DATE ? (Object) 0 : (Object) 0L;
+      ExpressionDescription predicate =
+          call("GREATER_THAN", cast, TestRegions.literal(pair[1], zero));
+      return region(Set.of(1), filter(1, predicate, flat ? -1 : 0));
+    }
     List<ExpressionDescription> children = new ArrayList<>();
     List<PhysicalTypeId> inputs = descriptor.inputTypes();
     for (int i = 0; i < inputs.size(); i++) {
@@ -708,6 +756,21 @@ class KernelCoverageTest {
         }
       }
     }
+    if (descriptor.implementation().isTemporalCast()) {
+      // Small values of both signs with remainders below each unit, so no conversion overflows;
+      // the overflow paths have their own tests.
+      LogicalTypeId source = temporalPair(descriptor)[0];
+      for (RegionHarness.ChunkBatch chunk : batch.chunks()) {
+        Object[] values = chunk.values()[slot(source)];
+        for (int row = 0; row < values.length; row++) {
+          if (values[row] != null) {
+            long value = (row % 19 - 9) * 1001L;
+            values[row] = source == LogicalTypeId.DATE ? (Object) (int) value : (Object) value;
+          }
+        }
+      }
+      return batch;
+    }
     if (descriptor.implementation() == ScalarImplementation.TO_DATE) {
       for (RegionHarness.ChunkBatch chunk : batch.chunks()) {
         Object[] strings = chunk.values()[1];
@@ -750,6 +813,14 @@ class KernelCoverageTest {
           CAST_FROM_DECIMAL ->
           throw new AssertionError(
               "decimal kernels are covered by the decimal cases: " + implementation);
+      case CAST_TO_DATE,
+          CAST_TO_TIMESTAMP,
+          CAST_TO_TIMESTAMP_SEC,
+          CAST_TO_TIMESTAMP_MS,
+          CAST_TO_TIMESTAMP_NS,
+          CAST_TO_TIMESTAMP_TZ ->
+          throw new AssertionError(
+              "temporal casts are built by their logical types: " + implementation);
       case POWER -> "^";
       case EQUALS,
           NOT_EQUALS,
@@ -850,6 +921,11 @@ class KernelCoverageTest {
       case FLOAT -> 13;
       case INT128 -> 14;
       case UINT128 -> 15;
+      case TIMESTAMP -> 16;
+      case TIMESTAMP_SEC -> 17;
+      case TIMESTAMP_MS -> 18;
+      case TIMESTAMP_NS -> 19;
+      case TIMESTAMP_TZ -> 20;
       default -> throw new IllegalArgumentException("no slot for " + type);
     };
   }

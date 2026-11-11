@@ -13,7 +13,7 @@ class BinderPlaceholdersTest {
     Object[][] rows = {
       {(Runnable) () -> UnsupportedExpressions.reject("OR"), "LBJ-binder-unsupported-expressions"},
       {(Runnable) () -> UnsupportedCasts.reject("CAST"), "LBJ-binder-unsupported-casts"},
-      {(Runnable) () -> UnsupportedTypes.reject("TIMESTAMP"), "LBJ-binder-unsupported-types"},
+      {(Runnable) () -> UnsupportedTypes.reject("UUID"), "LBJ-binder-unsupported-types"},
       {(Runnable) () -> UnsupportedPatterns.reject("map"), "LBJ-binder-unsupported-patterns"},
     };
     for (Object[] row : rows) {

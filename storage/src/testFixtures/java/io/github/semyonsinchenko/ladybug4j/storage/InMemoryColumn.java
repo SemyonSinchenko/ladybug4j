@@ -242,6 +242,8 @@ final class InMemoryColumn {
   private static Kind kindOf(LogicalTypeId type) {
     return switch (type) {
       case INT64 -> Kind.INT64;
+      // A timestamp stores its raw count in its unit, as INT64 (change 124, design D3).
+      case TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS, TIMESTAMP_TZ -> Kind.INT64;
       case INT32 -> Kind.INT32;
       case INT16 -> Kind.INT16;
       case INT8 -> Kind.INT8;
@@ -262,11 +264,6 @@ final class InMemoryColumn {
           REL,
           RECURSIVE_REL,
           SERIAL,
-          TIMESTAMP,
-          TIMESTAMP_SEC,
-          TIMESTAMP_MS,
-          TIMESTAMP_NS,
-          TIMESTAMP_TZ,
           INTERVAL,
           DECIMAL,
           BLOB,

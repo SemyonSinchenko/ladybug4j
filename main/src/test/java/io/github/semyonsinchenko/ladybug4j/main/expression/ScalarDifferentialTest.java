@@ -79,6 +79,47 @@ class ScalarDifferentialTest {
           LogicalType.decimal(18, 4),
           LogicalType.decimal(38, 10));
 
+  /** {@code DATE} and the timestamp types of change 124. */
+  private static final List<LogicalTypeId> TEMPORAL =
+      List.of(
+          LogicalTypeId.DATE,
+          LogicalTypeId.TIMESTAMP,
+          LogicalTypeId.TIMESTAMP_SEC,
+          LogicalTypeId.TIMESTAMP_MS,
+          LogicalTypeId.TIMESTAMP_NS,
+          LogicalTypeId.TIMESTAMP_TZ);
+
+  /** Native's common type of each mixed temporal pair the expression fixture compares. */
+  private static final List<LogicalTypeId[]> MIXED_TEMPORAL =
+      List.of(
+          new LogicalTypeId[] {
+            LogicalTypeId.DATE, LogicalTypeId.TIMESTAMP, LogicalTypeId.TIMESTAMP
+          },
+          new LogicalTypeId[] {
+            LogicalTypeId.DATE, LogicalTypeId.TIMESTAMP_NS, LogicalTypeId.TIMESTAMP_NS
+          },
+          new LogicalTypeId[] {
+            LogicalTypeId.DATE, LogicalTypeId.TIMESTAMP_SEC, LogicalTypeId.TIMESTAMP_SEC
+          },
+          new LogicalTypeId[] {
+            LogicalTypeId.DATE, LogicalTypeId.TIMESTAMP_TZ, LogicalTypeId.TIMESTAMP_TZ
+          },
+          new LogicalTypeId[] {
+            LogicalTypeId.TIMESTAMP_MS, LogicalTypeId.TIMESTAMP_NS, LogicalTypeId.TIMESTAMP_NS
+          },
+          new LogicalTypeId[] {
+            LogicalTypeId.TIMESTAMP_NS, LogicalTypeId.TIMESTAMP, LogicalTypeId.TIMESTAMP
+          },
+          new LogicalTypeId[] {
+            LogicalTypeId.TIMESTAMP_SEC, LogicalTypeId.TIMESTAMP_MS, LogicalTypeId.TIMESTAMP_MS
+          },
+          new LogicalTypeId[] {
+            LogicalTypeId.TIMESTAMP_TZ, LogicalTypeId.TIMESTAMP, LogicalTypeId.TIMESTAMP
+          },
+          new LogicalTypeId[] {
+            LogicalTypeId.TIMESTAMP_TZ, LogicalTypeId.TIMESTAMP_NS, LogicalTypeId.TIMESTAMP_NS
+          });
+
   private record Shape(
       String name,
       BoundExpression expression,
@@ -121,7 +162,9 @@ class ScalarDifferentialTest {
     // INT8, UINT64, DOUBLE and FLOAT, and ^ over DOUBLE; then per 128-bit type of change 123 the
     // same comparisons, arithmetic and negation and three casts, and per decimal width two
     // comparisons in two input forms, +, -, %, negation, four casts from it and one to it, and *
-    // where the product's precision fits.
+    // where the product's precision fits; then per timestamp type of change 124 six comparisons
+    // in two input forms and one against a constant, every temporal cast, and two comparisons
+    // per mixed pair.
     assertEquals(
         TYPES.size() * (COMPARISONS.size() * 4 + 1)
             + 16
@@ -131,8 +174,86 @@ class ScalarDifferentialTest {
             + 1
             + WIDE.size() * (COMPARISONS.size() * 2 + 5 + 1 + 3)
             + DECIMALS.size() * (2 * 2 + 2 + 1 + 1 + 5)
-            + 3,
+            + 3
+            + (TEMPORAL.size() - 1) * (COMPARISONS.size() * 2 + 1)
+            + TEMPORAL.size() * (TEMPORAL.size() - 1)
+            + MIXED_TEMPORAL.size() * 2,
         shapes().size());
+  }
+
+  /**
+   * Change 124 ("Timestamp tier differential"): per timestamp type the comparisons unflat and flat
+   * and one against a constant, every cast between two of {@code DATE} and the timestamp types, and
+   * each mixed pair of the fixture compared at native's common type. The values include the {@code
+   * INT64} limits, the edges where a multiplication overflows, and values before the epoch with
+   * remainders below every unit, so truncation, floor and overflow errors and their row order are
+   * compared too.
+   */
+  private static List<Shape> temporalShapes() {
+    List<Shape> shapes = new ArrayList<>();
+    for (LogicalTypeId type : TEMPORAL.subList(1, TEMPORAL.size())) {
+      PropertyExpression a = column("u", "a", type);
+      PropertyExpression b = column("u", "b", type);
+      PropertyExpression f = column("f", "a", type);
+      for (String comparison : COMPARISONS) {
+        shapes.add(
+            new Shape(
+                comparison + " " + type + " unflat-unflat",
+                call(comparison, a, b),
+                List.of(a, b),
+                List.of(),
+                false));
+        shapes.add(
+            new Shape(
+                comparison + " " + type + " flat-unflat",
+                call(comparison, f, a),
+                List.of(a),
+                List.of(f),
+                false));
+      }
+      shapes.add(
+          new Shape(
+              "GREATER_THAN " + type + " constant",
+              call("GREATER_THAN", a, Shapes.timestamp(type, -1L)),
+              List.of(a),
+              List.of(),
+              false));
+    }
+    for (LogicalTypeId source : TEMPORAL) {
+      PropertyExpression a = column("u", "a", source);
+      for (LogicalTypeId target : TEMPORAL) {
+        if (source != target) {
+          shapes.add(
+              new Shape(
+                  "CAST " + source + " AS " + target,
+                  Shapes.cast(a, LogicalType.of(target)),
+                  List.of(a),
+                  List.of(),
+                  false));
+        }
+      }
+    }
+    for (LogicalTypeId[] pair : MIXED_TEMPORAL) {
+      PropertyExpression l = column("u", "l", pair[0]);
+      PropertyExpression r = column("u", "r", pair[1]);
+      PropertyExpression fr = column("f", "r", pair[1]);
+      LogicalType common = LogicalType.of(pair[2]);
+      shapes.add(
+          new Shape(
+              "LESS_THAN " + pair[0] + " " + pair[1],
+              call("LESS_THAN", Shapes.cast(l, common), Shapes.cast(r, common)),
+              List.of(l, r),
+              List.of(),
+              false));
+      shapes.add(
+          new Shape(
+              "EQUALS " + pair[0] + " " + pair[1] + " flat",
+              call("EQUALS", Shapes.cast(l, common), Shapes.cast(fr, common)),
+              List.of(l),
+              List.of(fr),
+              false));
+    }
+    return shapes;
   }
 
   /**
@@ -371,6 +492,7 @@ class ScalarDifferentialTest {
     shapes.addAll(integerWidthShapes());
     shapes.addAll(floatingShapes());
     shapes.addAll(exactShapes());
+    shapes.addAll(temporalShapes());
     for (LogicalTypeId type : TYPES) {
       PropertyExpression a = column("u", "a", type);
       PropertyExpression b = column("u", "b", type);

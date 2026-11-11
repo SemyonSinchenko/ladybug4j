@@ -569,9 +569,9 @@
   query: "MATCH (p:Person) RETURN MIN(p)"
   span: "MIN(p)"
 - id: min-timestamp-unsupported
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) RETURN MIN(p.creationDate)"
-  feature: LBJ-binder-unsupported-types
+  note: "bound since change 124; the id keeps its pre-124 name"
 
 # Aggregates, aliases, implicit grouping, nesting, and aggregates outside RETURN.
 - id: group-implicit-key
@@ -786,13 +786,13 @@
   intent: bound
   query: "MATCH (p:Person) RETURN P.ID"
 - id: variable-node-projection
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) RETURN p"
-  feature: LBJ-binder-unsupported-types
+  note: "bound since change 124: Person.creationDate is a TIMESTAMP, now readable"
 - id: variable-node-group-key
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) RETURN p, COUNT(*)"
-  feature: LBJ-binder-unsupported-types
+  note: "bound since change 124: Person.creationDate is a TIMESTAMP, now readable"
 # Change 113: node and relationship values whose every property is admitted.
 - id: graph-node-value
   intent: bound
@@ -1054,21 +1054,21 @@
   query: "MATCH (p:Person) RETURN DATE(p.firstName)"
   feature: LBJ-binder-unsupported-casts
 - id: unsupported-timestamp-compare
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) WHERE p.creationDate > p.creationDate RETURN p.ID"
-  feature: LBJ-binder-unsupported-types
+  note: "bound since change 124; the id keeps its pre-124 name"
 - id: unsupported-timestamp-string
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) WHERE p.creationDate > \"2010-01-01\" RETURN p.ID"
-  feature: LBJ-binder-unsupported-types
+  note: "bound since change 124; the id keeps its pre-124 name"
 - id: unsupported-timestamp-is-not-null
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) WHERE p.creationDate IS NOT NULL RETURN p.ID"
-  feature: LBJ-binder-unsupported-types
+  note: "bound since change 124; the id keeps its pre-124 name"
 - id: unsupported-timestamp-count
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) RETURN COUNT(p.creationDate)"
-  feature: LBJ-binder-unsupported-types
+  note: "bound since change 124; the id keeps its pre-124 name"
 - id: unsupported-builtin-lower
   intent: unsupported
   query: "MATCH (p:Person) RETURN lower(p.firstName)"
@@ -1196,17 +1196,17 @@
   query: "MATCH (a:Person) RETURN a.rowid"
   feature: LBJ-function-unsupported-builtin
 - id: unsupported-timestamp-group-key
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) RETURN p.creationDate, COUNT(*)"
-  feature: LBJ-binder-unsupported-types
+  note: "bound since change 124; the id keeps its pre-124 name"
 - id: unsupported-timestamp-distinct
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) RETURN DISTINCT p.creationDate"
-  feature: LBJ-binder-unsupported-types
+  note: "bound since change 124; the id keeps its pre-124 name"
 - id: unsupported-timestamp-order
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) RETURN p.ID ORDER BY p.creationDate"
-  feature: LBJ-binder-unsupported-types
+  note: "bound since change 124; the id keeps its pre-124 name"
 
 # Change 109: list and array functions over the benchmark schema. MATCH keeps the projections
 # unfolded on the empty tables, so names and type IDs are compared; values are execution tests.
@@ -1381,17 +1381,17 @@
   intent: bound
   query: "MATCH p = (a:Person)-[e1:knows*1..2]->()-[e2:knows*1..2]->(b:Person) RETURN length(p)"
 - id: var-length-path-value
-  intent: unsupported
+  intent: bound
   query: "MATCH p = (a:Person)-[:knows*1..2]->(b:Person) RETURN p"
-  feature: LBJ-binder-unsupported-types
+  note: "bound since change 124: Person.creationDate is a TIMESTAMP, now readable"
 - id: var-length-rel-value
-  intent: unsupported
+  intent: bound
   query: "MATCH (a:Person)-[e:knows*1..2]->(b:Person) RETURN e"
-  feature: LBJ-binder-unsupported-types
+  note: "bound since change 124: Person.creationDate is a TIMESTAMP, now readable"
 - id: var-length-path-function
-  intent: unsupported
+  intent: bound
   query: "MATCH p = (a:Person)-[:knows*1..2]->(b:Person) RETURN nodes(p)"
-  feature: LBJ-binder-unsupported-types
+  note: "bound since change 124: Person.creationDate is a TIMESTAMP, now readable"
 - id: var-length-count-recursive-rel
   intent: unsupported
   query: "MATCH (a:Person)-[e:knows*1..2]->(b:Person) RETURN count(e)"
@@ -3003,3 +3003,272 @@
   parameters: {"x": {"INT128": 170141183460469231731687303715884105727}}
   schema: exact-types
   span: "$x + 1"
+
+# Change 124: timestamp types over the temporal schema.
+- id: temporal-type-name-columns
+  intent: bound
+  query: "MATCH (n:T) RETURN n.ts, n.sec, n.s, n.ms, n.ns, n.tz, n.d"
+  schema: temporal-types
+- id: temporal-type-name-alias
+  intent: bound
+  query: "RETURN CAST(timestamp('2020-01-01') AS TIMESTAMP_S), CAST(timestamp('2020-01-01'), 'TIMESTAMP_S'), CAST(timestamp('2020-01-01'), 'TIMESTAMP_SEC')"
+  schema: temporal-types
+- id: temporal-literal-window
+  intent: bound
+  query: "RETURN timestamp('2024-06-01 00:00:00.000001')"
+  schema: temporal-types
+- id: temporal-literal-offsets
+  intent: bound
+  query: "RETURN timestamp('1970-01-01 00:00:00-10'), CAST('1970-01-01 00:00:00-10' AS TIMESTAMP_TZ)"
+  schema: temporal-types
+- id: temporal-literal-grammar
+  intent: bound
+  query: "RETURN timestamp('2020/01/02T03:04:05.1234567Z'), CAST('2020-01-02' AS TIMESTAMP_SEC), CAST('1970-01-01 00:00:00.0046' AS TIMESTAMP_MS)"
+  schema: temporal-types
+- id: temporal-literal-separators
+  intent: bound
+  query: "RETURN timestamp('2020\\\\01\\\\02 03:04:05'), timestamp('2020 01 02 03:04:05'), timestamp(' 2020-01-02 '), timestamp('2020-01-02  03:04:05'), timestamp('2020-1-2 3:04:05')"
+  schema: temporal-types
+- id: temporal-literal-offset-forms
+  intent: bound
+  query: "RETURN timestamp('2020-01-02T03:04:05+0130'), timestamp('2020-01-02 03:04:05+01:30'), timestamp('2020-01-02T03:04:05Z+01'), timestamp('2020-01-02 03:04:05-00:30')"
+  schema: temporal-types
+- id: temporal-literal-offset-applied
+  intent: bound
+  query: "RETURN CAST('2020-01-02T03:04:05+0130' AS TIMESTAMP_TZ), CAST('2020-01-02 03:04:05-01:30' AS TIMESTAMP_SEC), CAST('2020-01-02 03:04:05Z' AS TIMESTAMP_NS), CAST('2020-01-02 03:04:05+0130' AS TIMESTAMP_MS)"
+  schema: temporal-types
+- id: temporal-literal-fraction
+  intent: bound
+  query: "RETURN timestamp('2020-01-02 03:04:05.123456789'), CAST('2020-01-02 03:04:05.123456789' AS TIMESTAMP_NS), timestamp('2020-01-02 03:04:05.'), CAST('1970-01-01 00:00:00.0046' AS TIMESTAMP_NS)"
+  schema: temporal-types
+- id: temporal-literal-truncation
+  intent: bound
+  query: "RETURN CAST('1969-12-31 23:59:59.5' AS TIMESTAMP_SEC), CAST('1969-12-31 23:59:59.5-00:30' AS TIMESTAMP_SEC), CAST('1969-12-31 23:59:59.9996' AS TIMESTAMP_MS)"
+  schema: temporal-types
+- id: temporal-literal-years
+  intent: bound
+  query: "RETURN timestamp('20200-01-02'), timestamp('0001-01-01')"
+  schema: temporal-types
+- id: temporal-literal-alias
+  intent: bound
+  query: "RETURN timestamp('2020-01-02') AS t, timestamp(\"2020-01-02\")"
+  schema: temporal-types
+- id: temporal-literal-invalid-1
+  intent: conversion-error
+  query: "RETURN timestamp('2020-01-01 24:00:00')"
+  schema: temporal-types
+  span: "timestamp('2020-01-01 24:00:00')"
+- id: temporal-literal-invalid-2
+  intent: conversion-error
+  query: "RETURN CAST('x' AS TIMESTAMP_NS)"
+  schema: temporal-types
+  span: "CAST('x' AS TIMESTAMP_NS)"
+- id: temporal-literal-invalid-3
+  intent: conversion-error
+  query: "RETURN timestamp('2020-01-02 03:04')"
+  schema: temporal-types
+  span: "timestamp('2020-01-02 03:04')"
+- id: temporal-literal-invalid-4
+  intent: conversion-error
+  query: "RETURN timestamp('2020-01-02 03:04:05 +01')"
+  schema: temporal-types
+  span: "timestamp('2020-01-02 03:04:05 +01')"
+- id: temporal-literal-invalid-5
+  intent: conversion-error
+  query: "RETURN timestamp('2020-01-02 03:04:05+1')"
+  schema: temporal-types
+  span: "timestamp('2020-01-02 03:04:05+1')"
+- id: temporal-literal-invalid-6
+  intent: conversion-error
+  query: "RETURN timestamp('2020-01-02x')"
+  schema: temporal-types
+  span: "timestamp('2020-01-02x')"
+- id: temporal-literal-invalid-7
+  intent: conversion-error
+  query: "RETURN timestamp('2020-02-30')"
+  schema: temporal-types
+  span: "timestamp('2020-02-30')"
+- id: temporal-literal-invalid-8
+  intent: conversion-error
+  query: "RETURN timestamp('-0001-12-31 23:59:59.5')"
+  schema: temporal-types
+  span: "timestamp('-0001-12-31 23:59:59.5')"
+- id: temporal-literal-invalid-9
+  intent: conversion-error
+  query: "RETURN CAST('2020-01-02 03:04:05 Z' AS TIMESTAMP_TZ)"
+  schema: temporal-types
+  span: "CAST('2020-01-02 03:04:05 Z' AS TIMESTAMP_TZ)"
+- id: temporal-common-columns
+  intent: bound
+  query: "MATCH (n:T) RETURN n.d < n.ts, n.ns = n.ts, n.sec < n.ms, n.d > n.tz, n.ns > n.ms, n.tz = n.ns, n.d = n.sec, n.tz <= n.ts"
+  schema: temporal-types
+- id: temporal-common-filter
+  intent: bound
+  query: "MATCH (n:T) WHERE n.d < n.ts AND n.ns >= n.ts RETURN CAST(n.ns AS DATE)"
+  schema: temporal-types
+- id: temporal-common-truncation
+  intent: bound
+  query: "RETURN $n = $t, $n > $t, $n = $m, $s = $m, $d = $z, $z = $u"
+  parameters: {"n": {"TIMESTAMP_NS": 1500}, "t": {"TIMESTAMP": 1}, "m": {"TIMESTAMP_MS": 0}, "s": {"TIMESTAMP_SEC": 1}, "d": {"DATE": "1970-01-02"}, "z": {"TIMESTAMP_TZ": 86400000000}, "u": {"TIMESTAMP": 86400000000}}
+  schema: temporal-types
+- id: temporal-common-literals
+  intent: bound
+  query: "RETURN timestamp('2020-01-01') < DATE('2020-01-02'), CAST('2020-01-01 00:00:00.5' AS TIMESTAMP_NS) > timestamp('2020-01-01')"
+  schema: temporal-types
+- id: temporal-common-string
+  intent: bound
+  query: "MATCH (n:T) WHERE n.ts >= '2012-01-01' AND n.ns > '2020-01-01 00:00:00+01' RETURN n.id"
+  schema: temporal-types
+- id: temporal-common-string-folded
+  intent: bound
+  query: "RETURN timestamp('2020-01-01') = '2020-01-01', '2020-01-01 00:00:00+01' = CAST('2019-12-31 23:00:00' AS TIMESTAMP_NS)"
+  schema: temporal-types
+- id: temporal-common-number
+  intent: binder-error
+  query: "MATCH (n:T) WHERE n.ts > n.i64 RETURN n.id"
+  schema: temporal-types
+  span: "n.ts > n.i64"
+- id: temporal-common-date-string
+  intent: conversion-error
+  query: "MATCH (n:T) WHERE n.d < '2020-01-01 10:00' RETURN n.id"
+  schema: temporal-types
+  span: "'2020-01-01 10:00'"
+- id: temporal-compare-same-type
+  intent: bound
+  query: "MATCH (n:T) RETURN n.ts = n.ts, n.sec <> n.s, n.ms < n.ms, n.ns <= n.ns, n.tz > n.tz, n.ts >= n.ts"
+  schema: temporal-types
+- id: temporal-compare-filter
+  intent: bound
+  query: "MATCH (n:T) WHERE n.ts >= timestamp('2024-06-01 00:00:00') AND n.ts < timestamp('2024-06-02 00:00:00') RETURN count(*)"
+  schema: temporal-types
+- id: temporal-compare-null
+  intent: bound
+  query: "MATCH (n:T) WHERE n.ts IS NOT NULL AND n.ns IS NULL RETURN n.id"
+  schema: temporal-types
+- id: temporal-cast-columns
+  intent: bound
+  query: "MATCH (n:T) RETURN CAST(n.ts AS DATE), CAST(n.ns AS TIMESTAMP_MS), CAST(n.d, 'TIMESTAMP_S')"
+  schema: temporal-types
+- id: temporal-cast-from-date
+  intent: bound
+  query: "MATCH (n:T) RETURN CAST(n.d AS TIMESTAMP), CAST(n.d AS TIMESTAMP_SEC), CAST(n.d AS TIMESTAMP_MS), CAST(n.d AS TIMESTAMP_NS), CAST(n.d AS TIMESTAMP_TZ), CAST(n.d AS DATE)"
+  schema: temporal-types
+- id: temporal-cast-from-ts
+  intent: bound
+  query: "MATCH (n:T) RETURN CAST(n.ts AS DATE), CAST(n.ts AS TIMESTAMP), CAST(n.ts AS TIMESTAMP_SEC), CAST(n.ts AS TIMESTAMP_MS), CAST(n.ts AS TIMESTAMP_NS), CAST(n.ts AS TIMESTAMP_TZ)"
+  schema: temporal-types
+- id: temporal-cast-from-sec
+  intent: bound
+  query: "MATCH (n:T) RETURN CAST(n.sec AS DATE), CAST(n.sec AS TIMESTAMP), CAST(n.sec AS TIMESTAMP_SEC), CAST(n.sec AS TIMESTAMP_MS), CAST(n.sec AS TIMESTAMP_NS), CAST(n.sec AS TIMESTAMP_TZ)"
+  schema: temporal-types
+- id: temporal-cast-from-ms
+  intent: bound
+  query: "MATCH (n:T) RETURN CAST(n.ms AS DATE), CAST(n.ms AS TIMESTAMP), CAST(n.ms AS TIMESTAMP_SEC), CAST(n.ms AS TIMESTAMP_MS), CAST(n.ms AS TIMESTAMP_NS), CAST(n.ms AS TIMESTAMP_TZ)"
+  schema: temporal-types
+- id: temporal-cast-from-ns
+  intent: bound
+  query: "MATCH (n:T) RETURN CAST(n.ns AS DATE), CAST(n.ns AS TIMESTAMP), CAST(n.ns AS TIMESTAMP_SEC), CAST(n.ns AS TIMESTAMP_MS), CAST(n.ns AS TIMESTAMP_NS), CAST(n.ns AS TIMESTAMP_TZ)"
+  schema: temporal-types
+- id: temporal-cast-from-tz
+  intent: bound
+  query: "MATCH (n:T) RETURN CAST(n.tz AS DATE), CAST(n.tz AS TIMESTAMP), CAST(n.tz AS TIMESTAMP_SEC), CAST(n.tz AS TIMESTAMP_MS), CAST(n.tz AS TIMESTAMP_NS), CAST(n.tz AS TIMESTAMP_TZ)"
+  schema: temporal-types
+- id: temporal-cast-fold
+  intent: bound
+  query: "RETURN CAST(DATE('2020-01-02') AS TIMESTAMP_MS) AS t"
+  schema: temporal-types
+- id: temporal-cast-fold-date
+  intent: bound
+  query: "RETURN CAST(timestamp('2020-01-02 10:00:00') AS DATE), CAST(DATE('2020-01-02') AS TIMESTAMP), CAST(DATE('2020-01-02') AS TIMESTAMP_TZ), CAST(DATE('2020-01-02') AS TIMESTAMP_NS), CAST(DATE('2020-01-02') AS TIMESTAMP_SEC)"
+  schema: temporal-types
+- id: temporal-cast-fold-rounding
+  intent: bound
+  query: "RETURN CAST(CAST('1969-12-31 23:59:59.999999' AS TIMESTAMP) AS TIMESTAMP_MS), CAST(CAST('1969-12-31 23:59:59.999999' AS TIMESTAMP) AS DATE), CAST(CAST('1969-12-31 23:59:59.999999999' AS TIMESTAMP_NS) AS DATE)"
+  schema: temporal-types
+- id: temporal-cast-fold-tz
+  intent: bound
+  query: "RETURN CAST(CAST('2020-01-02 03:04:05.5' AS TIMESTAMP_TZ) AS TIMESTAMP), CAST(timestamp('2020-01-02 03:04:05.5') AS TIMESTAMP_TZ)"
+  schema: temporal-types
+- id: temporal-cast-to-number
+  intent: conversion-error
+  query: "MATCH (n:T) RETURN CAST(n.ts AS INT64)"
+  schema: temporal-types
+  span: "CAST(n.ts AS INT64)"
+- id: temporal-cast-from-number
+  intent: conversion-error
+  query: "MATCH (n:T) RETURN CAST(n.i64 AS TIMESTAMP_MS)"
+  schema: temporal-types
+  span: "CAST(n.i64 AS TIMESTAMP_MS)"
+- id: temporal-cast-date-to-number
+  intent: conversion-error
+  query: "RETURN CAST(DATE('2020-01-02') AS INT64)"
+  schema: temporal-types
+  span: "CAST(DATE('2020-01-02') AS INT64)"
+- id: temporal-cast-string-column
+  intent: unsupported
+  feature: LBJ-binder-unsupported-casts
+  query: "MATCH (n:T) RETURN CAST(n.str AS TIMESTAMP)"
+  schema: temporal-types
+- id: temporal-cast-string-function
+  intent: unsupported
+  feature: LBJ-binder-unsupported-casts
+  query: "MATCH (n:T) RETURN timestamp(n.str)"
+  schema: temporal-types
+- id: temporal-cast-to-string
+  intent: unsupported
+  feature: LBJ-binder-unsupported-casts
+  query: "MATCH (n:T) RETURN CAST(n.ts AS STRING)"
+  schema: temporal-types
+- id: temporal-aggregate-min-max-count
+  intent: bound
+  query: "MATCH (n:T) RETURN MIN(n.ts), MAX(n.ns), COUNT(n.tz), MIN(n.sec), MAX(n.ms), MIN(n.tz), MAX(n.s), COUNT(n.ns)"
+  schema: temporal-types
+- id: temporal-aggregate-distinct
+  intent: bound
+  query: "MATCH (n:T) RETURN MIN(DISTINCT n.ts), COUNT(DISTINCT n.ms), MAX(DISTINCT n.tz)"
+  schema: temporal-types
+- id: temporal-aggregate-sum
+  intent: binder-error
+  query: "MATCH (n:T) RETURN SUM(n.ts)"
+  schema: temporal-types
+  span: "SUM(n.ts)"
+- id: temporal-aggregate-avg
+  intent: binder-error
+  query: "MATCH (n:T) RETURN AVG(n.ts)"
+  schema: temporal-types
+  span: "AVG(n.ts)"
+- id: temporal-aggregate-group-order
+  intent: bound
+  query: "MATCH (n:T) RETURN n.ts, n.ns, COUNT(*) ORDER BY n.ts, n.ns DESC"
+  schema: temporal-types
+- id: temporal-aggregate-distinct-keys
+  intent: bound
+  query: "MATCH (n:T) RETURN DISTINCT n.ns, n.tz, n.sec"
+  schema: temporal-types
+- id: temporal-param-typed
+  intent: bound
+  query: "RETURN $t, $n, $z, $s, $m"
+  parameters: {"t": {"TIMESTAMP": -1}, "n": {"TIMESTAMP_NS": 9223372036854775807}, "z": {"TIMESTAMP_TZ": 0}, "s": {"TIMESTAMP_SEC": 1577836800}, "m": {"TIMESTAMP_MS": 1577836800123}}
+  schema: temporal-types
+- id: temporal-param-compare
+  intent: bound
+  query: "MATCH (n:T) WHERE n.ts > $t RETURN n.id"
+  parameters: {"t": {"TIMESTAMP_TZ": 0}}
+  schema: temporal-types
+- id: temporal-param-date
+  intent: bound
+  query: "MATCH (n:T) WHERE n.ts > $t RETURN n.id"
+  parameters: {"t": {"DATE": "2020-01-01"}}
+  schema: temporal-types
+- id: temporal-param-number
+  intent: binder-error
+  query: "MATCH (n:T) WHERE n.ts > $t RETURN n.id"
+  parameters: {"t": {"INT64": 5}}
+  schema: temporal-types
+  span: "n.ts > $t"
+- id: temporal-param-arithmetic
+  intent: binder-error
+  query: "RETURN $t + 1"
+  parameters: {"t": {"TIMESTAMP": 5}}
+  schema: temporal-types
+  span: "$t + 1"

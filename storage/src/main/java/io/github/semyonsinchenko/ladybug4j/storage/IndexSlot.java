@@ -359,11 +359,11 @@ final class IndexSlot implements AutoCloseable {
   private OwnedIndex loadNative() {
     IndexInfo info = descriptor.info();
     int columnId = info.columnId();
-    boolean logicalDate =
-        columnId >= 0
-            && columnId < table.columnCount()
-            && IndexKeyEncoding.isLogicalDate(table.columnType(columnId));
-    IndexKeyEncoding keyType = IndexKeyEncoding.of(descriptor.keyTypeCode(), logicalDate);
+    int logicalCode =
+        columnId >= 0 && columnId < table.columnCount()
+            ? IndexKeyEncoding.logicalCode(table.columnType(columnId))
+            : IndexKeyEncoding.UNKNOWN_LOGICAL;
+    IndexKeyEncoding keyType = IndexKeyEncoding.of(descriptor.keyTypeCode(), logicalCode);
     if (descriptor.storageInfo() instanceof IndexStorageInfo.Hash hash) {
       if (!store.capabilities().nativeHash()) {
         throw new FormatException(IndexType.HASH.capability().publishedName() + " gate is closed");

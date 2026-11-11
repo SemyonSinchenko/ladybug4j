@@ -127,7 +127,7 @@ class ProposalPlaceholderAuditTest {
         "binder operations over non-benchmark types",
         "binder",
         "LBJ-binder-unsupported-types",
-        () -> UnsupportedTypes.reject("TIMESTAMP")),
+        () -> UnsupportedTypes.reject("UUID")),
     new Row(
         "binder pattern forms",
         "binder",

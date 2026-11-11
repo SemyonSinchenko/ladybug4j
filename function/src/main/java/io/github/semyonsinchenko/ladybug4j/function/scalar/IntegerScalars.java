@@ -119,7 +119,13 @@ public final class IntegerScalars {
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
-          CAST_FROM_DECIMAL ->
+          CAST_FROM_DECIMAL,
+          CAST_TO_DATE,
+          CAST_TO_TIMESTAMP,
+          CAST_TO_TIMESTAMP_SEC,
+          CAST_TO_TIMESTAMP_MS,
+          CAST_TO_TIMESTAMP_NS,
+          CAST_TO_TIMESTAMP_TZ ->
           throw new IllegalArgumentException(operator + " is not integer arithmetic");
     };
   }
@@ -205,7 +211,13 @@ public final class IntegerScalars {
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
-          CAST_FROM_DECIMAL ->
+          CAST_FROM_DECIMAL,
+          CAST_TO_DATE,
+          CAST_TO_TIMESTAMP,
+          CAST_TO_TIMESTAMP_SEC,
+          CAST_TO_TIMESTAMP_MS,
+          CAST_TO_TIMESTAMP_NS,
+          CAST_TO_TIMESTAMP_TZ ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }

@@ -93,19 +93,23 @@ Ladybug4j type support SHALL be one of four classes, each with a fixed `SupportS
 
 #### Scenario: Support today is unchanged
 - **WHEN** the table is read after this change
-- **THEN** exactly `NODE`, `REL`, `RECURSIVE_REL`, `INTERNAL_ID`, `BOOL`, `INT64`, `STRING`, `DATE`, `LIST`, `ARRAY`, `STRUCT`, `MAP`, `UNION`, `SERIAL`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `DOUBLE`, `FLOAT`, `DECIMAL`, `INT128` and `UINT128` are `QUERY`; DECIMAL, INT128 and UINT128 have provenance `123`; DOUBLE and FLOAT have provenance `122`; SERIAL, INT32, INT16, INT8, UINT64, UINT32, UINT16 and UINT8 have provenance `121`; RECURSIVE_REL has provenance `114`; NODE and REL have provenance `113`; LIST and ARRAY have provenance `109`; STRUCT, MAP, and UNION have provenance `112`; no row is `SCAN`; types the catalog declares but no decoder reads are `CATALOG`; and every other row is `NONE`
+- **THEN** exactly `NODE`, `REL`, `RECURSIVE_REL`, `INTERNAL_ID`, `BOOL`, `INT64`, `STRING`, `DATE`, `LIST`, `ARRAY`, `STRUCT`, `MAP`, `UNION`, `SERIAL`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `DOUBLE`, `FLOAT`, `DECIMAL`, `INT128`, `UINT128`, `TIMESTAMP`, `TIMESTAMP_SEC`, `TIMESTAMP_MS`, `TIMESTAMP_NS` and `TIMESTAMP_TZ` are `QUERY`; TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS and TIMESTAMP_TZ have provenance `124`; DECIMAL, INT128 and UINT128 have provenance `123`; DOUBLE and FLOAT have provenance `122`; SERIAL, INT32, INT16, INT8, UINT64, UINT32, UINT16 and UINT8 have provenance `121`; RECURSIVE_REL has provenance `114`; NODE and REL have provenance `113`; LIST and ARRAY have provenance `109`; STRUCT, MAP, and UNION have provenance `112`; no row is `SCAN`; types the catalog declares but no decoder reads are `CATALOG`; and every other row is `NONE`
 
 #### Scenario: Limited contract authorization for integer widths
 - **WHEN** the contract hash and type table are compared with the state before change 121
-- **THEN** only the support and provenance fields of the SERIAL, INT32, INT16, INT8, UINT64, UINT32, UINT16 and UINT8 rows change, to `QUERY` and `121`; only the Types.java hash entry changes, apart from changes 122 and 123; and `Limits`, `SupportStatus` and `HUMAN_OWNED` are byte-identical, and `NativeFormat` differs only in change 122's `ALP` row
+- **THEN** only the support and provenance fields of the SERIAL, INT32, INT16, INT8, UINT64, UINT32, UINT16 and UINT8 rows change, to `QUERY` and `121`; only the Types.java hash entry changes, apart from changes 122, 123 and 124; and `Limits`, `SupportStatus` and `HUMAN_OWNED` are byte-identical, and `NativeFormat` differs only in change 122's `ALP` row
 
 #### Scenario: Limited contract authorization for floating types
 - **WHEN** the contract hash, the type table and the compression table are compared with the state before change 122
-- **THEN** only the support and provenance fields of the DOUBLE and FLOAT type rows change, to `QUERY` and `122`, and only the support and provenance fields of the `ALP` compression row change, to decoded and `122`; only the Types.java and NativeFormat.java hash entries change, apart from change 123's edits; and `Limits`, `SupportStatus` and `HUMAN_OWNED` are byte-identical
+- **THEN** only the support and provenance fields of the DOUBLE and FLOAT type rows change, to `QUERY` and `122`, and only the support and provenance fields of the `ALP` compression row change, to decoded and `122`; only the Types.java and NativeFormat.java hash entries change, apart from the edits of changes 123 and 124; and `Limits`, `SupportStatus` and `HUMAN_OWNED` are byte-identical
 
 #### Scenario: Limited contract authorization for exact numerics
 - **WHEN** the contract hash and the type table are compared with the state before change 123
-- **THEN** only the support and provenance fields of the DECIMAL, INT128 and UINT128 rows change, to `QUERY` and `123`, and the `RESULT` constant is removed from the type support vocabulary; every other row, including `UUID`, is unchanged; only the Types.java hash entry changes; and `Limits`, `NativeFormat`, `SupportStatus` and `HUMAN_OWNED` are byte-identical
+- **THEN** only the support and provenance fields of the DECIMAL, INT128 and UINT128 rows change, to `QUERY` and `123`, and the `RESULT` constant is removed from the type support vocabulary; every other row, including `UUID`, is unchanged apart from change 124's timestamp rows; only the Types.java hash entry changes; and `Limits`, `NativeFormat`, `SupportStatus` and `HUMAN_OWNED` are byte-identical
+
+#### Scenario: Limited contract authorization for timestamps
+- **WHEN** the contract hash and the type table are compared with the state before change 124
+- **THEN** only the support and provenance fields of the TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS and TIMESTAMP_TZ rows change, to `QUERY` and `124`; their physical types and Arrow formats are unchanged; `DATE`, `INTERVAL` and every other row are unchanged; only the Types.java hash entry changes; and `Limits`, `NativeFormat`, `SupportStatus` and `HUMAN_OWNED` are byte-identical
 
 ### Requirement: Support provenance
 Each logical type row SHALL name the change that introduced its current support class, as the number of a change directory under `openspec/changes/archive/` or, while that change is in progress, under `openspec/changes/`.
@@ -300,8 +304,12 @@ Nested query support SHALL require a complete type whose every descendant is LIS
 - **WHEN** a property of type DECIMAL(9, 2)[], STRUCT(a DECIMAL(38, 10), b INT128) or MAP(STRING, DECIMAL(4, 1)) is projected
 - **THEN** it binds with its complete child types, executes, and exports with `decimal128` leaf Arrow formats carrying each leaf's precision and scale
 
+#### Scenario: Timestamp leaves in nested shapes
+- **WHEN** a property of type TIMESTAMP[], TIMESTAMP_NS[2], STRUCT(a TIMESTAMP_TZ, b TIMESTAMP_SEC) or MAP(STRING, TIMESTAMP_MS) is projected
+- **THEN** it binds with its complete child types, executes, and exports with the `tsu:`, `tsn:`, `tsu:UTC`, `tss:` and `tsm:` leaf Arrow formats
+
 #### Scenario: Child support remains independent
-- **WHEN** a query projects LIST(TIMESTAMP), MAP(STRING, INTERVAL), UNION(a INT64, b NODE), or a STRUCT holding a UUID value
+- **WHEN** a query projects LIST(UUID), MAP(STRING, INTERVAL), UNION(a INT64, b NODE), or a STRUCT holding a UUID value
 - **THEN** binding rejects it with the stable unsupported-types diagnostic before execution, and the scalar support rows are unchanged
 
 #### Scenario: Union member limit
@@ -310,7 +318,7 @@ Nested query support SHALL require a complete type whose every descendant is LIS
 
 #### Scenario: Limited contract authorization
 - **WHEN** the contract hash and type table are compared with the state before change 114
-- **THEN** only the RECURSIVE_REL support and provenance fields change, to QUERY and `114`, apart from changes 121, 122 and 123; only the Types.java hash entry changes, apart from change 122's edits; NODE and REL keep QUERY with provenance `113`; and `Limits`, `SupportStatus` and `HUMAN_OWNED` are byte-identical, and `NativeFormat` differs only in change 122's `ALP` row
+- **THEN** only the RECURSIVE_REL support and provenance fields change, to QUERY and `114`, apart from changes 121, 122, 123 and 124; only the Types.java hash entry changes, apart from change 122's edits; NODE and REL keep QUERY with provenance `113`; and `Limits`, `SupportStatus` and `HUMAN_OWNED` are byte-identical, and `NativeFormat` differs only in change 122's `ALP` row
 
 ### Requirement: Top-level graph value admission
 A NODE or REL type SHALL be query-admitted only as a complete type: fields `_ID` (INTERNAL_ID) and `_LABEL` (STRING) for a node, `_SRC`, `_DST` (INTERNAL_ID), `_LABEL` (STRING) and `_ID` (INTERNAL_ID) for a relationship, in that order, then property fields. Each property field SHALL be a QUERY or SCAN scalar leaf or a query-admitted nested type. A complete NODE or REL SHALL be admitted at the top level, as the element type of a top-level graph list, and inside an admitted path value. A field-less NODE or REL, and any other NODE, REL or RECURSIVE_REL below another type, SHALL stay rejected.
@@ -327,8 +335,12 @@ A NODE or REL type SHALL be query-admitted only as a complete type: fields `_ID`
 - **WHEN** a NODE with `DECIMAL(18, 2)`, `INT128` and `UINT128` property fields is checked
 - **THEN** it is query-admitted
 
+#### Scenario: Timestamp property fields
+- **WHEN** a NODE with `TIMESTAMP` and `TIMESTAMP_TZ` property fields and a REL with a `TIMESTAMP_NS` property field are checked
+- **THEN** both are query-admitted
+
 #### Scenario: Rejected value shapes
-- **WHEN** a NODE with a TIMESTAMP or UUID property field, a NODE without fields, a NODE whose first field is not `_ID`, `NODE[][]`, `STRUCT(a NODE)`, `MAP(STRING, REL)` or `RECURSIVE_REL[]` is checked
+- **WHEN** a NODE with an INTERVAL or UUID property field, a NODE without fields, a NODE whose first field is not `_ID`, `NODE[][]`, `STRUCT(a NODE)`, `MAP(STRING, REL)` or `RECURSIVE_REL[]` is checked
 - **THEN** each is rejected with a detail naming the rejected path, and the reason for the nested cases is a graph value below another type
 
 ### Requirement: Graph list admission
@@ -350,5 +362,5 @@ A RECURSIVE_REL type SHALL be query-admitted only as a complete top-level type w
 - **THEN** it is query-admitted
 
 #### Scenario: Rejected path shapes
-- **WHEN** a RECURSIVE_REL without fields, one with `_RELS` before `_NODES`, one whose `_NODES` element has a TIMESTAMP property, or `LIST(RECURSIVE_REL(...))` is checked
+- **WHEN** a RECURSIVE_REL without fields, one with `_RELS` before `_NODES`, one whose `_NODES` element has a UUID property, or `LIST(RECURSIVE_REL(...))` is checked
 - **THEN** each is rejected with a detail naming the rejected path

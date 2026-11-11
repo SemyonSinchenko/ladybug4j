@@ -123,6 +123,11 @@ class TypesTest {
           LogicalTypeId.UINT128,
           LogicalTypeId.STRING,
           LogicalTypeId.DATE,
+          LogicalTypeId.TIMESTAMP,
+          LogicalTypeId.TIMESTAMP_SEC,
+          LogicalTypeId.TIMESTAMP_MS,
+          LogicalTypeId.TIMESTAMP_NS,
+          LogicalTypeId.TIMESTAMP_TZ,
           LogicalTypeId.LIST,
           LogicalTypeId.ARRAY,
           LogicalTypeId.STRUCT,
@@ -133,11 +138,6 @@ class TypesTest {
   private static final Set<LogicalTypeId> CATALOG =
       EnumSet.of(
           LogicalTypeId.ANY,
-          LogicalTypeId.TIMESTAMP,
-          LogicalTypeId.TIMESTAMP_SEC,
-          LogicalTypeId.TIMESTAMP_MS,
-          LogicalTypeId.TIMESTAMP_NS,
-          LogicalTypeId.TIMESTAMP_TZ,
           LogicalTypeId.INTERVAL,
           LogicalTypeId.BLOB,
           LogicalTypeId.POINTER,
@@ -281,7 +281,16 @@ class TypesTest {
       assertEquals("121", id.since(), id.name());
       assertEquals(TypeSupport.QUERY, id.support(), id.name());
     }
-    assertEquals("06", LogicalTypeId.TIMESTAMP.since());
+    for (LogicalTypeId id :
+        List.of(
+            LogicalTypeId.TIMESTAMP,
+            LogicalTypeId.TIMESTAMP_SEC,
+            LogicalTypeId.TIMESTAMP_MS,
+            LogicalTypeId.TIMESTAMP_NS,
+            LogicalTypeId.TIMESTAMP_TZ)) {
+      assertEquals("124", id.since(), id.name());
+      assertEquals(TypeSupport.QUERY, id.support(), id.name());
+    }
     assertEquals("109", LogicalTypeId.LIST.since());
     assertEquals("109", LogicalTypeId.ARRAY.since());
     assertEquals("112", LogicalTypeId.STRUCT.since());

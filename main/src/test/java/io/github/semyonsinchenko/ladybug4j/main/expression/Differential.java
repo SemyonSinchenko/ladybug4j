@@ -25,6 +25,7 @@ import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationExcept
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluators;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionMapper;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
@@ -212,6 +213,7 @@ final class Differential {
     LogicalTypeId type = shape.type().id();
     if (type != LogicalTypeId.BOOL
         && type != LogicalTypeId.DATE
+        && !TimestampText.isTimestamp(type)
         && type != LogicalTypeId.INT128
         && type != LogicalTypeId.UINT128
         && type != LogicalTypeId.DECIMAL
@@ -488,6 +490,8 @@ final class Differential {
       case DOUBLE -> result.getDouble(position);
       case FLOAT -> result.getFloat(position);
       case DATE -> new RowReferenceEvaluator.Date(result.getInt(position));
+      case TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS, TIMESTAMP_TZ ->
+          new RowReferenceEvaluator.Timestamp(type, result.getLong(position));
       case STRING ->
           new RowReferenceEvaluator.Str(
               result.utf8Bytes(position).toArray(java.lang.foreign.ValueLayout.JAVA_BYTE));

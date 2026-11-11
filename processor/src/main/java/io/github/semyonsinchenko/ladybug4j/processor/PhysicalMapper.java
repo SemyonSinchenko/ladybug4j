@@ -2438,9 +2438,9 @@ public final class PhysicalMapper {
 
   /**
    * The storage column predicate of a pushed conjunct whose semantics storage reproduces exactly:
-   * an {@code INT64} or {@code DATE} property compared with a literal of its type, or a {@code
-   * STRING} property equal to a string literal. Any other shape is not pushed; the retained filter
-   * applies it.
+   * an {@code INT64}, {@code DATE} or timestamp property compared with a literal of its type, or a
+   * {@code STRING} property equal to a string literal. Any other shape is not pushed; the retained
+   * filter applies it.
    */
   static Optional<ColumnPredicate> columnPredicate(PushedPredicate pushed) {
     if (!(pushed.conjunct() instanceof ScalarFunctionExpression function)
@@ -2486,6 +2486,11 @@ public final class PhysicalMapper {
       case BoundValue.StringValue value
           when type == LogicalTypeId.STRING && code == ColumnPredicate.EQUALS ->
           Optional.of(ColumnPredicate.stringEquals(value.value().copyBytes()));
+      // A timestamp property compared with a constant of its own type compares the stored INT64
+      // values (change 124, design D9). A cast property is no PropertyExpression and never
+      // reaches this point.
+      case BoundValue.TimestampValue value when value.type() == type ->
+          Optional.of(ColumnPredicate.compare(code, value.value()));
       // Floating predicates are not pushed into zone maps (a design non-goal of change 122), and
       // 16-byte statistics never feed the 64-bit bounds (change 123).
       case BoundValue.IntegerValue _,
@@ -2496,6 +2501,7 @@ public final class PhysicalMapper {
           BoundValue.FloatValue _,
           BoundValue.DateValue _,
           BoundValue.StringValue _,
+          BoundValue.TimestampValue _,
           BoundValue.NullValue _,
           BoundValue.BooleanValue _,
           BoundValue.StringListValue _ ->

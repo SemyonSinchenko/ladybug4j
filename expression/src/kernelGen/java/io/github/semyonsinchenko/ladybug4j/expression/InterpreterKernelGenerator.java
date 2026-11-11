@@ -114,7 +114,10 @@ public final class InterpreterKernelGenerator {
     lookup.append("  private static String key(KernelDescriptor descriptor) {\n");
     lookup.append(
         "    return descriptor.implementation().name() + descriptor.inputTypes() + \"->\"\n"
-            + "        + descriptor.outputType();\n");
+            + "        + descriptor.outputType()\n"
+            + "        + (descriptor.implementation().isTemporalCast()\n"
+            + "            ? \" \" + descriptor.definition().reference()\n"
+            + "            : \"\");\n");
     lookup.append("  }\n\n");
     lookup.append("  private GeneratedKernels() {}\n");
     lookup.append("}\n");
@@ -122,12 +125,18 @@ public final class InterpreterKernelGenerator {
         directory.resolve("GeneratedKernels.java"), lookup.toString(), StandardCharsets.UTF_8);
   }
 
-  /** The lookup key of a descriptor: implementation, physical input types and output type. */
+  /**
+   * The lookup key of a descriptor: implementation, physical input types, output type, and for a
+   * temporal cast its definition, since the casts to one target share their physical types.
+   */
   private static String key(KernelDescriptor descriptor) {
     return descriptor.implementation().name()
         + descriptor.inputTypes()
         + "->"
-        + descriptor.outputType();
+        + descriptor.outputType()
+        + (descriptor.implementation().isTemporalCast()
+            ? " " + descriptor.definition().reference()
+            : "");
   }
 
   private static String kernelSource(KernelDescriptor descriptor, String name) {
@@ -445,6 +454,11 @@ public final class InterpreterKernelGenerator {
     if (descriptor.definition().owner().equals("DecimalDefinitions")) {
       // Decimal kernels share inputs and differ in their result width.
       name.append("To").append(typeName(descriptor.outputType()));
+    }
+    if (descriptor.implementation().isTemporalCast()) {
+      // Temporal casts to one target share the physical input and differ in their definition.
+      String method = descriptor.definition().method();
+      name.append(Character.toUpperCase(method.charAt(0))).append(method.substring(1));
     }
     return name.append("Kernel").toString();
   }

@@ -607,7 +607,18 @@ final class Column {
     }
     return switch (id) {
       // SERIAL is a stored INT64 column filled from a sequence; its values are read as stored.
-      case INT64, SERIAL, INT32, INT16, INT8, DATE -> {
+      // Timestamps are stored INT64 counts in their unit; native picks the codec by physical type.
+      case INT64,
+          SERIAL,
+          INT32,
+          INT16,
+          INT8,
+          DATE,
+          TIMESTAMP,
+          TIMESTAMP_SEC,
+          TIMESTAMP_MS,
+          TIMESTAMP_NS,
+          TIMESTAMP_TZ -> {
         requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
         yield new Pairing(ValueForm.INTEGER, id.physicalType().width(), true);
       }
@@ -648,11 +659,6 @@ final class Column {
           NODE,
           REL,
           RECURSIVE_REL,
-          TIMESTAMP,
-          TIMESTAMP_SEC,
-          TIMESTAMP_MS,
-          TIMESTAMP_NS,
-          TIMESTAMP_TZ,
           INTERVAL,
           BLOB,
           LIST,

@@ -5,10 +5,14 @@ import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.IntegerRanges;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -17,9 +21,9 @@ import java.util.Objects;
 /**
  * Query parameter values by name: an untyped null, {@code BOOL}, an integer of any width from
  * {@code INT8} to {@code UINT64}, {@code INT128}, {@code DECIMAL(p, s)}, {@code DOUBLE}, {@code
- * FLOAT}, {@code DATE} or {@code STRING}. Each {@code with} method returns a copy with one value
- * set or replaced; a name is the text after {@code $}, so {@code $`my p`} is named {@code `my p`}
- * with its backquotes, as native names it.
+ * FLOAT}, {@code DATE}, a timestamp type or {@code STRING}. Each {@code with} method returns a copy
+ * with one value set or replaced; a name is the text after {@code $}, so {@code $`my p`} is named
+ * {@code `my p`} with its backquotes, as native names it.
  *
  * <p>Values given to {@link Connection#prepare(String, QueryParameters)} bind the statement and are
  * its defaults; values given to {@link Connection#execute(PreparedStatement, QueryParameters)}
@@ -33,7 +37,8 @@ public final class QueryParameters {
 
   /**
    * Values as {@code null} (untyped null), {@code Boolean}, typed integers ({@code INT128} and
-   * decimals as their bound values), typed floating values, dates or strings.
+   * decimals as their bound values), typed floating values, dates, timestamps as their bound values
+   * or strings.
    */
   private final Map<String, Object> values;
 
@@ -212,6 +217,129 @@ public final class QueryParameters {
   }
 
   /**
+   * A copy with {@code name} set to a {@code TIMESTAMP}: {@code value}'s microseconds since
+   * 1970-01-01 00:00:00.
+   *
+   * @throws IllegalArgumentException for a value with non-zero digits below a microsecond, or whose
+   *     microsecond count leaves the {@code INT64} range
+   */
+  public QueryParameters withTimestamp(String name, LocalDateTime value) {
+    return withTimestamp(name, LogicalTypeId.TIMESTAMP, value);
+  }
+
+  /**
+   * A copy with {@code name} set to a {@code TIMESTAMP_SEC}: {@code value}'s seconds since
+   * 1970-01-01 00:00:00.
+   *
+   * @throws IllegalArgumentException for a value with non-zero digits below a second
+   */
+  public QueryParameters withTimestampSec(String name, LocalDateTime value) {
+    return withTimestamp(name, LogicalTypeId.TIMESTAMP_SEC, value);
+  }
+
+  /**
+   * A copy with {@code name} set to a {@code TIMESTAMP_MS}: {@code value}'s milliseconds since
+   * 1970-01-01 00:00:00.
+   *
+   * @throws IllegalArgumentException for a value with non-zero digits below a millisecond, or whose
+   *     millisecond count leaves the {@code INT64} range
+   */
+  public QueryParameters withTimestampMs(String name, LocalDateTime value) {
+    return withTimestamp(name, LogicalTypeId.TIMESTAMP_MS, value);
+  }
+
+  /**
+   * A copy with {@code name} set to a {@code TIMESTAMP_NS}: {@code value}'s nanoseconds since
+   * 1970-01-01 00:00:00.
+   *
+   * @throws IllegalArgumentException for a value whose nanosecond count leaves the {@code INT64}
+   *     range, which covers 1677-09-21 to 2262-04-11
+   */
+  public QueryParameters withTimestampNs(String name, LocalDateTime value) {
+    return withTimestamp(name, LogicalTypeId.TIMESTAMP_NS, value);
+  }
+
+  /**
+   * A copy with {@code name} set to a {@code TIMESTAMP_TZ}: {@code value}'s microseconds since
+   * 1970-01-01 00:00:00 UTC.
+   *
+   * @throws IllegalArgumentException for a value with non-zero digits below a microsecond, or whose
+   *     microsecond count leaves the {@code INT64} range
+   */
+  public QueryParameters withTimestampTz(String name, Instant value) {
+    Objects.requireNonNull(value, "value");
+    return withTimestamp(
+        name, LogicalTypeId.TIMESTAMP_TZ, value.getEpochSecond(), value.getNano(), value);
+  }
+
+  /**
+   * A copy with {@code name} set to the timestamp {@code type} whose count since 1970-01-01
+   * 00:00:00 (UTC for {@code TIMESTAMP_TZ}) in the type's unit is {@code value}: microseconds for
+   * {@code TIMESTAMP} and {@code TIMESTAMP_TZ}, seconds, milliseconds or nanoseconds for {@code
+   * TIMESTAMP_SEC}, {@code TIMESTAMP_MS} and {@code TIMESTAMP_NS}. Every {@code long} is a valid
+   * count.
+   *
+   * @throws IllegalArgumentException if {@code type} is not one of the five timestamp types
+   */
+  public QueryParameters withTimestamp(String name, LogicalTypeId type, long value) {
+    Objects.requireNonNull(type, "type");
+    if (!TimestampText.isTimestamp(type)) {
+      throw new IllegalArgumentException(
+          "parameter " + name + ": " + type + " is not a timestamp type");
+    }
+    return with(name, new BoundValue.TimestampValue(type, value));
+  }
+
+  private QueryParameters withTimestamp(String name, LogicalTypeId type, LocalDateTime value) {
+    Objects.requireNonNull(value, "value");
+    return withTimestamp(name, type, value.toEpochSecond(ZoneOffset.UTC), value.getNano(), value);
+  }
+
+  /**
+   * {@code seconds} and {@code nanos} (0 to 999,999,999) since the epoch as a count in {@code
+   * type}'s unit, rejecting digits below the unit and counts outside {@code INT64} rather than
+   * rounding or wrapping.
+   */
+  private QueryParameters withTimestamp(
+      String name, LogicalTypeId type, long seconds, int nanos, Object shown) {
+    long unitsPerSecond = unitsPerSecond(type);
+    long nanosPerUnit = 1_000_000_000L / unitsPerSecond;
+    if (nanos % nanosPerUnit != 0) {
+      throw new IllegalArgumentException(
+          "parameter " + name + ": " + shown + " has digits below the " + type + " unit");
+    }
+    long units = nanos / nanosPerUnit;
+    long count;
+    try {
+      // A negative count with a fraction is reached from the next second up, so the smallest
+      // count of each unit does not overflow on the way.
+      count =
+          seconds < 0 && units > 0
+              ? Math.addExact(
+                  Math.multiplyExact(seconds + 1, unitsPerSecond), units - unitsPerSecond)
+              : Math.addExact(Math.multiplyExact(seconds, unitsPerSecond), units);
+    } catch (ArithmeticException overflow) {
+      throw new IllegalArgumentException(
+          "parameter " + name + ": " + shown + " is outside the " + type + " range");
+    }
+    return with(name, new BoundValue.TimestampValue(type, count));
+  }
+
+  /** The units per second of one of the setters' timestamp types. */
+  private static long unitsPerSecond(LogicalTypeId type) {
+    if (type == LogicalTypeId.TIMESTAMP_SEC) {
+      return 1;
+    }
+    if (type == LogicalTypeId.TIMESTAMP_MS) {
+      return 1_000;
+    }
+    if (type == LogicalTypeId.TIMESTAMP_NS) {
+      return 1_000_000_000;
+    }
+    return 1_000_000;
+  }
+
+  /**
    * @throws IllegalArgumentException for a string that is not valid UTF-16, such as one holding an
    *     unpaired surrogate, which has no UTF-8 encoding
    */
@@ -267,6 +395,7 @@ public final class QueryParameters {
               case BoundValue.DoubleValue floating -> floating;
               case BoundValue.FloatValue floating -> floating;
               case LocalDate date -> new BoundValue.DateValue((int) date.toEpochDay());
+              case BoundValue.TimestampValue timestamp -> timestamp;
               case String text -> new BoundValue.StringValue(strings.encode(text));
               default -> throw new IllegalStateException("parameter value " + entry.getValue());
             });

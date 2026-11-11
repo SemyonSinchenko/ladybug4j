@@ -45,6 +45,13 @@ class ExpressionAllocationBudgetTest {
   private static final ExpressionDescription INT128 = Descriptions.ref(INT128_TYPE, 0, 6);
   private static final ExpressionDescription DECIMAL = Descriptions.ref(DECIMAL_38, 0, 7);
 
+  /** Change 124: a TIMESTAMP_NS column and a TIMESTAMP column, both 8 bytes per row. */
+  private static final ExpressionDescription TIMESTAMP_NS =
+      Descriptions.ref(LogicalType.of(LogicalTypeId.TIMESTAMP_NS), 0, 8);
+
+  private static final ExpressionDescription TIMESTAMP =
+      Descriptions.ref(LogicalType.of(LogicalTypeId.TIMESTAMP), 0, 9);
+
   private record Case(String name, ExpressionDescription description, int views, boolean filter) {}
 
   private static final List<Case> CASES =
@@ -110,6 +117,17 @@ class ExpressionAllocationBudgetTest {
                   io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.INT64,
                   new SourceRef(0, 4, 1, 0, "CASE")),
               14,
+              false),
+          // Spec scenario "No allocation per value" of the timestamp cast kernels.
+          new Case(
+              "CAST TIMESTAMP_NS AS TIMESTAMP",
+              Descriptions.cast(TIMESTAMP_NS, LogicalType.of(LogicalTypeId.TIMESTAMP)),
+              2,
+              false),
+          new Case(
+              "CAST TIMESTAMP AS DATE",
+              Descriptions.cast(TIMESTAMP, LogicalType.of(LogicalTypeId.DATE)),
+              2,
               false),
           new Case("CONTAINS", call("CONTAINS", STRING, string("-0")), 3, false),
           new Case("TO_DATE", call("TO_DATE", STRING), 2, false),
@@ -203,6 +221,15 @@ class ExpressionAllocationBudgetTest {
         wide.setBaseAndCount(0, rows);
         batch.add(chunk, wide);
       }
+      // Timestamps before and after the epoch with remainders below a microsecond and a day.
+      Long[] nanos = new Long[rows];
+      Long[] micros = new Long[rows];
+      for (int i = 0; i < rows; i++) {
+        nanos[i] = i % 6 == 0 ? null : (i - rows / 2) * 1_000_003L;
+        micros[i] = i % 8 == 0 ? null : (i - rows / 2) * 3_600_000_001L;
+      }
+      batch.add(chunk, TestVectors.int64(state, batch.governor, batch.scope, nanos));
+      batch.add(chunk, TestVectors.int64(state, batch.governor, batch.scope, micros));
       int[] positions = new int[rows / 2];
       for (int i = 0; i < positions.length; i++) {
         positions[i] = 2 * i + 1;

@@ -27,4 +27,4 @@ RETURN 1 < 2
 ```cypher
 MATCH (p:Person) RETURN p
 ```
-<!-- expect: unsupported LBJ-binder-unsupported-types -->
+<!-- expect: plan S(p) -->

@@ -88,6 +88,10 @@ public final class BinderFixtures {
                 new BoundValue.DateValue(
                     Math.toIntExact(java.time.LocalDate.parse((String) value).toEpochDay()));
             case "STRING" -> new BoundValue.StringValue(PARAMETER_STRINGS.encode((String) value));
+            // A timestamp is its raw count in the type's unit.
+            case "TIMESTAMP", "TIMESTAMP_SEC", "TIMESTAMP_MS", "TIMESTAMP_NS", "TIMESTAMP_TZ" ->
+                new BoundValue.TimestampValue(
+                    LogicalTypeId.valueOf(typed.getKey()), ((Number) value).longValue());
             case "INT128" -> {
               java.math.BigInteger wide =
                   value instanceof java.math.BigInteger big
@@ -121,6 +125,7 @@ public final class BinderFixtures {
   private static CatalogSnapshot intWidthsSnapshot;
   private static CatalogSnapshot floatTypesSnapshot;
   private static CatalogSnapshot exactTypesSnapshot;
+  private static CatalogSnapshot temporalTypesSnapshot;
   private static List<Entry> entries;
 
   /** The schema of each entry that names one; the others bind against the benchmark schema. */
@@ -153,7 +158,8 @@ public final class BinderFixtures {
   /**
    * The catalog an entry binds against: {@code int-widths-schema-only-db} for entries with {@code
    * schema: int-widths}, {@code float-types-schema-only-db} for {@code schema: float-types}, {@code
-   * exact-types-schema-only-db} for {@code schema: exact-types}, else the benchmark schema.
+   * exact-types-schema-only-db} for {@code schema: exact-types}, {@code
+   * temporal-types-schema-only-db} for {@code schema: temporal-types}, else the benchmark schema.
    */
   public static synchronized CatalogSnapshot snapshotFor(Entry entry) {
     entries();
@@ -162,6 +168,7 @@ public final class BinderFixtures {
       case "int-widths" -> intWidthsSnapshot();
       case "float-types" -> floatTypesSnapshot();
       case "exact-types" -> exactTypesSnapshot();
+      case "temporal-types" -> temporalTypesSnapshot();
       default -> benchmarkSnapshot();
     };
   }
@@ -211,6 +218,23 @@ public final class BinderFixtures {
       exactTypesSnapshot = snapshot(String.valueOf(record.get("database")), header);
     }
     return exactTypesSnapshot;
+  }
+
+  /**
+   * The decoded catalog of {@code temporal-types-schema-only-db}: node table {@code T} with a
+   * SERIAL primary key {@code id}, a {@code DATE} property, a property of every timestamp type
+   * ({@code s} declared as {@code TIMESTAMP_S}), and {@code INT64} and {@code STRING} properties
+   * (change 124).
+   */
+  public static synchronized CatalogSnapshot temporalTypesSnapshot() {
+    if (temporalTypesSnapshot == null) {
+      @SuppressWarnings("unchecked")
+      Map<String, Object> record = (Map<String, Object>) catalogManifest().get("temporalTypes");
+      @SuppressWarnings("unchecked")
+      Map<String, Object> header = (Map<String, Object>) record.get("header");
+      temporalTypesSnapshot = snapshot(String.valueOf(record.get("database")), header);
+    }
+    return temporalTypesSnapshot;
   }
 
   /** A freshly decoded snapshot of one catalog fixture database. */

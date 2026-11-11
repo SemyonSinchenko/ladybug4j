@@ -17,6 +17,7 @@ import org.apache.arrow.vector.Float8Vector;
 import org.apache.arrow.vector.IntVector;
 import org.apache.arrow.vector.LargeVarCharVector;
 import org.apache.arrow.vector.SmallIntVector;
+import org.apache.arrow.vector.TimeStampVector;
 import org.apache.arrow.vector.TinyIntVector;
 import org.apache.arrow.vector.UInt1Vector;
 import org.apache.arrow.vector.UInt2Vector;
@@ -26,6 +27,7 @@ import org.apache.arrow.vector.VectorSchemaRoot;
 import org.apache.arrow.vector.complex.StructVector;
 import org.apache.arrow.vector.types.DateUnit;
 import org.apache.arrow.vector.types.FloatingPointPrecision;
+import org.apache.arrow.vector.types.TimeUnit;
 import org.apache.arrow.vector.types.pojo.ArrowType;
 import org.apache.arrow.vector.types.pojo.Field;
 import org.apache.arrow.vector.types.pojo.FieldType;
@@ -89,6 +91,7 @@ final class ArrowBatches {
         case Float8Vector v -> v.setSafe(i, number(value));
         case Float4Vector v -> v.setSafe(i, (float) number(value));
         case DateDayVector v -> v.setSafe(i, ((Number) value).intValue());
+        case TimeStampVector v -> v.setSafe(i, ((Number) value).longValue());
         case BitVector v -> v.setSafe(i, (Boolean) value ? 1 : 0);
         case LargeVarCharVector v ->
             v.setSafe(i, ((String) value).getBytes(StandardCharsets.UTF_8));
@@ -135,6 +138,11 @@ final class ArrowBatches {
           case "DOUBLE" -> new ArrowType.FloatingPoint(FloatingPointPrecision.DOUBLE);
           case "FLOAT" -> new ArrowType.FloatingPoint(FloatingPointPrecision.SINGLE);
           case "DATE" -> new ArrowType.Date(DateUnit.DAY);
+          case "TIMESTAMP" -> new ArrowType.Timestamp(TimeUnit.MICROSECOND, null);
+          case "TIMESTAMP_SEC" -> new ArrowType.Timestamp(TimeUnit.SECOND, null);
+          case "TIMESTAMP_MS" -> new ArrowType.Timestamp(TimeUnit.MILLISECOND, null);
+          case "TIMESTAMP_NS" -> new ArrowType.Timestamp(TimeUnit.NANOSECOND, null);
+          case "TIMESTAMP_TZ" -> new ArrowType.Timestamp(TimeUnit.MICROSECOND, "UTC");
           case "BOOL" -> ArrowType.Bool.INSTANCE;
           case "STRING" -> ArrowType.LargeUtf8.INSTANCE;
           case "INTERNAL_ID" -> ArrowType.Struct.INSTANCE;

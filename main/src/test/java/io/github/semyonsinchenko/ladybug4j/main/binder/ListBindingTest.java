@@ -10,11 +10,14 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
+import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -59,16 +62,31 @@ class ListBindingTest {
   }
 
   private static String unsupported(String query) {
+    return unsupported(query, BinderFixtures.benchmarkSnapshot());
+  }
+
+  private static String unsupported(String query, CatalogSnapshot catalog) {
     return assertThrows(
             UnsupportedFeatureException.class,
             () ->
                 Binder.bind(
-                    BinderFixtures.parse(query),
-                    BinderFixtures.benchmarkSnapshot(),
-                    REGISTRY,
-                    TestConstants.evaluator()),
+                    BinderFixtures.parse(query), catalog, REGISTRY, TestConstants.evaluator()),
             query)
         .diagnosticId();
+  }
+
+  /** {@code Person} with the catalog-only {@code token UUID}, a leaf no list key may hold. */
+  private static CatalogSnapshot tokenCatalog() {
+    CatalogSnapshot base =
+        new TestCatalog()
+            .node(
+                "Person",
+                "ID",
+                TestCatalog.property("ID", LogicalTypeId.INT64),
+                TestCatalog.property("token", LogicalTypeId.INT64))
+            .build();
+    return InMemoryTables.withPropertyType(
+        base, "Person", "token", LogicalType.of(LogicalTypeId.UUID));
   }
 
   @Test
@@ -178,7 +196,7 @@ class ListBindingTest {
             .contains("Cannot order by LIST_CREATION(p.ID). Order by INT64[] is not supported."));
     assertEquals(
         "LBJ-binder-unsupported-types",
-        unsupported("MATCH (p:Person) RETURN [p.ID] < [p.creationDate]"));
+        unsupported("MATCH (p:Person) RETURN [p.token] < [p.token]", tokenCatalog()));
     assertEquals(LogicalTypeId.BOOL, types("RETURN [1] < [2]").getFirst().id());
   }
 

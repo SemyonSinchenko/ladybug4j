@@ -205,6 +205,9 @@ def _set_parameter(session: Session, handle: int, kind: str, name: str, value: o
         call(lambda: java.setDoubleParameter(handle, name, value))
     elif kind == "date":
         call(lambda: java.setDateParameter(handle, name, value))
+    elif kind == "timestamp":
+        type_name, count = value
+        call(lambda: java.setTimestampParameter(handle, name, type_name, count))
     elif kind == "string":
         call(lambda: java.setStringParameter(handle, name, value))
     else:

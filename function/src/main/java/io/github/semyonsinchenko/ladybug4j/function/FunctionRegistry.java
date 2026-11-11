@@ -23,14 +23,15 @@ import java.util.Optional;
  * unimplemented function from one that does not exist (design D4).
  *
  * <p>Registered descriptors: the six comparisons, {@code AND}, {@code OR}, {@code NOT}, {@code
- * IS_NULL}, {@code IS_NOT_NULL}, {@code CONTAINS}, {@code TO_DATE} and its alias {@code DATE}, the
- * arithmetic operators {@code + - * / % ^} and {@code NEGATE}, {@code COUNT}, {@code COUNT_STAR},
- * {@code SUM}, {@code AVG}, {@code MIN}, {@code MAX}, the list and array functions of change 109,
- * and the struct, map and union functions of change 112. Comparisons and aggregates register every
- * native overload in native order so matching and mismatch messages agree with native; overloads
- * over types outside the benchmark set carry {@link ScalarImplementation#UNIMPLEMENTED}. {@code
- * AND}, {@code OR}, {@code NOT}, {@code IS_NULL} and {@code IS_NOT_NULL} are expression operators
- * natively, not catalog functions, so they never resolve by function-call name.
+ * IS_NULL}, {@code IS_NOT_NULL}, {@code CONTAINS}, {@code TO_DATE} and its alias {@code DATE},
+ * {@code TIMESTAMP} (folded at binding only), the arithmetic operators {@code + - * / % ^} and
+ * {@code NEGATE}, {@code COUNT}, {@code COUNT_STAR}, {@code SUM}, {@code AVG}, {@code MIN}, {@code
+ * MAX}, the list and array functions of change 109, and the struct, map and union functions of
+ * change 112. Comparisons and aggregates register every native overload in native order so matching
+ * and mismatch messages agree with native; overloads over types outside the benchmark set carry
+ * {@link ScalarImplementation#UNIMPLEMENTED}. {@code AND}, {@code OR}, {@code NOT}, {@code IS_NULL}
+ * and {@code IS_NOT_NULL} are expression operators natively, not catalog functions, so they never
+ * resolve by function-call name.
  *
  * <p>Registered rewrite function sets in native registration order: {@code ID} with {@code (NODE)},
  * {@code (REL)}, and {@code (STRUCT)}, then {@code LENGTH} with {@code (RECURSIVE_REL)}. Native
@@ -47,7 +48,7 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change123";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change124";
 
   /**
    * The internal {@code LABEL} rewrite overload over {@code (_ID, labels)}. It is not in the
@@ -170,6 +171,16 @@ public final class FunctionRegistry {
           // Change 123: the 128-bit targets. Native defines no TO_DECIMAL.
           Map.entry("TO_INT128", LogicalTypeId.INT128),
           Map.entry("TO_UINT128", LogicalTypeId.UINT128));
+
+  /** {@code DATE} and the timestamp types, among which every cast is defined (change 124). */
+  private static final List<LogicalTypeId> TEMPORAL =
+      List.of(
+          LogicalTypeId.DATE,
+          LogicalTypeId.TIMESTAMP,
+          LogicalTypeId.TIMESTAMP_SEC,
+          LogicalTypeId.TIMESTAMP_MS,
+          LogicalTypeId.TIMESTAMP_NS,
+          LogicalTypeId.TIMESTAMP_TZ);
 
   private static final List<LogicalTypeId> UNSIGNED =
       List.of(
@@ -326,6 +337,17 @@ public final class FunctionRegistry {
     register(descriptors, new FunctionDescriptor("TO_DATE", FunctionKind.SCALAR, List.of(toDate)));
     // Native SCALAR_FUNCTION_ALIAS: the DATE entry reuses the TO_DATE function set.
     register(descriptors, new FunctionDescriptor("DATE", FunctionKind.SCALAR, List.of(toDate)));
+    // Native CastToTimestampFunction: the cast function TIMESTAMP(STRING). It has no kernel: the
+    // binder folds a string constant through TimestampText (change 124), and any other argument is
+    // a run-time string cast, which change 126 owns.
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "TIMESTAMP",
+            FunctionKind.SCALAR,
+            List.of(
+                unimplemented(
+                    "TIMESTAMP", List.of(LogicalTypeId.STRING), LogicalTypeId.TIMESTAMP))));
     arithmetic(descriptors);
     integerCasts(descriptors);
     List<FunctionOverload> count = new ArrayList<>();
@@ -1144,7 +1166,69 @@ public final class FunctionRegistry {
       cast.add(decimalCast(LogicalTypeId.DECIMAL, type));
     }
     cast.add(decimalCast(LogicalTypeId.DECIMAL, LogicalTypeId.DECIMAL));
+    // Change 124: the casts between two different types among DATE and the timestamp types.
+    for (LogicalTypeId source : TEMPORAL) {
+      for (LogicalTypeId target : TEMPORAL) {
+        if (source != target) {
+          cast.add(
+              scalar(
+                  "CAST",
+                  List.of(source),
+                  target,
+                  NullRule.PROPAGATE,
+                  temporalCastFails(source, target) ? ErrorBehavior.OVERFLOW : ErrorBehavior.NEVER,
+                  temporalCastImplementation(target),
+                  VectorCapability.PRIMITIVE_LANES));
+        }
+      }
+    }
     register(descriptors, new FunctionDescriptor("CAST", FunctionKind.SCALAR, cast));
+  }
+
+  /**
+   * The cast implementation of {@code DATE} or a timestamp {@code target}.
+   *
+   * @throws IllegalArgumentException for any other type
+   */
+  public static ScalarImplementation temporalCastImplementation(LogicalTypeId target) {
+    if (target == LogicalTypeId.DATE) {
+      return ScalarImplementation.CAST_TO_DATE;
+    }
+    if (target == LogicalTypeId.TIMESTAMP) {
+      return ScalarImplementation.CAST_TO_TIMESTAMP;
+    }
+    if (target == LogicalTypeId.TIMESTAMP_SEC) {
+      return ScalarImplementation.CAST_TO_TIMESTAMP_SEC;
+    }
+    if (target == LogicalTypeId.TIMESTAMP_MS) {
+      return ScalarImplementation.CAST_TO_TIMESTAMP_MS;
+    }
+    if (target == LogicalTypeId.TIMESTAMP_NS) {
+      return ScalarImplementation.CAST_TO_TIMESTAMP_NS;
+    }
+    if (target == LogicalTypeId.TIMESTAMP_TZ) {
+      return ScalarImplementation.CAST_TO_TIMESTAMP_TZ;
+    }
+    throw new IllegalArgumentException(target + " is not a temporal cast target");
+  }
+
+  /**
+   * Whether the cast from {@code source} to {@code target} among {@code DATE} and the timestamp
+   * types can fail: every cast goes through µs, so it can when it multiplies, from {@code DATE},
+   * {@code TIMESTAMP_SEC} or {@code TIMESTAMP_MS} to µs, or from µs to {@code TIMESTAMP_NS}. Native
+   * wraps these multiplications; Ladybug4j fails them (change 124, design I3).
+   */
+  public static boolean temporalCastFails(LogicalTypeId source, LogicalTypeId target) {
+    return source == LogicalTypeId.DATE
+        || source == LogicalTypeId.TIMESTAMP_SEC
+        || source == LogicalTypeId.TIMESTAMP_MS
+        || (target == LogicalTypeId.TIMESTAMP_NS
+            && (source == LogicalTypeId.TIMESTAMP || source == LogicalTypeId.TIMESTAMP_TZ));
+  }
+
+  /** Whether {@code type} is {@code DATE} or one of the five timestamp types. */
+  public static boolean isTemporal(LogicalTypeId type) {
+    return TEMPORAL.contains(type);
   }
 
   /**
@@ -1214,8 +1298,9 @@ public final class FunctionRegistry {
   }
 
   /**
-   * The internal {@code CAST} overload from one integer type to another, for {@code CAST(x AS T)}
-   * and the binder's implicit casts; empty for a same-type pair or a type without kernels.
+   * The internal {@code CAST} overload from one numeric type to another, or between two of {@code
+   * DATE} and the timestamp types, for {@code CAST(x AS T)} and the binder's implicit casts; empty
+   * for a same-type pair or a pair without a cast.
    */
   public Optional<FunctionOverload> integerCast(LogicalTypeId source, LogicalTypeId target) {
     return lookup("CAST")

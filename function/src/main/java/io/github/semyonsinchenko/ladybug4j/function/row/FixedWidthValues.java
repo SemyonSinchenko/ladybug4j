@@ -274,8 +274,9 @@ public final class FixedWidthValues {
    * Encodes the 16-, 8-, 4-, 2- and 1-byte integer order keys of {@code positions} into {@code
    * records}, each at {@code at + i * stride}: the null byte, then the big-endian value,
    * sign-flipped for a signed type and unchanged for an {@code unsigned} one, all inverted when
-   * {@code desc}. The width and signedness are dispatched once per call; each case is one primitive
-   * loop.
+   * {@code desc}. {@code DATE} is a signed 4-byte key and each timestamp type a signed 8-byte key
+   * over its stored value, byte-identical to an {@code INT64} key. The width and signedness are
+   * dispatched once per call; each case is one primitive loop.
    */
   public static void encodeOrderKeys(
       ValueForm form,

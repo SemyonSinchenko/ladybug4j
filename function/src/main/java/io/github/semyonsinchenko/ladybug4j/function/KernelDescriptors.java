@@ -15,7 +15,9 @@ import java.util.Optional;
  * IS_NULL}; {@code IS_NOT_NULL}; the {@code INT64} overloads of {@code + - * / %} and {@code
  * NEGATE}; {@code CONTAINS}; string-to-date conversion; and the aggregate inputs of {@code COUNT}
  * and {@code COUNT_STAR}, {@code SUM} and {@code AVG} over {@code INT64}, and {@code MIN} and
- * {@code MAX} over {@code BOOL}, {@code INT64}, {@code DATE} ({@code INT32}), and {@code STRING}.
+ * {@code MAX} over {@code BOOL}, {@code INT64}, {@code DATE} ({@code INT32}), and {@code STRING};
+ * then the kernels of the later changes, last the casts among {@code DATE} and the timestamp types
+ * (change 124), whose comparisons, hashes and aggregates are the {@code INT64} kernels.
  *
  * <p>Lifetime: immutable registry metadata ({@code IMMUTABLE_PLAN}); safe to share.
  */
@@ -66,6 +68,16 @@ public final class KernelDescriptors {
   private static final List<PhysicalTypeId> WIDE =
       List.of(PhysicalTypeId.INT128, PhysicalTypeId.UINT128);
 
+  /** {@code DATE} and the timestamp types, the sources and targets of the temporal casts. */
+  private static final List<LogicalTypeId> TEMPORAL =
+      List.of(
+          LogicalTypeId.DATE,
+          LogicalTypeId.TIMESTAMP,
+          LogicalTypeId.TIMESTAMP_SEC,
+          LogicalTypeId.TIMESTAMP_MS,
+          LogicalTypeId.TIMESTAMP_NS,
+          LogicalTypeId.TIMESTAMP_TZ);
+
   private static final List<KernelDescriptor> ALL = build();
 
   private KernelDescriptors() {}
@@ -109,9 +121,13 @@ public final class KernelDescriptors {
 
   /**
    * The descriptor of an overload's physical parameter types. {@code COUNT} over a node or rel
-   * counts its internal ID, as native {@code CountFunction::paramRewriteFunc} rewrites it.
+   * counts its internal ID, as native {@code CountFunction::paramRewriteFunc} rewrites it. A
+   * temporal cast's descriptor is chosen by its logical types ({@link #temporalCast}).
    */
   public static Optional<KernelDescriptor> forOverload(FunctionOverload overload) {
+    if (overload.scalarImplementation().isTemporalCast()) {
+      return temporalCast(overload.parameterTypes().getFirst(), overload.returnType());
+    }
     List<PhysicalTypeId> types = new ArrayList<>();
     for (LogicalTypeId parameter : overload.parameterTypes()) {
       boolean countedById =
@@ -309,7 +325,95 @@ public final class KernelDescriptors {
     }
     floatingDescriptors(table, comparisons);
     exactDescriptors(table, comparisons);
+    temporalDescriptors(table);
     return List.copyOf(table);
+  }
+
+  /**
+   * The casts among {@code DATE} and the timestamp types of change 124, after every earlier
+   * descriptor: one per pair of different types, the target's cast implementation over the source's
+   * physical type and the {@code TimestampDefinitions} definition of the source and target units.
+   * {@code TIMESTAMP} and {@code TIMESTAMP_TZ} are both µs, so a cast from either to another unit
+   * is one descriptor, and the cast between them is the {@code INT64} identity. Several descriptors
+   * of one implementation share their physical input type; {@link #temporalCast} tells them apart
+   * by the logical types.
+   */
+  private static void temporalDescriptors(List<KernelDescriptor> table) {
+    for (LogicalTypeId source : TEMPORAL) {
+      for (LogicalTypeId target : TEMPORAL) {
+        if (source == target) {
+          continue;
+        }
+        KernelDescriptor descriptor =
+            descriptor(
+                FunctionRegistry.temporalCastImplementation(target),
+                temporalDefinition(source, target),
+                List.of(source.physicalType()),
+                target.physicalType(),
+                NullRule.PROPAGATE,
+                FunctionRegistry.temporalCastFails(source, target)
+                    ? ErrorBehavior.OVERFLOW
+                    : ErrorBehavior.NEVER,
+                VectorCapability.PRIMITIVE_LANES,
+                1,
+                "src/include/function/cast/functions/cast_functions.h");
+        if (!table.contains(descriptor)) {
+          table.add(descriptor);
+        }
+      }
+    }
+  }
+
+  /** The definition of the cast from {@code source} to {@code target}, both temporal types. */
+  private static KernelMethod temporalDefinition(LogicalTypeId source, LogicalTypeId target) {
+    String from = temporalUnit(source);
+    String to = temporalUnit(target);
+    if (from.equals(to)) {
+      return new KernelMethod("CastDefinitions", "castInt64ToInt64");
+    }
+    return new KernelMethod("TimestampDefinitions", "cast" + from + "To" + to);
+  }
+
+  /** The unit name of a temporal type in the {@code TimestampDefinitions} names. */
+  private static String temporalUnit(LogicalTypeId type) {
+    if (type == LogicalTypeId.DATE) {
+      return "Date";
+    }
+    if (type == LogicalTypeId.TIMESTAMP || type == LogicalTypeId.TIMESTAMP_TZ) {
+      return "Micros";
+    }
+    if (type == LogicalTypeId.TIMESTAMP_SEC) {
+      return "Seconds";
+    }
+    if (type == LogicalTypeId.TIMESTAMP_MS) {
+      return "Millis";
+    }
+    if (type == LogicalTypeId.TIMESTAMP_NS) {
+      return "Nanos";
+    }
+    throw new IllegalArgumentException(type + " is not a temporal type");
+  }
+
+  /**
+   * The kernel of the cast from {@code source} to {@code target} among {@code DATE} and the
+   * timestamp types, chosen by the logical types because every timestamp is physical {@code INT64};
+   * empty for a same-type pair or a non-temporal type.
+   */
+  public static Optional<KernelDescriptor> temporalCast(
+      LogicalTypeId source, LogicalTypeId target) {
+    if (source == target || !TEMPORAL.contains(source) || !TEMPORAL.contains(target)) {
+      return Optional.empty();
+    }
+    ScalarImplementation implementation = FunctionRegistry.temporalCastImplementation(target);
+    KernelMethod definition = temporalDefinition(source, target);
+    for (KernelDescriptor descriptor : ALL) {
+      if (descriptor.implementation() == implementation
+          && descriptor.definition().equals(definition)
+          && descriptor.inputTypes().equals(List.of(source.physicalType()))) {
+        return Optional.of(descriptor);
+      }
+    }
+    return Optional.empty();
   }
 
   /**
@@ -682,10 +786,15 @@ public final class KernelDescriptors {
    * kernel of the overload's implementation over the operands' physical types, except that a
    * decimal {@code +}, {@code -} or {@code *} takes the decimal kernel of its result width, and a
    * cast to, from or between decimals takes the decimal cast kernel; {@code %}, negation and
-   * comparisons of decimals are their physical integer kernels.
+   * comparisons of decimals are their physical integer kernels. A cast among {@code DATE} and the
+   * timestamp types takes the kernel of its source and target logical types ({@link
+   * #temporalCast}).
    */
   public static Optional<KernelDescriptor> forTypes(
       ScalarImplementation implementation, List<LogicalType> inputs, LogicalType output) {
+    if (implementation.isTemporalCast()) {
+      return temporalCast(inputs.getFirst().id(), output.id());
+    }
     List<PhysicalTypeId> physical = new ArrayList<>(inputs.size());
     boolean decimalInput = false;
     for (LogicalType input : inputs) {
@@ -1772,6 +1881,12 @@ public final class KernelDescriptors {
               DECIMAL_UPSCALE,
               DECIMAL_DOWNSCALE,
               CAST_FROM_DECIMAL,
+              CAST_TO_DATE,
+              CAST_TO_TIMESTAMP,
+              CAST_TO_TIMESTAMP_SEC,
+              CAST_TO_TIMESTAMP_MS,
+              CAST_TO_TIMESTAMP_NS,
+              CAST_TO_TIMESTAMP_TZ,
               CONTAINS,
               TO_DATE,
               COUNT,

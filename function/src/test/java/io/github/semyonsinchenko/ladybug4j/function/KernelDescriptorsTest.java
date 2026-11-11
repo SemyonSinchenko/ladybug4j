@@ -69,10 +69,16 @@ class KernelDescriptorsTest {
         KernelDescriptor descriptor =
             KernelDescriptors.forOverload(overload)
                 .orElseThrow(() -> new AssertionError("no descriptor for " + overload));
+        // A temporal cast's descriptors of one target share the physical input type; the logical
+        // source picks the definition (change 124).
         long exact =
             KernelDescriptors.all().stream()
                 .filter(d -> d.implementation() == descriptor.implementation())
                 .filter(d -> d.inputTypes().equals(descriptor.inputTypes()))
+                .filter(
+                    d ->
+                        !overload.scalarImplementation().isTemporalCast()
+                            || d.definition().equals(descriptor.definition()))
                 .count();
         assertEquals(1, exact, overload.toString());
         assertEquals(overload.nullRule(), descriptor.nullRule(), overload.toString());
@@ -145,6 +151,58 @@ class KernelDescriptorsTest {
             .orElseThrow()
             .definition()
             .method());
+  }
+
+  /**
+   * Change 124: a temporal cast's kernel follows its logical source and target, never only the
+   * shared physical {@code INT64}; timestamp comparisons and MIN are the {@code INT64} kernels.
+   */
+  @Test
+  void temporalCastsResolveByLogicalTypes() {
+    record Case(LogicalTypeId source, LogicalTypeId target, String definition) {}
+    for (Case c :
+        List.of(
+            new Case(LogicalTypeId.TIMESTAMP_SEC, LogicalTypeId.TIMESTAMP, "castSecondsToMicros"),
+            new Case(LogicalTypeId.TIMESTAMP_MS, LogicalTypeId.TIMESTAMP, "castMillisToMicros"),
+            new Case(LogicalTypeId.TIMESTAMP_NS, LogicalTypeId.TIMESTAMP, "castNanosToMicros"),
+            new Case(LogicalTypeId.TIMESTAMP_TZ, LogicalTypeId.TIMESTAMP, "castInt64ToInt64"),
+            new Case(
+                LogicalTypeId.TIMESTAMP_TZ, LogicalTypeId.TIMESTAMP_SEC, "castMicrosToSeconds"),
+            new Case(LogicalTypeId.TIMESTAMP, LogicalTypeId.DATE, "castMicrosToDate"),
+            new Case(LogicalTypeId.DATE, LogicalTypeId.TIMESTAMP_NS, "castDateToNanos"))) {
+      KernelDescriptor descriptor =
+          KernelDescriptors.forTypes(
+                  FunctionRegistry.temporalCastImplementation(c.target()),
+                  List.of(LogicalType.of(c.source())),
+                  LogicalType.of(c.target()))
+              .orElseThrow();
+      assertEquals(c.definition(), descriptor.definition().method(), c.toString());
+      assertEquals(List.of(c.source().physicalType()), descriptor.inputTypes());
+      assertEquals(c.target().physicalType(), descriptor.outputType());
+      assertEquals(
+          descriptor, KernelDescriptors.temporalCast(c.source(), c.target()).orElseThrow());
+    }
+    assertTrue(
+        KernelDescriptors.temporalCast(LogicalTypeId.TIMESTAMP, LogicalTypeId.TIMESTAMP).isEmpty());
+    assertTrue(
+        KernelDescriptors.temporalCast(LogicalTypeId.TIMESTAMP, LogicalTypeId.INT64).isEmpty());
+    FunctionRegistry registry = FunctionRegistry.builtIn();
+    KernelDescriptor lessThan =
+        KernelDescriptors.forOverload(
+                registry
+                    .lookup("LESS_THAN")
+                    .orElseThrow()
+                    .matchScalar(List.of(LogicalTypeId.TIMESTAMP_NS, LogicalTypeId.TIMESTAMP_NS)))
+            .orElseThrow();
+    assertEquals("lessThanInt64", lessThan.definition().method());
+    KernelDescriptor min =
+        KernelDescriptors.forOverload(
+                registry
+                    .lookup("MIN")
+                    .orElseThrow()
+                    .matchAggregate(List.of(LogicalTypeId.TIMESTAMP_TZ), false))
+            .orElseThrow();
+    assertEquals(List.of(PhysicalTypeId.INT64), min.inputTypes());
   }
 
   @Test
@@ -260,6 +318,10 @@ class KernelDescriptorsTest {
       if (!descriptor.definition().isNone()
           && descriptor.definition().owner().equals("DecimalDefinitions")) {
         actual.append(' ').append(descriptor.outputType());
+      }
+      // The temporal casts of one target share inputs and differ in their definition.
+      if (descriptor.implementation().isTemporalCast()) {
+        actual.append(' ').append(descriptor.definition().method());
       }
       actual.append('\n');
     }
@@ -552,7 +614,36 @@ class KernelDescriptorsTest {
     for (String type : List.of("UINT64", "UINT32", "UINT16", "UINT8")) {
       expected.append("SUM[" + type + "] -> v1\n");
     }
-    expected.append("bodies=96ef3d29651dc3eb941795bc3d93ba604758ae2a2a110c2b98f18228f0df5deb\n");
+    // Change 124: the temporal casts by source, TIMESTAMP_TZ last; a cast from TIMESTAMP_TZ to
+    // another unit is the TIMESTAMP descriptor.
+    expected
+        .append("CAST_TO_TIMESTAMP[INT32] -> v1 castDateToMicros\n")
+        .append("CAST_TO_TIMESTAMP_SEC[INT32] -> v1 castDateToSeconds\n")
+        .append("CAST_TO_TIMESTAMP_MS[INT32] -> v1 castDateToMillis\n")
+        .append("CAST_TO_TIMESTAMP_NS[INT32] -> v1 castDateToNanos\n")
+        .append("CAST_TO_TIMESTAMP_TZ[INT32] -> v1 castDateToMicros\n")
+        .append("CAST_TO_DATE[INT64] -> v1 castMicrosToDate\n")
+        .append("CAST_TO_TIMESTAMP_SEC[INT64] -> v1 castMicrosToSeconds\n")
+        .append("CAST_TO_TIMESTAMP_MS[INT64] -> v1 castMicrosToMillis\n")
+        .append("CAST_TO_TIMESTAMP_NS[INT64] -> v1 castMicrosToNanos\n")
+        .append("CAST_TO_TIMESTAMP_TZ[INT64] -> v1 castInt64ToInt64\n")
+        .append("CAST_TO_DATE[INT64] -> v1 castSecondsToDate\n")
+        .append("CAST_TO_TIMESTAMP[INT64] -> v1 castSecondsToMicros\n")
+        .append("CAST_TO_TIMESTAMP_MS[INT64] -> v1 castSecondsToMillis\n")
+        .append("CAST_TO_TIMESTAMP_NS[INT64] -> v1 castSecondsToNanos\n")
+        .append("CAST_TO_TIMESTAMP_TZ[INT64] -> v1 castSecondsToMicros\n")
+        .append("CAST_TO_DATE[INT64] -> v1 castMillisToDate\n")
+        .append("CAST_TO_TIMESTAMP[INT64] -> v1 castMillisToMicros\n")
+        .append("CAST_TO_TIMESTAMP_SEC[INT64] -> v1 castMillisToSeconds\n")
+        .append("CAST_TO_TIMESTAMP_NS[INT64] -> v1 castMillisToNanos\n")
+        .append("CAST_TO_TIMESTAMP_TZ[INT64] -> v1 castMillisToMicros\n")
+        .append("CAST_TO_DATE[INT64] -> v1 castNanosToDate\n")
+        .append("CAST_TO_TIMESTAMP[INT64] -> v1 castNanosToMicros\n")
+        .append("CAST_TO_TIMESTAMP_SEC[INT64] -> v1 castNanosToSeconds\n")
+        .append("CAST_TO_TIMESTAMP_MS[INT64] -> v1 castNanosToMillis\n")
+        .append("CAST_TO_TIMESTAMP_TZ[INT64] -> v1 castNanosToMicros\n")
+        .append("CAST_TO_TIMESTAMP[INT64] -> v1 castInt64ToInt64\n");
+    expected.append("bodies=4f7893488ac74befd7acc5f71b60750219e74f7a83fdc7f4fc71a8bd72ab7261\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }

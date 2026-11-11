@@ -99,7 +99,7 @@ public final class IndexMetadataReader {
               declaration.columnIds().size() == 1
                   ? columns.byColumnId().get(declaration.columnIds().get(0))
                   : null;
-          keyType = IndexKeyEncoding.of(keyCode, IndexKeyEncoding.isLogicalDate(keyColumn));
+          keyType = IndexKeyEncoding.of(keyCode, IndexKeyEncoding.logicalCode(keyColumn));
         }
         if (!names.add(declaration.name())) {
           throw new FormatException(

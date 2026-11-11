@@ -20,8 +20,10 @@ import java.util.List;
  * STRUCT}, structural {@code MAP}, and dense {@code UNION}) when every descendant leaf is, every
  * struct has at least one field (the native struct hash starts from its first field), and no
  * descendant is a graph semantic type ({@code NODE}, {@code REL}, {@code RECURSIVE_REL}). Ordered
- * comparison is admitted separately ({@link #orderable()}): only over {@code BOOL}, {@code INT64},
- * {@code DATE}, {@code STRING}, and {@code INTERNAL_ID} leaves.
+ * comparison is admitted separately ({@link #orderable()}): only over {@code BOOL}, the integer,
+ * floating and exact numeric types, {@code DATE}, the timestamp types, {@code STRING}, and {@code
+ * INTERNAL_ID} leaves. A timestamp key has the {@link KeyType} of its physical {@code INT64}, and
+ * its complete logical type keeps it apart from an {@code INT64} key.
  *
  * <p>Lifetime: immutable metadata ({@code IMMUTABLE_PLAN}); no state, no buffers. The hash is
  * cached.
@@ -150,7 +152,7 @@ public final class KeyShape {
     return id == LogicalTypeId.BOOL
         || FunctionRegistry.isKernelInteger(id)
         || FunctionRegistry.isFloating(id)
-        || id == LogicalTypeId.DATE
+        || FunctionRegistry.isTemporal(id)
         || id == LogicalTypeId.STRING
         || id == LogicalTypeId.INTERNAL_ID
         || id == LogicalTypeId.INT128
@@ -214,8 +216,9 @@ public final class KeyShape {
   }
 
   /**
-   * Whether every leaf admits native ordered comparison ({@code BOOL}, {@code INT64}, {@code DATE},
-   * {@code STRING}). This never admits a nested SQL order key.
+   * Whether every leaf admits native ordered comparison ({@code BOOL}, the numeric types, {@code
+   * DATE}, the timestamp types, {@code STRING}, {@code INTERNAL_ID}). This never admits a nested
+   * SQL order key.
    */
   public boolean orderable() {
     return orderable;

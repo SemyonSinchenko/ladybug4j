@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -387,6 +388,43 @@ class ScanAllocationBudgetTest {
           DataChunkPool.borrowShellBudgetBytes(projection.size())
               + NodeTableScanState.SCAN_STATE_BUDGET_BYTES;
       assertTrue(bytes <= budget, "wide batch allocated " + bytes + " bytes; budget " + budget);
+      assertTrue(batch.rows > 0);
+    }
+  }
+
+  @Test
+  @Timeout(300)
+  void timestampBatchesStayWithinTheBudget() {
+    // temporal-db N: bit-packed TIMESTAMP_NS with a positive frame of reference and nulls
+    // (ns_pos), bit-packed before the epoch (ns_neg), and a constant (ns_const); every batch
+    // decodes the whole 2,000-row group.
+    int vector = Limits.DEFAULT_VECTOR_CAPACITY;
+    MemoryMetrics metrics = new MemoryMetrics();
+    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+    List<Integer> projection = List.of(16, 17, 19);
+    try (NodeScanFixtures.Opened opened = NodeScanFixtures.open("temporal-db", "N");
+        MemoryScope scope = MemoryScope.create("timestamp-budget", ScopeRole.WORKER);
+        NodeTableScanState scan =
+            opened.table().scan(opened.file().acquireReadSnapshot(), projection, governor, scope);
+        DataChunkPool pool = DataChunkPool.create("timestamp", 1, vector, governor, scope)) {
+      assertEquals("ns_pos", opened.table().columnName(16));
+      assertEquals(LogicalTypeId.TIMESTAMP_NS, opened.table().columnType(16).type().id());
+      pool.defineShape(scan.vectorLayouts());
+      RangeBatch batch = new RangeBatch(scan, pool, 0, opened.table().cardinality());
+      for (int i = 0; i < AllocationBudget.DEFAULT_WARMUP; i++) {
+        batch.run();
+      }
+      MemoryMetrics.Snapshot before = metrics.snapshot();
+      long bytes = AllocationBudget.bytesPerIteration(batch);
+      MemoryMetrics.Snapshot after = metrics.snapshot();
+      assertEquals(
+          before.ownersAllocated(), after.ownersAllocated(), "timestamp native allocation");
+      assertEquals(before.arenasCreated(), after.arenasCreated(), "timestamp arena creation");
+      long budget =
+          DataChunkPool.borrowShellBudgetBytes(projection.size())
+              + NodeTableScanState.SCAN_STATE_BUDGET_BYTES;
+      assertTrue(
+          bytes <= budget, "timestamp batch allocated " + bytes + " bytes; budget " + budget);
       assertTrue(batch.rows > 0);
     }
   }

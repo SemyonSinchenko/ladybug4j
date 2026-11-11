@@ -60,6 +60,14 @@ class ReadOnlyApiTest {
         .resolve("fixtures/native-v49/csr-scan/csr-scan-db/csr-scan-db");
   }
 
+  /**
+   * The exact-numeric node-scan fixture; node table {@code N} has the UINT128 column {@code u_mix}.
+   */
+  static Path exactNumericDatabase() {
+    return BinderFixtures.repositoryRoot()
+        .resolve("fixtures/native-v49/node-scan/exact-db/exact-db");
+  }
+
   @Test
   void aFilterQueryReturnsTypedRows() {
     try (Database database = Database.open(benchmarkDatabase());
@@ -409,15 +417,15 @@ class ReadOnlyApiTest {
 
   @Test
   void aResultColumnWithoutAnExportMappingFailsAtPrepare() {
-    try (Database database = Database.open(bulkDatabase());
+    try (Database database = Database.open(exactNumericDatabase());
         Connection connection = database.connect()) {
       UnsupportedFeatureException failure =
           assertThrows(
               UnsupportedFeatureException.class,
-              () -> connection.prepare("MATCH (a:person)-[k:knows]->(b:person) RETURN k.ts"));
+              () -> connection.prepare("MATCH (n:N) RETURN n.u_mix"));
       assertEquals("LBJ-main-arrow-export-type", failure.diagnosticId());
-      assertTrue(failure.getMessage().contains("'k.ts'"), failure.getMessage());
-      assertTrue(failure.getMessage().contains("TIMESTAMP"), failure.getMessage());
+      assertTrue(failure.getMessage().contains("'n.u_mix'"), failure.getMessage());
+      assertTrue(failure.getMessage().contains("UINT128"), failure.getMessage());
       assertTrue(
           database.memoryStatus().holders().stream()
               .noneMatch(holder -> holder.name().startsWith("query ")),

@@ -44,6 +44,18 @@ def _decimal_parameter(name: str, value: decimal.Decimal) -> tuple[int, int, int
         )
     return (-unscaled if sign else unscaled), precision, scale
 _EPOCH = datetime.date(1970, 1, 1)
+_NAIVE_EPOCH = datetime.datetime(1970, 1, 1)
+_UTC_EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
+_MICROSECOND = datetime.timedelta(microseconds=1)
+
+
+def _timestamp_parameter(value: datetime.datetime) -> tuple[str, int]:
+    """The type name and microseconds since the epoch of ``value``: a naive datetime is a
+    ``TIMESTAMP``, an aware one a ``TIMESTAMP_TZ`` at the same instant in UTC. Every datetime fits,
+    and the difference of datetimes is exact."""
+    if value.utcoffset() is None:
+        return "TIMESTAMP", (value - _NAIVE_EPOCH) // _MICROSECOND
+    return "TIMESTAMP_TZ", (value - _UTC_EPOCH) // _MICROSECOND
 
 
 def _parameter_values(parameters: Mapping[str, object] | None) -> list[tuple[str, str, object]]:
@@ -81,13 +93,15 @@ def _parameter_values(parameters: Mapping[str, object] | None) -> list[tuple[str
                     "LBJ-python-invalid-argument", f"parameter {name} is not valid Unicode text"
                 ) from None
             values.append(("string", name, value))
-        elif isinstance(value, datetime.date) and not isinstance(value, datetime.datetime):
+        elif isinstance(value, datetime.datetime):
+            values.append(("timestamp", name, _timestamp_parameter(value)))
+        elif isinstance(value, datetime.date):
             values.append(("date", name, (value - _EPOCH).days))
         else:
             raise UnsupportedFeatureError(
                 "LBJ-main-client-parameter-types",
                 f"parameter {name} has the type {type(value).__name__}; supported are None, bool,"
-                " int, float, decimal.Decimal, str and datetime.date",
+                " int, float, decimal.Decimal, str, datetime.date and datetime.datetime",
             )
     return values
 
@@ -120,8 +134,9 @@ class Connection:
         """Prepares and runs ``query`` and returns its forward-only result stream.
 
         ``parameters`` maps names to values for ``$name`` in the query: ``None``, ``bool``,
-        ``int`` (up to 128-bit), ``float``, ``decimal.Decimal`` (up to 38 digits), ``str`` and
-        ``datetime.date``. ``None`` or an empty mapping runs the
+        ``int`` (up to 128-bit), ``float``, ``decimal.Decimal`` (up to 38 digits), ``str``,
+        ``datetime.date`` and ``datetime.datetime`` (one with a time zone is passed as the same
+        moment in UTC). ``None`` or an empty mapping runs the
         query without values. With ``profile=True`` the result keeps the query's execution
         profile once it is read to its end; see :meth:`QueryResult.get_profile`.
 

@@ -50343,7 +50343,7 @@
      "w",
      "note"
     ],
-    "timestampPlaceholder": "ts"
+    "timestampProperty": "ts"
    },
    "captures": [
     {
@@ -53301,9 +53301,9 @@
     "evidence": "knows.note is STRING"
    },
    {
-    "case": "timestamp-placeholder",
+    "case": "timestamp-property",
     "present": true,
-    "evidence": "knows.ts is TIMESTAMP and is not decoded by scans"
+    "evidence": "knows.ts is TIMESTAMP and decodes as its stored INT64 microseconds"
    },
    {
     "case": "packed-csr-gap",

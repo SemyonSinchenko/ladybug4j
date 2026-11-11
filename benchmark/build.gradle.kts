@@ -22,10 +22,14 @@ dependencies {
     implementation(project(":processor"))
     // Diagnostic IDs of unsupported queries and internal IDs of result rows.
     implementation(project(":common"))
+    // Native timestamp value text for result comparison.
+    implementation(project(":function"))
     // The benchmark runner reads the database header's storage version.
     implementation(project(":storage"))
     // The benchmark runner imports and drains the exported Arrow C Data stream.
     implementation(libs.arrow.c.data)
+    // In-memory result batches for the rendering tests.
+    testImplementation(testFixtures(project(":processor")))
 }
 
 tasks.named<Test>("test") {

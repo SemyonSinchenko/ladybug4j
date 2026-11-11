@@ -369,6 +369,29 @@ public final class FunctionContracts {
           "v0.22.1 Date::fromCString/tryConvertDate over byte arrays and segment ranges, "
               + "isValid, and toString with native conversion messages");
 
+  /** Native timestamp parsing and rendering. */
+  public static final SupportEntry TIMESTAMP_TEXT =
+      implemented(
+          "function",
+          "TimestampText",
+          "LBJ-function-timestamp-text",
+          Set.of(),
+          "v0.22.1 Timestamp::fromCStringLocal (TIMESTAMP, offset ignored) and "
+              + "tryConvertTimestamp (TIMESTAMP_SEC, _MS, _NS, _TZ, offset applied) over byte "
+              + "arrays and segment ranges, and TypeUtils::toString of the five timestamp types; a "
+              + "value native wraps fails with native's parse or multiplication message");
+
+  /** Bind-time folding of the casts among DATE and the timestamp types (change 124). */
+  public static final SupportEntry TIMESTAMP_SCALARS =
+      implemented(
+          "function",
+          "TimestampScalars",
+          "LBJ-function-timestamp-scalars",
+          Set.of(),
+          "v0.22.1 casts among DATE, TIMESTAMP, TIMESTAMP_SEC, _MS, _NS and _TZ of one constant"
+              + " through the cast definitions, with native's truncation and floor; an overflowing"
+              + " multiplication fails with native's checked INT64 message, where native wraps");
+
   /** Native conversion failure raised by function evaluation. */
   public static final SupportEntry FUNCTION_CONVERSION_EXCEPTION =
       implemented(
@@ -612,6 +635,8 @@ public final class FunctionContracts {
         FLOATING_MATH,
         FLOATING_SCALARS,
         DATE_PARSER,
+        TIMESTAMP_TEXT,
+        TIMESTAMP_SCALARS,
         FUNCTION_CONVERSION_EXCEPTION,
         KERNEL_DESCRIPTOR,
         KERNEL_METHOD,

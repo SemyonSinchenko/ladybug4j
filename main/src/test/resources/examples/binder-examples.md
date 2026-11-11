@@ -78,7 +78,7 @@ MATCH (p:Person) WHERE p.ID = "1" RETURN p.ID
 <!-- expect: unsupported LBJ-binder-unsupported-casts -->
 
 ```cypher
-MATCH (p:Person) WHERE p.creationDate > p.creationDate RETURN p.ID
+MATCH (a:Person)-[e:knows*1..2]->(b:Person) RETURN count(e)
 ```
 <!-- expect: unsupported LBJ-binder-unsupported-types -->
 

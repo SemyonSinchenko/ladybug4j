@@ -328,7 +328,7 @@ class ArrowNestedExportTest {
     List<LogicalType> invalid =
         List.of(
             LogicalType.union(List.of()),
-            LogicalType.list(LogicalType.TIMESTAMP),
+            LogicalType.list(LogicalType.of(LogicalTypeId.UUID)),
             LogicalType.struct(List.of(new StructField("n", LogicalType.NODE))),
             LogicalType.array(LogicalType.decimal(10, 2), 3));
     for (LogicalType type : invalid) {
@@ -371,7 +371,7 @@ class ArrowNestedExportTest {
             LogicalType.union(
                 List.of(
                     new LogicalType.StructField("a", LogicalType.INT64),
-                    new LogicalType.StructField("b", LogicalType.of(LogicalTypeId.TIMESTAMP)))))) {
+                    new LogicalType.StructField("b", LogicalType.of(LogicalTypeId.UUID)))))) {
       assertThrows(
           UnsupportedFeatureException.class,
           () -> ArrowExport.requireExportable(List.of("v"), List.of(type)));

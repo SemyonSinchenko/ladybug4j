@@ -308,7 +308,9 @@ public final class ExpressionMapper {
     for (BoundExpression child : children) {
       decimal |= child.type().id() == LogicalTypeId.DECIMAL;
     }
-    if (!decimal || implementation.isVarLength()) {
+    // A temporal cast's kernel depends on the logical source and target, since every timestamp is
+    // physical INT64 (change 124).
+    if ((!decimal || implementation.isVarLength()) && !implementation.isTemporalCast()) {
       return KernelDescriptors.lookup(implementation, kernelInputTypes(overload, children));
     }
     List<LogicalType> types = new ArrayList<>(children.size());
@@ -447,6 +449,7 @@ public final class ExpressionMapper {
       case BoundValue.DoubleValue d -> d.value();
       case BoundValue.FloatValue f -> f.value();
       case BoundValue.DateValue d -> d.days();
+      case BoundValue.TimestampValue t -> t.value();
       case BoundValue.StringValue s -> s.value();
       case BoundValue.StringListValue s -> s.values();
     };

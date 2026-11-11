@@ -15,6 +15,9 @@ import java.lang.foreign.MemorySegment;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -218,8 +221,8 @@ public final class ResultBatch implements AutoCloseable {
 
   /**
    * The integer value of a fixed-width column: a signed or unsigned integer (a {@code UINT64} as
-   * its two's-complement bits), a {@code DATE} day count, or a {@code TIMESTAMP} microsecond count;
-   * for {@code BOOL}, 1 or 0.
+   * its two's-complement bits), a {@code DATE} day count, or a timestamp's count since the epoch in
+   * its type's unit; for {@code BOOL}, 1 or 0.
    */
   public long getLong(int row, int column) {
     long value = rows.getFixed(checkRow(row), column);
@@ -286,6 +289,62 @@ public final class ResultBatch implements AutoCloseable {
             ? getBigInteger(row, column)
             : BigInteger.valueOf(rows.getFixed(checkRow(row), column));
     return new BigDecimal(unscaled, decimal.scale());
+  }
+
+  /**
+   * The value of a {@code TIMESTAMP}, {@code TIMESTAMP_SEC}, {@code TIMESTAMP_MS} or {@code
+   * TIMESTAMP_NS} column as the exact date and time of its count since 1970-01-01 00:00:00.
+   * Allocates per call; for API and diagnostic callers, while value loops use {@link #getLong}.
+   *
+   * @throws IllegalStateException if the column is not one of those types
+   * @throws java.time.DateTimeException for a value beyond {@link LocalDateTime}'s range, such as
+   *     an extreme {@code TIMESTAMP_SEC} count; {@link #getLong} reads every value
+   */
+  public LocalDateTime getLocalDateTime(int row, int column) {
+    LogicalTypeId type = types.get(column).id();
+    if (type == LogicalTypeId.TIMESTAMP_TZ || unitsPerSecond(type) == 0) {
+      throw new IllegalStateException(
+          "column " + column + " is " + type + ", not a timestamp without a time zone");
+    }
+    long value = rows.getFixed(checkRow(row), column);
+    long perSecond = unitsPerSecond(type);
+    return LocalDateTime.ofEpochSecond(
+        Math.floorDiv(value, perSecond),
+        (int) (Math.floorMod(value, perSecond) * (1_000_000_000L / perSecond)),
+        ZoneOffset.UTC);
+  }
+
+  /**
+   * The value of a {@code TIMESTAMP_TZ} column as the exact instant of its microseconds since
+   * 1970-01-01 00:00:00 UTC. Allocates per call; for API and diagnostic callers.
+   *
+   * @throws IllegalStateException if the column is not a {@code TIMESTAMP_TZ}
+   */
+  public Instant getInstant(int row, int column) {
+    LogicalTypeId type = types.get(column).id();
+    if (type != LogicalTypeId.TIMESTAMP_TZ) {
+      throw new IllegalStateException("column " + column + " is " + type + ", not TIMESTAMP_TZ");
+    }
+    long micros = rows.getFixed(checkRow(row), column);
+    return Instant.ofEpochSecond(
+        Math.floorDiv(micros, 1_000_000L), Math.floorMod(micros, 1_000_000L) * 1_000L);
+  }
+
+  /** The units per second of a timestamp type, or 0 for any other type. */
+  private static long unitsPerSecond(LogicalTypeId type) {
+    if (type == LogicalTypeId.TIMESTAMP_SEC) {
+      return 1;
+    }
+    if (type == LogicalTypeId.TIMESTAMP_MS) {
+      return 1_000;
+    }
+    if (type == LogicalTypeId.TIMESTAMP || type == LogicalTypeId.TIMESTAMP_TZ) {
+      return 1_000_000;
+    }
+    if (type == LogicalTypeId.TIMESTAMP_NS) {
+      return 1_000_000_000;
+    }
+    return 0;
   }
 
   /** The value of a {@code BOOL} column. */

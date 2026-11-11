@@ -39,6 +39,7 @@ import org.apache.arrow.memory.BufferAllocator;
 import org.apache.arrow.memory.RootAllocator;
 import org.apache.arrow.vector.types.DateUnit;
 import org.apache.arrow.vector.types.FloatingPointPrecision;
+import org.apache.arrow.vector.types.TimeUnit;
 import org.apache.arrow.vector.types.UnionMode;
 import org.apache.arrow.vector.types.pojo.ArrowType;
 import org.apache.arrow.vector.types.pojo.Field;
@@ -138,6 +139,12 @@ public final class ArrowExport {
           new Mapping(
               "f", new ArrowType.FloatingPoint(FloatingPointPrecision.SINGLE), Copy.ZERO_COPY);
       case DATE -> new Mapping("tdD", new ArrowType.Date(DateUnit.DAY), Copy.ZERO_COPY);
+      // Native ArrowConverter exports each timestamp type's raw INT64 count in its own unit.
+      case TIMESTAMP -> timestamp(TimeUnit.MICROSECOND, null);
+      case TIMESTAMP_SEC -> timestamp(TimeUnit.SECOND, null);
+      case TIMESTAMP_MS -> timestamp(TimeUnit.MILLISECOND, null);
+      case TIMESTAMP_NS -> timestamp(TimeUnit.NANOSECOND, null);
+      case TIMESTAMP_TZ -> timestamp(TimeUnit.MICROSECOND, "UTC");
       case BOOL -> new Mapping("b", ArrowType.Bool.INSTANCE, Copy.INTEROP);
       case STRING -> new Mapping("U", ArrowType.LargeUtf8.INSTANCE, Copy.ZERO_COPY);
       case INTERNAL_ID -> new Mapping("+s", ArrowType.Struct.INSTANCE, Copy.ZERO_COPY);
@@ -145,11 +152,6 @@ public final class ArrowExport {
           NODE,
           REL,
           RECURSIVE_REL,
-          TIMESTAMP,
-          TIMESTAMP_SEC,
-          TIMESTAMP_MS,
-          TIMESTAMP_NS,
-          TIMESTAMP_TZ,
           INTERVAL,
           // Native ArrowConverter has no UINT128 export either.
           UINT128,
@@ -164,6 +166,20 @@ public final class ArrowExport {
           JSON ->
           null;
     };
+  }
+
+  private static Mapping timestamp(TimeUnit unit, String timeZone) {
+    String format =
+        switch (unit) {
+          case SECOND -> "tss:";
+          case MILLISECOND -> "tsm:";
+          case MICROSECOND -> "tsu:";
+          case NANOSECOND -> "tsn:";
+        };
+    return new Mapping(
+        timeZone == null ? format : format + timeZone,
+        new ArrowType.Timestamp(unit, timeZone),
+        Copy.ZERO_COPY);
   }
 
   /**

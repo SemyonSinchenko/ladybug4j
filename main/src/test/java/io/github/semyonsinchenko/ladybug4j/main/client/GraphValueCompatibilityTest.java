@@ -540,12 +540,15 @@ class GraphValueCompatibilityTest {
     };
   }
 
+  /**
+   * A value with an unreadable property is covered over an in-memory catalog with a UUID property
+   * by {@code GraphValueBinderTest}: this fixture has no catalog-only column.
+   */
   @Test
   void outOfTrancheValuesFailBeforeAnyBatch() {
     for (String query :
         List.of(
             "MATCH (n:P:M) RETURN n",
-            "MATCH (t:T) RETURN t",
             "MATCH (a:P)-[r:KNOWS]-(b:P) RETURN r",
             "MATCH (n:P) RETURN [n]",
             "MATCH p = (a:P)-[:KNOWS*1..2]-(b:P) RETURN p",

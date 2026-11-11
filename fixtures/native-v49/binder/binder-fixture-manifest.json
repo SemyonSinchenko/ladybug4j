@@ -18,15 +18,15 @@
     "source": "released binary used as-is; no compilation performed"
   },
   "oracleChoice": "liblbug C API instead of lbug_cli: the v0.22.1 shell rewrites query text before Connection::query, and only the C API reports column LogicalTypeID codes",
-  "catalogFixture": "Java tests bind against fixtures/native-v49/catalog/bench-schema-only-db, built from the same schema input, entries with schema int-widths against fixtures/native-v49/catalog/int-widths-schema-only-db, built from intWidthsSchema, entries with schema float-types against fixtures/native-v49/catalog/float-types-schema-only-db, built from floatTypesSchema, and entries with schema exact-types against fixtures/native-v49/catalog/exact-types-schema-only-db, built from exactTypesSchema",
+  "catalogFixture": "Java tests bind against fixtures/native-v49/catalog/bench-schema-only-db, built from the same schema input, entries with schema int-widths against fixtures/native-v49/catalog/int-widths-schema-only-db, built from intWidthsSchema, entries with schema float-types against fixtures/native-v49/catalog/float-types-schema-only-db, built from floatTypesSchema, entries with schema exact-types against fixtures/native-v49/catalog/exact-types-schema-only-db, built from exactTypesSchema, and entries with schema temporal-types against fixtures/native-v49/catalog/temporal-types-schema-only-db, built from temporalTypesSchema",
   "files": {
     "corpus.yaml": {
-      "sha256": "a24af2fc2e317751a2705a053b1534a3c9bb5bef2bcae90f6427ece248afc70a",
-      "size": 113306
+      "sha256": "14dd85a83f64cee2c75523fa05db711296d68337c016385917c8f63aa3d5dc6a",
+      "size": 125530
     },
     "expected.json": {
-      "sha256": "3b1d7e75c4abf3b3d13f24fa9b38c3e45e7db80c44b7a2d547fea5a6e5f0123c",
-      "size": 434974
+      "sha256": "6885b4e679639cf8915784c5cff93c7732adc21d75a7ffba0a32b7187afb6ed6",
+      "size": 481645
     }
   },
   "schemaInput": {
@@ -41,6 +41,9 @@
   ],
   "exactTypesSchema": [
     "CREATE NODE TABLE T(id SERIAL, i64 INT64, i32 INT32, i8 INT8, u64 UINT64, dbl DOUBLE, h INT128, u UINT128, d DECIMAL(18, 3), d4 DECIMAL(4, 1), d9 DECIMAL(9, 2), d38 DECIMAL(38, 10), a DECIMAL(10, 2), b DECIMAL(6, 4), c DECIMAL(12, 4), e DECIMAL(20, 2), g DECIMAL(38, 20), s2 DECIMAL(18, 2), PRIMARY KEY(id));"
+  ],
+  "temporalTypesSchema": [
+    "CREATE NODE TABLE T(id SERIAL, i64 INT64, str STRING, d DATE, ts TIMESTAMP, sec TIMESTAMP_SEC, s TIMESTAMP_S, ms TIMESTAMP_MS, ns TIMESTAMP_NS, tz TIMESTAMP_TZ, PRIMARY KEY(id));"
   ],
   "nativeFacts": [
     {

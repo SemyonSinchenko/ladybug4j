@@ -14,6 +14,7 @@ import org.apache.arrow.vector.Float8Vector;
 import org.apache.arrow.vector.IntVector;
 import org.apache.arrow.vector.LargeVarCharVector;
 import org.apache.arrow.vector.SmallIntVector;
+import org.apache.arrow.vector.TimeStampVector;
 import org.apache.arrow.vector.TinyIntVector;
 import org.apache.arrow.vector.UInt1Vector;
 import org.apache.arrow.vector.UInt2Vector;
@@ -184,6 +185,13 @@ final class ResultChecksum {
         ArrowBuf data = v.getDataBuffer();
         for (int i = 0; i < count; i++) {
           fold(hashes, i, v.isNull(i) ? NULL_WORD : doubleWord(data.getFloat((long) i * 4)));
+        }
+      }
+      case TimeStampVector v -> {
+        // Every timestamp type crosses as its stored int64 count in the type's unit.
+        ArrowBuf data = v.getDataBuffer();
+        for (int i = 0; i < count; i++) {
+          fold(hashes, i, v.isNull(i) ? NULL_WORD : data.getLong((long) i * 8));
         }
       }
       case DateDayVector v -> {

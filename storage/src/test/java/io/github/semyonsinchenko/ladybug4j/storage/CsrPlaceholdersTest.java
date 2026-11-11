@@ -137,14 +137,14 @@ class CsrPlaceholdersTest {
   }
 
   @Test
-  void timestampPropertyIsRejectedBeforePages(@TempDir Path tempDir) {
+  void uuidPropertyIsRejectedBeforePages(@TempDir Path tempDir) {
     long[][] fwd = new long[1][];
     fwd[0] = new long[] {1};
     try (SyntheticCsrTable.Built built =
-        SyntheticCsrTable.relationship("timestamp", 401, 2, 2)
+        SyntheticCsrTable.relationship("uuid", 401, 2, 2)
             .rows(1, 2)
             .direction(RelDirection.FWD, fwd)
-            .property("ts", SyntheticCsrTable.TIMESTAMP_TYPE)
+            .property("token", SyntheticCsrTable.UUID_TYPE)
             .nextRelOffset(1)
             .build(tempDir)) {
       MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
@@ -192,13 +192,13 @@ class CsrPlaceholdersTest {
   }
 
   @Test
-  void emptyTableStillRejectsUnsupportedTimestampProjection(@TempDir Path tempDir) {
+  void emptyTableStillRejectsUnsupportedUuidProjection(@TempDir Path tempDir) {
     try (SyntheticCsrTable.Built built =
-        SyntheticCsrTable.relationship("empty-timestamp", 406, 2, 2)
+        SyntheticCsrTable.relationship("empty-uuid", 406, 2, 2)
             .rows(1, 2)
             .direction(RelDirection.FWD, new long[1][])
             .emptyGroups()
-            .property("ts", SyntheticCsrTable.TIMESTAMP_TYPE)
+            .property("token", SyntheticCsrTable.UUID_TYPE)
             .build(tempDir)) {
       MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
       RelTable table = built.open().tables().get(0);

@@ -29,7 +29,7 @@ import java.util.Map;
  * the stage-07 node scans and stage-09 CSR scans only, with no stage-19 code: every node row by
  * offset with its decodable properties, and every forward edge with its relationship ID and
  * decodable properties. Columns whose stored type the storage decoders do not support (for example
- * {@code TIMESTAMP}) are left out; a fragment reading one fails in both engines.
+ * {@code UUID}) are left out; a fragment reading one fails in both engines.
  */
 public final class StorageGraphLoader {
 

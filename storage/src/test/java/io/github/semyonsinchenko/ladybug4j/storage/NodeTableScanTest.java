@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -490,7 +491,7 @@ class NodeTableScanTest {
         SyntheticScanTable.named("unsupported")
             .column(
                 "t",
-                SyntheticScanTable.TIMESTAMP_TYPE,
+                SyntheticScanTable.UUID_TYPE,
                 values,
                 null,
                 SyntheticScanTable.SegmentCodec.UNCOMPRESSED)
@@ -543,14 +544,15 @@ class NodeTableScanTest {
   @Test
   void unsupportedPhysicalPairingsFailAtScanOpen() {
     long[] values = {1, 2, 3};
-    // A TIMESTAMP logical type is declared in the catalog only, so it has no decodable value body.
-    LogicalTypeFrame timestamp =
+    // A UUID logical type is declared in the catalog only, so it has no decodable value body.
+    LogicalTypeFrame uuid =
         new LogicalTypeFrame(
-            new SerializedLogicalType(35, PhysicalTypeId.INT64.nativeCode(), 0),
-            LogicalType.TIMESTAMP);
+            new SerializedLogicalType(
+                LogicalTypeId.UUID.nativeCode(), PhysicalTypeId.INT128.nativeCode(), 0),
+            LogicalType.of(LogicalTypeId.UUID));
     SyntheticScanTable.Opened opened =
-        SyntheticScanTable.named("timestamp")
-            .column("v", timestamp, values, null, SyntheticScanTable.SegmentCodec.UNCOMPRESSED)
+        SyntheticScanTable.named("uuid")
+            .column("v", uuid, values, null, SyntheticScanTable.SegmentCodec.UNCOMPRESSED)
             .build(tempDir);
     try (PageFile file = opened.file();
         opened) {

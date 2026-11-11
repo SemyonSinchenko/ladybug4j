@@ -118,7 +118,7 @@ Variables SHALL resolve through a case-insensitive scope with native insertion r
 - **THEN** `ID` resolves to the projected `p.ID`
 
 ### Requirement: Benchmark logical types
-The binder SHALL type expressions with `INTERNAL_ID`, `INT64`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `SERIAL`, `INT128`, `UINT128`, `DECIMAL(p, s)`, `DOUBLE`, `FLOAT`, `STRING`, `DATE`, and `BOOLEAN`, each with nullability. `DATE` values SHALL use the native physical form (signed 32-bit days since 1970-01-01). A `SERIAL` property SHALL bind with type `SERIAL`, not `INT64`. A `DECIMAL` property SHALL bind with its declared precision and scale. `TIMESTAMP` properties SHALL bind with their type, but every expression operation on them MUST fail as an explicit unsupported feature.
+The binder SHALL type expressions with `INTERNAL_ID`, `INT64`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `SERIAL`, `INT128`, `UINT128`, `DECIMAL(p, s)`, `DOUBLE`, `FLOAT`, `STRING`, `DATE`, `TIMESTAMP`, `TIMESTAMP_SEC`, `TIMESTAMP_MS`, `TIMESTAMP_NS`, `TIMESTAMP_TZ`, and `BOOLEAN`, each with nullability. `DATE` values SHALL use the native physical form (signed 32-bit days since 1970-01-01). Timestamp values SHALL use the native physical form (a signed 64-bit count since 1970-01-01 00:00:00 UTC in the type's unit). A `SERIAL` property SHALL bind with type `SERIAL`, not `INT64`. A `DECIMAL` property SHALL bind with its declared precision and scale.
 
 #### Scenario: DATE property type
 - **WHEN** `p.birthday` is bound
@@ -136,16 +136,20 @@ The binder SHALL type expressions with `INTERNAL_ID`, `INT64`, `INT32`, `INT16`,
 - **WHEN** properties declared `DECIMAL(4, 1)`, `DECIMAL(18, 3)`, `DECIMAL(38, 10)`, `INT128` and `UINT128` are returned
 - **THEN** the result columns have those logical types, with the physical types `INT16`, `INT64`, `INT128`, `INT128` and `UINT128`
 
+#### Scenario: Timestamp property types
+- **WHEN** `p.creationDate` and properties declared `TIMESTAMP_SEC`, `TIMESTAMP_MS`, `TIMESTAMP_NS` and `TIMESTAMP_TZ` are returned
+- **THEN** the result columns have the logical types `TIMESTAMP`, `TIMESTAMP_SEC`, `TIMESTAMP_MS`, `TIMESTAMP_NS` and `TIMESTAMP_TZ`, each with an `INT64` physical representation
+
 #### Scenario: TIMESTAMP operation unsupported
 - **WHEN** a query compares `p.creationDate` with any value
-- **THEN** binding fails with the stable unsupported-feature diagnostic before planning
+- **THEN** it no longer fails as unsupported: a `TIMESTAMP` value binds the `TIMESTAMP` comparison overload with no cast, and other values bind or fail as native's common-type rules decide, as the binder corpus records
 
 #### Scenario: Other parsed literal types unsupported
 - **WHEN** a query uses a `UINT128` literal in an expression
 - **THEN** it no longer fails as unsupported: the literal binds as a `UINT128` constant, and the expression binds or fails as native's overload and common-type rules decide, as the binder corpus records
 
 ### Requirement: Immutable typed constants
-String literals SHALL bind to validated immutable UTF-8 constants interned by one binding-scoped constant pool; integer literals to `INT64` constants, to `INT128` constants when the value is outside the `INT64` range, or to `UINT128` constants when it is also outside the `INT128` range, as native `transformIntegerLiteral` does; decimal and exponent literals to `DOUBLE` constants holding the parser's value, as native `transformDoubleLiteral` does; `DATE` constants to their day count; boolean and null literals to typed constants. An integer literal SHALL never take a narrower or unsigned type from its context, and a `DOUBLE` literal SHALL never become `FLOAT` or `DECIMAL` from its context; a constant cast to an integer, 128-bit, decimal or floating type SHALL fold to a typed constant of that type. Literal unique names SHALL follow the native `_<id>_<value>` form, with native's value text.
+String literals SHALL bind to validated immutable UTF-8 constants interned by one binding-scoped constant pool; integer literals to `INT64` constants, to `INT128` constants when the value is outside the `INT64` range, or to `UINT128` constants when it is also outside the `INT128` range, as native `transformIntegerLiteral` does; decimal and exponent literals to `DOUBLE` constants holding the parser's value, as native `transformDoubleLiteral` does; `DATE` constants to their day count; timestamp constants to their count in the type's unit; boolean and null literals to typed constants. An integer literal SHALL never take a narrower or unsigned type from its context, and a `DOUBLE` literal SHALL never become `FLOAT` or `DECIMAL` from its context; a constant cast to an integer, 128-bit, decimal, floating, `DATE` or timestamp type SHALL fold to a typed constant of that type. Literal unique names SHALL follow the native `_<id>_<value>` form, with native's value text.
 
 #### Scenario: Unicode string constant
 - **WHEN** a `WHERE` compares a property with a multibyte string literal
@@ -178,6 +182,10 @@ String literals SHALL bind to validated immutable UTF-8 constants interned by on
 #### Scenario: Folded decimal cast constant
 - **WHEN** `RETURN CAST(1.375 AS DECIMAL(5, 2)) AS d, CAST(-7 AS DECIMAL(4, 1)) AS e` is bound
 - **THEN** the items are a `DECIMAL(5, 2)` constant holding the scaled integer 138, rounded half away from zero, and a `DECIMAL(4, 1)` constant holding -70, with the column names `d` and `e`
+
+#### Scenario: Folded timestamp cast constant
+- **WHEN** `RETURN CAST(DATE('2020-01-02') AS TIMESTAMP_MS) AS t` is bound
+- **THEN** the item is a `TIMESTAMP_MS` constant holding 1577923200000, with the column name `t`
 
 ### Requirement: Function registry descriptors
 The function registry SHALL expose scalar, aggregate, table, and rewrite descriptor families by upper-cased native name. Each resolved scalar or aggregate overload SHALL declare parameter and return types, null rule, determinism, side effects, error behavior, a scalar implementation identity, vector capability, and a codegen ABI version. A rewrite function set SHALL declare its native overloads as parameter-type lists in native order and nothing else, because native rewrite functions have no return type and no kernel. Table functions SHALL be explicit placeholders until a change implements them; a placeholder table function fails with the stable unsupported-feature diagnostic. A native rewrite function without a registered rewrite set SHALL fail with `LBJ-function-unsupported-builtin` after its arguments are bound.
@@ -467,7 +475,7 @@ Comparisons and `COUNT` SHALL register every native overload, with overloads ove
 - **THEN** `./gradlew check` fails
 
 ### Requirement: Unsupported binder categories
-Unsupported constructs SHALL bind their children first, so that a native error inside them takes precedence, then fail with: `LBJ-binder-unsupported-expressions` (`XOR`, `STARTS WITH`, `ENDS WITH`, `NULL` row count, quantifier predicates that do not use their variable, the subquery positions this change excludes, a simple `CASE` with a null-literal WHEN value); `LBJ-binder-unsupported-casts` (runtime casts other than casts among the integer, 128-bit, decimal and floating types, non-constant `DATE`); `LBJ-binder-unsupported-types` (`TIMESTAMP` operations, node and relationship values with a property that is not readable or needs a cast, values of undirected relationship patterns, path values over undirected patterns, path values whose segments declare one field name with different types, node and relationship values inside other values except graph lists and paths, comparisons, keys and list functions over path values, graph lists and graph values that are not pattern variables outside the functions this tranche admits); `LBJ-binder-unsupported-patterns` (several inline properties on one pattern, partitioned tables, attached-database relationship types, recursive relationships and named paths inside a subquery). A change that implements one of these constructs removes it from this list through its spec delta.
+Unsupported constructs SHALL bind their children first, so that a native error inside them takes precedence, then fail with: `LBJ-binder-unsupported-expressions` (`XOR`, `STARTS WITH`, `ENDS WITH`, `NULL` row count, quantifier predicates that do not use their variable, the subquery positions this change excludes, a simple `CASE` with a null-literal WHEN value); `LBJ-binder-unsupported-casts` (runtime casts other than casts among the integer, 128-bit, decimal and floating types and casts among `DATE` and the timestamp types, non-constant `DATE`, non-constant STRING to a timestamp type); `LBJ-binder-unsupported-types` (node and relationship values with a property that is not readable or needs a cast, values of undirected relationship patterns, path values over undirected patterns, path values whose segments declare one field name with different types, node and relationship values inside other values except graph lists and paths, comparisons, keys and list functions over path values, graph lists and graph values that are not pattern variables outside the functions this tranche admits); `LBJ-binder-unsupported-patterns` (several inline properties on one pattern, partitioned tables, attached-database relationship types, recursive relationships and named paths inside a subquery). A change that implements one of these constructs removes it from this list through its spec delta.
 
 #### Scenario: Implicit cast
 - **WHEN** `MATCH (p:Person) WHERE p.ID = "1" RETURN p.ID` is bound
@@ -478,12 +486,16 @@ Unsupported constructs SHALL bind their children first, so that a native error i
 - **THEN** it fails with `LBJ-binder-unsupported-patterns`
 
 #### Scenario: Recursive path value
-- **WHEN** `MATCH (a:Person)-[e:knows*1..2]->(b:Person) RETURN e` is bound over the benchmark schema
-- **THEN** it fails with `LBJ-binder-unsupported-types` naming `creationDate` and TIMESTAMP, because the path's node values include `Person`'s TIMESTAMP property, and never with `LBJ-binder-recursive-path`
+- **WHEN** `MATCH (a:Person)-[e:knows*1..2]->(b:Person) RETURN e` is bound over an in-memory schema whose `Person` has a `UUID` property `token`
+- **THEN** it fails with `LBJ-binder-unsupported-types` naming `token` and UUID, because the path's node values include `Person`'s UUID property, and never with `LBJ-binder-recursive-path`
 
 #### Scenario: Cast outside the integer types
 - **WHEN** `RETURN CAST('1' AS INT8)`, `RETURN CAST(1 AS STRING)`, `RETURN CAST('1.5' AS DOUBLE)`, `RETURN CAST(1.5 AS STRING)`, `RETURN to_double('1.5')`, `RETURN CAST('1.5' AS DECIMAL(4, 1))` or `RETURN to_int128('7')` is bound
 - **THEN** it fails with `LBJ-binder-unsupported-casts`, or with native's error where native rejects the cast at binding
+
+#### Scenario: Timestamp casts that stay unsupported
+- **WHEN** `MATCH (p:Person) RETURN CAST(p.firstName AS TIMESTAMP)`, `MATCH (p:Person) RETURN timestamp(p.firstName)` or `MATCH (p:Person) RETURN CAST(p.creationDate AS STRING)` is bound
+- **THEN** it fails with `LBJ-binder-unsupported-casts`
 
 ### Requirement: Multi-part bound statement shape
 A bound regular query SHALL be an ordered list of normalized single queries. Each one SHALL be an ordered list of normalized query parts, and each part SHALL hold its reading clauses, its projection body, and an optional projection-body predicate, as native `NormalizedQueryPart` does. A query without `WITH` and `UNION` SHALL bind to one single query with one part and no projection-body predicate. A query with `k` `WITH` clauses SHALL bind to one single query with `k + 1` parts, the last closed by `RETURN`.
@@ -545,7 +557,7 @@ A parsed statement with more than one single query SHALL fail in the binder with
 - **THEN** binding fails with `LBJ-parser-unsupported-syntax` carrying the `UNION` syntax code, and no bound statement is observable
 
 ### Requirement: Implemented aggregate overloads
-The binder SHALL bind `SUM` over every integer type from `INT8` to `UINT64`, `SERIAL`, `INT128`, `UINT128`, `DOUBLE` and `FLOAT`, `AVG` over the same types, and `MIN` and `MAX` over `BOOL`, every integer type from `INT8` to `UINT64`, `SERIAL`, `INT128`, `UINT128`, `DOUBLE`, `FLOAT`, `DATE`, and `STRING`, each with and without `DISTINCT`, to overloads with the native `v0.22.1` result types: `INT128` for `SUM` over signed integers and `INT128`, `UINT128` for `SUM` over unsigned integers and `UINT128`, `DOUBLE` for `SUM` over the floating types, `DOUBLE` for `AVG`, and the argument type for `MIN` and `MAX`. Their results SHALL be nullable. `COUNT` SHALL also bind over `DECIMAL` arguments, which native rejects, through two overloads registered after native's, so a `COUNT` argument-mismatch message lists `DISTINCT (DECIMAL) -> INT64` and `(DECIMAL) -> INT64` after native's overloads. `COUNT` and `COUNT_STAR` results SHALL stay non-nullable.
+The binder SHALL bind `SUM` over every integer type from `INT8` to `UINT64`, `SERIAL`, `INT128`, `UINT128`, `DOUBLE` and `FLOAT`, `AVG` over the same types, and `MIN` and `MAX` over `BOOL`, every integer type from `INT8` to `UINT64`, `SERIAL`, `INT128`, `UINT128`, `DOUBLE`, `FLOAT`, `DATE`, each timestamp type, and `STRING`, each with and without `DISTINCT`, to overloads with the native `v0.22.1` result types: `INT128` for `SUM` over signed integers and `INT128`, `UINT128` for `SUM` over unsigned integers and `UINT128`, `DOUBLE` for `SUM` over the floating types, `DOUBLE` for `AVG`, and the argument type for `MIN` and `MAX`. Their results SHALL be nullable. `COUNT` SHALL also bind over `DECIMAL` arguments, which native rejects, through two overloads registered after native's, so a `COUNT` argument-mismatch message lists `DISTINCT (DECIMAL) -> INT64` and `(DECIMAL) -> INT64` after native's overloads. `COUNT` and `COUNT_STAR` results SHALL stay non-nullable.
 
 #### Scenario: Result types and nullability
 - **WHEN** `RETURN SUM(p.ID), AVG(p.ID), MIN(p.birthday), MAX(p.firstName), COUNT(p.ID)` is bound over `MATCH (p:Person)`
@@ -570,6 +582,10 @@ The binder SHALL bind `SUM` over every integer type from `INT8` to `UINT64`, `SE
 #### Scenario: No decimal aggregate
 - **WHEN** `SUM`, `AVG`, `MIN` or `MAX` is bound over a `DECIMAL(18, 2)` property, and `COUNT` over the same property
 - **THEN** the first four fail with native's argument-mismatch message recorded in the binder corpus, because native defines no such overload, and `COUNT` binds with type `INT64`, beyond native, which rejects it; the binder corpus records native's error with the `beyond-native` intent
+
+#### Scenario: Timestamp aggregate types
+- **WHEN** `MIN`, `MAX` and `COUNT` are bound over a property of each timestamp type, and `SUM` and `AVG` over a `TIMESTAMP` property
+- **THEN** `MIN` and `MAX` have the property's type, `COUNT` has type `INT64`, and `SUM` and `AVG` fail with native's argument-mismatch message recorded in the binder corpus
 
 #### Scenario: No native overload
 - **WHEN** `SUM(p.firstName)` or `MIN(p)` is bound
@@ -865,8 +881,12 @@ The `_LABEL` field SHALL bind as native's label rewrite: a STRING literal of the
 A node or relationship value SHALL fail binding with `LBJ-binder-unsupported-types`, naming the variable, property and type, when any of its properties has a type outside top-level graph value admission, has the unmappable combined type `ANY`, or is declared by some bound table with a type different from the combined type, because that table's values would need a runtime cast.
 
 #### Scenario: Unreadable property
+- **WHEN** `MATCH (p:Person) RETURN p` is prepared over an in-memory schema whose `Person` has a `token UUID` property
+- **THEN** it fails with `LBJ-binder-unsupported-types` naming `p`, `token` and UUID, while `MATCH (p:Person) RETURN p.firstName` still binds
+
+#### Scenario: Timestamp property is readable
 - **WHEN** `MATCH (p:Person) RETURN p` is prepared over the benchmark schema, whose `Person` has a `creationDate TIMESTAMP` property
-- **THEN** it fails with `LBJ-binder-unsupported-types` naming `p`, `creationDate` and TIMESTAMP, while `MATCH (p:Person) RETURN p.firstName` still binds
+- **THEN** it binds, and the node value's fields include `creationDate` typed `TIMESTAMP`
 
 #### Scenario: Property needing a cast
 - **WHEN** `MATCH (n:P:M) RETURN n` is prepared where `P.name` is STRING and `M.name` is INT64
@@ -1258,7 +1278,7 @@ A simple `CASE` whose WHEN value is a null literal SHALL fail with `LBJ-binder-u
 - **THEN** it binds, and native simplification drops the null alternative
 
 ### Requirement: Parameter binding
-A parameter expression SHALL bind to a bound parameter whose type is the type of its supplied value: `BOOL`, `INT64`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `DOUBLE`, `FLOAT`, `DATE` or `STRING`, or `ANY` for an untyped null. Its unique name and its unaliased column name SHALL be native's `$<name>`. Every occurrence of one name in a statement SHALL denote the same parameter, also inside `WITH` parts and subqueries.
+A parameter expression SHALL bind to a bound parameter whose type is the type of its supplied value: `BOOL`, `INT64`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `DOUBLE`, `FLOAT`, `DATE`, `TIMESTAMP`, `TIMESTAMP_SEC`, `TIMESTAMP_MS`, `TIMESTAMP_NS`, `TIMESTAMP_TZ` or `STRING`, or `ANY` for an untyped null. Its unique name and its unaliased column name SHALL be native's `$<name>`. Every occurrence of one name in a statement SHALL denote the same parameter, also inside `WITH` parts and subqueries.
 
 #### Scenario: Typed parameter in a comparison
 - **WHEN** `MATCH (a:Person) WHERE a.ID = $id RETURN a.ID` is bound with `id` as an `INT64`
@@ -1275,6 +1295,10 @@ A parameter expression SHALL bind to a bound parameter whose type is the type of
 #### Scenario: Floating parameter in an integer context
 - **WHEN** `MATCH (a:Person) WHERE a.ID = $x RETURN a.ID` is bound with `x` as a `DOUBLE`
 - **THEN** the comparison binds the `DOUBLE` overload over `CAST(a.ID, DOUBLE)` and the parameter, as native does
+
+#### Scenario: Timestamp parameter in a comparison
+- **WHEN** `MATCH (p:Person) WHERE p.creationDate > $t RETURN p.ID` is bound with `t` as a `TIMESTAMP_TZ`
+- **THEN** the parameter keeps type `TIMESTAMP_TZ` and the comparison binds over `CAST($t, TIMESTAMP)`, as native does
 
 #### Scenario: Untyped null takes its type from context
 - **WHEN** `MATCH (a:Person) WHERE a.ID = $id RETURN a.ID` is bound with `id` as an untyped null
@@ -1507,5 +1531,68 @@ Decimal `*` SHALL give `DECIMAL(p1 + p2 + 1, s1 + s2)` over the operands' own ty
 The binder corpus SHALL contain a schema with `DECIMAL` properties of precisions 4, 9, 18 and 38 and with `INT128` and `UINT128` properties, and natively captured entries for every exact-numeric binding behavior of this change: literals, type names, implicit casts and common types, arithmetic result types, explicit casts and folding failures, aggregates, and typed parameters.
 
 #### Scenario: Corpus covers the exact types
+- **WHEN** the binder corpus check runs
+- **THEN** it fails if any listed category has no entry, and every entry's binding matches its native capture
+
+### Requirement: TIMESTAMP literal conversion
+`TIMESTAMP(<string constant>)`, and `CAST(<string constant> AS T)` or `CAST(<string constant>, 'T')` for each timestamp type `T`, SHALL be converted at bind time into a constant of that type by native `v0.22.1`'s timestamp parser. For `TIMESTAMP` the parser SHALL ignore a UTC offset in the text; for the other four types it SHALL apply it. Strings native rejects MUST fail with native's conversion message. The folded constant keeps native's column name of the original call.
+
+#### Scenario: Window literal
+- **WHEN** `RETURN timestamp('2024-06-01 00:00:00.000001')` is bound
+- **THEN** the item is a `TIMESTAMP` constant holding 1717200000000001
+
+#### Scenario: Offsets
+- **WHEN** `RETURN timestamp('1970-01-01 00:00:00-10'), CAST('1970-01-01 00:00:00-10' AS TIMESTAMP_TZ)` is bound
+- **THEN** the items hold 0 and 36000000000, as the binder corpus records
+
+#### Scenario: Native grammar
+- **WHEN** `RETURN timestamp('2020/01/02T03:04:05.1234567Z'), CAST('2020-01-02' AS TIMESTAMP_SEC), CAST('1970-01-01 00:00:00.0046' AS TIMESTAMP_MS)` is bound
+- **THEN** the items hold the values native's parser gives, extra fraction digits dropped and the MS value truncated toward zero, as the binder corpus records
+
+#### Scenario: Invalid timestamp
+- **WHEN** `RETURN timestamp('2020-01-01 24:00:00')` or `RETURN CAST('x' AS TIMESTAMP_NS)` is bound
+- **THEN** binding fails with native's message `Error occurred during parsing TIMESTAMP. Given: "2020-01-01 24:00:00". Expected format: (YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])`, or its `TIMESTAMP_NS` form, with native's exception prefix
+
+### Requirement: String constants compared with timestamps
+A STRING constant that a comparison casts to a timestamp type SHALL be converted at bind time by the same parser and offset rule, keeping native's name `CAST(<text>, <type>)`. Native keeps that cast at run time, so invalid text fails earlier than in native.
+
+#### Scenario: String constant compared with a timestamp
+- **WHEN** `MATCH (p:Person) WHERE p.creationDate >= '2012-01-01' RETURN p.ID` is bound
+- **THEN** the string constant folds to a `TIMESTAMP` constant by the same parser, and the comparison binds the `TIMESTAMP` overload with no remaining cast
+
+#### Scenario: Invalid string constant compared with a timestamp
+- **WHEN** `MATCH (p:Person) WHERE p.creationDate > 'x' RETURN p.ID` is bound
+- **THEN** binding fails with native's `TIMESTAMP` conversion message for `x`, earlier than native, which keeps the comparison's cast of the constant at run time and fails only on the first evaluated row; a binder unit test pins the failure
+
+### Requirement: Timestamp implicit casts and common types
+Implicit casts SHALL follow native's cost table: `DATE` and each of `TIMESTAMP_SEC`, `TIMESTAMP_MS`, `TIMESTAMP_NS` and `TIMESTAMP_TZ` cast to `TIMESTAMP` at cost 120, and `TIMESTAMP` casts implicitly to no temporal type. The common type of two temporal types SHALL be native's: the target of a defined implicit cast, otherwise the later of `DATE`, `TIMESTAMP_SEC`, `TIMESTAMP_MS`, `TIMESTAMP`, `TIMESTAMP_TZ`, `TIMESTAMP_NS`.
+
+#### Scenario: Mixed comparisons
+- **WHEN** a `DATE` property is compared with a `TIMESTAMP` property, a `TIMESTAMP_NS` property with a `TIMESTAMP` property, a `TIMESTAMP_SEC` property with a `TIMESTAMP_MS` property, and a `DATE` property with a `TIMESTAMP_TZ` property
+- **THEN** they bind over the common types `TIMESTAMP`, `TIMESTAMP`, `TIMESTAMP_MS` and `TIMESTAMP_TZ`, with casts on the operands of the other type, as the binder corpus records
+
+#### Scenario: Timestamp against a number
+- **WHEN** a `TIMESTAMP` property is compared with an `INT64` property
+- **THEN** binding fails with `Type Mismatch: Cannot compare types TIMESTAMP and INT64`
+
+### Requirement: Explicit timestamp casts
+`CAST(x AS T)` and `CAST(x, 'T')` SHALL bind between any two of `DATE` and the five timestamp types, with native's result types and names. The type names `TIMESTAMP_S` and `TIMESTAMP_SEC` SHALL denote the same type. A cast between a temporal type and a numeric type SHALL fail with native's `Unsupported casting function from <a> to <b>.` message. A constant argument SHALL fold at binding, and an overflow SHALL fail with native's message and exception prefix.
+
+#### Scenario: Cast of a column
+- **WHEN** `MATCH (n:T) RETURN CAST(n.ts AS DATE), CAST(n.ns AS TIMESTAMP_MS), CAST(n.d, 'TIMESTAMP_S')` is bound
+- **THEN** the items are typed `DATE`, `TIMESTAMP_MS` and `TIMESTAMP_SEC`, with native's column names
+
+#### Scenario: Folding overflow
+- **WHEN** `RETURN CAST(CAST('2262-04-12' AS TIMESTAMP) AS TIMESTAMP_NS)` is bound
+- **THEN** binding fails with the overflow message `Value 9223372800000000 * 1000 is not within INT64 range.` and the overflow exception prefix, beyond native, which binds the wrapped value `1677-09-21 00:25:26.290449`; a binder unit test pins the failure, and the expression fixture records native's wrapped value with the `beyond-native` intent
+
+#### Scenario: No numeric cast
+- **WHEN** `MATCH (n:T) RETURN CAST(n.ts AS INT64)` is bound
+- **THEN** binding fails with `Unsupported casting function from TIMESTAMP to INT64.`
+
+### Requirement: Timestamp corpus entries
+The binder corpus SHALL contain a schema with properties of `DATE` and of each timestamp type, and natively captured entries for every timestamp binding behavior of this change: type names, literal conversion with each grammar branch and offset rule, implicit casts and common types, explicit casts and folding failures, comparisons, aggregates, and typed parameters.
+
+#### Scenario: Corpus covers the timestamp types
 - **WHEN** the binder corpus check runs
 - **THEN** it fails if any listed category has no entry, and every entry's binding matches its native capture

@@ -252,6 +252,63 @@
       "unorderedChecksum": "3d33d059a8398cb2"
     },
     {
+      "name": "timestamp-sec",
+      "types": ["TIMESTAMP_SEC"],
+      "rows": [
+        [0],
+        [1577836801],
+        [-86401],
+        [-9223372036854775808],
+        [9223372036854775807],
+        [null]
+      ],
+      "checksum": "94a4dd268db31e9e",
+      "unorderedChecksum": "06a056e96b1b2fed"
+    },
+    {
+      "name": "timestamp-ms",
+      "types": ["TIMESTAMP_MS"],
+      "rows": [
+        [0],
+        [1577836800123],
+        [-1001],
+        [-9223372036854775808],
+        [9223372036854775807],
+        [null]
+      ],
+      "checksum": "d78772c1c7d11b0c",
+      "unorderedChecksum": "eff64b9885d9a125"
+    },
+    {
+      "name": "timestamp-ns",
+      "types": ["TIMESTAMP_NS"],
+      "rows": [
+        [0],
+        [1500],
+        [1000],
+        [-1],
+        [-9223372036854775808],
+        [9223372036854775807],
+        [null]
+      ],
+      "checksum": "6ac8f730be047042",
+      "unorderedChecksum": "1f25ea36c469865b"
+    },
+    {
+      "name": "timestamp-tz",
+      "types": ["TIMESTAMP_TZ"],
+      "rows": [
+        [0],
+        [1717200000000001],
+        [-62167219200000000],
+        [-9223372036854775808],
+        [9223372036854775807],
+        [null]
+      ],
+      "checksum": "0be63831a5652ffd",
+      "unorderedChecksum": "0aadb8f17c156869"
+    },
+    {
       "name": "decimal_scale0",
       "types": ["DECIMAL(18,0)"],
       "rows": [

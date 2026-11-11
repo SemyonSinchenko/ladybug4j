@@ -36,6 +36,7 @@ public final class BooleanFolding {
             BoundValue.DoubleValue _,
             BoundValue.FloatValue _,
             BoundValue.DateValue _,
+            BoundValue.TimestampValue _,
             BoundValue.StringValue _,
             BoundValue.StringListValue _ ->
             Value.UNKNOWN;

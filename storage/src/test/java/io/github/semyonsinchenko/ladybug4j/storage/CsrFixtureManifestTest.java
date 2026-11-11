@@ -42,7 +42,7 @@ class CsrFixtureManifestTest {
               "multi-node-group",
               "int64-property",
               "string-property",
-              "timestamp-placeholder",
+              "timestamp-property",
               "packed-csr-gap",
               "short-header",
               "constant-header",
@@ -89,8 +89,8 @@ class CsrFixtureManifestTest {
           Map.entry("int64-property", "CsrScanDifferentialTest#capturedOracleRowsMatchExpansion"),
           Map.entry("string-property", "CsrScanDifferentialTest#capturedOracleRowsMatchExpansion"),
           Map.entry(
-              "timestamp-placeholder",
-              "CsrScanDifferentialTest#timestampPropertyIsRejectedBeforePages"),
+              "timestamp-property",
+              "CsrScanDifferentialTest#timestampPropertyDecodesToTheNativeCapture"),
           Map.entry(
               "packed-csr-gap", "CsrScanDifferentialTest#fwdHighDegreeListsMatchReferenceExactly"),
           Map.entry("short-header", "CsrScanDifferentialTest#shortHeaderTailNodesAreEmpty"),

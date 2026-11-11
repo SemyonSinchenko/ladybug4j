@@ -9,7 +9,9 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -221,6 +223,81 @@ class QueryParametersTest {
         IllegalArgumentException.class,
         () ->
             QueryParameters.empty().withDecimal("d", new BigDecimal("0." + "0".repeat(38) + "1")));
+  }
+
+  /** Change 124 "Timestamp parameter types": each timestamp type is its own plan signature. */
+  @Test
+  void timestampParameterTypes() {
+    PreparedStatement statement =
+        connection.prepare(
+            "RETURN $t",
+            QueryParameters.empty()
+                .withTimestamp("t", LocalDateTime.parse("1969-12-31T23:59:59.999999")));
+    List<QueryParameters> values =
+        List.of(
+            QueryParameters.empty()
+                .withTimestamp("t", LocalDateTime.parse("1969-12-31T23:59:59.999999")),
+            QueryParameters.empty()
+                .withTimestampMs("t", LocalDateTime.parse("2020-01-01T00:00:00.123")),
+            QueryParameters.empty().withTimestampTz("t", Instant.parse("1970-01-01T00:00:00Z")));
+    List<LogicalTypeId> types = new ArrayList<>();
+    List<Object> counts = new ArrayList<>();
+    for (QueryParameters value : values) {
+      QueryResults.Rows rows = QueryResults.materialize(connection.execute(statement, value));
+      types.addAll(rows.types());
+      counts.add(rows.rows().getFirst()[0]);
+    }
+    assertEquals(
+        List.of(LogicalTypeId.TIMESTAMP, LogicalTypeId.TIMESTAMP_MS, LogicalTypeId.TIMESTAMP_TZ),
+        types);
+    assertEquals(List.of(-1L, 1_577_836_800_123L, 0L), counts);
+    assertEquals(3, statement.plannings(), "each timestamp type plans once");
+  }
+
+  /** Change 124 "Timestamp precision is not rounded" and the INT64 range of each unit. */
+  @Test
+  void timestampValuesAreNeverRoundedOrWrapped() {
+    QueryParameters values = QueryParameters.empty();
+    LocalDateTime nanosecond = LocalDateTime.parse("2020-01-01T00:00:00.000000001");
+    LocalDateTime millisecond = LocalDateTime.parse("2020-01-01T00:00:00.001");
+    IllegalArgumentException rejected =
+        assertThrows(IllegalArgumentException.class, () -> values.withTimestamp("t", nanosecond));
+    assertTrue(rejected.getMessage().startsWith("parameter t:"), rejected.getMessage());
+    assertThrows(IllegalArgumentException.class, () -> values.withTimestampSec("t", millisecond));
+    assertThrows(IllegalArgumentException.class, () -> values.withTimestampMs("t", nanosecond));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> values.withTimestampTz("t", Instant.ofEpochSecond(0, 1)));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> values.withTimestampNs("t", LocalDateTime.parse("2262-04-11T23:47:16.854775808")));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> values.withTimestampNs("t", LocalDateTime.parse("1677-09-21T00:12:43.145224191")));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> values.withTimestamp("t", LocalDateTime.parse("+294247-01-10T04:00:54.775808")));
+    assertThrows(
+        IllegalArgumentException.class, () -> values.withTimestamp("t", LogicalTypeId.DATE, 0));
+    // Each unit's INT64 extremes, also those reached from a negative second with a fraction.
+    assertEquals(
+        values.withTimestamp("t", LogicalTypeId.TIMESTAMP_NS, Long.MIN_VALUE),
+        values.withTimestampNs("t", LocalDateTime.parse("1677-09-21T00:12:43.145224192")));
+    assertEquals(
+        values.withTimestamp("t", LogicalTypeId.TIMESTAMP_NS, Long.MAX_VALUE),
+        values.withTimestampNs("t", LocalDateTime.parse("2262-04-11T23:47:16.854775807")));
+    assertEquals(
+        values.withTimestamp("t", LogicalTypeId.TIMESTAMP, Long.MIN_VALUE),
+        values.withTimestamp("t", LocalDateTime.parse("-290308-12-21T19:59:05.224192")));
+    assertEquals(
+        values.withTimestamp("t", LogicalTypeId.TIMESTAMP_MS, -1),
+        values.withTimestampMs("t", LocalDateTime.parse("1969-12-31T23:59:59.999")));
+    assertEquals(
+        values.withTimestamp("t", LogicalTypeId.TIMESTAMP_SEC, -1),
+        values.withTimestampSec("t", LocalDateTime.parse("1969-12-31T23:59:59")));
+    assertEquals(
+        values.withTimestamp("t", LogicalTypeId.TIMESTAMP_TZ, -1),
+        values.withTimestampTz("t", Instant.parse("1969-12-31T23:59:59.999999Z")));
   }
 
   @Test

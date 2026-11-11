@@ -66,6 +66,25 @@ final class CsrFixtures {
     return openVerified(path, relName);
   }
 
+  /**
+   * Opens relationship table {@code relName} of a node-scan fixture database, after checking the
+   * file against the node-scan manifest's hash.
+   */
+  @SuppressWarnings("unchecked")
+  static Opened openNodeScanFixture(String databaseName, String relName) {
+    Path path = NodeScanFixtures.db(databaseName);
+    Map<String, Object> files =
+        (Map<String, Object>) ((Map<String, Object>) NodeScanFixtures.manifest()).get("files");
+    Map<String, Object> expected =
+        (Map<String, Object>) files.get(databaseName + "/" + databaseName);
+    String actual = sha256(path);
+    if (expected == null || !actual.equals(expected.get("sha256"))) {
+      throw new AssertionError(
+          "node-scan fixture " + databaseName + " hash " + actual + " differs from " + expected);
+    }
+    return openVerified(path, relName);
+  }
+
   private static Opened openVerified(Path path, String relName) {
     String databaseName = path.getFileName().toString();
     PageFile file = PageFile.open(path);

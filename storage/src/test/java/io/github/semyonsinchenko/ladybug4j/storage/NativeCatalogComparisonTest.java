@@ -352,13 +352,18 @@ class NativeCatalogComparisonTest {
       Catalog catalog = CatalogReader.read(file, readHeader(file));
       CatalogEntry.NodeTablePayload person =
           (CatalogEntry.NodeTablePayload) catalog.tableByName("Person").payload();
-      // INT64 and STRING bodies materialize this stage (shared W0 vocabulary); DATE and TIMESTAMP
-      // frames decode as metadata with explicit value-unsupported status.
+      // Only INT64 and STRING bodies materialize in the shared W0 value vocabulary; DATE and
+      // TIMESTAMP frames report W0 value-unsupported, while column scans read the contract table.
       assertTrue(typeOf(person, "ID").isValueSupported());
       assertTrue(typeOf(person, "firstName").isValueSupported());
       assertFalse(typeOf(person, "birthday").isValueSupported());
       assertFalse(typeOf(person, "creationDate").isValueSupported());
       assertEquals("TIMESTAMP", typeOf(person, "creationDate").identity().logicalName());
+      // Change 124: TIMESTAMP is a query-supported type of physical type INT64.
+      assertEquals("INT64", typeOf(person, "creationDate").identity().physicalName());
+      assertEquals(
+          io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport.QUERY,
+          typeOf(person, "creationDate").type().id().support());
     }
   }
 

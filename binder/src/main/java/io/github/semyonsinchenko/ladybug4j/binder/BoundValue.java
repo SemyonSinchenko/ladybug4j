@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingText;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
@@ -14,9 +15,9 @@ import java.util.Objects;
 /**
  * A typed constant of a bound literal, in its physical form: integers as a typed {@code long},
  * {@code INT128}, {@code UINT128} and decimals as two {@code long} words, {@code DOUBLE} and {@code
- * FLOAT} as their exact bits, {@code DATE} as {@code int} days since 1970-01-01, {@code BOOL} as
- * {@code boolean}, and strings as validated immutable UTF-8 constants. No variant holds a {@link
- * String} value.
+ * FLOAT} as their exact bits, {@code DATE} as {@code int} days since 1970-01-01, a timestamp as its
+ * {@code long} count in the type's unit, {@code BOOL} as {@code boolean}, and strings as validated
+ * immutable UTF-8 constants. No variant holds a {@link String} value.
  *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  */
@@ -53,6 +54,7 @@ public sealed interface BoundValue {
           || type.physicalType().width() > Long.BYTES
           || type == LogicalTypeId.BOOL
           || type == LogicalTypeId.DATE
+          || TimestampText.isTimestamp(type)
           || type == LogicalTypeId.DOUBLE
           || type == LogicalTypeId.FLOAT
           || type == LogicalTypeId.INTERNAL_ID) {
@@ -190,6 +192,25 @@ public sealed interface BoundValue {
     @Override
     public String render() {
       return DateParser.format(days);
+    }
+  }
+
+  /**
+   * A constant of one of the five timestamp types: the signed count since 1970-01-01 00:00:00 UTC
+   * in the type's unit (µs for {@code TIMESTAMP} and {@code TIMESTAMP_TZ}, s, ms or ns for the
+   * others). Native renders its value text, such as {@code 2020-01-01 00:00:00.5+00}.
+   */
+  record TimestampValue(LogicalTypeId type, long value) implements BoundValue {
+    public TimestampValue {
+      Objects.requireNonNull(type, "type");
+      if (!TimestampText.isTimestamp(type)) {
+        throw new IllegalArgumentException(type + " is not a timestamp type");
+      }
+    }
+
+    @Override
+    public String render() {
+      return TimestampText.format(type, value);
     }
   }
 

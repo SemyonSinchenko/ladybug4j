@@ -134,6 +134,13 @@ INTEGER_BIND_TYPES = {
 FLOATING_TYPES = {"FLOAT": ctypes.c_float, "DOUBLE": ctypes.c_double}
 # A typed DECIMAL parameter or column type as a corpus entry writes it, such as `DECIMAL(5, 3)`.
 DECIMAL_TYPE = re.compile(r"DECIMAL\((\d+), (\d+)\)")
+# The timestamp binds and reads of the C API (lbug.h:636-683 and c_api/value.cpp at v0.22.1),
+# by type name. Every lbug_timestamp*_t is one int64 count in the type's unit, so all of them
+# pass as Timestamp; the reads check the value's exact type.
+TIMESTAMP_SUFFIXES = {
+    "TIMESTAMP": "", "TIMESTAMP_SEC": "_sec", "TIMESTAMP_MS": "_ms", "TIMESTAMP_NS": "_ns",
+    "TIMESTAMP_TZ": "_tz",
+}
 
 
 def load(library_path: str):
@@ -166,6 +173,16 @@ def load(library_path: str):
         get.argtypes = [ctypes.POINTER(Value), ctypes.POINTER(c_type)]
         get.restype = ctypes.c_int
     lib.lbug_prepared_statement_bind_date.argtypes = [statement, ctypes.c_char_p, Date]
+    for suffix in TIMESTAMP_SUFFIXES.values():
+        bind = getattr(lib, f"lbug_prepared_statement_bind_timestamp{suffix}")
+        bind.argtypes = [statement, ctypes.c_char_p, Timestamp]
+        bind.restype = ctypes.c_int
+        get = getattr(lib, f"lbug_value_get_timestamp{suffix}")
+        get.argtypes = [ctypes.POINTER(Value), ctypes.POINTER(Timestamp)]
+        get.restype = ctypes.c_int
+    lib.lbug_value_get_date.argtypes = [ctypes.POINTER(Value), ctypes.POINTER(Date)]
+    lib.lbug_value_get_date.restype = ctypes.c_int
+    lib.lbug_value_to_string.argtypes = [ctypes.POINTER(Value)]
     lib.lbug_prepared_statement_bind_string.argtypes = [statement, ctypes.c_char_p, ctypes.c_char_p]
     lib.lbug_prepared_statement_bind_value.argtypes = [
         statement, ctypes.c_char_p, ctypes.POINTER(Value)
@@ -210,6 +227,11 @@ def bind_parameters(lib, statement: PreparedStatement, parameters: dict) -> None
         elif type_name == "DATE":
             days = (datetime.date.fromisoformat(value) - datetime.date(1970, 1, 1)).days
             state = lib.lbug_prepared_statement_bind_date(ctypes.byref(statement), key, Date(days))
+        elif type_name in TIMESTAMP_SUFFIXES:
+            if not -(2**63) <= value < 2**63:
+                raise SystemExit(f"parameter {name}: {value} is outside the {type_name} range")
+            bind = getattr(lib, f"lbug_prepared_statement_bind_timestamp{TIMESTAMP_SUFFIXES[type_name]}")
+            state = bind(ctypes.byref(statement), key, Timestamp(value))
         elif type_name == "STRING":
             state = lib.lbug_prepared_statement_bind_string(
                 ctypes.byref(statement), key, value.encode()
@@ -254,6 +276,28 @@ def floating_bits(lib, value: Value, type_name: str) -> str:
     # Read the stored little-endian bytes: converting to a Python float would quiet a
     # signalling FLOAT NaN.
     return bytes(out)[::-1].hex()
+
+
+def timestamp_raw(lib, value: Value, type_name: str) -> int:
+    """The stored int64 count of a non-null timestamp value, read through the exact-type getter."""
+    out = Timestamp()
+    get = getattr(lib, f"lbug_value_get_timestamp{TIMESTAMP_SUFFIXES[type_name]}")
+    if get(ctypes.byref(value), ctypes.byref(out)) != 0:
+        raise SystemExit(f"lbug_value_get_timestamp{TIMESTAMP_SUFFIXES[type_name]} failed")
+    return out.value
+
+
+def date_raw(lib, value: Value) -> int:
+    """The stored day count of a non-null DATE value."""
+    out = Date()
+    if lib.lbug_value_get_date(ctypes.byref(value), ctypes.byref(out)) != 0:
+        raise SystemExit("lbug_value_get_date failed")
+    return out.days
+
+
+def value_text(lib, value: Value) -> str:
+    """Native's value text (Value::toString) through lbug_value_to_string."""
+    return string_result(lib, lib.lbug_value_to_string(ctypes.byref(value)))
 
 
 def int128_text(lib, value: Value) -> str:

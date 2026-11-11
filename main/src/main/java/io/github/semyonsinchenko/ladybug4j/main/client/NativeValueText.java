@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingText;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -18,11 +19,12 @@ import java.util.List;
  * decimal (unsigned ones as unsigned, {@code INT128} and {@code UINT128} included), decimals with
  * their point {@code scale} digits from the end ({@code 0.05}, {@code -1.50}), floating point in C
  * {@code %f} form ({@link #appendFixed}), Booleans as {@code True}/{@code False}, dates as {@code
- * YYYY-MM-DD}, strings as their text, internal IDs as {@code table:offset}, lists as {@code [a,b]},
- * structs as {@code {a: 1, b: x}}, maps as {@code {k=v, k2=v2}}, a union as its active value, a
- * node as {@code {_ID: 0:1, _LABEL: A, id: 2}} and a relationship as {@code (0:0)-{_LABEL: R, _ID:
- * 2:0, w: 5}->(1:0)}, both without their null properties, and a null as the empty text. Used on
- * failure paths and by tests that compare results with native shell captures; it allocates freely.
+ * YYYY-MM-DD}, timestamps as {@code YYYY-MM-DD hh:mm:ss[.ffffff]} ({@link TimestampText}), strings
+ * as their text, internal IDs as {@code table:offset}, lists as {@code [a,b]}, structs as {@code
+ * {a: 1, b: x}}, maps as {@code {k=v, k2=v2}}, a union as its active value, a node as {@code {_ID:
+ * 0:1, _LABEL: A, id: 2}} and a relationship as {@code (0:0)-{_LABEL: R, _ID: 2:0, w: 5}->(1:0)},
+ * both without their null properties, and a null as the empty text. Used on failure paths and by
+ * tests that compare results with native shell captures; it allocates freely.
  *
  * <p>Lifetime: stateless utility.
  */
@@ -59,6 +61,9 @@ final class NativeValueText {
       // Native promotes a FLOAT to double before formatting; the widening is exact.
       case FLOAT -> appendFixed(out, view.getFloat(row));
       case DATE -> out.append(DateParser.format(view.getInt(row)));
+      // Never fails: an extreme SEC or MS value prints native's wrapped text (change 124, I3).
+      case TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS, TIMESTAMP_TZ ->
+          out.append(TimestampText.format(type.id(), view.getLong(row)));
       case STRING -> {
         long start = view.utf8Start(row);
         byte[] bytes =
@@ -136,17 +141,7 @@ final class NativeValueText {
         append(out, view.child(1), row, fields.get(1).type());
         out.append(')');
       }
-      case ANY,
-          TIMESTAMP,
-          TIMESTAMP_SEC,
-          TIMESTAMP_MS,
-          TIMESTAMP_NS,
-          TIMESTAMP_TZ,
-          INTERVAL,
-          BLOB,
-          POINTER,
-          UUID,
-          JSON ->
+      case ANY, INTERVAL, BLOB, POINTER, UUID, JSON ->
           throw new IllegalStateException("no native value text for " + type);
     }
   }

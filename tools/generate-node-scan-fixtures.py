@@ -5,7 +5,7 @@ Stdlib-only. The databases are created by the released Ladybug v0.22.1 CLI oracl
 recorded in .build-cache/oracle-v0.22.1/oracle-identity.json; the generator asserts
 the oracle version, builds five databases under fixtures/native-v49/node-scan/
 (scan-db, scan-multi-group-db, scan-deletes-db, scan-multi-segment-string-db,
-scan-list-db, scan-struct-db, int-widths-db, floats-db, exact-db),
+scan-list-db, scan-struct-db, int-widths-db, floats-db, exact-db, temporal-db),
 decodes their catalog and metadata sections with an embedded copy of the stage-06 reference decoder, captures expected
 oracle query outputs read-only (CSV output mode), derives negative fixtures by
 mutating copies of the database files at recorded byte offsets, and records
@@ -28,6 +28,7 @@ Usage:
     python3 tools/generate-node-scan-fixtures.py --database int-widths-db
     python3 tools/generate-node-scan-fixtures.py --database floats-db
     python3 tools/generate-node-scan-fixtures.py --database exact-db
+    python3 tools/generate-node-scan-fixtures.py --database temporal-db
 """
 
 from __future__ import annotations
@@ -138,7 +139,7 @@ class R:
 
 LT = {0:"ANY",10:"NODE",11:"REL",12:"RECURSIVE_REL",13:"SERIAL",22:"BOOL",23:"INT64",24:"INT32",25:"INT16",
       26:"INT8",27:"UINT64",28:"UINT32",29:"UINT16",30:"UINT8",31:"INT128",32:"DOUBLE",33:"FLOAT",34:"DATE",
-      35:"TIMESTAMP",36:"TS_SEC",37:"TS_MS",38:"TS_NS",39:"TS_TZ",40:"INTERVAL",41:"DECIMAL",42:"INTERNAL_ID",
+      35:"TIMESTAMP",36:"TIMESTAMP_SEC",37:"TIMESTAMP_MS",38:"TIMESTAMP_NS",39:"TIMESTAMP_TZ",40:"INTERVAL",41:"DECIMAL",42:"INTERNAL_ID",
       43:"UINT128",50:"STRING",51:"BLOB",52:"LIST",53:"ARRAY",54:"STRUCT",55:"MAP",56:"UNION",58:"POINTER",
       59:"UUID",60:"JSON"}
 PH = {0:"ANY",1:"BOOL",2:"INT64",3:"INT32",4:"INT16",5:"INT8",6:"UINT64",7:"UINT32",8:"UINT16",9:"UINT8",
@@ -5321,6 +5322,9 @@ def floats_api_worker(request: dict) -> dict:
                     values.append(None)
                 elif type_name in api.FLOATING_TYPES:
                     values.append(api.floating_bits(lib, value, type_name))
+                elif type_name in api.TIMESTAMP_SUFFIXES:
+                    values.append([api.timestamp_raw(lib, value, type_name),
+                                   api.value_text(lib, value)])
                 else:
                     values.append(api.string_result(lib, lib.lbug_value_to_string(
                         ctypes.byref(value))))
@@ -6126,6 +6130,564 @@ def generate_exact_only() -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------
+# temporal-db (change 124): the five timestamp types in every form native writes
+# ---------------------------------------------------------------------------
+
+TEMPORAL_DB = "temporal-db"
+TEMPORAL_TABLE = "N"
+TEMPORAL_ORDER_TABLE = "X"
+TEMPORAL_REL_TABLE = "R"
+TEMPORAL_KEY_TABLE = "K"
+TEMPORAL_ROWS = 2000
+TEMPORAL_INSERT_BATCH = 200
+TEMPORAL_NULL_EVERY = 11
+TEMPORAL_VALUES_FILE = f"{TEMPORAL_DB}/expected-values.json"
+TEMPORAL_VALUES_SCHEMA = "ladybug4j.temporal-scan-expected-values/1"
+TEMPORAL_CAPTURES_FILE = f"{TEMPORAL_DB}/api-captures.json"
+TS_INT64_MIN, TS_INT64_MAX = -(1 << 63), (1 << 63) - 1
+# (column prefix, type, microseconds per unit as a fraction numerator/denominator).
+TEMPORAL_TYPES = [("ts", "TIMESTAMP"), ("sec", "TIMESTAMP_SEC"), ("ms", "TIMESTAMP_MS"),
+                  ("ns", "TIMESTAMP_NS"), ("tz", "TIMESTAMP_TZ")]
+TEMPORAL_UNITS = {"TIMESTAMP": 1, "TIMESTAMP_TZ": 1, "TIMESTAMP_SEC": 1_000_000,
+                  "TIMESTAMP_MS": 1000, "TIMESTAMP_NS": None}
+TEMPORAL_CASES = {
+    "pos": "2020 instants plus a few units per row, with nulls: bit-packed with a positive "
+           "frame of reference; every TIMESTAMP value lies before 2030, so a window from 2030 "
+           "skips the chunked group",
+    "neg": "1960 instants minus a few units per row, with nulls: values before the epoch, "
+           "packed like a mixed-sign range",
+    "mix": "small mixed-sign counts around the epoch, with nulls",
+    "const": "one repeated 2024-06-01 instant: CONSTANT",
+    "full": "the unit's INT64 minimum and maximum and values across the range, with nulls: "
+            "UNCOMPRESSED",
+}
+TEMPORAL_COLUMNS = [(f"{prefix}_{case}", type_name, case)
+                    for prefix, type_name in TEMPORAL_TYPES for case in TEMPORAL_CASES]
+MICROS_2020 = 1577836800000000
+MICROS_1960 = -315619200000000
+MICROS_2024_06_01 = 1717200000000000
+MICROS_2030 = 1893456000000000
+
+
+def temporal_in_unit(micros: int, type_name: str) -> int:
+    unit = TEMPORAL_UNITS[type_name]
+    return micros * 1000 if unit is None else micros // unit
+
+
+def temporal_value(type_name: str, case: str, column_index: int, row: int):
+    """The recipe value of one cell, the raw int64 count in the type's unit; None is null."""
+    if case != "const" and (row + column_index) % TEMPORAL_NULL_EVERY == 0:
+        return None
+    if case == "pos":
+        return temporal_in_unit(MICROS_2020, type_name) + row * 7 + row % 3
+    if case == "neg":
+        return temporal_in_unit(MICROS_1960, type_name) - row * 13
+    if case == "mix":
+        return row % 511 - 255
+    if case == "const":
+        return temporal_in_unit(MICROS_2024_06_01, type_name)
+    return (TS_INT64_MIN, TS_INT64_MAX, (row << 40) - (row << 20), -row)[row % 4]
+
+
+def temporal_rows() -> list:
+    return [[temporal_value(t, case, i, row) for i, (_, t, case) in enumerate(TEMPORAL_COLUMNS)]
+            for row in range(TEMPORAL_ROWS)]
+
+
+# X holds the ORDER BY boundaries of every timestamp type, the same raw counts in each unit.
+TEMPORAL_ORDER_VALUES = [TS_INT64_MIN, -1577836800, -1, 0, 1, 1577836800123, TS_INT64_MAX, None]
+TEMPORAL_ORDER_COLUMNS = [(prefix, type_name) for prefix, type_name in TEMPORAL_TYPES]
+TEMPORAL_REL_COLUMNS = [(prefix, type_name) for prefix, type_name in TEMPORAL_TYPES]
+TEMPORAL_KEYS = [-62135596800000000, -1, 0, MICROS_2020, MICROS_2024_06_01]
+
+
+def temporal_order_rows() -> list:
+    return [[value] * len(TEMPORAL_ORDER_COLUMNS) for value in TEMPORAL_ORDER_VALUES]
+
+
+def temporal_rel_rows() -> list:
+    """R rows [from, to, ts, sec, ms, ns, tz]: one edge per N row; ts walks from 2024-06-01 in
+    one-minute steps, so a one-day window selects part of the edges; the others are small
+    mixed-sign counts, bit-packed, with nulls."""
+    out = []
+    for row in range(TEMPORAL_ROWS):
+        if row % 13 == 0:
+            values = [None] * len(TEMPORAL_REL_COLUMNS)
+        else:
+            values = [MICROS_2024_06_01 + row * 60_000_000, row % 1023 - 511,
+                      -row * 1000 - row % 7, row * 1000 + 500 - (row % 3) * 1000,
+                      None if row % 7 == 0 else MICROS_1960 + row]
+        out.append([row, (row * 7 + 1) % TEMPORAL_ROWS] + values)
+    return out
+
+
+def temporal_ddl() -> list:
+    columns = ", ".join(f"{name} {type_name}" for name, type_name, _ in TEMPORAL_COLUMNS)
+    order = ", ".join(f"{name} {type_name}" for name, type_name in TEMPORAL_ORDER_COLUMNS)
+    rel = ", ".join(f"{name} {type_name}" for name, type_name in TEMPORAL_REL_COLUMNS)
+    return [
+        f"CREATE NODE TABLE {TEMPORAL_TABLE}(id INT64, {columns}, PRIMARY KEY(id));",
+        f"CREATE NODE TABLE {TEMPORAL_ORDER_TABLE}(id INT64, {order}, PRIMARY KEY(id));",
+        f"CREATE REL TABLE {TEMPORAL_REL_TABLE}(FROM {TEMPORAL_TABLE} TO {TEMPORAL_TABLE}, {rel});",
+        f"CREATE NODE TABLE {TEMPORAL_KEY_TABLE}(k TIMESTAMP, v INT64, PRIMARY KEY(k));",
+    ]
+
+
+def temporal_inserts() -> list:
+    """(prepared statement, {parameter: [type, raw]}) of every row, in insertion order."""
+    def create(table: str, row_id: int, columns: list, values: list) -> tuple:
+        present = [(name, type_name, value)
+                   for (name, type_name), value in zip(columns, values) if value is not None]
+        fields = "".join(f", {name}: ${name}" for name, _, _ in present)
+        return (f"CREATE (:{table} {{id: {row_id}{fields}}})",
+                {name: [type_name, value] for name, type_name, value in present})
+
+    node_columns = [(name, type_name) for name, type_name, _ in TEMPORAL_COLUMNS]
+    out = [create(TEMPORAL_TABLE, row, node_columns, values)
+           for row, values in enumerate(temporal_rows())]
+    out += [create(TEMPORAL_ORDER_TABLE, row, TEMPORAL_ORDER_COLUMNS, values)
+            for row, values in enumerate(temporal_order_rows())]
+    for source, target, *values in temporal_rel_rows():
+        present = [(name, type_name, value)
+                   for (name, type_name), value in zip(TEMPORAL_REL_COLUMNS, values)
+                   if value is not None]
+        fields = ", ".join(f"{name}: ${name}" for name, _, _ in present)
+        out.append((f"MATCH (a:{TEMPORAL_TABLE} {{id: {source}}}), (b:{TEMPORAL_TABLE} "
+                    f"{{id: {target}}}) CREATE (a)-[:{TEMPORAL_REL_TABLE} {{{fields}}}]->(b)",
+                    {name: [type_name, value] for name, type_name, value in present}))
+    out += [(f"CREATE (:{TEMPORAL_KEY_TABLE} {{k: $k, v: {index}}})", {"k": ["TIMESTAMP", key]})
+            for index, key in enumerate(TEMPORAL_KEYS)]
+    return out
+
+
+def temporal_build_worker(request: dict) -> dict:
+    """Runs in an isolated child process: creates the database through liblbug with one thread,
+    runs the DDL, inserts every row with typed timestamp binds in batched transactions, checkpoints
+    and closes. COPY cannot load these rows: CSV text has no form for SEC and MS counts beyond
+    year 294247, and drops nanoseconds."""
+    import ctypes
+
+    import lbug_capi as api
+
+    lib = api.load(request["library"])
+    config = lib.lbug_default_system_config()
+    config.max_num_threads = 1
+    config.buffer_pool_size = 2 << 30
+    database, connection = api.Handle(), api.Handle()
+    if lib.lbug_database_init(request["db"].encode(), config, ctypes.byref(database)) or \
+            lib.lbug_connection_init(ctypes.byref(database), ctypes.byref(connection)):
+        raise SystemExit("creating the database through liblbug failed")
+
+    def query(text: str) -> None:
+        result = api.QueryResult()
+        lib.lbug_connection_query(ctypes.byref(connection), text.encode(), ctypes.byref(result))
+        ok = lib.lbug_query_result_is_success(ctypes.byref(result))
+        message = None if ok else api.string_result(
+            lib, lib.lbug_query_result_get_error_message(ctypes.byref(result)))
+        lib.lbug_query_result_destroy(ctypes.byref(result))
+        if not ok:
+            raise SystemExit(f"{text}: {message}")
+
+    for statement in request["ddl"]:
+        query(statement)
+    query("BEGIN TRANSACTION;")
+    prepared = {}
+    for index, (text, parameters) in enumerate(request["inserts"]):
+        if index and index % TEMPORAL_INSERT_BATCH == 0:
+            query("COMMIT;")
+            query("BEGIN TRANSACTION;")
+        if text not in prepared:
+            statement = api.PreparedStatement()
+            lib.lbug_connection_prepare(ctypes.byref(connection), text.encode(),
+                                        ctypes.byref(statement))
+            if not lib.lbug_prepared_statement_is_success(ctypes.byref(statement)):
+                raise SystemExit(f"{text}: " + api.string_result(
+                    lib, lib.lbug_prepared_statement_get_error_message(ctypes.byref(statement))))
+            prepared[text] = statement
+        statement = prepared[text]
+        for name, (type_name, raw) in parameters.items():
+            bind = getattr(lib, "lbug_prepared_statement_bind_timestamp"
+                                + api.TIMESTAMP_SUFFIXES[type_name])
+            if bind(ctypes.byref(statement), name.encode(), api.Timestamp(raw)):
+                raise SystemExit(f"binding {name} failed: {text}")
+        result = api.QueryResult()
+        lib.lbug_connection_execute(ctypes.byref(connection), ctypes.byref(statement),
+                                    ctypes.byref(result))
+        ok = lib.lbug_query_result_is_success(ctypes.byref(result))
+        message = None if ok else api.string_result(
+            lib, lib.lbug_query_result_get_error_message(ctypes.byref(result)))
+        lib.lbug_query_result_destroy(ctypes.byref(result))
+        if not ok:
+            raise SystemExit(f"{text} {parameters}: {message}")
+    for statement in prepared.values():
+        lib.lbug_prepared_statement_destroy(ctypes.byref(statement))
+    query("COMMIT;")
+    query("CHECKPOINT;")
+    api.close(lib, database, connection)
+    return {"version": api.version(lib)}
+
+
+def build_temporal_db(db_path: Path) -> None:
+    from lbug_oracle import ORACLE_ASSET, oracle_library
+
+    request = {"library": str(oracle_library()), "db": str(db_path), "ddl": temporal_ddl(),
+               "inserts": temporal_inserts()}
+    with tempfile.TemporaryDirectory(prefix="temporal-build-") as scratch:
+        result = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()),
+                                 "--temporal-build-worker"], input=json.dumps(request), text=True,
+                                capture_output=True, cwd=scratch, timeout=600)
+    if result.returncode:
+        die(f"{TEMPORAL_DB}: liblbug build failed ({result.returncode}): {result.stderr[-800:]}")
+    if json.loads(result.stdout)["version"] != ORACLE_ASSET["reportedVersion"]:
+        die(f"{TEMPORAL_DB}: wrong liblbug version")
+    assert_clean_close(db_path)
+
+
+def temporal_chunk_facts(decoded: dict) -> dict:
+    """Per N and X column and per R property column and direction, each segment's codec and
+    packing info, read from the native metadata."""
+    out = {}
+    tables = tables_by_name(decoded)
+    metadata_base = decoded["header"]["metadataStart"] * PAGE_SIZE
+    for table, columns in ((TEMPORAL_TABLE, [(n, t) for n, t, _ in TEMPORAL_COLUMNS]),
+                           (TEMPORAL_ORDER_TABLE, TEMPORAL_ORDER_COLUMNS)):
+        groups = decoded["walker"][tables[table]]["groups"]
+        if len(groups) != 1:
+            die(f"{TEMPORAL_DB}.{table}: expected one node group, got {len(groups)}")
+        chunks = groups[0]["body"]["chunks"]
+        facts = {}
+        for (name, type_name), chunk in zip([("id", "INT64")] + columns, chunks):
+            if name == "id":
+                continue
+            facts[name] = {"type": type_name, "physical": "INT64",
+                           "segments": [exact_segment_facts(seg, "INT64", metadata_base)
+                                        for seg in chunk["segments"]]}
+        out[table] = facts
+    rel = {}
+    (_, inners), = decoded["rels"]
+    (_, _, forward, backward), = inners
+    for direction, (_, groups, _) in (("forward", forward), ("backward", backward)):
+        if len(groups) != 1:
+            die(f"{TEMPORAL_DB}.{TEMPORAL_REL_TABLE}: expected one {direction} node group")
+        _, _, _, body = groups[0]
+        chunks = [[segment_dict(s) for s in chunk[1]] for chunk in body[3][0]]
+        properties = chunks[-len(TEMPORAL_REL_COLUMNS):]
+        for (name, type_name), segs in zip(TEMPORAL_REL_COLUMNS, properties):
+            if segs[0]["type"][1] != "INT64":
+                die(f"{TEMPORAL_DB}.{TEMPORAL_REL_TABLE}.{name}: physical {segs[0]['type'][1]}")
+            rel.setdefault(name, {"type": type_name, "physical": "INT64"})[direction] = [
+                exact_segment_facts(seg, "INT64") for seg in segs]
+    out[TEMPORAL_REL_TABLE] = rel
+    return out
+
+
+def temporal_coverage_gaps(chunk_facts: dict, rows: list) -> list:
+    """The node-scan delta's "Timestamp fixture coverage is verified" check, plus the
+    relationship properties of the CSR delta."""
+    gaps = []
+    segments = {}
+    for table in (TEMPORAL_TABLE, TEMPORAL_ORDER_TABLE):
+        for name, fact in chunk_facts[table].items():
+            for seg in fact["segments"]:
+                segments.setdefault(fact["type"], []).append((name, seg))
+    for _, type_name in TEMPORAL_TYPES:
+        segs = [seg for _, seg in segments.get(type_name, [])]
+        packed = [s for s in segs if s["codec"] == "INTEGER_BITPACKING"]
+        wanted = {
+            "a bit-packed segment with a frame of reference": any(s["offset"] != "0"
+                                                                  for s in packed),
+            "a constant segment": any(s["codec"] == "CONSTANT" for s in segs),
+            "nulls in a bit-packed segment": any(s["hasNullChunk"] for s in packed),
+            "a value before the epoch": any(int(s.get("min", s.get("value", "0"))) < 0
+                                            for s in segs),
+        }
+        if type_name == "TIMESTAMP":
+            wanted["an uncompressed segment"] = any(s["codec"] == "UNCOMPRESSED" for s in segs)
+        gaps += [f"{type_name}: {what}" for what, present in wanted.items() if not present]
+    window = [name for name, fact in chunk_facts[TEMPORAL_TABLE].items()
+              if fact["type"] == "TIMESTAMP"
+              and all(s["codec"] == "INTEGER_BITPACKING" and int(s["max"]) < MICROS_2030
+                      for s in fact["segments"])]
+    if not window:
+        gaps.append("no TIMESTAMP chunked group that a window from 2030 skips")
+    for name, fact in chunk_facts[TEMPORAL_REL_TABLE].items():
+        for direction in ("forward", "backward"):
+            segs = fact.get(direction)
+            if segs is None:
+                gaps.append(f"{TEMPORAL_REL_TABLE}.{name}: missing the {direction} direction")
+            elif not any(s["codec"] == "INTEGER_BITPACKING" and s["hasNullChunk"] for s in segs):
+                gaps.append(f"{TEMPORAL_REL_TABLE}.{name} {direction}: no bit-packed segment "
+                            "with nulls")
+    return gaps
+
+
+def temporal_decoded_rows(decoded: dict, db_bytes: bytes, table: str, width: int) -> list:
+    """Rows [id, values...] of a node table decoded from the bytes by the reference decoder."""
+    tid = tables_by_name(decoded)[table]
+    chunks = decoded["walker"][tid]["groups"][0]["body"]["chunks"]
+    if len(chunks) != width:
+        die(f"{TEMPORAL_DB}.{table}: {len(chunks)} columns, expected {width}")
+    columns = []
+    for chunk in chunks:
+        values, nulls = [], []
+        for seg in chunk["segments"]:
+            values += decode_segment(seg, db_bytes, "INT64")
+            seg_nulls = decode_null_chunk(seg, db_bytes)
+            nulls += seg_nulls * seg["meta"]["numValues"] if len(seg_nulls) == 1 and \
+                seg["nullMeta"] is None else seg_nulls
+        columns.append([None if null else value for value, null in zip(values, nulls)])
+    return [list(row) for row in zip(*columns)]
+
+
+def temporal_verify_decode(decoded: dict, data: bytes) -> None:
+    rows = [[row] + values for row, values in enumerate(temporal_rows())]
+    if temporal_decoded_rows(decoded, data, TEMPORAL_TABLE, 1 + len(TEMPORAL_COLUMNS)) != rows:
+        die(f"{TEMPORAL_DB}: the reference decoder disagrees with the recipe for {TEMPORAL_TABLE}")
+    order = [[row] + values for row, values in enumerate(temporal_order_rows())]
+    if temporal_decoded_rows(decoded, data, TEMPORAL_ORDER_TABLE,
+                             1 + len(TEMPORAL_ORDER_COLUMNS)) != order:
+        die(f"{TEMPORAL_DB}: the reference decoder disagrees with the recipe for "
+            f"{TEMPORAL_ORDER_TABLE}")
+
+
+def temporal_values_document() -> bytes:
+    """Raw int64 counts in each column's unit; null is JSON null. Native's text of each value is
+    in the API captures."""
+    doc = {"schema": TEMPORAL_VALUES_SCHEMA,
+           "encoding": "every timestamp value is its stored int64 count in the column type's "
+                       "unit; null is JSON null",
+           "tables": {
+               TEMPORAL_TABLE: {"columns": [["id", "INT64"]] + [[n, t] for n, t, _ in
+                                                               TEMPORAL_COLUMNS],
+                                "rows": [[row] + values
+                                         for row, values in enumerate(temporal_rows())]},
+               TEMPORAL_ORDER_TABLE: {"columns": [["id", "INT64"]] + [[n, t] for n, t in
+                                                                     TEMPORAL_ORDER_COLUMNS],
+                                      "rows": [[row] + values for row, values
+                                               in enumerate(temporal_order_rows())]},
+               TEMPORAL_REL_TABLE: {"columns": [["from", "INT64"], ["to", "INT64"]]
+                                    + [[n, t] for n, t in TEMPORAL_REL_COLUMNS],
+                                    "rows": temporal_rel_rows()},
+               TEMPORAL_KEY_TABLE: {"columns": [["k", "TIMESTAMP"], ["v", "INT64"]],
+                                    "rows": [[key, index]
+                                             for index, key in enumerate(TEMPORAL_KEYS)]}}}
+    return (json.dumps(doc, separators=(",", ":")) + "\n").encode()
+
+
+# Queries captured through the released liblbug C API: raw values and native's text.
+TEMPORAL_API_QUERIES = {
+    "full-projection-N": f"MATCH (n:{TEMPORAL_TABLE}) RETURN n.* ORDER BY n.id",
+    "full-projection-X": f"MATCH (n:{TEMPORAL_ORDER_TABLE}) RETURN n.* ORDER BY n.id",
+    **{f"order-by-X-{name}{suffix}": f"MATCH (n:{TEMPORAL_ORDER_TABLE}) RETURN n.id, n.{name} "
+                                      f"ORDER BY n.{name}{' DESC' if suffix else ''}"
+       for name, _ in TEMPORAL_ORDER_COLUMNS for suffix in ("", "-desc")},
+    "rel-projection-R": f"MATCH (a:{TEMPORAL_TABLE})-[e:{TEMPORAL_REL_TABLE}]->"
+                        f"(b:{TEMPORAL_TABLE}) RETURN a.id, b.id, "
+                        + ", ".join(f"e.{name}" for name, _ in TEMPORAL_REL_COLUMNS)
+                        + " ORDER BY a.id, b.id",
+    "window-R": f"MATCH (a:{TEMPORAL_TABLE})-[e:{TEMPORAL_REL_TABLE}]->(b:{TEMPORAL_TABLE}) "
+                "WHERE e.ts >= timestamp('2024-06-01 00:00:00') AND "
+                "e.ts < timestamp('2024-06-02 00:00:00') RETURN count(*)",
+    "window-2030-N": f"MATCH (n:{TEMPORAL_TABLE}) WHERE n.ts_pos >= timestamp('2030-01-01') "
+                     "RETURN count(*)",
+    "key-filter-K": f"MATCH (k:{TEMPORAL_KEY_TABLE}) WHERE k.k = timestamp('2020-01-01') "
+                    "RETURN k.k, k.v",
+    "key-projection-K": f"MATCH (k:{TEMPORAL_KEY_TABLE}) RETURN k.k, k.v ORDER BY k.v",
+}
+
+
+def temporal_api_captures(db_path: Path) -> tuple[dict, list]:
+    """The captures document, and the undigested rows of the full N projection."""
+    from lbug_oracle import ORACLE_ASSET, oracle_library
+
+    request = {"library": str(oracle_library()), "db": str(db_path),
+               "queries": TEMPORAL_API_QUERIES}
+    with tempfile.TemporaryDirectory(prefix="temporal-api-") as scratch:
+        result = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()),
+                                 "--floats-api-worker"], input=json.dumps(request), text=True,
+                                capture_output=True, cwd=scratch, timeout=300)
+    if result.returncode:
+        die(f"{TEMPORAL_DB}: liblbug capture failed ({result.returncode}): {result.stderr[-800:]}")
+    answer = json.loads(result.stdout)
+    if answer["version"] != ORACLE_ASSET["reportedVersion"]:
+        die(f"{TEMPORAL_DB}: wrong liblbug version {answer['version']!r}")
+    results = dict(answer["results"])
+    full_n_rows = results["full-projection-N"]["rows"]
+    for label in ("full-projection-N", "rel-projection-R"):
+        full = dict(results[label])
+        full["rowsSha256"] = rows_digest(full.pop("rows"))
+        results[label] = full
+    return {"oracle": {key: ORACLE_ASSET[key] for key in
+                       ("asset", "assetUrl", "assetSha256", "reportedVersion")},
+            "entryPoint": "lbug_connection_query on the shipped database opened read-only; "
+                          "timestamp values as [raw int64 through lbug_value_get_timestamp*, "
+                          "native text through lbug_value_to_string]",
+            "queries": TEMPORAL_API_QUERIES, "results": results}, full_n_rows
+
+
+def temporal_raw_rows(rows: list) -> list:
+    """Captured cells hold [raw, text] for timestamps; keep the raw values for comparison."""
+    return [[cell[0] if isinstance(cell, list) else cell for cell in row] for row in rows]
+
+
+def temporal_cross_check(captures: dict, full_n_rows: list | None = None) -> None:
+    results = captures["results"]
+    expected_n = [[str(row)] + values for row, values in enumerate(temporal_rows())]
+    if full_n_rows is not None and temporal_raw_rows(full_n_rows) != expected_n:
+        die(f"{TEMPORAL_DB}: liblbug rows of {TEMPORAL_TABLE} disagree with the recipe")
+    expected_x = [[str(row)] + values for row, values in enumerate(temporal_order_rows())]
+    if temporal_raw_rows(results["full-projection-X"]["rows"]) != expected_x:
+        die(f"{TEMPORAL_DB}: liblbug rows of {TEMPORAL_ORDER_TABLE} disagree with the recipe")
+    for index, (name, _) in enumerate(TEMPORAL_ORDER_COLUMNS):
+        for suffix, reverse in (("", False), ("-desc", True)):
+            rows = list(enumerate(TEMPORAL_ORDER_VALUES))
+            live = sorted([r for r in rows if r[1] is not None], key=lambda r: r[1],
+                          reverse=reverse)
+            nulls = [r for r in rows if r[1] is None]
+            ordered = (nulls + live) if reverse else (live + nulls)
+            got = temporal_raw_rows(results[f"order-by-X-{name}{suffix}"]["rows"])
+            if got != [[str(row), value] for row, value in ordered]:
+                die(f"{TEMPORAL_DB}: ORDER BY {name}{suffix} {got} disagrees with numeric order")
+    in_window = sum(1 for _, _, ts, *_ in temporal_rel_rows()
+                    if ts is not None and MICROS_2024_06_01 <= ts < MICROS_2024_06_01
+                    + 86_400_000_000)
+    if results["window-R"]["rows"] != [[str(in_window)]] or in_window == 0:
+        die(f"{TEMPORAL_DB}: the R window counted {results['window-R']['rows']}, "
+            f"recipe {in_window}")
+    if results["window-2030-N"]["rows"] != [["0"]]:
+        die(f"{TEMPORAL_DB}: the 2030 window over N is not empty")
+    if temporal_raw_rows(results["key-filter-K"]["rows"]) != [[MICROS_2020, "3"]]:
+        die(f"{TEMPORAL_DB}: TIMESTAMP key filter returned {results['key-filter-K']['rows']}")
+
+
+def generate_temporal() -> dict:
+    """Builds twice, verifies, and captures temporal-db; returns its manifest entry."""
+    tmp_dir = Path(tempfile.mkdtemp(prefix="lbug-node-scan-temporal-"))
+    builds = []
+    for attempt in ("build", "rebuild"):
+        build_dir = tmp_dir / f"temporal-{attempt}"
+        build_dir.mkdir()
+        db_path = build_dir / TEMPORAL_DB
+        build_temporal_db(db_path)
+        builds.append(db_path)
+    data = builds[0].read_bytes()
+    again = builds[1].read_bytes()
+    decoded = decode_database(data, TEMPORAL_DB)
+    decoded["rels"] = read_rels(data, decoded)
+    excluded = struct_non_reproducible_ranges(decoded, data)
+    again_decoded = decode_database(again, TEMPORAL_DB)
+    if struct_non_reproducible_ranges(again_decoded, again) != excluded:
+        die(f"{TEMPORAL_DB}: rebuild has a different catalog, metadata, or free-page geometry")
+    differing = differing_outside(data, again, excluded)
+    if differing:
+        die(f"{TEMPORAL_DB}: rebuild differs in {differing} bytes outside {excluded}")
+    chunk_facts = temporal_chunk_facts(decoded)
+    gaps = temporal_coverage_gaps(chunk_facts, temporal_rows())
+    if gaps:
+        die(f"{TEMPORAL_DB}: coverage gaps: " + "; ".join(gaps))
+    temporal_verify_decode(decoded, data)
+
+    shutil.rmtree(FIXTURE_ROOT / TEMPORAL_DB, ignore_errors=True)
+    (FIXTURE_ROOT / TEMPORAL_DB).mkdir(parents=True)
+    (FIXTURE_ROOT / TEMPORAL_DB / TEMPORAL_DB).write_bytes(data)
+    (FIXTURE_ROOT / TEMPORAL_VALUES_FILE).write_bytes(temporal_values_document())
+    captures, full_n_rows = temporal_api_captures(builds[0])
+    if builds[0].read_bytes() != data:
+        die(f"{TEMPORAL_DB}: read-only captures changed the database")
+    temporal_cross_check(captures, full_n_rows)
+    (FIXTURE_ROOT / TEMPORAL_CAPTURES_FILE).write_text(json.dumps(captures, indent=1) + "\n")
+    tfacts = table_facts(decoded, data, verify_values=False)
+    shutil.rmtree(tmp_dir, ignore_errors=True)
+    return {
+        "description": f"{TEMPORAL_TABLE} node table ({TEMPORAL_ROWS} rows, one node group) with "
+                       "an INT64 key and a column per timestamp type and codec case; "
+                       f"{TEMPORAL_ORDER_TABLE} holds each type's ORDER BY boundaries; "
+                       f"{TEMPORAL_REL_TABLE} is a relationship table with a property of each "
+                       f"timestamp type; {TEMPORAL_KEY_TABLE} has a TIMESTAMP primary key",
+        "generatedAt": date.today().isoformat(),
+        "recipe": {
+            "builder": "the released liblbug C API (one thread): the DDL, then every row as a "
+                       "prepared CREATE with typed lbug_prepared_statement_bind_timestamp* "
+                       "values in transactions of TEMPORAL_INSERT_BATCH rows, then CHECKPOINT; CSV COPY cannot express "
+                       "SEC and MS counts beyond year 294247 or nanoseconds (design I5)",
+            "statements": temporal_ddl() + [
+                f"CREATE (:{TEMPORAL_TABLE} {{id: <row>, <column>: $<column>...}}) for "
+                "temporal_rows()",
+                f"CREATE (:{TEMPORAL_ORDER_TABLE} {{...}}) for TEMPORAL_ORDER_VALUES",
+                f"MATCH (a:{TEMPORAL_TABLE} {{id: <from>}}), (b:{TEMPORAL_TABLE} {{id: <to>}}) "
+                f"CREATE (a)-[:{TEMPORAL_REL_TABLE} {{...}}]->(b) for temporal_rel_rows()",
+                f"CREATE (:{TEMPORAL_KEY_TABLE} {{k: $k, v: <index>}}) for TEMPORAL_KEYS",
+                "CHECKPOINT;"],
+            "rows": TEMPORAL_ROWS,
+            "cases": TEMPORAL_CASES,
+            "valueRule": "temporal_value, TEMPORAL_ORDER_VALUES, temporal_rel_rows and "
+                         "TEMPORAL_KEYS in tools/generate-node-scan-fixtures.py",
+        },
+        "codecChoice": "timestamps store exactly like INT64: the codec is chosen by physical type "
+                       "(column_chunk_data.cpp:97-140 at v0.22.1)",
+        "header": decoded["header"],
+        "dbFile": {"path": f"{TEMPORAL_DB}/{TEMPORAL_DB}", "size": len(data),
+                   "sha256": sha256_bytes(data)},
+        "walOrShadowFiles": [],
+        "reproducibility": {
+            "excludedByteRanges": excluded,
+            "verifiedAtGeneration": "a second build from the same recipe matched every byte "
+                                    "outside the excluded ranges",
+        },
+        "tables": public_table_facts(tfacts),
+        "chunkFacts": chunk_facts,
+        "windowSkip": {"table": TEMPORAL_TABLE, "column": "ts_pos",
+                       "predicate": "ts_pos >= timestamp('2030-01-01')",
+                       "constant": MICROS_2030},
+        "valuesFile": TEMPORAL_VALUES_FILE,
+        "capturesFile": TEMPORAL_CAPTURES_FILE,
+    }
+
+
+def check_temporal(manifest: dict) -> None:
+    entry = manifest["databases"][TEMPORAL_DB]
+    data = (FIXTURE_ROOT / entry["dbFile"]["path"]).read_bytes()
+    if entry["dbFile"]["sha256"] != sha256_bytes(data) or entry["dbFile"]["size"] != len(data):
+        die(f"{TEMPORAL_DB}: shipped database bytes disagree with the manifest record")
+    leftovers = sorted(p.name for p in (FIXTURE_ROOT / TEMPORAL_DB).glob(TEMPORAL_DB + ".*"))
+    if leftovers or entry["walOrShadowFiles"]:
+        die(f"{TEMPORAL_DB}: pending artifacts present: {leftovers}")
+    decoded = decode_database(data, TEMPORAL_DB)
+    decoded["rels"] = read_rels(data, decoded)
+    if entry["reproducibility"]["excludedByteRanges"] != struct_non_reproducible_ranges(decoded,
+                                                                                        data):
+        die(f"{TEMPORAL_DB}: reproducibility exclusions drifted from the shipped geometry")
+    chunk_facts = temporal_chunk_facts(decoded)
+    if entry["chunkFacts"] != json.loads(json.dumps(chunk_facts)):
+        die(f"{TEMPORAL_DB}: recorded chunk facts drifted from the shipped bytes")
+    gaps = temporal_coverage_gaps(chunk_facts, temporal_rows())
+    if gaps:
+        die(f"{TEMPORAL_DB}: coverage gaps: " + "; ".join(gaps))
+    temporal_verify_decode(decoded, data)
+    if (FIXTURE_ROOT / entry["valuesFile"]).read_bytes() != temporal_values_document():
+        die(f"{TEMPORAL_DB}: {entry['valuesFile']} disagrees with the recipe")
+    captures = json.loads((FIXTURE_ROOT / entry["capturesFile"]).read_text())
+    if captures["queries"] != TEMPORAL_API_QUERIES:
+        die(f"{TEMPORAL_DB}: captured queries drifted from the generator")
+    temporal_cross_check(captures)
+
+
+def generate_temporal_only() -> int:
+    """Regenerates only temporal-db and merges its entry and files into the manifest."""
+    target_commit()
+    manifest = json.loads(MANIFEST.read_text())
+    entry = generate_temporal()
+    manifest["databases"][TEMPORAL_DB] = entry
+    files = {rel: rec for rel, rec in manifest["files"].items()
+             if (FIXTURE_ROOT / rel).is_file()}
+    record_tree_files(files)
+    manifest["files"] = files
+    MANIFEST.write_text(json.dumps(manifest, indent=1) + "\n")
+    print(f"generated {TEMPORAL_DB}: {entry['dbFile']['size']} bytes")
+    return 0
+
+
 def generate() -> int:
     binary = oracle_binary()
     identity = verify_oracle(binary)
@@ -6175,6 +6737,7 @@ def generate() -> int:
     int_entry = generate_int(binary, history_dir, tmp_dir)
     floats_entry = generate_floats(binary, history_dir, tmp_dir)
     exact_entry = generate_exact(binary, history_dir, tmp_dir)
+    temporal_entry = generate_temporal()
 
     multi_size = len(db_bytes_by_name["scan-multi-group-db"])
     if multi_size > MULTI_GROUP_SIZE_BUDGET_BYTES:
@@ -6247,6 +6810,7 @@ def generate() -> int:
     databases[INT_DB] = int_entry
     databases[FLOATS_DB] = floats_entry
     databases[EXACT_DB] = exact_entry
+    databases[TEMPORAL_DB] = temporal_entry
 
     manifest = {
         "schema": SCHEMA_ID,
@@ -6444,6 +7008,7 @@ def check() -> int:
     check_int(manifest)
     check_floats(manifest)
     check_exact(manifest)
+    check_temporal(manifest)
 
     budget = manifest["databases"]["scan-multi-group-db"]["sizeBudget"]
     if budget["budgetBytes"] != MULTI_GROUP_SIZE_BUDGET_BYTES:
@@ -6544,7 +7109,7 @@ def main() -> int:
     parser.add_argument("--profile", choices=["stage", "mid-scale"], default="stage",
                         help="stage: the stage fixtures; mid-scale: the shared mid-scale database")
     parser.add_argument("--database", choices=[MSS_DB, LIST_DB, STRUCT_DB, INT_DB, FLOATS_DB,
-                                                  EXACT_DB],
+                                                  EXACT_DB, TEMPORAL_DB],
                         help="regenerate only this database and merge it into the manifest")
     args = parser.parse_args()
     if args.profile == "mid-scale":
@@ -6567,6 +7132,8 @@ def main() -> int:
         return generate_floats_only()
     if args.database == EXACT_DB:
         return generate_exact_only()
+    if args.database == TEMPORAL_DB:
+        return generate_temporal_only()
     return generate()
 
 
@@ -6574,5 +7141,9 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--floats-api-worker"]:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         print(json.dumps(floats_api_worker(json.loads(sys.stdin.read()))))
+        sys.exit(0)
+    if sys.argv[1:] == ["--temporal-build-worker"]:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        print(json.dumps(temporal_build_worker(json.loads(sys.stdin.read()))))
         sys.exit(0)
     sys.exit(main())

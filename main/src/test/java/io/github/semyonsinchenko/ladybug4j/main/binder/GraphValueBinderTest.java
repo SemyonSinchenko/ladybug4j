@@ -32,6 +32,8 @@ class GraphValueBinderTest {
 
   private static final FunctionRegistry REGISTRY = FunctionRegistry.builtIn();
 
+  private static final LogicalType UUID = LogicalType.of(LogicalTypeId.UUID);
+
   private static CatalogSnapshot catalog() {
     CatalogSnapshot base =
         new TestCatalog()
@@ -55,7 +57,10 @@ class GraphValueBinderTest {
                 property("name", LogicalTypeId.INT64))
             // Test catalogs declare only decodable types; the unreadable property is retyped below.
             .node(
-                "T", "id", property("id", LogicalTypeId.INT64), property("ts", LogicalTypeId.INT64))
+                "T",
+                "id",
+                property("id", LogicalTypeId.INT64),
+                property("token", LogicalTypeId.INT64))
             .rel(
                 "KNOWS",
                 "P",
@@ -64,7 +69,21 @@ class GraphValueBinderTest {
                 property("w", LogicalTypeId.INT64))
             .rel("TAGGED", "P", "T")
             .build();
-    return InMemoryTables.withPropertyType(base, "T", "ts", LogicalType.TIMESTAMP);
+    return InMemoryTables.withPropertyType(base, "T", "token", UUID);
+  }
+
+  /** A benchmark-like {@code Person} whose {@code token} property is the catalog-only UUID. */
+  private static CatalogSnapshot personCatalog() {
+    CatalogSnapshot base =
+        new TestCatalog()
+            .node(
+                "Person",
+                "ID",
+                property("ID", LogicalTypeId.INT64),
+                property("firstName", LogicalTypeId.STRING),
+                property("token", LogicalTypeId.INT64))
+            .build();
+    return InMemoryTables.withPropertyType(base, "Person", "token", UUID);
   }
 
   /**
@@ -279,29 +298,28 @@ class GraphValueBinderTest {
     UnsupportedFeatureException failure =
         assertThrows(UnsupportedFeatureException.class, () -> bind("MATCH (t:T) RETURN t"));
     assertEquals("LBJ-binder-unsupported-types", failure.diagnosticId());
-    assertDetail("t value used as projection: property ts has unreadable type TIMESTAMP", failure);
+    assertDetail("t value used as projection: property token has unreadable type UUID", failure);
     // The property is still readable on its own.
     bind("MATCH (t:T) RETURN t.id");
   }
 
   @Test
-  void benchmarkPersonValueFailsOnItsTimestampPropertyWhilePropertiesBind() {
-    CatalogSnapshot benchmark = BinderFixtures.benchmarkSnapshot();
+  void personValueFailsOnItsUuidPropertyWhilePropertiesBind() {
+    CatalogSnapshot people = personCatalog();
     UnsupportedFeatureException failure =
         assertThrows(
             UnsupportedFeatureException.class,
             () ->
                 Binder.bind(
                     BinderFixtures.parse("MATCH (p:Person) RETURN p"),
-                    benchmark,
+                    people,
                     REGISTRY,
                     TestConstants.evaluator()));
     assertEquals("LBJ-binder-unsupported-types", failure.diagnosticId());
-    assertDetail(
-        "p value used as projection: property creationDate has unreadable type TIMESTAMP", failure);
+    assertDetail("p value used as projection: property token has unreadable type UUID", failure);
     Binder.bind(
         BinderFixtures.parse("MATCH (p:Person) RETURN p.firstName"),
-        benchmark,
+        people,
         REGISTRY,
         TestConstants.evaluator());
   }
@@ -342,19 +360,17 @@ class GraphValueBinderTest {
     bind("MATCH (n:P) WHERE n IS NOT NULL RETURN count(*)");
     bind("MATCH (a:P)-[r:KNOWS]->(b:P) WHERE r IS NOT NULL RETURN count(*)");
     assertDetail(
-        "t value used as IS_NOT_NULL operand: property ts has unreadable type TIMESTAMP",
+        "t value used as IS_NOT_NULL operand: property token has unreadable type UUID",
         unsupportedType("MATCH (t:T) WHERE t IS NOT NULL RETURN t.id", catalog()));
     assertDetail(
-        "p value used as IS_NOT_NULL operand: property creationDate has unreadable type"
-            + " TIMESTAMP",
+        "p value used as IS_NOT_NULL operand: property token has unreadable type UUID",
         unsupportedType(
-            "MATCH (p:Person) WHERE p IS NOT NULL RETURN p.firstName",
-            BinderFixtures.benchmarkSnapshot()));
+            "MATCH (p:Person) WHERE p IS NOT NULL RETURN p.firstName", personCatalog()));
     assertDetail(
         "property name combines to STRING but table M declares INT64",
         unsupportedType("MATCH (n:P:M) WHERE n.id = 1 AND n IS NOT NULL RETURN n.id", catalog()));
     assertDetail(
-        "t value used as IS_NOT_NULL operand: property ts",
+        "t value used as IS_NOT_NULL operand: property token",
         unsupportedType("MATCH (t:T) RETURN t.id ORDER BY t IS NOT NULL", catalog()));
     assertDetail(
         "undirected relationship value r used as IS_NOT_NULL operand",

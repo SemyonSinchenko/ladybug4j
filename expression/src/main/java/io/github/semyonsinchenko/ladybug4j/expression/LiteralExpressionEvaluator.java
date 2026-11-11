@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 
 /**
@@ -89,6 +90,7 @@ final class LiteralExpressionEvaluator implements ExpressionEvaluator {
         && type != LogicalTypeId.DOUBLE
         && type != LogicalTypeId.FLOAT
         && type != LogicalTypeId.DATE
+        && !TimestampText.isTimestamp(type)
         && type != LogicalTypeId.STRING
         && type != LogicalTypeId.BOOL) {
       throw new IllegalArgumentException("no literal layout for " + type);

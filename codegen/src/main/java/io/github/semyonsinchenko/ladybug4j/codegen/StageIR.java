@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
 import io.github.semyonsinchenko.ladybug4j.function.NullRule;
 import io.github.semyonsinchenko.ladybug4j.function.SideEffect;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import java.util.ArrayList;
@@ -721,7 +722,7 @@ public final class StageIR {
           .append(i)
           .append(' ')
           .append(column.physicalType())
-          .append(decimalText(column.logicalType()))
+          .append(logicalText(column.logicalType()))
           .append(column.nullable() ? " nullable " : " valid ")
           .append(column.encoding())
           .append(' ')
@@ -762,7 +763,7 @@ public final class StageIR {
           .append(node.inputs())
           .append(" -> ")
           .append(node.physicalType())
-          .append(decimalText(node.logicalType()))
+          .append(logicalText(node.logicalType()))
           .append(node.nullable() ? " nullable " : " valid ")
           .append(node.validitySource())
           .append(' ')
@@ -818,11 +819,16 @@ public final class StageIR {
   }
 
   /**
-   * The precision and scale of a decimal type, which its physical type does not show, for the
-   * canonical form and so the cache key; empty for every other type.
+   * What the physical type does not show, for the canonical form and so the cache key: a decimal's
+   * precision and scale, and a timestamp's unit (change 124), since every timestamp is physical
+   * {@code INT64} and its casts' kernels differ only in their definitions; empty for every other
+   * type.
    */
-  private static String decimalText(LogicalType type) {
-    return type.id() == LogicalTypeId.DECIMAL ? " " + type.toString().replace(" ", "") : "";
+  private static String logicalText(LogicalType type) {
+    if (type.id() == LogicalTypeId.DECIMAL) {
+      return " " + type.toString().replace(" ", "");
+    }
+    return TimestampText.isTimestamp(type.id()) ? " " + type.id() : "";
   }
 
   private static String domain(int domain, Map<Integer, Integer> dense) {

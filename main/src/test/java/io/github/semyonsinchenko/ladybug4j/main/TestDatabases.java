@@ -21,6 +21,13 @@ public final class TestDatabases {
     return ReadOnlyApiTest.bulkDatabase();
   }
 
+  /**
+   * The committed exact-numeric fixture; node table {@code N} has the UINT128 column {@code u_mix}.
+   */
+  public static Path exactNumeric() {
+    return ReadOnlyApiTest.exactNumericDatabase();
+  }
+
   /** Options with {@code threads} workers, a {@code budget}, and a {@code memoryWait}. */
   public static DatabaseOptions options(int threads, long budget, Duration memoryWait) {
     return DatabaseOptions.defaults()

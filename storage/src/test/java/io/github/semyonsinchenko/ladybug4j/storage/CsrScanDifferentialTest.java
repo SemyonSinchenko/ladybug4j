@@ -367,7 +367,7 @@ class CsrScanDifferentialTest {
   }
 
   @Test
-  void unprojectedColumnsOpenNoPagesAndUnsupportedBodiesStayClosed() {
+  void unprojectedColumnsOpenNoPages() {
     try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
       RelTable table = opened.table();
       ScanMetrics.Snapshot plain = accountingFor(table, List.of(0, 1), 1);
@@ -382,16 +382,6 @@ class CsrScanDifferentialTest {
         DataChunk out = outputFor(table, List.of(0, 1));
         unprojected.init(boundVector(0, 1));
         assertEquals(1, unprojected.next(out));
-
-        assertThrows(
-            UnsupportedFeatureException.class,
-            () ->
-                table.scan(
-                    TestReads.snapshot(table),
-                    RelDirection.FWD,
-                    List.of(0, 1, 4),
-                    governor,
-                    scope));
       }
     }
   }
@@ -798,20 +788,47 @@ class CsrScanDifferentialTest {
   }
 
   @Test
-  void timestampPropertyIsRejectedBeforePages() {
+  @SuppressWarnings("unchecked")
+  void timestampPropertyDecodesToTheNativeCapture() {
+    Map<String, Object> capture = null;
+    for (Map<String, Object> candidate :
+        (List<Map<String, Object>>) databaseFacts("csr-scan-db").get("captures")) {
+      if ("knows-timestamp-list-1".equals(candidate.get("label"))) {
+        capture = candidate;
+      }
+    }
+    assertNotNull(capture);
+    List<Object> rows =
+        (List<Object>)
+            ((Map<String, Object>)
+                    NodeScanFixtures.MiniJson.parse(
+                        CsrFixtures.root().resolve((String) capture.get("expectedRowsFile"))))
+                .get("rows");
+    assertEquals(1, rows.size());
+    List<Object> captured = (List<Object>) rows.getFirst();
     try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
       RelTable table = opened.table();
-      UnsupportedFeatureException failure =
-          assertThrows(
-              UnsupportedFeatureException.class,
-              () ->
-                  table.scan(
-                      TestReads.snapshot(table),
-                      RelDirection.FWD,
-                      List.of(0, 1, 4),
-                      governor,
-                      scope));
-      assertEquals("LBJ-storage-rel-table", failure.diagnosticId());
+      assertEquals("ts", table.columnName(4));
+      List<Integer> projection = List.of(0, 1, 4);
+      try (RelTableScanState scan =
+          table.scan(TestReads.snapshot(table), RelDirection.FWD, projection, governor, scope)) {
+        DataChunk out = outputFor(table, projection);
+        scan.init(boundVector(table.srcTableId(), Long.parseLong((String) captured.get(0))));
+        assertEquals(1, scan.next(out));
+        assertEquals(
+            Long.parseLong(((String) captured.get(1)).split(":")[1]),
+            out.vector(1).getId(0).offset());
+        // Native renders a TIMESTAMP as its microseconds since the epoch in UTC.
+        java.time.Instant instant =
+            java.time.LocalDateTime.parse(((String) captured.get(2)).replace(' ', 'T'))
+                .toInstant(java.time.ZoneOffset.UTC);
+        long micros =
+            Math.addExact(
+                Math.multiplyExact(instant.getEpochSecond(), 1_000_000L), instant.getNano() / 1000);
+        assertFalse(out.vector(2).isNull(0));
+        assertEquals(micros, out.vector(2).getLong(0));
+        assertEquals(-1, scan.next(out));
+      }
     }
   }
 

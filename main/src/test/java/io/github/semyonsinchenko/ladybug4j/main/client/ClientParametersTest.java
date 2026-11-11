@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.function.Executable;
@@ -204,6 +205,52 @@ class ClientParametersTest {
     }
   }
 
+  /** Change 124 "Timestamp setters". */
+  @Test
+  void timestampSettersKeepTheirTypes() {
+    try (Database database = benchmark();
+        ClientSession session = ClientSession.over(database);
+        org.apache.arrow.memory.BufferAllocator allocator =
+            new org.apache.arrow.memory.RootAllocator();
+        org.apache.arrow.c.ArrowArrayStream stream =
+            org.apache.arrow.c.ArrowArrayStream.allocateNew(allocator)) {
+      long parameters = session.createParameters();
+      session.setTimestampParameter(parameters, "t", "TIMESTAMP", -1);
+      session.setTimestampParameter(parameters, "n", "TIMESTAMP_NS", Long.MAX_VALUE);
+      session.setTimestampParameter(parameters, "z", "TIMESTAMP_TZ", 0);
+      session.setTimestampParameter(parameters, "s", "TIMESTAMP_SEC", Long.MIN_VALUE);
+      session.setTimestampParameter(parameters, "m", "TIMESTAMP_MS", 1_577_836_800_123L);
+      long handle = session.prepare("RETURN $t, $n, $z, $s, $m", parameters);
+      session.run(handle);
+      session.exportStream(handle, stream.memoryAddress());
+      try (org.apache.arrow.vector.ipc.ArrowReader reader =
+          org.apache.arrow.c.Data.importArrayStream(allocator, stream)) {
+        org.apache.arrow.vector.VectorSchemaRoot root = reader.getVectorSchemaRoot();
+        List<String> types = new java.util.ArrayList<>();
+        for (org.apache.arrow.vector.types.pojo.Field field : root.getSchema().getFields()) {
+          types.add(field.getType().toString());
+        }
+        assertEquals(
+            List.of(
+                "Timestamp(MICROSECOND, null)",
+                "Timestamp(NANOSECOND, null)",
+                "Timestamp(MICROSECOND, UTC)",
+                "Timestamp(SECOND, null)",
+                "Timestamp(MILLISECOND, null)"),
+            types);
+        assertTrue(reader.loadNextBatch());
+        List<Long> values = new java.util.ArrayList<>();
+        for (int c = 0; c < 5; c++) {
+          values.add(((org.apache.arrow.vector.TimeStampVector) root.getVector(c)).get(0));
+        }
+        assertEquals(List.of(-1L, Long.MAX_VALUE, 0L, Long.MIN_VALUE, 1_577_836_800_123L), values);
+      } catch (java.io.IOException failure) {
+        throw new java.io.UncheckedIOException(failure);
+      }
+      session.closeResult(handle);
+    }
+  }
+
   @Test
   void nestedIntegerLeavesExportWithTheirTypes() {
     try (Database database = benchmark();
@@ -329,6 +376,11 @@ class ClientParametersTest {
       fails(
           ClientErrorCodes.INVALID_ARGUMENT,
           () -> session.setStringParameter(parameters, "s", null));
+      for (String typeName : java.util.Arrays.asList("DATE", "TIMESTAMPTZ", "timestamp", null)) {
+        fails(
+            ClientErrorCodes.INVALID_ARGUMENT,
+            () -> session.setTimestampParameter(parameters, "s", typeName, 0));
+      }
       ClientTable rows = result(session, session.prepare("RETURN $s", parameters));
       assertEquals("kept", rows.column("$s").string(0));
     }
@@ -343,6 +395,9 @@ class ClientParametersTest {
       fails(ClientErrorCodes.INVALID_HANDLE, () -> session.run(parameters));
       fails(ClientErrorCodes.INVALID_HANDLE, () -> session.closeResult(parameters));
       fails(ClientErrorCodes.INVALID_HANDLE, () -> session.setInt64Parameter(handle, "x", 1));
+      fails(
+          ClientErrorCodes.INVALID_HANDLE,
+          () -> session.setTimestampParameter(handle, "x", "TIMESTAMP", 1));
       fails(ClientErrorCodes.INVALID_HANDLE, () -> session.prepare("RETURN 1", handle));
       assertEquals(1, session.openParameterSetCount(), "neither handle changed");
       assertEquals(1, session.openHandleCount());

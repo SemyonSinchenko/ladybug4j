@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.function.row.BooleanValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.FixedWidthValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.Utf8Values;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.List;
@@ -26,6 +27,8 @@ import java.util.List;
  *   <li>{@code BOOL}: one byte, 0 or 1;
  *   <li>{@code INT64}: 8 bytes, big-endian with the sign bit flipped;
  *   <li>{@code DATE}: 4 bytes, the int32 days big-endian with the sign bit flipped;
+ *   <li>the timestamp types (change 124): the stored {@code INT64} value, encoded exactly as an
+ *       {@code INT64} key; the key's logical type, not its bytes, tells them apart;
  *   <li>the other integer types and {@code SERIAL} (change 121): the type's byte width, big-endian,
  *       with the sign bit flipped for a signed type and unchanged for an unsigned one;
  *   <li>{@code STRING}: 12 prefix bytes, zero-padded, then one length byte {@code min(length, 13)}.
@@ -61,7 +64,7 @@ final class OrderKeys {
    * The value form of the order-key type {@code logical}, or {@code null} when it is not an
    * order-key type: {@code BOOL}, every integer type from {@code INT8} to {@code UINT64}, {@code
    * SERIAL}, {@code INT128}, {@code UINT128}, {@code DECIMAL} (the form of its physical type),
-   * {@code DOUBLE}, {@code FLOAT}, {@code DATE} and {@code STRING}.
+   * {@code DOUBLE}, {@code FLOAT}, {@code DATE}, the timestamp types and {@code STRING}.
    */
   static ValueForm formOf(LogicalType logical) {
     if (logical.id() == LogicalTypeId.DECIMAL) {
@@ -94,6 +97,10 @@ final class OrderKeys {
     }
     if (type == LogicalTypeId.DATE) {
       return ValueForm.FIXED_4;
+    }
+    if (TimestampText.isTimestamp(type)) {
+      // The five timestamp types are physical INT64 and order numerically over the stored value.
+      return ValueForm.FIXED_8;
     }
     if (type == LogicalTypeId.STRING) {
       return ValueForm.UTF8;

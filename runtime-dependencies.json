@@ -1,6 +1,6 @@
 {
   "schema": "ladybug4j.runtime-dependencies/1",
-  "fat-jar-budget-bytes": 11796480,
+  "fat-jar-budget-bytes": 12582912,
   "artifacts": [
     {
       "module": "com.fasterxml.jackson.core:jackson-annotations",

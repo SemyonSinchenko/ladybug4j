@@ -15,7 +15,7 @@ import pyarrow.compute as pc
 import pyarrow.csv as pa_csv
 import pyarrow.ipc as pa_ipc
 
-from ._values import finite_or_text, graph_kind, graph_text, json_ready
+from ._values import finite_or_text, graph_kind, graph_text, json_ready, python_values
 
 FORMATS = ("table", "csv", "json", "arrow")
 
@@ -25,12 +25,12 @@ def _text(column: pa.ChunkedArray, field: pa.Field | None = None) -> list[str | 
     relationship and path values and their lists in the native shell form."""
     kind = graph_kind(field)
     if kind is not None:
-        return [None if value is None else graph_text(value, kind) for value in column.to_pylist()]
+        return [None if value is None else graph_text(value, kind) for value in python_values(column)]
     try:
         return pc.cast(column, pa.large_string()).to_pylist()
     except (pa.ArrowNotImplementedError, pa.ArrowInvalid):
         # Nested values, such as internal IDs, have no Arrow cast to string.
-        return [None if value is None else json.dumps(value, ensure_ascii=False, default=str) for value in column.to_pylist()]
+        return [None if value is None else json.dumps(value, ensure_ascii=False, default=str) for value in python_values(column)]
 
 
 def write_table(table: pa.Table, out: BinaryIO) -> None:
@@ -65,7 +65,7 @@ def _json_column(column: pa.ChunkedArray, field: pa.Field) -> list[object]:
     if graph_kind(field) is not None:
         # A node, relationship or path value is an object keyed by field name; a list of them is
         # an array of such objects.
-        return [json_ready(value) for value in column.to_pylist()]
+        return [json_ready(value) for value in python_values(column)]
     kind = column.type
     if pa.types.is_boolean(kind) or pa.types.is_integer(kind) or pa.types.is_string(kind) or pa.types.is_large_string(kind):
         return column.to_pylist()

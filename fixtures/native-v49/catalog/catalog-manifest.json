@@ -8285,6 +8285,18 @@
     "exact-types-schema-only-db/native-table-info-T.csv": {
       "sha256": "38553082767456a59acf883f34ba666016b9abd3f87464235c61cad08e02a230",
       "size": 283
+    },
+    "temporal-types-schema-only-db/catalog.bin": {
+      "sha256": "d48a849a7c2992872e03eea81b0955b02bbec39b9a7c737a5d98462952bca794",
+      "size": 4096
+    },
+    "temporal-types-schema-only-db/metadata.bin": {
+      "sha256": "229778d85adc4b992df37150c17052f5fcad7677828c118eeb5325c06c056fd9",
+      "size": 8192
+    },
+    "temporal-types-schema-only-db/native-table-info-T.csv": {
+      "sha256": "1b1bfeb6ff8f64393ce8e25eb943e80ecc1d0ba6230e00868854c52c51a525ea",
+      "size": 143
     }
   },
   "notes": [
@@ -8682,6 +8694,57 @@
       ],
       "exitCode": 0,
       "file": "exact-types-schema-only-db/native-table-info-T.csv"
+    }
+  },
+  "temporalTypes": {
+    "database": "temporal-types-schema-only-db",
+    "description": "the temporal binder schema: one node table T with a SERIAL primary key, a DATE property, a property of every timestamp type (one declared as TIMESTAMP_S), and INT64 and STRING properties, with no rows",
+    "statements": [
+      "CREATE NODE TABLE T(id SERIAL, i64 INT64, str STRING, d DATE, ts TIMESTAMP, sec TIMESTAMP_SEC, s TIMESTAMP_S, ms TIMESTAMP_MS, ns TIMESTAMP_NS, tz TIMESTAMP_TZ, PRIMARY KEY(id));"
+    ],
+    "header": {
+      "storageVersion": 49,
+      "catalogStart": 1,
+      "catalogNumPages": 1,
+      "metadataStart": 2,
+      "metadataNumPages": 2,
+      "databaseId": "40ebd263efdb76b21c48a3dac34d0927",
+      "headerFormatVersion": 2,
+      "dataFileNumPages": 4,
+      "fileSize": 16384,
+      "filePages": 4,
+      "trailingStalePages": 0,
+      "dataFileNumPagesField": "u32 at offset 45; page-zero bytes 49+ are stale uninitialized bytes and must not be decoded"
+    },
+    "dbFile": {
+      "size": 16384,
+      "sha256": "02b2a50d8f95cfaadba44d7362f993d2673b926b590d03cb930ed5bb78780050"
+    },
+    "walOrShadowFiles": [],
+    "table": "T",
+    "nativeTypeNames": {
+      "id": "SERIAL",
+      "i64": "INT64",
+      "str": "STRING",
+      "d": "DATE",
+      "ts": "TIMESTAMP",
+      "sec": "TIMESTAMP_SEC",
+      "s": "TIMESTAMP_SEC",
+      "ms": "TIMESTAMP_MS",
+      "ns": "TIMESTAMP_NS",
+      "tz": "TIMESTAMP_TZ"
+    },
+    "nativeCapture": {
+      "statement": "CALL table_info('T') RETURN name, type;",
+      "cliFlags": [
+        "-m",
+        "csv",
+        "-s",
+        "-b",
+        "-r"
+      ],
+      "exitCode": 0,
+      "file": "temporal-types-schema-only-db/native-table-info-T.csv"
     }
   }
 }

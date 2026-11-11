@@ -85,11 +85,13 @@ final class SyntheticScanTable {
     DICTIONARY,
   }
 
-  /** The TIMESTAMP logical type frame: decodes as a frame but has no supported value body. */
-  static final LogicalTypeFrame TIMESTAMP_TYPE =
+  /** The UUID logical type frame: decodes as a frame but has no supported value body. */
+  static final LogicalTypeFrame UUID_TYPE =
       LogicalTypeFrame.scalar(
           new SerializedLogicalType(
-              35, PhysicalTypeId.INT64.nativeCode(), SerializedLogicalType.CATEGORY_INTERNAL));
+              LogicalTypeId.UUID.nativeCode(),
+              PhysicalTypeId.INT128.nativeCode(),
+              SerializedLogicalType.CATEGORY_INTERNAL));
 
   private final String tableName;
   private final long tableId;
@@ -648,14 +650,16 @@ final class SyntheticScanTable {
       case INT16, UINT16 -> 2;
       case INT32, UINT32 -> 4;
       case INT64, UINT64 -> 8;
+      case INT128 -> 16;
       default -> throw new IllegalStateException("unsupported synthetic physical type " + type);
     };
   }
 
+  /** The low {@code width} bytes of {@code value}, sign-extended past 8 bytes. */
   private static byte[] longBytes(long value, int width) {
     byte[] out = new byte[width];
     for (int i = 0; i < width; i++) {
-      out[i] = (byte) (value >>> (8 * i));
+      out[i] = (byte) (i < Long.BYTES ? value >>> (8 * i) : value >> 63);
     }
     return out;
   }

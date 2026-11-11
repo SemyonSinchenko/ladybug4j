@@ -136,7 +136,7 @@ The default-deny dependency-edge table SHALL preserve these invariants: `common`
 Every decision whether Ladybug4j supports a logical type SHALL read the support class of that type's row in the contract logical type table. No module SHALL keep its own set, switch, or range of supported or known type codes. The binder SHALL accept an operation over a type only when the class is `QUERY`, and the column decoder SHALL decode a column only when the class is `SCAN` or `QUERY`.
 
 #### Scenario: Binder rejects a type the table does not mark QUERY
-- **WHEN** a query compares, projects, or calls a function over a `TIMESTAMP` property, whose class is `CATALOG`
+- **WHEN** a query compares, projects, or calls a function over a `UUID` property, whose class is `CATALOG`
 - **THEN** binding fails with the stable `LBJ-binder-unsupported-types` diagnostic, with the same text as before this change
 
 #### Scenario: Column decoder agrees with the table

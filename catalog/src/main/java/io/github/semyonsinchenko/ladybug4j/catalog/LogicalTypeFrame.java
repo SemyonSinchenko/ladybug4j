@@ -60,8 +60,9 @@ public record LogicalTypeFrame(SerializedLogicalType identity, LogicalType type)
   }
 
   /**
-   * Whether this reader materializes values of the type. {@code TIMESTAMP} and {@code JSON} decode
-   * as frames but stay value-unsupported this stage.
+   * Whether the shared W0 value vocabulary materializes values of the type; only {@code INT64} and
+   * {@code STRING} do. Column scans decide by the contract type table instead, so a type that is
+   * value-unsupported here, such as {@code DATE} or {@code TIMESTAMP}, may still be scanned.
    */
   public boolean isValueSupported() {
     return identity.decodableValueBody();

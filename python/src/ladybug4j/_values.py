@@ -21,6 +21,120 @@ _KINDS = {b"node": "node", b"rel": "rel", b"path": "path"}
 _LIST_KINDS = {"node": "node list", "rel": "rel list"}
 
 
+_NAIVE_EPOCH = datetime.datetime(1970, 1, 1)
+_UTC_EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
+_MICROSECOND = datetime.timedelta(microseconds=1)
+_INT64_BITS = 1 << 64
+_MICROS_PER_DAY = 86_400_000_000
+_MICROS_PER_UNIT = {"s": 1_000_000, "ms": 1_000, "us": 1}
+
+
+def timestamp_text(value: int, arrow_type: pa.TimestampType) -> str:
+    """Native Ladybug's text of a timestamp's integer count in ``arrow_type``'s unit, such as
+    ``2020-01-01 00:00:00.5`` or ``1970-01-01 00:00:00+00`` for a ``UTC`` timestamp.
+
+    It works for every stored value, which ``datetime`` cannot hold. As native ``v0.22.1`` prints
+    them: nanoseconds are truncated to microseconds, seconds and milliseconds are scaled to
+    microseconds with 64-bit two's-complement wraparound, the date floors by day, a year before 1
+    prints as ``1 - year`` followed by `` (BC)`` after the date, and the fraction drops trailing
+    zeros::
+
+        >>> timestamp_text(1500, pa.timestamp("ns"))
+        '1970-01-01 00:00:00.000001'
+    """
+    unit = arrow_type.unit
+    if unit == "ns":
+        micros = abs(value) // 1000 * (1 if value >= 0 else -1)
+    else:
+        micros = (value * _MICROS_PER_UNIT[unit] + (1 << 63)) % _INT64_BITS - (1 << 63)
+    days, time = divmod(micros, _MICROS_PER_DAY)
+    seconds, fraction = divmod(time, 1_000_000)
+    text = f"{_date_text(days)} {seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
+    if fraction:
+        text += "." + f"{fraction:06d}".rstrip("0")
+    return text + ("+00" if arrow_type.tz is not None else "")
+
+
+def _date_text(days: int) -> str:
+    """Native's text of a day count since 1970-01-01 in the proleptic Gregorian calendar."""
+    shifted = days + 719_468  # days from 0000-03-01
+    era, day_of_era = divmod(shifted, 146_097)
+    year_of_era = (day_of_era - day_of_era // 1460 + day_of_era // 36_524 - day_of_era // 146_096) // 365
+    day_of_year = day_of_era - (365 * year_of_era + year_of_era // 4 - year_of_era // 100)
+    month_index = (5 * day_of_year + 2) // 153
+    day = day_of_year - (153 * month_index + 2) // 5 + 1
+    month = month_index + 3 if month_index < 10 else month_index - 9
+    year = year_of_era + era * 400 + (1 if month <= 2 else 0)
+    if year <= 0:
+        return f"{1 - year:04d}-{month:02d}-{day:02d} (BC)"
+    return f"{year:04d}-{month:02d}-{day:02d}"
+
+
+def _has_timestamp(arrow_type: pa.DataType) -> bool:
+    if pa.types.is_timestamp(arrow_type):
+        return True
+    return any(_has_timestamp(arrow_type.field(index).type) for index in range(arrow_type.num_fields))
+
+
+def python_values(array: pa.Array | pa.ChunkedArray) -> list[object]:
+    """The values of ``array`` as Python objects, like ``array.to_pylist()``, but with every
+    timestamp, also inside lists, structs and nodes, as Ladybug's own text.
+
+    Unlike ``to_pylist()``, this works for every stored timestamp, including years before 1 or
+    after 9999 and nanoseconds, which ``datetime`` cannot hold::
+
+        >>> python_values(table.column("t"))
+        ['2020-01-01 00:00:00.5', '0001-01-01 (BC) 00:00:00', None]
+    """
+    if isinstance(array, pa.ChunkedArray):
+        return [value for chunk in array.chunks for value in python_values(chunk)]
+    arrow_type = array.type
+    if not _has_timestamp(arrow_type):
+        return array.to_pylist()
+    if pa.types.is_timestamp(arrow_type):
+        counts = array.view(pa.int64()).to_pylist()
+        return [None if count is None else timestamp_text(count, arrow_type) for count in counts]
+    if pa.types.is_union(arrow_type):
+        return _union_values(array)
+    valid = array.is_valid().to_pylist()
+    if pa.types.is_struct(arrow_type):
+        names = [arrow_type.field(index).name for index in range(arrow_type.num_fields)]
+        children = [python_values(array.field(index)) for index in range(arrow_type.num_fields)]
+        return [
+            dict(zip(names, (child[row] for child in children))) if valid[row] else None
+            for row in range(len(array))
+        ]
+    if pa.types.is_fixed_size_list(arrow_type):
+        size = arrow_type.list_size
+        elements = python_values(array.values.slice(array.offset * size, len(array) * size))
+        return [elements[row * size : (row + 1) * size] if valid[row] else None for row in range(len(array))]
+    # A list, large list or map: offsets into the child, which is read only over their range.
+    offsets = array.offsets.to_pylist()
+    elements = python_values(array.values.slice(offsets[0], offsets[-1] - offsets[0]))
+    if pa.types.is_map(arrow_type):
+        elements = [(entry["key"], entry["value"]) for entry in elements]
+    return [
+        elements[offsets[row] - offsets[0] : offsets[row + 1] - offsets[0]] if valid[row] else None
+        for row in range(len(array))
+    ]
+
+
+def _union_values(array: pa.UnionArray) -> list[object]:
+    """Each row's member value; a dense union addresses its member through its offsets, a sparse
+    one by row."""
+    # pyarrow's type_codes and offsets ignore a slice's offset; read the buffers from their start.
+    start, end = array.offset, array.offset + len(array)
+    buffers = array.buffers()
+    codes = pa.Array.from_buffers(pa.int8(), end, [None, buffers[1]]).to_pylist()[start:]
+    child_of = {code: index for index, code in enumerate(array.type.type_codes)}
+    members = [python_values(array.field(index)) for index in range(array.type.num_fields)]
+    if array.type.mode == "dense":
+        positions = pa.Array.from_buffers(pa.int32(), end, [None, buffers[2]]).to_pylist()[start:]
+    else:
+        positions = list(range(start, end))
+    return [members[child_of[code]][position] for code, position in zip(codes, positions)]
+
+
 def graph_kind(field: pa.Field | None) -> str | None:
     """``"node"``, ``"rel"`` or ``"path"`` for a field of those values, ``"node list"`` or
     ``"rel list"`` for a list field of node or relationship values, else ``None``; an entry with
@@ -108,7 +222,12 @@ def _text(value: object) -> str:
         if all(isinstance(entry, tuple) and len(entry) == 2 for entry in value) and value:
             return "{" + ", ".join(f"{_text(k)}={_text(v)}" for k, v in value) + "}"
         return "[" + ",".join(_text(element) for element in value) + "]"
-    if isinstance(value, (datetime.date, datetime.datetime)):
+    if isinstance(value, datetime.datetime):
+        # A timestamp read through to_pylist(); python_values gives every timestamp as text.
+        if value.utcoffset() is None:
+            return timestamp_text((value - _NAIVE_EPOCH) // _MICROSECOND, pa.timestamp("us"))
+        return timestamp_text((value - _UTC_EPOCH) // _MICROSECOND, pa.timestamp("us", "UTC"))
+    if isinstance(value, datetime.date):
         return value.isoformat()
     if isinstance(value, float):
         return _fixed(value)

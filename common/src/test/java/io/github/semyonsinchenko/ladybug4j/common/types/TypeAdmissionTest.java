@@ -30,6 +30,9 @@ class TypeAdmissionTest {
       id ->
           id == LogicalTypeId.FLOAT || id == LogicalTypeId.DOUBLE ? TypeSupport.SCAN : id.support();
 
+  /** A catalog-only type, the stable example of a type no query may read. */
+  private static final LogicalType UUID = LogicalType.of(LogicalTypeId.UUID);
+
   private static final LogicalType STRUCT_A_INT64 =
       LogicalType.struct(List.of(new LogicalType.StructField("a", LogicalType.INT64)));
 
@@ -160,8 +163,7 @@ class TypeAdmissionTest {
                 LogicalType.decimal(18, 2),
                 LogicalType.of(LogicalTypeId.INT128),
                 LogicalType.of(LogicalTypeId.UINT128))));
-    for (LogicalTypeId unreadable :
-        List.of(LogicalTypeId.TIMESTAMP, LogicalTypeId.TIMESTAMP_TZ, LogicalTypeId.UUID)) {
+    for (LogicalTypeId unreadable : List.of(LogicalTypeId.INTERVAL, LogicalTypeId.UUID)) {
       LogicalType property = LogicalType.of(unreadable);
       LogicalType type = node(property);
       assertFalse(TypeAdmission.isQueryAdmitted(type), unreadable.name());
@@ -172,11 +174,11 @@ class TypeAdmissionTest {
       assertTrue(path.contains(unreadable.name()), path);
     }
     assertEquals(
-        "field p3: TIMESTAMP is not a value property type in NODE",
-        TypeAdmission.firstRejectionPath(node(LogicalType.INT64, LogicalType.TIMESTAMP)));
+        "field p3: UUID is not a value property type in NODE",
+        TypeAdmission.firstRejectionPath(node(LogicalType.INT64, UUID)));
     assertEquals(
-        "field p4: TIMESTAMP is not a value property type in REL",
-        TypeAdmission.firstRejectionPath(rel(LogicalType.TIMESTAMP)));
+        "field p4: UUID is not a value property type in REL",
+        TypeAdmission.firstRejectionPath(rel(UUID)));
     assertEquals(
         "field p2: FLOAT is not a query type in NODE",
         TypeAdmission.firstRejectionPath(
@@ -289,11 +291,11 @@ class TypeAdmissionTest {
       assertNull(TypeAdmission.firstRejectionPath(type), type.toString());
     }
     assertFalse(TypeAdmission.isGraphList(LogicalType.list(LogicalType.INT64)));
-    LogicalType timestampNodes = LogicalType.list(node(LogicalType.TIMESTAMP));
-    assertFalse(TypeAdmission.isQueryAdmitted(timestampNodes));
+    LogicalType uuidNodes = LogicalType.list(node(UUID));
+    assertFalse(TypeAdmission.isQueryAdmitted(uuidNodes));
     assertEquals(
-        "list element: field p2: TIMESTAMP is not a value property type in NODE[]",
-        TypeAdmission.firstRejectionPath(timestampNodes));
+        "list element: field p2: UUID is not a value property type in NODE[]",
+        TypeAdmission.firstRejectionPath(uuidNodes));
   }
 
   @Test
@@ -323,14 +325,14 @@ class TypeAdmissionTest {
     assertTrue(
         TypeAdmission.firstRejectionPath(reversed).startsWith("path value field 0 is _RELS"),
         TypeAdmission.firstRejectionPath(reversed));
-    LogicalType timestampNodes = LogicalType.recursiveRel(node(LogicalType.TIMESTAMP), rel());
+    LogicalType uuidNodes = LogicalType.recursiveRel(node(UUID), rel());
     assertEquals(
-        "field _NODES: list element: field p2: TIMESTAMP is not a value property type in"
+        "field _NODES: list element: field p2: UUID is not a value property type in"
             + " RECURSIVE_REL",
-        TypeAdmission.firstRejectionPath(timestampNodes));
-    assertEquals(LogicalType.TIMESTAMP, TypeAdmission.firstNonQuery(timestampNodes));
+        TypeAdmission.firstRejectionPath(uuidNodes));
+    assertEquals(UUID, TypeAdmission.firstNonQuery(uuidNodes));
     LogicalType listOfPaths = LogicalType.list(recursiveRel());
-    for (LogicalType type : List.of(fieldless, reversed, timestampNodes, listOfPaths)) {
+    for (LogicalType type : List.of(fieldless, reversed, uuidNodes, listOfPaths)) {
       assertFalse(TypeAdmission.isQueryAdmitted(type), type.toString());
       assertFalse(TypeAdmission.isStorageReadable(type), type.toString());
     }
@@ -402,12 +404,35 @@ class TypeAdmissionTest {
             LogicalType.list(LogicalType.REL),
             LogicalType.struct(List.of(new LogicalType.StructField("n", LogicalType.NODE))),
             LogicalType.union(List.of(new LogicalType.StructField("n", LogicalType.REL))),
-            LogicalType.list(LogicalType.TIMESTAMP),
-            LogicalType.struct(
-                List.of(new LogicalType.StructField("id", LogicalType.of(LogicalTypeId.UUID)))))) {
+            LogicalType.list(UUID),
+            LogicalType.struct(List.of(new LogicalType.StructField("id", UUID))))) {
       assertFalse(TypeAdmission.isQueryAdmitted(type), type.toString());
       assertFalse(TypeAdmission.isStorageReadable(type), type.toString());
       assertTrue(TypeAdmission.firstNonQuery(type) != null, type.toString());
+    }
+  }
+
+  /** Change 124: "Timestamp property fields" and "Timestamp leaves in nested shapes". */
+  @Test
+  void timestampPropertyFieldsAndNestedLeavesAreAdmitted() {
+    LogicalType node =
+        node(LogicalType.of(LogicalTypeId.TIMESTAMP), LogicalType.of(LogicalTypeId.TIMESTAMP_TZ));
+    LogicalType rel = rel(LogicalType.of(LogicalTypeId.TIMESTAMP_NS));
+    for (LogicalType value : List.of(node, rel)) {
+      assertTrue(TypeAdmission.isQueryAdmitted(value), value.toString());
+      assertNull(TypeAdmission.firstRejectionPath(value), value.toString());
+    }
+    for (LogicalType type :
+        List.of(
+            LogicalType.list(LogicalType.of(LogicalTypeId.TIMESTAMP)),
+            LogicalType.array(LogicalType.of(LogicalTypeId.TIMESTAMP_NS), 2),
+            LogicalType.struct(
+                List.of(
+                    new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.TIMESTAMP_TZ)),
+                    new LogicalType.StructField("b", LogicalType.of(LogicalTypeId.TIMESTAMP_SEC)))),
+            LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.TIMESTAMP_MS)))) {
+      assertTrue(TypeAdmission.isQueryAdmitted(type), type.toString());
+      assertNull(TypeAdmission.firstNonQuery(type), type.toString());
     }
   }
 

@@ -76,6 +76,11 @@ class ColumnTypeSupportTest {
             LogicalTypeId.INT128,
             LogicalTypeId.UINT128,
             LogicalTypeId.DECIMAL,
+            LogicalTypeId.TIMESTAMP,
+            LogicalTypeId.TIMESTAMP_SEC,
+            LogicalTypeId.TIMESTAMP_MS,
+            LogicalTypeId.TIMESTAMP_NS,
+            LogicalTypeId.TIMESTAMP_TZ,
             LogicalTypeId.LIST,
             LogicalTypeId.ARRAY,
             LogicalTypeId.STRUCT,
@@ -95,6 +100,7 @@ class ColumnTypeSupportTest {
     for (LogicalType readable :
         List.of(
             LogicalType.list(LogicalType.of(LogicalTypeId.INT32)),
+            LogicalType.list(LogicalType.of(LogicalTypeId.TIMESTAMP_NS)),
             LogicalType.list(LogicalType.list(LogicalType.STRING)),
             LogicalType.array(LogicalType.list(LogicalType.DATE), 2),
             LogicalType.list(LogicalType.array(LogicalType.BOOL, 3)))) {
@@ -114,14 +120,15 @@ class ColumnTypeSupportTest {
     }
     for (LogicalType refused :
         List.of(
-            LogicalType.list(LogicalType.TIMESTAMP),
             LogicalType.list(LogicalType.of(LogicalTypeId.UUID)),
-            LogicalType.struct(List.of(new LogicalType.StructField("a", LogicalType.TIMESTAMP))),
-            LogicalType.map(LogicalType.STRING, LogicalType.TIMESTAMP),
+            LogicalType.list(LogicalType.of(LogicalTypeId.INTERVAL)),
+            LogicalType.struct(
+                List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.UUID)))),
+            LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.UUID)),
             LogicalType.union(
                 List.of(
                     new LogicalType.StructField("a", LogicalType.INT64),
-                    new LogicalType.StructField("b", LogicalType.TIMESTAMP))))) {
+                    new LogicalType.StructField("b", LogicalType.of(LogicalTypeId.UUID)))))) {
       UnsupportedFeatureException e =
           assertThrows(
               UnsupportedFeatureException.class,

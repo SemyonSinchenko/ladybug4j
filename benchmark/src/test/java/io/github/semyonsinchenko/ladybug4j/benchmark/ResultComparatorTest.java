@@ -5,6 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.benchmark.ResultComparator.Expected;
 import io.github.semyonsinchenko.ladybug4j.benchmark.ResultComparator.OrderKey;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultBatches;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultHolder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -193,5 +197,44 @@ class ResultComparatorTest {
     assertEquals("1000124.500000", ResultComparator.renderDouble(1000124.5));
     assertEquals("0.100000", ResultComparator.renderDouble(0.1));
     assertEquals("-0.000000", ResultComparator.renderDouble(-0.0));
+  }
+
+  /** Change 124: timestamps render as native's value text, wrapped where native wraps. */
+  @Test
+  void timestampsRenderAsNativePrintsThem() {
+    ResultHolder holder = ResultBatches.holder(1L << 20);
+    List<LogicalTypeId> types =
+        List.of(
+            LogicalTypeId.TIMESTAMP,
+            LogicalTypeId.TIMESTAMP_SEC,
+            LogicalTypeId.TIMESTAMP_MS,
+            LogicalTypeId.TIMESTAMP_NS,
+            LogicalTypeId.TIMESTAMP_TZ);
+    List<Object[]> columns =
+        List.of(
+            new Long[] {-1L, null},
+            new Long[] {Long.MAX_VALUE, null},
+            new Long[] {1577836800123L, null},
+            new Long[] {1500L, null},
+            new Long[] {0L, null});
+    List<ResultBatch> batches =
+        ResultBatches.of(List.of("ts", "sec", "ms", "ns", "tz"), types, List.of(columns), holder);
+    try (ResultBatch batch = batches.getFirst()) {
+      List<String> rendered = new ArrayList<>();
+      for (int c = 0; c < types.size(); c++) {
+        rendered.add(ResultComparator.render(batch, 0, c));
+        assertEquals(null, ResultComparator.render(batch, 1, c));
+      }
+      assertEquals(
+          List.of(
+              "1969-12-31 23:59:59.999999",
+              "1969-12-31 23:59:59",
+              "2020-01-01 00:00:00.123",
+              "1970-01-01 00:00:00.000001",
+              "1970-01-01 00:00:00+00"),
+          rendered);
+    } finally {
+      holder.release();
+    }
   }
 }

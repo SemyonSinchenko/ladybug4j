@@ -2,7 +2,9 @@ package io.github.semyonsinchenko.ladybug4j.main.client;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import io.github.semyonsinchenko.ladybug4j.main.Connection;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
@@ -360,6 +362,39 @@ public final class ClientSession implements AutoCloseable {
   public void setDateParameter(long parameters, String name, int days) {
     resolveParameters(parameters)
         .set(name, values -> values.withDate(name, LocalDate.ofEpochDay(days)));
+  }
+
+  /**
+   * Sets {@code name} to a value of the timestamp type {@code typeName} in {@code parameters},
+   * replacing any value: {@code value} is the count since 1970-01-01 00:00:00 (UTC for {@code
+   * TIMESTAMP_TZ}) in the type's unit, microseconds for {@code TIMESTAMP} and {@code TIMESTAMP_TZ},
+   * seconds, milliseconds or nanoseconds for {@code TIMESTAMP_SEC}, {@code TIMESTAMP_MS} and {@code
+   * TIMESTAMP_NS}.
+   *
+   * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a type name that is not
+   *     one of those five, such as {@code DATE} or {@code TIMESTAMPTZ}; the set is unchanged
+   */
+  public void setTimestampParameter(long parameters, String name, String typeName, long value) {
+    ParameterSet set = resolveParameters(parameters);
+    LogicalTypeId type = timestampType(typeName);
+    if (type == null) {
+      throw new ClientException(
+          ClientErrorCodes.INVALID_ARGUMENT,
+          "the type of parameter " + name + " is " + typeName + ", which is not a timestamp type");
+    }
+    set.set(name, values -> values.withTimestamp(name, type, value));
+  }
+
+  private static LogicalTypeId timestampType(String typeName) {
+    if (typeName == null) {
+      return null;
+    }
+    for (LogicalTypeId type : LogicalTypeId.values()) {
+      if (type.name().equals(typeName) && TimestampText.isTimestamp(type)) {
+        return type;
+      }
+    }
+    return null;
   }
 
   /**

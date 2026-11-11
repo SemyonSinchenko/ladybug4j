@@ -206,8 +206,8 @@ class CapabilitiesTest {
     }
     // Change 121 adds the comparison, arithmetic and cast kernels of every integer width; change
     // 122 the 61 floating comparison, arithmetic and cast kernels (^ is a scalar-only kernel);
-    // change 123 the 227 INT128, UINT128 and decimal kernels.
-    assertEquals(473, checked);
+    // change 123 the 227 INT128, UINT128 and decimal kernels; change 124 the 26 temporal casts.
+    assertEquals(499, checked);
   }
 
   @Test

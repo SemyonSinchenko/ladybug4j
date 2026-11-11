@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.benchmark;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -234,8 +235,9 @@ final class ResultComparator {
 
   /**
    * The value at ({@code row}, {@code column}) as the native value printer renders it, or null for
-   * NULL: DATE in ISO form, BOOL as {@code True}/{@code False}, DOUBLE with {@code %f}, an internal
-   * ID as {@code table:offset}, integers in decimal.
+   * NULL: DATE in ISO form, a timestamp as native's value text ({@code TimestampText}, wrapped as
+   * native wraps an extreme SEC or MS value), BOOL as {@code True}/{@code False}, DOUBLE with
+   * {@code %f}, an internal ID as {@code table:offset}, integers in decimal.
    *
    * @throws IllegalArgumentException for a column type no workload query returns, whose native
    *     rendering is not pinned
@@ -252,6 +254,8 @@ final class ResultComparator {
       case INT128 -> batch.getBigInteger(row, column).toString();
       case DOUBLE -> renderDouble(batch.getDouble(row, column));
       case DATE -> LocalDate.ofEpochDay(batch.getLong(row, column)).toString();
+      case TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS, TIMESTAMP_TZ ->
+          TimestampText.format(batch.columnType(column), batch.getLong(row, column));
       case STRING -> batch.getString(row, column);
       case INTERNAL_ID -> {
         InternalId id = batch.getInternalId(row, column);
@@ -262,11 +266,6 @@ final class ResultComparator {
           REL,
           RECURSIVE_REL,
           FLOAT,
-          TIMESTAMP,
-          TIMESTAMP_SEC,
-          TIMESTAMP_MS,
-          TIMESTAMP_NS,
-          TIMESTAMP_TZ,
           INTERVAL,
           DECIMAL,
           UINT128,

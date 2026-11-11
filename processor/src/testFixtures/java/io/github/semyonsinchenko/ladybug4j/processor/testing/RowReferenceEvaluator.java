@@ -38,14 +38,15 @@ import java.util.Set;
  * <p>Values are {@code Long} ({@code INT64}), {@link Int} (every other integer type, {@code
  * SERIAL}, {@code INT128} and {@code UINT128} included, with its exact value), {@link BigDecimal}
  * ({@code DECIMAL(p, s)}, at scale {@code s}; the precision is the expression's type), {@code
- * Double} ({@code DOUBLE}), {@code Float} ({@code FLOAT}), {@link Date}, {@code Boolean}, {@link
- * Str} (UTF-8 bytes), {@link InternalId}, a {@code List} of such values ({@code LIST}, {@code
- * ARRAY}, and a {@code MAP}'s key-value structs), a {@code NestedTestValues.Struct} ({@code
- * STRUCT}), a {@code NestedTestValues.Union} ({@code UNION}), or {@code null}. List, struct, map
- * and union functions and their comparisons call the same per-value definitions as the generated
- * kernels over one-row vectors ({@link ListReference}). A row maps unique names to values; an
- * expression whose unique name is in the row is read, not evaluated, as native reads an expression
- * already computed into the schema.
+ * Double} ({@code DOUBLE}), {@code Float} ({@code FLOAT}), {@link Date}, {@link Timestamp} (each
+ * timestamp type, cast by {@link TemporalReference}), {@code Boolean}, {@link Str} (UTF-8 bytes),
+ * {@link InternalId}, a {@code List} of such values ({@code LIST}, {@code ARRAY}, and a {@code
+ * MAP}'s key-value structs), a {@code NestedTestValues.Struct} ({@code STRUCT}), a {@code
+ * NestedTestValues.Union} ({@code UNION}), or {@code null}. List, struct, map and union functions
+ * and their comparisons call the same per-value definitions as the generated kernels over one-row
+ * vectors ({@link ListReference}). A row maps unique names to values; an expression whose unique
+ * name is in the row is read, not evaluated, as native reads an expression already computed into
+ * the schema.
  */
 public final class RowReferenceEvaluator {
 
@@ -69,6 +70,12 @@ public final class RowReferenceEvaluator {
 
   /** A {@code DATE} day count. */
   public record Date(int days) {}
+
+  /**
+   * A value of a timestamp type: its count since 1970-01-01 00:00:00 UTC in the type's unit (µs for
+   * {@code TIMESTAMP} and {@code TIMESTAMP_TZ}, s, ms or ns for the others).
+   */
+  public record Timestamp(LogicalTypeId type, long value) {}
 
   /**
    * A value of an integer type other than {@code INT64}: the type and the exact value. Its
@@ -129,6 +136,7 @@ public final class RowReferenceEvaluator {
       case BoundValue.DoubleValue d -> d.value();
       case BoundValue.FloatValue f -> f.value();
       case BoundValue.DateValue d -> new Date(d.days());
+      case BoundValue.TimestampValue t -> new Timestamp(t.type(), t.value());
       case BoundValue.StringValue s -> new Str(s.value().copyBytes());
       case BoundValue.StringListValue s -> {
         List<Object> values = new ArrayList<>(s.values().size());
@@ -498,6 +506,15 @@ public final class RowReferenceEvaluator {
         Object operand = evaluate(child, row);
         return operand == null ? null : ExactReference.cast(operand, child.type(), function.type());
       }
+      case CAST_TO_DATE,
+          CAST_TO_TIMESTAMP,
+          CAST_TO_TIMESTAMP_SEC,
+          CAST_TO_TIMESTAMP_MS,
+          CAST_TO_TIMESTAMP_NS,
+          CAST_TO_TIMESTAMP_TZ -> {
+        Object operand = evaluate(function.children().getFirst(), row);
+        return operand == null ? null : TemporalReference.cast(operand, function.type().id());
+      }
       case TO_DATE -> {
         Object text = evaluate(function.children().getFirst(), row);
         if (text == null) {
@@ -585,6 +602,19 @@ public final class RowReferenceEvaluator {
       case Double l -> floatingCompare(implementation, l, (Double) right);
       case Float l -> floatingCompare(implementation, l, (Float) right);
       case Date d -> ScalarFunctions.compareDate(implementation, d.days(), ((Date) right).days());
+      // Both operands have one timestamp type: the binder casts them to the common type.
+      case Timestamp t -> {
+        int order = Long.compare(t.value(), ((Timestamp) right).value());
+        yield switch (implementation) {
+          case EQUALS -> order == 0;
+          case NOT_EQUALS -> order != 0;
+          case LESS_THAN -> order < 0;
+          case LESS_THAN_EQUALS -> order <= 0;
+          case GREATER_THAN -> order > 0;
+          case GREATER_THAN_EQUALS -> order >= 0;
+          default -> throw new AssertionError(implementation + " over timestamps");
+        };
+      }
       case Boolean b -> ScalarFunctions.compareBool(implementation, b, (Boolean) right);
       case Str s -> {
         byte[] l = s.bytes();

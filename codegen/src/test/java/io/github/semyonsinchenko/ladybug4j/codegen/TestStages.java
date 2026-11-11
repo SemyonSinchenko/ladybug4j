@@ -86,6 +86,19 @@ final class TestStages {
                   case 4 -> new Int128(-5L, -1L);
                   default -> new Int128(random.nextInt(2000), 0L);
                 };
+            // Timestamps (change 124): each unit's limits, the edges where a conversion to µs or
+            // ns overflows, and small values of both signs with remainders below every unit.
+            case TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS, TIMESTAMP_TZ ->
+                switch (random.nextInt(16)) {
+                  case 0 -> Long.MIN_VALUE;
+                  case 1 -> Long.MAX_VALUE;
+                  case 2 -> (random.nextBoolean() ? 1 : -1) * (Long.MAX_VALUE / 1_000_000L + 1);
+                  case 3 -> (random.nextBoolean() ? 1 : -1) * (Long.MAX_VALUE / 1000L + 1);
+                  default ->
+                      (random.nextInt(9) - 4) * TIMESTAMP_SCALES[random.nextInt(7)]
+                          + random.nextInt(3)
+                          - 1;
+                };
             case BOOL -> random.nextBoolean();
             case STRING -> STRINGS[random.nextInt(STRINGS.length)];
             case INTERNAL_ID -> new long[] {random.nextInt(3), random.nextInt(40)};
@@ -94,6 +107,11 @@ final class TestStages {
     }
     return values;
   }
+
+  /** Magnitudes around each timestamp unit and a day in µs. */
+  static final long[] TIMESTAMP_SCALES = {
+    1L, 999L, 1000L, 1001L, 1_000_000L, 86_400_000_000L, 1_577_836_800_000_000L
+  };
 
   /** Ordinary and special floating values; {@code FLOAT} columns take them narrowed. */
   static final Double[] DOUBLES = {

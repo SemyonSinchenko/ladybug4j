@@ -333,6 +333,31 @@ class VectorKeyEqualityTest {
     }
   }
 
+  /**
+   * Change 124, spec scenario "Timestamp key equality": the {@code TIMESTAMP_NS} pairs (1500, 1500)
+   * and (1500, 1000) compare true and false through the key type a timestamp shape selects,
+   * although 1500 and 1000 have the same native text.
+   */
+  @Test
+  void timestampKeysCompareTheirStoredValues() {
+    KeyType type =
+        io.github.semyonsinchenko.ladybug4j.function.row.KeyShape.of(
+                io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.of(
+                    io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId
+                        .TIMESTAMP_NS))
+            .scalar();
+    assertEquals(KeyType.INT64, type);
+    ValueVector keys =
+        TestVectors.integers(state, governor, scope, Long.BYTES, 1500L, 1500L, 1000L);
+    try (ValueVector out = output()) {
+      VectorView view = out.openWriteView(0, 2);
+      VectorKeyEquality.equalsAt(type, keys, positions(0, 0), keys, positions(1, 2), 2, true, view);
+      assertResults(view, true, false);
+    } finally {
+      keys.close();
+    }
+  }
+
   private static boolean scalarEquals(
       PhysicalTypeId type, VectorView l, int a, VectorView r, int b) {
     ScalarImplementation eq = ScalarImplementation.EQUALS;

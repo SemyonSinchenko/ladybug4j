@@ -25,9 +25,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * plan {@code source -> HashAggregate | SimpleAggregate} then {@code scan -> root collector}, and
  * an executor returning sorted rendered rows with the profile.
  *
- * <p>Values are Java objects: {@code Long} for {@code INT64}, {@code Integer} days for {@code
- * DATE}, {@code Boolean}, {@code String}, and {@code long[] {tableId, offset}} for internal IDs;
- * {@code null} is a null value.
+ * <p>Values are Java objects: {@code Long} for {@code INT64} and the timestamp types, {@code
+ * Integer} days for {@code DATE}, {@code Boolean}, {@code String}, and {@code long[] {tableId,
+ * offset}} for internal IDs; {@code null} is a null value.
  */
 final class AggregateTestPlans {
 
@@ -37,7 +37,15 @@ final class AggregateTestPlans {
 
   static VectorLayout layout(LogicalTypeId type) {
     return switch (type) {
-      case INT64, UINT64, SERIAL -> VectorLayout.fixedWidth(8, true);
+      case INT64,
+          UINT64,
+          SERIAL,
+          TIMESTAMP,
+          TIMESTAMP_SEC,
+          TIMESTAMP_MS,
+          TIMESTAMP_NS,
+          TIMESTAMP_TZ ->
+          VectorLayout.fixedWidth(8, true);
       case DATE, INT32, UINT32 -> VectorLayout.fixedWidth(4, true);
       case INT16, UINT16 -> VectorLayout.fixedWidth(2, true);
       case INT8, UINT8 -> VectorLayout.fixedWidth(1, true);
@@ -216,7 +224,15 @@ final class AggregateTestPlans {
           }
           view.setValid(r);
           switch (types.get(v)) {
-            case INT64, UINT64, SERIAL -> view.setLong(r, (Long) value);
+            case INT64,
+                UINT64,
+                SERIAL,
+                TIMESTAMP,
+                TIMESTAMP_SEC,
+                TIMESTAMP_MS,
+                TIMESTAMP_NS,
+                TIMESTAMP_TZ ->
+                view.setLong(r, (Long) value);
             case DATE -> view.setInt(r, (Integer) value);
             // Integer widths take a Long whose low bits are stored, so unsigned values keep theirs.
             case INT32, UINT32 -> view.setInt(r, (int) (long) (Long) value);

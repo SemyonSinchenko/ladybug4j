@@ -1077,13 +1077,15 @@ class ClientSessionTest {
 
   @Test
   void aQueryProjectingAnUnmappedTypeFailsAtPrepareWithoutAHandle() {
-    try (Database database = bulk();
+    try (Database database =
+            Database.open(
+                TestDatabases.exactNumeric(),
+                TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
         ClientSession session = ClientSession.over(database)) {
       ClientException failure =
           fails(
-              "LBJ-main-arrow-export-type",
-              () -> session.prepare("MATCH (a:person)-[k:knows]->(b:person) RETURN k.ts", 0));
-      assertTrue(failure.getMessage().contains("TIMESTAMP"), failure.getMessage());
+              "LBJ-main-arrow-export-type", () -> session.prepare("MATCH (n:N) RETURN n.u_mix", 0));
+      assertTrue(failure.getMessage().contains("UINT128"), failure.getMessage());
       assertEquals(0, session.openHandleCount(), "no handle was created");
     }
   }

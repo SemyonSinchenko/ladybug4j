@@ -14247,6 +14247,2476 @@
    },
    "valuesFile": "exact-db/expected-values.json",
    "capturesFile": "exact-db/api-captures.json"
+  },
+  "temporal-db": {
+   "description": "N node table (2000 rows, one node group) with an INT64 key and a column per timestamp type and codec case; X holds each type's ORDER BY boundaries; R is a relationship table with a property of each timestamp type; K has a TIMESTAMP primary key",
+   "generatedAt": "2026-11-11",
+   "recipe": {
+    "builder": "the released liblbug C API (one thread): the DDL, then every row as a prepared CREATE with typed lbug_prepared_statement_bind_timestamp* values in transactions of TEMPORAL_INSERT_BATCH rows, then CHECKPOINT; CSV COPY cannot express SEC and MS counts beyond year 294247 or nanoseconds (design I5)",
+    "statements": [
+     "CREATE NODE TABLE N(id INT64, ts_pos TIMESTAMP, ts_neg TIMESTAMP, ts_mix TIMESTAMP, ts_const TIMESTAMP, ts_full TIMESTAMP, sec_pos TIMESTAMP_SEC, sec_neg TIMESTAMP_SEC, sec_mix TIMESTAMP_SEC, sec_const TIMESTAMP_SEC, sec_full TIMESTAMP_SEC, ms_pos TIMESTAMP_MS, ms_neg TIMESTAMP_MS, ms_mix TIMESTAMP_MS, ms_const TIMESTAMP_MS, ms_full TIMESTAMP_MS, ns_pos TIMESTAMP_NS, ns_neg TIMESTAMP_NS, ns_mix TIMESTAMP_NS, ns_const TIMESTAMP_NS, ns_full TIMESTAMP_NS, tz_pos TIMESTAMP_TZ, tz_neg TIMESTAMP_TZ, tz_mix TIMESTAMP_TZ, tz_const TIMESTAMP_TZ, tz_full TIMESTAMP_TZ, PRIMARY KEY(id));",
+     "CREATE NODE TABLE X(id INT64, ts TIMESTAMP, sec TIMESTAMP_SEC, ms TIMESTAMP_MS, ns TIMESTAMP_NS, tz TIMESTAMP_TZ, PRIMARY KEY(id));",
+     "CREATE REL TABLE R(FROM N TO N, ts TIMESTAMP, sec TIMESTAMP_SEC, ms TIMESTAMP_MS, ns TIMESTAMP_NS, tz TIMESTAMP_TZ);",
+     "CREATE NODE TABLE K(k TIMESTAMP, v INT64, PRIMARY KEY(k));",
+     "CREATE (:N {id: <row>, <column>: $<column>...}) for temporal_rows()",
+     "CREATE (:X {...}) for TEMPORAL_ORDER_VALUES",
+     "MATCH (a:N {id: <from>}), (b:N {id: <to>}) CREATE (a)-[:R {...}]->(b) for temporal_rel_rows()",
+     "CREATE (:K {k: $k, v: <index>}) for TEMPORAL_KEYS",
+     "CHECKPOINT;"
+    ],
+    "rows": 2000,
+    "cases": {
+     "pos": "2020 instants plus a few units per row, with nulls: bit-packed with a positive frame of reference; every TIMESTAMP value lies before 2030, so a window from 2030 skips the chunked group",
+     "neg": "1960 instants minus a few units per row, with nulls: values before the epoch, packed like a mixed-sign range",
+     "mix": "small mixed-sign counts around the epoch, with nulls",
+     "const": "one repeated 2024-06-01 instant: CONSTANT",
+     "full": "the unit's INT64 minimum and maximum and values across the range, with nulls: UNCOMPRESSED"
+    },
+    "valueRule": "temporal_value, TEMPORAL_ORDER_VALUES, temporal_rel_rows and TEMPORAL_KEYS in tools/generate-node-scan-fixtures.py"
+   },
+   "codecChoice": "timestamps store exactly like INT64: the codec is chosen by physical type (column_chunk_data.cpp:97-140 at v0.22.1)",
+   "header": {
+    "storageVersion": 49,
+    "catalogStart": 681,
+    "catalogNumPages": 1,
+    "metadataStart": 682,
+    "metadataNumPages": 4,
+    "databaseId": "0b940593f0d64c84144025cdb4b29f6f",
+    "headerFormatVersion": 2,
+    "dataFileNumPages": 686,
+    "fileSize": 2809856,
+    "filePages": 686,
+    "dataFileNumPagesField": "u32 at offset 45; page-zero bytes 49+ are stale uninitialized bytes and must not be decoded"
+   },
+   "dbFile": {
+    "path": "temporal-db/temporal-db",
+    "size": 2809856,
+    "sha256": "7b77752a6b34ece3d151f16a9bc2c70f532b1508ff7469214367888f9f93b966"
+   },
+   "walOrShadowFiles": [],
+   "reproducibility": {
+    "excludedByteRanges": [
+     {
+      "range": [
+       28,
+       44
+      ],
+      "reason": "header databaseID UUID"
+     },
+     {
+      "range": [
+       49,
+       4096
+      ],
+      "reason": "stale uninitialized bytes of header page zero"
+     },
+     {
+      "range": [
+       2789376,
+       2793472
+      ],
+      "reason": "catalog pages: uninitialized compression-metadata padding for 16-bit fields"
+     },
+     {
+      "range": [
+       2793472,
+       2809856
+      ],
+      "reason": "metadata pages: the same compression-metadata padding"
+     }
+    ],
+    "verifiedAtGeneration": "a second build from the same recipe matched every byte outside the excluded ranges"
+   },
+   "tables": {
+    "N": {
+     "tableID": 0,
+     "properties": [
+      {
+       "columnID": 0,
+       "propertyID": 0,
+       "name": "id",
+       "logicalType": "INT64",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 1,
+       "propertyID": 1,
+       "name": "ts_pos",
+       "logicalType": "TIMESTAMP",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 2,
+       "propertyID": 2,
+       "name": "ts_neg",
+       "logicalType": "TIMESTAMP",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 3,
+       "propertyID": 3,
+       "name": "ts_mix",
+       "logicalType": "TIMESTAMP",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 4,
+       "propertyID": 4,
+       "name": "ts_const",
+       "logicalType": "TIMESTAMP",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 5,
+       "propertyID": 5,
+       "name": "ts_full",
+       "logicalType": "TIMESTAMP",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 6,
+       "propertyID": 6,
+       "name": "sec_pos",
+       "logicalType": "TIMESTAMP_SEC",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 7,
+       "propertyID": 7,
+       "name": "sec_neg",
+       "logicalType": "TIMESTAMP_SEC",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 8,
+       "propertyID": 8,
+       "name": "sec_mix",
+       "logicalType": "TIMESTAMP_SEC",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 9,
+       "propertyID": 9,
+       "name": "sec_const",
+       "logicalType": "TIMESTAMP_SEC",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 10,
+       "propertyID": 10,
+       "name": "sec_full",
+       "logicalType": "TIMESTAMP_SEC",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 11,
+       "propertyID": 11,
+       "name": "ms_pos",
+       "logicalType": "TIMESTAMP_MS",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 12,
+       "propertyID": 12,
+       "name": "ms_neg",
+       "logicalType": "TIMESTAMP_MS",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 13,
+       "propertyID": 13,
+       "name": "ms_mix",
+       "logicalType": "TIMESTAMP_MS",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 14,
+       "propertyID": 14,
+       "name": "ms_const",
+       "logicalType": "TIMESTAMP_MS",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 15,
+       "propertyID": 15,
+       "name": "ms_full",
+       "logicalType": "TIMESTAMP_MS",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 16,
+       "propertyID": 16,
+       "name": "ns_pos",
+       "logicalType": "TIMESTAMP_NS",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 17,
+       "propertyID": 17,
+       "name": "ns_neg",
+       "logicalType": "TIMESTAMP_NS",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 18,
+       "propertyID": 18,
+       "name": "ns_mix",
+       "logicalType": "TIMESTAMP_NS",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 19,
+       "propertyID": 19,
+       "name": "ns_const",
+       "logicalType": "TIMESTAMP_NS",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 20,
+       "propertyID": 20,
+       "name": "ns_full",
+       "logicalType": "TIMESTAMP_NS",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 21,
+       "propertyID": 21,
+       "name": "tz_pos",
+       "logicalType": "TIMESTAMP_TZ",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 22,
+       "propertyID": 22,
+       "name": "tz_neg",
+       "logicalType": "TIMESTAMP_TZ",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 23,
+       "propertyID": 23,
+       "name": "tz_mix",
+       "logicalType": "TIMESTAMP_TZ",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 24,
+       "propertyID": 24,
+       "name": "tz_const",
+       "logicalType": "TIMESTAMP_TZ",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 25,
+       "propertyID": 25,
+       "name": "tz_full",
+       "logicalType": "TIMESTAMP_TZ",
+       "physicalType": "INT64"
+      }
+     ],
+     "numNodeGroups": 1,
+     "cardinality": 2000,
+     "columnStats": [
+      {
+       "columnID": 0,
+       "name": "id",
+       "logicalType": "INT64",
+       "hasHll": true,
+       "range": {
+        "minBits": "0000000000000000",
+        "maxBits": "409f3c0000000000",
+        "min": 0.0,
+        "max": 1999.0
+       }
+      },
+      {
+       "columnID": 1,
+       "name": "ts_pos",
+       "logicalType": "TIMESTAMP",
+       "hasHll": true,
+       "range": {
+        "minBits": "43166c2307e90020",
+        "maxBits": "43166c2307e9daa8",
+        "min": 1577836800000008.0,
+        "max": 1577836800013994.0
+       }
+      },
+      {
+       "columnID": 2,
+       "name": "ts_neg",
+       "logicalType": "TIMESTAMP",
+       "hasHll": true,
+       "range": {
+        "minBits": "c2f1f0dd24d45830",
+        "maxBits": "c2f1f0dd24ce0000",
+        "min": -315619200025987.0,
+        "max": -315619200000000.0
+       }
+      },
+      {
+       "columnID": 3,
+       "name": "ts_mix",
+       "logicalType": "TIMESTAMP",
+       "hasHll": true,
+       "range": {
+        "minBits": "c06fe00000000000",
+        "maxBits": "406fe00000000000",
+        "min": -255.0,
+        "max": 255.0
+       }
+      },
+      {
+       "columnID": 4,
+       "name": "ts_const",
+       "logicalType": "TIMESTAMP",
+       "hasHll": true,
+       "range": {
+        "minBits": "4318672320088000",
+        "maxBits": "4318672320088000",
+        "min": 1717200000000000.0,
+        "max": 1717200000000000.0
+       }
+      },
+      {
+       "columnID": 5,
+       "name": "ts_full",
+       "logicalType": "TIMESTAMP",
+       "hasHll": true,
+       "range": {
+        "minBits": "c3e0000000000000",
+        "maxBits": "43e0000000000000",
+        "min": -9.223372036854776e+18,
+        "max": 9.223372036854776e+18
+       }
+      },
+      {
+       "columnID": 6,
+       "name": "sec_pos",
+       "logicalType": "TIMESTAMP_SEC",
+       "hasHll": true,
+       "range": {
+        "minBits": "41d782f840000000",
+        "maxBits": "41d78305ea800000",
+        "min": 1577836800.0,
+        "max": 1577850794.0
+       }
+      },
+      {
+       "columnID": 7,
+       "name": "sec_neg",
+       "logicalType": "TIMESTAMP_SEC",
+       "hasHll": true,
+       "range": {
+        "minBits": "c1b2d05d03000000",
+        "maxBits": "c1b2cff780000000",
+        "min": -315645187.0,
+        "max": -315619200.0
+       }
+      },
+      {
+       "columnID": 8,
+       "name": "sec_mix",
+       "logicalType": "TIMESTAMP_SEC",
+       "hasHll": true,
+       "range": {
+        "minBits": "c06fe00000000000",
+        "maxBits": "406fe00000000000",
+        "min": -255.0,
+        "max": 255.0
+       }
+      },
+      {
+       "columnID": 9,
+       "name": "sec_const",
+       "logicalType": "TIMESTAMP_SEC",
+       "hasHll": true,
+       "range": {
+        "minBits": "41d9969920000000",
+        "maxBits": "41d9969920000000",
+        "min": 1717200000.0,
+        "max": 1717200000.0
+       }
+      },
+      {
+       "columnID": 10,
+       "name": "sec_full",
+       "logicalType": "TIMESTAMP_SEC",
+       "hasHll": true,
+       "range": {
+        "minBits": "c3e0000000000000",
+        "maxBits": "43e0000000000000",
+        "min": -9.223372036854776e+18,
+        "max": 9.223372036854776e+18
+       }
+      },
+      {
+       "columnID": 11,
+       "name": "ms_pos",
+       "logicalType": "TIMESTAMP_MS",
+       "hasHll": true,
+       "range": {
+        "minBits": "4276f5e66e800000",
+        "maxBits": "4276f5e671eaa000",
+        "min": 1577836800000.0,
+        "max": 1577836813994.0
+       }
+      },
+      {
+       "columnID": 12,
+       "name": "ms_neg",
+       "logicalType": "TIMESTAMP_MS",
+       "hasHll": true,
+       "range": {
+        "minBits": "c2525f17cc60c000",
+        "maxBits": "c2525f17b3034000",
+        "min": -315619225987.0,
+        "max": -315619200013.0
+       }
+      },
+      {
+       "columnID": 13,
+       "name": "ms_mix",
+       "logicalType": "TIMESTAMP_MS",
+       "hasHll": true,
+       "range": {
+        "minBits": "c06fe00000000000",
+        "maxBits": "406fe00000000000",
+        "min": -255.0,
+        "max": 255.0
+       }
+      },
+      {
+       "columnID": 14,
+       "name": "ms_const",
+       "logicalType": "TIMESTAMP_MS",
+       "hasHll": true,
+       "range": {
+        "minBits": "4278fd1189400000",
+        "maxBits": "4278fd1189400000",
+        "min": 1717200000000.0,
+        "max": 1717200000000.0
+       }
+      },
+      {
+       "columnID": 15,
+       "name": "ms_full",
+       "logicalType": "TIMESTAMP_MS",
+       "hasHll": true,
+       "range": {
+        "minBits": "c3e0000000000000",
+        "maxBits": "43e0000000000000",
+        "min": -9.223372036854776e+18,
+        "max": 9.223372036854776e+18
+       }
+      },
+      {
+       "columnID": 16,
+       "name": "ns_pos",
+       "logicalType": "TIMESTAMP_NS",
+       "hasHll": true,
+       "range": {
+        "minBits": "43b5e59a35b98a00",
+        "maxBits": "43b5e59a35b98a37",
+        "min": 1.5778368e+18,
+        "max": 1.577836800000014e+18
+       }
+      },
+      {
+       "columnID": 17,
+       "name": "ns_neg",
+       "logicalType": "TIMESTAMP_NS",
+       "hasHll": true,
+       "range": {
+        "minBits": "c3918537f5f12d96",
+        "maxBits": "c3918537f5f12c00",
+        "min": -3.15619200000026e+17,
+        "max": -3.156192e+17
+       }
+      },
+      {
+       "columnID": 18,
+       "name": "ns_mix",
+       "logicalType": "TIMESTAMP_NS",
+       "hasHll": true,
+       "range": {
+        "minBits": "c06fe00000000000",
+        "maxBits": "406fe00000000000",
+        "min": -255.0,
+        "max": 255.0
+       }
+      },
+      {
+       "columnID": 19,
+       "name": "ns_const",
+       "logicalType": "TIMESTAMP_NS",
+       "hasHll": true,
+       "range": {
+        "minBits": "43b7d4b84d484d00",
+        "maxBits": "43b7d4b84d484d00",
+        "min": 1.7172e+18,
+        "max": 1.7172e+18
+       }
+      },
+      {
+       "columnID": 20,
+       "name": "ns_full",
+       "logicalType": "TIMESTAMP_NS",
+       "hasHll": true,
+       "range": {
+        "minBits": "c3e0000000000000",
+        "maxBits": "43e0000000000000",
+        "min": -9.223372036854776e+18,
+        "max": 9.223372036854776e+18
+       }
+      },
+      {
+       "columnID": 21,
+       "name": "tz_pos",
+       "logicalType": "TIMESTAMP_TZ",
+       "hasHll": true,
+       "range": {
+        "minBits": "43166c2307e90000",
+        "maxBits": "43166c2307e9daa8",
+        "min": 1577836800000000.0,
+        "max": 1577836800013994.0
+       }
+      },
+      {
+       "columnID": 22,
+       "name": "tz_neg",
+       "logicalType": "TIMESTAMP_TZ",
+       "hasHll": true,
+       "range": {
+        "minBits": "c2f1f0dd24d45830",
+        "maxBits": "c2f1f0dd24ce0000",
+        "min": -315619200025987.0,
+        "max": -315619200000000.0
+       }
+      },
+      {
+       "columnID": 23,
+       "name": "tz_mix",
+       "logicalType": "TIMESTAMP_TZ",
+       "hasHll": true,
+       "range": {
+        "minBits": "c06fe00000000000",
+        "maxBits": "406fe00000000000",
+        "min": -255.0,
+        "max": 255.0
+       }
+      },
+      {
+       "columnID": 24,
+       "name": "tz_const",
+       "logicalType": "TIMESTAMP_TZ",
+       "hasHll": true,
+       "range": {
+        "minBits": "4318672320088000",
+        "maxBits": "4318672320088000",
+        "min": 1717200000000000.0,
+        "max": 1717200000000000.0
+       }
+      },
+      {
+       "columnID": 25,
+       "name": "tz_full",
+       "logicalType": "TIMESTAMP_TZ",
+       "hasHll": true,
+       "range": {
+        "minBits": "c3e0000000000000",
+        "maxBits": "43e0000000000000",
+        "min": -9.223372036854776e+18,
+        "max": 9.223372036854776e+18
+       }
+      }
+     ],
+     "indexInfos": [
+      {
+       "name": "_PK",
+       "type": "HASH",
+       "tableID": 0,
+       "columnIDs": [
+        0
+       ],
+       "keyDataTypes": [
+        2
+       ],
+       "isPrimary": true,
+       "isBuilt": true,
+       "storageInfoSize": 8
+      }
+     ],
+     "nodeGroups": [
+      {
+       "nodeGroupIdx": 0,
+       "startRowIdxInTable": 0,
+       "numRows": 2000,
+       "numColumns": 26,
+       "startRowIdxInGroup": 0,
+       "versionInfo": {
+        "numVectors": 0,
+        "entries": []
+       },
+       "columns": [
+        {
+         "columnID": 0,
+         "name": "id",
+         "logicalType": "INT64",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 1,
+           "numPages": 1,
+           "numValues": 2000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "cf070000000000000000000000000000",
+           "min": 0,
+           "max": 1999,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 2000,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 1,
+         "name": "ts_pos",
+         "logicalType": "TIMESTAMP",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 2,
+           "numPages": 1,
+           "numValues": 2000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "0840fac1089b05000000000000000000",
+           "maxHex": "aa76fac1089b05000000000000000000",
+           "min": 1577836800000008,
+           "max": 1577836800013994,
+           "nullChunk": {
+            "startPageIdx": 3,
+            "numPages": 1,
+            "numValues": 2000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 2,
+         "name": "ts_neg",
+         "logicalType": "TIMESTAMP",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4,
+           "numPages": 4,
+           "numValues": 2000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "7dbab22df2e0feff0000000000000000",
+           "maxHex": "0020b32df2e0feff0000000000000000",
+           "min": -315619200025987,
+           "max": -315619200000000,
+           "nullChunk": {
+            "startPageIdx": 8,
+            "numPages": 1,
+            "numValues": 2000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 3,
+         "name": "ts_mix",
+         "logicalType": "TIMESTAMP",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 9,
+           "numPages": 1,
+           "numValues": 2000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "01ffffffffffffff0000000000000000",
+           "maxHex": "ff000000000000000000000000000000",
+           "min": -255,
+           "max": 255,
+           "nullChunk": {
+            "startPageIdx": 10,
+            "numPages": 1,
+            "numValues": 2000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 4,
+         "name": "ts_const",
+         "logicalType": "TIMESTAMP",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 2000,
+           "codec": 3,
+           "codecName": "CONSTANT",
+           "minHex": "002002c8c81906000000000000000000",
+           "maxHex": "002002c8c81906000000000000000000",
+           "min": 1717200000000000,
+           "max": 1717200000000000,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 2000,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 5,
+         "name": "ts_full",
+         "logicalType": "TIMESTAMP",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 11,
+           "numPages": 4,
+           "numValues": 2000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000800000000000000000",
+           "maxHex": "ffffffffffffff7f0000000000000000",
+           "min": -9223372036854775808,
+           "max": 9223372036854775807,
+           "nullChunk": {
+            "startPageIdx": 15,
+            "numPages": 1,
+            "numValues": 2000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 6,
+         "name": "sec_pos",
+         "logicalType": "TIMESTAMP_SEC",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 16,
+           "numPages": 1,
+           "numValues": 2000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "00e10b5e000000000000000000000000",
+           "maxHex": "aa170c5e000000000000000000000000",
+           "min": 1577836800,
+           "max": 1577850794,
+           "nullChunk": {
+            "startPageIdx": 17,
+            "numPages": 1,
+            "numValues": 2000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 7,
+         "name": "sec_neg",
+         "logicalType": "TIMESTAMP_SEC",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 18,
+           "numPages": 2,
+           "numValues": 2000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "fda22fedffffffff0000000000000000",
+           "maxHex": "800830edffffffff0000000000000000",
+           "min": -315645187,
+           "max": -315619200,
+           "nullChunk": {
+            "startPageIdx": 20,
+            "numPages": 1,
+            "numValues": 2000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 8,
+         "name": "sec_mix",
+         "logicalType": "TIMESTAMP_SEC",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 21,
+           "numPages": 1,
+           "numValues": 2000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "01ffffffffffffff0000000000000000",
+           "maxHex": "ff000000000000000000000000000000",
+           "min": -255,
+           "max": 255,
+           "nullChunk": {
+            "startPageIdx": 22,
+            "numPages": 1,
+            "numValues": 2000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 9,
+         "name": "sec_const",
+         "logicalType": "TIMESTAMP_SEC",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 2000,
+           "codec": 3,
+           "codecName": "CONSTANT",
+           "minHex": "80645a66000000000000000000000000",
+           "maxHex": "80645a66000000000000000000000000",
+           "min": 1717200000,
+           "max": 1717200000,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 2000,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 10,
+         "name": "sec_full",
+         "logicalType": "TIMESTAMP_SEC",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 23,
+           "numPages": 4,
+           "numValues": 2000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000800000000000000000",
+           "maxHex": "ffffffffffffff7f0000000000000000",
+           "min": -9223372036854775808,
+           "max": 9223372036854775807,
+           "nullChunk": {
+            "startPageIdx": 27,
+            "numPages": 1,
+            "numValues": 2000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 11,
+         "name": "ms_pos",
+         "logicalType": "TIMESTAMP_MS",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 28,
+           "numPages": 1,
+           "numValues": 2000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "00e8665e6f0100000000000000000000",
+           "maxHex": "aa1e675e6f0100000000000000000000",
+           "min": 1577836800000,
+           "max": 1577836813994,
+           "nullChunk": {
+            "startPageIdx": 29,
+            "numPages": 1,
+            "numValues": 2000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 12,
+         "name": "ms_neg",
+         "logicalType": "TIMESTAMP_MS",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 30,
+           "numPages": 3,
+           "numValues": 2000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "7dcea083b6ffffff0000000000000000",
+           "maxHex": "f333a183b6ffffff0000000000000000",
+           "min": -315619225987,
+           "max": -315619200013,
+           "nullChunk": {
+            "startPageIdx": 33,
+            "numPages": 1,
+            "numValues": 2000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 13,
+         "name": "ms_mix",
+         "logicalType": "TIMESTAMP_MS",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 34,
+           "numPages": 1,
+           "numValues": 2000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "01ffffffffffffff0000000000000000",
+           "maxHex": "ff000000000000000000000000000000",
+           "min": -255,
+           "max": 255,
+           "nullChunk": {
+            "startPageIdx": 35,
+            "numPages": 1,
+            "numValues": 2000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 14,
+         "name": "ms_const",
+         "logicalType": "TIMESTAMP_MS",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 2000,
+           "codec": 3,
+           "codecName": "CONSTANT",
+           "minHex": "009418d18f0100000000000000000000",
+           "maxHex": "009418d18f0100000000000000000000",
+           "min": 1717200000000,
+           "max": 1717200000000,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 2000,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 15,
+         "name": "ms_full",
+         "logicalType": "TIMESTAMP_MS",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 36,
+           "numPages": 4,
+           "numValues": 2000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000800000000000000000",
+           "maxHex": "ffffffffffffff7f0000000000000000",
+           "min": -9223372036854775808,
+           "max": 9223372036854775807,
+           "nullChunk": {
+            "startPageIdx": 40,
+            "numPages": 1,
+            "numValues": 2000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 16,
+         "name": "ns_pos",
+         "logicalType": "TIMESTAMP_NS",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 41,
+           "numPages": 1,
+           "numValues": 2000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "00008ab9359ae5150000000000000000",
+           "maxHex": "aa368ab9359ae5150000000000000000",
+           "min": 1577836800000000000,
+           "max": 1577836800000013994,
+           "nullChunk": {
+            "startPageIdx": 42,
+            "numPages": 1,
+            "numValues": 2000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 17,
+         "name": "ns_neg",
+         "logicalType": "TIMESTAMP_NS",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 43,
+           "numPages": 4,
+           "numValues": 2000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "7d9ab48302b29efb0000000000000000",
+           "maxHex": "0000b58302b29efb0000000000000000",
+           "min": -315619200000025987,
+           "max": -315619200000000000,
+           "nullChunk": {
+            "startPageIdx": 47,
+            "numPages": 1,
+            "numValues": 2000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 18,
+         "name": "ns_mix",
+         "logicalType": "TIMESTAMP_NS",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 48,
+           "numPages": 1,
+           "numValues": 2000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "01ffffffffffffff0000000000000000",
+           "maxHex": "ff000000000000000000000000000000",
+           "min": -255,
+           "max": 255,
+           "nullChunk": {
+            "startPageIdx": 49,
+            "numPages": 1,
+            "numValues": 2000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 19,
+         "name": "ns_const",
+         "logicalType": "TIMESTAMP_NS",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 2000,
+           "codec": 3,
+           "codecName": "CONSTANT",
+           "minHex": "00004d484db8d4170000000000000000",
+           "maxHex": "00004d484db8d4170000000000000000",
+           "min": 1717200000000000000,
+           "max": 1717200000000000000,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 2000,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 20,
+         "name": "ns_full",
+         "logicalType": "TIMESTAMP_NS",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 50,
+           "numPages": 4,
+           "numValues": 2000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000800000000000000000",
+           "maxHex": "ffffffffffffff7f0000000000000000",
+           "min": -9223372036854775808,
+           "max": 9223372036854775807,
+           "nullChunk": {
+            "startPageIdx": 54,
+            "numPages": 1,
+            "numValues": 2000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 21,
+         "name": "tz_pos",
+         "logicalType": "TIMESTAMP_TZ",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 55,
+           "numPages": 1,
+           "numValues": 2000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "0040fac1089b05000000000000000000",
+           "maxHex": "aa76fac1089b05000000000000000000",
+           "min": 1577836800000000,
+           "max": 1577836800013994,
+           "nullChunk": {
+            "startPageIdx": 56,
+            "numPages": 1,
+            "numValues": 2000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 22,
+         "name": "tz_neg",
+         "logicalType": "TIMESTAMP_TZ",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 57,
+           "numPages": 4,
+           "numValues": 2000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "7dbab22df2e0feff0000000000000000",
+           "maxHex": "0020b32df2e0feff0000000000000000",
+           "min": -315619200025987,
+           "max": -315619200000000,
+           "nullChunk": {
+            "startPageIdx": 61,
+            "numPages": 1,
+            "numValues": 2000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 23,
+         "name": "tz_mix",
+         "logicalType": "TIMESTAMP_TZ",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 62,
+           "numPages": 1,
+           "numValues": 2000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "01ffffffffffffff0000000000000000",
+           "maxHex": "ff000000000000000000000000000000",
+           "min": -255,
+           "max": 255,
+           "nullChunk": {
+            "startPageIdx": 63,
+            "numPages": 1,
+            "numValues": 2000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 24,
+         "name": "tz_const",
+         "logicalType": "TIMESTAMP_TZ",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 2000,
+           "codec": 3,
+           "codecName": "CONSTANT",
+           "minHex": "002002c8c81906000000000000000000",
+           "maxHex": "002002c8c81906000000000000000000",
+           "min": 1717200000000000,
+           "max": 1717200000000000,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 2000,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 2000
+        },
+        {
+         "columnID": 25,
+         "name": "tz_full",
+         "logicalType": "TIMESTAMP_TZ",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 64,
+           "numPages": 4,
+           "numValues": 2000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000800000000000000000",
+           "maxHex": "ffffffffffffff7f0000000000000000",
+           "min": -9223372036854775808,
+           "max": 9223372036854775807,
+           "nullChunk": {
+            "startPageIdx": 68,
+            "numPages": 1,
+            "numValues": 2000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 2000
+        }
+       ]
+      }
+     ]
+    },
+    "X": {
+     "tableID": 1,
+     "properties": [
+      {
+       "columnID": 0,
+       "propertyID": 0,
+       "name": "id",
+       "logicalType": "INT64",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 1,
+       "propertyID": 1,
+       "name": "ts",
+       "logicalType": "TIMESTAMP",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 2,
+       "propertyID": 2,
+       "name": "sec",
+       "logicalType": "TIMESTAMP_SEC",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 3,
+       "propertyID": 3,
+       "name": "ms",
+       "logicalType": "TIMESTAMP_MS",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 4,
+       "propertyID": 4,
+       "name": "ns",
+       "logicalType": "TIMESTAMP_NS",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 5,
+       "propertyID": 5,
+       "name": "tz",
+       "logicalType": "TIMESTAMP_TZ",
+       "physicalType": "INT64"
+      }
+     ],
+     "numNodeGroups": 1,
+     "cardinality": 8,
+     "columnStats": [
+      {
+       "columnID": 0,
+       "name": "id",
+       "logicalType": "INT64",
+       "hasHll": true,
+       "range": {
+        "minBits": "0000000000000000",
+        "maxBits": "401c000000000000",
+        "min": 0.0,
+        "max": 7.0
+       }
+      },
+      {
+       "columnID": 1,
+       "name": "ts",
+       "logicalType": "TIMESTAMP",
+       "hasHll": true,
+       "range": {
+        "minBits": "c3e0000000000000",
+        "maxBits": "43e0000000000000",
+        "min": -9.223372036854776e+18,
+        "max": 9.223372036854776e+18
+       }
+      },
+      {
+       "columnID": 2,
+       "name": "sec",
+       "logicalType": "TIMESTAMP_SEC",
+       "hasHll": true,
+       "range": {
+        "minBits": "c3e0000000000000",
+        "maxBits": "43e0000000000000",
+        "min": -9.223372036854776e+18,
+        "max": 9.223372036854776e+18
+       }
+      },
+      {
+       "columnID": 3,
+       "name": "ms",
+       "logicalType": "TIMESTAMP_MS",
+       "hasHll": true,
+       "range": {
+        "minBits": "c3e0000000000000",
+        "maxBits": "43e0000000000000",
+        "min": -9.223372036854776e+18,
+        "max": 9.223372036854776e+18
+       }
+      },
+      {
+       "columnID": 4,
+       "name": "ns",
+       "logicalType": "TIMESTAMP_NS",
+       "hasHll": true,
+       "range": {
+        "minBits": "c3e0000000000000",
+        "maxBits": "43e0000000000000",
+        "min": -9.223372036854776e+18,
+        "max": 9.223372036854776e+18
+       }
+      },
+      {
+       "columnID": 5,
+       "name": "tz",
+       "logicalType": "TIMESTAMP_TZ",
+       "hasHll": true,
+       "range": {
+        "minBits": "c3e0000000000000",
+        "maxBits": "43e0000000000000",
+        "min": -9.223372036854776e+18,
+        "max": 9.223372036854776e+18
+       }
+      }
+     ],
+     "indexInfos": [
+      {
+       "name": "_PK",
+       "type": "HASH",
+       "tableID": 1,
+       "columnIDs": [
+        0
+       ],
+       "keyDataTypes": [
+        2
+       ],
+       "isPrimary": true,
+       "isBuilt": true,
+       "storageInfoSize": 8
+      }
+     ],
+     "nodeGroups": [
+      {
+       "nodeGroupIdx": 0,
+       "startRowIdxInTable": 0,
+       "numRows": 8,
+       "numColumns": 6,
+       "startRowIdxInGroup": 0,
+       "versionInfo": {
+        "numVectors": 0,
+        "entries": []
+       },
+       "columns": [
+        {
+         "columnID": 0,
+         "name": "id",
+         "logicalType": "INT64",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 586,
+           "numPages": 1,
+           "numValues": 8,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "07000000000000000000000000000000",
+           "min": 0,
+           "max": 7,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 8,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 8
+        },
+        {
+         "columnID": 1,
+         "name": "ts",
+         "logicalType": "TIMESTAMP",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 587,
+           "numPages": 1,
+           "numValues": 8,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000800000000000000000",
+           "maxHex": "ffffffffffffff7f0000000000000000",
+           "min": -9223372036854775808,
+           "max": 9223372036854775807,
+           "nullChunk": {
+            "startPageIdx": 588,
+            "numPages": 1,
+            "numValues": 8,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 8
+        },
+        {
+         "columnID": 2,
+         "name": "sec",
+         "logicalType": "TIMESTAMP_SEC",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 589,
+           "numPages": 1,
+           "numValues": 8,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000800000000000000000",
+           "maxHex": "ffffffffffffff7f0000000000000000",
+           "min": -9223372036854775808,
+           "max": 9223372036854775807,
+           "nullChunk": {
+            "startPageIdx": 590,
+            "numPages": 1,
+            "numValues": 8,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 8
+        },
+        {
+         "columnID": 3,
+         "name": "ms",
+         "logicalType": "TIMESTAMP_MS",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 591,
+           "numPages": 1,
+           "numValues": 8,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000800000000000000000",
+           "maxHex": "ffffffffffffff7f0000000000000000",
+           "min": -9223372036854775808,
+           "max": 9223372036854775807,
+           "nullChunk": {
+            "startPageIdx": 592,
+            "numPages": 1,
+            "numValues": 8,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 8
+        },
+        {
+         "columnID": 4,
+         "name": "ns",
+         "logicalType": "TIMESTAMP_NS",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 593,
+           "numPages": 1,
+           "numValues": 8,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000800000000000000000",
+           "maxHex": "ffffffffffffff7f0000000000000000",
+           "min": -9223372036854775808,
+           "max": 9223372036854775807,
+           "nullChunk": {
+            "startPageIdx": 594,
+            "numPages": 1,
+            "numValues": 8,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 8
+        },
+        {
+         "columnID": 5,
+         "name": "tz",
+         "logicalType": "TIMESTAMP_TZ",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 595,
+           "numPages": 1,
+           "numValues": 8,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000800000000000000000",
+           "maxHex": "ffffffffffffff7f0000000000000000",
+           "min": -9223372036854775808,
+           "max": 9223372036854775807,
+           "nullChunk": {
+            "startPageIdx": 596,
+            "numPages": 1,
+            "numValues": 8,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 8
+        }
+       ]
+      }
+     ]
+    },
+    "K": {
+     "tableID": 4,
+     "properties": [
+      {
+       "columnID": 0,
+       "propertyID": 0,
+       "name": "k",
+       "logicalType": "TIMESTAMP",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 1,
+       "propertyID": 1,
+       "name": "v",
+       "logicalType": "INT64",
+       "physicalType": "INT64"
+      }
+     ],
+     "numNodeGroups": 1,
+     "cardinality": 5,
+     "columnStats": [
+      {
+       "columnID": 0,
+       "name": "k",
+       "logicalType": "TIMESTAMP",
+       "hasHll": true,
+       "range": {
+        "minBits": "c36b97ffdfe57800",
+        "maxBits": "4318672320088000",
+        "min": -6.21355968e+16,
+        "max": 1717200000000000.0
+       }
+      },
+      {
+       "columnID": 1,
+       "name": "v",
+       "logicalType": "INT64",
+       "hasHll": true,
+       "range": {
+        "minBits": "0000000000000000",
+        "maxBits": "4010000000000000",
+        "min": 0.0,
+        "max": 4.0
+       }
+      }
+     ],
+     "indexInfos": [
+      {
+       "name": "_PK",
+       "type": "HASH",
+       "tableID": 4,
+       "columnIDs": [
+        0
+       ],
+       "keyDataTypes": [
+        2
+       ],
+       "isPrimary": true,
+       "isBuilt": true,
+       "storageInfoSize": 8
+      }
+     ],
+     "nodeGroups": [
+      {
+       "nodeGroupIdx": 0,
+       "startRowIdxInTable": 0,
+       "numRows": 5,
+       "numColumns": 2,
+       "startRowIdxInGroup": 0,
+       "versionInfo": {
+        "numVectors": 0,
+        "entries": []
+       },
+       "columns": [
+        {
+         "columnID": 0,
+         "name": "k",
+         "logicalType": "TIMESTAMP",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 618,
+           "numPages": 1,
+           "numValues": 5,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "0040d400014023ff0000000000000000",
+           "maxHex": "002002c8c81906000000000000000000",
+           "min": -62135596800000000,
+           "max": 1717200000000000,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 5,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 5
+        },
+        {
+         "columnID": 1,
+         "name": "v",
+         "logicalType": "INT64",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 619,
+           "numPages": 1,
+           "numValues": 5,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "04000000000000000000000000000000",
+           "min": 0,
+           "max": 4,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 5,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 5
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "chunkFacts": {
+    "N": {
+     "ts_pos": {
+      "type": "TIMESTAMP",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2000,
+        "numPages": 1,
+        "hasNullChunk": true,
+        "algorithmOffset": 2793687,
+        "bitWidth": 14,
+        "hasNegative": false,
+        "offset": "1577836800000008",
+        "min": "1577836800000008",
+        "max": "1577836800013994"
+       }
+      ]
+     },
+     "ts_neg": {
+      "type": "TIMESTAMP",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2000,
+        "numPages": 4,
+        "hasNullChunk": true,
+        "algorithmOffset": 2793799,
+        "bitWidth": 50,
+        "hasNegative": true,
+        "offset": "0",
+        "min": "-315619200025987",
+        "max": "-315619200000000"
+       }
+      ]
+     },
+     "ts_mix": {
+      "type": "TIMESTAMP",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2000,
+        "numPages": 1,
+        "hasNullChunk": true,
+        "algorithmOffset": 2793911,
+        "bitWidth": 9,
+        "hasNegative": true,
+        "offset": "0",
+        "min": "-255",
+        "max": "255"
+       }
+      ]
+     },
+     "ts_const": {
+      "type": "TIMESTAMP",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "CONSTANT",
+        "numValues": 2000,
+        "numPages": 0,
+        "hasNullChunk": true,
+        "algorithmOffset": 2794023,
+        "value": "1717200000000000"
+       }
+      ]
+     },
+     "ts_full": {
+      "type": "TIMESTAMP",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "UNCOMPRESSED",
+        "numValues": 2000,
+        "numPages": 4,
+        "hasNullChunk": true,
+        "algorithmOffset": 2794135
+       }
+      ]
+     },
+     "sec_pos": {
+      "type": "TIMESTAMP_SEC",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2000,
+        "numPages": 1,
+        "hasNullChunk": true,
+        "algorithmOffset": 2794247,
+        "bitWidth": 14,
+        "hasNegative": false,
+        "offset": "1577836800",
+        "min": "1577836800",
+        "max": "1577850794"
+       }
+      ]
+     },
+     "sec_neg": {
+      "type": "TIMESTAMP_SEC",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2000,
+        "numPages": 2,
+        "hasNullChunk": true,
+        "algorithmOffset": 2794359,
+        "bitWidth": 30,
+        "hasNegative": true,
+        "offset": "0",
+        "min": "-315645187",
+        "max": "-315619200"
+       }
+      ]
+     },
+     "sec_mix": {
+      "type": "TIMESTAMP_SEC",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2000,
+        "numPages": 1,
+        "hasNullChunk": true,
+        "algorithmOffset": 2794471,
+        "bitWidth": 9,
+        "hasNegative": true,
+        "offset": "0",
+        "min": "-255",
+        "max": "255"
+       }
+      ]
+     },
+     "sec_const": {
+      "type": "TIMESTAMP_SEC",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "CONSTANT",
+        "numValues": 2000,
+        "numPages": 0,
+        "hasNullChunk": true,
+        "algorithmOffset": 2794583,
+        "value": "1717200000"
+       }
+      ]
+     },
+     "sec_full": {
+      "type": "TIMESTAMP_SEC",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "UNCOMPRESSED",
+        "numValues": 2000,
+        "numPages": 4,
+        "hasNullChunk": true,
+        "algorithmOffset": 2794695
+       }
+      ]
+     },
+     "ms_pos": {
+      "type": "TIMESTAMP_MS",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2000,
+        "numPages": 1,
+        "hasNullChunk": true,
+        "algorithmOffset": 2794807,
+        "bitWidth": 14,
+        "hasNegative": false,
+        "offset": "1577836800000",
+        "min": "1577836800000",
+        "max": "1577836813994"
+       }
+      ]
+     },
+     "ms_neg": {
+      "type": "TIMESTAMP_MS",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2000,
+        "numPages": 3,
+        "hasNullChunk": true,
+        "algorithmOffset": 2794919,
+        "bitWidth": 40,
+        "hasNegative": true,
+        "offset": "0",
+        "min": "-315619225987",
+        "max": "-315619200013"
+       }
+      ]
+     },
+     "ms_mix": {
+      "type": "TIMESTAMP_MS",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2000,
+        "numPages": 1,
+        "hasNullChunk": true,
+        "algorithmOffset": 2795031,
+        "bitWidth": 9,
+        "hasNegative": true,
+        "offset": "0",
+        "min": "-255",
+        "max": "255"
+       }
+      ]
+     },
+     "ms_const": {
+      "type": "TIMESTAMP_MS",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "CONSTANT",
+        "numValues": 2000,
+        "numPages": 0,
+        "hasNullChunk": true,
+        "algorithmOffset": 2795143,
+        "value": "1717200000000"
+       }
+      ]
+     },
+     "ms_full": {
+      "type": "TIMESTAMP_MS",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "UNCOMPRESSED",
+        "numValues": 2000,
+        "numPages": 4,
+        "hasNullChunk": true,
+        "algorithmOffset": 2795255
+       }
+      ]
+     },
+     "ns_pos": {
+      "type": "TIMESTAMP_NS",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2000,
+        "numPages": 1,
+        "hasNullChunk": true,
+        "algorithmOffset": 2795367,
+        "bitWidth": 14,
+        "hasNegative": false,
+        "offset": "1577836800000000000",
+        "min": "1577836800000000000",
+        "max": "1577836800000013994"
+       }
+      ]
+     },
+     "ns_neg": {
+      "type": "TIMESTAMP_NS",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2000,
+        "numPages": 4,
+        "hasNullChunk": true,
+        "algorithmOffset": 2795479,
+        "bitWidth": 60,
+        "hasNegative": true,
+        "offset": "0",
+        "min": "-315619200000025987",
+        "max": "-315619200000000000"
+       }
+      ]
+     },
+     "ns_mix": {
+      "type": "TIMESTAMP_NS",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2000,
+        "numPages": 1,
+        "hasNullChunk": true,
+        "algorithmOffset": 2795591,
+        "bitWidth": 9,
+        "hasNegative": true,
+        "offset": "0",
+        "min": "-255",
+        "max": "255"
+       }
+      ]
+     },
+     "ns_const": {
+      "type": "TIMESTAMP_NS",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "CONSTANT",
+        "numValues": 2000,
+        "numPages": 0,
+        "hasNullChunk": true,
+        "algorithmOffset": 2795703,
+        "value": "1717200000000000000"
+       }
+      ]
+     },
+     "ns_full": {
+      "type": "TIMESTAMP_NS",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "UNCOMPRESSED",
+        "numValues": 2000,
+        "numPages": 4,
+        "hasNullChunk": true,
+        "algorithmOffset": 2795815
+       }
+      ]
+     },
+     "tz_pos": {
+      "type": "TIMESTAMP_TZ",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2000,
+        "numPages": 1,
+        "hasNullChunk": true,
+        "algorithmOffset": 2795927,
+        "bitWidth": 14,
+        "hasNegative": false,
+        "offset": "1577836800000000",
+        "min": "1577836800000000",
+        "max": "1577836800013994"
+       }
+      ]
+     },
+     "tz_neg": {
+      "type": "TIMESTAMP_TZ",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2000,
+        "numPages": 4,
+        "hasNullChunk": true,
+        "algorithmOffset": 2796039,
+        "bitWidth": 50,
+        "hasNegative": true,
+        "offset": "0",
+        "min": "-315619200025987",
+        "max": "-315619200000000"
+       }
+      ]
+     },
+     "tz_mix": {
+      "type": "TIMESTAMP_TZ",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2000,
+        "numPages": 1,
+        "hasNullChunk": true,
+        "algorithmOffset": 2796151,
+        "bitWidth": 9,
+        "hasNegative": true,
+        "offset": "0",
+        "min": "-255",
+        "max": "255"
+       }
+      ]
+     },
+     "tz_const": {
+      "type": "TIMESTAMP_TZ",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "CONSTANT",
+        "numValues": 2000,
+        "numPages": 0,
+        "hasNullChunk": true,
+        "algorithmOffset": 2796263,
+        "value": "1717200000000000"
+       }
+      ]
+     },
+     "tz_full": {
+      "type": "TIMESTAMP_TZ",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "UNCOMPRESSED",
+        "numValues": 2000,
+        "numPages": 4,
+        "hasNullChunk": true,
+        "algorithmOffset": 2796375
+       }
+      ]
+     }
+    },
+    "X": {
+     "ts": {
+      "type": "TIMESTAMP",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "UNCOMPRESSED",
+        "numValues": 8,
+        "numPages": 1,
+        "hasNullChunk": true,
+        "algorithmOffset": 2798877
+       }
+      ]
+     },
+     "sec": {
+      "type": "TIMESTAMP_SEC",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "UNCOMPRESSED",
+        "numValues": 8,
+        "numPages": 1,
+        "hasNullChunk": true,
+        "algorithmOffset": 2798989
+       }
+      ]
+     },
+     "ms": {
+      "type": "TIMESTAMP_MS",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "UNCOMPRESSED",
+        "numValues": 8,
+        "numPages": 1,
+        "hasNullChunk": true,
+        "algorithmOffset": 2799101
+       }
+      ]
+     },
+     "ns": {
+      "type": "TIMESTAMP_NS",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "UNCOMPRESSED",
+        "numValues": 8,
+        "numPages": 1,
+        "hasNullChunk": true,
+        "algorithmOffset": 2799213
+       }
+      ]
+     },
+     "tz": {
+      "type": "TIMESTAMP_TZ",
+      "physical": "INT64",
+      "segments": [
+       {
+        "codec": "UNCOMPRESSED",
+        "numValues": 8,
+        "numPages": 1,
+        "hasNullChunk": true,
+        "algorithmOffset": 2799325
+       }
+      ]
+     }
+    },
+    "R": {
+     "ts": {
+      "type": "TIMESTAMP",
+      "physical": "INT64",
+      "forward": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2500,
+        "numPages": 3,
+        "hasNullChunk": true,
+        "bitWidth": 37,
+        "hasNegative": false,
+        "offset": "1717200060000000",
+        "min": "1717200060000000",
+        "max": "1717319940000000"
+       }
+      ],
+      "backward": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2500,
+        "numPages": 3,
+        "hasNullChunk": true,
+        "bitWidth": 37,
+        "hasNegative": false,
+        "offset": "1717200060000000",
+        "min": "1717200060000000",
+        "max": "1717319940000000"
+       }
+      ]
+     },
+     "sec": {
+      "type": "TIMESTAMP_SEC",
+      "physical": "INT64",
+      "forward": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2500,
+        "numPages": 1,
+        "hasNullChunk": true,
+        "bitWidth": 10,
+        "hasNegative": true,
+        "offset": "0",
+        "min": "-511",
+        "max": "511"
+       }
+      ],
+      "backward": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2500,
+        "numPages": 1,
+        "hasNullChunk": true,
+        "bitWidth": 10,
+        "hasNegative": true,
+        "offset": "0",
+        "min": "-511",
+        "max": "511"
+       }
+      ]
+     },
+     "ms": {
+      "type": "TIMESTAMP_MS",
+      "physical": "INT64",
+      "forward": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2500,
+        "numPages": 2,
+        "hasNullChunk": true,
+        "bitWidth": 22,
+        "hasNegative": true,
+        "offset": "0",
+        "min": "-1999004",
+        "max": "-1001"
+       }
+      ],
+      "backward": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2500,
+        "numPages": 2,
+        "hasNullChunk": true,
+        "bitWidth": 22,
+        "hasNegative": true,
+        "offset": "0",
+        "min": "-1999004",
+        "max": "-1001"
+       }
+      ]
+     },
+     "ns": {
+      "type": "TIMESTAMP_NS",
+      "physical": "INT64",
+      "forward": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2500,
+        "numPages": 2,
+        "hasNullChunk": true,
+        "bitWidth": 21,
+        "hasNegative": false,
+        "offset": "0",
+        "min": "500",
+        "max": "1998500"
+       }
+      ],
+      "backward": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2500,
+        "numPages": 2,
+        "hasNullChunk": true,
+        "bitWidth": 21,
+        "hasNegative": false,
+        "offset": "0",
+        "min": "500",
+        "max": "1998500"
+       }
+      ]
+     },
+     "tz": {
+      "type": "TIMESTAMP_TZ",
+      "physical": "INT64",
+      "forward": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2500,
+        "numPages": 4,
+        "hasNullChunk": true,
+        "bitWidth": 50,
+        "hasNegative": true,
+        "offset": "0",
+        "min": "-315619199999999",
+        "max": "-315619199998001"
+       }
+      ],
+      "backward": [
+       {
+        "codec": "INTEGER_BITPACKING",
+        "numValues": 2500,
+        "numPages": 4,
+        "hasNullChunk": true,
+        "bitWidth": 50,
+        "hasNegative": true,
+        "offset": "0",
+        "min": "-315619199999999",
+        "max": "-315619199998001"
+       }
+      ]
+     }
+    }
+   },
+   "windowSkip": {
+    "table": "N",
+    "column": "ts_pos",
+    "predicate": "ts_pos >= timestamp('2030-01-01')",
+    "constant": 1893456000000000
+   },
+   "valuesFile": "temporal-db/expected-values.json",
+   "capturesFile": "temporal-db/api-captures.json"
   }
  },
  "negatives": [
@@ -15312,6 +17782,18 @@
   "exact-db/expected-values.json": {
    "sha256": "362241e15d8e0e463f48e99b76c91427c6a31e784d8dd616ea68eb27c8f1aabf",
    "size": 1150777
+  },
+  "temporal-db/api-captures.json": {
+   "sha256": "70b49633d7d28d5b7bc2c4e15f7ee2710362d9a211a5438097c74e776a188ca1",
+   "size": 15022
+  },
+  "temporal-db/expected-values.json": {
+   "sha256": "b970e6bd9aa6016b92cb4baa7ba0b51ab7e55e2e9ea0ea9d5c9d08e61ff3070b",
+   "size": 780673
+  },
+  "temporal-db/temporal-db": {
+   "sha256": "7b77752a6b34ece3d151f16a9bc2c70f532b1508ff7469214367888f9f93b966",
+   "size": 2809856
   }
  },
  "notes": [

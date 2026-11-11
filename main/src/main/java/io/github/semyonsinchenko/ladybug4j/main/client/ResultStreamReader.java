@@ -39,7 +39,7 @@ final class ResultStreamReader extends ArrowReader {
   enum Layout {
     /** {@code decimal128(p, s)}, {@code INT128} included: validity and 16-byte values. */
     FIXED_16,
-    /** {@code int64}, {@code uint64}, or {@code float64}: validity and 8-byte values. */
+    /** {@code int64}, {@code uint64}, {@code float64}, or a timestamp: validity and 8 bytes. */
     FIXED_8,
     /** {@code int32}, {@code uint32}, {@code float32}, or {@code date32}: validity and 4 bytes. */
     FIXED_4,

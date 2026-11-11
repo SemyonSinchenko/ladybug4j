@@ -13,6 +13,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
@@ -20,6 +21,14 @@ import org.junit.jupiter.api.Test;
 
 /** Built-in registry lookup, metadata, native names, and placeholders (task 3.2). */
 class FunctionRegistryTest {
+
+  private static final List<LogicalTypeId> TIMESTAMPS =
+      List.of(
+          LogicalTypeId.TIMESTAMP,
+          LogicalTypeId.TIMESTAMP_SEC,
+          LogicalTypeId.TIMESTAMP_MS,
+          LogicalTypeId.TIMESTAMP_NS,
+          LogicalTypeId.TIMESTAMP_TZ);
 
   private final FunctionRegistry registry = FunctionRegistry.builtIn();
 
@@ -102,6 +111,7 @@ class FunctionRegistryTest {
             "STRUCT_EXTRACT",
             "STRUCT_PACK",
             "SUM",
+            "TIMESTAMP",
             "TO_DATE",
             "TO_DOUBLE",
             "TO_FLOAT",
@@ -149,8 +159,8 @@ class FunctionRegistryTest {
     String fingerprint = HexFormat.of().formatHex(digest.digest());
     assertEquals(
         List.of(
-            "ladybug4j-functions-v0.22.1-change123",
-            "08eafac1d282bcb0db162b0fd71ad8a58b77884326d74e88bb57906c7cadab44"),
+            "ladybug4j-functions-v0.22.1-change124",
+            "f733143df2bb279227c144a1d042b8c381683eafff869624df89d5238e7d56c7"),
         List.of(FunctionRegistry.VERSION, fingerprint),
         "the registry changed: bump FunctionRegistry.VERSION and pin the new fingerprint");
   }
@@ -232,7 +242,7 @@ class FunctionRegistryTest {
     assertTrue(distinctInt64.distinct());
     assertEquals(ScalarImplementation.COUNT, distinctInt64.scalarImplementation());
     assertEquals(NullRule.IGNORE_NULLS, distinctInt64.nullRule());
-    assertFalse(count.matchAggregate(List.of(LogicalTypeId.TIMESTAMP), false).isImplemented());
+    assertFalse(count.matchAggregate(List.of(LogicalTypeId.UUID), false).isImplemented());
     FunctionOverload star =
         registry.lookup("COUNT_STAR").orElseThrow().matchAggregate(List.of(), false);
     assertEquals(LogicalTypeId.INT64, star.returnType());
@@ -306,6 +316,7 @@ class FunctionRegistryTest {
                 || type == LogicalTypeId.DOUBLE
                 || type == LogicalTypeId.FLOAT
                 || type == LogicalTypeId.DATE
+                || TIMESTAMPS.contains(type)
                 || type == LogicalTypeId.STRING,
             overload.isImplemented(),
             overload.toString());
@@ -314,6 +325,82 @@ class FunctionRegistryTest {
       assertThrows(
           FunctionMismatchException.class,
           () -> minOrMax.matchAggregate(List.of(LogicalTypeId.INTERNAL_ID), false));
+    }
+  }
+
+  /**
+   * Change 124: the QUERY gate opens the same-type timestamp comparisons, MIN, MAX and COUNT with
+   * native's result types; SUM and AVG have no timestamp overload; TIMESTAMP(STRING) is native's
+   * cast function, folded at binding only; and the CAST table holds every cast among DATE and the
+   * timestamp types, failing exactly where a multiplication can overflow.
+   */
+  @Test
+  void timestampOverloadsHaveNativeResultTypes() {
+    for (LogicalTypeId type : TIMESTAMPS) {
+      for (String comparison :
+          List.of(
+              "EQUALS",
+              "NOT_EQUALS",
+              "LESS_THAN",
+              "LESS_THAN_EQUALS",
+              "GREATER_THAN",
+              "GREATER_THAN_EQUALS")) {
+        FunctionOverload overload =
+            registry.lookup(comparison).orElseThrow().matchScalar(List.of(type, type));
+        assertEquals(List.of(type, type), overload.parameterTypes());
+        assertEquals(LogicalTypeId.BOOL, overload.returnType());
+        assertTrue(overload.isImplemented(), overload.toString());
+      }
+      for (boolean distinct : new boolean[] {true, false}) {
+        for (String name : List.of("MIN", "MAX")) {
+          FunctionOverload overload =
+              registry.lookup(name).orElseThrow().matchAggregate(List.of(type), distinct);
+          assertEquals(type, overload.returnType());
+          assertTrue(overload.isImplemented(), overload.toString());
+        }
+        FunctionOverload count =
+            registry.lookup("COUNT").orElseThrow().matchAggregate(List.of(type), distinct);
+        assertEquals(LogicalTypeId.INT64, count.returnType());
+        assertTrue(count.isImplemented(), count.toString());
+        for (String name : List.of("SUM", "AVG")) {
+          FunctionDescriptor function = registry.lookup(name).orElseThrow();
+          assertThrows(
+              FunctionMismatchException.class,
+              () -> function.matchAggregate(List.of(type), distinct),
+              name);
+        }
+      }
+    }
+    FunctionDescriptor timestamp = registry.lookup("timestamp").orElseThrow();
+    assertEquals(1, timestamp.overloads().size());
+    assertEquals("(STRING) -> TIMESTAMP", timestamp.overloads().getFirst().signature());
+    assertFalse(timestamp.overloads().getFirst().isImplemented());
+    List<LogicalTypeId> temporal = new ArrayList<>(TIMESTAMPS);
+    temporal.addFirst(LogicalTypeId.DATE);
+    for (LogicalTypeId source : temporal) {
+      for (LogicalTypeId target : temporal) {
+        Optional<FunctionOverload> cast = registry.integerCast(source, target);
+        assertEquals(source != target, cast.isPresent(), source + " -> " + target);
+        if (source == target) {
+          continue;
+        }
+        FunctionOverload overload = cast.orElseThrow();
+        assertEquals(target, overload.returnType());
+        assertEquals(
+            FunctionRegistry.temporalCastImplementation(target), overload.scalarImplementation());
+        boolean multiplies =
+            source == LogicalTypeId.DATE
+                || source == LogicalTypeId.TIMESTAMP_SEC
+                || source == LogicalTypeId.TIMESTAMP_MS
+                || target == LogicalTypeId.TIMESTAMP_NS && source != LogicalTypeId.TIMESTAMP_NS;
+        assertEquals(
+            multiplies ? ErrorBehavior.OVERFLOW : ErrorBehavior.NEVER,
+            overload.errorBehavior(),
+            overload.toString());
+      }
+      // Native defines no cast between a temporal and a numeric type.
+      assertEquals(Optional.empty(), registry.integerCast(source, LogicalTypeId.INT64));
+      assertEquals(Optional.empty(), registry.integerCast(LogicalTypeId.INT64, source));
     }
   }
 
@@ -343,6 +430,11 @@ class FunctionRegistryTest {
                   LogicalTypeId.FLOAT,
                   LogicalTypeId.STRING,
                   LogicalTypeId.DATE,
+                  LogicalTypeId.TIMESTAMP,
+                  LogicalTypeId.TIMESTAMP_SEC,
+                  LogicalTypeId.TIMESTAMP_MS,
+                  LogicalTypeId.TIMESTAMP_NS,
+                  LogicalTypeId.TIMESTAMP_TZ,
                   LogicalTypeId.LIST,
                   LogicalTypeId.ARRAY,
                   LogicalTypeId.STRUCT,

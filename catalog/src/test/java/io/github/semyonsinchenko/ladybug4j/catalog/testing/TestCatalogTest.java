@@ -128,9 +128,9 @@ class TestCatalogTest {
                         "Event",
                         "id",
                         property("id", LogicalTypeId.INT64),
-                        property("at", LogicalTypeId.TIMESTAMP)));
+                        property("token", LogicalTypeId.UUID)));
     assertEquals(
-        "table Event: property at has type TIMESTAMP, which the native node scan does not decode",
+        "table Event: property token has type UUID, which the native node scan does not decode",
         failure.getMessage());
   }
 

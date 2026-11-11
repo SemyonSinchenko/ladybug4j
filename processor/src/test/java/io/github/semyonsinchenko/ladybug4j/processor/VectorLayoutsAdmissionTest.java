@@ -51,7 +51,7 @@ class VectorLayoutsAdmissionTest {
             LogicalType.union(
                 List.of(
                     new LogicalType.StructField("a", LogicalType.INT64),
-                    new LogicalType.StructField("b", LogicalType.of(LogicalTypeId.TIMESTAMP)))),
+                    new LogicalType.StructField("b", LogicalType.of(LogicalTypeId.UUID)))),
             LogicalType.struct(List.of()),
             LogicalType.list(LogicalType.of(LogicalTypeId.UUID)))) {
       VectorLayout layout = VectorLayouts.of(type);

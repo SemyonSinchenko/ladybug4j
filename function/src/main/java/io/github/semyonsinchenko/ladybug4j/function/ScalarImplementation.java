@@ -170,7 +170,16 @@ public enum ScalarImplementation implements StableCode {
   /** A cast between decimals to a smaller scale, rounding half away from zero. */
   DECIMAL_DOWNSCALE(134),
   /** A cast from a decimal to an integer, 128-bit or floating type. */
-  CAST_FROM_DECIMAL(135);
+  CAST_FROM_DECIMAL(135),
+
+  // Temporal casts (change 124), one per target among DATE and the timestamp types. The kernel is
+  // chosen by the source and target logical types, since every timestamp is physical INT64.
+  CAST_TO_DATE(136),
+  CAST_TO_TIMESTAMP(137),
+  CAST_TO_TIMESTAMP_SEC(138),
+  CAST_TO_TIMESTAMP_MS(139),
+  CAST_TO_TIMESTAMP_NS(140),
+  CAST_TO_TIMESTAMP_TZ(141);
 
   private final int stableCode;
 
@@ -220,6 +229,12 @@ public enum ScalarImplementation implements StableCode {
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
           CAST_FROM_DECIMAL,
+          CAST_TO_DATE,
+          CAST_TO_TIMESTAMP,
+          CAST_TO_TIMESTAMP_SEC,
+          CAST_TO_TIMESTAMP_MS,
+          CAST_TO_TIMESTAMP_NS,
+          CAST_TO_TIMESTAMP_TZ,
           CONTAINS,
           TO_DATE,
           LIST_CREATION,
@@ -321,6 +336,12 @@ public enum ScalarImplementation implements StableCode {
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
           CAST_FROM_DECIMAL,
+          CAST_TO_DATE,
+          CAST_TO_TIMESTAMP,
+          CAST_TO_TIMESTAMP_SEC,
+          CAST_TO_TIMESTAMP_MS,
+          CAST_TO_TIMESTAMP_NS,
+          CAST_TO_TIMESTAMP_TZ,
           CONTAINS,
           TO_DATE,
           COUNT,
@@ -408,6 +429,12 @@ public enum ScalarImplementation implements StableCode {
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
           CAST_FROM_DECIMAL,
+          CAST_TO_DATE,
+          CAST_TO_TIMESTAMP,
+          CAST_TO_TIMESTAMP_SEC,
+          CAST_TO_TIMESTAMP_MS,
+          CAST_TO_TIMESTAMP_NS,
+          CAST_TO_TIMESTAMP_TZ,
           CONTAINS,
           TO_DATE,
           COUNT,
@@ -470,7 +497,21 @@ public enum ScalarImplementation implements StableCode {
     // Every cast to a non-decimal numeric type reads a decimal through CAST_FROM_DECIMAL.
     return this == CAST_FROM_DECIMAL
         && registered.name().startsWith("CAST_TO_")
-        && registered != CAST_TO_DECIMAL;
+        && registered != CAST_TO_DECIMAL
+        && !registered.isTemporalCast();
+  }
+
+  /**
+   * Whether this is a cast to {@code DATE} or a timestamp type, whose kernel depends on the source
+   * and target logical types (change 124, {@link KernelDescriptors#temporalCast}).
+   */
+  public boolean isTemporalCast() {
+    return this == CAST_TO_DATE
+        || this == CAST_TO_TIMESTAMP
+        || this == CAST_TO_TIMESTAMP_SEC
+        || this == CAST_TO_TIMESTAMP_MS
+        || this == CAST_TO_TIMESTAMP_NS
+        || this == CAST_TO_TIMESTAMP_TZ;
   }
 
   /** Whether the function's second argument is a lambda, as native {@code isListLambda}. */

@@ -192,7 +192,7 @@ A list, struct, map or union region requiring child traversal, output growth or 
 - **THEN** classes contain no retained views, segments, raw addresses or structural contexts, type-dependent keys distinguish child types and array sizes, and struct field names and union members are resolved per evaluator, so no generated class or cache key depends on them
 
 ### Requirement: Arithmetic definitions are checked and non-throwing
-Each implemented integer arithmetic overload SHALL have one per-value definition over the Java primitive of its type's width (`byte`, `short`, `int` or `long`, with unsigned types held in the same-width primitive, and a 128-bit type as two `long` words) that detects overflow and zero divisors with plain arithmetic, reports a failure through the error sink, and never throws. Its companion failure method SHALL return the native error for the same operands, choosing between the overflow and the zero-divisor message. Integer, 128-bit and decimal casts, decimal arithmetic, and casts from a floating type to an integer type SHALL follow the same shape. Floating arithmetic overloads and the other floating casts SHALL be infallible definitions over `float` or `double` without an error sink.
+Each implemented integer arithmetic overload SHALL have one per-value definition over the Java primitive of its type's width (`byte`, `short`, `int` or `long`, with unsigned types held in the same-width primitive, and a 128-bit type as two `long` words) that detects overflow and zero divisors with plain arithmetic, reports a failure through the error sink, and never throws. Its companion failure method SHALL return the native error for the same operands, choosing between the overflow and the zero-divisor message. Integer, 128-bit and decimal casts, decimal arithmetic, casts from a floating type to an integer type, and the multiplying temporal unit conversions SHALL follow the same shape. Floating arithmetic overloads, the other floating casts and the dividing temporal unit conversions SHALL be infallible definitions without an error sink.
 
 #### Scenario: Definition shape
 - **WHEN** the arithmetic definitions are checked by the build
@@ -217,6 +217,10 @@ Each implemented integer arithmetic overload SHALL have one per-value definition
 #### Scenario: Decimal cast companion
 - **WHEN** the companion of the `DECIMAL(5, 1)`-to-`DECIMAL(4, 1)` cast is called with the scaled integer 10000
 - **THEN** it returns `Decimal Cast Failed: input 1000.0 is not in range of DECIMAL(4, 1)` with native's exception prefix, formatted only on the failure path
+
+#### Scenario: Timestamp conversion companion
+- **WHEN** the companion of the `TIMESTAMP_MS`-to-`TIMESTAMP` conversion is called with `Long.MAX_VALUE`
+- **THEN** it returns `Value 9223372036854775807 * 1000 is not within INT64 range.` with native's overflow exception prefix, formatted only on the failure path; native wraps this value silently, so the failure is beyond native
 
 ### Requirement: One definition per integer operation and type
 Every comparison, arithmetic operator and cast over the integer types SHALL be one per-value definition per operation and type, read by the build-time interpreter kernels, the fused stages and, through the row reference evaluator's independent implementation, the differential tests. `SERIAL` SHALL reuse the `INT64` definitions where native semantics are equal, and its own error text where native's differs. Every integer operation SHALL have a build-time interpreter kernel.
@@ -257,3 +261,18 @@ Every comparison, arithmetic operator and cast over `INT128`, `UINT128` and `DEC
 #### Scenario: Decimal definitions are scale-generic
 - **WHEN** the definitions of decimal `+` over `INT64` and a decimal-to-decimal cast are listed
 - **THEN** one definition serves every precision and scale of that physical type, taking the bound and factor as arguments
+
+### Requirement: One definition per timestamp operation and type
+Every cast among `DATE` and the timestamp types SHALL be composed of per-value unit-conversion definitions over `long` and `int`, one per conversion step native uses, read by the build-time interpreter kernels and the fused stages. Timestamp comparisons, hashes and order-key normalization SHALL reuse the `INT64` definitions, because native compares, hashes and orders the stored `INT64` value. Every timestamp operation SHALL have a build-time interpreter kernel.
+
+#### Scenario: Interpreter coverage
+- **WHEN** the kernel coverage test enumerates implemented timestamp comparisons and casts
+- **THEN** each has a build-time interpreter kernel and a fusable descriptor, and each kernel's results and errors equal the row reference evaluator's over flat, unflat, sliced and null inputs
+
+#### Scenario: No timestamp-specific comparison body
+- **WHEN** the definitions are listed
+- **THEN** no comparison, hash or order-key definition exists for a timestamp type, and the timestamp comparison kernels resolve to the `INT64` definitions
+
+#### Scenario: No allocation per value
+- **WHEN** the allocation-budget test runs steady-state `TIMESTAMP_NS`-to-`TIMESTAMP` and `TIMESTAMP`-to-`DATE` cast kernels over batches
+- **THEN** no bytes are allocated per batch

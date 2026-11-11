@@ -9,7 +9,8 @@ Stdlib-only. Three kinds of facts:
   integer widths,
   comparison null and order rules, IS NOT NULL, the date conversion message, counts, hashing,
   the floating comparisons, arithmetic, power, casts and hashes, and the 128-bit and decimal
-  arithmetic, casts, messages and hashes),
+  arithmetic, casts, messages and hashes, and the timestamp unit conversions, their silent
+  wraps and the date floor),
   each located with `git show v0.22.1:<path>` in the ladybug/ checkout.
 * `oracle`: results and exact error messages of a fixed query list, run by the released
   `liblbug` v0.22.1 through its C API (exact query text) on an in-memory database built from a
@@ -19,6 +20,10 @@ Stdlib-only. Three kinds of facts:
   The P4 Arrow capture records the data bytes native exports for narrow negative decimals.
   Exact-numeric results are checked against reference rules of native's semantics; a native
   result that differs is recorded as `beyond-native` with the value Ladybug4j returns instead.
+  DATE and timestamp values are written through the typed parameter binds and read back raw
+  through `lbug_value_get_date`/`_timestamp*`, next to native's value text; a cast or parsed
+  constant whose unit multiplication native wraps is recorded as `beyond-native` with the
+  message Ladybug4j fails with.
 * `derivedFromSource`: fixed-width, floating and internal-ID key hashes. They have no Cypher-visible
   native function at the tag, so they are computed here from the cited native formula and are
   not oracle-captured.
@@ -270,6 +275,24 @@ NATIVE_FACTS = [
      'throw OverflowException(std::format("To Decimal Cast Failed: {} is not in {} range",'),
     ("decimal-rescale-overflow-message", "src/include/function/cast/functions/cast_decimal.h",
      '"Decimal Cast Failed: input {} is not in range of {}",'),
+    ("timestamp-multiply-generic-template", "src/include/function/arithmetic/multiply.h",
+     "result = left * right;"),
+    ("timestamp-ms-to-micros-wraps", "src/common/types/timestamp_t.cpp",
+     "function::Multiply::operation(ms, Interval::MICROS_PER_MSEC, microSeconds);"),
+    ("timestamp-sec-to-micros-wraps", "src/common/types/timestamp_t.cpp",
+     "function::Multiply::operation(sec, Interval::MICROS_PER_SEC, microSeconds);"),
+    ("timestamp-micros-to-nanos-wraps", "src/common/types/timestamp_t.cpp",
+     "function::Multiply::operation(timestamp.value, Interval::NANOS_PER_MICRO, result);"),
+    ("timestamp-nanos-to-micros-truncates", "src/common/types/timestamp_t.cpp",
+     "return fromEpochMicroSeconds(ns / 1000);"),
+    ("timestamp-to-date-floors", "src/common/types/timestamp_t.cpp",
+     "return date_t((timestamp.value + (timestamp.value < 0)) / Interval::MICROS_PER_DAY -"),
+    ("date-to-micros-unchecked", "src/common/types/timestamp_t.cpp",
+     "result.value = date.days * Interval::MICROS_PER_DAY + time.micros;"),
+    ("date-to-nanos-through-micros", "src/include/function/cast/functions/cast_functions.h",
+     "result = common::timestamp_ns_t{common::Timestamp::getEpochNanoSeconds(result)};"),
+    ("timestamp-checked-multiply-message", "src/function/arithmetic/multiply.cpp",
+     'throw common::OverflowException{std::format("Value {} * {} is not within INT64 range.",'),
 ]
 
 
@@ -570,7 +593,7 @@ def queries() -> list[tuple[str, str]]:
     out.append(("count", "MATCH (x:V) RETURN count(x.i), count(x.d), count(x.s), count(x.b), count(*);"))
     out.append(("count-multiplicity",
                 "MATCH (x:V), (y:W) RETURN count(x.i), count(x.d), count(x.s), count(x.b), count(*);"))
-    return out
+    return out + temporal_queries()
 
 
 def floating_queries() -> list[tuple[str, str]]:
@@ -1069,23 +1092,419 @@ def exact_coverage(document: dict, results: dict) -> list[str]:
     return problems
 
 
+# ---------------------------------------------------------------------------------------------
+# Temporal types (change 124). Values are stored raw: a DATE is its day count, a timestamp its
+# int64 count in the type's unit. They are written through the typed C API parameter binds and
+# read back through lbug_value_get_date/_timestamp*, next to native's value text. Native's unit
+# multiplications wrap silently (design I2); Ladybug4j fails them (I3), so a wrapped result is a
+# `beyond-native` record carrying the message Ladybug4j raises.
+
+INT64_MIN, INT64_MAX = -(2**63), 2**63 - 1
+MICROS_PER_DAY = 86_400_000_000
+TEMPORAL_TYPES = ["DATE", "TIMESTAMP", "TIMESTAMP_SEC", "TIMESTAMP_MS", "TIMESTAMP_NS",
+                  "TIMESTAMP_TZ"]
+TIMESTAMP_TYPES = TEMPORAL_TYPES[1:]
+# Microseconds per unit for SEC and MS (multiplied into microseconds), and the divisor of NS.
+UNIT_MICROS = {"TIMESTAMP_SEC": 1_000_000, "TIMESTAMP_MS": 1000}
+MICROS = [None, 0, 1, -1, -999, -1000, -1001, -MICROS_PER_DAY, -MICROS_PER_DAY - 1,
+          1577836801000000, 1717200000000001, -62167219200000000, -62135596800000001,
+          9223372036854775, 9223372036854776, -9223372036854775, -9223372036854776,
+          INT64_MIN, INT64_MAX]
+TEMPORAL_VALUES = {
+    "DATE": [None, 0, -1, 1, 18262, 19875, -719528, -719162, 106751, 106752, -106752,
+             106751991, 106751992, -106751991, -106751992, 200000000, -200000000],
+    "TIMESTAMP": MICROS,
+    "TIMESTAMP_SEC": [None, 0, 1, -1, 1577836801, -86401, 9223372036, 9223372037,
+                      9223372036854, 9223372036855, -9223372036854, -9223372036855,
+                      10000000000000, INT64_MIN, INT64_MAX],
+    "TIMESTAMP_MS": [None, 0, 1, -1, -999, -1001, 1577836800123, 9223372036854, 9223372036855,
+                     -9223372036855, 9223372036854775, 9223372036854776, -9223372036854776,
+                     INT64_MIN, INT64_MAX],
+    "TIMESTAMP_NS": [None, 0, 1, -1, 999, -999, -1000, -1001, 1000, 1500, -86400000000001,
+                     1577836801000000000, INT64_MIN, INT64_MAX],
+    "TIMESTAMP_TZ": MICROS,
+}
+TEMPORAL_PAIR_VALUES = [INT64_MIN, -1, 0, 1, INT64_MAX, None]
+# Mixed-type rows (d, ts, sec, ms, ns, tz) whose implicit casts cannot overflow; row 0 holds
+# the P9 pair (NS 1500 against TIMESTAMP 1 is equal after truncation).
+TEMPORAL_MIXED_COLUMNS = list(zip(("d", "ts", "sec", "ms", "ns", "tz"), TEMPORAL_TYPES))
+TEMPORAL_MIXED_ROWS = [
+    (0, 1, 0, 1, 1500, 0),
+    (-1, -1, -1, -1000, 1000, -1),
+    (1, 86400000000, 86400, 86400000, 86400000000000, 86400000000),
+    (None, None, None, None, None, None),
+    (18262, 1577836800000000, 1577836800, 1577836800000, 1577836800000000999, 1577836800000000),
+]
+TEMPORAL_MIXED_TESTS = [("d", "ts"), ("ns", "ts"), ("sec", "ms"), ("ms", "ns"), ("tz", "ns"),
+                        ("d", "tz"), ("d", "sec"), ("tz", "ts"), ("d", "ns")]
+# String constants cast to each timestamp type at bind time; the second group fails to parse.
+TEMPORAL_STRINGS = [
+    "2024-06-01 00:00:00.000001", "1970-01-01 00:00:00-10", "2020/01/02T03:04:05.1234567Z",
+    "2020-01-02", "1970-01-01 00:00:00.0046", "2020\\01\\02 03:04:05", "2020 01 02 03:04:05",
+    " 2020-01-02 ", "2020-01-02  03:04:05", "2020-1-2 3:04:05", "2020-01-02T03:04:05+0130",
+    "2020-01-02 03:04:05+01:30", "2020-01-02T03:04:05Z+01", "2020-01-02 03:04:05-00:30",
+    "2020-01-02 03:04:05.", "1969-12-31 23:59:59.5", "1969-12-31 23:59:59.9996",
+    "1969-12-31 23:59:59.999999999", "20200-01-02", "0001-01-01", "0000-01-01",
+    "2262-04-11 23:47:16.854775", "2262-04-12", "1677-09-21 00:12:43.145225",
+    "294247-01-10 04:00:54.775807", "294247-01-10 04:00:54.775808", "294247-12-31",
+    "2020-01-02 03:04:05+14", "2020-01-02 03:04:05-23:59", "2020-01-02 03:04:05.123456-12:34",
+    "2020-01-01 24:00:00", "x", "2020-01-02 03:04", "2020-01-02 03:04:05 +01",
+    "2020-01-02 03:04:05+1", "2020-01-02x", "2020-02-30", "-0001-12-31 23:59:59.5",
+    "2020-01-02 03:04:05 Z", "", "2020-01-02 03:60:00", "2020-01-02 03:04:60",
+    "2020-01-02T", "294248-01-01", "294247-01-10 04:00:54.775807-01", "2020-01-02 ",
+    "2020-01-02T03:04:05+01:3", "2020-01-02 03:04:05+0", "2020-01-02 03:04:05Z ",
+]
+TEMPORAL_PARSE_FORMS = ["TIMESTAMP()", *TIMESTAMP_TYPES]
+
+
+def temporal_setup() -> list[tuple[str, dict]]:
+    """(statement, {parameter: [type, raw value]}) of the temporal tables."""
+    out = []
+    for type_name in TEMPORAL_TYPES:
+        out.append((f"CREATE NODE TABLE TC_{type_name}(id INT64 PRIMARY KEY, v {type_name});", {}))
+        for index, value in enumerate(TEMPORAL_VALUES[type_name]):
+            if value is None:
+                out.append((f"CREATE (:TC_{type_name} {{id: {index}}});", {}))
+            else:
+                out.append((f"CREATE (:TC_{type_name} {{id: {index}, v: $v}});",
+                            {"v": [type_name, value]}))
+    for type_name in TIMESTAMP_TYPES:
+        out.append((f"CREATE NODE TABLE TP_{type_name}(id INT64 PRIMARY KEY, l {type_name}, "
+                    f"r {type_name});", {}))
+        for index, (left, right) in enumerate(temporal_pairs()):
+            names = [name for name, value in (("l", left), ("r", right)) if value is not None]
+            fields = "".join(f", {name}: ${name}" for name in names)
+            out.append((f"CREATE (:TP_{type_name} {{id: {index}{fields}}});",
+                        {name: [type_name, value] for name, value in (("l", left), ("r", right))
+                         if value is not None}))
+    columns = ", ".join(f"{name} {type_name}" for name, type_name in TEMPORAL_MIXED_COLUMNS)
+    out.append((f"CREATE NODE TABLE TM(id INT64 PRIMARY KEY, {columns});", {}))
+    for index, row in enumerate(TEMPORAL_MIXED_ROWS):
+        present = [(name, type_name, value)
+                   for (name, type_name), value in zip(TEMPORAL_MIXED_COLUMNS, row) if value is not None]
+        fields = "".join(f", {name}: ${name}" for name, _, _ in present)
+        out.append((f"CREATE (:TM {{id: {index}{fields}}});",
+                    {name: [type_name, value] for name, type_name, value in present}))
+    return out
+
+
+def temporal_pairs() -> list[tuple]:
+    return [(left, right) for left in TEMPORAL_PAIR_VALUES for right in TEMPORAL_PAIR_VALUES]
+
+
+def temporal_parse_call(form: str, text: str) -> str:
+    literal_text = cypher_string(text)
+    return f"timestamp({literal_text})" if form == "TIMESTAMP()" else f"CAST({literal_text} AS {form})"
+
+
+def temporal_queries() -> list[tuple[str, str]]:
+    """Queries whose DATE and timestamp results are captured raw, with native's text."""
+    out = []
+    for type_name in TEMPORAL_TYPES:
+        out.append((f"temporal-values-{type_name}",
+                    f"MATCH (c:TC_{type_name}) RETURN c.id, c.v ORDER BY c.id;"))
+        for target in TEMPORAL_TYPES:
+            if target != type_name:
+                out.append((f"temporal-cast-{type_name}-{target}",
+                            f"MATCH (c:TC_{type_name}) RETURN c.id, CAST(c.v AS {target}) "
+                            "ORDER BY c.id;"))
+    for type_name in TIMESTAMP_TYPES:
+        tests = ", ".join(f"a.l {symbol} a.r" for _, symbol in OPERATORS)
+        out.append((f"temporal-compare-{type_name}",
+                    f"MATCH (a:TP_{type_name}) RETURN a.id, {tests} ORDER BY a.id;"))
+    tests = ", ".join(f"x.{left} {symbol} y.{right}"
+                      for left, right in TEMPORAL_MIXED_TESTS for _, symbol in OPERATORS)
+    out.append(("temporal-mixed",
+                f"MATCH (x:TM), (y:TM) RETURN x.id, y.id, {tests} ORDER BY x.id, y.id;"))
+    for index, text in enumerate(TEMPORAL_STRINGS):
+        for form in TEMPORAL_PARSE_FORMS:
+            out.append((f"temporal-parse-{form}-{index}",
+                        f"RETURN {temporal_parse_call(form, text)};"))
+    return out
+
+
+def wrap64(value: int) -> int:
+    return ((value + 2**63) % 2**64) - 2**63
+
+
+def trunc_div(left: int, right: int) -> int:
+    quotient = abs(left) // abs(right)
+    return quotient if (left < 0) == (right < 0) else -quotient
+
+
+def overflow_message(left: int, right: int) -> str:
+    return f"Overflow exception: Value {left} * {right} is not within INT64 range."
+
+
+def checked_multiply(left: int, right: int, failure: list) -> int:
+    """Native's wrapped product; the first overflow's message is appended to `failure`."""
+    product = left * right
+    if not INT64_MIN <= product <= INT64_MAX and not failure:
+        failure.append(overflow_message(left, right))
+    return wrap64(product)
+
+
+def to_micros(type_name: str, value: int, failure: list) -> int:
+    if type_name == "DATE":
+        return checked_multiply(value, MICROS_PER_DAY, failure)
+    if type_name in UNIT_MICROS:
+        return checked_multiply(value, UNIT_MICROS[type_name], failure)
+    if type_name == "TIMESTAMP_NS":
+        return trunc_div(value, 1000)
+    return value
+
+
+def from_micros(type_name: str, micros: int, failure: list) -> int:
+    if type_name == "DATE":
+        return micros // MICROS_PER_DAY
+    if type_name in UNIT_MICROS:
+        return trunc_div(micros, UNIT_MICROS[type_name])
+    if type_name == "TIMESTAMP_NS":
+        return checked_multiply(micros, 1000, failure)
+    return micros
+
+
+def temporal_cast_rule(source: str, target: str, value: int) -> tuple[int, str | None]:
+    """Native's wrapped result of a cast, and the message Ladybug4j fails with, if any."""
+    failure: list = []
+    result = from_micros(target, to_micros(source, value, failure), failure)
+    return result, (failure[0] if failure else None)
+
+
+def days_to_civil(days: int) -> tuple[int, int, int]:
+    """Proleptic Gregorian (year, month, day) of a day count, year 0 included."""
+    shifted = days + 719468
+    era = shifted // 146097
+    day_of_era = shifted - era * 146097
+    year_of_era = (day_of_era - day_of_era // 1460 + day_of_era // 36524
+                   - day_of_era // 146096) // 365
+    day_of_year = day_of_era - (365 * year_of_era + year_of_era // 4 - year_of_era // 100)
+    month_index = (5 * day_of_year + 2) // 153
+    day = day_of_year - (153 * month_index + 2) // 5 + 1
+    month = month_index + 3 if month_index < 10 else month_index - 9
+    year = year_of_era + era * 400 + (month <= 2)
+    return year, month, day
+
+
+def date_text(days: int) -> str:
+    year, month, day = days_to_civil(days)
+    suffix = ""
+    if year <= 0:
+        year, suffix = 1 - year, " (BC)"
+    return f"{year:04d}-{month:02d}-{day:02d}{suffix}"
+
+
+def temporal_text(type_name: str, value: int) -> str:
+    """Native's value text: the wrapped microsecond value's date, time, trimmed fraction, and
+    `+00` for TIMESTAMP_TZ."""
+    if type_name == "DATE":
+        return date_text(value)
+    micros = to_micros(type_name, value, [])
+    days = micros // MICROS_PER_DAY
+    rest = micros - days * MICROS_PER_DAY
+    seconds, fraction = divmod(rest, 1_000_000)
+    text = f"{date_text(days)} {seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
+    if fraction:
+        text += "." + f"{fraction:06d}".rstrip("0")
+    return text + ("+00" if type_name == "TIMESTAMP_TZ" else "")
+
+
+def temporal_value(cell) -> tuple[str, str]:
+    """(raw, text) of a captured temporal cell, `\\N` for both when null."""
+    return (NULL, NULL) if cell is None else (str(cell[0]), cell[1])
+
+
+def temporal_parse_entries(results: dict):
+    """(index, text, form, oracle entry, expected failure) of every string constant; a parsed
+    value whose microseconds wrapped fails with native's parse message, and a TIMESTAMP_NS
+    value whose scaling overflows with the multiplication message (design I4)."""
+    for index, text in enumerate(TEMPORAL_STRINGS):
+        micros_entry = results[f"temporal-parse-TIMESTAMP_TZ-{index}"]
+        for form in TEMPORAL_PARSE_FORMS:
+            entry = results[f"temporal-parse-{form}-{index}"]
+            failure = None
+            if "error" not in entry:
+                type_name = "TIMESTAMP" if form == "TIMESTAMP()" else form
+                if temporal_parser(form) in TEMPORAL_WRAPPED_STRINGS.get(text, ()):
+                    failure = ("Conversion exception: Error occurred during parsing "
+                               f"{type_name}. Given: \"{text}\". Expected format: "
+                               "(YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])")
+                elif type_name == "TIMESTAMP_NS":
+                    micros = int(single_temporal(micros_entry)[0])
+                    if not INT64_MIN <= micros * 1000 <= INT64_MAX:
+                        failure = overflow_message(micros, 1000)
+            yield index, text, form, entry, failure
+
+
+# Strings whose microsecond value native wraps while parsing, by parser: `local` is
+# TIMESTAMP's parser (offset ignored), `offset` the parser of the other four types (offset
+# applied). The date's microseconds plus the time, or minus the offset, leave the INT64 range;
+# the coverage check confirms each one from the captures.
+TEMPORAL_WRAPPED_STRINGS = {
+    "294247-01-10 04:00:54.775808": {"local", "offset"},
+    "294247-12-31": {"local", "offset"},
+    "294247-01-10 04:00:54.775807-01": {"offset"},
+}
+
+
+def temporal_parser(form: str) -> str:
+    return "local" if form in ("TIMESTAMP()", "TIMESTAMP") else "offset"
+
+
+def single_temporal(entry: dict):
+    ((cell,),) = entry["rows"]
+    return cell
+
+
+def temporal_cases(results: dict) -> list[str]:
+    """Temporal records; values are raw (days or the int64 count in the type's unit) followed
+    by native's text where a value is produced: `temporal-value TYPE raw text`,
+    `temporal-cast SOURCE TARGET v raw text`, `temporal-cast-beyond-native SOURCE TARGET v
+    native-raw native-text message` (native wraps a multiplication; Ladybug4j fails with
+    `message`, design I3), `temporal-compare TYPE OP l r result`, `temporal-mixed LTYPE RTYPE
+    OP l r result`, `temporal-parse FORM hex(text) raw text`, `temporal-parse-error FORM
+    hex(text) message`, `temporal-parse-beyond-native FORM hex(text) native-raw native-text
+    message`, and `temporal-hash TYPE v hash`. FORM is a timestamp type for a cast of a string
+    constant, or `TIMESTAMP()` for the `timestamp(<string>)` call."""
+    lines = []
+    for type_name in TEMPORAL_TYPES:
+        for _, cell in results[f"temporal-values-{type_name}"]["rows"]:
+            lines.append("\t".join(["temporal-value", type_name, *temporal_value(cell)]))
+    for source in TEMPORAL_TYPES:
+        values = TEMPORAL_VALUES[source]
+        for target in TEMPORAL_TYPES:
+            if target == source:
+                continue
+            for (_, cell), value in zip(results[f"temporal-cast-{source}-{target}"]["rows"], values):
+                raw, text = temporal_value(cell)
+                message = None if value is None else temporal_cast_rule(source, target, value)[1]
+                if message is None:
+                    lines.append("\t".join(["temporal-cast", source, target, operand(value), raw, text]))
+                else:
+                    lines.append("\t".join(["temporal-cast-beyond-native", source, target,
+                                            str(value), raw, text, message]))
+    for type_name in TIMESTAMP_TYPES:
+        pairs = temporal_pairs()
+        for identifier, *outcomes in results[f"temporal-compare-{type_name}"]["rows"]:
+            left, right = pairs[int(identifier)]
+            for (operator, _), outcome in zip(OPERATORS, outcomes):
+                lines.append("\t".join(["temporal-compare", type_name, operator, operand(left),
+                                        operand(right), truth(outcome)]))
+    types = dict(TEMPORAL_MIXED_COLUMNS)
+    for x, y, *outcomes in results["temporal-mixed"]["rows"]:
+        left_row, right_row = TEMPORAL_MIXED_ROWS[int(x)], TEMPORAL_MIXED_ROWS[int(y)]
+        names = [name for name, _ in TEMPORAL_MIXED_COLUMNS]
+        tests = [(left, right, operator) for left, right in TEMPORAL_MIXED_TESTS
+                 for operator, _ in OPERATORS]
+        for (left, right, operator), outcome in zip(tests, outcomes):
+            lines.append("\t".join(["temporal-mixed", types[left], types[right], operator,
+                                    operand(left_row[names.index(left)]),
+                                    operand(right_row[names.index(right)]), truth(outcome)]))
+    for _, text, form, entry, failure in temporal_parse_entries(results):
+        encoded = text.encode().hex()
+        if "error" in entry:
+            lines.append("\t".join(["temporal-parse-error", form, encoded, entry["error"]]))
+            continue
+        raw, rendered = temporal_value(single_temporal(entry))
+        if failure is None:
+            lines.append("\t".join(["temporal-parse", form, encoded, raw, rendered]))
+        else:
+            lines.append("\t".join(["temporal-parse-beyond-native", form, encoded, raw, rendered,
+                                    failure]))
+    for type_name in TIMESTAMP_TYPES:
+        for value in (-1, 0, 1577836800, INT64_MIN, INT64_MAX):
+            lines.append("\t".join(["temporal-hash", type_name, str(value),
+                                    f"{murmurhash64(value):016x}"]))
+    return lines
+
+
+def temporal_coverage(results: dict) -> list[str]:
+    """Every captured value, cast and text agrees with the reference rules above, and the
+    design's edge cases are present: P5 remainders before the epoch, each unit's INT64 limits,
+    P6's DATE beyond the TIMESTAMP range, P9's NS pair, years before 1, and native wraps."""
+    problems = []
+    for type_name in TEMPORAL_TYPES:
+        rows = results[f"temporal-values-{type_name}"]["rows"]
+        for (_, cell), value in zip(rows, TEMPORAL_VALUES[type_name]):
+            if value is None:
+                if cell is not None:
+                    problems.append(f"{type_name}: null stored as {cell}")
+            elif cell[0] != value or cell[1] != temporal_text(type_name, value):
+                problems.append(f"{type_name} {value}: native {cell}, text rule "
+                                f"{temporal_text(type_name, value)}")
+        if not {INT64_MIN, INT64_MAX} <= set(TEMPORAL_VALUES[type_name]) and type_name != "DATE":
+            problems.append(f"{type_name}: unit INT64 limits missing")
+    beyond = 0
+    for source in TEMPORAL_TYPES:
+        for target in TEMPORAL_TYPES:
+            if target == source:
+                continue
+            entry = results[f"temporal-cast-{source}-{target}"]
+            if "error" in entry:
+                problems.append(f"cast {source} -> {target}: native failed: {entry['error']}")
+                continue
+            for (_, cell), value in zip(entry["rows"], TEMPORAL_VALUES[source]):
+                if value is None:
+                    continue
+                expected, message = temporal_cast_rule(source, target, value)
+                beyond += message is not None
+                if cell[0] != expected or cell[1] != temporal_text(target, expected):
+                    problems.append(f"cast {source} {value} -> {target}: native {cell}, rule "
+                                    f"{expected}")
+    if not beyond:
+        problems.append("no native timestamp wrap (design I2) captured")
+    date_rows = results["temporal-cast-DATE-TIMESTAMP"]["rows"]
+    if date_rows[TEMPORAL_VALUES["DATE"].index(200000000)][1][0] != wrap64(200000000 * MICROS_PER_DAY):
+        problems.append("DATE 200000000 -> TIMESTAMP does not record native's wrapped value (P6)")
+    mixed = results["temporal-mixed"]["rows"]
+    tests = [(left, right, operator) for left, right in TEMPORAL_MIXED_TESTS for operator, _ in OPERATORS]
+    if mixed[0][2 + tests.index(("ns", "ts", "EQUALS"))] != "True":
+        problems.append("NS 1500 = TIMESTAMP 1 is not true (design P9)")
+    for index, text in enumerate(TEMPORAL_STRINGS):
+        tz = results[f"temporal-parse-TIMESTAMP_TZ-{index}"]
+        for parser in ("local", "offset"):
+            forms = [form for form in TEMPORAL_PARSE_FORMS if temporal_parser(form) == parser]
+            failed = {form: "error" in results[f"temporal-parse-{form}-{index}"] for form in forms}
+            if len(set(failed.values())) != 1:
+                problems.append(f"parse {text!r}: {parser} forms disagree on failure {failed}")
+            wrapped = parser in TEMPORAL_WRAPPED_STRINGS.get(text, ())
+            entry = results[f"temporal-parse-{forms[-1]}-{index}"]
+            if wrapped and ("error" in entry or int(single_temporal(entry)[0]) >= 0):
+                problems.append(f"parse {text!r}: expected a wrapped negative {parser} value")
+    for _, text, form, entry, _ in temporal_parse_entries(results):
+        if "error" not in entry:
+            cell = single_temporal(entry)
+            type_name = "TIMESTAMP" if form == "TIMESTAMP()" else form
+            if cell[1] != temporal_text(type_name, cell[0]):
+                problems.append(f"parse {text!r} as {form}: text {cell[1]!r}, rule "
+                                f"{temporal_text(type_name, cell[0])!r}")
+    return problems
+
+
 def worker(library_path: str) -> None:
     """Run the setup statements, then every query; print rows or error messages as JSON."""
     import ctypes
 
     from lbug_capi import (
         FLOATING_TYPES as FLOATING_VALUE_TYPES,
+        TIMESTAMP_SUFFIXES,
+        Date,
         FlatTuple,
+        PreparedStatement,
+        Timestamp,
         arrow_first_row_bytes,
         arrow_formats,
         QueryResult,
         Value,
         close,
         column_types,
+        date_raw,
         floating_bits,
         load,
         open_in_memory,
         string_result,
+        timestamp_raw,
+        value_text,
         version,
     )
 
@@ -1093,7 +1512,34 @@ def worker(library_path: str) -> None:
     lib = load(library_path)
     database, connection = open_in_memory(lib)
 
-    def run(query: str) -> dict:
+    def run_bound(statement_text: str, parameters: dict) -> None:
+        """Prepare a setup statement, bind {name: [type, raw]} through the typed C API binds,
+        and execute it."""
+        statement = PreparedStatement()
+        lib.lbug_connection_prepare(ctypes.byref(connection), statement_text.encode(),
+                                    ctypes.byref(statement))
+        if not lib.lbug_prepared_statement_is_success(ctypes.byref(statement)):
+            raise SystemExit(f"setup failed: {statement_text}")
+        for name, (type_name, raw) in parameters.items():
+            if type_name == "DATE":
+                state = lib.lbug_prepared_statement_bind_date(ctypes.byref(statement),
+                                                              name.encode(), Date(raw))
+            else:
+                bind = getattr(lib, f"lbug_prepared_statement_bind_timestamp"
+                                    f"{TIMESTAMP_SUFFIXES[type_name]}")
+                state = bind(ctypes.byref(statement), name.encode(), Timestamp(raw))
+            if state != 0:
+                raise SystemExit(f"binding {name} failed: {statement_text}")
+        result = QueryResult()
+        lib.lbug_connection_execute(ctypes.byref(connection), ctypes.byref(statement),
+                                    ctypes.byref(result))
+        ok = lib.lbug_query_result_is_success(ctypes.byref(result))
+        lib.lbug_query_result_destroy(ctypes.byref(result))
+        lib.lbug_prepared_statement_destroy(ctypes.byref(statement))
+        if not ok:
+            raise SystemExit(f"setup failed: {statement_text}")
+
+    def run(query: str, raw_temporal: bool = False) -> dict:
         result = QueryResult()
         lib.lbug_connection_query(ctypes.byref(connection), query.encode(), ctypes.byref(result))
         if not lib.lbug_query_result_is_success(ctypes.byref(result)):
@@ -1115,6 +1561,11 @@ def worker(library_path: str) -> None:
                     values.append(None)
                 elif types[index] in FLOATING_VALUE_TYPES:
                     values.append(floating_bits(lib, value, types[index]))
+                elif raw_temporal and types[index] == "DATE":
+                    values.append([date_raw(lib, value), value_text(lib, value)])
+                elif raw_temporal and types[index] in TIMESTAMP_SUFFIXES:
+                    values.append([timestamp_raw(lib, value, types[index]),
+                                   value_text(lib, value)])
                 else:
                     values.append(string_result(lib, lib.lbug_value_to_string(ctypes.byref(value))))
                 lib.lbug_value_destroy(ctypes.byref(value))
@@ -1127,7 +1578,10 @@ def worker(library_path: str) -> None:
         answer = run(statement)
         if "error" in answer:
             raise SystemExit(f"setup failed: {statement}: {answer['error']}")
-    answers = [run(query) for query in request["queries"]]
+    for statement, parameters in request["temporalSetup"]:
+        run_bound(statement, parameters)
+    answers = [run(query, query_index >= request["firstTemporal"])
+               for query_index, query in enumerate(request["queries"])]
     result = QueryResult()
     lib.lbug_connection_query(ctypes.byref(connection), request["arrowQuery"].encode(),
                               ctypes.byref(result))
@@ -1143,7 +1597,9 @@ def worker(library_path: str) -> None:
 def run_oracle(library: Path) -> tuple[list[dict], dict]:
     """The oracle results of every query, and the P4 Arrow export capture."""
     named = queries()
-    request = {"setup": setup_statements(), "queries": [query for _, query in named],
+    request = {"setup": setup_statements(), "temporalSetup": temporal_setup(),
+               "queries": [query for _, query in named],
+               "firstTemporal": len(named) - len(temporal_queries()),
                "arrowQuery": ARROW_DECIMAL_QUERY}
     with tempfile.TemporaryDirectory(prefix="expression-oracle-") as scratch:
         result = subprocess.run(
@@ -1312,6 +1768,7 @@ def cases(document: dict) -> list[str]:
     lines += integer_width_cases(results)
     lines += floating_cases(results)
     lines += exact_cases(results)
+    lines += temporal_cases(results)
     for name in ("case-string", "case-int64"):
         for identifier, outcome in results[name]["rows"]:
             lines.append("\t".join([name, identifier, NULL if outcome is None else outcome]))
@@ -1490,6 +1947,7 @@ def manifest(facts: list[dict], results: list[dict], arrow: dict, cases_sha: str
             "entryPoint": "lbug_connection_query on an in-memory database",
             "source": "released binary used as-is; no compilation performed",
             "setup": setup_statements(),
+            "temporalSetup": [[statement, parameters] for statement, parameters in temporal_setup()],
             "results": results,
             "arrowDecimalExport": arrow,
         },
@@ -1506,7 +1964,8 @@ def coverage(document: dict) -> list[str]:
         problems.append("oracle results differ from the generator's query list")
     for name, entry in results.items():
         if name.startswith(("arith-", "negate-", "int-arith-", "int-negate-", "int-cast-",
-                            "float-cast-", "exact-")) and not name.endswith("-floating"):
+                            "float-cast-", "exact-", "temporal-")) \
+                and not name.endswith("-floating"):
             if name == "arith-first-error" and "error" not in entry:
                 problems.append(f"{name}: expected an error")
             continue
@@ -1516,6 +1975,7 @@ def coverage(document: dict) -> list[str]:
     problems += integer_width_coverage(results)
     problems += floating_coverage(results)
     problems += exact_coverage(document, results)
+    problems += temporal_coverage(results)
     if {row[4] for row in VALUE_ROWS} != {True, False, None}:
         problems.append("AND and NOT inputs do not cover true, false and null")
     if [fact["fact"] for fact in document["nativeFacts"]] != [fact[0] for fact in NATIVE_FACTS]:

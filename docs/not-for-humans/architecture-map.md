@@ -254,6 +254,8 @@ native counterpart to claim.
 | `LBJ-function-nested-fields` | `function.NestedFields` | `src/common/types/types.cpp` (`StructTypeInfo::getStructFieldIdx`) | native struct and union field lookup by case-insensitive name |
 | `LBJ-function-conversion-exception` | `function.scalar.FunctionConversionException` | `src/include/common/exception/conversion.h` | native conversion failure text |
 | `LBJ-function-date-parser` | `function.scalar.DateParser` | `src/common/types/date_t.cpp` (`Date::fromCString`, `toString`) | native date parsing and rendering |
+| `LBJ-function-timestamp-text` | `function.scalar.TimestampText` | `src/common/types/timestamp_t.cpp` (`Timestamp::fromCStringLocal`, `tryConvertTimestamp`), `src/common/type_utils.cpp` (`TypeUtils::toString`) | native timestamp parsing and rendering |
+| `LBJ-function-timestamp-scalars` | `function.scalar.TimestampScalars` | `src/include/function/cast/functions/cast_functions.h` (`CastDateToTimestamp`, `CastToDate`, `CastBetweenTimestamp`) | temporal casts of one constant for bind-time folding |
 | `LBJ-function-integer-scalars` | `function.scalar.IntegerScalars` | `src/include/function/arithmetic/` (`Add`, `Subtract`, `Multiply`, `Divide`, `Modulo`, `Negate`), `src/include/function/cast/functions/numeric_cast.h` | checked integer operations of every width for constant folding |
 | `LBJ-function-integer-ranges` | `function.IntegerRanges` | `src/include/function/cast/functions/numeric_limits.h` | minimum, maximum and signedness of every integer width |
 | `LBJ-function-floating-scalars` | `function.scalar.FloatingScalars` | `src/include/function/arithmetic/`, `src/include/function/cast/functions/numeric_cast.h`, `src/common/types/int128_t.cpp` (`CastInt128ToFloating`) | floating operations, casts and `INT128` constants to floating types for constant folding |
@@ -326,7 +328,7 @@ native counterpart to claim.
 | `LBJ-main-client-error-codes` | `main.client.ClientErrorCodes` | JVM-specific (native `c_api` is the closest surface) | stable codes of the client facade's own errors |
 | `LBJ-main-client-exception` | `main.client.ClientException` | JVM-specific (native `c_api` is the closest surface) | the only exception crossing the client boundary |
 | `LBJ-main-client-parameters` | `main.client.ClientParameters` | parameter binding of `src/include/c_api/lbug.h` prepared statements | parameter-set handles with typed setters, consumed by prepare |
-| `LBJ-main-client-parameter-types` | `main.client.ClientParameterTypes` | the other `lbug_prepared_statement_bind_*` value types of `src/include/c_api/lbug.h` | deferred: parameter value types beyond BOOL, INT64, DATE and STRING |
+| `LBJ-main-client-parameter-types` | `main.client.ClientParameterTypes` | the other `lbug_prepared_statement_bind_*` value types of `src/include/c_api/lbug.h` | deferred: parameter value types without a setter (UINT128, INTERVAL, UUID, BLOB, nested and graph values); BOOL, the integer types, INT128, decimal and floating types, DATE, the five timestamp types and STRING have one |
 | `LBJ-main-client-session` | `main.client.ClientSession` | `src/include/c_api/lbug.h` | primitive-in facade for in-process foreign callers |
 | `LBJ-main-connection` | `main.Connection` | `src/include/main/connection.h` | per-session API |
 | `LBJ-main-database` | `main.Database` | `src/include/main/database.h` | opened read-only database entry |

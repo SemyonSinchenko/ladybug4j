@@ -57,6 +57,16 @@ final class Shapes {
         SPAN);
   }
 
+  /** A timestamp constant of {@code type}, its count in the type's unit (change 124). */
+  static LiteralExpression timestamp(LogicalTypeId type, long value) {
+    return new LiteralExpression(
+        "_ts_" + type + "_" + value,
+        new BoundValue.TimestampValue(type, value),
+        LogicalType.of(type),
+        null,
+        SPAN);
+  }
+
   static LiteralExpression string(String value) {
     return new LiteralExpression(
         "_str_" + value,

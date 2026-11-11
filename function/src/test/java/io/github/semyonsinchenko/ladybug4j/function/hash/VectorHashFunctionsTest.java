@@ -375,6 +375,53 @@ class VectorHashFunctionsTest {
     assertEquals(22, checked);
   }
 
+  /**
+   * Change 124, spec scenario "Timestamp hash values": a timestamp key's shape selects the {@code
+   * INT64} key type, and every {@code temporal-hash} record (each unit's limits, -1, 0 and
+   * 1577836800) hashes as native's {@code murmurhash64} of the stored value, through the vector
+   * kernel and the row hashing; each equals the hash of the same {@code INT64} key.
+   */
+  @Test
+  void timestampHashesEqualTheNativeHashOfTheStoredInt64() {
+    int checked = 0;
+    for (String[] record : ExpressionCases.records("temporal-hash")) {
+      io.github.semyonsinchenko.ladybug4j.common.types.LogicalType type =
+          io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.of(
+              LogicalTypeId.valueOf(record[0]));
+      KeyType keyType = io.github.semyonsinchenko.ladybug4j.function.row.KeyShape.of(type).scalar();
+      assertEquals(KeyType.INT64, keyType, record[0]);
+      long value = Long.parseLong(record[1]);
+      long expected = ExpressionCases.hash(record[2]);
+      ValueVector keys = TestVectors.integers(state, governor, scope, Long.BYTES, value);
+      try (ValueVector hashes = hashVector();
+          SelectionVector selection =
+              TestVectors.selection(SelectionForm.ALL, new int[] {0}, 1, governor, scope)) {
+        VectorView out = hashes.openWriteView(0, 1);
+        VectorHashFunctions.computeHash(keyType, keys, selection, out);
+        assertEquals(expected, out.getLong(0), String.join(" ", record));
+        VectorHashFunctions.computeHash(KeyType.INT64, keys, selection, out);
+        assertEquals(expected, out.getLong(0), "as INT64: " + String.join(" ", record));
+      }
+      assertEquals(expected, KeyHashing.hashAt(keyType, keys.view(), 0), String.join(" ", record));
+      keys.close();
+      checked++;
+    }
+    assertEquals(25, checked);
+    // The scenario's keys: TIMESTAMP -1, TIMESTAMP_SEC 1577836800 and TIMESTAMP_NS Long.MIN_VALUE.
+    assertEquals(ExpressionCases.hash("448e29ced4103459"), hashOf(-1L));
+    assertEquals(ExpressionCases.hash("a9d050d74316317d"), hashOf(1577836800L));
+    assertEquals(ExpressionCases.hash("72446bbcf6c799d7"), hashOf(Long.MIN_VALUE));
+  }
+
+  private long hashOf(long value) {
+    ValueVector keys = TestVectors.integers(state, governor, scope, Long.BYTES, value);
+    try {
+      return KeyHashing.hashAt(KeyType.INT64, keys.view(), 0);
+    } finally {
+      keys.close();
+    }
+  }
+
   @Test
   void signedAndUnsignedWidthsOfOneBytePatternHashApart() {
     long[] hashes = new long[2];

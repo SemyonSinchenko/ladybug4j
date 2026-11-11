@@ -1,7 +1,7 @@
 """Shared access to the released Ladybug v0.22.1 `liblbug` oracle for fixture generators.
 
 Stdlib-only and offline-safe: the pinned release assets (URL, size, SHA-256) of the
-library and of the `lbug_cli` shell, the library's download/extraction cache, the benchmark, integer-width, floating-type and exact-numeric schema DDL, and the restricted YAML corpus reader.
+library and of the `lbug_cli` shell, the library's download/extraction cache, the benchmark, integer-width, floating-type, exact-numeric and temporal schema DDL, and the restricted YAML corpus reader.
 The ctypes C API layouts live in lbug_capi.py so that `--check` paths never import ctypes.
 """
 
@@ -67,6 +67,16 @@ EXACT_TYPES_SCHEMA = [
     "h INT128, u UINT128, d DECIMAL(18, 3), d4 DECIMAL(4, 1), d9 DECIMAL(9, 2), "
     "d38 DECIMAL(38, 10), a DECIMAL(10, 2), b DECIMAL(6, 4), c DECIMAL(12, 4), "
     "e DECIMAL(20, 2), g DECIMAL(38, 20), s2 DECIMAL(18, 2), PRIMARY KEY(id));",
+]
+
+# The temporal schema (change 124): one node table with a DATE property, a property of every
+# timestamp type (`s` declared with the alias TIMESTAMP_S, which native stores as TIMESTAMP_SEC),
+# and INT64 and STRING properties. Binder corpus entries name it as `schema: temporal-types`, and
+# the catalog fixture temporal-types-schema-only-db is built from the same statements.
+TEMPORAL_TYPES_SCHEMA = [
+    "CREATE NODE TABLE T(id SERIAL, i64 INT64, str STRING, d DATE, ts TIMESTAMP, "
+    "sec TIMESTAMP_SEC, s TIMESTAMP_S, ms TIMESTAMP_MS, ns TIMESTAMP_NS, tz TIMESTAMP_TZ, "
+    "PRIMARY KEY(id));",
 ]
 
 

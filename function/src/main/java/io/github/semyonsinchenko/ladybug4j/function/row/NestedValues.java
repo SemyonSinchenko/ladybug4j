@@ -1478,6 +1478,19 @@ public final class NestedValues implements AutoCloseable {
                   : ComparisonDefinitions.greaterThanFloat(a, b) ? 1 : 0;
         }
       }
+    } else if (FunctionRegistry.isTemporal(id)) {
+      // The timestamp types (change 124; DATE took its branch above) order numerically over their
+      // stored INT64 value.
+      for (int i = 0; i < n; i++) {
+        if (state[i] == UNRESOLVED) {
+          long a = lv.getLong(lp[i]);
+          long b = rv.getLong(rp[i]);
+          state[i] =
+              ComparisonDefinitions.lessThanInt64(a, b)
+                  ? -1
+                  : ComparisonDefinitions.greaterThanInt64(a, b) ? 1 : 0;
+        }
+      }
     } else if (FunctionRegistry.isKernelInteger(id)
         || id == LogicalTypeId.INT128
         || id == LogicalTypeId.UINT128
@@ -1655,7 +1668,7 @@ public final class NestedValues implements AutoCloseable {
           "no native ordered comparison for "
               + shape.type()
               + "; leaves must be BOOL, an integer type,"
-              + " DATE, STRING or INTERNAL_ID");
+              + " DATE, a timestamp type, STRING or INTERNAL_ID");
     }
   }
 

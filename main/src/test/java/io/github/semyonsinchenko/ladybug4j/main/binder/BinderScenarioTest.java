@@ -29,6 +29,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
 import io.github.semyonsinchenko.ladybug4j.binder.StaleBindingException;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
@@ -46,6 +47,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.query.QueryPart;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
 import io.github.semyonsinchenko.ladybug4j.parser.query.SingleQuery;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
+import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import java.io.IOException;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
@@ -696,13 +698,31 @@ class BinderScenarioTest {
    */
   @Test
   void sumAndMinOverATypeThatIsNotQueryFailWithUnsupportedTypes() {
+    // UUID is a comparable native type whose MIN and MAX overloads stay unimplemented.
+    CatalogSnapshot base =
+        new TestCatalog()
+            .node(
+                "Person",
+                "ID",
+                TestCatalog.property("ID", LogicalTypeId.INT64),
+                TestCatalog.property("token", LogicalTypeId.INT64))
+            .rel("knows", "Person", "Person")
+            .build();
+    CatalogSnapshot catalog =
+        InMemoryTables.withPropertyType(
+            base, "Person", "token", LogicalType.of(LogicalTypeId.UUID));
     for (String query :
         List.of(
-            "MATCH (p:Person) RETURN MIN(p.creationDate)",
-            "MATCH (p:Person) RETURN MAX(DISTINCT p.creationDate)",
-            "MATCH (p:Person)-[k:knows]->(q:Person) RETURN MIN(k.creationDate)")) {
+            "MATCH (p:Person) RETURN MIN(p.token)",
+            "MATCH (p:Person) RETURN MAX(DISTINCT p.token)",
+            "MATCH (p:Person)-[k:knows]->(q:Person) RETURN MIN(q.token)")) {
       UnsupportedFeatureException failure =
-          assertThrows(UnsupportedFeatureException.class, () -> bind(query), query);
+          assertThrows(
+              UnsupportedFeatureException.class,
+              () ->
+                  Binder.bind(
+                      BinderFixtures.parse(query), catalog, REGISTRY, TestConstants.evaluator()),
+              query);
       assertEquals("LBJ-binder-unsupported-types", failure.diagnosticId(), query);
     }
   }

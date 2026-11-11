@@ -7,7 +7,8 @@ the oracle version, builds three small benchmark-schema databases (full schema,
 schema-only, schema+explicit index), one parameterized-type declaration database
 (typed-decl-db), one integer-width schema-only database (int-widths-schema-only-db), one floating-type
 schema-only database (float-types-schema-only-db), one exact-numeric schema-only database
-(exact-types-schema-only-db), and one LIST-partitioned database (partition-list-db), extracts the catalog and metadata page ranges
+(exact-types-schema-only-db), one temporal schema-only database (temporal-types-schema-only-db),
+and one LIST-partitioned database (partition-list-db), extracts the catalog and metadata page ranges
 named by the page-zero header, captures native `CALL show_tables()` /
 `CALL table_info()` output, derives negative fixtures by byte mutation, and records
 everything in fixtures/native-v49/catalog/catalog-manifest.json.
@@ -31,6 +32,8 @@ Usage:
         # (re)generate only float-types-schema-only-db and its manifest section, likewise
     python3 tools/generate-catalog-fixtures.py --exact-types-only
         # (re)generate only exact-types-schema-only-db and its manifest section, likewise
+    python3 tools/generate-catalog-fixtures.py --temporal-types-only
+        # (re)generate only temporal-types-schema-only-db and its manifest section, likewise
 """
 
 from __future__ import annotations
@@ -48,7 +51,12 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lbug_oracle import EXACT_TYPES_SCHEMA, FLOAT_TYPES_SCHEMA, INT_WIDTHS_SCHEMA  # noqa: E402
+from lbug_oracle import (  # noqa: E402
+    EXACT_TYPES_SCHEMA,
+    FLOAT_TYPES_SCHEMA,
+    INT_WIDTHS_SCHEMA,
+    TEMPORAL_TYPES_SCHEMA,
+)
 ORACLE_DIR = REPO / ".build-cache/oracle-v0.22.1"
 IDENTITY = ORACLE_DIR / "oracle-identity.json"
 FIXTURE_ROOT = REPO / "fixtures/native-v49/catalog"
@@ -115,7 +123,7 @@ class R:
 
 LT = {0:"ANY",10:"NODE",11:"REL",12:"RECURSIVE_REL",13:"SERIAL",22:"BOOL",23:"INT64",24:"INT32",25:"INT16",
       26:"INT8",27:"UINT64",28:"UINT32",29:"UINT16",30:"UINT8",31:"INT128",32:"DOUBLE",33:"FLOAT",34:"DATE",
-      35:"TIMESTAMP",36:"TS_SEC",37:"TS_MS",38:"TS_NS",39:"TS_TZ",40:"INTERVAL",41:"DECIMAL",42:"INTERNAL_ID",
+      35:"TIMESTAMP",36:"TIMESTAMP_SEC",37:"TIMESTAMP_MS",38:"TIMESTAMP_NS",39:"TIMESTAMP_TZ",40:"INTERVAL",41:"DECIMAL",42:"INTERNAL_ID",
       43:"UINT128",50:"STRING",51:"BLOB",52:"LIST",53:"ARRAY",54:"STRUCT",55:"MAP",56:"UNION",58:"POINTER",
       59:"UUID",60:"JSON"}
 PH = {0:"ANY",1:"BOOL",2:"INT64",3:"INT32",4:"INT16",5:"INT8",6:"UINT64",7:"UINT32",8:"UINT16",9:"UINT8",
@@ -959,6 +967,7 @@ def build_typed_decl_db(binary: Path, db_path: Path, history_dir: Path) -> None:
 INT_WIDTHS_DB = "int-widths-schema-only-db"
 FLOAT_TYPES_DB = "float-types-schema-only-db"
 EXACT_TYPES_DB = "exact-types-schema-only-db"
+TEMPORAL_TYPES_DB = "temporal-types-schema-only-db"
 BINDER_SCHEMA_TABLE = "T"
 BINDER_SCHEMA_DBS = {
     "integerWidths": (INT_WIDTHS_DB, INT_WIDTHS_SCHEMA,
@@ -971,6 +980,10 @@ BINDER_SCHEMA_DBS = {
                    "the exact-numeric binder schema: one node table T with a SERIAL primary "
                    "key, DECIMAL properties of every physical width, INT128, UINT128, integer "
                    "and DOUBLE properties, with no rows"),
+    "temporalTypes": (TEMPORAL_TYPES_DB, TEMPORAL_TYPES_SCHEMA,
+                      "the temporal binder schema: one node table T with a SERIAL primary key, "
+                      "a DATE property, a property of every timestamp type (one declared as "
+                      "TIMESTAMP_S), and INT64 and STRING properties, with no rows"),
 }
 
 
@@ -2602,6 +2615,8 @@ def main() -> int:
                         help="regenerate only the floating-type schema-only database")
     parser.add_argument("--exact-types-only", action="store_true",
                         help="regenerate only the exact-numeric schema-only database")
+    parser.add_argument("--temporal-types-only", action="store_true",
+                        help="regenerate only the temporal schema-only database")
     args = parser.parse_args()
     if args.check:
         return check()
@@ -2613,6 +2628,8 @@ def main() -> int:
         return generate_binder_schema_only("floatTypes")
     if args.exact_types_only:
         return generate_binder_schema_only("exactTypes")
+    if args.temporal_types_only:
+        return generate_binder_schema_only("temporalTypes")
     return generate()
 
 
