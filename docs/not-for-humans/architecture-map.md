@@ -351,7 +351,7 @@ native counterpart to claim.
 | `LBJ-optimizer-pass-correlated-subquery-unnest-solver` | `optimizer.pass.CorrelatedSubqueryUnnestSolver` | `src/optimizer/correlated_subquery_unnest_solver.cpp` | build-depends-on-probe SIP for correlated optional legs and subqueries |
 | `LBJ-optimizer-pass-remove-unnecessary-join-optimizer` | `optimizer.pass.RemoveUnnecessaryJoinOptimizer` | `src/optimizer/remove_unnecessary_join_optimizer.cpp` | implemented: bare-scan join sides dropped |
 | `LBJ-optimizer-pass-unwind-dedup-optimizer` | `optimizer.pass.UnwindDedupOptimizer` | `src/optimizer/unwind_dedup_optimizer.cpp` | placeholder: no UNWIND or MERGE |
-| `LBJ-optimizer-pass-count-rel-table-optimizer` | `optimizer.pass.CountRelTableOptimizer` | `src/optimizer/count_rel_table_optimizer.cpp` | partial: basic COUNT_REL_TABLE; other count rewrites placeholders |
+| `LBJ-optimizer-pass-count-rel-table-optimizer` | `optimizer.pass.CountRelTableOptimizer` | `src/optimizer/count_rel_table_optimizer.cpp` | partial: anti-edge chain, extend chain and basic COUNT_REL_TABLE; other count rewrites placeholders |
 | `LBJ-optimizer-pass-foreign-join-push-down-optimizer` | `optimizer.pass.ForeignJoinPushDownOptimizer` | `src/optimizer/foreign_join_push_down_optimizer.cpp` | placeholder: no foreign tables |
 | `LBJ-optimizer-pass-bool-folding-optimizer` | `optimizer.pass.BoolFoldingOptimizer` | `src/optimizer/bool_folding_optimizer.cpp` | implemented: three-valued literal folding |
 | `LBJ-optimizer-pass-group-key-predicate-push-down-optimizer` | `optimizer.pass.GroupKeyPredicatePushDownOptimizer` | `src/optimizer/group_key_predicate_push_down_optimizer.cpp` | placeholder: no predicates over aggregates are planned |
@@ -445,6 +445,7 @@ native counterpart to claim.
 | `LBJ-planner-primary-key-scan` | `planner.PrimaryKeyScan` | `PrimaryKeyScanInfo` in `src/include/planner/operator/scan/logical_scan_node_table.h` | equality key only |
 | `LBJ-planner-boolean-folding` | `planner.BooleanFolding` | `foldBool` in `src/optimizer/bool_folding_optimizer.cpp` | three-valued literal folding (native folds null as false) |
 | `LBJ-planner-predicate-forms` | `planner.PredicateForms` | `estimateFilter` in `src/planner/join_order/cardinality_estimator.cpp`; `ColumnPredicateUtil::tryConvert` in `src/storage/predicate/column_predicate.cpp` | equality and column-predicate shapes |
+| `LBJ-planner-count-chain-hop` | `planner.CountChainHop` | `CountChainRelScanSpec` in `src/include/planner/operator/scan/logical_count_extend_chain.h` | one relationship table per hop |
 | `LBJ-planner-pushed-predicate` | `planner.PushedPredicate` | `setPropertyPredicates` of scans and extends; `src/storage/predicate/column_predicate.cpp` | zone-map hint, still filtered |
 | `LBJ-planner-retained-plans` | `planner.RetainedPlans` | `SubgraphPlans` in `src/include/planner/subplans_table.h` | plans with fingerprints, keys, costs |
 | `LBJ-planner-scan-node-table-type` | `planner.ScanNodeTableType` | `src/include/planner/operator/scan/logical_scan_node_table.h` | native codes; SCAN planned, PRIMARY_KEY_SCAN by rewrites |
@@ -509,6 +510,8 @@ native counterpart to claim.
 | `LBJ-processor-result-stream` | `processor.ResultStream` | `src/include/main/query_result.h` | the forward-only stream of a running query's result batches |
 | `LBJ-processor-saved-selection` | `processor.SavedSelection` | `SelVectorOverWriter` in `src/include/processor/operator/filtering_operator.h` | worker-local saved selection form, domain, and positions; `ALL` saves in O(1), restored before the next pull |
 | `LBJ-processor-recursive-extend` | `processor.RecursiveExtend` | `src/processor/operator/recursive_extend.cpp` and `src/include/processor/operator/recursive_extend.h`; `VarLenJoinsAlgorithm` in `src/function/gds/variable_length_path.cpp` | implemented: iterative recursive extend, its factorized-table-scan probe, masks and profile |
+| `LBJ-processor-count-extend-chain` | `processor.CountExtendChain` | `src/processor/operator/scan/count_extend_chain.cpp` and `src/processor/map/map_count_extend_chain.cpp` | implemented: iterative backward path counts, parallel by from-table offsets |
+| `LBJ-processor-count-anti-edge-chain` | `processor.CountAntiEdgeChain` | `src/processor/operator/scan/count_anti_edge_chain.cpp` and `src/processor/map/map_count_anti_edge_chain.cpp` | implemented: T - S - A arithmetic, self-loops subtracted once |
 | `LBJ-processor-path-property-probe` | `processor.PathPropertyProbe` | `src/processor/operator/path_property_probe.cpp` and `src/processor/map/map_path_property_probe.cpp`; planned in `src/planner/plan/append_extend.cpp` | implemented: RECURSIVE_REL values of a tracking recursive extend, properties gathered from ID-keyed hash-join builds |
 | `LBJ-processor-scan-node-table` | `processor.ScanNodeTable` | `src/processor/operator/scan/scan_node_table.cpp` | node-group morsel scan with semi-mask skips |
 | `LBJ-processor-scan-rel-table` | `processor.ScanRelTable` | `src/processor/operator/scan/scan_rel_table.cpp` | CSR extend with semi-mask neighbor filter |

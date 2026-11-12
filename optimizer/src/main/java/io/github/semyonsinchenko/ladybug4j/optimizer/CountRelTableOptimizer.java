@@ -24,10 +24,14 @@ import java.util.Optional;
  * property but its ID, and the scan reads no property, becomes {@code COUNT_REL_TABLE} in place of
  * the aggregate. No filter can sit in that chain. The scan must also be a plain {@code SCAN}
  * without pushed predicates, as the native anti-edge and degree variants require; at the first run
- * native sees only plain scans. The anti-edge chain, extend chain, reachable, active-bound, and
- * sorted-offset count variants and the constant-{@code SUM} form are placeholder sub-rules,
- * reported in the trace when a keyless count declines; the trace names the anti-edge chain when the
- * count is over a negated mark join (change 117, P2).
+ * native sees only plain scans.
+ *
+ * <p>Before the basic rewrite, a keyless {@code COUNT(*)} is tried, in native order, as the
+ * anti-edge chain and the extend chain ({@link CountChains}, change 124.6). When the aggregate
+ * stays, the trace names the condition that declined each chain rewrite the plan's shape reaches:
+ * the extend chain over two or more extensions, the anti-edge chain over a negated mark join. The
+ * reachable, active-bound, and sorted-offset count variants and the constant-{@code SUM} form are
+ * placeholder sub-rules.
  */
 final class CountRelTableOptimizer extends NativePass {
 
@@ -53,8 +57,43 @@ final class CountRelTableOptimizer extends NativePass {
           }
           AggregateFunctionExpression count = aggregate.aggregates().getFirst();
           String name = count.overload().name();
+          String chainReasons = "";
           if (count.distinct() || (!name.equals("COUNT_STAR") && !name.equals("COUNT"))) {
             return operator;
+          }
+          if (name.equals("COUNT_STAR") && count.children().isEmpty()) {
+            // Native tries the anti-edge chain, then the extend chain, before the basic rewrite.
+            CountChains.Match anti = CountChains.antiEdgeChain(aggregate.child(), count);
+            if (anti.rewritten() != null) {
+              LogicalOperator.CountAntiEdgeChain chain =
+                  (LogicalOperator.CountAntiEdgeChain) anti.rewritten();
+              context.reason(
+                  Describe.operator(aggregate)
+                      + ": COUNT_ANTI_EDGE_CHAIN of "
+                      + chain.antiRelName()
+                      + " with "
+                      + chain.suffixHops().size()
+                      + " suffix hops");
+              return chain;
+            }
+            CountChains.Match extendChain = CountChains.extendChain(aggregate.child(), count);
+            if (extendChain.rewritten() != null) {
+              LogicalOperator.CountExtendChain chain =
+                  (LogicalOperator.CountExtendChain) extendChain.rewritten();
+              context.reason(
+                  Describe.operator(aggregate)
+                      + ": COUNT_EXTEND_CHAIN of "
+                      + chain.hops().size()
+                      + " hops");
+              return chain;
+            }
+            chainReasons =
+                (extensions(aggregate.child()) >= 2
+                        ? "; COUNT_EXTEND_CHAIN declined, " + extendChain.declined()
+                        : "")
+                    + (negatedMarkJoins(aggregate.child()) == 1
+                        ? "; COUNT_ANTI_EDGE_CHAIN declined, " + anti.declined()
+                        : "");
           }
           String declined = decline(aggregate, count);
           if (declined == null) {
@@ -71,12 +110,19 @@ final class CountRelTableOptimizer extends NativePass {
               Describe.operator(aggregate)
                   + ": COUNT_REL_TABLE declined, "
                   + declined
-                  + "; degree, chain, and reachable count rewrites are placeholders"
-                  + (negatedMarkJoins(aggregate.child()) == 1
-                      ? "; the anti-edge chain rewrite of a negated mark join is a placeholder"
-                      : ""));
+                  + chainReasons
+                  + "; degree and reachable count rewrites are placeholders");
           return operator;
         });
+  }
+
+  /** The extensions below {@code operator}, subquery build sides included. */
+  private static int extensions(LogicalOperator operator) {
+    int count = operator instanceof Extend ? 1 : 0;
+    for (LogicalOperator child : operator.children()) {
+      count += extensions(child);
+    }
+    return count;
   }
 
   /**

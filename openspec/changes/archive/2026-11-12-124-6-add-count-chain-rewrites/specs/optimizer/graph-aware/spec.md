@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Direct relationship count
-The optimizer SHALL rewrite a keyless aggregate with one non-distinct `COUNT(*)` or count of the relationship ID, over an extension in one direction from a node scan with no properties, with no filter, into the native `COUNT_REL_TABLE` operator. The relationship must have one label. It SHALL also rewrite, as native does, a keyless `COUNT(*)` over a linear chain of single-label extensions with no filter and no projected property into `COUNT_EXTEND_CHAIN`, and the LSQB q9 anti-edge shape into `COUNT_ANTI_EDGE_CHAIN`. Degree and reachable count rewrites are placeholders.
+The optimizer SHALL rewrite a keyless aggregate with one non-distinct `COUNT(*)` or count of the relationship ID, over an extension in one direction from a node scan with no properties, with no filter, into the native `COUNT_REL_TABLE` operator. The relationship must have one label. As native does, it SHALL rewrite a keyless `COUNT(*)` over a filter-free linear chain of single-label extensions into `COUNT_EXTEND_CHAIN`, and the LSQB q9 anti-edge shape into `COUNT_ANTI_EDGE_CHAIN`.
 
 #### Scenario: Direct count
 - **WHEN** `MATCH (a:Person)-[k:knows]->(b:Person) RETURN COUNT(*)` is optimized
@@ -28,3 +28,7 @@ The optimizer SHALL rewrite a keyless aggregate with one non-distinct `COUNT(*)`
 #### Scenario: Filtered chain is not rewritten
 - **WHEN** the same chain has a filter on an intermediate node's property
 - **THEN** no `COUNT_EXTEND_CHAIN` is created, and the trace names the filter as the declined condition
+
+#### Scenario: Anti-edge chain over a self-loop
+- **WHEN** the LSQB q9-shaped query runs over a graph where the negated relationship has a self-loop on a node that closes a two-hop chain at both ends
+- **THEN** the count equals the count of the same query planned without the rewrite, so the tuples with equal ends are subtracted once

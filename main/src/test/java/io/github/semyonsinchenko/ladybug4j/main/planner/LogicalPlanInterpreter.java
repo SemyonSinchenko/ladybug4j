@@ -12,12 +12,15 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryGraph.Edge;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.CorrelatedScans;
+import io.github.semyonsinchenko.ladybug4j.planner.CountChainHop;
 import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinCondition;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountAntiEdgeChain;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountExtendChain;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountRelTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
@@ -361,6 +364,10 @@ final class LogicalPlanInterpreter {
         };
       }
       case CountRelTable count -> once(countRelTable(count));
+      case CountExtendChain chain ->
+          once(countRow(chain.countExpression(), pathsFrom(chain.hops(), null)));
+      case CountAntiEdgeChain chain ->
+          once(countRow(chain.countExpression(), antiEdgeChain(chain)));
       case DummyScan ignored -> once(new HashMap<>());
       case EmptyResult ignored -> java.util.Collections.emptyIterator();
     };
@@ -1064,6 +1071,114 @@ final class LogicalPlanInterpreter {
     Map<String, Object> row = new HashMap<>();
     row.put(count.countExpression().uniqueName(), edges);
     return row;
+  }
+
+  private static Map<String, Object> countRow(BoundExpression count, long value) {
+    Map<String, Object> row = new HashMap<>();
+    row.put(count.uniqueName(), value);
+    return row;
+  }
+
+  /**
+   * The walks along {@code hops}, counted forward from every node of the first from-table (or only
+   * from {@code start} when given), the reverse of the operator's backward propagation.
+   */
+  private long pathsFrom(List<CountChainHop> hops, InternalId start) {
+    Map<InternalId, Long> counts = new HashMap<>();
+    if (start != null) {
+      counts.put(start, 1L);
+    } else {
+      long from = hops.getFirst().fromTableId();
+      for (int offset = 0; offset < graph.rows(from).size(); offset++) {
+        counts.put(new InternalId(from, offset), 1L);
+      }
+    }
+    for (CountChainHop hop : hops) {
+      Map<InternalId, Long> next = new HashMap<>();
+      for (Map.Entry<InternalId, Long> entry : counts.entrySet()) {
+        for (InternalId to : hopTargets(hop, entry.getKey())) {
+          next.merge(to, entry.getValue(), Long::sum);
+        }
+      }
+      counts = next;
+    }
+    long total = 0;
+    for (long count : counts.values()) {
+      total += count;
+    }
+    return total;
+  }
+
+  /** The rows of {@code hop} read from {@code from}, one target per row, multi-edges repeated. */
+  private List<InternalId> hopTargets(CountChainHop hop, InternalId from) {
+    List<InternalId> targets = new ArrayList<>();
+    for (CatalogEntry group : graph.catalog.relGroups()) {
+      CatalogEntry.RelGroupPayload payload = (CatalogEntry.RelGroupPayload) group.payload();
+      for (CatalogEntry.RelTableInfo info : payload.relTableInfos()) {
+        if (info.relTableOid() != hop.relTableId()) {
+          continue;
+        }
+        for (Edge edge : graph.edges(group.oid().value())) {
+          if (edge.src().tableId() != info.srcTableId()
+              || edge.dst().tableId() != info.dstTableId()) {
+            continue;
+          }
+          if (hop.direction() == ExtendDirection.FWD && edge.src().equals(from)) {
+            targets.add(edge.dst());
+          } else if (hop.direction() == ExtendDirection.BWD && edge.dst().equals(from)) {
+            targets.add(edge.src());
+          }
+        }
+      }
+    }
+    return targets;
+  }
+
+  /**
+   * The anti-edge chain by enumeration: every prefix tuple {@code (n0, n1, n2)} with {@code n0 !=
+   * n2} and no negated edge between them, times the suffix walks from {@code n2}.
+   */
+  private long antiEdgeChain(CountAntiEdgeChain chain) {
+    CountChainHop forward =
+        new CountChainHop(
+            chain.antiRelTableId(),
+            chain.antiRelName(),
+            ExtendDirection.FWD,
+            chain.midTableId(),
+            chain.midTableId());
+    CountChainHop backward =
+        new CountChainHop(
+            chain.antiRelTableId(),
+            chain.antiRelName(),
+            ExtendDirection.BWD,
+            chain.midTableId(),
+            chain.midTableId());
+    long total = 0;
+    for (int offset = 0; offset < graph.rows(chain.midTableId()).size(); offset++) {
+      InternalId n1 = new InternalId(chain.midTableId(), offset);
+      for (InternalId n0 : directed(chain.n0Direction(), forward, backward, n1)) {
+        for (InternalId n2 : directed(chain.n2Direction(), forward, backward, n1)) {
+          if (n0.equals(n2)
+              || directed(chain.antiDirection(), forward, backward, n0).contains(n2)) {
+            continue;
+          }
+          total += pathsFrom(chain.suffixHops(), n2);
+        }
+      }
+    }
+    return total;
+  }
+
+  private List<InternalId> directed(
+      ExtendDirection direction, CountChainHop forward, CountChainHop backward, InternalId from) {
+    List<InternalId> targets = new ArrayList<>();
+    if (direction != ExtendDirection.BWD) {
+      targets.addAll(hopTargets(forward, from));
+    }
+    if (direction != ExtendDirection.FWD) {
+      targets.addAll(hopTargets(backward, from));
+    }
+    return targets;
   }
 
   private List<Map<String, Object>> aggregate(

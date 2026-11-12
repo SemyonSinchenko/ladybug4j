@@ -2322,7 +2322,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-optimizer-pass-count-rel-table-optimizer",
         "ownership": [],
-        "supportedScope": "first run: the basic COUNT_REL_TABLE rewrite of a keyless COUNT(*) or COUNT(rel._ID) over one unfiltered single-label extension from a property-free scan; the anti-edge chain rewrite of a negated mark join is a placeholder named in the trace; placeholder sub-rules: anti-edge count, extend-chain count, reachable count, active-bound count, sorted-offset count, constant-SUM count, second-run degree top-k"
+        "supportedScope": "first run: the anti-edge chain rewrite (COUNT_ANTI_EDGE_CHAIN) of a keyless COUNT(*) over the LSQB q9 shape, the extend chain rewrite (COUNT_EXTEND_CHAIN) of a keyless COUNT(*) over an unfiltered linear chain of two or more single-label extensions, and the basic COUNT_REL_TABLE rewrite of a keyless COUNT(*) or COUNT(rel._ID) over one unfiltered single-label extension from a property-free scan; the trace names the condition that declined each chain rewrite; placeholder sub-rules: reachable count, active-bound count, sorted-offset count, constant-SUM count, second-run degree top-k"
       },
       {
         "area": "optimizer",
@@ -2864,6 +2864,16 @@
       },
       {
         "area": "planner",
+        "contract": "CountChainHop",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-planner-count-chain-hop",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "one relationship table read in one direction keyed by the hop's from-node table"
+      },
+      {
+        "area": "planner",
         "contract": "EnumeratedPlans",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-planner-enumerated-plans",
@@ -2954,7 +2964,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "native-shaped scan, extend, label filter, flatten, filter, projection, aggregate, distinct (with an optional pushed skip/limit cap), order-by, multiplicity reducer, limit, hash join, intersect, cross product, dummy scan, empty result, semi masker, accumulate, and direct relationship count (COUNT_REL_TABLE) with native schema derivation and copy-on-write children; checks run at checkpoints"
+        "supportedScope": "native-shaped scan, extend, label filter, flatten, filter, projection, aggregate, distinct (with an optional pushed skip/limit cap), order-by, multiplicity reducer, limit, hash join, intersect, cross product, dummy scan, empty result, semi masker, accumulate, direct relationship count (COUNT_REL_TABLE), and count chains (COUNT_EXTEND_CHAIN, COUNT_ANTI_EDGE_CHAIN) with native schema derivation and copy-on-write children; checks run at checkpoints"
       },
       {
         "area": "planner",
@@ -3189,6 +3199,28 @@
         "diagnosticId": "LBJ-processor-constant-expression-evaluator",
         "ownership": [],
         "supportedScope": "one-shot evaluation of a mapped constant through the generated kernels under a lazily opened child governor; BOOL, integer, DATE and STRING results become bound values"
+      },
+      {
+        "area": "processor",
+        "contract": "CountAntiEdgeChain",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-processor-count-anti-edge-chain",
+        "ownership": [
+          "EXECUTION_GLOBAL",
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "keyless COUNT(*) of a two-hop chain over one relationship with that relationship negated between its ends, an internal-ID inequality of the ends, and a suffix chain: native's T - S - A arithmetic over leased CSR copies, without native's double subtraction at self-loops; a count outside INT64 fails"
+      },
+      {
+        "area": "processor",
+        "contract": "CountExtendChain",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-processor-count-extend-chain",
+        "ownership": [
+          "EXECUTION_GLOBAL",
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "keyless COUNT(*) of a linear chain of two or more single-table hops: per-offset path counts propagated backward from the chain's far end, each hop parallel by from-table offsets, every edge read once; a count outside INT64 fails"
       },
       {
         "area": "processor",

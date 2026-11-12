@@ -42,7 +42,7 @@ class OperatorPrototypeTest {
   @Test
   void everyImplementedOperatorIsAnImmutablePrototype() throws Exception {
     List<Class<?>> classes = operatorClasses();
-    assertEquals(24, classes.size(), classes.toString());
+    assertEquals(26, classes.size(), classes.toString());
     for (Class<?> type : classes) {
       assertTrue(Modifier.isFinal(type.getModifiers()), type + " is final");
       boolean cachedHash = false;

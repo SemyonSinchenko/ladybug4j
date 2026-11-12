@@ -25,6 +25,8 @@ import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountAntiEdgeChain;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountExtendChain;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountRelTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
@@ -620,6 +622,8 @@ public final class CardinalityEstimator {
           }
           case QueryPrimaryKeyLookup lookup -> lookup(lookup);
           case CountRelTable ignored -> new Estimate(1, 0, Map.of());
+          case CountExtendChain ignored -> new Estimate(1, 0, Map.of());
+          case CountAntiEdgeChain ignored -> new Estimate(1, 0, Map.of());
           case DummyScan ignored -> new Estimate(1, 0, Map.of());
           case ExpressionsScan scan -> new Estimate(expressionsScan(scan), 0, Map.of());
           case EmptyResult ignored -> new Estimate(1, 0, Map.of());

@@ -1619,6 +1619,184 @@ public sealed interface LogicalOperator {
   }
 
   /**
+   * Native {@code LogicalCountExtendChain}: the keyless {@code COUNT(*)} over a linear chain of
+   * single-label extensions, counted per node offset instead of enumerated. {@code hops} are in
+   * chain order, each hop's to-table being the next hop's from-table. Ladybug4j keeps the replaced
+   * relationships and the chain's nodes in chain order so validation still sees the pattern
+   * covered; both are absent natively. The schema is one single-state group holding {@code
+   * countExpression}.
+   */
+  record CountExtendChain(
+      List<CountChainHop> hops,
+      List<RelExpression> rels,
+      List<NodeExpression> nodes,
+      AggregateFunctionExpression countExpression,
+      Schema schema)
+      implements LogicalOperator {
+
+    public CountExtendChain {
+      hops = List.copyOf(hops);
+      rels = List.copyOf(rels);
+      nodes = List.copyOf(nodes);
+      Objects.requireNonNull(countExpression, "countExpression");
+      if (hops.size() < 2 || rels.size() != hops.size() || nodes.size() != hops.size() + 1) {
+        throw new PlannerInvariantException(
+            "COUNT_EXTEND_CHAIN needs two or more hops, one relationship per hop, and one more"
+                + " node than hops");
+      }
+      requireLinked(hops, "COUNT_EXTEND_CHAIN");
+      schema =
+          checked(
+              schema,
+              OperatorSchemas.countRelTable(countExpression),
+              LogicalOperatorType.COUNT_EXTEND_CHAIN);
+    }
+
+    public CountExtendChain(
+        List<CountChainHop> hops,
+        List<RelExpression> rels,
+        List<NodeExpression> nodes,
+        AggregateFunctionExpression countExpression) {
+      this(hops, rels, nodes, countExpression, null);
+    }
+
+    @Override
+    public LogicalOperatorType type() {
+      return LogicalOperatorType.COUNT_EXTEND_CHAIN;
+    }
+
+    @Override
+    public List<LogicalOperator> children() {
+      return List.of();
+    }
+
+    @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      sameChildren(List.of(), children);
+      return this;
+    }
+
+    /** Native {@code countExpr->toString()}. */
+    @Override
+    public String printExpressions() {
+      return countExpression.render();
+    }
+  }
+
+  /**
+   * Native {@code LogicalCountAntiEdgeChain}: the LSQB q9 shape counted by arithmetic. The pattern
+   * is {@code n0 - n1 - n2 - suffix} over one relationship table {@code antiRelTableId} for the two
+   * prefix hops, minus the tuples where the same relationship joins {@code n0} and {@code n2}, and
+   * minus the tuples with {@code n0 = n2}. {@code n0}, {@code n1} and {@code n2} belong to {@code
+   * midTableId}.
+   *
+   * <p>Directions are relative to a named node: {@code n0Direction} and {@code n2Direction} read
+   * the prefix hops from {@code n1} ({@code FWD}: {@code n1} is the source), and {@code
+   * antiDirection} reads the negated edge from {@code n0}. {@code suffixHops} start at {@code n2}'s
+   * table. Ladybug4j keeps the replaced relationships, the nodes, and the absorbed conjuncts (the
+   * negated mark and the internal-ID inequalities) so validation sees the pattern covered and the
+   * conjuncts applied; all are absent natively.
+   */
+  record CountAntiEdgeChain(
+      long antiRelTableId,
+      String antiRelName,
+      long midTableId,
+      ExtendDirection n0Direction,
+      ExtendDirection n2Direction,
+      ExtendDirection antiDirection,
+      List<CountChainHop> suffixHops,
+      List<RelExpression> rels,
+      List<NodeExpression> nodes,
+      List<BoundExpression> absorbedPredicates,
+      AggregateFunctionExpression countExpression,
+      Schema schema)
+      implements LogicalOperator {
+
+    public CountAntiEdgeChain {
+      Objects.requireNonNull(antiRelName, "antiRelName");
+      Objects.requireNonNull(n0Direction, "n0Direction");
+      Objects.requireNonNull(n2Direction, "n2Direction");
+      Objects.requireNonNull(antiDirection, "antiDirection");
+      suffixHops = List.copyOf(suffixHops);
+      rels = List.copyOf(rels);
+      nodes = List.copyOf(nodes);
+      absorbedPredicates = List.copyOf(absorbedPredicates);
+      Objects.requireNonNull(countExpression, "countExpression");
+      if (suffixHops.isEmpty() || suffixHops.getFirst().fromTableId() != midTableId) {
+        throw new PlannerInvariantException(
+            "COUNT_ANTI_EDGE_CHAIN needs a suffix starting at the middle node's table");
+      }
+      requireLinked(suffixHops, "COUNT_ANTI_EDGE_CHAIN");
+      if (absorbedPredicates.size() < 2) {
+        throw new PlannerInvariantException(
+            "COUNT_ANTI_EDGE_CHAIN absorbs the negated mark and an internal-ID inequality");
+      }
+      schema =
+          checked(
+              schema,
+              OperatorSchemas.countRelTable(countExpression),
+              LogicalOperatorType.COUNT_ANTI_EDGE_CHAIN);
+    }
+
+    public CountAntiEdgeChain(
+        long antiRelTableId,
+        String antiRelName,
+        long midTableId,
+        ExtendDirection n0Direction,
+        ExtendDirection n2Direction,
+        ExtendDirection antiDirection,
+        List<CountChainHop> suffixHops,
+        List<RelExpression> rels,
+        List<NodeExpression> nodes,
+        List<BoundExpression> absorbedPredicates,
+        AggregateFunctionExpression countExpression) {
+      this(
+          antiRelTableId,
+          antiRelName,
+          midTableId,
+          n0Direction,
+          n2Direction,
+          antiDirection,
+          suffixHops,
+          rels,
+          nodes,
+          absorbedPredicates,
+          countExpression,
+          null);
+    }
+
+    @Override
+    public LogicalOperatorType type() {
+      return LogicalOperatorType.COUNT_ANTI_EDGE_CHAIN;
+    }
+
+    @Override
+    public List<LogicalOperator> children() {
+      return List.of();
+    }
+
+    @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      sameChildren(List.of(), children);
+      return this;
+    }
+
+    /** Native {@code countExpr->toString()}. */
+    @Override
+    public String printExpressions() {
+      return countExpression.render();
+    }
+  }
+
+  private static void requireLinked(List<CountChainHop> hops, String operator) {
+    for (int i = 1; i < hops.size(); i++) {
+      if (hops.get(i - 1).toTableId() != hops.get(i).fromTableId()) {
+        throw new PlannerInvariantException(operator + " hops are not linked by node tables");
+      }
+    }
+  }
+
+  /**
    * Native {@code LogicalQueryPrimaryKeyLookup} as the {@code v0.22.1} join-order planner emits it:
    * a lookup join that resolves each outer row's internal ID of the single-table {@code node}
    * directly to its offset and fetches the node's {@code properties} the outer side lacks. The key

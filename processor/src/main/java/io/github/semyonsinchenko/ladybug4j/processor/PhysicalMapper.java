@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
+import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
@@ -23,6 +24,7 @@ import io.github.semyonsinchenko.ladybug4j.graph.PathSemantic;
 import io.github.semyonsinchenko.ladybug4j.graph.RecursiveGraph;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.CorrelatedScans;
+import io.github.semyonsinchenko.ladybug4j.planner.CountChainHop;
 import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.FactorizationGroup;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
@@ -91,6 +93,8 @@ public final class PhysicalMapper {
       new IdentityHashMap<>();
   private final Map<PhysicalOperator, Set<Integer>> inputFlatChunks = new IdentityHashMap<>();
   private final Map<LogicalOperator, PreparedRecursive> preparedRecursive = new IdentityHashMap<>();
+  private final Map<LogicalOperator, List<CountChainRuntime.Hop>> preparedHops =
+      new IdentityHashMap<>();
   private final Map<PhysicalOperator, PhysicalOperator> iterativeDependencies =
       new IdentityHashMap<>();
   private final Map<Integer, Draft> drafts = new LinkedHashMap<>();
@@ -156,6 +160,18 @@ public final class PhysicalMapper {
       case LogicalOperator.OrderBy orderBy -> requireOrderBy(orderBy);
       case LogicalOperator.CountRelTable count ->
           throw CountRelTable.reject("COUNT_REL_TABLE " + count.rel().render());
+      case LogicalOperator.CountExtendChain chain ->
+          preparedHops.put(
+              chain, physicalHops(chain.hops(), ProcessorContracts.COUNT_EXTEND_CHAIN));
+      case LogicalOperator.CountAntiEdgeChain chain -> {
+        preparedHops.put(
+            chain, physicalHops(chain.suffixHops(), ProcessorContracts.COUNT_ANTI_EDGE_CHAIN));
+        RelTableSource anti =
+            relTable(chain.antiRelTableId(), ProcessorContracts.COUNT_ANTI_EDGE_CHAIN);
+        requireDirection(anti, RelDirection.FWD, ProcessorContracts.COUNT_ANTI_EDGE_CHAIN);
+        requireDirection(anti, RelDirection.BWD, ProcessorContracts.COUNT_ANTI_EDGE_CHAIN);
+        nodeTable(chain.midTableId(), ProcessorContracts.COUNT_ANTI_EDGE_CHAIN);
+      }
       case LogicalOperator.ScanNodeTable scan -> rejectScan(scan);
       case LogicalOperator.Extend extend -> rejectExtend(extend);
       case LogicalOperator.Accumulate accumulate -> rejectAccumulate(accumulate);
@@ -957,6 +973,8 @@ public final class PhysicalMapper {
       case LogicalOperator.SemiMasker masker -> semiMasker(masker, layout);
       case LogicalOperator.OrderBy orderBy -> orderBy(orderBy, layout);
       case LogicalOperator.QueryPrimaryKeyLookup lookup -> queryPrimaryKeyLookup(lookup, layout);
+      case LogicalOperator.CountExtendChain chain -> countExtendChain(chain, layout);
+      case LogicalOperator.CountAntiEdgeChain chain -> countAntiEdgeChain(chain, layout);
       case LogicalOperator.Intersect _,
           LogicalOperator.CrossProduct _,
           LogicalOperator.CountRelTable _ ->
@@ -1161,6 +1179,123 @@ public final class PhysicalMapper {
             physical,
             bound.chunkPosition(),
             PipelineLayout.groupsInScope(recursive.schema())));
+  }
+
+  /**
+   * The storage of a count chain's hops, checked before anything is constructed: every relationship
+   * table exists and stores the direction its hop reads.
+   */
+  private List<CountChainRuntime.Hop> physicalHops(
+      List<CountChainHop> hops, SupportEntry contract) {
+    List<CountChainRuntime.Hop> result = new ArrayList<>();
+    for (CountChainHop hop : hops) {
+      RelTableSource table = relTable(hop.relTableId(), contract);
+      RelDirection direction =
+          hop.direction() == ExtendDirection.FWD ? RelDirection.FWD : RelDirection.BWD;
+      requireDirection(table, direction, contract);
+      result.add(
+          new CountChainRuntime.Hop(
+              table,
+              direction,
+              nodeTable(hop.fromTableId(), contract),
+              nodeTable(hop.toTableId(), contract)));
+    }
+    return List.copyOf(result);
+  }
+
+  private RelTableSource relTable(long relTableId, SupportEntry contract) {
+    for (List<RelTableSource> group : storage.relTables().values()) {
+      for (RelTableSource table : group) {
+        if (table.relTableId() == relTableId) {
+          return table;
+        }
+      }
+    }
+    throw Placeholder.fail(contract, "no opened relationship table with ID " + relTableId);
+  }
+
+  private NodeTableSource nodeTable(long tableId, SupportEntry contract) {
+    NodeTableSource table = storage.nodeTables().get(tableId);
+    if (table == null) {
+      throw Placeholder.fail(contract, "no opened node table with ID " + tableId);
+    }
+    return table;
+  }
+
+  private static void requireDirection(
+      RelTableSource table, RelDirection direction, SupportEntry contract) {
+    if (!table.stores(direction)) {
+      throw Placeholder.fail(
+          contract,
+          table.tableName() + " does not store the " + direction.lowerName() + " direction");
+    }
+  }
+
+  /**
+   * Native {@code mapCountExtendChain}: the chain operator as an iterative sink in a pipeline of
+   * its own, and a factorized-table scan of its one row as the next pipeline's source.
+   */
+  private PhysicalOperator countExtendChain(
+      LogicalOperator.CountExtendChain chain, PipelineLayout layout) {
+    StringBuilder description = new StringBuilder("count extend chain Tables: ");
+    for (CountChainHop hop : chain.hops()) {
+      description.append(hop.relName()).append(", ");
+    }
+    description.append("Hops: ").append(chain.hops().size());
+    CountExtendChain physical =
+        register(
+            new CountExtendChain(
+                nextId(),
+                preparedHops.get(chain),
+                VectorLayouts.of(chain.countExpression()),
+                chain.countExpression().uniqueName(),
+                description.toString()));
+    return countScan(physical, chain, chain.countExpression(), layout);
+  }
+
+  /** Native {@code mapCountAntiEdgeChain}, wired as {@link #countExtendChain}. */
+  private PhysicalOperator countAntiEdgeChain(
+      LogicalOperator.CountAntiEdgeChain chain, PipelineLayout layout) {
+    CountAntiEdgeChain physical =
+        register(
+            new CountAntiEdgeChain(
+                nextId(),
+                relTable(chain.antiRelTableId(), ProcessorContracts.COUNT_ANTI_EDGE_CHAIN),
+                nodeTable(chain.midTableId(), ProcessorContracts.COUNT_ANTI_EDGE_CHAIN),
+                chain.n0Direction(),
+                chain.n2Direction(),
+                chain.antiDirection(),
+                preparedHops.get(chain),
+                VectorLayouts.of(chain.countExpression()),
+                chain.countExpression().uniqueName(),
+                "count anti-edge chain Anti-edge rel: "
+                    + chain.antiRelName()
+                    + ", suffix hops: "
+                    + chain.suffixHops().size()));
+    return countScan(physical, chain, chain.countExpression(), layout);
+  }
+
+  private PhysicalOperator countScan(
+      RowBufferSource physical,
+      LogicalOperator chain,
+      BoundExpression count,
+      PipelineLayout layout) {
+    DataPos position = layout.position(count);
+    if (position.vectorPosition() != 0) {
+      throw new PlannerInvariantException(
+          chain.type() + " count is not the first slot of its chunk");
+    }
+    sinkLayouts.put(physical.producer(), layout);
+    int chunk = position.chunkPosition();
+    return register(
+        new FactorizedTableScan(
+            nextId(),
+            physical,
+            new int[] {chunk},
+            new int[] {chunk},
+            PipelineLayout.groupsInScope(chain.schema()),
+            new int[] {0},
+            false));
   }
 
   /**

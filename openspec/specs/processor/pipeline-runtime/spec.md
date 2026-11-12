@@ -27,6 +27,7 @@ Mapping and execution SHALL be implemented for:
 - extend over CSR relationships in forward, backward, and both directions, including semi-mask neighbour filtering, where a null bound node has no neighbours;
 - recursive extend for walk, trail and acyclic patterns, as an iterative pipeline whose rows a factorized-table scan reads, including input-node, output-node and path-node semi masks, and with path tracking for directed patterns;
 - path-property probe over a path-tracking recursive extend, with its node and relationship property build sides;
+- count extend chain and count anti-edge chain, each as an iterative pipeline whose one count row a factorized-table scan reads;
 - node label filter, filter, projection, flatten, skip/limit, and multiplicity reducer;
 - dummy scan, empty result, and expressions scan over an outer accumulate;
 - regular accumulate with flat or unflat columns, and optional accumulate without a mark;
@@ -77,6 +78,10 @@ Mapping and execution SHALL be implemented for:
 #### Scenario: Optional match executes
 - **WHEN** plans with an optional match as the first clause, an unnested optional leg, a correlated expressions-scan optional leg, and two chained correlated legs are executed against the graph-values fixture database
 - **THEN** each returns the native capture's rows
+
+#### Scenario: Count chains execute
+- **WHEN** a plan whose keyless `COUNT(*)` the optimizer rewrote to `COUNT_EXTEND_CHAIN` or `COUNT_ANTI_EDGE_CHAIN` is executed over an in-memory graph with one and with three workers
+- **THEN** it returns the count of the same query planned without the rewrite, and the execution leaves no outstanding lease
 
 ### Requirement: Mapped but deferred operators fail at mapping
 Hash join on non-ID keys or with a `MARK` or `COUNT` join type, intersect, cross product, rel-table count, and secondary-index scan SHALL each have a located physical contract. Until their implementing stage, mapping a plan that contains one SHALL fail with that contract's stable unsupported-feature diagnostic. The failure SHALL happen before a snapshot is acquired, a buffer is allocated, or a task is scheduled.

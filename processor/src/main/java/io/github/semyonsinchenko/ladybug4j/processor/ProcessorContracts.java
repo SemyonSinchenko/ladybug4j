@@ -719,6 +719,29 @@ public final class ProcessorContracts {
               + " and relationship hash-join build sides, elements left to right in the pattern; a"
               + " missing build row is an invariant failure");
 
+  /** CountExtendChain: native's per-offset path count of a linear chain (change 124.6). */
+  public static final SupportEntry COUNT_EXTEND_CHAIN =
+      implemented(
+          "processor",
+          "CountExtendChain",
+          "LBJ-processor-count-extend-chain",
+          Set.of(StateOwnership.IMMUTABLE_PLAN, StateOwnership.EXECUTION_GLOBAL),
+          "keyless COUNT(*) of a linear chain of two or more single-table hops: per-offset path"
+              + " counts propagated backward from the chain's far end, each hop parallel by"
+              + " from-table offsets, every edge read once; a count outside INT64 fails");
+
+  /** CountAntiEdgeChain: native's LSQB q9 count arithmetic (change 124.6). */
+  public static final SupportEntry COUNT_ANTI_EDGE_CHAIN =
+      implemented(
+          "processor",
+          "CountAntiEdgeChain",
+          "LBJ-processor-count-anti-edge-chain",
+          Set.of(StateOwnership.IMMUTABLE_PLAN, StateOwnership.EXECUTION_GLOBAL),
+          "keyless COUNT(*) of a two-hop chain over one relationship with that relationship"
+              + " negated between its ends, an internal-ID inequality of the ends, and a suffix"
+              + " chain: native's T - S - A arithmetic over leased CSR copies, without native's"
+              + " double subtraction at self-loops; a count outside INT64 fails");
+
   /** Deferred physical contract CountRelTable. */
   public static final SupportEntry COUNT_REL_TABLE =
       placeholder("processor", "CountRelTable", "LBJ-processor-count-rel-table");
@@ -798,6 +821,8 @@ public final class ProcessorContracts {
         ORDER_BY,
         RECURSIVE_EXTEND,
         PATH_PROPERTY_PROBE,
+        COUNT_EXTEND_CHAIN,
+        COUNT_ANTI_EDGE_CHAIN,
         COUNT_REL_TABLE,
         PHYSICAL_OPERATOR_KIND);
   }

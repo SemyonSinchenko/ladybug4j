@@ -422,9 +422,14 @@ class SubqueryOptimizerTest {
         plan.explain());
   }
 
+  /** {@link #Q9_SHAPE} with a property filter on the further hop's node. */
+  static final String Q9_FILTERED =
+      "MATCH (p1:Person)-[:knows]->(p2:Person)-[:knows]->(p3:Person)-[:hasInterest]->(t:Tag) WHERE"
+          + " NOT (p1)-[:knows]->(p3) AND id(p1) <> id(p3) AND t.ID > 1 RETURN COUNT(*)";
+
   @Test
   void antiEdgeChainStaysAMarkJoin() {
-    OptimizedPlan optimized = optimize(Q9_SHAPE);
+    OptimizedPlan optimized = optimize(Q9_FILTERED);
     LogicalPlan plan = optimized.plan();
     HashJoin mark = joins(plan.root(), JoinType.MARK).getFirst();
     assertTrue(
@@ -436,7 +441,9 @@ class SubqueryOptimizerTest {
         optimized
             .trace()
             .render()
-            .contains("the anti-edge chain rewrite of a negated mark join is a placeholder"),
+            .contains(
+                "COUNT_ANTI_EDGE_CHAIN declined, the filter GREATER_THAN(t.ID,1) is not an"
+                    + " internal-ID inequality"),
         optimized.trace().render());
   }
 

@@ -15,6 +15,8 @@ import io.github.semyonsinchenko.ladybug4j.binder.RecursiveInfo;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountAntiEdgeChain;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountExtendChain;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountRelTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
@@ -121,6 +123,8 @@ public final class PlanValidator {
           LogicalOperatorType.ACCUMULATE,
           LogicalOperatorType.EXPRESSIONS_SCAN,
           LogicalOperatorType.COUNT_REL_TABLE,
+          LogicalOperatorType.COUNT_EXTEND_CHAIN,
+          LogicalOperatorType.COUNT_ANTI_EDGE_CHAIN,
           LogicalOperatorType.QUERY_PRIMARY_KEY_LOOKUP,
           LogicalOperatorType.RECURSIVE_EXTEND,
           LogicalOperatorType.PATH_PROPERTY_PROBE);
@@ -375,6 +379,8 @@ public final class PlanValidator {
           Limit _,
           CrossProduct _,
           CountRelTable _,
+          CountExtendChain _,
+          CountAntiEdgeChain _,
           QueryPrimaryKeyLookup _,
           DummyScan _,
           ExpressionsScan _,
@@ -515,6 +521,8 @@ public final class PlanValidator {
           CrossProduct _,
           Accumulate _,
           CountRelTable _,
+          CountExtendChain _,
+          CountAntiEdgeChain _,
           DummyScan _,
           ExpressionsScan _,
           EmptyResult _ -> {}
@@ -541,6 +549,8 @@ public final class PlanValidator {
           masker.targetType() != SemiMaskTargetType.RECURSIVE_EXTEND_PATH_NODE;
       case Accumulate ignored -> true;
       case CountRelTable ignored -> true;
+      case CountExtendChain ignored -> true;
+      case CountAntiEdgeChain ignored -> true;
       case HashJoin join -> !plannerSip(join.sipInfo(), SemiMaskPosition.PROHIBIT_PROBE_TO_BUILD);
       case Intersect intersect -> !plannerSip(intersect.sipInfo(), SemiMaskPosition.PROHIBIT);
       case ScanNodeTable scan ->
@@ -768,6 +778,8 @@ public final class PlanValidator {
                 SemiMasker _,
                 Accumulate _,
                 CountRelTable _,
+                CountExtendChain _,
+                CountAntiEdgeChain _,
                 QueryPrimaryKeyLookup _,
                 DummyScan _,
                 ExpressionsScan _,
@@ -917,12 +929,22 @@ public final class PlanValidator {
    * The nodes {@code operator} binds, each exactly once. Join build sides contribute only the nodes
    * that are not join keys, since a key node is re-bound to the probe side's binding.
    */
+  private static Set<String> nodeNames(List<NodeExpression> nodes) {
+    Set<String> result = new LinkedHashSet<>();
+    for (NodeExpression node : nodes) {
+      addOnce(result, List.of(node.uniqueName()));
+    }
+    return result;
+  }
+
   private static Set<String> boundNodes(LogicalOperator operator) {
     return switch (operator) {
       case ScanNodeTable scan -> new LinkedHashSet<>(List.of(scan.node().uniqueName()));
       case CountRelTable count ->
           new LinkedHashSet<>(
               List.of(count.boundNode().uniqueName(), count.nbrNode().uniqueName()));
+      case CountExtendChain chain -> nodeNames(chain.nodes());
+      case CountAntiEdgeChain chain -> nodeNames(chain.nodes());
       case EmptyResult empty -> {
         // An empty result stands for the bindings of the plan it replaced.
         Set<String> result = new LinkedHashSet<>();
@@ -1156,6 +1178,8 @@ public final class PlanValidator {
               SemiMasker _,
               Accumulate _,
               CountRelTable _,
+              CountExtendChain _,
+              CountAntiEdgeChain _,
               QueryPrimaryKeyLookup _,
               DummyScan _,
               ExpressionsScan _,
@@ -1189,6 +1213,18 @@ public final class PlanValidator {
         return;
       }
       case CountRelTable count -> extendedRels.merge(count.rel().uniqueName(), 1, Integer::sum);
+      case CountExtendChain chain -> {
+        for (RelExpression rel : chain.rels()) {
+          extendedRels.merge(rel.uniqueName(), 1, Integer::sum);
+        }
+      }
+      case CountAntiEdgeChain chain -> {
+        for (RelExpression rel : chain.rels()) {
+          extendedRels.merge(rel.uniqueName(), 1, Integer::sum);
+        }
+        // The rewrite absorbs the negated mark and the internal-ID inequalities.
+        filters.addAll(chain.absorbedPredicates());
+      }
       case Filter filter -> filters.add(filter.predicate());
       case ScanNodeTable _,
           NodeLabelFilter _,

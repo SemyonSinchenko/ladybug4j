@@ -182,10 +182,10 @@ final class Subqueries {
   /**
    * Whether {@code operator} joins a subquery to its outer plan: a {@code MARK} or {@code COUNT}
    * hash join, or a cross product whose build side, below flattens, is the keyless aggregate (or
-   * its {@code EXISTS} projection) of an uncorrelated subquery, or the relationship count native
-   * {@code CountRelTableOptimizer} turns it into. No other cross product builds an aggregate: later
-   * clauses and optional legs build graph plans. Its build side plans the subquery's own graphs,
-   * which belong to no clause of the statement.
+   * its {@code EXISTS} projection) of an uncorrelated subquery, or the relationship or chain count
+   * native {@code CountRelTableOptimizer} turns it into. No other cross product builds an
+   * aggregate: later clauses and optional legs build graph plans. Its build side plans the
+   * subquery's own graphs, which belong to no clause of the statement.
    */
   static boolean isSubqueryJoin(LogicalOperator operator) {
     if (operator instanceof HashJoin join) {
@@ -204,7 +204,9 @@ final class Subqueries {
       build = SemiMaskTargets.belowFlattens(projection.child());
     }
     return build instanceof Aggregate aggregate && aggregate.keys().isEmpty()
-        || build instanceof LogicalOperator.CountRelTable;
+        || build instanceof LogicalOperator.CountRelTable
+        || build instanceof LogicalOperator.CountExtendChain
+        || build instanceof LogicalOperator.CountAntiEdgeChain;
   }
 
   /**

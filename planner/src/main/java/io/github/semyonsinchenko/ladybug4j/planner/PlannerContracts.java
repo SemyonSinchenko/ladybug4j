@@ -101,11 +101,12 @@ public final class PlannerContracts {
           "LogicalOperator",
           "LBJ-planner-logical-operator",
           PLAN,
-          "native-shaped scan, extend, label filter, flatten, filter, projection, aggregate, "
-              + "distinct (with an optional pushed skip/limit cap), order-by, multiplicity "
-              + "reducer, limit, hash join, intersect, cross product, dummy scan, empty result, "
-              + "semi masker, accumulate, and direct relationship count (COUNT_REL_TABLE) with "
-              + "native schema derivation and copy-on-write children; checks run at checkpoints");
+          "native-shaped scan, extend, label filter, flatten, filter, projection, aggregate,"
+              + " distinct (with an optional pushed skip/limit cap), order-by, multiplicity"
+              + " reducer, limit, hash join, intersect, cross product, dummy scan, empty result,"
+              + " semi masker, accumulate, direct relationship count (COUNT_REL_TABLE), and count"
+              + " chains (COUNT_EXTEND_CHAIN, COUNT_ANTI_EDGE_CHAIN) with native schema derivation"
+              + " and copy-on-write children; checks run at checkpoints");
 
   /** Native operator type vocabulary. */
   public static final SupportEntry LOGICAL_OPERATOR_TYPE =
@@ -375,6 +376,15 @@ public final class PlannerContracts {
           PLAN,
           "zone-map hints in native column-predicate form, always also filtered");
 
+  /** One hop of a count chain (change 124.6). */
+  public static final SupportEntry COUNT_CHAIN_HOP =
+      implemented(
+          "planner",
+          "CountChainHop",
+          "LBJ-planner-count-chain-hop",
+          PLAN,
+          "one relationship table read in one direction keyed by the hop's from-node table");
+
   /** Three-valued constant folding of boolean connectives over literals. */
   public static final SupportEntry BOOLEAN_FOLDING =
       implemented(
@@ -447,6 +457,7 @@ public final class PlannerContracts {
         INDEX_ACCESS_MODE,
         PRIMARY_KEY_SCAN,
         PUSHED_PREDICATE,
+        COUNT_CHAIN_HOP,
         BOOLEAN_FOLDING,
         PREDICATE_FORMS,
         PLANNER_INVARIANT_EXCEPTION);

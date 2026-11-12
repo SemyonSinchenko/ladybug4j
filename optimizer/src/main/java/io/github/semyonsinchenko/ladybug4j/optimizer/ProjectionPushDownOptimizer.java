@@ -13,6 +13,8 @@ import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountAntiEdgeChain;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountExtendChain;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountRelTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
@@ -151,6 +153,8 @@ final class ProjectionPushDownOptimizer extends NativePass {
           SemiMasker _,
           Accumulate _,
           CountRelTable _,
+          CountExtendChain _,
+          CountAntiEdgeChain _,
           QueryPrimaryKeyLookup _,
           DummyScan _,
           ExpressionsScan _,
@@ -234,6 +238,8 @@ final class ProjectionPushDownOptimizer extends NativePass {
           SemiMasker _,
           Accumulate _,
           CountRelTable _,
+          CountExtendChain _,
+          CountAntiEdgeChain _,
           DummyScan _,
           ExpressionsScan _,
           EmptyResult _ -> {}

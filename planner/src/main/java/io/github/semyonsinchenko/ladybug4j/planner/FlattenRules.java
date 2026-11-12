@@ -3,6 +3,8 @@ package io.github.semyonsinchenko.ladybug4j.planner;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountAntiEdgeChain;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountExtendChain;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountRelTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
@@ -89,6 +91,8 @@ final class FlattenRules {
           SemiMasker _,
           Accumulate _,
           CountRelTable _,
+          CountExtendChain _,
+          CountAntiEdgeChain _,
           DummyScan _,
           ExpressionsScan _,
           EmptyResult _ ->

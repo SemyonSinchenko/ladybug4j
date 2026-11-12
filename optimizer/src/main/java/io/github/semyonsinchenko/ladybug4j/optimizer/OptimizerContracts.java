@@ -153,10 +153,12 @@ public final class OptimizerContracts {
         placeholder("optimizer", "UnwindDedupOptimizer", id("UnwindDedupOptimizer")),
         partialPass(
             "CountRelTableOptimizer",
-            "first run: the basic COUNT_REL_TABLE rewrite of a keyless COUNT(*) or COUNT(rel._ID) "
-                + "over one unfiltered single-label extension from a property-free scan; the "
-                + "anti-edge chain rewrite of a negated mark join is a placeholder named in the "
-                + "trace"),
+            "first run: the anti-edge chain rewrite (COUNT_ANTI_EDGE_CHAIN) of a keyless COUNT(*)"
+                + " over the LSQB q9 shape, the extend chain rewrite (COUNT_EXTEND_CHAIN) of a"
+                + " keyless COUNT(*) over an unfiltered linear chain of two or more single-label"
+                + " extensions, and the basic COUNT_REL_TABLE rewrite of a keyless COUNT(*) or"
+                + " COUNT(rel._ID) over one unfiltered single-label extension from a property-free"
+                + " scan; the trace names the condition that declined each chain rewrite"),
         placeholder(
             "optimizer", "ForeignJoinPushDownOptimizer", id("ForeignJoinPushDownOptimizer")),
         pass(
@@ -225,8 +227,6 @@ public final class OptimizerContracts {
     return switch (nativeName) {
       case "CountRelTableOptimizer" ->
           List.of(
-              "anti-edge count",
-              "extend-chain count",
               "reachable count",
               "active-bound count",
               "sorted-offset count",

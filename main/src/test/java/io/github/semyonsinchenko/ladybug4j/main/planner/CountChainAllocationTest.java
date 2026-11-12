@@ -1,0 +1,134 @@
+package io.github.semyonsinchenko.ladybug4j.main.planner;
+
+import static io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog.property;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
+import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultBatches;
+import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
+import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
+import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
+import java.util.Random;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+/**
+ * Change 124.6 task 2.2: a warmed {@code COUNT_EXTEND_CHAIN} allocates no Java object per edge, and
+ * every execution of one prepared plan leases the same count vectors and returns them.
+ *
+ * <p>Two graphs have the same node tables, so the same count vectors and morsels, and differ only
+ * in their edges, eight times as many in the second. The heap difference of a warmed execution is
+ * then what the extra edges cost: only the per-batch shells of the storage scan, as extra edges
+ * mean extra neighbour batches.
+ */
+@Timeout(300)
+class CountChainAllocationTest {
+
+  private static final int NODES = 3000;
+  private static final String QUERY =
+      "MATCH (a:A)-[:AB]->(b1:B)-[:R]->(b2:B)-[:R]->(b3:B) RETURN count(*)";
+
+  private static InMemoryTables graph(int edgesPerNode) {
+    TestCatalog catalog =
+        new TestCatalog()
+            .node("A", "id", property("id", LogicalTypeId.INT64))
+            .node("B", "id", property("id", LogicalTypeId.INT64))
+            .rel("AB", "A", "B")
+            .rel("R", "B", "B");
+    Object[] ids = new Object[NODES];
+    for (int i = 0; i < NODES; i++) {
+      ids[i] = (long) i;
+    }
+    InMemoryTables.Builder builder =
+        InMemoryTables.builder(catalog).column("A", "id", ids).column("B", "id", ids);
+    Random random = new Random(124_6);
+    for (int e = 0; e < NODES * edgesPerNode; e++) {
+      builder.edge("AB", random.nextInt(NODES), random.nextInt(NODES));
+      builder.edge("R", random.nextInt(NODES), random.nextInt(NODES));
+    }
+    return builder.build();
+  }
+
+  /** Worker heap bytes and native owners of each of {@code runs} executions of one plan. */
+  private static long[][] measure(InMemoryTables tables, int runs) {
+    InMemoryStorage storage = InMemoryStorage.of(tables);
+    PhysicalPlan plan = InMemoryQueries.map(storage, InMemoryStatistics.of(storage), QUERY);
+    boolean chain = false;
+    for (var pipeline : plan.pipelines()) {
+      for (var operator : pipeline.operators()) {
+        chain |= operator.type() == PhysicalOperatorType.COUNT_EXTEND_CHAIN;
+      }
+    }
+    assertTrue(chain, plan.explain());
+    MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    long[][] measured = new long[runs][];
+    try (TaskScheduler scheduler = TaskScheduler.create(1);
+        Transaction transaction = storage.transaction()) {
+      for (int run = 0; run < runs; run++) {
+        long owners = governor.metrics().snapshot().ownersAllocated();
+        long before = scheduler.workerAllocatedBytes();
+        MemoryScope scope = MemoryScope.create("count chain allocation", ScopeRole.QUERY);
+        ExecutionContext context =
+            ExecutionContext.create(transaction, governor, scope, ExecutionOptions.withThreads(1));
+        try {
+          ResultBatches.execute(scheduler, plan, context).close();
+        } finally {
+          scope.close();
+        }
+        measured[run] =
+            new long[] {
+              scheduler.workerAllocatedBytes() - before,
+              governor.metrics().snapshot().ownersAllocated() - owners
+            };
+        assertEquals(0, governor.outstandingBytes(), "run " + run);
+      }
+    } finally {
+      governor.close();
+    }
+    return measured;
+  }
+
+  @Test
+  void warmedExecutionsAllocateNothingPerEdgeAndLeaseTheSameVectors() {
+    long[][] few;
+    long[][] many;
+    try (InMemoryTables tables = graph(1)) {
+      few = measure(tables, 30);
+    }
+    try (InMemoryTables tables = graph(8)) {
+      many = measure(tables, 30);
+    }
+    // Extra edges scanned: AB once and R twice, 7 * NODES more rows each.
+    long extraEdges = 3L * 7 * NODES;
+    long extraBatches = extraEdges / 2048;
+    long fewBytes = minimumOfLast(few, 10, 0);
+    long manyBytes = minimumOfLast(many, 10, 0);
+    assertTrue(
+        manyBytes - fewBytes <= 128 * extraBatches,
+        "extra edges cost " + (manyBytes - fewBytes) + " bytes over ~" + extraBatches + " batches");
+    // The same vectors and scratch every warmed execution, whatever the edge count.
+    for (int run = 10; run < few.length; run++) {
+      assertEquals(few[10][1], few[run][1], "owners of run " + run);
+      assertEquals(few[10][1], many[run][1], "owners of run " + run + " with more edges");
+    }
+  }
+
+  private static long minimumOfLast(long[][] runs, int count, int column) {
+    long minimum = Long.MAX_VALUE;
+    for (int run = runs.length - count; run < runs.length; run++) {
+      minimum = Math.min(minimum, runs[run][column]);
+    }
+    return minimum;
+  }
+}

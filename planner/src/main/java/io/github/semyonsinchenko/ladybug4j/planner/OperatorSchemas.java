@@ -136,6 +136,8 @@ final class OperatorSchemas {
           LogicalOperator.CrossProduct _,
           LogicalOperator.Accumulate _,
           LogicalOperator.CountRelTable _,
+          LogicalOperator.CountExtendChain _,
+          LogicalOperator.CountAntiEdgeChain _,
           LogicalOperator.QueryPrimaryKeyLookup _,
           LogicalOperator.RecursiveExtend _,
           LogicalOperator.PathPropertyProbe _,

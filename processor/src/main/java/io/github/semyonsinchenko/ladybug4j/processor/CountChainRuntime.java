@@ -1,0 +1,434 @@
+package io.github.semyonsinchenko.ladybug4j.processor;
+
+import static io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts.LE_LONG;
+
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.PackedChildSlices;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateOverflowException;
+import io.github.semyonsinchenko.ladybug4j.storage.NodeTableSource;
+import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
+import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
+import io.github.semyonsinchenko.ladybug4j.storage.RelTableScan;
+import io.github.semyonsinchenko.ladybug4j.storage.RelTableSource;
+import java.lang.foreign.MemorySegment;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * The path-count arithmetic both count-chain operators share (change 124.6, design D3 to D5).
+ *
+ * <p>{@link #suffixCounts} propagates backward over a chain of hops: {@code B_N[w] = 1} over the
+ * last hop's to-table, and {@code B_k[v]} is the sum of {@code B_{k+1}[w]} over the visible rows
+ * {@code (v, w)} of hop {@code k}, read keyed by the from-node {@code v} as native reads it. Each
+ * hop is one {@link LevelRunner} level whose morsels are {@value Limits#DEFAULT_VECTOR_CAPACITY}
+ * from-table offsets taken from a per-hop cursor, so a worker writes only the offsets of its own
+ * morsels: no per-edge atomic and no private vector per worker. A one-morsel level runs inline on
+ * the coordinator; larger levels are dispatched, and the run join orders the hops. Stop checks run
+ * before each level, once per morsel, and once per neighbour batch.
+ *
+ * <p>Counts are non-negative, so a sum that overflows wraps negative: every add ORs its result into
+ * a worker-local sign word, checked after each batch. Neighbour offsets are checked against the
+ * target table before they index a vector, since native bytes are hostile input.
+ *
+ * <p>Lifetime: one execution of one operator ({@code EXECUTION_GLOBAL}); count vectors are leased
+ * from the execution's governor and released by the caller, or here as soon as the next hop has
+ * consumed them. Scans and batch chunks belong to the level slots and close with the runner.
+ */
+final class CountChainRuntime {
+
+  private static final int CAPACITY = Limits.DEFAULT_VECTOR_CAPACITY;
+
+  /** One physical hop: native {@code CountExtendChain::Hop} with one relationship table. */
+  record Hop(
+      RelTableSource table, RelDirection direction, NodeTableSource from, NodeTableSource to) {}
+
+  private final LevelRunner runner;
+  private final MemoryGovernor governor;
+  private final MemoryScope scope;
+  private final ReadSnapshot snapshot;
+
+  /** Per slot: the scans this runtime opened, keyed by hop identity through {@link #slotScan}. */
+  private final SlotScans[] slots;
+
+  CountChainRuntime(LevelRunner runner) {
+    this.runner = runner;
+    WorkerContext coordinator = runner.worker(0);
+    this.governor = coordinator.governor();
+    this.scope = runner.execution().queryScope();
+    this.snapshot = coordinator.snapshot();
+    this.slots = new SlotScans[runner.slots()];
+  }
+
+  /**
+   * {@code B_0}, the number of paths along {@code hops} that start at each offset of the first
+   * hop's from-table, leased under the execution; the caller releases it.
+   */
+  ScratchBuffers.Allocation suffixCounts(List<Hop> hops) {
+    return (ScratchBuffers.Allocation) propagate(hops, false);
+  }
+
+  /** The number of paths along {@code hops}: the sum of {@code B_0} without materializing it. */
+  long pathCount(List<Hop> hops) {
+    return (Long) propagate(hops, true);
+  }
+
+  private Object propagate(List<Hop> hops, boolean sumFirstHop) {
+    ScratchBuffers.Allocation next = null;
+    try {
+      for (int k = hops.size() - 1; k >= 0; k--) {
+        Hop hop = hops.get(k);
+        boolean sum = sumFirstHop && k == 0;
+        long fromSize = hop.from().cardinality();
+        ScratchBuffers.Allocation out =
+            sum ? null : ScratchBuffers.allocate(Math.multiplyExact(fromSize, 8L), governor, scope);
+        try {
+          long total = level(hop, next == null ? null : next.segment(), out, fromSize);
+          release(next);
+          next = out;
+          out = null;
+          if (sum) {
+            return total;
+          }
+        } finally {
+          release(out);
+        }
+      }
+      ScratchBuffers.Allocation result = next;
+      next = null;
+      return result;
+    } finally {
+      release(next);
+    }
+  }
+
+  /**
+   * One hop: {@code out[v] = Σ in[w]} over the hop's rows, with {@code in == null} standing for all
+   * ones; with {@code out == null}, the total over all rows instead.
+   */
+  private long level(Hop hop, MemorySegment in, ScratchBuffers.Allocation out, long fromSize) {
+    long morsels = (fromSize + CAPACITY - 1) / CAPACITY;
+    if (morsels == 0) {
+      return 0;
+    }
+    int jobs = (int) Math.min(runner.slots(), morsels);
+    AtomicLong cursor = new AtomicLong();
+    long[] totals = new long[jobs];
+    MemorySegment target = out == null ? null : out.segment();
+    long toSize = hop.to().cardinality();
+    run(
+        morsels,
+        jobs,
+        slot ->
+            totals[slot] = scanMorsels(slot, hop, cursor, morsels, fromSize, in, target, toSize));
+    long total = 0;
+    for (long partial : totals) {
+      total = add(total, partial);
+    }
+    return total;
+  }
+
+  /**
+   * Runs one level: inline on the coordinator as slot 0 when it is one morsel, otherwise as {@code
+   * jobs} scheduler jobs the coordinator awaits. The stop check runs before either.
+   */
+  void run(long morsels, int jobs, io.github.semyonsinchenko.ladybug4j.graph.LevelJob job) {
+    checkStop();
+    if (morsels <= 1) {
+      job.run(0);
+      checkStop();
+    } else {
+      runner.run(jobs, job);
+    }
+  }
+
+  private long scanMorsels(
+      int slot,
+      Hop hop,
+      AtomicLong cursor,
+      long morsels,
+      long fromSize,
+      MemorySegment in,
+      MemorySegment out,
+      long toSize) {
+    SlotScan scan = slotScan(slot, hop);
+    final MemorySegment boundOffsets = scan.boundOffsets;
+    long total = 0;
+    long sign = 0;
+    long morsel;
+    while ((morsel = cursor.getAndIncrement()) < morsels) {
+      if (runner.control(slot).stopRequested()) {
+        return 0;
+      }
+      long start = morsel * CAPACITY;
+      int count = (int) Math.min(CAPACITY, fromSize - start);
+      for (int i = 0; i < count; i++) {
+        boundOffsets.setAtIndex(LE_LONG, i, start + i);
+      }
+      scan.bound.selectAll(count);
+      scan.bound.vector(0).setBaseAndCount(0, count);
+      scan.scan.init(scan.bound.vector(0));
+      while (scan.scan.next(scan.neighbours) >= 0) {
+        if (runner.control(slot).stopRequested()) {
+          return 0;
+        }
+        PackedChildSlices slices = scan.neighbours.state().packedSlices();
+        final MemorySegment targets = scan.neighbours.vector(0).idOffsetData();
+        int parents = slices.parentCount();
+        for (int p = 0; p < parents; p++) {
+          long begin = slices.parentChildStart(p);
+          long end = begin + slices.parentChildCount(p);
+          long sum;
+          if (in == null) {
+            sum = end - begin;
+          } else {
+            sum = 0;
+            for (long r = begin; r < end; r++) {
+              long w = targets.getAtIndex(LE_LONG, r);
+              if (Long.compareUnsigned(w, toSize) >= 0) {
+                throw outOfRange(hop, w, toSize);
+              }
+              sum += in.getAtIndex(LE_LONG, w);
+              sign |= sum;
+            }
+          }
+          if (out == null) {
+            total += sum;
+            sign |= total;
+          } else {
+            long v = start + slices.parentPosition(p);
+            long value = out.getAtIndex(LE_LONG, v) + sum;
+            out.setAtIndex(LE_LONG, v, value);
+            sign |= value;
+          }
+        }
+        if (sign < 0) {
+          throw new AggregateOverflowException(
+              "count overflow: the paths of " + hop.table().tableName() + " exceed INT64");
+        }
+      }
+    }
+    return total;
+  }
+
+  /**
+   * A copy of the rows of {@code hop}, a hop from a table to itself, as a CSR over the from-table:
+   * {@code offsets} holds {@code n + 1} prefix offsets and {@code neighbours} the target offsets of
+   * each from-node in scan order, without deduplication. Built through slot 0, by the coordinator
+   * or by the one job it awaits; the caller closes it.
+   */
+  Adjacency adjacency(Hop hop) {
+    long size = hop.from().cardinality();
+    long toSize = hop.to().cardinality();
+    long edges = hop.table().count(snapshot, governor, hop.direction(), 0, size);
+    ScratchBuffers.Allocation offsets = null;
+    ScratchBuffers.Allocation neighbours = null;
+    try {
+      offsets = ScratchBuffers.allocate(Math.multiplyExact(size + 1, 8L), governor, scope);
+      neighbours =
+          ScratchBuffers.allocate(Math.multiplyExact(Math.max(edges, 1), 8L), governor, scope);
+      MemorySegment starts = offsets.segment();
+      MemorySegment targets = neighbours.segment();
+      SlotScan scan = slotScan(0, hop);
+      long written = 0;
+      for (long start = 0; start < size; start += CAPACITY) {
+        checkStop();
+        int count = (int) Math.min(CAPACITY, size - start);
+        for (int i = 0; i < count; i++) {
+          scan.boundOffsets.setAtIndex(LE_LONG, i, start + i);
+        }
+        scan.bound.selectAll(count);
+        scan.bound.vector(0).setBaseAndCount(0, count);
+        scan.scan.init(scan.bound.vector(0));
+        while (scan.scan.next(scan.neighbours) >= 0) {
+          checkStop();
+          PackedChildSlices slices = scan.neighbours.state().packedSlices();
+          MemorySegment batch = scan.neighbours.vector(0).idOffsetData();
+          for (int p = 0; p < slices.parentCount(); p++) {
+            long v = start + slices.parentPosition(p);
+            long begin = slices.parentChildStart(p);
+            long children = slices.parentChildCount(p);
+            if (children > edges - written) {
+              throw new IllegalStateException(
+                  hop.table().tableName() + " served more rows than its visible count " + edges);
+            }
+            for (long r = begin; r < begin + children; r++) {
+              long w = batch.getAtIndex(LE_LONG, r);
+              if (Long.compareUnsigned(w, toSize) >= 0) {
+                throw outOfRange(hop, w, toSize);
+              }
+              targets.setAtIndex(LE_LONG, written++, w);
+            }
+            starts.setAtIndex(LE_LONG, v + 1, starts.getAtIndex(LE_LONG, v + 1) + children);
+          }
+        }
+      }
+      if (written != edges) {
+        throw new IllegalStateException(
+            hop.table().tableName()
+                + " served "
+                + written
+                + " rows, not its visible count "
+                + edges);
+      }
+      for (long v = 0; v < size; v++) {
+        starts.setAtIndex(
+            LE_LONG, v + 1, starts.getAtIndex(LE_LONG, v + 1) + starts.getAtIndex(LE_LONG, v));
+      }
+      Adjacency adjacency = new Adjacency(offsets, neighbours);
+      offsets = null;
+      neighbours = null;
+      return adjacency;
+    } finally {
+      release(neighbours);
+      release(offsets);
+    }
+  }
+
+  /**
+   * Fails the coordinator's inline work when the execution stops: the stop check itself throws on
+   * cancellation and on the deadline; any other stop leaves the execution's first error.
+   */
+  void checkStop() {
+    if (runner.control().stopRequested()) {
+      QueryExecutionException failure = runner.execution().firstError();
+      throw failure != null
+          ? failure
+          : QueryExecutionException.cancelled(
+              QueryExecutionException.NO_OPERATOR, QueryExecutionException.NO_OPERATOR);
+    }
+  }
+
+  /** A leased CSR copy: prefix {@code offsets} and {@code neighbours}; see {@link #adjacency}. */
+  record Adjacency(ScratchBuffers.Allocation offsets, ScratchBuffers.Allocation neighbours)
+      implements AutoCloseable {
+
+    MemorySegment starts() {
+      return offsets.segment();
+    }
+
+    MemorySegment targets() {
+      return neighbours.segment();
+    }
+
+    @Override
+    public void close() {
+      release(neighbours);
+      release(offsets);
+    }
+  }
+
+  private static IllegalStateException outOfRange(Hop hop, long offset, long size) {
+    return new IllegalStateException(
+        hop.table().tableName()
+            + " holds neighbour offset "
+            + offset
+            + " outside its target table of "
+            + size
+            + " rows");
+  }
+
+  /** {@code a + b} for non-negative counts, failing on overflow. */
+  static long add(long a, long b) {
+    long sum = a + b;
+    if (sum < 0) {
+      throw new AggregateOverflowException("count overflow: " + a + " plus " + b);
+    }
+    return sum;
+  }
+
+  /** {@code a * b} for non-negative counts, failing on overflow. */
+  static long multiply(long a, long b) {
+    long product = a * b;
+    if (Math.multiplyHigh(a, b) != 0 || product < 0) {
+      throw new AggregateOverflowException("count overflow: " + a + " times " + b);
+    }
+    return product;
+  }
+
+  static void release(ScratchBuffers.Allocation allocation) {
+    if (allocation != null) {
+      allocation.lease().close();
+      allocation.owner().close();
+    }
+  }
+
+  /** {@code slot}'s scan of {@code hop}, opened once per slot and hop and owned by the runner. */
+  private SlotScan slotScan(int slot, Hop hop) {
+    SlotScans scans = slots[slot];
+    if (scans == null) {
+      scans = new SlotScans();
+      slots[slot] = scans;
+    }
+    for (SlotScan open : scans.open) {
+      if (open.hop == hop) {
+        return open;
+      }
+    }
+    WorkerContext worker = runner.worker(slot);
+    SlotScan opened = new SlotScan(hop, snapshot, worker.governor(), worker.scope());
+    runner.own(slot, opened);
+    scans.open.add(opened);
+    return opened;
+  }
+
+  private static final class SlotScans {
+    final java.util.ArrayList<SlotScan> open = new java.util.ArrayList<>();
+  }
+
+  /** One slot's reusable scan of one hop: the bound batch, the scan, and its neighbour chunk. */
+  private static final class SlotScan implements AutoCloseable {
+    final Hop hop;
+    DataChunk bound;
+    DataChunk neighbours;
+    RelTableScan scan;
+    final MemorySegment boundOffsets;
+
+    SlotScan(Hop hop, ReadSnapshot snapshot, MemoryGovernor governor, MemoryScope scope) {
+      this.hop = hop;
+      try {
+        bound = DataChunk.create(CAPACITY, governor, scope);
+        bound.setVector(
+            0,
+            ValueVector.allocate(
+                VectorLayout.internalId(false), CAPACITY, bound.state(), governor, scope));
+        scan = hop.table().scan(snapshot, hop.direction(), List.of(0), null, governor, scope);
+        neighbours = DataChunk.create(CAPACITY, governor, scope);
+        neighbours.setVector(
+            0,
+            ValueVector.allocate(
+                scan.vectorLayouts().getFirst(), CAPACITY, neighbours.state(), governor, scope));
+        neighbours.packedSliceWriter().begin(CAPACITY, CAPACITY);
+        neighbours.reset(0);
+      } catch (RuntimeException | Error failure) {
+        close();
+        throw failure;
+      }
+      boundOffsets = bound.vector(0).idOffsetData();
+      MemorySegment boundTables = bound.vector(0).tableIdData();
+      long tableId = hop.from().tableId();
+      for (int i = 0; i < CAPACITY; i++) {
+        boundTables.setAtIndex(LE_LONG, i, tableId);
+      }
+    }
+
+    @Override
+    public void close() {
+      RuntimeException failure = null;
+      failure = Cleanup.close(neighbours, failure);
+      failure = Cleanup.close(scan, failure);
+      failure = Cleanup.close(bound, failure);
+      neighbours = null;
+      scan = null;
+      bound = null;
+      if (failure != null) {
+        throw failure;
+      }
+    }
+  }
+}
