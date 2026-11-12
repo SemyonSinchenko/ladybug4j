@@ -1616,7 +1616,8 @@ def types_problems(manifest: dict) -> list[str]:
 
 
 def checkpoint_profile_problems() -> list[str]:
-    """The change 124.1 session profiles' consistency, from the remote kit (stdlib only)."""
+    """The change 124.1 session profiles' consistency and the report's self-test, from the remote
+    kit (stdlib only)."""
     import importlib.util
     remote = REPO / "benchmark/harness/remote"
     sys.path.insert(0, str(remote))
@@ -1624,7 +1625,7 @@ def checkpoint_profile_problems() -> list[str]:
         spec = importlib.util.spec_from_file_location("checkpoint_kit", remote / "checkpoint.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        return module.profile_problems()
+        return module.profile_problems() + module.report_self_test()
     finally:
         sys.path.remove(str(remote))
 

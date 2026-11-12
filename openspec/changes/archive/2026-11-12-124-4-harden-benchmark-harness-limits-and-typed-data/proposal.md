@@ -79,6 +79,9 @@ None.
   free of negative zero and order-dependent floating sums.
 - `common/memory-manager`: "Budget size" states that the default per-query limit is unlimited, so
   the effective limit is the budget.
+- `common/contract-surface`: "Engine limits table" pins the unlimited default per-query limit, and
+  the "Limited contract authorization" scenarios of "Type support classes" allow change 124.4's
+  `Limits` edit (found by task S.1).
 
 ## Impact
 

@@ -94,6 +94,7 @@ class RunnerArgumentsTest {
     assertEquals(Duration.ofSeconds(600), options.forkTimeout());
     assertEquals(0, options.threads());
     assertEquals(0, options.memoryBudgetBytes());
+    assertEquals(0, options.queryMemoryLimitBytes());
     assertFalse(options.oneWorkerPerPipeline());
     assertFalse(options.load());
     assertEquals(0, options.clients());
@@ -176,6 +177,8 @@ class RunnerArgumentsTest {
             new String[] {"--fork-timeout", "ten"},
             new String[] {"--threads", "-1"},
             new String[] {"--memory-budget", "lots"},
+            new String[] {"--query-memory-limit", "0"},
+            new String[] {"--query-memory-limit", "-1g"},
             new String[] {"--cpus", "3-1"},
             new String[] {"--cpus", "a"},
             new String[] {"--modes", "eager,eager"},
@@ -188,6 +191,9 @@ class RunnerArgumentsTest {
       Run run = run(directory, "--db", db(), "--queries", queries, option[0], option[1]);
       assertEquals(2, run.exitCode(), String.join(" ", option) + ": " + run.err());
       assertTrue(run.err().startsWith("ladybug4j-bench: "), run.err());
+      if (option[0].equals("--query-memory-limit")) {
+        assertTrue(run.err().contains("--query-memory-limit"), run.err());
+      }
     }
     Run trailing = run(directory, "--db", db(), "--queries", queries, "--runs");
     assertEquals(2, trailing.exitCode());
@@ -343,7 +349,7 @@ class RunnerArgumentsTest {
           "--load-measure" ->
           "20s";
       case "--spread" -> "0.1";
-      case "--memory-budget" -> "1g";
+      case "--memory-budget", "--query-memory-limit" -> "1g";
       case "--cpus" -> "0";
       case "--out" -> "out/result.json";
       case "--jvm-arg" -> "-Xss2m";

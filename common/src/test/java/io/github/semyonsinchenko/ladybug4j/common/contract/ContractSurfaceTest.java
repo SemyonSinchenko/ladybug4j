@@ -38,7 +38,7 @@ class ContractSurfaceTest {
   /**
    * Changes 114 and 121 authorized only rows of {@code Types.java} (RECURSIVE_REL, then the support
    * and provenance of the integer widths and SERIAL); the hashes of every other human-owned file
-   * are the ones committed before change 114.
+   * are the ones committed before change 114, apart from the edits named next to their hashes.
    */
   @Test
   void typeRowChangesLeaveOtherContractFilesByteIdentical() throws IOException {
@@ -46,7 +46,8 @@ class ContractSurfaceTest {
         "c2ff623d9389b683c795862ac824e880e9902f1f93b7808b4f16626942270629",
         ContractSurfaceRules.sha256(CONTRACT_DIRECTORY.resolve("HUMAN_OWNED")));
     assertEquals(
-        "9147146688d0de72a3981340ed42982b2622c9fd53c6d99dc7e2a5a0c608d306",
+        // Change 124.4 changed only DEFAULT_QUERY_MEMORY_BYTES to unlimited (LimitsTest pins it).
+        "61db4cd29c9b080c8bf48304de3648a6a9b7462ece6560e847932dbe0ef1ee47",
         ContractSurfaceRules.sha256(CONTRACT_DIRECTORY.resolve("Limits.java")));
     assertEquals(
         // Change 122 changed only the ALP compression row (NativeFormatTest pins the rows).

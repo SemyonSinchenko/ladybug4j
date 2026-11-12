@@ -22,7 +22,7 @@ class LimitsTest {
 
   @Test
   void memoryLimits() {
-    assertEquals(4L * 1024 * 1024 * 1024, Limits.DEFAULT_QUERY_MEMORY_BYTES);
+    assertEquals(Long.MAX_VALUE, Limits.DEFAULT_QUERY_MEMORY_BYTES, "unlimited, as native");
     assertEquals(1024L * 1024, Limits.WORKER_CREDIT_CHUNK_BYTES);
     assertEquals(
         Math.round(0.8 * 100),

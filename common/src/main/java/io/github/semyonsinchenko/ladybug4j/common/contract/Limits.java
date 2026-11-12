@@ -31,8 +31,11 @@ public final class Limits {
 
   // Memory.
 
-  /** Default per-query memory limit, in bytes (4 GiB). */
-  public static final long DEFAULT_QUERY_MEMORY_BYTES = 4L << 30;
+  /**
+   * Default per-query memory limit, in bytes: unlimited, so the effective per-query limit is the
+   * database budget. Native has no per-query cap; its buffer pool bounds memory.
+   */
+  public static final long DEFAULT_QUERY_MEMORY_BYTES = Long.MAX_VALUE;
 
   /** Largest credit a worker draws from its query governor at once, in bytes (1 MiB). */
   public static final long WORKER_CREDIT_CHUNK_BYTES = 1L << 20;

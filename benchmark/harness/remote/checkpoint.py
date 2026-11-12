@@ -166,10 +166,18 @@ def subset(path: Path, source: Path, names: set[str]) -> Path:
 
 
 def read(path: Path) -> dict | None:
+    """The JSON object in `path`, or None when it is missing, malformed, or not an object (a
+    list-valued file such as a JMH result is not a runner document)."""
     try:
-        return json.loads(path.read_text())
+        document = json.loads(path.read_text())
     except (OSError, ValueError):
         return None
+    return document if isinstance(document, dict) else None
+
+
+def ran_ok(document: dict | None) -> set[str]:
+    """The names of the ok entries of a result document."""
+    return {e["name"] for e in (document or {}).get("queries") or [] if e.get("status") == "ok"}
 
 
 def medians(document: dict | None) -> dict[str, float]:
@@ -542,8 +550,14 @@ class Checkpoint(kit.Session):
         for mode in ("interpreted", "eager"):
             self.bench(f"codegen-temporal-small-{mode}-t1", temporal, TEMPORAL_QUERIES, mode, 1,
                        TYPED, out / f"temporal-small-{mode}-t1.json")
-        self.native_cell("codegen-temporal-small-native-t1", temporal, TEMPORAL_QUERIES, 1, TYPED,
-                         out / "temporal-small-native-t1.json")
+        # Native runs only what Ladybug4j ran in this session; the rest are slow and unpaired.
+        ran = ran_ok(read(out / "temporal-small-interpreted-t1.json"))
+        if not ran:
+            self.log("step codegen-temporal-small-native-t1: skipped, no runnable temporal query")
+            return
+        self.native_cell("codegen-temporal-small-native-t1", temporal,
+                         subset(out / "temporal-small-ran.queries.json", TEMPORAL_QUERIES, ran),
+                         1, TYPED, out / "temporal-small-native-t1.json")
 
     def phase_cold_start(self) -> None:
         out = self.results / "cold-start"
@@ -788,12 +802,15 @@ class Checkpoint(kit.Session):
 
     def runnable(self, name: str) -> set[str]:
         """The queries of coverage cell `name` that Ladybug4j ran ok."""
-        document = read(self.results / "coverage" / f"{name}-interpreted.json") or {}
-        return {e["name"] for e in document.get("queries") or [] if e.get("status") == "ok"}
+        return ran_ok(read(self.results / "coverage" / f"{name}-interpreted.json"))
 
-    def temporal_runnable(self) -> Path:
-        names = self.runnable("temporal-medium") or {"a02_window_count_10pct_ctl",
-                                                     "a05_velocity_7d_ctl"}
+    def temporal_runnable(self) -> Path | None:
+        """The temporal queries this session's coverage ran ok, or None (temporal cells are then
+        skipped: a guessed set would pair native with queries Ladybug4j cannot run)."""
+        names = self.runnable("temporal-medium")
+        if not names:
+            self.log("temporal cells: skipped, this session's coverage found no runnable query")
+            return None
         return subset(self.results / "queries" / "temporal-runnable.queries.json",
                       TEMPORAL_QUERIES, names)
 
@@ -807,6 +824,8 @@ class Checkpoint(kit.Session):
         for threads in (1, self.wide()):
             self.native_cell(f"native-sf1-lsqb-t{threads}", dataset("lsqb-sf1"), short, threads,
                              self.measure(), out / f"lsqb-native-t{threads}.json")
+            if temporal is None:
+                continue
             self.native_cell(f"native-temporal-medium-t{threads}", dataset("temporal-medium"),
                              temporal, threads, self.measure(),
                              out / f"temporal-medium-native-t{threads}.json")
@@ -825,6 +844,8 @@ class Checkpoint(kit.Session):
                        out / f"ldbc-interpreted-t{threads}.json")
             self.bench(f"head-sf1-lsqb-t{threads}", dataset("lsqb-sf1"), short, "interpreted",
                        threads, self.measure(), out / f"lsqb-interpreted-t{threads}.json")
+        if temporal is None:
+            return
         for threads in (1, self.wide()):
             self.bench(f"head-temporal-medium-t{threads}", dataset("temporal-medium"), temporal,
                        "interpreted", threads, self.measure(),
@@ -845,6 +866,8 @@ class Checkpoint(kit.Session):
         self.bench("codegen-sf1-ldbc-adaptive-t1", dataset("ldbc-sf1"), LDBC_QUERIES, "adaptive",
                    1, self.measure(), out / "ldbc-adaptive-t1.json")
         temporal = self.temporal_runnable()
+        if temporal is None:
+            return
         self.bench("codegen-temporal-medium-eager-t1", dataset("temporal-medium"), temporal,
                    "eager", 1, self.measure(), out / "temporal-medium-eager-t1.json")
         if not self.dropped("temporal-large"):
@@ -871,7 +894,8 @@ class Checkpoint(kit.Session):
         if "q3" not in ran:
             q3 = self.lsqb(["q3"], "q3")
             self.bench(f"lsqb-q3-24g-t{self.wide()}", dataset("lsqb-sf1"), q3, "interpreted",
-                       self.wide(), [*LONG, "--memory-budget", "24g"],
+                       self.wide(),
+                       [*LONG, "--memory-budget", "24g", "--query-memory-limit", "24g"],
                        out / "q3-24g.json", timeout=3600)
 
     def phase_load_sf1(self) -> None:
@@ -1104,6 +1128,8 @@ def report(out: Path) -> dict:
                                         "headAot": geomean(list(aot.values()))}}
     for path in sorted(out.rglob("java.json")):
         lb, nat = read(path), read(path.with_name("native.json"))
+        if lb is None:
+            continue
         eager = read(path.with_name("eager.json"))
         result["load"][str(path.parent.relative_to(out))] = {
             engine: [{"status": run.get("status"),
@@ -1168,6 +1194,93 @@ def markdown(result: dict) -> str:
                 return ", ".join(number(r["executionsPerSecond"], 1) for r in runs) or "-"
             lines.append(f"| {label} | {eps('ladybug4j')} | {eps('native')} | {eps('eager')} |")
     return "\n".join(lines) + "\n"
+
+
+def report_self_test() -> list[str]:
+    """The offline check of `report` over a small fixture results tree: one table of each kind, a
+    list-valued JSON file where a runner document is expected, and a gap cell whose Ladybug4j half
+    is missing."""
+    import tempfile
+
+    def entry(name, rows, checksum, median, heap=None):
+        return {"name": name, "status": "ok", "rows": rows, "unorderedChecksum": checksum,
+                "warm": {"medianNanos": median, "p95Nanos": median * 1.5},
+                "cold": [{"totalNanos": median * 10}],
+                "memory": [{"heapAllocatedBytesPerExecution": heap, "peakRssBytes": 2 << 20,
+                            "nativeReservedBytes": 0}] if heap else []}
+
+    def doc(*queries):
+        return {"schema": "ladybug4j.benchmark-result/1", "queries": list(queries)}
+
+    files = {
+        "state.json": {"profile": "checkpoint-a", "drops": []},
+        "stability.json": {"stable": True, "reasons": []},
+        "native-sf01/native-t1.json": doc(entry("q1", 5, "aa", 1_000_000),
+                                          entry("q2", 7, "bb", 2_000_000)),
+        "head-sf01/interpreted-t1.json": doc(entry("q1", 5, "aa", 4_000_000, heap=100),
+                                             entry("q2", 8, "cc", 1_000_000, heap=300)),
+        "head-sf01/interpreted-t4.json": doc(entry("q1", 5, "aa", 2_000_000)),
+        "native-sf01/native-t4.json": [{"benchmark": "a JMH list, not a runner document"}],
+        "shared-cell-1/native-t1.json": doc(entry("q1", 5, "aa", 1_000_000)),
+        "cold-start/native.json": doc(entry("q1", 5, "aa", 1_000_000)),
+        "cold-start/head.json": doc(entry("q1", 5, "aa", 3_000_000)),
+        "cold-start/head-aot.json": doc(entry("q1", 5, "aa", 2_000_000)),
+        "load-sf01/interactive/java.json": {"runs": [{"status": "ok",
+                                                      "executionsPerSecond": 50.0,
+                                                      "peakRssBytes": 1}]},
+        "load-sf01/interactive/native.json": {"runs": [{"status": "ok",
+                                                        "executionsPerSecond": 200.0,
+                                                        "peakRssBytes": 2}]},
+        "load-sf01/analytic/java.json": [1, 2],
+    }
+    problems = []
+
+    def expect(condition, message):
+        if not condition:
+            problems.append(f"checkpoint report: {message}")
+
+    with tempfile.TemporaryDirectory() as directory:
+        out = Path(directory)
+        for name, content in files.items():
+            (out / name).parent.mkdir(parents=True, exist_ok=True)
+            (out / name).write_text(json.dumps(content))
+        try:
+            result = report(out)
+            text = markdown(result)
+        except Exception as failure:  # noqa: BLE001 - the check reports any crash as a problem
+            return [f"checkpoint report: fails on the fixture tree: "
+                    f"{type(failure).__name__}: {failure}"]
+    gap = result["gaps"].get("SF0.1 interpreted t1")
+    expect(list(result["gaps"]) == ["SF0.1 interpreted t1"],
+           f"gap cells {list(result['gaps'])}; the missing pair and the list file build none")
+    if gap:
+        expect(gap["queries"] == 1 and abs(gap["geomeanGap"] - 4.0) < 1e-9,
+               f"gap {gap['geomeanGap']} over {gap['queries']} queries, expected 4.0 over 1")
+        expect(gap["mismatches"] == [{"query": "q2", "native": [7, "bb"],
+                                      "ladybug4j": [8, "cc"]}],
+               f"mismatches {gap['mismatches']}")
+        expect(not any("gap" in row for row in gap["rows"] if row["query"] == "q2"),
+               "a disagreeing query has a timing")
+    t4 = result["ratios"].get("SF0.1 t4/t1 Ladybug4j")
+    expect(list(result["ratios"]) == ["SF0.1 t4/t1 Ladybug4j"],
+           f"ratio cells {list(result['ratios'])}; the list file builds none")
+    if t4:
+        expect(abs(t4["geomean"] - 0.5) < 1e-9, f"t4/t1 ratio {t4['geomean']}, expected 0.5")
+    geo = (result["cold"] or {}).get("geomeanMs") or {}
+    expected_cold = {"native": 10.0, "head": 30.0, "headAot": 20.0}
+    expect(geo.keys() == expected_cold.keys()
+           and all(abs(geo[k] - v) < 1e-9 for k, v in expected_cold.items()),
+           f"cold start {geo}")
+    expect(list(result["load"]) == ["load-sf01/interactive"]
+           and result["load"]["load-sf01/interactive"]["native"][0]["executionsPerSecond"]
+           == 200.0, f"load cells {result['load']}")
+    memory = result["memory"].get("head-sf01/interpreted-t1.json") or {}
+    expect(memory.get("medianHeapBytesPerExecution") == 200
+           and memory.get("maxHeapBytesPerExecution") == 300
+           and memory.get("maxPeakRssBytes") == 2 << 20, f"memory {memory}")
+    for heading in ("## Gap to native", "## Ratios", "## Cold start", "## Memory", "## Load"):
+        expect(heading in text, f"the markdown has no {heading} table")
+    return problems
 
 
 def main() -> int:

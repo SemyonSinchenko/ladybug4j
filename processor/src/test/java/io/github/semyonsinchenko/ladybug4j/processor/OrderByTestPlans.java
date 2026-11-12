@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Source;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -107,12 +108,15 @@ final class OrderByTestPlans {
     int rowChunk = !factorized && !unflat.isEmpty() ? unflat.getFirst() : -1;
     List<ValueForm> kinds = new ArrayList<>();
     List<Boolean> descending = new ArrayList<>();
+    List<Boolean> floating = new ArrayList<>();
     List<DataPos> keyPositions = new ArrayList<>();
     int[] keyColumns = new int[keys.size()];
     for (int k = 0; k < keys.size(); k++) {
       Key key = keys.get(k);
       DataPos position = new DataPos(key.chunk(), key.slot());
-      kinds.add(OrderKeys.formOf(chunks.get(key.chunk()).types().get(key.slot())));
+      LogicalTypeId keyType = chunks.get(key.chunk()).types().get(key.slot());
+      kinds.add(OrderKeys.formOf(keyType));
+      floating.add(OrderKeys.floatingKey(keyType));
       descending.add(key.descending());
       keyPositions.add(position);
       keyColumns[k] = payloads.indexOf(position);
@@ -128,7 +132,8 @@ final class OrderByTestPlans {
             source,
             "keys",
             "payloads",
-            new OrderKeys(kinds, descending, keyColumns),
+            new OrderKeys(
+                kinds, descending, Collections.nCopies(kinds.size(), false), floating, keyColumns),
             keyPositions,
             new OrderBySink.Columns(payloads, payloadLayouts, lists, listLayouts, rowChunk),
             inputScope,

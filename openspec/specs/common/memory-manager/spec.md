@@ -26,7 +26,8 @@ memory.
 The budget SHALL be configurable per database. By default it SHALL be the contract's default
 budget percentage of the physical memory visible to the process. A configured budget MUST be
 positive, and the effective per-query limit SHALL be the smaller of the configured per-query limit
-and the budget.
+and the budget. By default the per-query limit SHALL be unlimited, so the effective per-query limit
+is the budget; a per-query limit MAY be configured per database.
 
 #### Scenario: Default budget
 - **WHEN** a database opens with default options
@@ -39,6 +40,10 @@ and the budget.
 #### Scenario: Invalid budget
 - **WHEN** a database is opened with a zero or negative budget
 - **THEN** open fails with a deterministic argument error before any file is opened
+
+#### Scenario: Default per-query limit
+- **WHEN** a database opens with an explicit budget of 24 GiB and no per-query limit
+- **THEN** the memory status reports an effective per-query limit of 24 GiB
 
 ### Requirement: Named pools
 The budget SHALL be divided into exactly four named pools, `PAGE_CACHE`, `EXECUTION`,

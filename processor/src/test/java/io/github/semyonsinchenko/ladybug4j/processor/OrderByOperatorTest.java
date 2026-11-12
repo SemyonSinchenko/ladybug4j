@@ -16,6 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.OrderByTestPlans.Outcome;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Random;
@@ -495,6 +496,33 @@ class OrderByOperatorTest {
       assertTieEquivalent(full, nonNull - 3, 10, outcome.rows(), 0);
       assertEquals("null", keyOf(outcome.rows().getLast(), 0).replace("|", ""));
       assertTrue(outcome.profile().get(QueryProfile.Metric.TOP_K_REDUCTIONS, 1) > 0);
+    }
+  }
+
+  @Test
+  void topKKeepsANegativeZeroArrivingAfterTheFirstReduction() {
+    // Native's key encoding orders -0.0 before every negative value, but its top-k boundary filter
+    // compares with IEEE <, where -0.0 is not below a negative boundary, so native may drop it.
+    // The window must be the full sort's: -0.0 first.
+    int negatives = (int) OrderBySink.MIN_REDUCE_ROWS + 4096;
+    for (LogicalTypeId type : new LogicalTypeId[] {LogicalTypeId.FLOAT, LogicalTypeId.DOUBLE}) {
+      // Distinct keys, exact in FLOAT, in a seeded order, so the window has no ties.
+      List<Object[]> rows = new ArrayList<>();
+      for (int i = 0; i < negatives; i++) {
+        double value = -1.0 - i / 8.0;
+        rows.add(row(type == LogicalTypeId.FLOAT ? (Object) (float) value : value, (long) i));
+      }
+      Collections.shuffle(rows, new Random(11));
+      // In the last batch, after the first reduction has set a negative boundary.
+      rows.add(row(type == LogicalTypeId.FLOAT ? (Object) (-0.0f) : -0.0, (long) negatives));
+      Source source = batched(List.of(type, INT64), rows, 2048);
+      Outcome top = run(OrderByTestPlans.topK(source, 0, 10, Key.asc(0, 0)), 1);
+      Outcome full = run(sort(source, Key.asc(0, 0)), 1);
+      assertEquals(full.rows().subList(0, 10), top.rows(), type.name());
+      assertEquals("-0.0|" + negatives, top.rows().getFirst(), type.name());
+      assertTrue(top.profile().get(QueryProfile.Metric.TOP_K_REDUCTIONS, 1) > 0, type.name());
+      assertTrue(
+          top.profile().get(QueryProfile.Metric.TOP_K_BOUNDARY_REJECTED, 1) > 0, type.name());
     }
   }
 

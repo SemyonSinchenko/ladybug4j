@@ -239,6 +239,7 @@ public final class BenchmarkRunner {
               options.database(),
               options.threads(),
               options.memoryBudgetBytes(),
+              options.queryMemoryLimitBytes(),
               options.oneWorkerPerPipeline(),
               options.warmupMin(),
               options.warmupMax(),
@@ -313,6 +314,7 @@ public final class BenchmarkRunner {
                 options.database(),
                 options.threads(),
                 options.memoryBudgetBytes(),
+                options.queryMemoryLimitBytes(),
                 options.oneWorkerPerPipeline(),
                 options.clients(),
                 options.seed(),
@@ -581,11 +583,17 @@ public final class BenchmarkRunner {
       document.put("settings", settings());
       Map<String, Object> engineOptions = new LinkedHashMap<>();
       engineOptions.put("threads", options.threads() > 0 ? options.threads() : forkProcessors);
-      engineOptions.put(
-          "memoryBudgetBytes",
+      long budget =
           options.memoryBudgetBytes() > 0
               ? options.memoryBudgetBytes()
-              : DatabaseOptions.defaultMemoryBudgetBytes());
+              : DatabaseOptions.defaultMemoryBudgetBytes();
+      engineOptions.put("memoryBudgetBytes", budget);
+      // The effective limit: with no --query-memory-limit, a query may use the whole budget.
+      engineOptions.put(
+          "queryMemoryLimitBytes",
+          options.queryMemoryLimitBytes() > 0
+              ? Math.min(options.queryMemoryLimitBytes(), budget)
+              : budget);
       engineOptions.put("oneWorkerPerPipeline", options.oneWorkerPerPipeline());
       document.put("engineOptions", engineOptions);
       Map<String, Object> jvm = new LinkedHashMap<>();

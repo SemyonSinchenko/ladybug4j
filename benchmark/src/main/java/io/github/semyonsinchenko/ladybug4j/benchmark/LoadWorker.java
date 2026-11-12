@@ -1,12 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.benchmark;
 
-import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.main.Connection;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.PreparedStatement;
-import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import java.lang.management.ManagementFactory;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -102,18 +100,12 @@ final class LoadWorker {
   }
 
   private DatabaseOptions options() {
-    DatabaseOptions options =
-        DatabaseOptions.defaults().withCodegen(CodegenOptions.defaults().withMode(spec.mode()));
-    if (spec.threads() > 0 || spec.oneWorkerPerPipeline()) {
-      ExecutionOptions execution =
-          spec.threads() > 0 ? ExecutionOptions.withThreads(spec.threads()) : options.execution();
-      options =
-          options.withExecution(execution.withSingleWorkerPipelines(spec.oneWorkerPerPipeline()));
-    }
-    if (spec.memoryBudgetBytes() > 0) {
-      options = options.withMemoryBudgetBytes(spec.memoryBudgetBytes());
-    }
-    return options;
+    return BenchmarkWorker.databaseOptions(
+        spec.mode(),
+        spec.threads(),
+        spec.oneWorkerPerPipeline(),
+        spec.memoryBudgetBytes(),
+        spec.queryMemoryLimitBytes());
   }
 
   /** Executes every query once on this thread; its result is the clients' reference. */

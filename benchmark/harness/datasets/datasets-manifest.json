@@ -8327,8 +8327,8 @@
           },
           {
             "file": "T.csv",
-            "sha256": "87a3128ffc607efed2197509943cab1d101184ec1c6b2aaa6250fd332ad71b1b",
-            "sizeBytes": 465922941
+            "sha256": "d2363a9f15541158fe640e7332ba8dda5ec0d567fa691e6622c5ebf2bfca0e8f",
+            "sizeBytes": 465922938
           }
         ]
       },
@@ -8342,31 +8342,31 @@
     "files": [
       {
         "path": "benchmark/harness/types/generate.py",
-        "sha256": "cbb8fe6cb289255ed8c56af04a41ffc1ea5d5eb53dd79ada62dda3429d71270b"
+        "sha256": "257f732944c3c64fa627aa95bddbf85467ec6339464a9466fa3626198a56faf4"
       },
       {
         "path": "benchmark/harness/workload/types/types-medium-core.queries.json",
-        "sha256": "b2650dcc83ac7f80314d7d8abdd771d719dbec9cda95c901050d486b2e19dac0"
+        "sha256": "5c23efc8a812c1895a2744b497392483f78dfc578e2105d3ef3ae3a7ba0476e4"
       },
       {
         "path": "benchmark/harness/workload/types/types-medium.queries.json",
-        "sha256": "de39e6861e915744ae3b9c22325917c5c81a47b90479ba861f4e444045c7d802"
+        "sha256": "2b941b23bc0759c28ac760fc88d149a149aec47c16619af0ff9952dcca1271ce"
       },
       {
         "path": "benchmark/harness/workload/types/types-small-core.queries.json",
-        "sha256": "deadcd0821cdf58e4f4fb3abe53cdc1d3e68f129a1b8462b1bd46a0d1857d8f7"
+        "sha256": "f52f36045d3194a203c4b47d7a1986434706432cdd1d7fbd8d798782f832ed4d"
       },
       {
         "path": "benchmark/harness/workload/types/types-small.queries.json",
-        "sha256": "a1e89a9b5f9daa41516f24c7dfc0a12ce751e4a8ed2295cd27067a737172fe64"
+        "sha256": "8251742b3504b13c4710a8032e12447b1bac472c5ac0db8ee654a2e707ce91b0"
       },
       {
         "path": "benchmark/harness/workload/types/types-tiny-core.queries.json",
-        "sha256": "26fb9078255886a5c14be55d7d1eae95b3bc5f3aa7f8015f2b697eefc4039498"
+        "sha256": "c91f2de97c9b9156b2fed00a8491dc991e8f3000941722729549c8c73a03e760"
       },
       {
         "path": "benchmark/harness/workload/types/types-tiny.queries.json",
-        "sha256": "4cd73c3beb23496a7a949d67b510c3d985097c3e09f79365a9d60d1f17063e33"
+        "sha256": "ecfe11559896350135ea301871df6b469e66b4e7d449caa1a4ba69b2417fdc8f"
       }
     ]
   }

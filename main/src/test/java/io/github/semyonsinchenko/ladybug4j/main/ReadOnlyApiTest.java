@@ -309,7 +309,16 @@ class ReadOnlyApiTest {
     try (Database database = Database.open(benchmarkDatabase())) {
       MemoryStatus status = database.memoryStatus();
       assertEquals(expected, status.budgetBytes());
-      assertEquals(Math.min(expected, 4L << 30), status.queryLimitBytes());
+      assertEquals(expected, status.queryLimitBytes(), "no per-query cap by default");
+    }
+  }
+
+  @Test
+  void withoutAPerQueryLimitTheEffectiveLimitIsTheBudget() {
+    DatabaseOptions options = DatabaseOptions.defaults().withMemoryBudgetBytes(24L << 30);
+    assertEquals(24L << 30, options.effectiveQueryMemoryLimitBytes());
+    try (Database database = Database.open(benchmarkDatabase(), options)) {
+      assertEquals(24L << 30, database.memoryStatus().queryLimitBytes());
     }
   }
 

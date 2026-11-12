@@ -27,6 +27,8 @@ import java.util.Locale;
  * @param forkTimeout the time after which a fork is stopped
  * @param threads the engine's workers per query; 0 for the engine default
  * @param memoryBudgetBytes the engine's memory budget; 0 for the engine default
+ * @param queryMemoryLimitBytes the engine's per-query memory limit; 0 for the engine default, no
+ *     per-query limit
  * @param oneWorkerPerPipeline whether every pipeline runs one worker on a database of {@code
  *     threads} scheduler threads ({@code ExecutionOptions.singleWorkerPipelines}, change 104.6)
  * @param clients the load-mode client count; 0 runs the measurement mode
@@ -53,6 +55,7 @@ record RunnerOptions(
     Duration forkTimeout,
     int threads,
     long memoryBudgetBytes,
+    long queryMemoryLimitBytes,
     boolean oneWorkerPerPipeline,
     int clients,
     long seed,
@@ -80,6 +83,7 @@ record RunnerOptions(
           "--fork-timeout",
           "--threads",
           "--memory-budget",
+          "--query-memory-limit",
           "--one-worker-per-pipeline",
           "--clients",
           "--seed",
@@ -118,6 +122,9 @@ record RunnerOptions(
                                  available CPU. Default: 0.
         --memory-budget <size>   Memory for the database, such as 512m or 8g.
                                  Default: 80% of available memory.
+        --query-memory-limit <size>
+                                 Most memory one query may use, such as 20g.
+                                 Default: the whole --memory-budget.
         --one-worker-per-pipeline
                                  Run each part of a query on one worker while
                                  the --threads worker threads still exist. For
@@ -224,6 +231,7 @@ record RunnerOptions(
     Duration forkTimeout = Duration.ofSeconds(600);
     int threads = 0;
     long memoryBudget = 0;
+    long queryMemoryLimit = 0;
     boolean oneWorkerPerPipeline = false;
     int clients = 0;
     long seed = 1;
@@ -263,6 +271,7 @@ record RunnerOptions(
         case "--fork-timeout" -> forkTimeout = duration(name, value, false);
         case "--threads" -> threads = nonNegative(name, value);
         case "--memory-budget" -> memoryBudget = size(name, value);
+        case "--query-memory-limit" -> queryMemoryLimit = size(name, value);
         case "--clients" -> clients = positive(name, value);
         case "--seed" -> seed = nonNegativeLong(name, value);
         case "--load-warmup" -> loadWarmup = duration(name, value, true);
@@ -318,6 +327,7 @@ record RunnerOptions(
         forkTimeout,
         threads,
         memoryBudget,
+        queryMemoryLimit,
         oneWorkerPerPipeline,
         clients,
         seed,
@@ -343,6 +353,7 @@ record RunnerOptions(
         0,
         Duration.ZERO,
         Duration.ZERO,
+        0,
         0,
         0,
         false,

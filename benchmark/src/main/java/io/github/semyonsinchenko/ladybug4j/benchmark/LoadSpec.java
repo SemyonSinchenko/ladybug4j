@@ -20,6 +20,8 @@ import java.util.Map;
  * @param database the database file
  * @param threads the engine's workers per query; 0 for the engine default
  * @param memoryBudgetBytes the engine's memory budget; 0 for the engine default
+ * @param queryMemoryLimitBytes the engine's per-query memory limit; 0 for the engine default, no
+ *     per-query limit
  * @param oneWorkerPerPipeline whether every pipeline runs one worker
  * @param clients the client count, at least 1
  * @param seed the client order seed
@@ -34,6 +36,7 @@ record LoadSpec(
     Path database,
     int threads,
     long memoryBudgetBytes,
+    long queryMemoryLimitBytes,
     boolean oneWorkerPerPipeline,
     int clients,
     long seed,
@@ -67,6 +70,7 @@ record LoadSpec(
     json.put("database", database.toString());
     json.put("threads", threads);
     json.put("memoryBudgetBytes", memoryBudgetBytes);
+    json.put("queryMemoryLimitBytes", queryMemoryLimitBytes);
     json.put("oneWorkerPerPipeline", oneWorkerPerPipeline);
     json.put("clients", clients);
     json.put("seed", seed);
@@ -97,6 +101,7 @@ record LoadSpec(
         Path.of((String) json.get("database")),
         ((Number) json.get("threads")).intValue(),
         ((Number) json.get("memoryBudgetBytes")).longValue(),
+        ((Number) json.get("queryMemoryLimitBytes")).longValue(),
         (Boolean) json.get("oneWorkerPerPipeline"),
         ((Number) json.get("clients")).intValue(),
         ((Number) json.get("seed")).longValue(),

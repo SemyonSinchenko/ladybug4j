@@ -182,18 +182,40 @@ final class BenchmarkWorker {
     return outcome;
   }
 
+  /**
+   * The options a worker opens its database with; a zero thread count, budget, or per-query limit
+   * keeps the engine default. Shared with {@link LoadWorker}.
+   */
+  static DatabaseOptions databaseOptions(
+      CodegenOptions.Mode mode,
+      int threads,
+      boolean oneWorkerPerPipeline,
+      long memoryBudgetBytes,
+      long queryMemoryLimitBytes) {
+    DatabaseOptions options =
+        DatabaseOptions.defaults().withCodegen(CodegenOptions.defaults().withMode(mode));
+    if (threads > 0 || oneWorkerPerPipeline) {
+      ExecutionOptions execution =
+          threads > 0 ? ExecutionOptions.withThreads(threads) : options.execution();
+      options = options.withExecution(execution.withSingleWorkerPipelines(oneWorkerPerPipeline));
+    }
+    if (memoryBudgetBytes > 0) {
+      options = options.withMemoryBudgetBytes(memoryBudgetBytes);
+    }
+    if (queryMemoryLimitBytes > 0) {
+      options = options.withQueryMemoryLimitBytes(queryMemoryLimitBytes);
+    }
+    return options;
+  }
+
   private void cold(Map<String, Object> outcome) {
     DatabaseOptions options =
-        DatabaseOptions.defaults().withCodegen(CodegenOptions.defaults().withMode(spec.mode()));
-    if (spec.threads() > 0 || spec.oneWorkerPerPipeline()) {
-      ExecutionOptions execution =
-          spec.threads() > 0 ? ExecutionOptions.withThreads(spec.threads()) : options.execution();
-      options =
-          options.withExecution(execution.withSingleWorkerPipelines(spec.oneWorkerPerPipeline()));
-    }
-    if (spec.memoryBudgetBytes() > 0) {
-      options = options.withMemoryBudgetBytes(spec.memoryBudgetBytes());
-    }
+        databaseOptions(
+            spec.mode(),
+            spec.threads(),
+            spec.oneWorkerPerPipeline(),
+            spec.memoryBudgetBytes(),
+            spec.queryMemoryLimitBytes());
     drain = new ResultDrain();
     long start = System.nanoTime();
     database = Database.open(spec.database(), options);

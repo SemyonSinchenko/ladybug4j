@@ -64,6 +64,14 @@ def decimal_text(value: int, scale: int) -> str:
     return f"{sign}{digits[:-scale]}.{digits[-scale:]}"
 
 
+def fixed(value: float, digits: int) -> str:
+    """`value` with `digits` decimals, never a negative zero: native v0.22.1 top-k keeps or drops a
+    `-0.0` key depending on thread timing (its key encoder sorts it before every negative value, its
+    boundary filter compares with IEEE `<`), so the data must not contain one."""
+    text = f"{value:.{digits}f}"
+    return text[1:] if text.startswith("-") and float(text) == 0 else text
+
+
 def ts_text(seconds: int, nanos: int | None = None) -> str:
     text = (EPOCH + timedelta(seconds=seconds)).strftime("%Y-%m-%d %H:%M:%S")
     return text if nanos is None else f"{text}.{nanos:09d}"
@@ -83,7 +91,7 @@ def generate(scale: str, out: Path) -> dict:
         for row in range(nodes):
             fields = [str(row), str(randrange(100)), "true" if rand() < 0.5 else "false"]
             fields += [str(randrange(low, high)) for _, _, low, high in INTEGERS]
-            fields += [f"{low + (high - low) * rand():.{digits}f}"
+            fields += [fixed(low + (high - low) * rand(), digits)
                        for _, _, low, high, digits in FRACTIONS]
             fields += [decimal_text(randrange(low, high), scale_)
                        for _, _, low, high, scale_ in DECIMALS]
@@ -94,13 +102,13 @@ def generate(scale: str, out: Path) -> dict:
             fields.append(long_string(row, rng))
             fields.append("[" + ",".join(str(randrange(-1000, 1000))
                                          for _ in range(randrange(9))) + "]")
-            fields.append("[" + ",".join(f"{rand() * 2 - 1:.6f}" for _ in range(4)) + "]")
+            fields.append("[" + ",".join(fixed(rand() * 2 - 1, 6) for _ in range(4)) + "]")
             fields.append(f"{{a: {randrange(-1000, 1000)}, b: s{randrange(1000):03d}}}")
             fields.append("{" + ", ".join(f"k{key}={randrange(-1000, 1000)}" for key in
                                           sorted(rng.sample(range(10), randrange(4)))) + "}")
             nulls = [rand() < NULL_FRACTION for _ in NULLED]
             fields.append("" if nulls[0] else str(randrange(-10**15, 10**15)))
-            fields.append("" if nulls[1] else f"{-1e6 + 2e6 * rand():.6f}")
+            fields.append("" if nulls[1] else fixed(-1e6 + 2e6 * rand(), 6))
             fields.append("" if nulls[2] else decimal_text(randrange(-10**12, 10**12), 4))
             fields.append("" if nulls[3] else long_string(row, rng))
             csv.write("|".join(fields) + "\n")
@@ -108,7 +116,8 @@ def generate(scale: str, out: Path) -> dict:
         for source in range(nodes):
             for _ in range(degree):
                 csv.write(f"{source}|{randrange(nodes)}|{randrange(-10**15, 10**15)}|"
-                          f"{-1e6 + 2e6 * rand():.6f}|{ts_text(TS_BASE + randrange(TS_SECONDS))}|"
+                          f"{fixed(-1e6 + 2e6 * rand(), 6)}|"
+                          f"{ts_text(TS_BASE + randrange(TS_SECONDS))}|"
                           f"{STRINGS[randrange(100)]}\n")
     return {"nodes": nodes, "edges": nodes * degree}
 
@@ -168,6 +177,7 @@ SCALAR = NUMERIC + TEMPORAL + STRING
 CORE = ("scan", "filter-10", "expr", "group", "extend")
 DECIMAL_COLUMNS = ("dec18", "dec38", "dec18n")
 UNSIGNED = ("u8", "u16", "u32", "u64")
+FLOATING = ("f", "d", "dn")
 
 
 def expression(column: str, nodes: int) -> str | None:
@@ -219,7 +229,12 @@ def queries(scale: str) -> list[dict]:
         summed = column in NUMERIC and column not in UNSIGNED
         aggregates = f"min(n.{column}), max(n.{column})" + (f", sum(n.{column})" if summed else "")
         add(f"{column}-agg", f"MATCH (n:T) RETURN {aggregates}", "agg")
-        group = f"sum(n.{column})" if summed else f"max(n.{column})"
+        # A parallel floating-point sum depends on the order of addition, in native too; min and
+        # max are exact in any order.
+        if column in FLOATING:
+            group = f"min(n.{column}), max(n.{column})"
+        else:
+            group = f"sum(n.{column})" if summed else f"max(n.{column})"
         add(f"{column}-group", f"MATCH (n:T) RETURN n.bucket, {group} ORDER BY n.bucket", "group")
         add(f"{column}-distinct", f"MATCH (n:T) RETURN count(DISTINCT n.{column})", "distinct")
     for column in ("li", "arr", "st", "mp"):

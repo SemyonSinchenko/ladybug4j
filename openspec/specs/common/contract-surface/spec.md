@@ -97,19 +97,23 @@ Ladybug4j type support SHALL be one of four classes, each with a fixed `SupportS
 
 #### Scenario: Limited contract authorization for integer widths
 - **WHEN** the contract hash and type table are compared with the state before change 121
-- **THEN** only the support and provenance fields of the SERIAL, INT32, INT16, INT8, UINT64, UINT32, UINT16 and UINT8 rows change, to `QUERY` and `121`; only the Types.java hash entry changes, apart from changes 122, 123 and 124; and `Limits`, `SupportStatus` and `HUMAN_OWNED` are byte-identical, and `NativeFormat` differs only in change 122's `ALP` row
+- **THEN** only the support and provenance fields of the SERIAL, INT32, INT16, INT8, UINT64, UINT32, UINT16 and UINT8 rows change, to `QUERY` and `121`; only the Types.java hash entry changes, apart from changes 122, 123, 124 and 124.4; and `SupportStatus` and `HUMAN_OWNED` are byte-identical, `Limits` differs only in change 124.4's default per-query memory limit, and `NativeFormat` differs only in change 122's `ALP` row
 
 #### Scenario: Limited contract authorization for floating types
 - **WHEN** the contract hash, the type table and the compression table are compared with the state before change 122
-- **THEN** only the support and provenance fields of the DOUBLE and FLOAT type rows change, to `QUERY` and `122`, and only the support and provenance fields of the `ALP` compression row change, to decoded and `122`; only the Types.java and NativeFormat.java hash entries change, apart from the edits of changes 123 and 124; and `Limits`, `SupportStatus` and `HUMAN_OWNED` are byte-identical
+- **THEN** only the support and provenance fields of the DOUBLE and FLOAT type rows change, to `QUERY` and `122`, and only the support and provenance fields of the `ALP` compression row change, to decoded and `122`; only the Types.java and NativeFormat.java hash entries change, apart from the edits of changes 123, 124 and 124.4; and `SupportStatus` and `HUMAN_OWNED` are byte-identical, and `Limits` differs only in change 124.4's default per-query memory limit
 
 #### Scenario: Limited contract authorization for exact numerics
 - **WHEN** the contract hash and the type table are compared with the state before change 123
-- **THEN** only the support and provenance fields of the DECIMAL, INT128 and UINT128 rows change, to `QUERY` and `123`, and the `RESULT` constant is removed from the type support vocabulary; every other row, including `UUID`, is unchanged apart from change 124's timestamp rows; only the Types.java hash entry changes; and `Limits`, `NativeFormat`, `SupportStatus` and `HUMAN_OWNED` are byte-identical
+- **THEN** only the support and provenance fields of the DECIMAL, INT128 and UINT128 rows change, to `QUERY` and `123`, and the `RESULT` constant is removed from the type support vocabulary; every other row, including `UUID`, is unchanged apart from change 124's timestamp rows; only the Types.java hash entry changes, apart from change 124.4's Limits.java entry; and `NativeFormat`, `SupportStatus` and `HUMAN_OWNED` are byte-identical, and `Limits` differs only in change 124.4's default per-query memory limit
 
 #### Scenario: Limited contract authorization for timestamps
 - **WHEN** the contract hash and the type table are compared with the state before change 124
-- **THEN** only the support and provenance fields of the TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS and TIMESTAMP_TZ rows change, to `QUERY` and `124`; their physical types and Arrow formats are unchanged; `DATE`, `INTERVAL` and every other row are unchanged; only the Types.java hash entry changes; and `Limits`, `NativeFormat`, `SupportStatus` and `HUMAN_OWNED` are byte-identical
+- **THEN** only the support and provenance fields of the TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS and TIMESTAMP_TZ rows change, to `QUERY` and `124`; their physical types and Arrow formats are unchanged; `DATE`, `INTERVAL` and every other row are unchanged; only the Types.java hash entry changes, apart from change 124.4's Limits.java entry; and `NativeFormat`, `SupportStatus` and `HUMAN_OWNED` are byte-identical, and `Limits` differs only in change 124.4's default per-query memory limit
+
+#### Scenario: Limited contract authorization for the default per-query memory limit
+- **WHEN** the contract hash and the limits file are compared with the state before change 124.4
+- **THEN** only `DEFAULT_QUERY_MEMORY_BYTES` and its Javadoc change, to `Long.MAX_VALUE` (unlimited); only the Limits.java hash entry changes; and `Types`, `NativeFormat`, `SupportStatus` and `HUMAN_OWNED` are byte-identical
 
 ### Requirement: Support provenance
 Each logical type row SHALL name the change that introduced its current support class, as the number of a change directory under `openspec/changes/archive/` or, while that change is in progress, under `openspec/changes/`.
@@ -173,7 +177,7 @@ The contract SHALL contain one limits file with every engine-wide default limit 
 
 #### Scenario: Limits are pinned
 - **WHEN** a unit test reads the limits constants
-- **THEN** the vector capacity is 2048, equal to native `DEFAULT_VECTOR_CAPACITY`, and every constant moved from an existing definition site equals the value that site held before this change
+- **THEN** the vector capacity is 2048, equal to native `DEFAULT_VECTOR_CAPACITY`, the default per-query memory limit is `Long.MAX_VALUE` (unlimited, as native has no per-query cap; change 124.4), and every other constant moved from an existing definition site equals the value that site held before this change
 
 #### Scenario: Durations are finite
 - **WHEN** every timeout and poll constant is read

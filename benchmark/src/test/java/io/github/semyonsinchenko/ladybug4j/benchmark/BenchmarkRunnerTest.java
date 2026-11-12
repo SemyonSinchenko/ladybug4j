@@ -407,13 +407,39 @@ class BenchmarkRunnerTest {
     for (String section : List.of("settings", "engineOptions", "jvm", "os", "machine")) {
       assertTrue(document.get(section) instanceof Map<?, ?>, section);
     }
-    assertEquals(2L, map(document.get("engineOptions")).get("threads"));
+    Map<String, Object> engineOptions = map(document.get("engineOptions"));
+    assertEquals(2L, engineOptions.get("threads"));
+    assertEquals(
+        engineOptions.get("memoryBudgetBytes"),
+        engineOptions.get("queryMemoryLimitBytes"),
+        "without --query-memory-limit a query may use the whole budget");
     assertTrue(map(document.get("machine")).containsKey("governors"));
     Map<String, Object> entry = entries(document).getFirst();
     assertEquals(1, ((List<?>) entry.get("cold")).size());
     assertEquals(1, ((List<?>) entry.get("codegen")).size());
     assertEquals(1, ((List<?>) entry.get("c2")).size());
     assertTrue(result.out().contains("Results written to"), result.out());
+  }
+
+  @Test
+  void theDocumentRecordsTheBudgetAndTheEffectivePerQueryLimit() throws IOException {
+    List<WorkerSpec> specs = new ArrayList<>();
+    RecordingLauncher launcher =
+        new RecordingLauncher(
+            spec -> {
+              specs.add(spec);
+              return outcome(1, "00000000000000aa", List.of(10L, 11L));
+            });
+    Path queries = queries(entry("filter", BenchmarkWorkerTest.FILTER));
+    Result below = run(launcher, queries, "--memory-budget", "24g", "--query-memory-limit", "20g");
+    assertEquals(0, below.exitCode(), below.err());
+    assertEquals(20L << 30, specs.getFirst().queryMemoryLimitBytes());
+    Map<String, Object> engineOptions = map(below.document().get("engineOptions"));
+    assertEquals(24L << 30, engineOptions.get("memoryBudgetBytes"));
+    assertEquals(20L << 30, engineOptions.get("queryMemoryLimitBytes"));
+    Result above = run(launcher, queries, "--memory-budget", "4g", "--query-memory-limit", "8g");
+    assertEquals(0, above.exitCode(), above.err());
+    assertEquals(4L << 30, map(above.document().get("engineOptions")).get("queryMemoryLimitBytes"));
   }
 
   @Test
@@ -550,6 +576,7 @@ class BenchmarkRunnerTest {
             BenchmarkWorkerTest.database(),
             2,
             0,
+            0,
             false,
             2,
             1,
@@ -571,6 +598,7 @@ class BenchmarkRunnerTest {
             CodegenOptions.Mode.INTERPRETED,
             BenchmarkWorkerTest.database(),
             2,
+            0,
             0,
             false,
             2,

@@ -21,6 +21,8 @@ import java.util.Map;
  * @param database the database file
  * @param threads the engine's workers per query; 0 for the engine default
  * @param memoryBudgetBytes the engine's memory budget; 0 for the engine default
+ * @param queryMemoryLimitBytes the engine's per-query memory limit; 0 for the engine default, no
+ *     per-query limit
  * @param oneWorkerPerPipeline whether every pipeline runs one worker
  * @param warmupMin the minimum warm-up time
  * @param warmupMax the maximum warm-up time
@@ -41,6 +43,7 @@ record WorkerSpec(
     Path database,
     int threads,
     long memoryBudgetBytes,
+    long queryMemoryLimitBytes,
     boolean oneWorkerPerPipeline,
     Duration warmupMin,
     Duration warmupMax,
@@ -66,6 +69,7 @@ record WorkerSpec(
     json.put("database", database.toString());
     json.put("threads", threads);
     json.put("memoryBudgetBytes", memoryBudgetBytes);
+    json.put("queryMemoryLimitBytes", queryMemoryLimitBytes);
     json.put("oneWorkerPerPipeline", oneWorkerPerPipeline);
     json.put("warmupMinNanos", warmupMin.toNanos());
     json.put("warmupMaxNanos", warmupMax.toNanos());
@@ -89,6 +93,7 @@ record WorkerSpec(
         Path.of((String) json.get("database")),
         ((Number) json.get("threads")).intValue(),
         ((Number) json.get("memoryBudgetBytes")).longValue(),
+        ((Number) json.get("queryMemoryLimitBytes")).longValue(),
         (Boolean) json.get("oneWorkerPerPipeline"),
         Duration.ofNanos(((Number) json.get("warmupMinNanos")).longValue()),
         Duration.ofNanos(((Number) json.get("warmupMaxNanos")).longValue()),

@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
+import io.github.semyonsinchenko.ladybug4j.main.Database;
+import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -55,6 +57,7 @@ class BenchmarkWorkerTest {
         0,
         database(),
         2,
+        0,
         0,
         false,
         warmupMin,
@@ -110,6 +113,27 @@ class BenchmarkWorkerTest {
   }
 
   @Test
+  void theWorkerOpensTheDatabaseWithTheSmallerOfLimitAndBudget() {
+    DatabaseOptions below =
+        BenchmarkWorker.databaseOptions(
+            CodegenOptions.Mode.INTERPRETED, 2, false, 1L << 30, 512L << 20);
+    try (Database database = Database.open(database(), below)) {
+      assertEquals(512L << 20, database.memoryStatus().queryLimitBytes());
+    }
+    DatabaseOptions above =
+        BenchmarkWorker.databaseOptions(
+            CodegenOptions.Mode.INTERPRETED, 2, false, 4L << 30, 8L << 30);
+    try (Database database = Database.open(database(), above)) {
+      assertEquals(4L << 30, database.memoryStatus().queryLimitBytes());
+    }
+    DatabaseOptions unlimited =
+        BenchmarkWorker.databaseOptions(CodegenOptions.Mode.INTERPRETED, 2, false, 1L << 30, 0);
+    try (Database database = Database.open(database(), unlimited)) {
+      assertEquals(1L << 30, database.memoryStatus().queryLimitBytes());
+    }
+  }
+
+  @Test
   void aRecordedForkWritesItsFlightRecording(@TempDir Path directory) throws Exception {
     WorkerSpec quick = quick(FILTER, CodegenOptions.Mode.INTERPRETED);
     Path file = directory.resolve("q-interpreted-f1.jfr");
@@ -124,6 +148,7 @@ class BenchmarkWorkerTest {
             quick.database(),
             quick.threads(),
             quick.memoryBudgetBytes(),
+            quick.queryMemoryLimitBytes(),
             quick.oneWorkerPerPipeline(),
             quick.warmupMin(),
             quick.warmupMax(),

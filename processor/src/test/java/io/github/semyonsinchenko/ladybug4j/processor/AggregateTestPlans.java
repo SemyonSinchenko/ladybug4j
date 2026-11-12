@@ -46,6 +46,8 @@ final class AggregateTestPlans {
           TIMESTAMP_NS,
           TIMESTAMP_TZ ->
           VectorLayout.fixedWidth(8, true);
+      case DOUBLE -> VectorLayout.fixedWidth(8, true);
+      case FLOAT -> VectorLayout.fixedWidth(4, true);
       case DATE, INT32, UINT32 -> VectorLayout.fixedWidth(4, true);
       case INT16, UINT16 -> VectorLayout.fixedWidth(2, true);
       case INT8, UINT8 -> VectorLayout.fixedWidth(1, true);
@@ -234,6 +236,8 @@ final class AggregateTestPlans {
                 TIMESTAMP_TZ ->
                 view.setLong(r, (Long) value);
             case DATE -> view.setInt(r, (Integer) value);
+            case DOUBLE -> view.setDouble(r, (Double) value);
+            case FLOAT -> view.setFloat(r, (Float) value);
             // Integer widths take a Long whose low bits are stored, so unsigned values keep theirs.
             case INT32, UINT32 -> view.setInt(r, (int) (long) (Long) value);
             case INT16, UINT16 -> view.setShort(r, (short) (long) (Long) value);
@@ -550,7 +554,7 @@ final class AggregateTestPlans {
       }
       case STRING -> table.getString(row, column);
       case BOOL -> Boolean.toString(table.getBoolean(row, column));
-      case DOUBLE -> Double.toString(table.getDouble(row, column));
+      case DOUBLE, FLOAT -> Double.toString(table.getDouble(row, column));
       case INT128 -> table.getBigInteger(row, column).toString();
       case UINT64 -> Long.toUnsignedString(table.getLong(row, column));
       default -> Long.toString(table.getLong(row, column));

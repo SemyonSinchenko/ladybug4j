@@ -17,7 +17,8 @@ import java.time.Duration;
  *
  * @param execution worker count and finite query and join timeouts
  * @param queryMemoryLimitBytes the hard limit of each query's memory governor; the effective limit
- *     is the smaller of this and the budget
+ *     is the smaller of this and the budget. The default is unlimited ({@link Long#MAX_VALUE}), so
+ *     by default a query may use the whole budget, as in native
  * @param memoryBudgetBytes the database memory budget every pool draws from; positive
  * @param memoryWaitTimeout how long a reservation that does not fit the budget waits; positive
  * @param codegen when and how expression-stage regions are compiled
@@ -29,7 +30,7 @@ public record DatabaseOptions(
     Duration memoryWaitTimeout,
     CodegenOptions codegen) {
 
-  /** Four GiB: the default per-query native memory limit. */
+  /** The default per-query native memory limit: unlimited, so the effective limit is the budget. */
   public static final long DEFAULT_QUERY_MEMORY_LIMIT = Limits.DEFAULT_QUERY_MEMORY_BYTES;
 
   /** The default bounded wait of a memory reservation. */

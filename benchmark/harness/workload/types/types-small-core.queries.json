@@ -167,7 +167,7 @@
     },
     {
       "name": "f-group",
-      "cypher": "MATCH (n:T) RETURN n.bucket, sum(n.f) ORDER BY n.bucket"
+      "cypher": "MATCH (n:T) RETURN n.bucket, min(n.f), max(n.f) ORDER BY n.bucket"
     },
     {
       "name": "d-scan",
@@ -183,7 +183,7 @@
     },
     {
       "name": "d-group",
-      "cypher": "MATCH (n:T) RETURN n.bucket, sum(n.d) ORDER BY n.bucket"
+      "cypher": "MATCH (n:T) RETURN n.bucket, min(n.d), max(n.d) ORDER BY n.bucket"
     },
     {
       "name": "dec18-scan",
@@ -239,7 +239,7 @@
     },
     {
       "name": "dn-group",
-      "cypher": "MATCH (n:T) RETURN n.bucket, sum(n.dn) ORDER BY n.bucket"
+      "cypher": "MATCH (n:T) RETURN n.bucket, min(n.dn), max(n.dn) ORDER BY n.bucket"
     },
     {
       "name": "dec18n-scan",

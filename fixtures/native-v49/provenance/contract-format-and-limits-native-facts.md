@@ -92,7 +92,7 @@ where one exists. Every current value equals the change 25 inventory
 | `DEFAULT_VECTOR_CAPACITY` | `2048` | `storage/.../SystemConfig.java:17`; `common/.../vector/VectorLayout.java:29` (`DEFAULT_CAPACITY`) | native `DEFAULT_VECTOR_CAPACITY`: `cmake/templates/system_config.h.in:21,25` (`1 << VECTOR_CAPACITY_LOG_2`), `CMakeLists.txt:174-176` (default log2 11) |
 | `MAX_VECTOR_CAPACITY` | `1_000_000_000` | `common/.../vector/VectorLayout.java:32` (`MAX_CAPACITY`) | Ladybug4j choice |
 | `MAX_FIXED_BYTE_WIDTH` | `64` | `common/.../vector/VectorLayout.java:35` (`MAX_BYTE_WIDTH`) | Ladybug4j choice |
-| `DEFAULT_QUERY_MEMORY_BYTES` | `4L << 30` | `main/.../DatabaseOptions.java:21` (`DEFAULT_QUERY_MEMORY_LIMIT`) | Ladybug4j choice |
+| `DEFAULT_QUERY_MEMORY_BYTES` | `4L << 30`; `Long.MAX_VALUE` (unlimited) since change 124-4 | `main/.../DatabaseOptions.java:21` (`DEFAULT_QUERY_MEMORY_LIMIT`) | Ladybug4j choice; since change 124-4 as native, which has no per-query cap and bounds memory only by its buffer pool (maintainer decision 2026-11-12) |
 | `WORKER_CREDIT_CHUNK_BYTES` | `1L << 20` | `common/.../memory/MemoryGovernor.java:22` (`MAX_CREDIT_CHUNK_BYTES`) | Ladybug4j choice |
 | `QUERY_TIMEOUT_MILLIS` | `600_000` | `processor/.../ExecutionOptions.java:37` (`Duration.ofMinutes(10)`) | Ladybug4j choice |
 | `WORKER_STOP_TIMEOUT_MILLIS` | `30_000` | `processor/.../ExecutionOptions.java:40` (`Duration.ofSeconds(30)`) | Ladybug4j choice |
