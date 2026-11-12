@@ -135,6 +135,10 @@ class JmhRunSettings private constructor(
     val preset: JmhPreset,
     val include: String?,
     val jfr: Boolean,
+    /** JMH parameter overrides from `-Pparams=name=a,b;other=c`, each passed as `-p name=a,b`. */
+    val params: List<String>,
+    /** Extra benchmark JVM options from `-PjvmArgsAppend=...`, passed as `-jvmArgsAppend`. */
+    val jvmArgsAppend: String?,
 ) {
     val startTime: Instant = Instant.now()
     private val includePattern: Pattern? = include?.let { Pattern.compile(it) }
@@ -179,6 +183,12 @@ class JmhRunSettings private constructor(
             // JFR.start `settings` parameters: the JDK default plus the Ladybug4j overlay.
             args += listOf("-prof", "jfr:dir=${File(runDir(), "jfr").path};configName=default settings=$path")
         }
+        for (param in params) {
+            args += listOf("-p", param)
+        }
+        if (jvmArgsAppend != null) {
+            args += listOf("-jvmArgsAppend", jvmArgsAppend)
+        }
         if (include != null) {
             args += include
         }
@@ -206,7 +216,16 @@ class JmhRunSettings private constructor(
                 "true" -> true
                 else -> throw GradleException("-Pjfr must be true or false, got '$value'")
             }
-            val settings = JmhRunSettings(root, preset, include, jfr)
+            val params = root.findProperty("params")?.toString()
+                ?.split(';')?.map { it.trim() }?.filter { it.isNotEmpty() }
+                ?: emptyList()
+            for (param in params) {
+                if (!Regex("[A-Za-z][A-Za-z0-9_]*=[^=]+").matches(param)) {
+                    throw GradleException("-Pparams entries must look like name=a,b; got '$param'")
+                }
+            }
+            val jvmArgsAppend = root.findProperty("jvmArgsAppend")?.toString()?.takeIf { it.isNotBlank() }
+            val settings = JmhRunSettings(root, preset, include, jfr, params, jvmArgsAppend)
             if (jfr) {
                 if (!settings.jfrSettings.isFile) {
                     throw GradleException("missing JFR settings file ${settings.jfrSettings}")

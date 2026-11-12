@@ -2,7 +2,7 @@
   "schema": "ladybug4j.benchmark-result/1",
   "engine": "native",
   "engineVersion": "0.22.1",
-  "startedAt": "2026-11-01T19:41:46.891309Z",
+  "startedAt": "2026-11-11T21:55:27.419163Z",
   "settings": {
     "queries": "/var/home/sem/github/ladybug4j/benchmark/src/test/resources/io/github/semyonsinchenko/ladybug4j/benchmark/native-sample.queries.json",
     "modes": [
@@ -16,7 +16,8 @@
     "runs": 5,
     "measureMaxNanos": 60000000000,
     "forkTimeoutNanos": 600000000000,
-    "cpus": null
+    "cpus": null,
+    "recordings": null
   },
   "engineOptions": {
     "threads": 1,
@@ -25,7 +26,7 @@
   "jvm": null,
   "os": {
     "name": "Linux",
-    "version": "7.2.11-200.fc44.x86_64",
+    "version": "7.2.15-200.fc44.x86_64",
     "arch": "x86_64"
   },
   "machine": {
@@ -33,17 +34,17 @@
     "logicalCpus": 12,
     "cpus": null,
     "frequenciesKHz": {
-      "0": 1300026,
-      "1": 1248780,
-      "2": 400000,
-      "3": 1054797,
-      "4": 646824,
-      "5": 400000,
-      "6": 784213,
-      "7": 400000,
-      "8": 400000,
+      "0": 865922,
+      "1": 1857293,
+      "2": 399928,
+      "3": 400000,
+      "4": 399893,
+      "5": 2683497,
+      "6": 399654,
+      "7": 1480875,
+      "8": 783924,
       "9": 400000,
-      "10": 400000,
+      "10": 598873,
       "11": 400000
     },
     "governors": {
@@ -84,39 +85,57 @@
       "consistentAcrossModes": null,
       "cold": [
         {
-          "openNanos": 80982860,
-          "prepareNanos": 18296553,
-          "firstExecutionNanos": 842359,
-          "totalNanos": 100121772
+          "openNanos": 28763254,
+          "prepareNanos": 6233313,
+          "firstExecutionNanos": 462226,
+          "totalNanos": 35458793
         },
         {
-          "openNanos": 81321536,
-          "prepareNanos": 17897934,
-          "firstExecutionNanos": 823018,
-          "totalNanos": 100042488
+          "openNanos": 29117681,
+          "prepareNanos": 5352882,
+          "firstExecutionNanos": 310718,
+          "totalNanos": 34781281
         }
       ],
       "warmup": [
         {
-          "runs": 1649,
-          "nanos": 100008380,
+          "runs": 5794,
+          "nanos": 100151402,
           "stable": true
         },
         {
-          "runs": 1685,
-          "nanos": 100428847,
+          "runs": 5880,
+          "nanos": 100001204,
           "stable": true
         }
       ],
       "warm": {
         "runs": 10,
-        "medianNanos": 38476.0,
-        "p95Nanos": 46807,
-        "meanNanos": 39142.7,
-        "minNanos": 36906
+        "medianNanos": 10603.5,
+        "p95Nanos": 11001,
+        "meanNanos": 10585.7,
+        "minNanos": 10227
       },
       "codegen": null,
-      "c2": null
+      "c2": null,
+      "memory": [
+        {
+          "peakRssBytes": 146100224,
+          "heapAllocatedBytesPerExecution": null,
+          "gcCount": null,
+          "gcTimeMillis": null,
+          "nativeReservedBytes": null,
+          "poolHighWaterBytes": null
+        },
+        {
+          "peakRssBytes": 145715200,
+          "heapAllocatedBytesPerExecution": null,
+          "gcCount": null,
+          "gcTimeMillis": null,
+          "nativeReservedBytes": null,
+          "poolHighWaterBytes": null
+        }
+      ]
     },
     {
       "name": "person-rows",
@@ -137,39 +156,57 @@
       "consistentAcrossModes": null,
       "cold": [
         {
-          "openNanos": 81878485,
-          "prepareNanos": 23176456,
-          "firstExecutionNanos": 1644733,
-          "totalNanos": 106699674
+          "openNanos": 28234598,
+          "prepareNanos": 6801347,
+          "firstExecutionNanos": 696072,
+          "totalNanos": 35732017
         },
         {
-          "openNanos": 81198380,
-          "prepareNanos": 23072813,
-          "firstExecutionNanos": 1656485,
-          "totalNanos": 105927678
+          "openNanos": 29564150,
+          "prepareNanos": 7395951,
+          "firstExecutionNanos": 627778,
+          "totalNanos": 37587879
         }
       ],
       "warmup": [
         {
-          "runs": 47,
-          "nanos": 430599602,
+          "runs": 40,
+          "nanos": 112330591,
           "stable": true
         },
         {
-          "runs": 22,
-          "nanos": 199053763,
+          "runs": 46,
+          "nanos": 127764890,
           "stable": true
         }
       ],
       "warm": {
         "runs": 10,
-        "medianNanos": 268316.5,
-        "p95Nanos": 433169,
-        "meanNanos": 289016.2,
-        "minNanos": 234453
+        "medianNanos": 63476.5,
+        "p95Nanos": 66990,
+        "meanNanos": 63628.5,
+        "minNanos": 60771
       },
       "codegen": null,
-      "c2": null
+      "c2": null,
+      "memory": [
+        {
+          "peakRssBytes": 146923520,
+          "heapAllocatedBytesPerExecution": null,
+          "gcCount": null,
+          "gcTimeMillis": null,
+          "nativeReservedBytes": null,
+          "poolHighWaterBytes": null
+        },
+        {
+          "peakRssBytes": 147091456,
+          "heapAllocatedBytesPerExecution": null,
+          "gcCount": null,
+          "gcTimeMillis": null,
+          "nativeReservedBytes": null,
+          "poolHighWaterBytes": null
+        }
+      ]
     }
   ]
 }

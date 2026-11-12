@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.benchmark;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.main.Connection;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
@@ -11,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,6 +24,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import javax.management.ObjectName;
+import jdk.jfr.Configuration;
 import jdk.jfr.Recording;
 import jdk.jfr.consumer.RecordedEvent;
 import jdk.jfr.consumer.RecordedMethod;
@@ -66,6 +70,8 @@ final class BenchmarkWorker {
   private boolean orderStable = true;
   private String mismatch;
   private final Map<String, PhaseFacts> phases = new LinkedHashMap<>();
+  private Map<String, Object> memory;
+  private String nativeMemorySummary;
 
   private BenchmarkWorker(WorkerSpec spec, RowCountFilter rowCountFilter, Path progress) {
     this.spec = spec;
@@ -114,6 +120,7 @@ final class BenchmarkWorker {
     outcome.put("cold", null);
     outcome.put("warmup", null);
     outcome.put("measuredNanos", null);
+    outcome.put("memory", null);
     Instant[] boundaries = new Instant[PHASES.size() + 1];
     Path dump;
     try {
@@ -126,6 +133,7 @@ final class BenchmarkWorker {
       recording.enable("jdk.Compilation").withThreshold(Duration.ZERO);
       recording.enable("ladybug4j.RegionCompile");
       recording.start();
+      Recording profile = startProfile();
       try {
         boundaries[0] = Instant.now();
         cold(outcome);
@@ -138,6 +146,7 @@ final class BenchmarkWorker {
         fail(outcome, failure);
       } finally {
         closeEngine(outcome);
+        stopProfile(profile);
       }
       Instant end = Instant.now();
       for (int i = 1; i < boundaries.length; i++) {
@@ -157,6 +166,10 @@ final class BenchmarkWorker {
       } catch (IOException ignored) {
         // A temporary recording left behind does not change the outcome.
       }
+    }
+    if (memory != null) {
+      memory.put("peakRssBytes", peakRssBytes());
+      outcome.put("memory", memory);
     }
     if (mismatch != null) {
       outcome.put("status", "mismatch");
@@ -250,6 +263,13 @@ final class BenchmarkWorker {
   private void measured(Map<String, Object> outcome) {
     long maxNanos = spec.measureMax().toNanos();
     List<Object> times = new ArrayList<>();
+    // Sampled before and after the measured window only, never between an execution's start and
+    // the release of its result.
+    com.sun.management.ThreadMXBean threads =
+        (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+    long allocatedBefore = threads.getTotalThreadAllocatedBytes();
+    long gcCountBefore = gcCount();
+    long gcMillisBefore = gcMillis();
     long start = System.nanoTime();
     while (mismatch == null && times.size() < spec.runs()) {
       times.add(execute(phases.get(MEASURED)));
@@ -257,7 +277,132 @@ final class BenchmarkWorker {
         break;
       }
     }
+    long allocatedAfter = threads.getTotalThreadAllocatedBytes();
+    memory = new LinkedHashMap<>();
+    memory.put("peakRssBytes", null);
+    memory.put(
+        "heapAllocatedBytesPerExecution",
+        allocatedBefore < 0 || allocatedAfter < 0 || times.isEmpty()
+            ? null
+            : (allocatedAfter - allocatedBefore) / times.size());
+    memory.put("gcCount", gcCount() - gcCountBefore);
+    memory.put("gcTimeMillis", gcMillis() - gcMillisBefore);
+    long nativeReserved = 0;
+    Map<String, Object> pools = new LinkedHashMap<>();
+    for (MemoryStatus.PoolStatus pool : database.memoryStatus().pools()) {
+      nativeReserved += pool.highWaterBytes();
+      pools.put(pool.pool().name(), pool.highWaterBytes());
+    }
+    memory.put("nativeReservedBytes", nativeReserved);
+    memory.put("poolHighWaterBytes", pools);
+    if (spec.recording() != null) {
+      // While the database is still open, so the summary shows its arenas and mappings.
+      nativeMemorySummary = nativeMemorySummary();
+    }
     outcome.put("measuredNanos", times);
+  }
+
+  private static long gcCount() {
+    long count = 0;
+    for (GarbageCollectorMXBean collector : ManagementFactory.getGarbageCollectorMXBeans()) {
+      count += Math.max(0, collector.getCollectionCount());
+    }
+    return count;
+  }
+
+  private static long gcMillis() {
+    long millis = 0;
+    for (GarbageCollectorMXBean collector : ManagementFactory.getGarbageCollectorMXBeans()) {
+      millis += Math.max(0, collector.getCollectionTime());
+    }
+    return millis;
+  }
+
+  /** {@code VmHWM} of {@code /proc/self/status}; null where the system has no such file. */
+  static Long peakRssBytes() {
+    try {
+      for (String line : Files.readAllLines(Path.of("/proc/self/status"))) {
+        if (line.startsWith("VmHWM:")) {
+          String[] parts = line.substring(6).trim().split("\\s+");
+          return Long.parseLong(parts[0]) * 1024;
+        }
+      }
+    } catch (IOException | RuntimeException absent) {
+      return null;
+    }
+    return null;
+  }
+
+  /**
+   * Starts this fork's flight recording when the spec names one: the JDK {@code profile} settings
+   * plus every ladybug4j event at threshold zero, the overlay {@code benchmark/perf/ladybug4j.jfc}
+   * applies.
+   */
+  private Recording startProfile() throws IOException {
+    if (spec.recording() == null) {
+      return null;
+    }
+    Map<String, String> settings;
+    try {
+      settings = new LinkedHashMap<>(Configuration.getConfiguration("profile").getSettings());
+    } catch (java.text.ParseException failure) {
+      throw new IOException("the JDK profile settings cannot be read", failure);
+    }
+    for (String event :
+        List.of(
+            "PreparePhase",
+            "Query",
+            "RegionCompile",
+            "PipelineTask",
+            "TaskWorker",
+            "Morsel",
+            "OperatorMorsel")) {
+      settings.put("ladybug4j." + event + "#enabled", "true");
+      settings.put("ladybug4j." + event + "#threshold", "0 ms");
+      settings.put("ladybug4j." + event + "#stackTrace", "false");
+    }
+    Recording profile = new Recording(settings);
+    profile.setName("ladybug4j-fork-profile");
+    profile.setToDisk(true);
+    profile.setDestination(spec.recording());
+    profile.start();
+    return profile;
+  }
+
+  /**
+   * Stops and writes this fork's recording, and next to it the native memory tracking summary when
+   * the fork runs with {@code -XX:NativeMemoryTracking}.
+   */
+  private void stopProfile(Recording profile) {
+    if (profile == null) {
+      return;
+    }
+    profile.stop();
+    profile.close();
+    if (nativeMemorySummary != null) {
+      try {
+        Files.writeString(Path.of(spec.recording() + ".nmt.txt"), nativeMemorySummary);
+      } catch (IOException ignored) {
+        // The summary is optional; the recording itself is already written.
+      }
+    }
+  }
+
+  /** The {@code VM.native_memory summary} text; null when native memory tracking is off. */
+  private static String nativeMemorySummary() {
+    try {
+      Object summary =
+          ManagementFactory.getPlatformMBeanServer()
+              .invoke(
+                  new ObjectName("com.sun.management:type=DiagnosticCommand"),
+                  "vmNativeMemory",
+                  new Object[] {new String[] {"summary"}},
+                  new String[] {String[].class.getName()});
+      String text = String.valueOf(summary);
+      return text.contains("not enabled") ? null : text;
+    } catch (javax.management.JMException | RuntimeException unavailable) {
+      return null;
+    }
   }
 
   /** One timed execution, from execute until the drained stream is released. */

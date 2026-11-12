@@ -28,6 +28,8 @@ import java.util.Map;
  * @param spread the largest relative spread of a stable window
  * @param runs the measured executions
  * @param measureMax the maximum measurement time
+ * @param recording the flight recording file of this fork; null records nothing beyond the
+ *     compilation facts
  */
 record WorkerSpec(
     int queryIndex,
@@ -45,7 +47,8 @@ record WorkerSpec(
     int window,
     double spread,
     int runs,
-    Duration measureMax) {
+    Duration measureMax,
+    Path recording) {
 
   /** The mode's name in the result document. */
   static String modeName(CodegenOptions.Mode mode) {
@@ -70,6 +73,7 @@ record WorkerSpec(
     json.put("spread", spread);
     json.put("runs", runs);
     json.put("measureMaxNanos", measureMax.toNanos());
+    json.put("recording", recording == null ? null : recording.toString());
     return json;
   }
 
@@ -91,6 +95,7 @@ record WorkerSpec(
         ((Number) json.get("window")).intValue(),
         ((Number) json.get("spread")).doubleValue(),
         ((Number) json.get("runs")).intValue(),
-        Duration.ofNanos(((Number) json.get("measureMaxNanos")).longValue()));
+        Duration.ofNanos(((Number) json.get("measureMaxNanos")).longValue()),
+        json.get("recording") == null ? null : Path.of((String) json.get("recording")));
   }
 }

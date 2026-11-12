@@ -245,7 +245,18 @@ public final class BenchmarkRunner {
               options.window(),
               options.spread(),
               options.runs(),
-              options.measureMax());
+              options.measureMax(),
+              options.recordings() == null
+                  ? null
+                  : options
+                      .recordings()
+                      .resolve(
+                          recordingName(query.name())
+                              + "-"
+                              + WorkerSpec.modeName(mode)
+                              + "-f"
+                              + (fork + 1)
+                              + ".jfr"));
       String base = "q" + (queryIndex + 1) + "-" + WorkerSpec.modeName(mode) + "-fork" + (fork + 1);
       Path specFile = workDirectory.resolve(base + "-spec.json");
       Path outcomeFile = workDirectory.resolve(base + "-outcome.json");
@@ -334,6 +345,7 @@ public final class BenchmarkRunner {
                   "measuredExecutions",
                   "executionsPerSecond",
                   "processCpuNanos",
+                  "peakRssBytes",
                   "verificationNanos",
                   "queries")) {
             run.put(field, null);
@@ -459,6 +471,7 @@ public final class BenchmarkRunner {
       entry.put("warmup", perFork(forks, "warmup"));
       entry.put("codegen", perFork(forks, "codegen"));
       entry.put("c2", perFork(forks, "c2"));
+      entry.put("memory", perFork(forks, "memory"));
       if (status.equals("ok")) {
         List<Long> times = new ArrayList<>();
         for (Map<String, Object> fork : forks) {
@@ -469,6 +482,11 @@ public final class BenchmarkRunner {
         entry.put("warm", Statistics.summarize(times));
       }
       return entry;
+    }
+
+    /** A query name as a file name: anything but letters, digits, '.', '_' and '-' becomes '_'. */
+    private static String recordingName(String name) {
+      return name.replaceAll("[^A-Za-z0-9._-]", "_");
     }
 
     private static List<Object> perFork(List<Map<String, Object>> forks, String field) {
@@ -508,6 +526,7 @@ public final class BenchmarkRunner {
       entry.put("warm", null);
       entry.put("codegen", null);
       entry.put("c2", null);
+      entry.put("memory", null);
       return entry;
     }
 
@@ -604,6 +623,8 @@ public final class BenchmarkRunner {
       settings.put("measureMaxNanos", options.measureMax().toNanos());
       settings.put("forkTimeoutNanos", options.forkTimeout().toNanos());
       settings.put("cpus", options.cpus());
+      settings.put(
+          "recordings", options.recordings() == null ? null : options.recordings().toString());
       return settings;
     }
   }

@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.benchmark;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -35,6 +36,7 @@ import java.util.Locale;
  * @param cpus the Linux CPU list every fork is restricted to, or null
  * @param out the result document path
  * @param jvmArgs extra options of every fork JVM, in order
+ * @param recordings the directory of one flight recording per fork; null records none
  * @param help whether only the help was asked for
  */
 record RunnerOptions(
@@ -59,6 +61,7 @@ record RunnerOptions(
     String cpus,
     Path out,
     List<String> jvmArgs,
+    Path recordings,
     boolean help) {
 
   /** Every option the runner accepts; the help names each of them. */
@@ -85,6 +88,7 @@ record RunnerOptions(
           "--cpus",
           "--out",
           "--jvm-arg",
+          "--jfr",
           "--help");
 
   static final String HELP =
@@ -129,6 +133,10 @@ record RunnerOptions(
         --out <file>             Result file. Default:
                                  build/perf/<date-time>-bench/result.json.
         --jvm-arg <option>       Extra Java option for every process; repeatable.
+        --jfr <dir>              Record every process with Java Flight Recorder
+                                 into <dir>, one file per query, mode and
+                                 process. Recorded timings are slower; do not
+                                 compare them with unrecorded runs.
         --help                   Print this help and exit.
 
       Times take a unit: 500ms, 20s or 2m.
@@ -153,12 +161,14 @@ record RunnerOptions(
       Each entry of queries, one per query and mode:
         name, mode, status, diagnosticId, message, rows, columnTypes, checksum,
         unorderedChecksum, orderStable, consistentAcrossModes, cold, warmup, warm,
-        codegen, c2
+        codegen, c2, memory
 
       status is ok, unsupported, failed, timeout or mismatch. cold and warmup list
       one entry per process. warm holds runs, medianNanos, p95Nanos, meanNanos and
-      minNanos over the measured runs of all processes. Facts that are not known
-      are null.
+      minNanos over the measured runs of all processes. memory lists one entry per
+      process: peakRssBytes, heapAllocatedBytesPerExecution, gcCount,
+      gcTimeMillis and nativeReservedBytes over the measured runs (peakRssBytes
+      over the whole process). Facts that are not known are null.
 
       Load mode (--clients):
         One process per mode opens the database once. Each connection runs the
@@ -173,7 +183,8 @@ record RunnerOptions(
 
       Each entry of runs, one per mode:
         mode, status, diagnosticId, message, measuredExecutions,
-        executionsPerSecond, processCpuNanos, verificationNanos, queries
+        executionsPerSecond, processCpuNanos, peakRssBytes, verificationNanos,
+        queries
 
       Each entry of a run's queries:
         name, status, diagnosticId, message, rows, unorderedChecksum,
@@ -221,6 +232,7 @@ record RunnerOptions(
     String cpus = null;
     Path out = null;
     List<String> jvmArgs = new ArrayList<>();
+    Path recordings = null;
     for (int i = 0; i < args.length; i++) {
       String name = args[i];
       if (!OPTIONS.contains(name)) {
@@ -258,6 +270,7 @@ record RunnerOptions(
         case "--cpus" -> cpus = CpuList.validate(value);
         case "--out" -> out = Path.of(value);
         case "--jvm-arg" -> jvmArgs.add(value);
+        case "--jfr" -> recordings = Path.of(value);
         default -> throw new IllegalStateException("option " + name + " has no parser");
       }
     }
@@ -273,6 +286,18 @@ record RunnerOptions(
     if (warmupMax.compareTo(warmupMin) < 0) {
       throw new IllegalArgumentException(
           "--warmup-max " + warmupMax + " is shorter than --warmup-min " + warmupMin);
+    }
+    if (recordings != null) {
+      recordings = workingDirectory.resolve(recordings).normalize();
+      try {
+        Files.createDirectories(recordings);
+      } catch (IOException | UnsupportedOperationException failure) {
+        throw new IllegalArgumentException(
+            "--jfr " + recordings + " cannot be created: " + failure.getMessage());
+      }
+      if (!Files.isWritable(recordings)) {
+        throw new IllegalArgumentException("--jfr " + recordings + " is not writable");
+      }
     }
     if (out == null) {
       out = workingDirectory.resolve("build/perf").resolve(stamp + "-bench").resolve("result.json");
@@ -301,6 +326,7 @@ record RunnerOptions(
         cpus,
         out.normalize(),
         jvmArgs,
+        recordings,
         false);
   }
 
@@ -327,6 +353,7 @@ record RunnerOptions(
         null,
         null,
         List.of(),
+        null,
         true);
   }
 

@@ -198,3 +198,14 @@ In native load mode, each timed execution SHALL span the native execution call u
 #### Scenario: Verification outside the timed window
 - **WHEN** a native load client executes a query with a large result
 - **THEN** the recorded latency covers the execution call only, and the client reads and checks the result before its next execution starts
+
+### Requirement: Native runner memory facts
+The native runner's result document and load result document SHALL record the peak resident set size of each worker process, and SHALL set every other memory fact of the benchmark result document to null.
+
+#### Scenario: Native peak resident set
+- **WHEN** a native run of one query completes
+- **THEN** its result holds a peak resident set size greater than zero, and its heap allocation, GC, and native high-water facts are null
+
+#### Scenario: Native load document
+- **WHEN** a native load run completes
+- **THEN** its document records the worker process's peak resident set size

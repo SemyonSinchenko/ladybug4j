@@ -11,8 +11,11 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import jdk.jfr.consumer.RecordedEvent;
+import jdk.jfr.consumer.RecordingFile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The worker protocol of design D4 of change 102, run in this JVM over the committed {@code
@@ -59,7 +62,8 @@ class BenchmarkWorkerTest {
         3,
         spread,
         runs,
-        measureMax);
+        measureMax,
+        null);
   }
 
   static WorkerSpec quick(String cypher, CodegenOptions.Mode mode) {
@@ -91,6 +95,50 @@ class BenchmarkWorkerTest {
     assertEquals(List.of("INT64", "STRING"), outcome.get("columnTypes"));
     assertEquals(16, ((String) outcome.get("checksum")).length());
     assertTrue(outcome.get("orderStable") instanceof Boolean);
+  }
+
+  @Test
+  void memoryFactsCoverTheMeasuredRuns() {
+    Map<String, Object> outcome =
+        BenchmarkWorker.run(quick(FILTER, CodegenOptions.Mode.INTERPRETED), null);
+    Map<String, Object> memory = map(outcome.get("memory"));
+    assertTrue(number(memory.get("peakRssBytes")) > 0, memory.toString());
+    assertTrue(number(memory.get("heapAllocatedBytesPerExecution")) >= 0, memory.toString());
+    assertTrue(number(memory.get("gcCount")) >= 0, memory.toString());
+    assertTrue(number(memory.get("gcTimeMillis")) >= 0, memory.toString());
+    assertTrue(number(memory.get("nativeReservedBytes")) >= 0, memory.toString());
+  }
+
+  @Test
+  void aRecordedForkWritesItsFlightRecording(@TempDir Path directory) throws Exception {
+    WorkerSpec quick = quick(FILTER, CodegenOptions.Mode.INTERPRETED);
+    Path file = directory.resolve("q-interpreted-f1.jfr");
+    WorkerSpec recorded =
+        new WorkerSpec(
+            quick.queryIndex(),
+            quick.name(),
+            quick.cypher(),
+            quick.parameters(),
+            quick.mode(),
+            quick.fork(),
+            quick.database(),
+            quick.threads(),
+            quick.memoryBudgetBytes(),
+            quick.oneWorkerPerPipeline(),
+            quick.warmupMin(),
+            quick.warmupMax(),
+            quick.window(),
+            quick.spread(),
+            quick.runs(),
+            quick.measureMax(),
+            file);
+    Map<String, Object> outcome = BenchmarkWorker.run(recorded, null);
+    assertEquals("ok", outcome.get("status"), String.valueOf(outcome.get("message")));
+    boolean queryEvent = false;
+    for (RecordedEvent event : RecordingFile.readAllEvents(file)) {
+      queryEvent |= event.getEventType().getName().equals("ladybug4j.Query");
+    }
+    assertTrue(queryEvent, "the recording holds the project's query events");
   }
 
   @Test

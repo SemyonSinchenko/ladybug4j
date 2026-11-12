@@ -675,7 +675,23 @@ def empty_entry(name: str) -> dict:
     return {"name": name, "mode": "native", "status": None, "diagnosticId": None,
             "message": None, "rows": None, "columnTypes": None, "checksum": None,
             "unorderedChecksum": None, "orderStable": None, "consistentAcrossModes": None,
-            "cold": None, "warmup": None, "warm": None, "codegen": None, "c2": None}
+            "cold": None, "warmup": None, "warm": None, "codegen": None, "c2": None,
+            "memory": None}
+
+
+def peak_rss_bytes() -> int | None:
+    """This process's peak resident set size (ru_maxrss is in KiB on Linux)."""
+    try:
+        import resource
+        return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
+    except (ImportError, OSError):
+        return None
+
+
+def native_memory(peak: int | None) -> dict:
+    """The memory facts of a native fork: only the peak resident set is known (change 124.1)."""
+    return {"peakRssBytes": peak, "heapAllocatedBytesPerExecution": None, "gcCount": None,
+            "gcTimeMillis": None, "nativeReservedBytes": None, "poolHighWaterBytes": None}
 
 
 def merge(name: str, forks: list[dict]) -> dict:
@@ -705,6 +721,9 @@ def merge(name: str, forks: list[dict]) -> dict:
         entry["cold"] = None
     if all(value is None for value in entry["warmup"]):
         entry["warmup"] = None
+    entry["memory"] = [fork.get("memory") for fork in forks]
+    if all(value is None for value in entry["memory"]):
+        entry["memory"] = None
     if status == "ok":
         entry["warm"] = summarize([time for fork in forks for time in fork["measuredNanos"]])
     return entry
@@ -817,7 +836,7 @@ def controller(args: list[str]) -> int:
             "warmupMinNanos": options["warmupMin"], "warmupMaxNanos": options["warmupMax"],
             "window": options["window"], "spread": options["spread"], "runs": options["runs"],
             "measureMaxNanos": options["measureMax"], "forkTimeoutNanos": options["forkTimeout"],
-            "cpus": options["cpus"],
+            "cpus": options["cpus"], "recordings": None,
         },
         "engineOptions": {"threads": options["threads"],
                           "bufferPoolBytes": options["bufferPool"] or None},
@@ -872,7 +891,8 @@ def load_controller(options: dict, queries: list[dict], library: Path, version: 
                "diagnosticId": None,
                "message": failure if code is None else f"{failure}: {tail}",
                "measuredExecutions": None, "executionsPerSecond": None,
-               "processCpuNanos": None, "verificationNanos": None, "queries": None}
+               "processCpuNanos": None, "peakRssBytes": None, "verificationNanos": None,
+               "queries": None}
     failed = run["status"] != "ok" or any(
         entry["status"] not in ("ok", "unsupported") for entry in run["queries"] or [])
     line = f"load [native]: {run['status']}"
@@ -1199,6 +1219,7 @@ def worker(spec_file: str, outcome_file: str) -> int:
         outcome.update(status="mismatch", message=mismatch, measuredNanos=None)
     if outcome["rows"] is not None:
         outcome["orderStable"] = order_stable
+    outcome["memory"] = native_memory(peak_rss_bytes())
     write_atomically(out, outcome)
     return 0
 
@@ -1217,7 +1238,7 @@ def load_worker(spec_file: str, outcome_file: str) -> int:
     count = len(names)
     run = {"mode": "native", "status": "ok", "diagnosticId": None, "message": None,
            "measuredExecutions": None, "executionsPerSecond": None, "processCpuNanos": None,
-           "verificationNanos": None, "queries": None}
+           "peakRssBytes": None, "verificationNanos": None, "queries": None}
     entries = [{"name": name, "status": "ok", "diagnosticId": None, "message": None,
                 "rows": None, "unorderedChecksum": None, "measuredExecutions": None,
                 "executionsPerSecond": None, "latency": None} for name in names]
@@ -1342,7 +1363,8 @@ def load_worker(spec_file: str, outcome_file: str) -> int:
             entries[q].update(measuredExecutions=len(times),
                               executionsPerSecond=len(times) / seconds, latency=latency(times))
         run.update(measuredExecutions=total, executionsPerSecond=total / seconds,
-                   processCpuNanos=cpu_end - cpu_start, verificationNanos=verification)
+                   processCpuNanos=cpu_end - cpu_start, peakRssBytes=peak_rss_bytes(),
+                   verificationNanos=verification)
     write_atomically(outcome, run)
     if run["status"] == "timeout":
         # Clients still inside a native call cannot be stopped; leave without closing the

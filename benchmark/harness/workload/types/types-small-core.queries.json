@@ -1,0 +1,373 @@
+{
+  "schema": "ladybug4j.benchmark-queries/1",
+  "queries": [
+    {
+      "name": "b-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.b)"
+    },
+    {
+      "name": "b-group",
+      "cypher": "MATCH (n:T) RETURN n.bucket, count(n.b) ORDER BY n.bucket"
+    },
+    {
+      "name": "i8-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.i8)"
+    },
+    {
+      "name": "i8-filter-10",
+      "cypher": "MATCH (n:T) WHERE n.i8 < CAST(-80 AS INT8) RETURN count(*)"
+    },
+    {
+      "name": "i8-expr",
+      "cypher": "MATCH (n:T) WHERE n.i8 % 7 <> 3 AND n.i8 > CAST(-80 AS INT8) AND n.i8 < CAST(80 AS INT8) RETURN count(*)"
+    },
+    {
+      "name": "i8-group",
+      "cypher": "MATCH (n:T) RETURN n.bucket, sum(n.i8) ORDER BY n.bucket"
+    },
+    {
+      "name": "i16-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.i16)"
+    },
+    {
+      "name": "i16-filter-10",
+      "cypher": "MATCH (n:T) WHERE n.i16 < CAST(-24000 AS INT16) RETURN count(*)"
+    },
+    {
+      "name": "i16-expr",
+      "cypher": "MATCH (n:T) WHERE n.i16 % 7 <> 3 AND n.i16 > CAST(-24000 AS INT16) AND n.i16 < CAST(24000 AS INT16) RETURN count(*)"
+    },
+    {
+      "name": "i16-group",
+      "cypher": "MATCH (n:T) RETURN n.bucket, sum(n.i16) ORDER BY n.bucket"
+    },
+    {
+      "name": "i32-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.i32)"
+    },
+    {
+      "name": "i32-filter-10",
+      "cypher": "MATCH (n:T) WHERE n.i32 < CAST(-800000000 AS INT32) RETURN count(*)"
+    },
+    {
+      "name": "i32-expr",
+      "cypher": "MATCH (n:T) WHERE n.i32 % 7 <> 3 AND n.i32 > CAST(-800000000 AS INT32) AND n.i32 < CAST(800000000 AS INT32) RETURN count(*)"
+    },
+    {
+      "name": "i32-group",
+      "cypher": "MATCH (n:T) RETURN n.bucket, sum(n.i32) ORDER BY n.bucket"
+    },
+    {
+      "name": "i64-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.i64)"
+    },
+    {
+      "name": "i64-filter-10",
+      "cypher": "MATCH (n:T) WHERE n.i64 < CAST(-800000000000000 AS INT64) RETURN count(*)"
+    },
+    {
+      "name": "i64-expr",
+      "cypher": "MATCH (n:T) WHERE n.i64 % 7 <> 3 AND n.i64 > CAST(-800000000000000 AS INT64) AND n.i64 < CAST(800000000000000 AS INT64) RETURN count(*)"
+    },
+    {
+      "name": "i64-group",
+      "cypher": "MATCH (n:T) RETURN n.bucket, sum(n.i64) ORDER BY n.bucket"
+    },
+    {
+      "name": "u8-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.u8)"
+    },
+    {
+      "name": "u8-filter-10",
+      "cypher": "MATCH (n:T) WHERE n.u8 < CAST(20 AS UINT8) RETURN count(*)"
+    },
+    {
+      "name": "u8-expr",
+      "cypher": "MATCH (n:T) WHERE n.u8 % 7 <> 3 AND n.u8 > CAST(20 AS UINT8) AND n.u8 < CAST(180 AS UINT8) RETURN count(*)"
+    },
+    {
+      "name": "u8-group",
+      "cypher": "MATCH (n:T) RETURN n.bucket, max(n.u8) ORDER BY n.bucket"
+    },
+    {
+      "name": "u16-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.u16)"
+    },
+    {
+      "name": "u16-filter-10",
+      "cypher": "MATCH (n:T) WHERE n.u16 < CAST(6000 AS UINT16) RETURN count(*)"
+    },
+    {
+      "name": "u16-expr",
+      "cypher": "MATCH (n:T) WHERE n.u16 % 7 <> 3 AND n.u16 > CAST(6000 AS UINT16) AND n.u16 < CAST(54000 AS UINT16) RETURN count(*)"
+    },
+    {
+      "name": "u16-group",
+      "cypher": "MATCH (n:T) RETURN n.bucket, max(n.u16) ORDER BY n.bucket"
+    },
+    {
+      "name": "u32-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.u32)"
+    },
+    {
+      "name": "u32-filter-10",
+      "cypher": "MATCH (n:T) WHERE n.u32 < CAST(400000000 AS UINT32) RETURN count(*)"
+    },
+    {
+      "name": "u32-expr",
+      "cypher": "MATCH (n:T) WHERE n.u32 % 7 <> 3 AND n.u32 > CAST(400000000 AS UINT32) AND n.u32 < CAST(3600000000 AS UINT32) RETURN count(*)"
+    },
+    {
+      "name": "u32-group",
+      "cypher": "MATCH (n:T) RETURN n.bucket, max(n.u32) ORDER BY n.bucket"
+    },
+    {
+      "name": "u64-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.u64)"
+    },
+    {
+      "name": "u64-filter-10",
+      "cypher": "MATCH (n:T) WHERE n.u64 < CAST(1800000000000000000 AS UINT64) RETURN count(*)"
+    },
+    {
+      "name": "u64-expr",
+      "cypher": "MATCH (n:T) WHERE n.u64 % 7 <> 3 AND n.u64 > CAST(1800000000000000000 AS UINT64) AND n.u64 < CAST(16200000000000000000 AS UINT64) RETURN count(*)"
+    },
+    {
+      "name": "u64-group",
+      "cypher": "MATCH (n:T) RETURN n.bucket, max(n.u64) ORDER BY n.bucket"
+    },
+    {
+      "name": "i128-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.i128)"
+    },
+    {
+      "name": "i128-filter-10",
+      "cypher": "MATCH (n:T) WHERE n.i128 < CAST(-800000000000000000000000000000 AS INT128) RETURN count(*)"
+    },
+    {
+      "name": "i128-expr",
+      "cypher": "MATCH (n:T) WHERE n.i128 % 7 <> 3 AND n.i128 > CAST(-800000000000000000000000000000 AS INT128) AND n.i128 < CAST(800000000000000000000000000000 AS INT128) RETURN count(*)"
+    },
+    {
+      "name": "i128-group",
+      "cypher": "MATCH (n:T) RETURN n.bucket, sum(n.i128) ORDER BY n.bucket"
+    },
+    {
+      "name": "f-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.f)"
+    },
+    {
+      "name": "f-filter-10",
+      "cypher": "MATCH (n:T) WHERE n.f < CAST(-800.000 AS FLOAT) RETURN count(*)"
+    },
+    {
+      "name": "f-expr",
+      "cypher": "MATCH (n:T) WHERE n.f * 2.0 + 1.0 > CAST(-800.000 AS FLOAT) * 2.0 AND n.f - 3.0 < CAST(800.000 AS FLOAT) RETURN count(*)"
+    },
+    {
+      "name": "f-group",
+      "cypher": "MATCH (n:T) RETURN n.bucket, sum(n.f) ORDER BY n.bucket"
+    },
+    {
+      "name": "d-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.d)"
+    },
+    {
+      "name": "d-filter-10",
+      "cypher": "MATCH (n:T) WHERE n.d < CAST(-800000.000 AS DOUBLE) RETURN count(*)"
+    },
+    {
+      "name": "d-expr",
+      "cypher": "MATCH (n:T) WHERE n.d * 2.0 + 1.0 > CAST(-800000.000 AS DOUBLE) * 2.0 AND n.d - 3.0 < CAST(800000.000 AS DOUBLE) RETURN count(*)"
+    },
+    {
+      "name": "d-group",
+      "cypher": "MATCH (n:T) RETURN n.bucket, sum(n.d) ORDER BY n.bucket"
+    },
+    {
+      "name": "dec18-scan",
+      "cypher": "MATCH (n:T) WHERE n.dec18 IS NOT NULL RETURN count(*)"
+    },
+    {
+      "name": "dec18-filter-10",
+      "cypher": "MATCH (n:T) WHERE n.dec18 < CAST(-80000000 AS DECIMAL(18,4)) RETURN count(*)"
+    },
+    {
+      "name": "dec18-expr",
+      "cypher": "MATCH (n:T) WHERE n.dec18 + n.dec18 > CAST(-80000000 AS DECIMAL(18,4)) AND n.dec18 < CAST(80000000 AS DECIMAL(18,4)) RETURN count(*)"
+    },
+    {
+      "name": "dec38-scan",
+      "cypher": "MATCH (n:T) WHERE n.dec38 IS NOT NULL RETURN count(*)"
+    },
+    {
+      "name": "dec38-filter-10",
+      "cypher": "MATCH (n:T) WHERE n.dec38 < CAST(-800000000000000 AS DECIMAL(38,10)) RETURN count(*)"
+    },
+    {
+      "name": "dec38-expr",
+      "cypher": "MATCH (n:T) WHERE n.dec38 + n.dec38 > CAST(-800000000000000 AS DECIMAL(38,10)) AND n.dec38 < CAST(800000000000000 AS DECIMAL(38,10)) RETURN count(*)"
+    },
+    {
+      "name": "i64n-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.i64n)"
+    },
+    {
+      "name": "i64n-filter-10",
+      "cypher": "MATCH (n:T) WHERE n.i64n < -800000000000000 RETURN count(*)"
+    },
+    {
+      "name": "i64n-expr",
+      "cypher": "MATCH (n:T) WHERE n.i64n % 7 <> 3 AND n.i64n > -800000000000000 AND n.i64n < 800000000000000 RETURN count(*)"
+    },
+    {
+      "name": "i64n-group",
+      "cypher": "MATCH (n:T) RETURN n.bucket, sum(n.i64n) ORDER BY n.bucket"
+    },
+    {
+      "name": "dn-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.dn)"
+    },
+    {
+      "name": "dn-filter-10",
+      "cypher": "MATCH (n:T) WHERE n.dn < -800000.000 RETURN count(*)"
+    },
+    {
+      "name": "dn-expr",
+      "cypher": "MATCH (n:T) WHERE n.dn * 2.0 + 1.0 > -800000.000 * 2.0 AND n.dn - 3.0 < 800000.000 RETURN count(*)"
+    },
+    {
+      "name": "dn-group",
+      "cypher": "MATCH (n:T) RETURN n.bucket, sum(n.dn) ORDER BY n.bucket"
+    },
+    {
+      "name": "dec18n-scan",
+      "cypher": "MATCH (n:T) WHERE n.dec18n IS NOT NULL RETURN count(*)"
+    },
+    {
+      "name": "dec18n-filter-10",
+      "cypher": "MATCH (n:T) WHERE n.dec18n < CAST(-80000000 AS DECIMAL(18,4)) RETURN count(*)"
+    },
+    {
+      "name": "dec18n-expr",
+      "cypher": "MATCH (n:T) WHERE n.dec18n + n.dec18n > CAST(-80000000 AS DECIMAL(18,4)) AND n.dec18n < CAST(80000000 AS DECIMAL(18,4)) RETURN count(*)"
+    },
+    {
+      "name": "dt-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.dt)"
+    },
+    {
+      "name": "dt-filter-10",
+      "cypher": "MATCH (n:T) WHERE n.dt < date('1993-07-01') RETURN count(*)"
+    },
+    {
+      "name": "dt-expr",
+      "cypher": "MATCH (n:T) WHERE n.dt > date('1993-07-01') AND n.dt < date('2021-06-24') AND n.dt <> date('1993-07-01') RETURN count(*)"
+    },
+    {
+      "name": "dt-group",
+      "cypher": "MATCH (n:T) RETURN n.bucket, max(n.dt) ORDER BY n.bucket"
+    },
+    {
+      "name": "ts-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.ts)"
+    },
+    {
+      "name": "ts-filter-10",
+      "cypher": "MATCH (n:T) WHERE n.ts < timestamp('2002-12-31 00:00:00') RETURN count(*)"
+    },
+    {
+      "name": "ts-expr",
+      "cypher": "MATCH (n:T) WHERE n.ts > timestamp('2002-12-31 00:00:00') AND n.ts < timestamp('2026-12-25 00:00:00') AND n.ts <> timestamp('2002-12-31 00:00:00') RETURN count(*)"
+    },
+    {
+      "name": "ts-group",
+      "cypher": "MATCH (n:T) RETURN n.bucket, max(n.ts) ORDER BY n.bucket"
+    },
+    {
+      "name": "tsns-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.tsns)"
+    },
+    {
+      "name": "tsns-filter-10",
+      "cypher": "MATCH (n:T) WHERE n.tsns < CAST('2002-12-31 00:00:00.000000000' AS TIMESTAMP_NS) RETURN count(*)"
+    },
+    {
+      "name": "tsns-expr",
+      "cypher": "MATCH (n:T) WHERE n.tsns > CAST('2002-12-31 00:00:00.000000000' AS TIMESTAMP_NS) AND n.tsns < CAST('2026-12-25 00:00:00.000000000' AS TIMESTAMP_NS) AND n.tsns <> CAST('2002-12-31 00:00:00.000000000' AS TIMESTAMP_NS) RETURN count(*)"
+    },
+    {
+      "name": "tsns-group",
+      "cypher": "MATCH (n:T) RETURN n.bucket, max(n.tsns) ORDER BY n.bucket"
+    },
+    {
+      "name": "ss-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.ss)"
+    },
+    {
+      "name": "ss-filter-10",
+      "cypher": "MATCH (n:T) WHERE n.ss < 's10' RETURN count(*)"
+    },
+    {
+      "name": "ss-group",
+      "cypher": "MATCH (n:T) RETURN n.bucket, max(n.ss) ORDER BY n.bucket"
+    },
+    {
+      "name": "sl-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.sl)"
+    },
+    {
+      "name": "sl-filter-10",
+      "cypher": "MATCH (n:T) WHERE n.sl < '000000100000' RETURN count(*)"
+    },
+    {
+      "name": "sl-group",
+      "cypher": "MATCH (n:T) RETURN n.bucket, max(n.sl) ORDER BY n.bucket"
+    },
+    {
+      "name": "sln-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.sln)"
+    },
+    {
+      "name": "sln-filter-10",
+      "cypher": "MATCH (n:T) WHERE n.sln < '000000100000' RETURN count(*)"
+    },
+    {
+      "name": "sln-group",
+      "cypher": "MATCH (n:T) RETURN n.bucket, max(n.sln) ORDER BY n.bucket"
+    },
+    {
+      "name": "li-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.li)"
+    },
+    {
+      "name": "arr-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.arr)"
+    },
+    {
+      "name": "st-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.st)"
+    },
+    {
+      "name": "mp-scan",
+      "cypher": "MATCH (n:T) RETURN count(n.mp)"
+    },
+    {
+      "name": "ew-extend",
+      "cypher": "MATCH (a:T)-[e:E]->(b:T) WHERE e.w < -800000000000000 RETURN count(*)"
+    },
+    {
+      "name": "ex-extend",
+      "cypher": "MATCH (a:T)-[e:E]->(b:T) WHERE e.x < -800000.000 RETURN count(*)"
+    },
+    {
+      "name": "ets-extend",
+      "cypher": "MATCH (a:T)-[e:E]->(b:T) WHERE e.ts < timestamp('2002-12-31 00:00:00') RETURN count(*)"
+    },
+    {
+      "name": "es-extend",
+      "cypher": "MATCH (a:T)-[e:E]->(b:T) WHERE e.s < 's10' RETURN count(*)"
+    }
+  ]
+}

@@ -80,6 +80,7 @@ final class LoadWorker {
     run.put("measuredExecutions", null);
     run.put("executionsPerSecond", null);
     run.put("processCpuNanos", null);
+    run.put("peakRssBytes", null);
     run.put("verificationNanos", null);
     run.put("queries", null);
     try (Database database = Database.open(spec.database(), options())) {
@@ -225,6 +226,7 @@ final class LoadWorker {
     run.put("measuredExecutions", total);
     run.put("executionsPerSecond", total / seconds);
     run.put("processCpuNanos", cpuStart < 0 || cpuEnd < 0 ? null : cpuEnd - cpuStart);
+    run.put("peakRssBytes", BenchmarkWorker.peakRssBytes());
   }
 
   /** Median, nearest-rank p95 and p99, and maximum of {@code sorted}, in nanoseconds. */

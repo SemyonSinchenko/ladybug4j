@@ -232,6 +232,15 @@ Changes run strictly one at a time, in the order of this table. Numbers are stab
 | 122 | 111 | 64 | `122-add-float-double-and-alp` | M6 expressions and temporal types |
 | 123 | 112 | 65 | `123-add-decimal-and-int128` | M6 expressions and temporal types |
 | 124 | 113 | 61 | `124-add-timestamp-types` | M6 expressions and temporal types |
+| 124.1 | new | new | `124-1-run-night-performance-checkpoint` | M6 expressions and temporal types |
+| 124.2 | new | new | `124-2-fix-allocation-rounding-above-chunk-size` | M6 expressions and temporal types |
+| 124.3 | new | new | `124-3-resolve-carried-aggregates-in-later-clauses` | M6 expressions and temporal types |
+| 124.4 | new | new | `124-4-harden-benchmark-harness-limits-and-typed-data` | M6 expressions and temporal types |
+| 124.5 | new | new | `124-5-restore-native-join-order-parity` | M6 expressions and temporal types |
+| 124.6 | new | new | `124-6-add-count-chain-rewrites` | M6 expressions and temporal types |
+| 124.7 | new | new | `124-7-compact-distinct-aggregate-state` | M6 expressions and temporal types |
+| 124.8 | new | new | `124-8-scope-execution-memory-to-one-arena` | M6 expressions and temporal types |
+| 124.9 | new | new | `124-9-reshape-kernel-loops` | M6 expressions and temporal types |
 | 125 | 114 | 62 | `125-add-interval-type` | M6 expressions and temporal types |
 | 126 | 115 | 96 | `126-add-temporal-functions` | M6 expressions and temporal types |
 | 127 | 116 | new | `127-measure-scan-predicate-gate` | M6 expressions and temporal types |

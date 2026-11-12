@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
+import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import java.io.IOException;
@@ -7,6 +8,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
@@ -20,17 +22,19 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
 /**
- * The per-execution cost of LDBC SF0.1 regression queries: one operation is one execution of an
- * already prepared statement, drained to the end and every batch closed, as in a long-lived server
- * that serves the same query again. Planning is outside the operation. The GC profiler's B/op is
- * the heap allocated per execution.
+ * The per-execution cost of LDBC regression queries: one operation is one execution of an already
+ * prepared statement, drained to the end and every batch closed, as in a long-lived server that
+ * serves the same query again. Planning is outside the operation. The GC profiler's B/op is the
+ * heap allocated per execution.
  *
  * <p>The database is the one {@code make ldbc-dataset} builds, at {@code
  * .build-cache/datasets/ldbc-snb-sf0.1/db} under the repository root, or {@code
  * -Dladybug4j.ldbcDb=<path>}; a missing database fails the trial. Queries come from {@code
  * benchmark/harness/workload/queries/<name>.cypher}. The set covers the profiles behind changes
  * 104-1 to 104-3: string-column scans (q01, q09, q17, q26), sparse dictionary offsets (q20), and
- * per-execution state and native-buffer churn (q03, q08).
+ * per-execution state and native-buffer churn (q03, q08). {@code -p query=} accepts any of the 30
+ * regression query names, {@code -p mode=} any code generation mode, and the database property any
+ * pinned LDBC scale.
  */
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
@@ -42,6 +46,9 @@ public class LdbcExecutionBenchmark {
 
   @Param({"1"})
   public int threads;
+
+  @Param({"interpreted"})
+  public String mode;
 
   private Database database;
   private Connection connection;
@@ -57,7 +64,7 @@ public class LdbcExecutionBenchmark {
                 root.resolve(".build-cache/datasets/ldbc-snb-sf0.1/db").toString()));
     if (!Files.isRegularFile(db)) {
       throw new IllegalStateException(
-          "no LDBC SF0.1 database at " + db + "; build it with make ldbc-dataset");
+          "no LDBC database at " + db + "; build it with make ldbc-dataset");
     }
     String cypher =
         Files.readString(root.resolve("benchmark/harness/workload/queries/" + query + ".cypher"));
@@ -66,7 +73,10 @@ public class LdbcExecutionBenchmark {
             db,
             DatabaseOptions.defaults()
                 .withExecution(
-                    new ExecutionOptions(threads, Duration.ofMinutes(1), Duration.ofSeconds(30))));
+                    new ExecutionOptions(threads, Duration.ofMinutes(1), Duration.ofSeconds(30)))
+                .withCodegen(
+                    CodegenOptions.defaults()
+                        .withMode(CodegenOptions.Mode.valueOf(mode.toUpperCase(Locale.ROOT)))));
     connection = database.connect();
     statement = connection.prepare(cypher);
   }

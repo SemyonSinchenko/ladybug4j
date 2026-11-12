@@ -8294,5 +8294,80 @@
         }
       }
     }
+  },
+  "types": {
+    "seed": 1241,
+    "scales": {
+      "tiny": {
+        "nodes": 10000,
+        "edges": 40000,
+        "shellTimeoutSeconds": 300,
+        "csv": [
+          {
+            "file": "E.csv",
+            "sha256": "4fcf886b8b7a44177ce7c1d527544cabf2f882e8fdb0c17f5adab563ca9b61ce",
+            "sizeBytes": 2582089
+          },
+          {
+            "file": "T.csv",
+            "sha256": "e679f7542312e7979b68917774dc0fd40cce4edf60a82bea9d99de9fd2abf724",
+            "sizeBytes": 4640182
+          }
+        ]
+      },
+      "small": {
+        "nodes": 1000000,
+        "edges": 4000000,
+        "shellTimeoutSeconds": 1800,
+        "csv": [
+          {
+            "file": "E.csv",
+            "sha256": "7b71619cd47d17bbae3a393dd0355fb106dded284a25a4eba98280ead0cd2971",
+            "sizeBytes": 274223513
+          },
+          {
+            "file": "T.csv",
+            "sha256": "87a3128ffc607efed2197509943cab1d101184ec1c6b2aaa6250fd332ad71b1b",
+            "sizeBytes": 465922941
+          }
+        ]
+      },
+      "medium": {
+        "nodes": 10000000,
+        "edges": 20000000,
+        "shellTimeoutSeconds": 5400
+      }
+    },
+    "excludedTypes": [],
+    "files": [
+      {
+        "path": "benchmark/harness/types/generate.py",
+        "sha256": "cbb8fe6cb289255ed8c56af04a41ffc1ea5d5eb53dd79ada62dda3429d71270b"
+      },
+      {
+        "path": "benchmark/harness/workload/types/types-medium-core.queries.json",
+        "sha256": "b2650dcc83ac7f80314d7d8abdd771d719dbec9cda95c901050d486b2e19dac0"
+      },
+      {
+        "path": "benchmark/harness/workload/types/types-medium.queries.json",
+        "sha256": "de39e6861e915744ae3b9c22325917c5c81a47b90479ba861f4e444045c7d802"
+      },
+      {
+        "path": "benchmark/harness/workload/types/types-small-core.queries.json",
+        "sha256": "deadcd0821cdf58e4f4fb3abe53cdc1d3e68f129a1b8462b1bd46a0d1857d8f7"
+      },
+      {
+        "path": "benchmark/harness/workload/types/types-small.queries.json",
+        "sha256": "a1e89a9b5f9daa41516f24c7dfc0a12ce751e4a8ed2295cd27067a737172fe64"
+      },
+      {
+        "path": "benchmark/harness/workload/types/types-tiny-core.queries.json",
+        "sha256": "26fb9078255886a5c14be55d7d1eae95b3bc5f3aa7f8015f2b697eefc4039498"
+      },
+      {
+        "path": "benchmark/harness/workload/types/types-tiny.queries.json",
+        "sha256": "4cd73c3beb23496a7a949d67b510c3d985097c3e09f79365a9d60d1f17063e33"
+      }
+    ]
   }
 }

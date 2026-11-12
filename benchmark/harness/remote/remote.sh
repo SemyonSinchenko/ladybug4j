@@ -7,6 +7,11 @@
 #   remote.sh <user@host> <key file> start        start (or resume) session.py inside tmux
 #   remote.sh <user@host> <key file> status       print the session state and the log tail
 #   remote.sh <user@host> <key file> fetch <dir>  copy the results directory into <dir>
+#   remote.sh <user@host> <key file> trees        upload build/checkpoint/trees/*.tar (change 124.1)
+#   remote.sh <user@host> <key file> start-checkpoint <profile> [args]
+#                                                 start (or resume) checkpoint.py in tmux
+#   remote.sh <user@host> <key file> status-checkpoint <profile>
+#   remote.sh <user@host> <key file> fetch-checkpoint <profile> <dir>
 #
 # The session keeps running when the connection drops; `start` again resumes it.
 set -euo pipefail
@@ -58,6 +63,32 @@ case "$command" in
     mkdir -p "$4"
     timeout 3600 rsync -az -e "ssh ${ssh_options[*]}" "$host:$remote_results/" "$4/"
     timeout 600 rsync -az -e "ssh ${ssh_options[*]}" "$host:$remote_results.console" "$4/" || true
+    ;;
+  trees)
+    remote "mkdir -p $remote_repo/build/checkpoint/trees"
+    timeout 1800 rsync -az -e "ssh ${ssh_options[*]}" "$repo/build/checkpoint/trees/" \
+      "$host:$remote_repo/build/checkpoint/trees/"
+    ;;
+  start-checkpoint)
+    [ $# -ge 4 ] || { echo "start-checkpoint needs a profile" >&2; exit 2; }
+    profile="$4"
+    extra="${*:5}"
+    remote "tmux has-session -t $profile 2>/dev/null && echo 'already running' && exit 0;
+      tmux new-session -d -s $profile \
+        'cd ~/$remote_repo && python3 benchmark/harness/remote/checkpoint.py --profile $profile --results ~/session-124-1-$profile $extra >> ~/session-124-1-$profile.console 2>&1'
+      echo started"
+    ;;
+  status-checkpoint)
+    [ $# -ge 4 ] || { echo "status-checkpoint needs a profile" >&2; exit 2; }
+    remote "python3 -c \"import json; s=json.load(open('session-124-1-$4/state.json')); print({k: v['status'] for k, v in s['phases'].items()}, 'drops', s['drops'], 'unstable', s.get('unstable'))\" 2>/dev/null;
+      tail -n 15 ~/session-124-1-$4/session.log 2>/dev/null; df -h / | tail -1;
+      tmux has-session -t $4 2>/dev/null && echo 'tmux: running' || echo 'tmux: not running'"
+    ;;
+  fetch-checkpoint)
+    [ $# -eq 5 ] || { echo "fetch-checkpoint needs a profile and a destination" >&2; exit 2; }
+    mkdir -p "$5"
+    timeout 7200 rsync -az -e "ssh ${ssh_options[*]}" "$host:session-124-1-$4/" "$5/"
+    timeout 600 rsync -az -e "ssh ${ssh_options[*]}" "$host:session-124-1-$4.console" "$5/" || true
     ;;
   *)
     echo "unknown command $command" >&2
