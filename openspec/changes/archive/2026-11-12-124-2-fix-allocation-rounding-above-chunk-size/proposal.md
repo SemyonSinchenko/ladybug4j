@@ -68,7 +68,7 @@ None.
 
 - `common/vector-memory`: a new requirement that admission reserves the capacity the serving
   allocator's rounding policy returns, including requests at or above its chunk size.
-- `graph/recursive-runtime`: a new scenario under "Run state leased from execution memory" for
+- `graph/recursive-runtime`: a new requirement, "Per-node state of large node tables", for
   per-node state larger than 16 MiB.
 
 ## Impact

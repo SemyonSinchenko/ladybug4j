@@ -115,6 +115,13 @@ Per-node state, frontier buffers, contribution buffers and neighbour batches of 
 - **WHEN** a run's contribution buffer must grow past a query memory limit
 - **THEN** the run fails with the managed memory error, and after cleanup the governor's outstanding bytes return to their value before the run
 
+### Requirement: Per-node state of large node tables
+A recursive run's per-node state SHALL be leased for node tables of any size the query memory limit admits, including per-node state larger than the allocator's chunk size, and a run that the limit admits SHALL NOT fail with an internal error.
+
+#### Scenario: One million nodes
+- **WHEN** a walk-multiplicity recursive run starts over a node table with 1,000,000 offsets
+- **THEN** its 24,250,000-byte per-node state is leased through the governor and the run completes with the same levels as over a smaller table with the same edges
+
 ### Requirement: Repeated runs reuse their buffers
 One runtime instance SHALL execute any number of consecutive runs, as native runs one search per source. A run SHALL NOT be affected by an earlier run's entries, multiplicities or states. Buffers SHALL be reused: a buffer grows only when a run needs more than its capacity, and then geometrically. A worker's contribution capacity SHALL depend only on contributions that worker received, never on other workers' shares.
 

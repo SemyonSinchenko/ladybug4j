@@ -730,6 +730,36 @@ class FrontierRuntimeTest {
   }
 
   @Test
+  void walkMultiplicityStateAboveTheAllocatorChunkSizeIsLeased() throws Exception {
+    // 1,000,000 nodes need 8 * n * 3 + 2 * ceil(n / 64) * 8 = 24,250,000 per-node bytes: above
+    // Arrow's 16 MiB chunk size, where the allocator stops rounding to a power of two.
+    List<List<String>> expected = null;
+    for (int size : new int[] {1000, 1_000_000}) {
+      try (InMemoryTables tables =
+              graph(size)
+                  .edge("E", 0, 1, 1L)
+                  .edge("E", 0, 2, 1L)
+                  .edge("E", 1, 2, 1L)
+                  .edge("E", 2, 0, 1L)
+                  .build();
+          Environment env = new Environment();
+          DataChunk source = env.sources(true, 0, 0);
+          Executor executor = new Executor(2);
+          FrontierRuntime runtime =
+              env.runtime(tables, size, policy(Activation.WALK, true, 4, 1000), 2, null)) {
+        if (size == 1_000_000) {
+          assertEquals(24_250_000, runtime.nodeStateBytes());
+          assertTrue(env.metrics.snapshot().highWaterBytes() >= 24_250_000);
+        }
+        var levels = collect(env, runtime, source, executor, 0);
+        assertEquals(5, levels.size());
+        if (expected == null) expected = levels;
+        else assertEquals(expected, levels);
+      }
+    }
+  }
+
+  @Test
   void denseBucketsGrowOnlyWithTheirOwnWorkerContributions() throws Exception {
     var builder = graph(10000);
     for (int i = 1; i < 10000; i++) builder.edge("E", 0, i, 1L).edge("E", i, 0, 1L);

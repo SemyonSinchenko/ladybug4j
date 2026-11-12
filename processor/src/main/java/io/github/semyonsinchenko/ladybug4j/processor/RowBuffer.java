@@ -1005,9 +1005,8 @@ final class RowBuffer implements AutoCloseable {
 
   /**
    * Replaces {@code buffer} with a zeroed one of at least {@code bytes}, carrying {@code used}
-   * bytes over. The request is rounded to the allocator's power-of-two size, which the governor
-   * reserves anyway: above the allocator's chunk size a request that is not a power of two, such as
-   * the {@code (rows + 1) * 8} bytes of string offsets, would otherwise be refused.
+   * bytes over. The request is rounded to the capacity the allocator hands out, which the governor
+   * reserves anyway, so the buffer uses the whole reservation.
    */
   private void grow(Buffer buffer, long bytes, long used) {
     ScratchBuffers.Allocation allocation =

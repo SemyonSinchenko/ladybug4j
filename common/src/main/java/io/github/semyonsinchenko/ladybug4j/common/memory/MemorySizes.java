@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.common.memory;
 
+import org.apache.arrow.memory.rounding.DefaultRoundingPolicy;
+
 /**
  * Checked arithmetic helpers for allocation sizing. Every buffer byte size and offset count in the
  * execution layer is formed through these checks or equivalent code before any allocation or
@@ -28,9 +30,9 @@ public final class MemorySizes {
   /**
    * Whether buffers of {@code memberBytes} may share one owner: the rounded size of their {@link
    * #groupOffsets} layout exceeds the sum of their individually rounded sizes by at most {@link
-   * #GROUP_ROUNDING_ALLOWANCE}. The allocator rounds every allocation to a power of two, so, for
-   * example, 16 384 value bytes and 256 validity bytes do not fit (32 KiB against 16 640 bytes),
-   * while two 16 KiB arrays do (32 KiB exactly).
+   * #GROUP_ROUNDING_ALLOWANCE}. Below its chunk size the allocator rounds to a power of two, so,
+   * for example, 16 384 value bytes and 256 validity bytes do not fit (32 KiB against 16 640
+   * bytes), while two 16 KiB arrays do (32 KiB exactly).
    *
    * @throws IllegalArgumentException if a member size is negative
    * @throws ArithmeticException if the layout overflows
@@ -88,24 +90,19 @@ public final class MemorySizes {
   }
 
   /**
-   * Rounds a logical byte size up to the exact capacity the pinned Arrow allocator hands out:
-   * powers of two, with 1 rounding to 2. Admission reserves this complete rounded target before
-   * allocation, so rounding overhead can never push live bytes past the hard limit; a size-probe
-   * test pins the mirror against the allocator, and a mismatch fails the allocation
-   * deterministically.
+   * The exact capacity the pinned Arrow allocator hands out for a request of {@code logicalBytes}:
+   * Arrow's default rounding policy, which every Ladybug4j allocator uses. Below the policy's chunk
+   * size (16 MiB with Arrow's default page size and order) that is the next power of two, with 1
+   * rounding to 2; at or above it, the request itself. Zero and negative sizes map to zero, as an
+   * empty request allocates nothing. Admission reserves this complete target before allocation, so
+   * rounding overhead can never push live bytes past the hard limit; {@link MemoryOwner#allocate}
+   * asks the serving allocator's own policy and fails deterministically on a capacity mismatch.
    */
   public static long roundedAllocationBytes(long logicalBytes) {
     if (logicalBytes <= 0) {
       return 0;
     }
-    if (logicalBytes == 1) {
-      return 2;
-    }
-    long rounded = Long.highestOneBit(logicalBytes);
-    if (rounded > Long.MAX_VALUE >> 1) {
-      throw new ArithmeticException("memory size overflow: rounding " + logicalBytes + " bytes");
-    }
-    return rounded < logicalBytes ? rounded << 1 : rounded;
+    return DefaultRoundingPolicy.DEFAULT_ROUNDING_POLICY.getRoundedSize(logicalBytes);
   }
 
   /**

@@ -314,8 +314,8 @@ final class SortRun implements AutoCloseable {
 
   /**
    * Replaces {@code column} with a zeroed buffer of at least {@code bytes}, carrying {@code used}
-   * bytes over, unless it is large enough. The request is rounded to the allocator's power-of-two
-   * size, which the governor reserves anyway; record widths are not powers of two.
+   * bytes over, unless it is large enough. The request is rounded to the capacity the allocator
+   * hands out, which the governor reserves anyway; record widths are not powers of two.
    */
   private void grow(Column column, long bytes, long used) {
     if (column.segment != null && bytes <= column.segment.byteSize()) {

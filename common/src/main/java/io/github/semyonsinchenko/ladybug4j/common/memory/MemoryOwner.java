@@ -185,11 +185,13 @@ public final class MemoryOwner implements AutoCloseable {
   }
 
   /**
-   * Allocates {@code size} bytes from {@code allocator}, reserving the complete rounded target
-   * ({@link MemorySizes#roundedAllocationBytes}) from the governor first, so Arrow's rounding
-   * overhead can never push live bytes past the hard limit. A failed allocation or a scope
-   * registration failure rolls the reservation, the accounting, and the buffer back and rethrows;
-   * the caller keeps no bytes and no reservation.
+   * Allocates {@code size} bytes from {@code allocator}, reserving the complete rounded target from
+   * the governor first, so Arrow's rounding overhead can never push live bytes past the hard limit.
+   * The target is the capacity {@code allocator}'s own rounding policy returns for {@code size}: a
+   * power of two below its chunk size, the request itself at or above it. A buffer whose capacity
+   * differs from the target fails deterministically with {@link IllegalStateException}. A failed
+   * allocation or a scope registration failure rolls the reservation, the accounting, and the
+   * buffer back and rethrows; the caller keeps no bytes and no reservation.
    */
   public static MemoryOwner allocate(
       BufferAllocator allocator,
@@ -219,7 +221,7 @@ public final class MemoryOwner implements AutoCloseable {
     if (credit != null && credit.governor() != governor) {
       throw new IllegalArgumentException("worker credit draws on a different governor");
     }
-    long target = MemorySizes.roundedAllocationBytes(size);
+    long target = size == 0 ? 0 : allocator.getRoundingPolicy().getRoundedSize(size);
     if (credit != null) {
       credit.reserve(target);
     } else {
@@ -240,7 +242,7 @@ public final class MemoryOwner implements AutoCloseable {
               + buffer.capacity()
               + " bytes for a "
               + size
-              + "-byte request; expected the pinned rounded target "
+              + "-byte request; expected the allocator's rounded target "
               + target);
     }
     governor.commitReservation(target);
