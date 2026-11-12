@@ -49,23 +49,25 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  * traversal of the calling thread ({@link #newNestedKeys}); scalar keys keep their stored bytes and
  * per-type comparisons.
  *
- * <p>Layout: each worker appends into its own lazily created partitions, each a list of chunks of
- * 256 rows doubling up to {@code min(2^joinChunkShift, 2^20)}. A chunk holds its key and flat
+ * <p>Layout: each worker appends into its own lazily created partitions, each a list of chunks
+ * growing geometrically from 256 rows up to {@code min(2^joinChunkShift, 2^20)} rows, each sized to
+ * fill the allocator's rounded size ({@link #nextChunkCapacity}). A chunk holds its key and flat
  * payload columns as {@link RowBuffer#forHashTable} buffers in the Arrow execution layout, and an
- * entry region of little-endian arrays: {@code hash int64[]}, {@code next int64[]} (the chain link,
- * reference plus one), each list group's {@code start int64[]} and {@code count int32[]}, then a
- * zeroed state area of {@code stateBytes} bytes per row, which its user lays out as one
- * little-endian array per state column (see {@link #stateBase}). A list group is stored once per
- * batch in the list store of every receiving worker partition, so a partition is self-contained. A
- * table with string state gives every worker partition an append-only {@link PartitionStrings}
- * store for it.
+ * entry region of little-endian arrays: {@code hash int64[]}, in a chained table {@code next
+ * int64[]} (the chain link, reference plus one), each list group's {@code start int64[]} and {@code
+ * count int32[]}, then a zeroed state area of {@code stateBytes} bytes per row, which its user lays
+ * out as one little-endian array per state column (see {@link #stateBase}). A list group is stored
+ * once per batch in the list store of every receiving worker partition, so a partition is
+ * self-contained. A table with string state gives every worker partition an append-only {@link
+ * PartitionStrings} store for it.
  *
  * <p>Insert-or-find ({@link WorkerPartitions#findOrAppend}): a worker opens a fixed-capacity
  * directory and finds each tuple's entry among those it inserted since the directory's last reset,
- * appending a new entry on a miss. When half the directory is used, the worker resets it and seals
- * every partition: the chunks appended since the previous reset form a closed run that is never
- * written again, and later appends open new chunks. A key can therefore have one entry per run;
- * {@link #finalizeRuns} lists the runs of each partition without merging them.
+ * appending a new entry on a miss. When half the directory is used at its maximum, the worker
+ * clears it, and later appends continue in the partitions' last chunks. A key can therefore have
+ * one entry per directory run; {@link #finalizeRuns} publishes each partition without merging them.
+ * An aggregate's table stores no chain links ({@code chained} false), since only {@link
+ * #finalizeState} reads them.
  *
  * <p>{@link #finalizeState} merges partition {@code p} of every worker, in worker order, without
  * copying. An entry reference within a merged partition is {@code chunkIndex << joinChunkShift |
@@ -136,6 +138,14 @@ public final class HashTable implements OperatorSharedState {
   private final boolean stringState;
   private final NullKeys nullKeys;
   private final boolean uniqueKeys;
+  private final boolean chained;
+  // nextChunkCapacity's remembered steps: from a previous capacity to the next one.
+  private final int[] ladderFrom = new int[32];
+  private final int[] ladderTo = new int[32];
+  private int ladderSize;
+  // chunkGroupBytes' reused member sizes.
+  private long[] keySizes = new long[0];
+  private long[] payloadSizes = new long[0];
   private final long rowLimit;
   private final AtomicReferenceArray<WorkerPartitions> workers;
   final int chunkShift;
@@ -168,6 +178,8 @@ public final class HashTable implements OperatorSharedState {
    * @param stringState whether the state holds out-of-line strings, so every worker partition needs
    *     a {@link PartitionStrings} store
    * @param uniqueKeys whether finalize verifies that no two entries have equal keys
+   * @param chained whether each entry stores a chain link, so {@link #finalizeState} can chain the
+   *     entries; a table without links, an aggregate's, only finalizes with {@link #finalizeRuns}
    * @param rowLimit the most entries; {@link #NO_ROW_LIMIT} outside tests
    * @throws QueryExecutionException {@code LBJ-processor-hash-table} for a missing key type or one
    *     {@link KeyShape} does not admit (an unsupported leaf, an empty struct, a graph type),
@@ -183,6 +195,7 @@ public final class HashTable implements OperatorSharedState {
       boolean stringState,
       NullKeys nullKeys,
       boolean uniqueKeys,
+      boolean chained,
       long rowLimit) {
     if (keyTypes.isEmpty()) {
       throw new IllegalArgumentException("a hash table needs at least one key");
@@ -220,6 +233,7 @@ public final class HashTable implements OperatorSharedState {
     this.stringState = stringState;
     this.nullKeys = nullKeys;
     this.uniqueKeys = uniqueKeys;
+    this.chained = chained;
     this.rowLimit = rowLimit;
     this.workers = new AtomicReferenceArray<>(context.options().maxThreads());
     this.chunkShift = context.options().joinChunkShift();
@@ -368,6 +382,9 @@ public final class HashTable implements OperatorSharedState {
     if (finalized) {
       throw new IllegalStateException("hash table " + operatorId + " finalized twice");
     }
+    if (!chained) {
+      throw new IllegalStateException("hash table " + operatorId + " stores no chain links");
+    }
     finalized = true;
     Partition[] merged = new Partition[partitionCount];
     long minOffset = Long.MAX_VALUE;
@@ -438,10 +455,10 @@ public final class HashTable implements OperatorSharedState {
   }
 
   /**
-   * Publishes each partition's runs, once, on the coordinating thread, and merges nothing: the
-   * chunks of partition {@code p} of every worker, in worker order and within a worker in append
-   * order, so each worker's runs follow in seal order. Entry references are those of {@link
-   * #finalizeState}; no directory is built. The aggregate result source merges the runs one
+   * Publishes each partition, once, on the coordinating thread, and merges nothing: the chunks of
+   * partition {@code p} of every worker, in worker order and within a worker in append order, so a
+   * key has at most one entry per worker and directory run. Entry references are those of {@link
+   * #finalizeState}; no directory is built. The aggregate result source merges the entries one
    * partition at a time.
    */
   void finalizeRuns() {
@@ -452,7 +469,6 @@ public final class HashTable implements OperatorSharedState {
     Partition[] merged = new Partition[partitionCount];
     for (int p = 0; p < partitionCount; p++) {
       List<Chunk> chunks = new ArrayList<>();
-      List<Integer> runStarts = new ArrayList<>();
       long partitionRows = 0;
       for (int w = 0; w < workers.length(); w++) {
         WorkerPartitions worker = workers.get(w);
@@ -460,16 +476,10 @@ public final class HashTable implements OperatorSharedState {
         if (part == null || part.rows == 0) {
           continue;
         }
-        int previousRun = -1;
         for (Chunk chunk : part.chunks) {
-          if (chunk.rows == 0) {
-            continue;
+          if (chunk.rows > 0) {
+            chunks.add(chunk);
           }
-          if (chunk.run != previousRun) {
-            runStarts.add(chunks.size());
-            previousRun = chunk.run;
-          }
-          chunks.add(chunk);
         }
         partitionRows += part.rows;
       }
@@ -477,9 +487,7 @@ public final class HashTable implements OperatorSharedState {
         continue;
       }
       requireReferenceSpace(p, chunks, partitionRows);
-      Partition partition = new Partition(chunks, partitionRows);
-      partition.runStarts = runStarts.stream().mapToInt(Integer::intValue).toArray();
-      merged[p] = partition;
+      merged[p] = new Partition(chunks, partitionRows);
       rows += partitionRows;
     }
     partitions = merged;
@@ -647,6 +655,190 @@ public final class HashTable implements OperatorSharedState {
     return total;
   }
 
+  /**
+   * The bytes of the published worker partitions by component, as {@link
+   * QueryProfile.DistinctState} defines them; on the coordinating thread.
+   */
+  QueryProfile.DistinctState footprint() {
+    long entries = 0;
+    long keyBytes = 0;
+    long payloadBytes = 0;
+    long stateBytes = 0;
+    long allocated = 0;
+    long roundingBytes = 0;
+    long directoryBytes = 0;
+    int groups = listLayouts.size();
+    for (int w = 0; w < workers.length(); w++) {
+      WorkerPartitions worker = workers.get(w);
+      if (worker == null) {
+        continue;
+      }
+      directoryBytes += worker.peakDirectoryBytes;
+      for (WorkerPartition part : worker.partitions) {
+        if (part == null || part.closed) {
+          continue;
+        }
+        allocated += part.allocatedBytes();
+        for (Chunk chunk : part.chunks) {
+          roundingBytes += chunk.owner.size() - chunkGroupBytes(chunk.capacity);
+          entries += chunk.rows;
+          keyBytes += usedBytes(keyLayouts, chunk.rows) + chunk.keys.allocatedBytes();
+          payloadBytes += usedBytes(payloadLayouts, chunk.rows) + chunk.payloads.allocatedBytes();
+          stateBytes += (long) chunk.rows * (12L * groups + this.stateBytes);
+        }
+        for (RowBuffer list : part.lists) {
+          stateBytes += list.allocatedBytes();
+        }
+        if (part.strings != null) {
+          stateBytes += part.strings.allocatedBytes();
+        }
+      }
+    }
+    long hashBytes = entries * Long.BYTES;
+    long linkBytes = chained ? entries * Long.BYTES : 0;
+    long slackBytes =
+        allocated - keyBytes - payloadBytes - hashBytes - linkBytes - stateBytes - roundingBytes;
+    return new QueryProfile.DistinctState(
+        entries,
+        keyBytes,
+        payloadBytes,
+        hashBytes,
+        linkBytes,
+        stateBytes,
+        slackBytes,
+        roundingBytes,
+        directoryBytes);
+  }
+
+  /**
+   * The member offsets of one chunk's buffer group, its total last: the entry region first, so its
+   * arrays keep their offsets from byte 0, then the fixed-size buffers of the key and payload
+   * columns.
+   */
+  long[] chunkOffsets(int capacity) {
+    long[] keyBytes = RowBuffer.chunkBufferBytes(keyLayouts, capacity);
+    long[] payloadBytes = RowBuffer.chunkBufferBytes(payloadLayouts, capacity);
+    long[] members = new long[1 + keyBytes.length + payloadBytes.length];
+    members[0] = chunkRegionBytes(capacity, listLayouts.size(), stateBytes, chained);
+    System.arraycopy(keyBytes, 0, members, 1, keyBytes.length);
+    System.arraycopy(payloadBytes, 0, members, 1 + keyBytes.length, payloadBytes.length);
+    return MemorySizes.groupOffsets(members);
+  }
+
+  /**
+   * The capacity of a worker partition's next chunk, {@code previous} being the capacity of its
+   * last chunk, or 0 before the first. The request is twice {@code previous}, {@value
+   * #FIRST_CHUNK_ROWS} rows first, at most the maximum rows. Below its chunk size the allocator
+   * rounds a buffer group up to a power of two, so the chunk gets the most rows that fit the
+   * rounded size of that request. A request of the maximum rows that would round up fills the next
+   * smaller power of two instead, so the steady-state chunks of a large table waste no rounding.
+   *
+   * <p>Every worker partition grows through the same few capacities, so each is computed once per
+   * table and remembered; called when a chunk opens, never per entry.
+   */
+  synchronized int nextChunkCapacity(int previous) {
+    for (int i = 0; i < ladderSize; i++) {
+      if (ladderFrom[i] == previous) {
+        return ladderTo[i];
+      }
+    }
+    int next = computeNextChunkCapacity(previous);
+    if (ladderSize < ladderFrom.length) {
+      ladderFrom[ladderSize] = previous;
+      ladderTo[ladderSize++] = next;
+    }
+    return next;
+  }
+
+  private int computeNextChunkCapacity(int previous) {
+    int wanted =
+        previous == 0
+            ? Math.min(FIRST_CHUNK_ROWS, maxChunkRows)
+            : (int) Math.min(2L * previous, maxChunkRows);
+    long requested = chunkGroupBytes(wanted);
+    long target = MemorySizes.roundedAllocationBytes(requested);
+    if (wanted == maxChunkRows
+        && target > requested
+        && Long.bitCount(target) == 1
+        && chunkGroupBytes(1) <= target / 2) {
+      target /= 2;
+    }
+    // The bytes grow almost linearly in rows: bracket the proportional estimate, then bisect.
+    int estimate =
+        (int) Math.max(1, Math.min(maxChunkRows, (long) ((double) wanted * target / requested)));
+    int low;
+    int high;
+    if (chunkGroupBytes(estimate) <= target) {
+      low = estimate;
+      high = estimate;
+      for (int step = 16; high < maxChunkRows; step *= 2) {
+        int probe = (int) Math.min(maxChunkRows, (long) high + step);
+        if (chunkGroupBytes(probe) > target) {
+          high = probe - 1;
+          break;
+        }
+        low = probe;
+        high = probe;
+      }
+    } else {
+      high = estimate - 1;
+      low = high;
+      for (int step = 16; low > 1; step *= 2) {
+        int probe = Math.max(1, low - step);
+        if (chunkGroupBytes(probe) <= target) {
+          low = probe;
+          break;
+        }
+        high = probe - 1;
+        low = probe;
+      }
+    }
+    while (low < high) {
+      int middle = (int) (((long) low + high + 1) >>> 1);
+      if (chunkGroupBytes(middle) <= target) {
+        low = middle;
+      } else {
+        high = middle - 1;
+      }
+    }
+    return low;
+  }
+
+  /**
+   * The requested bytes of one chunk of {@code capacity} rows, before the allocator rounds them.
+   */
+  synchronized long chunkGroupBytes(int capacity) {
+    // The end of MemorySizes.groupOffsets over chunkOffsets' members, without their arrays.
+    long end = chunkRegionBytes(capacity, listLayouts.size(), stateBytes, chained);
+    int n;
+    while ((n = RowBuffer.chunkBufferBytes(keyLayouts, capacity, keySizes)) < 0) {
+      keySizes = new long[2 * keySizes.length + 3];
+    }
+    for (int m = 0; m < n; m++) {
+      end = groupMemberEnd(end, keySizes[m]);
+    }
+    while ((n = RowBuffer.chunkBufferBytes(payloadLayouts, capacity, payloadSizes)) < 0) {
+      payloadSizes = new long[2 * payloadSizes.length + 3];
+    }
+    for (int m = 0; m < n; m++) {
+      end = groupMemberEnd(end, payloadSizes[m]);
+    }
+    return end;
+  }
+
+  private static long groupMemberEnd(long end, long bytes) {
+    return MemorySizes.checkedAdd(
+        MemorySizes.alignedSize(end, MemorySizes.GROUP_MEMBER_ALIGNMENT), bytes);
+  }
+
+  private static long usedBytes(List<VectorLayout> layouts, long rows) {
+    long total = 0;
+    for (long bytes : RowBuffer.chunkBufferBytes(layouts, rows)) {
+      total += bytes;
+    }
+    return total;
+  }
+
   /** The native bytes partition {@code p} holds; zero once released or when it is empty. */
   long partitionBytes(int p) {
     Partition partition = partitions[p];
@@ -686,7 +878,8 @@ public final class HashTable implements OperatorSharedState {
 
   /**
    * One publication retain of chunk {@code c}'s entry region: the {@code hash int64[]} array at
-   * byte 0 and the {@code next int64[]} array at {@code capacity * 8}. The caller closes it.
+   * byte 0 and, in a chained table, the {@code next int64[]} array at {@code capacity * 8}. The
+   * caller closes it.
    */
   PublicationRetain retainEntryRegion(int p, int c) {
     return partitions[p].chunks[c].lease.retainForPublication();
@@ -842,16 +1035,6 @@ public final class HashTable implements OperatorSharedState {
     Chunk chunk = chunk(entry);
     entries.set(
         index, chunk.region, chunk.stateBase, chunk.capacity, localRow(entry), chunk.strings);
-  }
-
-  /** The runs of merged partition {@code p} after {@link #finalizeRuns}; zero when it is empty. */
-  int runCount(int p) {
-    return partitions[p] == null ? 0 : partitions[p].runStarts.length;
-  }
-
-  /** The first chunk of run {@code run} of merged partition {@code p}. */
-  int runStart(int p, int run) {
-    return partitions[p].runStarts[run];
   }
 
   /** The entries merged partition {@code p} holds; zero when it is empty. */
@@ -1203,8 +1386,8 @@ public final class HashTable implements OperatorSharedState {
    * The entry-region bytes of a chunk: hash and next ({@code 16} bytes), a list start and count per
    * group ({@code 12} bytes each), and the state, per row.
    */
-  static long chunkRegionBytes(int capacity, int groups, int stateBytes) {
-    return (long) capacity * (16L + 12L * groups + stateBytes);
+  static long chunkRegionBytes(int capacity, int groups, int stateBytes, boolean chained) {
+    return (long) capacity * ((chained ? 16L : 8L) + 12L * groups + stateBytes);
   }
 
   /** {@code primary}, with {@code next} attached when both failed. */
@@ -1231,9 +1414,6 @@ public final class HashTable implements OperatorSharedState {
     MemorySegment directory;
     long slotMask;
     boolean released;
-
-    /** The first chunk of each run, after {@link #finalizeRuns}. */
-    int[] runStarts = new int[0];
 
     Partition(List<Chunk> merged, long rows) {
       this.chunkCount = merged.size();
@@ -1278,20 +1458,20 @@ public final class HashTable implements OperatorSharedState {
   }
 
   /**
-   * One chunk: its entry region of little-endian arrays (hash, next, list starts, list counts,
-   * state), its key columns, and its flat payload columns. The region and the fixed-size buffers of
-   * the key and payload columns are one allocation under {@code owner}; only string bytes have
-   * owners of their own. The list stores and the string store belong to the worker partition.
-   * {@code run} numbers the worker's directory resets before the chunk was opened.
+   * One chunk: its entry region of little-endian arrays (hash, next in a chained table, list
+   * starts, list counts, state), its key columns, and its flat payload columns. The region and the
+   * fixed-size buffers of the key and payload columns are one allocation under {@code owner}; only
+   * string bytes have owners of their own. The list stores and the string store belong to the
+   * worker partition.
    */
   private static final class Chunk {
     final int capacity;
-    final int run;
     final PartitionStrings strings;
     final MemoryOwner owner;
     final BufferLease lease;
     final MemorySegment region;
     final MemorySegment hashes;
+    // The chain links; null in a table without them.
     final MemorySegment nexts;
     final long listStartBase;
     final long listCountBase;
@@ -1303,7 +1483,7 @@ public final class HashTable implements OperatorSharedState {
 
     Chunk(
         int capacity,
-        int run,
+        boolean chained,
         int groups,
         MemoryOwner owner,
         BufferLease lease,
@@ -1312,15 +1492,14 @@ public final class HashTable implements OperatorSharedState {
         RowBuffer[] lists,
         PartitionStrings strings) {
       this.capacity = capacity;
-      this.run = run;
       this.strings = strings;
       this.owner = owner;
       this.lease = lease;
       this.region = lease.segment();
       long longs = (long) capacity << 3;
       this.hashes = region.asSlice(0, longs);
-      this.nexts = region.asSlice(longs, longs);
-      this.listStartBase = 2 * longs;
+      this.nexts = chained ? region.asSlice(longs, longs) : null;
+      this.listStartBase = chained ? 2 * longs : longs;
       this.listCountBase = listStartBase + groups * longs;
       this.stateBase = listCountBase + ((long) groups * capacity << 2);
       this.keys = keys;
@@ -1345,9 +1524,6 @@ public final class HashTable implements OperatorSharedState {
     final RowBuffer[] lists;
     final PartitionStrings strings;
     long rows;
-
-    /** Whether the last chunk belongs to a closed run, so the next append opens a new chunk. */
-    boolean sealed;
 
     long minOffset = Long.MAX_VALUE;
     long maxOffset = Long.MIN_VALUE;
@@ -1429,9 +1605,9 @@ public final class HashTable implements OperatorSharedState {
     private int maxSlots;
     private int resetLimit;
     private int inserted;
-    private int run;
     private long resets;
     private long appended;
+    private long peakDirectoryBytes;
     private int[] pendingTuples = HeapScratch.emptyInts();
     private int[] pendingIndexes = HeapScratch.emptyInts();
     private long[] pendingHandles = HeapScratch.emptyLongs();
@@ -1565,6 +1741,7 @@ public final class HashTable implements OperatorSharedState {
       this.slots = slots;
       slotMask = slots - 1;
       resetLimit = handleCount;
+      peakDirectoryBytes = Math.max(peakDirectoryBytes, directoryOwner.size());
     }
 
     /**
@@ -1639,8 +1816,8 @@ public final class HashTable implements OperatorSharedState {
      * of one call, null keys included under {@link NullKeys#EQUAL}, share one entry until the
      * directory resets. A miss that finds half the directory used first grows it to twice the
      * slots, keeping its entries, while it is below the maximum, and otherwise resets it, also
-     * within a call: the reset clears the directory and seals every partition (see the class
-     * description), so that tuple and later new keys open new entries in new chunks.
+     * within a call: the reset clears the directory (see the class description), so that tuple and
+     * later new keys open new entries even when an earlier run stored their keys.
      */
     void findOrAppend(
         VectorView[] keys,
@@ -1774,17 +1951,11 @@ public final class HashTable implements OperatorSharedState {
       appended += pending;
     }
 
-    /** Clears the directory and seals every partition: their runs close. */
+    /** Clears the directory; the partitions keep their entries and their last chunks. */
     private void resetDirectory() {
       directory.fill((byte) 0);
       inserted = 0;
       resets++;
-      run++;
-      for (WorkerPartition partition : partitions) {
-        if (partition != null) {
-          partition.sealed = true;
-        }
-      }
     }
 
     private boolean probeKeysEqual(VectorView[] keys, int[] keyFlat, int left, int right) {
@@ -1852,11 +2023,6 @@ public final class HashTable implements OperatorSharedState {
     /** The key columns of worker handle {@code handle}'s chunk, at {@code handle}'s local row. */
     RowBuffer keys(long handle) {
       return chunkOf(handle).keys;
-    }
-
-    /** The directory reset count before chunk {@code c} of partition {@code p} was opened. */
-    int chunkRun(int p, int c) {
-      return partitions[p].chunks.get(c).run;
     }
 
     /** The rows chunk {@code c} of partition {@code p} can hold. */
@@ -2140,36 +2306,20 @@ public final class HashTable implements OperatorSharedState {
     }
 
     /**
-     * The chunk the next entry of {@code partition} goes to: the last one while it has room and is
-     * not sealed. A new chunk doubles a full predecessor's capacity, up to the maximum; after a
-     * seal it keeps the sealed chunk's capacity, so growth continues instead of restarting at
-     * {@value #FIRST_CHUNK_ROWS} rows.
+     * The chunk the next entry of {@code partition} goes to: the last one while it has room, else a
+     * new one of {@link #nextChunkCapacity} rows. A directory reset does not close the last chunk.
      */
     private Chunk writableChunk(WorkerPartition partition) {
       List<Chunk> chunks = partition.chunks;
-      boolean sealed = partition.sealed;
-      partition.sealed = false;
-      if (!chunks.isEmpty() && !sealed && chunks.getLast().rows < chunks.getLast().capacity) {
+      if (!chunks.isEmpty() && chunks.getLast().rows < chunks.getLast().capacity) {
         return chunks.getLast();
       }
-      int capacity =
-          chunks.isEmpty()
-              ? Math.min(FIRST_CHUNK_ROWS, table.maxChunkRows)
-              : sealed && chunks.getLast().rows < chunks.getLast().capacity
-                  ? chunks.getLast().capacity
-                  : Math.min(chunks.getLast().capacity * 2, table.maxChunkRows);
+      int capacity = table.nextChunkCapacity(chunks.isEmpty() ? 0 : chunks.getLast().capacity);
       int groups = table.listLayouts.size();
-      // One buffer group per chunk: the entry region first, so its arrays keep their offsets from
-      // byte 0, then the fixed-size buffers of the key and payload columns.
       long[] keyBytes = RowBuffer.chunkBufferBytes(table.keyLayouts, capacity);
-      long[] payloadBytes = RowBuffer.chunkBufferBytes(table.payloadLayouts, capacity);
-      long[] members = new long[1 + keyBytes.length + payloadBytes.length];
-      members[0] = chunkRegionBytes(capacity, groups, table.stateBytes);
-      System.arraycopy(keyBytes, 0, members, 1, keyBytes.length);
-      System.arraycopy(payloadBytes, 0, members, 1 + keyBytes.length, payloadBytes.length);
-      long[] offsets = MemorySizes.groupOffsets(members);
+      long[] offsets = table.chunkOffsets(capacity);
       ScratchBuffers.Allocation allocation =
-          ScratchBuffers.allocate(offsets[members.length], governor, scope);
+          ScratchBuffers.allocate(offsets[offsets.length - 1], governor, scope);
       MemoryOwner owner = allocation.owner();
       BufferLease lease = allocation.lease();
       RowBuffer keys = null;
@@ -2200,7 +2350,7 @@ public final class HashTable implements OperatorSharedState {
       Chunk chunk =
           new Chunk(
               capacity,
-              run,
+              table.chained,
               groups,
               owner,
               lease,

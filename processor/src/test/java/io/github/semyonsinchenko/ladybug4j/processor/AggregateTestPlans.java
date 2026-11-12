@@ -103,6 +103,9 @@ final class AggregateTestPlans {
     final List<Batch> batches;
     final int total;
     private final MemorySegment[][][] strings;
+    // Repetition r of the batches adds (r % int64Period) * int64Stride to every INT64 value.
+    private long int64Stride;
+    private int int64Period = 1;
 
     Source(int id, List<ChunkSpec> chunks, List<Batch> batches, int total) {
       this.id = id;
@@ -128,6 +131,16 @@ final class AggregateTestPlans {
 
     Source(int id, List<ChunkSpec> chunks, List<Batch> batches) {
       this(id, chunks, batches, batches.size());
+    }
+
+    /**
+     * Shifts the {@code INT64} values of repetition {@code r} of the batches by {@code (r % period)
+     * * stride}, so a few scripted batches yield many distinct keys without a row object each.
+     */
+    Source shiftingInt64(long stride, int period) {
+      this.int64Stride = stride;
+      this.int64Period = period;
+      return this;
     }
 
     ResultSetDescriptor descriptor() {
@@ -192,8 +205,9 @@ final class AggregateTestPlans {
           }
           int index = number % batches.size();
           Batch batch = batches.get(index);
+          long shift = (long) (number / batches.size() % int64Period) * int64Stride;
           for (int c = 0; c < dataChunks.length; c++) {
-            write(index, c, batch, dataChunks[c], vectors[c]);
+            write(index, c, batch, dataChunks[c], vectors[c], shift);
           }
           worker.resultSet().setMultiplicity(batch.multiplicity());
           return true;
@@ -201,7 +215,8 @@ final class AggregateTestPlans {
       };
     }
 
-    private void write(int index, int c, Batch batch, DataChunk chunk, ValueVector[] vectors) {
+    private void write(
+        int index, int c, Batch batch, DataChunk chunk, ValueVector[] vectors, long shift) {
       Object[][] rows = batch.chunks()[c];
       List<LogicalTypeId> types = chunks.get(c).types();
       chunk.reset(rows.length);
@@ -226,8 +241,8 @@ final class AggregateTestPlans {
           }
           view.setValid(r);
           switch (types.get(v)) {
-            case INT64,
-                UINT64,
+            case INT64 -> view.setLong(r, (Long) value + shift);
+            case UINT64,
                 SERIAL,
                 TIMESTAMP,
                 TIMESTAMP_SEC,

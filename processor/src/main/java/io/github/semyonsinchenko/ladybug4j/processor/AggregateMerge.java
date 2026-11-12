@@ -33,6 +33,7 @@ final class AggregateMerge implements AutoCloseable {
   private final MemorySegment merged;
   private final long slotMask;
   private final NestedValues[] nestedKeys;
+  private long duplicates;
 
   /**
    * A directory for {@code entries} entries of one table, with a merged bitmap when {@code bitmap}
@@ -60,6 +61,11 @@ final class AggregateMerge implements AutoCloseable {
     this.slotMask = slots - 1;
   }
 
+  /** The entries {@link #findOrInsert} found an earlier entry with equal keys for. */
+  long duplicates() {
+    return duplicates;
+  }
+
   /** The leased bytes. */
   long bytes() {
     return owner.size();
@@ -81,6 +87,7 @@ final class AggregateMerge implements AutoCloseable {
       long representative = word - 1;
       if (table.hash(representative) == hash
           && table.entryKeysEqual(representative, entry, nestedKeys)) {
+        duplicates++;
         return representative;
       }
       slot = (slot + 1) & slotMask;

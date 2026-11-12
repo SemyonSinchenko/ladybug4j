@@ -154,7 +154,7 @@ Every worker partition, merged partition, directory, and state region SHALL be r
 - **THEN** every worker's partitions are released, no leak is reported, and native bytes return to the baseline
 
 ### Requirement: One allocation per chunk
-A hash-table chunk SHALL hold its entry hashes, chain links, list references, state slots, and every fixed-size buffer of its key and payload columns in one allocation with one memory owner, sized for the chunk's fixed row capacity. Only string bytes and variable-sized nested child stores, which grow with the stored data, SHALL have owners of their own. Fixed-size nested metadata SHALL share the chunk allocation; child stores SHALL grow geometrically under the same governor. A chunk SHALL be released as a whole, with its partition.
+A hash-table chunk SHALL hold its entry hashes, its chain links when the table is chained, list references, state slots, and every fixed-size buffer of its key and payload columns in one allocation with one memory owner, sized for the chunk's fixed row capacity. A table that only publishes its partitions for an aggregate's merge SHALL store no chain links. A chunk's row capacity SHALL fill the size the allocator rounds its allocation to, within the row bound. Only string bytes and variable-sized nested child stores, which grow with the stored data, SHALL have owners of their own. Fixed-size nested metadata SHALL share the chunk allocation; child stores SHALL grow geometrically under the same governor. A chunk SHALL be released as a whole, with its partition.
 
 #### Scenario: Fixed-width and internal-ID keys
 - **WHEN** a worker appends entries with internal-ID and fixed-width keys and payloads into one partition until it opens three chunks
@@ -171,6 +171,14 @@ A hash-table chunk SHALL hold its entry hashes, chain links, list references, st
 #### Scenario: Partition release returns chunk bytes
 - **WHEN** one partition of a finalized table is released
 - **THEN** the governor's bytes fall by the bytes of that partition's chunks, string bytes, and list stores, and the other partitions stay readable
+
+#### Scenario: Aggregate tables store no chain links
+- **WHEN** a distinct aggregates entries and its sink finalizes
+- **THEN** its state holds no chain-link bytes, and finalizing such a table as a chained join table fails
+
+#### Scenario: Chunks fill their rounded allocation
+- **WHEN** a worker partition opens chunks until its capacity reaches the row bound
+- **THEN** no chunk could hold one more row within the same rounded allocation size, and chunks at the row bound use a power-of-two size without rounding
 
 ### Requirement: Key equality is the comparison definition
 Key equality on two valid values SHALL be computed by the same per-value definition that the scalar `=` comparison uses for that physical type, with integer key types compared as their widened 64-bit value. `FLOAT` and `DOUBLE` SHALL use an IEEE `==` definition. The table, the join probe and the vector key-equality kernel SHALL have no equality logic of their own.

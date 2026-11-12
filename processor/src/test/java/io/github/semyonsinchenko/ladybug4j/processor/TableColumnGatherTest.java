@@ -395,6 +395,7 @@ class TableColumnGatherTest {
         false,
         HashTable.NullKeys.SKIP,
         false,
+        true,
         HashTable.NO_ROW_LIMIT);
   }
 

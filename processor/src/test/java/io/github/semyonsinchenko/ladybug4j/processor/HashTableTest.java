@@ -168,6 +168,7 @@ class HashTableTest {
         false,
         HashTable.NullKeys.SKIP,
         false,
+        true,
         HashTable.NO_ROW_LIMIT);
   }
 
@@ -491,6 +492,7 @@ class HashTableTest {
               false,
               HashTable.NullKeys.SKIP,
               false,
+              true,
               HashTable.NO_ROW_LIMIT);
       try {
         Object[][] rows = new Object[64][];
@@ -587,8 +589,10 @@ class HashTableTest {
         beyond += reference > (1L << 31) ? 1 : 0;
         assertEquals(numbers(key), fixture.lookup(key));
       }
-      // Chunks of 256, 512, and 1024 rows: chunks 1 and 2 hold references of 2^31 and 2^32 up.
-      assertEquals(1500 - 256 - 1, beyond);
+      // Chunk 0 holds references below 2^31, every later chunk references of 2^31 and up.
+      int firstChunk = fixture.table.nextChunkCapacity(0);
+      assertTrue(firstChunk < 1500, "the rows span several chunks");
+      assertEquals(1500 - firstChunk - 1, beyond);
     }
   }
 
@@ -596,17 +600,18 @@ class HashTableTest {
   void exceedingTheReferenceSpaceFailsBeforeTheDirectoryAndReleasesEverything() {
     long owners = governor.metrics().snapshot().ownersAllocated();
     HashTableFixture fixture = fixture(options(0, 46, false), PhysicalTypeId.INT64);
-    // Shift 46 leaves room for four chunks: 256 + 512 + 1024 + 2048 = 3840 rows.
-    Object[][] fits = new Object[3840][];
+    // Shift 46 leaves room for four chunks.
+    int fourChunks = fixture.rowsOpeningChunk(5) - 1;
+    Object[][] fits = new Object[fourChunks][];
     for (int i = 0; i < fits.length; i++) {
       fits[i] = new Object[] {(long) i};
     }
     try (HashTableFixture ok = fixture(options(0, 46, false), PhysicalTypeId.INT64)) {
       ok.publish(0, fits, 0);
       ok.table.finalizeState();
-      assertEquals(numbers(3839), ok.lookup(3839L));
+      assertEquals(numbers(fourChunks - 1), ok.lookup((long) fourChunks - 1));
     }
-    Object[][] rows = new Object[3841][];
+    Object[][] rows = new Object[fourChunks + 1][];
     for (int i = 0; i < rows.length; i++) {
       rows[i] = new Object[] {(long) i};
     }
@@ -614,7 +619,9 @@ class HashTableTest {
     QueryExecutionException failure =
         assertThrows(QueryExecutionException.class, fixture.table::finalizeState);
     assertEquals(QueryExecutionException.JOIN_ROW_LIMIT, failure.diagnosticId());
-    assertTrue(failure.getMessage().contains("3841 rows in 5 chunks"), failure.getMessage());
+    assertTrue(
+        failure.getMessage().contains((fourChunks + 1) + " rows in 5 chunks"),
+        failure.getMessage());
     assertTrue(failure.getMessage().contains("2^48"), failure.getMessage());
     fixture.table.close();
     JoinTestPlans.assertScopesReleased(fixture.scope);
@@ -708,10 +715,37 @@ class HashTableTest {
   }
 
   @Test
+  void aTableWithoutChainLinksOnlyFinalizesAsRuns() {
+    try (HashTableFixture fixture = fixture(options(0, 14, false), PhysicalTypeId.INT64)) {
+      HashTable runs =
+          new HashTable(
+              9,
+              fixture.context,
+              List.of(LogicalType.INT64),
+              List.of(),
+              List.of(),
+              0,
+              false,
+              HashTable.NullKeys.EQUAL,
+              false,
+              false,
+              HashTable.NO_ROW_LIMIT);
+      try {
+        assertThrows(IllegalStateException.class, runs::finalizeState);
+      } finally {
+        runs.close();
+      }
+    }
+  }
+
+  @Test
   void zeroStateBytesAllocateNoState() {
     // A 256-row INT64 chunk region is hash plus next only: 256 * 16 bytes.
-    assertEquals(256 * 16, HashTable.chunkRegionBytes(256, 0, 0));
-    assertEquals(256 * (16 + 8), HashTable.chunkRegionBytes(256, 0, 8));
+    assertEquals(256 * 16, HashTable.chunkRegionBytes(256, 0, 0, true));
+    assertEquals(256 * (16 + 8), HashTable.chunkRegionBytes(256, 0, 8, true));
+    // A table without chain links stores the hash only.
+    assertEquals(256 * 8, HashTable.chunkRegionBytes(256, 0, 0, false));
+    assertEquals(256 * (8 + 8), HashTable.chunkRegionBytes(256, 0, 8, false));
   }
 
   // ---------------------------------------------------------------------------------------------

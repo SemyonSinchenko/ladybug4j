@@ -7,12 +7,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import org.apache.arrow.memory.ArrowBuf;
 import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Test;
@@ -52,8 +54,8 @@ class HashTableChunkAllocationTest {
     governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
     try (HashTableFixture fixture = fixture(0, PhysicalTypeId.INTERNAL_ID, PhysicalTypeId.INT64)) {
       long before = ownersOutstanding();
-      // 769 rows fill chunks of 256 and 512 rows and open a third.
-      Object[][] rows = new Object[769][];
+      // The rows fill two chunks and open a third.
+      Object[][] rows = new Object[fixture.rowsOpeningChunk(3)][];
       for (int i = 0; i < rows.length; i++) {
         rows[i] = new Object[] {i % 5 == 0 ? null : new long[] {3, i}, (long) i * 7};
       }
@@ -189,6 +191,68 @@ class HashTableChunkAllocationTest {
         }
       }
       assertTrue(checked > 0, "the other partition holds rows");
+    }
+  }
+
+  /** Change 124.7, "Chunks fill their rounded allocation". */
+  @Test
+  void chunksFillTheirRoundedAllocationUpToTheRowBound() {
+    for (PhysicalTypeId[] keys :
+        new PhysicalTypeId[][] {
+          {PhysicalTypeId.INT64},
+          {PhysicalTypeId.INT64, PhysicalTypeId.INT64, PhysicalTypeId.INTERNAL_ID},
+          {PhysicalTypeId.STRING}
+        }) {
+      try (HashTableFixture fixture = fixture(0, keys)) {
+        HashTable table = fixture.table;
+        int max = 1 << ExecutionOptions.DEFAULT_JOIN_CHUNK_SHIFT;
+        int capacity = 0;
+        for (int c = 0; c < 20; c++) {
+          int next = table.nextChunkCapacity(capacity);
+          long rounded = MemorySizes.roundedAllocationBytes(table.chunkGroupBytes(next));
+          assertTrue(next <= max, "chunk " + c + ": " + next);
+          if (next < max) {
+            assertTrue(
+                table.chunkGroupBytes(next + 1) > rounded,
+                "chunk " + c + " of " + next + " rows leaves a row of its " + rounded + " bytes");
+          }
+          capacity = next;
+        }
+        // Steady state at the row bound: a power of two, filled, and stable.
+        long steady = MemorySizes.roundedAllocationBytes(table.chunkGroupBytes(capacity));
+        assertEquals(1, Long.bitCount(steady), "steady chunk bytes " + steady);
+        assertTrue(table.chunkGroupBytes(capacity + 1) > steady);
+        assertEquals(capacity, table.nextChunkCapacity(capacity));
+        assertTrue(capacity >= max / 2, "steady capacity " + capacity);
+      }
+    }
+  }
+
+  /** The sizing that reuses its arrays equals the group layout a chunk allocates. */
+  @Test
+  void chunkGroupBytesEqualsTheAllocatedGroupLayout() {
+    List<Supplier<HashTableFixture>> fixtures =
+        List.of(
+            () -> fixture(0, PhysicalTypeId.INT64),
+            () -> fixture(0, PhysicalTypeId.BOOL, PhysicalTypeId.INT128, PhysicalTypeId.STRING),
+            () -> fixture(0, PhysicalTypeId.INTERNAL_ID, PhysicalTypeId.INT16),
+            () ->
+                HashTableFixture.nested(
+                    governor,
+                    ExecutionOptions.withThreads(1).withHashPartitionBits(0),
+                    NestedKeyTypes.ALL,
+                    HashTable.NullKeys.EQUAL,
+                    false));
+    for (Supplier<HashTableFixture> opening : fixtures) {
+      try (HashTableFixture fixture = opening.get()) {
+        for (int rows : new int[] {1, 63, 64, 65, 256, 337, 4096, 10_811, 16_384}) {
+          long[] offsets = fixture.table.chunkOffsets(rows);
+          assertEquals(
+              offsets[offsets.length - 1],
+              fixture.table.chunkGroupBytes(rows),
+              fixture.types + " at " + rows + " rows");
+        }
+      }
     }
   }
 }

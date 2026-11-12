@@ -49,11 +49,11 @@ class HashTableNestedChunkAllocationTest {
     return owners;
   }
 
-  /** Appends 769 rows (chunks of 256, 512 and 1) and returns the owners per chunk. */
+  /** Appends rows that fill two chunks and open a third, and returns the owners per chunk. */
   private long ownersPerChunk(
       HashTableFixture fixture, IntFunction<Object> value, long expectedPerChunk) {
     long before = ownersOutstanding();
-    Object[][] rows = new Object[769][];
+    Object[][] rows = new Object[fixture.rowsOpeningChunk(3)][];
     for (int i = 0; i < rows.length; i++) {
       rows[i] = new Object[] {value.apply(i)};
     }

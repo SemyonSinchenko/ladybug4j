@@ -191,6 +191,7 @@ final class HashTableFixture implements AutoCloseable {
             stringState,
             nullKeys,
             uniqueKeys,
+            true,
             rowLimit);
     chunk = DataChunk.create(TestPlans.capacity(), governor, scope);
     keyVectors = new ValueVector[types.size()];
@@ -224,6 +225,31 @@ final class HashTableFixture implements AutoCloseable {
         ValueVector.allocate(layout, chunk.capacity(), chunk.state(), governor, scope);
     chunk.setVector(slot, vector);
     return vector;
+  }
+
+  /**
+   * The entries that fill the first {@code chunks - 1} chunks of one worker partition and open
+   * chunk {@code chunks}, by {@link HashTable#nextChunkCapacity}.
+   */
+  int rowsOpeningChunk(int chunks) {
+    long rows = 0;
+    int capacity = 0;
+    for (int c = 1; c < chunks; c++) {
+      capacity = table.nextChunkCapacity(capacity);
+      rows += capacity;
+    }
+    return Math.toIntExact(rows + 1);
+  }
+
+  /** The chunks one worker partition of {@code rows} entries holds. */
+  int chunksHolding(long rows) {
+    int chunks = 0;
+    int capacity = 0;
+    for (long held = 0; held < rows; chunks++) {
+      capacity = table.nextChunkCapacity(capacity);
+      held += capacity;
+    }
+    return chunks;
   }
 
   /** The complete scalar type of each physical key type. */

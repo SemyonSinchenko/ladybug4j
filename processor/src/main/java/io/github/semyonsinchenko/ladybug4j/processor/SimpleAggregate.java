@@ -102,6 +102,7 @@ final class SimpleAggregate implements PhysicalOperator {
                   false,
                   HashTable.NullKeys.EQUAL,
                   false,
+                  false,
                   HashTable.NO_ROW_LIMIT);
         }
       }
@@ -237,6 +238,9 @@ final class SimpleAggregate implements PhysicalOperator {
           first.owner.size() + (first.strings == null ? 0 : first.strings.allocatedBytes());
       MemoryScope merges =
           context.queryScope().createChild("simple-aggregate-" + id + "-merge", ScopeRole.SINK);
+      QueryProfile.DistinctState footprint = QueryProfile.DistinctState.EMPTY;
+      boolean anyDistinct = false;
+      long duplicates = 0;
       try {
         for (int a = 0; a < aggregates.length; a++) {
           HashTable table = distinct[a];
@@ -245,6 +249,8 @@ final class SimpleAggregate implements PhysicalOperator {
           }
           table.finalizeRuns();
           bytes += table.bytes();
+          footprint = footprint.plus(table.footprint());
+          anyDistinct = true;
           for (int p = 0; p < table.partitionCount(); p++) {
             if (table.partitionRows(p) == 0) {
               continue;
@@ -257,6 +263,7 @@ final class SimpleAggregate implements PhysicalOperator {
                 new AggregateMerge(
                     table.partitionRows(p), false, nested, context.governor(), merges)) {
               merge.applyDistinct(table, p, 0, aggregates[a].function(), null, null, result);
+              duplicates += merge.duplicates();
             } finally {
               RuntimeException failure = HashTable.closeNestedKeys(nested, null);
               if (failure != null) {
@@ -270,6 +277,10 @@ final class SimpleAggregate implements PhysicalOperator {
         merges.close();
       }
       context.profile().add(QueryProfile.Metric.AGGREGATE_STATE_BYTES, id, bytes);
+      if (anyDistinct) {
+        context.profile().recordDistinctState(id, footprint);
+        context.profile().add(QueryProfile.Metric.AGGREGATE_DISTINCT_DUPLICATES, id, duplicates);
+      }
       long garbage = 0;
       for (int w = 0; w < workers.length(); w++) {
         WorkerState state = workers.get(w);

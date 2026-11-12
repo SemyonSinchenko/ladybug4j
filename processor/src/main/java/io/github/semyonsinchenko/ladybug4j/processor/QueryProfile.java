@@ -103,6 +103,11 @@ public final class QueryProfile {
     AGGREGATE_DISTINCT_ENTRIES,
     /** Native bytes of an aggregate sink's finalized tables, string stores included. */
     AGGREGATE_STATE_BYTES,
+    /**
+     * Entries of an aggregate sink's distinct state ({@link DistinctState}) whose keys equal an
+     * earlier entry of another worker or directory run: found by the result source's merge.
+     */
+    AGGREGATE_DISTINCT_DUPLICATES,
     /** Out-of-line MIN or MAX string bytes that a later value replaced. */
     AGGREGATE_STRING_GARBAGE,
     /** Entries an aggregate result source combined into their group's first entry. */
@@ -171,6 +176,56 @@ public final class QueryProfile {
 
   private static final int METRICS = Metric.values().length;
 
+  /**
+   * The distinct state of an aggregate sink when it finalized: its {@code DISTINCT} tables, or its
+   * main table when it has no aggregates. Used bytes count stored entries only: {@code keyBytes}
+   * and {@code payloadBytes} the column buffers at each chunk's row count plus their out-of-line
+   * bytes (a {@code DISTINCT} table's payload is its group hash), {@code hashBytes} and {@code
+   * linkBytes} 8 bytes per entry each, and {@code valueBytes} the list references, aggregate state,
+   * list stores, and string store. {@code slackBytes} is the unused chunk capacity, and {@code
+   * roundingBytes} what the allocator's rounding policy added to each chunk's requested bytes.
+   * {@code directoryBytes} is the summed peak of the workers' insert-or-find directories, released
+   * at combine, so not part of {@link #residentBytes}. {@code entries} counts one entry per key,
+   * worker, and directory run.
+   */
+  public record DistinctState(
+      long entries,
+      long keyBytes,
+      long payloadBytes,
+      long hashBytes,
+      long linkBytes,
+      long valueBytes,
+      long slackBytes,
+      long roundingBytes,
+      long directoryBytes) {
+
+    static final DistinctState EMPTY = new DistinctState(0, 0, 0, 0, 0, 0, 0, 0, 0);
+
+    /** The bytes the state holds after its sink finalized: every component but the directories. */
+    public long residentBytes() {
+      return keyBytes
+          + payloadBytes
+          + hashBytes
+          + linkBytes
+          + valueBytes
+          + slackBytes
+          + roundingBytes;
+    }
+
+    DistinctState plus(DistinctState other) {
+      return new DistinctState(
+          entries + other.entries,
+          keyBytes + other.keyBytes,
+          payloadBytes + other.payloadBytes,
+          hashBytes + other.hashBytes,
+          linkBytes + other.linkBytes,
+          valueBytes + other.valueBytes,
+          slackBytes + other.slackBytes,
+          roundingBytes + other.roundingBytes,
+          directoryBytes + other.directoryBytes);
+    }
+  }
+
   private final int operatorCount;
   private final long[] counters;
   private final String[] indexModes;
@@ -184,6 +239,8 @@ public final class QueryProfile {
   private final long[] pipelineCpuNanos;
   private final int[] pipelineWorkers;
   private final long[] pipelineMemoryHighWater;
+  // Per operator, allocated at the first aggregate sink that records one.
+  private DistinctState[] distinctStates;
 
   QueryProfile(int operatorCount, int pipelineCount) {
     this.operatorCount = operatorCount;
@@ -341,6 +398,33 @@ public final class QueryProfile {
     return domain == 0 ? 0 : (double) get(Metric.MASK_SET_OFFSETS, operatorId) / domain;
   }
 
+  /** Records an aggregate sink's distinct state when it finalizes; on the coordinating thread. */
+  void recordDistinctState(int operatorId, DistinctState state) {
+    if (distinctStates == null) {
+      distinctStates = new DistinctState[operatorCount];
+    }
+    distinctStates[operatorId] = state;
+  }
+
+  /** An aggregate sink's distinct state when it finalized, or {@code null} for other operators. */
+  public DistinctState distinctState(int operatorId) {
+    return distinctStates == null ? null : distinctStates[operatorId];
+  }
+
+  /**
+   * An aggregate sink's distinct-state bytes per distinct entry: its resident bytes over its stored
+   * entries minus the duplicates its result source merged, or 0 without distinct entries. Exact
+   * once the result source has read every partition.
+   */
+  public double distinctStateBytesPerEntry(int operatorId) {
+    DistinctState state = distinctState(operatorId);
+    if (state == null) {
+      return 0;
+    }
+    long distinct = state.entries() - get(Metric.AGGREGATE_DISTINCT_DUPLICATES, operatorId);
+    return distinct <= 0 ? 0 : (double) state.residentBytes() / distinct;
+  }
+
   /** The coordinator-measured wall time of one pipeline. */
   public long pipelineWallNanos(int pipelineId) {
     return pipelineWallNanos[pipelineId];
@@ -414,6 +498,24 @@ public final class QueryProfile {
                 .append('=')
                 .append(value);
           }
+        }
+        DistinctState distinct = distinctState(op);
+        if (distinct != null) {
+          line.append(
+              String.format(
+                  Locale.ROOT,
+                  " distinct_state=[entries=%d keys=%d payloads=%d hashes=%d links=%d values=%d"
+                      + " slack=%d rounding=%d directories=%d bytes_per_entry=%.1f]",
+                  distinct.entries(),
+                  distinct.keyBytes(),
+                  distinct.payloadBytes(),
+                  distinct.hashBytes(),
+                  distinct.linkBytes(),
+                  distinct.valueBytes(),
+                  distinct.slackBytes(),
+                  distinct.roundingBytes(),
+                  distinct.directoryBytes(),
+                  distinctStateBytesPerEntry(op)));
         }
         if (indexModes[op] != null) {
           line.append(" indexMode=").append(indexModes[op]);

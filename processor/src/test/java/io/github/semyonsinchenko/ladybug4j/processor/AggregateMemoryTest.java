@@ -235,21 +235,24 @@ class AggregateMemoryTest {
   // ---------------------------------------------------------------------------------------------
   // Change 43 "Heap independent of group count".
 
+  private static HashTableFixture aggregateFixture(MemoryGovernor governor) {
+    return new HashTableFixture(
+        governor,
+        ExecutionOptions.withThreads(1).withHashPartitionBits(0),
+        List.of(PhysicalTypeId.INT64),
+        HashTable.NullKeys.EQUAL,
+        17,
+        HashTable.NO_ROW_LIMIT,
+        false);
+  }
+
   /**
    * The objects reachable from a one-partition aggregate table of {@code groups} groups built
    * through the worker directory and published as runs, and its chunk count.
    */
   private long[] aggregateTableObjects(int groups) {
     MemoryGovernor governor = new MemoryGovernor(1L << 32, new MemoryMetrics());
-    try (HashTableFixture fixture =
-        new HashTableFixture(
-            governor,
-            ExecutionOptions.withThreads(1).withHashPartitionBits(0),
-            List.of(PhysicalTypeId.INT64),
-            HashTable.NullKeys.EQUAL,
-            17,
-            HashTable.NO_ROW_LIMIT,
-            false)) {
+    try (HashTableFixture fixture = aggregateFixture(governor)) {
       HashTable.WorkerPartitions worker =
           fixture.table.openPartitions(governor, 0, 0, TestPlans.capacity());
       worker.openDirectory(1 << 18);
@@ -269,16 +272,26 @@ class AggregateMemoryTest {
 
   @Test
   void liveHeapObjectsOfTheAggregateStateDifferOnlyByTheChunkCount() {
-    // Chunks of up to 2^14 rows: 1 000 groups in 3 chunks (256 + 512 + 1024), 2 000 in 4, and
-    // 100 000 in 12.
-    long[] three = aggregateTableObjects(1_000);
-    long[] four = aggregateTableObjects(2_000);
-    long[] twelve = aggregateTableObjects(100_000);
+    // Chunks of up to 2^14 rows, growing geometrically.
+    int threeChunks;
+    int fourChunks;
+    int manyChunks;
+    try (HashTableFixture probe =
+        aggregateFixture(new MemoryGovernor(1L << 32, new MemoryMetrics()))) {
+      threeChunks = probe.rowsOpeningChunk(3);
+      fourChunks = probe.rowsOpeningChunk(4);
+      manyChunks = probe.chunksHolding(100_000);
+    }
+    long[] three = aggregateTableObjects(threeChunks);
+    long[] four = aggregateTableObjects(fourChunks);
+    long[] many = aggregateTableObjects(100_000);
     assertEquals(3, three[1]);
     assertEquals(4, four[1]);
-    assertEquals(12, twelve[1]);
+    assertEquals(manyChunks, many[1]);
+    assertTrue(manyChunks >= 8, "chunks of 100 000 groups: " + manyChunks);
     long perChunk = four[0] - three[0];
     assertTrue(perChunk > 0 && perChunk <= 32, "objects per chunk: " + perChunk);
-    assertEquals(9 * perChunk, twelve[0] - three[0], "linear in chunks, not in groups");
+    assertEquals(
+        (manyChunks - 3) * perChunk, many[0] - three[0], "linear in chunks, not in groups");
   }
 }

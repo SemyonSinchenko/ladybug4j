@@ -301,6 +301,9 @@ final class HashAggregateScan implements PhysicalOperator {
         }
       }
       profile.add(QueryProfile.Metric.AGGREGATE_MERGED, operatorId, merged);
+      if (aggregates.length == 0) {
+        profile.add(QueryProfile.Metric.AGGREGATE_DISTINCT_DUPLICATES, child.id(), merged);
+      }
       int keyCount = main.keyCount();
       for (int a = 0; a < aggregates.length; a++) {
         HashTable table = distinct[a];
@@ -317,6 +320,10 @@ final class HashAggregateScan implements PhysicalOperator {
                 worker.scope())) {
           distinctMerge.applyDistinct(
               table, p, keyCount, aggregates[a].function(), merge, main, target);
+          profile.add(
+              QueryProfile.Metric.AGGREGATE_DISTINCT_DUPLICATES,
+              child.id(),
+              distinctMerge.duplicates());
         }
       }
     }

@@ -333,23 +333,36 @@ class HashTableMemoryTest {
 
   @Test
   void liveHeapObjectsDifferOnlyByTheChunkCount() {
-    // One partition of 2^14-row chunks: 1 000 rows in 3 chunks (256 + 512 + 1024), 2 000 in 4,
-    // and 100 000 in 12 (6 doubling chunks up to 8192, then 16384 each).
-    long[] three = tableObjects(1_000);
-    long[] four = tableObjects(2_000);
-    long[] twelve = tableObjects(100_000);
+    // One partition of at most 2^14-row chunks, growing geometrically.
+    int threeChunks;
+    int fourChunks;
+    int manyChunks;
+    try (HashTableFixture probe = memoryFixture()) {
+      threeChunks = probe.rowsOpeningChunk(3);
+      fourChunks = probe.rowsOpeningChunk(4);
+      manyChunks = probe.chunksHolding(100_000);
+    }
+    long[] three = tableObjects(threeChunks);
+    long[] four = tableObjects(fourChunks);
+    long[] many = tableObjects(100_000);
     assertEquals(3, three[1]);
     assertEquals(4, four[1]);
-    assertEquals(12, twelve[1]);
+    assertEquals(manyChunks, many[1]);
+    assertTrue(manyChunks >= 10, "chunks of 100 000 entries: " + manyChunks);
     long perChunk = four[0] - three[0];
     assertTrue(perChunk > 0 && perChunk <= 32, "objects per chunk: " + perChunk);
-    assertEquals(9 * perChunk, twelve[0] - three[0], "linear in chunks, not in entries");
+    assertEquals(
+        (manyChunks - 3) * perChunk, many[0] - three[0], "linear in chunks, not in entries");
+  }
+
+  private HashTableFixture memoryFixture() {
+    return new HashTableFixture(
+        governor, HashTableTest.options(0, 14, false), PhysicalTypeId.INT64);
   }
 
   /** The objects reachable from a finalized one-partition table of {@code rows} entries. */
   private long[] tableObjects(int rows) {
-    try (HashTableFixture fixture =
-        new HashTableFixture(governor, HashTableTest.options(0, 14, false), PhysicalTypeId.INT64)) {
+    try (HashTableFixture fixture = memoryFixture()) {
       fixture.publish(0, longRows(rows, rows), 0);
       fixture.table.finalizeState();
       return new long[] {reachableObjects(fixture.table), fixture.table.chunkCount(0)};

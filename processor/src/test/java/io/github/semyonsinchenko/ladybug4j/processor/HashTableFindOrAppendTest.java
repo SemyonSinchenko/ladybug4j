@@ -153,7 +153,7 @@ class HashTableFindOrAppendTest {
   }
 
   @Test
-  void resetsSealRunsWhoseEntriesStayUnchanged() {
+  void resetsKeepStoredEntriesAndAppendIntoTheSameChunk() {
     try (HashTableFixture fixture = fixture(options(0), PhysicalTypeId.INT64)) {
       HashTable.WorkerPartitions worker =
           fixture.table.openPartitions(governor, 0, 0, TestPlans.capacity());
@@ -166,29 +166,21 @@ class HashTableFindOrAppendTest {
       for (int i = 0; i < first.length; i += 2) {
         assertEquals(handles[i], handles[i + 1], "a key repeated before the next reset");
       }
-      int sealedChunks = worker.chunkCount(0) - 1;
-      long[] sealedRows = new long[sealedChunks];
-      for (int c = 0; c < sealedChunks; c++) {
-        sealedRows[c] = worker.chunkRows(0, c);
-        assertTrue(worker.chunkRun(0, c) < worker.chunkRun(0, c + 1), "one chunk per run");
-      }
-      // The same keys again: after the next resets they open new entries in new chunks only.
+      // The same keys again: after the next resets they open new entries after the stored ones.
       long[] again = fixture.findOrAppend(worker, first, 1000);
-      for (int c = 0; c < sealedChunks; c++) {
-        assertEquals(sealedRows[c], worker.chunkRows(0, c), "sealed chunk " + c);
-      }
+      assertEquals(200, worker.appendedEntries());
       for (int i = 0; i < first.length; i++) {
         long handle = handles[i];
         assertEquals(
             (long) (i / 2),
             worker.keys(handle).getFixed(handle & fixture.table.chunkMask, 0),
-            "sealed entry " + handle);
+            "stored entry " + handle);
       }
       assertNotEquals(handles[0], again[0]);
-      // Growth continues: a chunk after a seal keeps the sealed chunk's 256 rows.
-      for (int c = 0; c < worker.chunkCount(0); c++) {
-        assertEquals(256, worker.chunkCapacity(0, c), "chunk " + c);
-      }
+      // A reset opens no chunk: 200 entries fit the first chunk.
+      assertTrue(worker.chunkCapacity(0, 0) >= 256);
+      assertEquals(1, worker.chunkCount(0));
+      assertEquals(200, worker.chunkRows(0, 0));
       worker.close();
     }
   }
@@ -312,7 +304,7 @@ class HashTableFindOrAppendTest {
   }
 
   @Test
-  void finalizeRunsListsWorkerThenSealOrderBuildsNoDirectoryAndReleasesPartitions() {
+  void finalizeRunsListsWorkerThenAppendOrderBuildsNoDirectoryAndReleasesPartitions() {
     try (HashTableFixture fixture = fixture(options(2), PhysicalTypeId.INT64)) {
       for (int w = 0; w < 2; w++) {
         HashTable.WorkerPartitions worker =
@@ -326,20 +318,14 @@ class HashTableFindOrAppendTest {
       assertEquals(HashTable.Variant.RUNS, fixture.table.variant());
       long entries = 0;
       for (int p = 0; p < 4; p++) {
-        int runs = fixture.table.runCount(p);
-        assertTrue(runs >= 4, "partition " + p + " has runs of both workers");
-        assertEquals(0, fixture.table.runStart(p, 0));
         long previous = Long.MIN_VALUE;
         for (int c = 0; c < fixture.table.chunkCount(p); c++) {
           for (long local = 0; local < fixture.table.chunkRows(p, c); local++) {
             long number = fixture.table.chunkPayloads(p, c).getFixed(local, 0);
-            assertTrue(number > previous, "worker order, then seal order: " + number);
+            assertTrue(number > previous, "worker order, then append order: " + number);
             previous = number;
             entries++;
           }
-        }
-        for (int r = 1; r < runs; r++) {
-          assertTrue(fixture.table.runStart(p, r) > fixture.table.runStart(p, r - 1));
         }
       }
       assertEquals(fixture.table.rows(), entries);

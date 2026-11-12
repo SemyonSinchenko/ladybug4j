@@ -180,6 +180,7 @@ final class HashAggregate implements PhysicalOperator {
               stringState,
               HashTable.NullKeys.EQUAL,
               false,
+              false,
               HashTable.NO_ROW_LIMIT);
       for (int a = 0; a < aggregates.length; a++) {
         if (!aggregates[a].distinct()) {
@@ -198,6 +199,7 @@ final class HashAggregate implements PhysicalOperator {
                 false,
                 HashTable.NullKeys.EQUAL,
                 false,
+                false,
                 HashTable.NO_ROW_LIMIT);
       }
     } catch (RuntimeException | Error failure) {
@@ -210,7 +212,7 @@ final class HashAggregate implements PhysicalOperator {
       }
       throw failure;
     }
-    return new Tables(id, context, main, distinct);
+    return new Tables(id, context, main, distinct, aggregates.length == 0);
   }
 
   /**
@@ -223,25 +225,44 @@ final class HashAggregate implements PhysicalOperator {
     private final ExecutionContext context;
     final HashTable main;
     final HashTable[] distinct;
+    // A distinct operator: its main table is its distinct state.
+    private final boolean keysOnly;
 
-    Tables(int operatorId, ExecutionContext context, HashTable main, HashTable[] distinct) {
+    Tables(
+        int operatorId,
+        ExecutionContext context,
+        HashTable main,
+        HashTable[] distinct,
+        boolean keysOnly) {
       this.operatorId = operatorId;
       this.context = context;
       this.main = main;
       this.distinct = distinct;
+      this.keysOnly = keysOnly;
     }
 
     @Override
     public void finalizeState() {
       main.finalizeRuns();
       long bytes = main.bytes();
+      QueryProfile.DistinctState footprint = QueryProfile.DistinctState.EMPTY;
+      boolean anyDistinct = false;
       for (HashTable table : distinct) {
         if (table != null) {
           table.finalizeRuns();
           bytes += table.bytes();
+          footprint = footprint.plus(table.footprint());
+          anyDistinct = true;
         }
       }
-      context.profile().add(QueryProfile.Metric.AGGREGATE_STATE_BYTES, operatorId, bytes);
+      QueryProfile profile = context.profile();
+      profile.add(QueryProfile.Metric.AGGREGATE_STATE_BYTES, operatorId, bytes);
+      if (!anyDistinct && keysOnly) {
+        footprint = main.footprint();
+      }
+      if (anyDistinct || keysOnly) {
+        profile.recordDistinctState(operatorId, footprint);
+      }
     }
 
     @Override

@@ -142,6 +142,7 @@ final class HashJoinBuild implements PhysicalOperator {
         false,
         HashTable.NullKeys.SKIP,
         uniqueKeys,
+        true,
         rowLimit);
   }
 

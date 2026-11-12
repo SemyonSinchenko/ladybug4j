@@ -1244,12 +1244,15 @@ class HashJoinTest {
   @Test
   @Timeout(300)
   void theBuildSinkStaysWithinTheShellBudgetPerBatch() {
-    // One partition of chunks of 256 rows doubling up to 2^18: the governor allocates only when
-    // the build opens a chunk, so the long run's extra allocations are its extra chunks' owners.
+    // One partition of chunks growing geometrically up to 2^19 rows: the governor allocates only
+    // when the build opens a chunk, so the long run's extra allocations are its extra chunks'
+    // owners.
     ExecutionOptions options = options(1, true).withJoinChunkShift(19).withHashPartitionBits(0);
     long budget = 3 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
-    long newChunks = chunks(204 * 2048L, 19) - chunks(4 * 2048L, 19);
-    assertEquals(5, newChunks, "8 192 rows fill 6 chunks, 417 792 rows 11");
+    long newKeyChunks =
+        chunks(buildBudgetPlan(false, 0), options, 204 * 2048L)
+            - chunks(buildBudgetPlan(false, 0), options, 4 * 2048L);
+    assertTrue(newKeyChunks >= 3, "new chunks: " + newKeyChunks);
     long keys =
         perBatch(
             buildBudgetPlan(false, 4),
@@ -1259,13 +1262,16 @@ class HashJoinTest {
             "keys only",
             budget);
     // Per chunk: one allocation, the entry region with the key's fixed-size buffers.
-    assertEquals(newChunks, keys, "native allocations only at chunk boundaries");
+    assertEquals(newKeyChunks, keys, "native allocations only at chunk boundaries");
     long payloads =
         perBatch(
             buildBudgetPlan(true, 4), buildBudgetPlan(true, 204), options, 1, "payloads", budget);
     // Per chunk, one more: the string payload's bytes. The payloads' fixed-size buffers share the
     // chunk's allocation, and labels fit the string bytes a chunk starts with.
-    assertEquals(2 * newChunks, payloads, "native allocations only at chunk boundaries");
+    long newPayloadChunks =
+        chunks(buildBudgetPlan(true, 0), options, 204 * 2048L)
+            - chunks(buildBudgetPlan(true, 0), options, 4 * 2048L);
+    assertEquals(2 * newPayloadChunks, payloads, "native allocations only at chunk boundaries");
   }
 
   /**
@@ -1296,8 +1302,9 @@ class HashJoinTest {
       long manyListRows = 3L * (flat ? manyEntries : many);
       // Per entry chunk: one allocation, its region with the key's buffers. Per list-store
       // growth: the list column's validity, table-ID, and offset buffers.
+      PhysicalPlan shape = listBudgetPlan(flat, 0);
       long expected =
-          (chunks(manyEntries, 19) - chunks(fewEntries, 19))
+          (chunks(shape, options, manyEntries) - chunks(shape, options, fewEntries))
               + 3 * (growths(manyListRows) - growths(fewListRows));
       assertEquals(expected, owners, label + ": native allocations only at growth points");
     }
@@ -1327,16 +1334,28 @@ class HashJoinTest {
   }
 
   /**
-   * The chunks one worker opens for {@code rows} entries of one partition: 256 rows, doubling up to
-   * {@code min(2^shift, 2^20)} rows.
+   * The chunks one worker of {@code plan}'s join build opens for {@code rows} entries of one
+   * partition, by {@link HashTable#nextChunkCapacity} of a table the build creates under {@code
+   * options}.
    */
-  private static long chunks(long rows, int shift) {
-    long max = 1L << Math.min(shift, 20);
-    long chunks = 0;
-    long capacity = 256;
-    for (long held = 0; held < rows; held += capacity, capacity = Math.min(capacity * 2, max)) {
-      chunks++;
+  private static long chunks(PhysicalPlan plan, ExecutionOptions options, long rows) {
+    HashJoinBuild build = null;
+    for (int id = 0; id < plan.operatorCount(); id++) {
+      if (plan.operator(id) instanceof HashJoinBuild candidate) {
+        build = candidate;
+      }
     }
-    return chunks;
+    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+    try (MemoryScope scope = MemoryScope.create("chunk-model", ScopeRole.QUERY);
+        HashTable table =
+            (HashTable) build.createSharedState(TestPlans.context(governor, scope, options))) {
+      long chunks = 0;
+      int capacity = 0;
+      for (long held = 0; held < rows; chunks++) {
+        capacity = table.nextChunkCapacity(capacity);
+        held += capacity;
+      }
+      return chunks;
+    }
   }
 }

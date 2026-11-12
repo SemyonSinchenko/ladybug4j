@@ -198,15 +198,31 @@ final class RowBuffer implements AutoCloseable {
    * store.
    */
   static long[] chunkBufferBytes(List<VectorLayout> layouts, long rows) {
+    long[] sizes = new long[3 * layouts.size()];
+    while (true) {
+      int n = chunkBufferBytes(layouts, rows, sizes);
+      if (n >= 0) {
+        return Arrays.copyOf(sizes, n);
+      }
+      // A nested column's tree needs more members than three per column.
+      sizes = new long[2 * sizes.length];
+    }
+  }
+
+  /**
+   * {@link #chunkBufferBytes(List, long)} into {@code sizes}: returns the member count, or -1 when
+   * {@code sizes} is too short. Allocates nothing for columns that are not nested, so a caller
+   * sizing many candidate chunks reuses one array.
+   */
+  static int chunkBufferBytes(List<VectorLayout> layouts, long rows, long[] sizes) {
     long validityBytes =
         MemorySizes.checkedMultiply(MemorySizes.checkedAdd(rows, 63) / 64, Long.BYTES);
     long eightByteValues = MemorySizes.checkedMultiply(rows, Long.BYTES);
-    long[] sizes = new long[3 * layouts.size()];
     int n = 0;
-    for (VectorLayout layout : layouts) {
-      // A nested column's tree may have used the slots reserved for the columns after it.
+    for (int c = 0; c < layouts.size(); c++) {
+      VectorLayout layout = layouts.get(c);
       if (n + 3 > sizes.length) {
-        sizes = Arrays.copyOf(sizes, n + 3 * layouts.size());
+        return -1;
       }
       sizes[n++] = validityBytes;
       switch (ValueForm.of(layout)) {
@@ -222,14 +238,14 @@ final class RowBuffer implements AutoCloseable {
         case LIST, FIXED_LIST, STRUCT, DENSE_UNION -> {
           long[] tree = ValueVector.chunkTreeBytes(layout, Math.toIntExact(rows));
           if (n + tree.length > sizes.length) {
-            sizes = Arrays.copyOf(sizes, n + tree.length + 3 * layouts.size());
+            return -1;
           }
           System.arraycopy(tree, 0, sizes, n, tree.length);
           n += tree.length;
         }
       }
     }
-    return Arrays.copyOf(sizes, n);
+    return n;
   }
 
   /**
