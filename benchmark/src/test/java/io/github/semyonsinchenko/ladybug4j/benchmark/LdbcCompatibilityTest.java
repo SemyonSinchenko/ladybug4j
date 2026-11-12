@@ -27,9 +27,7 @@ class LdbcCompatibilityTest {
 
   private static final String GENDER_COUNTS = "MATCH (p:Person) RETURN p.gender, COUNT(*);";
   private static final String NATIVE_GENDER_ROWS = "[[\"female\", \"136\"], [\"male\", \"114\"]]";
-  private static final String TRIANGLE =
-      "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person), (a)-[:knows]->(c) "
-          + "RETURN a.ID, b.ID, c.ID;";
+  private static final String UNWIND = "UNWIND [1, 2] AS x RETURN x;";
 
   @TempDir Path scratch;
 
@@ -128,19 +126,19 @@ class LdbcCompatibilityTest {
                 entry("wrong", GENDER_COUNTS, ", \"rows\": [[\"female\", \"1\"]]"),
                 entry("gender", GENDER_COUNTS, ", \"rows\": " + NATIVE_GENDER_ROWS),
                 entry(
-                    "triangle",
-                    TRIANGLE,
-                    ", \"excluded\": {\"diagnosticId\": \"LBJ-processor-intersect\"}")),
+                    "unwind",
+                    UNWIND,
+                    ", \"excluded\": {\"diagnosticId\": \"LBJ-parser-unsupported-clauses\"}")),
             "1,4");
     assertEquals(new LdbcCompatibility.Summary(2, 2, 2, 0), run.summary());
     assertEquals(
         List.of(
             "FAIL     wrong with 1 worker: native returned 1 rows, ladybug4j 2",
             "PASS     gender with 1 worker (2 rows)",
-            "EXCLUDED triangle with 1 worker: fails at prepare with LBJ-processor-intersect",
+            "EXCLUDED unwind with 1 worker: fails at prepare with LBJ-parser-unsupported-clauses",
             "FAIL     wrong with 4 workers: native returned 1 rows, ladybug4j 2",
             "PASS     gender with 4 workers (2 rows)",
-            "EXCLUDED triangle with 4 workers: fails at prepare with LBJ-processor-intersect",
+            "EXCLUDED unwind with 4 workers: fails at prepare with LBJ-parser-unsupported-clauses",
             "2 passed, 2 failed, 2 excluded, 0 known failures"),
         run.lines());
   }
@@ -153,12 +151,12 @@ class LdbcCompatibilityTest {
                 entry(
                     "runnable",
                     GENDER_COUNTS,
-                    ", \"excluded\": {\"diagnosticId\": \"LBJ-processor-intersect\"}")),
+                    ", \"excluded\": {\"diagnosticId\": \"LBJ-parser-unsupported-clauses\"}")),
             "1");
     assertEquals(1, run.summary().failures());
     assertEquals(
-        "FAIL     runnable with 1 worker: no longer fails with LBJ-processor-intersect; capture"
-            + " and record its native result (make ldbc-capture) and remove its exclusion",
+        "FAIL     runnable with 1 worker: no longer fails with LBJ-parser-unsupported-clauses;"
+            + " capture and record its native result (make ldbc-capture) and remove its exclusion",
         run.lines().getFirst());
   }
 

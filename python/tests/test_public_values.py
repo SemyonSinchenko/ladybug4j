@@ -60,8 +60,8 @@ def test_every_public_call_returns_python_or_arrow_values(jvm):
             returned["get_as_arrow(1000)"] = connection.execute(SMOKE_QUERY).get_as_arrow(1000)
             returned["get_as_df"] = connection.execute(SMOKE_QUERY).get_as_df()
             returned["get_as_pl"] = connection.execute(SMOKE_QUERY).get_as_pl()
-            triangle = "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person), (a)-[:knows]->(c) RETURN a.ID"
-            for failing in ("MATCH (n RETURN n", triangle):
+            unwind = "UNWIND [1, 2] AS x RETURN x"
+            for failing in ("MATCH (n RETURN n", unwind):
                 with pytest.raises(ladybug4j.Ladybug4jError) as raised:
                     connection.execute(failing)
                 returned[failing] = raised.value

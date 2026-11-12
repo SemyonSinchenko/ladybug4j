@@ -119,7 +119,8 @@ class ReadOnlyApiTest {
   }
 
   @Test
-  void hashJoinAndAggregateQueriesExecuteAndAnIntersectQueryFailsAtPrepare() throws IOException {
+  void hashJoinAggregateAndTriangleQueriesExecuteAndAnUnwindQueryFailsAtPrepare()
+      throws IOException {
     String join =
         "MATCH (p:Person)-[:personIsLocatedIn]->(pl:Place) WHERE pl.name = 'Place_7' "
             + "RETURN p.ID, pl.name";
@@ -141,13 +142,19 @@ class ReadOnlyApiTest {
         assertEquals(1, result.rowCount(), "an ungrouped aggregate returns one row");
         assertEquals(0, result.getLong(0, 0), "no comment matches q12 in the small database");
       }
-      // A triangle closes with a worst-case-optimal intersect, deferred to a later stage.
+      // A triangle closes through a hash join while intersections are not costed (change 147).
       String triangle =
           "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person), (a)-[:knows]->(c) "
               + "RETURN a.ID, b.ID, c.ID";
-      UnsupportedFeatureException intersect =
-          assertThrows(UnsupportedFeatureException.class, () -> connection.prepare(triangle));
-      assertEquals("LBJ-processor-intersect", intersect.diagnosticId());
+      try (QueryResults.Rows ignored =
+          QueryResults.materialize(connection.execute(connection.prepare(triangle)))) {
+        // Executing to the end is the point; NativeOracleTest pins triangle results.
+      }
+      UnsupportedFeatureException unwind =
+          assertThrows(
+              UnsupportedFeatureException.class,
+              () -> connection.prepare("UNWIND [1, 2] AS x RETURN x"));
+      assertEquals("LBJ-parser-unsupported-clauses", unwind.diagnosticId());
     }
   }
 

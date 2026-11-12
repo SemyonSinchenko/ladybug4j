@@ -79,6 +79,14 @@ public final class PassSequence {
   }
 
   /**
+   * This pipeline with its join-order step tracing every retained subplan of every query graph,
+   * with planning cardinality and cost, as reason lines.
+   */
+  public PassSequence withJoinOrderSubplanTrace() {
+    return replace("JoinOrder", new JoinOrderStep(true));
+  }
+
+  /**
    * A custom pipeline without intermediate checkpoints; only the before-physical-mapping checkpoint
    * at the end runs. Prefer {@link #replace}, {@link #insertBefore}, and {@link #insertAfter},
    * which keep the checkpoints at their positions.

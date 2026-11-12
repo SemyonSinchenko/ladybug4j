@@ -239,12 +239,8 @@ class ClientSessionTest {
       fails(ClientErrorCodes.INVALID_HANDLE, () -> session.prepare("not cypher", 8));
       fails(ClientErrorCodes.BINDER, () -> session.prepare("MATCH (x:Nope) RETURN x", 0));
       fails(
-          "LBJ-processor-intersect",
-          () ->
-              session.prepare(
-                  "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person), (a)-[:knows]->(c) "
-                      + "RETURN a.ID, b.ID, c.ID",
-                  0));
+          "LBJ-parser-unsupported-clauses",
+          () -> session.prepare("UNWIND [1, 2] AS x RETURN x", 0));
 
       assertEquals(1, session.openHandleCount(), "failed prepares leave no table entry");
       long second = session.prepare(FILTER_QUERY, 0);

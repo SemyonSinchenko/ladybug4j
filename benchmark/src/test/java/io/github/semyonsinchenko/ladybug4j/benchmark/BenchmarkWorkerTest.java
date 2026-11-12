@@ -31,9 +31,9 @@ class BenchmarkWorkerTest {
   static final String ELIGIBLE =
       "MATCH (p:Person) WHERE p.ID > 10 AND p.firstName < \"M\""
           + " AND p.birthday > DATE(\"2001-01-01\") RETURN p.ID";
-  static final String TRIANGLE =
-      "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person), (a)-[:knows]->(c) "
-          + "RETURN a.ID, b.ID, c.ID";
+
+  /** A query that fails at prepare with an unsupported-feature diagnostic. */
+  static final String UNSUPPORTED = "UNWIND [1, 2] AS x RETURN x";
 
   static Path database() {
     return Path.of(System.getProperty("ladybug4j.rootDir"))
@@ -283,9 +283,9 @@ class BenchmarkWorkerTest {
   @Test
   void anUnsupportedQueryReportsItsDiagnosticWithoutTiming() {
     Map<String, Object> outcome =
-        BenchmarkWorker.run(quick(TRIANGLE, CodegenOptions.Mode.INTERPRETED), null);
+        BenchmarkWorker.run(quick(UNSUPPORTED, CodegenOptions.Mode.INTERPRETED), null);
     assertEquals("unsupported", outcome.get("status"));
-    assertEquals("LBJ-processor-intersect", outcome.get("diagnosticId"));
+    assertEquals("LBJ-parser-unsupported-clauses", outcome.get("diagnosticId"));
     assertNull(outcome.get("cold"));
     assertNull(outcome.get("measuredNanos"));
   }

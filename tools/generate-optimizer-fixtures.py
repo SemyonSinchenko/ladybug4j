@@ -14,7 +14,8 @@ Stdlib-only. Two kinds of facts:
   the physical domain, raw IEEE double bits, found byte-for-byte in the database file and
   cross-checked against `EXPLAIN LOGICAL` range-filter cardinalities), per-direction degree
   facts, the `Cardinality:` line of every operator of a fixed list of small `EXPLAIN LOGICAL`
-  queries (ranges and lookup joins included), and the native plans of the benchmark queries.
+  queries (ranges and lookup joins included), and the native plans of the benchmark queries and
+  of three recorded workload shapes.
 
 Usage:
     python3 tools/generate-optimizer-fixtures.py                  # rebuild the database, rewrite the manifest
@@ -947,6 +948,28 @@ RANGE_CHECKS = [
 BENCHMARK_QUERIES = REPO / "benchmark/harness/workload/queries"
 
 
+# Workload shapes whose native join order Ladybug4j once missed (change 124.5), written over this
+# database's schema: LSQB q3 (a knows triangle of persons located in cities of one country), LSQB
+# q6 (a two-hop knows path with an interest hop), and temporal b02_fan_in_window_ctl (a fan-in
+# that projects a property of the middle node).
+SHAPE_QUERIES = [
+    ("lsqb-q3",
+     "MATCH (country:Place) "
+     "MATCH (person1:Person)-[:personIsLocatedIn]->(city1:Place)-[:isPartOf]->(country) "
+     "MATCH (person2:Person)-[:personIsLocatedIn]->(city2:Place)-[:isPartOf]->(country) "
+     "MATCH (person3:Person)-[:personIsLocatedIn]->(city3:Place)-[:isPartOf]->(country) "
+     "MATCH (person1)-[:knows]->(person2)-[:knows]->(person3)-[:knows]->(person1) "
+     "RETURN count(*) AS count;"),
+    ("lsqb-q6",
+     "MATCH (person1:Person)-[:knows]->(person2:Person)-[:knows]->(person3:Person)"
+     "-[:hasInterest]->(tag:Tag) WHERE id(person1) <> id(person3) RETURN count(*) AS count;"),
+    ("temporal-b02",
+     "MATCH (s:Person)-[t1:knows]->(m:Person)<-[t2:knows]-(o:Person) WHERE o.id <> s.id "
+     "WITH m.id AS account, t1.creationDate AS opened, count(DISTINCT o) AS followers "
+     "WHERE followers >= 2 RETURN count(DISTINCT account) AS accounts;"),
+]
+
+
 def double_bits(value: float) -> str:
     return f"{struct.unpack('<Q', struct.pack('<d', value))[0]:016x}"
 
@@ -999,6 +1022,8 @@ def database_facts(library: Path, db: Path) -> dict:
     benchmarks = benchmark_queries()
     for _, path in benchmarks:
         queries.append("EXPLAIN LOGICAL " + " ".join((REPO / path).read_text().split()))
+    for _, query in SHAPE_QUERIES:
+        queries.append(f"EXPLAIN LOGICAL {query}")
     answers = iter(run_oracle(library, db, queries))
 
     node_tables = {}
@@ -1090,9 +1115,14 @@ def database_facts(library: Path, db: Path) -> dict:
     for name, path in benchmarks:
         benchmark_plans.append({"name": name, "queryFile": path,
                                 "operators": preorder(plan_tree(parse_boxes(next(answers)[0][0])))})
+    shape_plans = []
+    for name, query in SHAPE_QUERIES:
+        shape_plans.append({"name": name, "query": query,
+                            "operators": preorder(plan_tree(parse_boxes(next(answers)[0][0])))})
     return {"nodeTables": node_tables, "relationships": relationships,
             "equalityCrossChecks": equality, "rangeCrossChecks": range_checks,
-            "estimates": estimates, "benchmarkPlans": benchmark_plans}
+            "estimates": estimates, "benchmarkPlans": benchmark_plans,
+            "shapePlans": shape_plans}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1187,6 +1217,8 @@ def coverage(document: dict) -> list[str]:
         problems.append("range cross-checks differ from the generator's list")
     if [entry["name"] for entry in database["benchmarkPlans"]] != [n for n, _ in benchmark_queries()]:
         problems.append("benchmark plans differ from the benchmark query files")
+    if [(e["name"], e["query"]) for e in database.get("shapePlans", [])] != SHAPE_QUERIES:
+        problems.append("shape plans differ from the generator's list")
     for table, facts in database["nodeTables"].items():
         if list(facts["columnRanges"]) != NODE_COLUMNS[table]:
             problems.append(f"{table}: column ranges do not cover every column")

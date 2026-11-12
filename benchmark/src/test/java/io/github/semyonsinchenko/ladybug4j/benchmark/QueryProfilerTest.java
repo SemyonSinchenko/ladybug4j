@@ -203,23 +203,15 @@ class QueryProfilerTest {
 
   @Test
   void unsupportedQueryFailsWithItsDiagnosticAndWritesNoSummary() throws IOException {
-    String triangle =
-        "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person), (a)-[:knows]->(c) "
-            + "RETURN a.ID, b.ID, c.ID";
+    String unwind = "UNWIND [1, 2] AS x RETURN x";
     UnsupportedFeatureException failure =
         assertThrows(
             UnsupportedFeatureException.class,
             () ->
                 QueryProfiler.run(
                     QueryProfiler.parse(
-                        args(
-                            "--db",
-                            database().toString(),
-                            "--query",
-                            triangle,
-                            "--warmups",
-                            "0"))));
-    assertEquals("LBJ-processor-intersect", failure.diagnosticId());
+                        args("--db", database().toString(), "--query", unwind, "--warmups", "0"))));
+    assertEquals("LBJ-parser-unsupported-clauses", failure.diagnosticId());
     assertEquals(List.of(), runDirectories());
   }
 }

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.optimizer.CardinalityEstimator;
 import io.github.semyonsinchenko.ladybug4j.optimizer.NativeCostModel;
@@ -23,6 +24,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.planner.LookupJoinEstimates;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskPosition;
@@ -32,6 +34,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.SipInfo;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalDouble;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -142,6 +145,116 @@ class JoinOrderTest {
     }
   }
 
+  /** The encodings of the cost-based complete plans of {@code query}'s only query graph. */
+  private static List<String> costBasedEncodings(String query) {
+    BoundStatement statement = PlannerFixtures.bind(query);
+    PlannerStatistics statistics =
+        TestStatistics.of(BenchmarkOptimizationTest.graph(statement, 0, 1));
+    NativeCostModel model =
+        new NativeCostModel(
+            CardinalityEstimator.of(statement, statistics, CardinalityEstimator.Mode.PLANNING));
+    List<String> encodings = new ArrayList<>();
+    for (LogicalOperator plan :
+        JoinOrderEnumerator.enumerate(statement, new CostBasedRetention(model), model)
+            .getFirst()
+            .plans()) {
+      encodings.add(new LogicalPlan(plan, statement.statementResult()).encodeJoin());
+    }
+    return encodings;
+  }
+
+  @Test
+  void unfilteredExtensionChainsAreNotContinued() {
+    List<String> encodings =
+        costBasedEncodings(
+            "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person)"
+                + " RETURN a.firstName, b.firstName, c.firstName");
+    assertTrue(!encodings.isEmpty());
+    for (String encoding : encodings) {
+      assertTrue(!encoding.contains("E(c)E(b)S(a)"), encoding);
+      assertTrue(!encoding.contains("E(a)E(b)S(c)"), encoding);
+    }
+  }
+
+  @Test
+  void hashJoinCandidatesAreGatedByTheSubgraphMaximumCost() {
+    String query = "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person) RETURN count(*)";
+    BoundStatement statement = PlannerFixtures.bind(query);
+    PlannerStatistics statistics =
+        TestStatistics.of(BenchmarkOptimizationTest.graph(statement, 0, 1));
+    NativeCostModel model =
+        new NativeCostModel(
+            CardinalityEstimator.of(statement, statistics, CardinalityEstimator.Mode.PLANNING));
+    List<EnumeratedPlans> ungated =
+        JoinOrderEnumerator.enumerate(statement, new CostBasedRetention(model), model);
+    assertTrue(operatorCount(ungated, HashJoin.class) > 0);
+    // A candidate costing the maximum is never below a subgraph's maximum cost, as in native.
+    LookupJoinEstimates neverBelow =
+        new LookupJoinEstimates() {
+          @Override
+          public long cardinality(LogicalOperator plan) {
+            return model.cardinality(plan);
+          }
+
+          @Override
+          public long cost(LogicalOperator plan) {
+            return model.cost(plan);
+          }
+
+          @Override
+          public long hashJoinCandidateCost(
+              LogicalOperator probe, LogicalOperator build, List<PropertyExpression> keys) {
+            return Long.MAX_VALUE;
+          }
+
+          @Override
+          public OptionalDouble extendFanoutUncertainty(LogicalOperator.Extend extend) {
+            return model.extendFanoutUncertainty(extend);
+          }
+        };
+    List<EnumeratedPlans> gated =
+        JoinOrderEnumerator.enumerate(statement, new CostBasedRetention(model), neverBelow);
+    assertEquals(0, operatorCount(gated, HashJoin.class));
+    assertTrue(!gated.getFirst().plans().isEmpty(), "the star from b completes without a join");
+  }
+
+  @Test
+  void costBasedEnumerationOffersNoIntersectionUntilTheProcessorRunsOne() {
+    BoundStatement statement = PlannerFixtures.bind(PlannerFixtures.benchmarkQuery(30));
+    PlannerStatistics statistics =
+        TestStatistics.of(BenchmarkOptimizationTest.graph(statement, 0, 1));
+    NativeCostModel model =
+        new NativeCostModel(
+            CardinalityEstimator.of(statement, statistics, CardinalityEstimator.Mode.PLANNING));
+    List<EnumeratedPlans> costed =
+        JoinOrderEnumerator.enumerate(statement, new CostBasedRetention(model), model);
+    assertEquals(0, operatorCount(costed, Intersect.class));
+    assertTrue(operatorCount(costed, HashJoin.class) > 0, "cycles close through hash joins");
+    List<EnumeratedPlans> canonical =
+        JoinOrderEnumerator.enumerate(statement, new CanonicalRetention());
+    assertTrue(operatorCount(canonical, Intersect.class) > 0);
+  }
+
+  private static int operatorCount(List<EnumeratedPlans> enumerated, Class<?> type) {
+    int count = 0;
+    for (EnumeratedPlans plans : enumerated) {
+      for (EnumeratedPlans.RetainedSubgraph subgraph : plans.retained()) {
+        for (LogicalOperator plan : subgraph.plans()) {
+          count += operatorCount(plan, type);
+        }
+      }
+    }
+    return count;
+  }
+
+  private static int operatorCount(LogicalOperator operator, Class<?> type) {
+    int count = type.isInstance(operator) ? 1 : 0;
+    for (LogicalOperator child : operator.children()) {
+      count += operatorCount(child, type);
+    }
+    return count;
+  }
+
   @Test
   void truncatedEnumerationIsReported() {
     // A five-arm star exceeds the cost-based retention of its middle levels.
@@ -156,10 +269,9 @@ class JoinOrderTest {
         TestStatistics.of(BenchmarkOptimizationTest.graph(statement, 0, 1));
     CardinalityEstimator estimator =
         CardinalityEstimator.of(statement, statistics, CardinalityEstimator.Mode.PLANNING);
+    NativeCostModel model = new NativeCostModel(estimator);
     EnumeratedPlans plans =
-        JoinOrderEnumerator.enumerate(
-                statement, new CostBasedRetention(new NativeCostModel(estimator)))
-            .getFirst();
+        JoinOrderEnumerator.enumerate(statement, new CostBasedRetention(model), model).getFirst();
     assertTrue(plans.truncated(), plans.truncatedPerLevel().toString());
     OptimizedPlan optimized =
         Optimizer.optimize(statement, Optional.of(statistics), TestStatistics.SNAPSHOT);

@@ -21,6 +21,8 @@ import io.github.semyonsinchenko.ladybug4j.planner.CostBasedRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.EnumeratedPlans;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinOrderEnumerator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import java.util.ArrayList;
@@ -43,6 +45,12 @@ import org.junit.jupiter.api.TestFactory;
  * are spliced out, because Ladybug4j makes native's implicit flattens explicit, and intersection
  * builds are compared in shape order, since native takes them in hash order. The Ladybug4j-only
  * existence rewrite, which native lacks, is left out of the compared optimization.
+ *
+ * <p>The same holds for the recorded workload shapes (manifest {@code shapePlans}: LSQB q6 and
+ * temporal {@code b02_fan_in_window_ctl}, written over the fixture schema), whose join order
+ * Ladybug4j once chose differently from native. LSQB q3 truncates at {@code MAX_NUM_SUBGRAPH} in
+ * native too, where native keeps the subgraphs its hash container visits first; it is checked for
+ * its property instead: no hash-join build holds a two-hop {@code knows}-only pattern.
  *
  * <p>Native breaks a join-order cost tie by its hash-container order, Ladybug4j by canonical
  * enumeration order. When the chosen shape differs, native's shape must therefore be an enumerated
@@ -70,6 +78,9 @@ class BenchmarkNativePlanTest {
    * at {@code post}, and no enumerated plan has native's intersection shape.
    */
   private static final Set<String> OUTSIDE_LOOKUP_SCOPE = Set.of("q30");
+
+  /** Recorded shapes whose native enumeration truncates, checked for their property instead. */
+  private static final Set<String> TRUNCATED_SHAPES = Set.of("lsqb-q3");
 
   /** A compared operator and its compared descendants. */
   private record Node(String step, List<Node> children) {
@@ -115,15 +126,48 @@ class BenchmarkNativePlanTest {
                       List<Node> expected = nativeTree(operators);
                       assertFalse(operators.hasNext(), "one native plan tree");
                       String name = (String) entry.get("name");
-                      assertNativeShape(Integer.parseInt(name.substring(1)), steps(expected));
+                      assertNativeShape(
+                          name,
+                          PlannerFixtures.benchmarkQuery(Integer.parseInt(name.substring(1))),
+                          steps(expected));
                     }));
   }
 
-  private static void assertNativeShape(int query, List<String> expected) {
+  @SuppressWarnings("unchecked")
+  @TestFactory
+  Stream<DynamicTest> chosenPlansHaveNativeJoinShapesForRecordedWorkloadShapes() {
+    List<Map<String, Object>> plans =
+        (List<Map<String, Object>>)
+            OptimizerFixtureDatabase.object(OptimizerFixtureDatabase.manifest(), "database")
+                .get("shapePlans");
+    assertEquals(
+        List.of("lsqb-q3", "lsqb-q6", "temporal-b02"),
+        plans.stream().map(entry -> entry.get("name")).toList());
+    return plans.stream()
+        .map(
+            entry ->
+                DynamicTest.dynamicTest(
+                    (String) entry.get("name"),
+                    () -> {
+                      Iterator<Map<String, Object>> operators =
+                          ((List<Map<String, Object>>) entry.get("operators")).iterator();
+                      List<Node> expected = nativeTree(operators);
+                      assertFalse(operators.hasNext(), "one native plan tree");
+                      String name = (String) entry.get("name");
+                      String query = (String) entry.get("query");
+                      if (TRUNCATED_SHAPES.contains(name)) {
+                        assertNoKnowsOnlyBuild(name, query);
+                      } else {
+                        assertNativeShape(name, query, steps(expected));
+                      }
+                    }));
+  }
+
+  private static void assertNativeShape(String name, String query, List<String> expected) {
     MemoryGovernor governor = new MemoryGovernor(256L << 20, new MemoryMetrics());
     try (MemoryScope scope = MemoryScope.create("benchmark-native-plan", ScopeRole.QUERY);
         OptimizerFixtureDatabase database = OptimizerFixtureDatabase.open(governor, scope)) {
-      BoundStatement statement = database.bind(PlannerFixtures.benchmarkQuery(query));
+      BoundStatement statement = database.bind(query);
       PlannerStatistics statistics = database.collector.collect(statement);
       PassSequence passes = PassSequence.nativeOrder().replace("ExistenceRewriter", IDENTITY);
       LogicalPlan chosen =
@@ -133,7 +177,7 @@ class BenchmarkNativePlanTest {
       if (actual.equals(expected)) {
         return;
       }
-      String label = "q%02d %s\n%s".formatted(query, actual, chosen.explain());
+      String label = "%s %s\n%s".formatted(name, actual, chosen.explain());
       NativeCostModel model =
           new NativeCostModel(
               CardinalityEstimator.of(statement, statistics, CardinalityEstimator.Mode.PLANNING));
@@ -163,6 +207,41 @@ class BenchmarkNativePlanTest {
         }
       }
       fail("no enumerated plan has native's shape " + expected + ": " + label);
+    }
+  }
+
+  private static void assertNoKnowsOnlyBuild(String name, String query) {
+    MemoryGovernor governor = new MemoryGovernor(256L << 20, new MemoryMetrics());
+    try (MemoryScope scope = MemoryScope.create("benchmark-native-plan", ScopeRole.QUERY);
+        OptimizerFixtureDatabase database = OptimizerFixtureDatabase.open(governor, scope)) {
+      BoundStatement statement = database.bind(query);
+      PlannerStatistics statistics = database.collector.collect(statement);
+      LogicalPlan chosen =
+          Optimizer.optimize(statement, Optional.of(statistics), statistics.snapshotId()).plan();
+      assertNoKnowsOnlyBuild(name, chosen.root(), chosen);
+    }
+  }
+
+  private static void assertNoKnowsOnlyBuild(
+      String name, LogicalOperator operator, LogicalPlan plan) {
+    if (operator instanceof HashJoin join) {
+      List<String> rels = new ArrayList<>();
+      relTables(join.build(), rels);
+      boolean knowsOnly = rels.size() >= 2 && rels.stream().allMatch("knows"::equals);
+      assertFalse(
+          knowsOnly, name + ": a build holds a knows-only path " + rels + "\n" + plan.explain());
+    }
+    for (LogicalOperator child : operator.children()) {
+      assertNoKnowsOnlyBuild(name, child, plan);
+    }
+  }
+
+  private static void relTables(LogicalOperator operator, List<String> out) {
+    if (operator instanceof Extend extend) {
+      out.add(extend.rel().entries().getFirst().name());
+    }
+    for (LogicalOperator child : operator.children()) {
+      relTables(child, out);
     }
   }
 

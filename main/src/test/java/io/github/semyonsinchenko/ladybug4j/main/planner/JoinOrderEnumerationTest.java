@@ -33,43 +33,46 @@ class JoinOrderEnumerationTest {
   /** Pinned complete-plan counts and per-level truncation counts under canonical retention. */
   private static final Map<Integer, Pinned> PINNED =
       Map.ofEntries(
-          entry(1, 17, "0, 0, 0, 0, 100, 101, 0"),
+          entry(1, 17, "0, 0, 0, 0, 52, 101, 0"),
           entry(2, 4, "0, 0, 0, 0, 0"),
-          entry(3, 17, "0, 0, 0, 0, 100, 101, 0"),
+          entry(3, 17, "0, 0, 0, 0, 64, 101, 0"),
           entry(4, 4, "0, 0, 0, 0, 0"),
           entry(5, 4, "0, 0, 0, 0, 0"),
           entry(6, 4, "0, 0, 0, 0, 0"),
-          entry(7, 68, "0, 0, 0, 0, 112, 1858, 4823, 5336, 527, 85, 0"),
+          entry(7, 68, "0, 0, 0, 0, 388, 2342, 4437, 4994, 527, 85, 0"),
           entry(8, 4, "0, 0, 0, 0, 0"),
-          entry(9, 68, "0, 0, 0, 0, 14, 342, 424, 195, 0"),
-          entry(10, 66, "0, 0, 0, 0, 14, 343, 424, 195, 0"),
+          entry(9, 68, "0, 0, 0, 0, 60, 402, 416, 195, 0"),
+          entry(10, 66, "0, 0, 0, 0, 92, 417, 428, 195, 0"),
           entry(11, 3, "0, 0, 0, 0, 0"),
-          entry(12, 33, "0, 0, 0, 0, 21, 47, 0"),
+          entry(12, 33, "0, 0, 0, 0, 5, 47, 0"),
           entry(13, 25, "0, 0, 0, 0, 0, 0, 0"),
-          entry(14, 25, "0, 0, 0, 0, 0, 0, 0"),
-          entry(15, 25, "0, 0, 0, 0, 0, 0, 0"),
-          entry(16, 32, "0, 0, 0, 0, 21, 47, 0"),
-          entry(17, 32, "0, 0, 0, 0, 21, 47, 0"),
-          entry(18, 32, "0, 0, 0, 0, 21, 47, 0"),
-          entry(19, 32, "0, 0, 0, 0, 21, 47, 0"),
+          entry(14, 27, "0, 0, 0, 0, 0, 0, 0"),
+          entry(15, 27, "0, 0, 0, 0, 0, 0, 0"),
+          entry(16, 32, "0, 0, 0, 0, 5, 47, 0"),
+          entry(17, 32, "0, 0, 0, 0, 11, 47, 0"),
+          entry(18, 32, "0, 0, 0, 0, 5, 47, 0"),
+          entry(19, 32, "0, 0, 0, 0, 11, 47, 0"),
           entry(20, 1, "0, 0, 0"),
           entry(21, 4, "0, 0, 0, 0, 0"),
-          entry(22, 122, "0, 0, 0, 0, 7, 151, 151, 23, 0"),
-          entry(23, 33, "0, 0, 0, 0, 21, 47, 0"),
-          entry(24, 32, "0, 0, 0, 0, 21, 47, 0"),
-          entry(25, 33, "0, 0, 0, 0, 21, 47, 0"),
-          entry(26, 32, "0, 0, 0, 0, 21, 47, 0"),
-          entry(27, 66, "0, 0, 0, 0, 14, 343, 424, 195, 0"),
-          entry(28, 66, "0, 0, 0, 0, 14, 343, 424, 195, 0"),
+          entry(22, 101, "0, 0, 0, 0, 33, 204, 197, 23, 0"),
+          entry(23, 33, "0, 0, 0, 0, 5, 47, 0"),
+          entry(24, 32, "0, 0, 0, 0, 5, 47, 0"),
+          entry(25, 33, "0, 0, 0, 0, 5, 47, 0"),
+          entry(26, 32, "0, 0, 0, 0, 5, 47, 0"),
+          entry(27, 66, "0, 0, 0, 0, 60, 407, 416, 195, 0"),
+          entry(28, 66, "0, 0, 0, 0, 60, 407, 416, 195, 0"),
           entry(29, 4, "0, 0, 0, 0, 0"),
-          entry(30, 106, "0, 0, 0, 31, 44, 57, 7, 0"));
+          entry(30, 79, "0, 0, 0, 7, 97, 95, 7, 0"));
 
   /**
    * SHA-256 of each query's canonical plan list (explain texts in order, NUL-separated), computed
    * with the stage-13 enumerator at commit ae12f60. Change 88 recomputed the queries that count a
    * primary key, q11-q16, q18-q20, and q22-q30: {@code COUNT(n.pk)} counts {@code n._ID}, so the
    * node scans no key column, and a node left without properties also changes the plan counts. q30
-   * also gains three plans from the rel-endpoint WCOJ connectivity rule.
+   * also gains three plans from the rel-endpoint WCOJ connectivity rule. Change 124.5 recomputed
+   * q07, q09, q10, q12-q19, q22-q28, and q30: native {@code isNodeSequentialOnPlan} extends from a
+   * node bound by an extension only when a filter sits inside the chain, so unfiltered chains of
+   * two or more hops leave the space (the seeded reference plan stays).
    */
   private static final Map<Integer, String> STAGE_13_PLAN_LISTS =
       Map.ofEntries(
@@ -79,30 +82,30 @@ class JoinOrderEnumerationTest {
           Map.entry(4, "afd81079802c6acdf8f2fefcea9f889d085166209f9ae017fe87a7049a628f01"),
           Map.entry(5, "2b18731f8371fbb64f09dcbe2cc82671f30d6e106369c43e4e60e7586425a5c5"),
           Map.entry(6, "06479d289c619a683bb526e191dfd377db32402b7993541b6d55e891ee9222f8"),
-          Map.entry(7, "d6d02d95938d499fe23d92c31b2cf86c553e2f84bb8dc9d8766cd854c477a4b4"),
+          Map.entry(7, "07572cdb9f9b10c2c0b603b0905562cdb3ae71406ef07610a806946ed6f5369e"),
           Map.entry(8, "6ac51ae4d80533ef94cc224613105dd2e76cb4279a8aef5d9fe88f600353f0b8"),
-          Map.entry(9, "be8f707f872665f47ea0989f0dedd6a6987de848e15ab816760dc232af7055dd"),
-          Map.entry(10, "d102f35766398199754af79325d17b5a47fd313d33c95c171b73c52f86e1c3a0"),
+          Map.entry(9, "5eb968cbbcda7ab6596a888f29f43f9c74cd2347c08702e2836fe9235af51840"),
+          Map.entry(10, "707f807c9c9b8e9f279d54a24f771da4a82f9957755d5d46e91135b94b11d878"),
           Map.entry(11, "5bbc1e6c5ac81de00de46468514267ffebfad1bedcd59638c3e8d77668093a3c"),
-          Map.entry(12, "47ee3377f0f7c709e3f856f090ecf58d9ea0dbe365a6ffcb9b23cc395c4a1b6a"),
-          Map.entry(13, "4457b39274d18a25b6239eba2577f8c6aac3a4319dc7c1369c9fe9c1d6e01a21"),
-          Map.entry(14, "cdb4eb1c915a13f8a454507a9c4e1c80feb8601faafc184592bb787962802206"),
-          Map.entry(15, "9be36e15786214573058e463140460dd8fa0d48f4e18d36f80e12e3413682b8e"),
-          Map.entry(16, "bd7ea11718fb6758e7ddfa9262264df4d127657df64da6c9d4737c461c9e14e1"),
-          Map.entry(17, "06b0bf4896c175371310cd611e5cb1e2f58617ef31099e01286ea60355434f0b"),
-          Map.entry(18, "f638442198608c86b1da8ef029ec748260174e54dd8d01d6a1f5cd4ef6fe5e25"),
-          Map.entry(19, "7698b761cf18779b684603a079593a35f1e0e6540fe25db8d5af02e73ea219b9"),
+          Map.entry(12, "48e196e86d1241a81fe9c8a1b7b966633e4b3b757425e3c9d73625e8d7b1384d"),
+          Map.entry(13, "dc15ade8d9cdabf4b4ab6a63aba3783e4ca4ebd1b484251d069dc7baf4cbea6e"),
+          Map.entry(14, "1dcc635be94baacc89a37d8b72d683262a9af3cc78bd45bdf92fb2b26c9e83d5"),
+          Map.entry(15, "76ccf285c77df370edc021b3aff1439e433e67faa49fb3683558d53d39a982d9"),
+          Map.entry(16, "68f9c984120405c1426b2932ee2db38bd97830cd61a86a8628bc264ee8a005a2"),
+          Map.entry(17, "0df1c3a928e08efc6afa5b01f14206eab44a73f5adfb7117b1c976bf00e751b0"),
+          Map.entry(18, "a14c5ee5019cef04deab0800c6bf722e11b247835c46d0e088219d7e0711c7de"),
+          Map.entry(19, "81dc1c6a5eb5cd9a9fc5d49e0ac33ed2012ec0aab7209b4a08ee0d79da4fa0e4"),
           Map.entry(20, "0ea887a8119c59c766df919eab1e4b84c190099f6c01c85580f799418ff18585"),
           Map.entry(21, "6a8d9c492060ad85172d201383d384de1e5b83c9907c5064c0ae88ea17bc28e1"),
-          Map.entry(22, "7b1fa775ef9237f35f6e539c07af15dc19e244a318992c826109e9f50278cd1f"),
-          Map.entry(23, "3522cadc6d7759d880eb62f1201eab5a4f709c3a7c714b45d81147d9479fc8ba"),
-          Map.entry(24, "ea890c5296bb17208c26a2696d99cb7c644b3a1a6f2a660bd660aaeb48dcd990"),
-          Map.entry(25, "209d32326852616f4975c5862bdbc4b68d63870ee5f3d1be81d59a3c3b15169a"),
-          Map.entry(26, "eed5de860f94a9599e3a6caf4f91c5958751b023aaed4fcbf0fca8b3e61c07fc"),
-          Map.entry(27, "5efdac6f11309cb46a44e57486dd38bc8ed2f0efff273192b509acb47b32e74d"),
-          Map.entry(28, "de7db0b4f6685c67c0d48af62c6fc1dcd92fb3af2b344e061516b2e58af03ed2"),
+          Map.entry(22, "62a8975dfab7d4a0dc15e0e7c6073d65541b7df022b36e8bcae0a7fb7d5c7f8c"),
+          Map.entry(23, "1f534140882a8da73b30725aa86de356aa30cb5e14d192d0f216cd2db9ba0320"),
+          Map.entry(24, "b382f18fbec14bda33aeaf76070dac16aec60260d6ecd78ef110313d59a36a50"),
+          Map.entry(25, "ff68211e76834d274b1523fabd224149abbeb4647186f2a44484ce6662a65512"),
+          Map.entry(26, "5e28a3b81d10cf5fc65d4c915fcb47a5c5734007e8ba1a7aff0825eb18d177de"),
+          Map.entry(27, "13e3e6f84b26fb20ebbe3a3b225fa8fb0a99668be1583b6654bcc56462abd541"),
+          Map.entry(28, "9577f7ee25afce7f2176c3ca2fbbfbf24014ced8874b858bff0741128e35e942"),
           Map.entry(29, "c0c71d596ec014d2bb2d1c72d813ef8ec9694c932f177002420f13f465dd6324"),
-          Map.entry(30, "4ba7ec284ccebe5e649dce8aae5bf38dcfa1ed2b41267d043e11da09e8105ae8"));
+          Map.entry(30, "0e81e95231e2068ea4e56b97b6b63bad237e4ea1c7d1c9839139786cc7b9cebc"));
 
   private static final BoundStatementResult EMPTY = new BoundStatementResult(List.of());
 

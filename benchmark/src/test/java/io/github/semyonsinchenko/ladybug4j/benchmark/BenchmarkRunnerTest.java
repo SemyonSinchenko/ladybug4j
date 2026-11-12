@@ -342,12 +342,12 @@ class BenchmarkRunnerTest {
         run(
             launcher,
             queries(
-                entry("triangle", BenchmarkWorkerTest.TRIANGLE),
+                entry("unwind", BenchmarkWorkerTest.UNSUPPORTED),
                 entry("filter", BenchmarkWorkerTest.FILTER)));
     assertEquals(0, result.exitCode(), result.out());
     List<Map<String, Object>> entries = entries(result.document());
     assertEquals("unsupported", entries.get(0).get("status"));
-    assertEquals("LBJ-processor-intersect", entries.get(0).get("diagnosticId"));
+    assertEquals("LBJ-parser-unsupported-clauses", entries.get(0).get("diagnosticId"));
     assertNull(entries.get(0).get("warm"));
     assertNull(entries.get(0).get("cold"));
     assertEquals("ok", entries.get(1).get("status"));
@@ -451,7 +451,7 @@ class BenchmarkRunnerTest {
             queries(
                 entry("filter", BenchmarkWorkerTest.FILTER),
                 entry("eligible", BenchmarkWorkerTest.ELIGIBLE),
-                entry("triangle", BenchmarkWorkerTest.TRIANGLE)),
+                entry("unwind", BenchmarkWorkerTest.UNSUPPORTED)),
             "--clients",
             "2",
             "--load-warmup",
@@ -477,9 +477,9 @@ class BenchmarkRunnerTest {
       for (Object query : (List<?>) run.get("queries")) {
         Map<String, Object> entry = map(query);
         assertEquals(helpFields("Each entry of a run's queries:"), entry.keySet());
-        if (entry.get("name").equals("triangle")) {
+        if (entry.get("name").equals("unwind")) {
           assertEquals("unsupported", entry.get("status"));
-          assertEquals("LBJ-processor-intersect", entry.get("diagnosticId"));
+          assertEquals("LBJ-parser-unsupported-clauses", entry.get("diagnosticId"));
           assertNull(entry.get("latency"));
           continue;
         }

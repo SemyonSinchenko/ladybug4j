@@ -4827,6 +4827,582 @@
           }
         ]
       }
+    ],
+    "shapePlans": [
+      {
+        "name": "lsqb-q3",
+        "query": "MATCH (country:Place) MATCH (person1:Person)-[:personIsLocatedIn]->(city1:Place)-[:isPartOf]->(country) MATCH (person2:Person)-[:personIsLocatedIn]->(city2:Place)-[:isPartOf]->(country) MATCH (person3:Person)-[:personIsLocatedIn]->(city3:Place)-[:isPartOf]->(country) MATCH (person1)-[:knows]->(person2)-[:knows]->(person3)-[:knows]->(person1) RETURN count(*) AS count;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1,
+            "children": 2
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 623,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(person2)-[]->(person3)"
+            ],
+            "cardinality": 623,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: person2._ID",
+              "Properties :"
+            ],
+            "cardinality": 250,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1,
+            "children": 2
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 250,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(person2)-[]->(city2)"
+            ],
+            "cardinality": 250,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: city2._ID",
+              "Properties :"
+            ],
+            "cardinality": 50,
+            "children": 0
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 28,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 28,
+            "children": 2
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 49,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(city2)-[]->(country)"
+            ],
+            "cardinality": 49,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: city2._ID",
+              "Properties :"
+            ],
+            "cardinality": 50,
+            "children": 0
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 29,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 29,
+            "children": 2
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1490,
+            "children": 2
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 598,
+            "children": 1
+          },
+          {
+            "operator": "ACCUMULATE",
+            "details": [],
+            "cardinality": 598,
+            "children": 1
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 598,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 598,
+            "children": 2
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 240,
+            "children": 1
+          },
+          {
+            "operator": "ACCUMULATE",
+            "details": [],
+            "cardinality": 240,
+            "children": 1
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 240,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 240,
+            "children": 2
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 48,
+            "children": 1
+          },
+          {
+            "operator": "ACCUMULATE",
+            "details": [],
+            "cardinality": 48,
+            "children": 1
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 48,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 48,
+            "children": 2
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 49,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(city1)-[]->(country)"
+            ],
+            "cardinality": 49,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: city1._ID",
+              "Properties :"
+            ],
+            "cardinality": 50,
+            "children": 0
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(city3)-[]->(country)"
+            ],
+            "cardinality": 49,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: city3._ID",
+              "Properties :"
+            ],
+            "cardinality": 50,
+            "children": 0
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(person3)-[]->(city3)"
+            ],
+            "cardinality": 250,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: city3._ID",
+              "Properties :"
+            ],
+            "cardinality": 50,
+            "children": 0
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(person3)-[]->(person1)"
+            ],
+            "cardinality": 623,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: person3._ID",
+              "Properties :"
+            ],
+            "cardinality": 250,
+            "children": 0
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(person1)-[]->(person2)"
+            ],
+            "cardinality": 623,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: person1._ID",
+              "Properties :"
+            ],
+            "cardinality": 250,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 250,
+            "children": 1
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 250,
+            "children": 1
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 250,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(person1)-[]->(city1)"
+            ],
+            "cardinality": 250,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: city1._ID",
+              "Properties :"
+            ],
+            "cardinality": 50,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "lsqb-q6",
+        "query": "MATCH (person1:Person)-[:knows]->(person2:Person)-[:knows]->(person3:Person)-[:hasInterest]->(tag:Tag) WHERE id(person1) <> id(person3) RETURN count(*) AS count;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 213,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 213,
+            "children": 2
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 344,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(person3)-[]->(tag)"
+            ],
+            "cardinality": 344,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: tag._ID",
+              "Properties :"
+            ],
+            "cardinality": 120,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 155,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 155,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "NOT_EQUALS(person1._ID)"
+            ],
+            "cardinality": 155,
+            "children": 1
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 1552,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(person2)-[]->(person3)"
+            ],
+            "cardinality": 1552,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(person1)-[]->(person2)"
+            ],
+            "cardinality": 623,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: person2._ID",
+              "Properties :"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "temporal-b02",
+        "query": "MATCH (s:Person)-[t1:knows]->(m:Person)<-[t2:knows]-(o:Person) WHERE o.id <> s.id WITH m.id AS account, t1.creationDate AS opened, count(DISTINCT o) AS followers WHERE followers >= 2 RETURN count(DISTINCT account) AS accounts;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 15,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "GREATER_THAN_EQUALS(followers)"
+            ],
+            "cardinality": 15,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 155,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 155,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 155,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "NOT_EQUALS(o.ID)"
+            ],
+            "cardinality": 155,
+            "children": 1
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 1552,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1552,
+            "children": 2
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1552,
+            "children": 2
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(o)-[t2]->(m)"
+            ],
+            "cardinality": 1552,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(s)-[t1]->(m)"
+            ],
+            "cardinality": 623,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: m._ID",
+              "Properties :account"
+            ],
+            "cardinality": 250,
+            "children": 0
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: s._ID",
+              "Properties :s.ID"
+            ],
+            "cardinality": 250,
+            "children": 0
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: o._ID",
+              "Properties :o.ID"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      }
     ]
   },
   "nativeFacts": [

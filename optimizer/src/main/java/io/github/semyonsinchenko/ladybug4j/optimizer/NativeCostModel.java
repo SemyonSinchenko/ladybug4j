@@ -1,9 +1,11 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LookupJoinEstimates;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanCostModel;
+import java.util.List;
 import java.util.Objects;
 import java.util.OptionalDouble;
 
@@ -13,10 +15,11 @@ import java.util.OptionalDouble;
  * output, and the build penalty times the flat build key cardinality, an intersection adds the
  * probe cardinality and the build costs, a cross product costs both cardinalities, and a
  * primary-key lookup join adds its probes to the outer cost. The model also supplies the planning
- * estimates of the enumerator's lookup-join candidate ({@link LookupJoinEstimates}). The cost is
- * read from a {@link CardinalityEstimator.Mode#PLANNING} estimator, so join-order retention and the
- * final choice use one model. The costs attached to the final plan evaluate the same formulas over
- * {@link CardinalityEstimator.Mode#FINAL} cardinalities instead (see {@code EstimateAttach}).
+ * estimates of the enumerator's lookup-join candidate and hash-join cost gate ({@link
+ * LookupJoinEstimates}). The cost is read from a {@link CardinalityEstimator.Mode#PLANNING}
+ * estimator, so join-order retention and the final choice use one model. The costs attached to the
+ * final plan evaluate the same formulas over {@link CardinalityEstimator.Mode#FINAL} cardinalities
+ * instead (see {@code EstimateAttach}).
  *
  * <p>Lifetime: confined to one optimization, like its estimator.
  */
@@ -42,6 +45,12 @@ public final class NativeCostModel implements PlanCostModel, LookupJoinEstimates
   @Override
   public long cardinality(LogicalOperator plan) {
     return estimator.cardinality(plan);
+  }
+
+  @Override
+  public long hashJoinCandidateCost(
+      LogicalOperator probe, LogicalOperator build, List<PropertyExpression> keys) {
+    return estimator.hashJoinCandidateCost(probe, build, keys);
   }
 
   @Override

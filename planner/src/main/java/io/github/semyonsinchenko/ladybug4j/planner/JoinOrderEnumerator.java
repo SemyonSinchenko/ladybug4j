@@ -48,9 +48,10 @@ import java.util.TreeSet;
  *
  * <p>Native iterates hash containers and keeps plans by cost; Ladybug4j visits subgraphs and
  * neighbours in canonical bitset order and delegates retention to a {@link SubgraphPlanRetention}.
- * Native pruning heuristics that depend on selectivity (the filter-inside-chain gate of {@code
- * isNodeSequentialOnPlan}, the packed-extend flag) are not applied; they are cost decisions.
- * Trivial nodes are never joined through their empty scan (see {@link SubqueryGraph}).
+ * A statistics-free retention also seeds the reference plan's steps, which native never offers;
+ * cost-based retention offers no worst-case optimal intersection until the processor executes one.
+ * Packed extensions are not planned; native disables them by default. Trivial nodes are never
+ * joined through their empty scan (see {@link SubqueryGraph}).
  */
 public final class JoinOrderEnumerator {
 
@@ -78,7 +79,7 @@ public final class JoinOrderEnumerator {
   /**
    * Native {@code SubgraphPlans::maxCost} per subgraph, kept only with {@link #lookupEstimates}:
    * the highest cost of a plan retained under a new factorization key. Native never lowers it when
-   * a cheaper plan replaces the costliest one.
+   * a cheaper plan replaces the costliest one. It gates lookup-join and hash-join candidates.
    */
   private final Map<SubqueryGraph, Long> maxCosts = new HashMap<>();
 
@@ -181,8 +182,10 @@ public final class JoinOrderEnumerator {
 
   private EnumeratedPlans run() {
     QueryGraph graph = context.graph();
-    // The reference plan's steps are the first canonical plans of the subgraphs they cover.
-    QueryGraphPlanner.plan(builder, this::add);
+    if (retention.seedsReferencePlan()) {
+      // The reference plan's steps are the first canonical plans of the subgraphs they cover.
+      QueryGraphPlanner.plan(builder, this::add);
+    }
     for (int nodePos = 0; nodePos < graph.nodes().size(); nodePos++) {
       // A correlated optional leg's correlated nodes are bound by one expressions-scan base plan
       // (native planCorrelatedExpressionsScan), never scanned.
@@ -204,7 +207,7 @@ public final class JoinOrderEnumerator {
         planInnerJoin(1, level - 1);
       } else {
         for (int leftLevel = 1; leftLevel <= level / 2; leftLevel++) {
-          if (leftLevel > 1) {
+          if (leftLevel > 1 && retention.offersIntersections()) {
             planWorstCaseOptimalJoin(leftLevel, level - leftLevel);
           }
           planInnerJoin(leftLevel, level - leftLevel);
@@ -239,7 +242,32 @@ public final class JoinOrderEnumerator {
                   + " using a join hint."
               : "Runtime exception: Unable to construct a complete plan for the query graph.");
     }
-    return new EnumeratedPlans(graph, complete.plans(), truncatedPerLevel);
+    return new EnumeratedPlans(graph, complete.plans(), truncatedPerLevel, retainedSubgraphs());
+  }
+
+  private List<EnumeratedPlans.RetainedSubgraph> retainedSubgraphs() {
+    List<EnumeratedPlans.RetainedSubgraph> result = new ArrayList<>();
+    QueryGraph graph = context.graph();
+    for (int level = 0; level < levels.size(); level++) {
+      for (Map.Entry<SubqueryGraph, RetainedPlans> entry : levels.get(level).entrySet()) {
+        SubqueryGraph subgraph = entry.getKey();
+        List<String> nodes = new ArrayList<>();
+        for (int pos = 0; pos < graph.nodes().size(); pos++) {
+          if (subgraph.hasNode(pos)) {
+            nodes.add(graph.nodes().get(pos).uniqueName());
+          }
+        }
+        List<String> rels = new ArrayList<>();
+        for (int pos = 0; pos < graph.rels().size(); pos++) {
+          if (subgraph.hasRel(pos)) {
+            rels.add(graph.rels().get(pos).uniqueName());
+          }
+        }
+        result.add(
+            new EnumeratedPlans.RetainedSubgraph(level, nodes, rels, entry.getValue().plans()));
+      }
+    }
+    return result;
   }
 
   // DP table.
@@ -358,23 +386,31 @@ public final class JoinOrderEnumerator {
   }
 
   /**
-   * Native {@code isNodeSequentialOnPlan} without its selectivity gate: the node is the root scan
-   * or bound by an extension, reached through extensions, flattens, filters, and projections.
+   * Native {@code isNodeSequentialOnPlan}, reached through extensions, flattens, filters, and
+   * projections: the node is the root scan, or it is bound by an extension and a filter sits below
+   * the outermost extension. Without such a filter an extension chain grows with every hop, so
+   * native continues it only through a hash join.
    */
   static boolean isNodeSequential(LogicalOperator plan, NodeExpression node) {
     LogicalOperator current = plan;
     boolean boundByExtend = false;
+    boolean sawExtend = false;
+    boolean filterInsideChain = false;
     while (true) {
       switch (current) {
         case Extend extend -> {
           boundByExtend |= extend.nbrNode().equals(node);
+          sawExtend = true;
           current = extend.child();
         }
         case Flatten flatten -> current = flatten.child();
-        case Filter filter -> current = filter.child();
+        case Filter filter -> {
+          filterInsideChain |= sawExtend;
+          current = filter.child();
+        }
         case Projection projection -> current = projection.child();
         case ScanNodeTable scan -> {
-          return boundByExtend || scan.node().equals(node);
+          return boundByExtend ? filterInsideChain : scan.node().equals(node);
         }
         case NodeLabelFilter _,
             Aggregate _,
@@ -401,8 +437,9 @@ public final class JoinOrderEnumerator {
   }
 
   /**
-   * Native {@code planInnerHashJoin} without cost pruning of the hash joins: every probe/build
-   * pair, after the lookup-join candidates of both orientations for a single join node.
+   * Native {@code planInnerHashJoin}: every probe/build pair, after the lookup-join candidates of
+   * both orientations for a single join node. With estimates, a hash join is offered only when its
+   * candidate cost is below the subgraph's maximum cost, read once before any candidate.
    */
   private void planInnerHashJoin(
       SubqueryGraph subgraph, SubqueryGraph other, List<Integer> joinNodes, boolean flip) {
@@ -424,12 +461,20 @@ public final class JoinOrderEnumerator {
           tryLookupJoin(subgraph, left, right, joinNode, predicates, next, maxCost);
           tryLookupJoin(other, right, left, joinNode, predicates, next, maxCost);
         }
-        addHashJoin(next, left, right, keys, predicates);
-        if (flip) {
+        if (belowMaxCost(left, right, keys, maxCost)) {
+          addHashJoin(next, left, right, keys, predicates);
+        }
+        if (flip && belowMaxCost(right, left, keys, maxCost)) {
           addHashJoin(next, right, left, keys, predicates);
         }
       }
     }
+  }
+
+  private boolean belowMaxCost(
+      LogicalOperator probe, LogicalOperator build, List<PropertyExpression> keys, long maxCost) {
+    return lookupEstimates == null
+        || lookupEstimates.hashJoinCandidateCost(probe, build, keys) < maxCost;
   }
 
   private void addHashJoin(

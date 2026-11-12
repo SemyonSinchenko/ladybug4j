@@ -28,6 +28,11 @@ first-class.
     that no other masker targets. Java resolves mask targets from plan structure, so
     it declines such a masker rather than masking a subset. Close this divergence or
     keep it disclosed.
+  - Make intersections eligible in cost-based enumeration again (follow-up of change
+    124.5). `CostBasedRetention.offersIntersections()` returns false until the processor
+    executes an intersection, so q30 keeps its hash-join closure. Remove that exception
+    together with its sentence in the `optimizer/graph-aware` requirement "Native
+    join-order transitions", and re-verify q30 against native.
 
 ## Non-goals
 

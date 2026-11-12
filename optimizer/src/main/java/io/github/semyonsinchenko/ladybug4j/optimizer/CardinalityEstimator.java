@@ -739,24 +739,13 @@ public final class CardinalityEstimator {
             : estimate(join.probe());
     List<PropertyExpression> keys = join.joinNodeIds();
     long flatBuild = flatKeyCardinality(build, join.build().schema(), keys);
-    long denominator = 1;
-    for (PropertyExpression key : keys) {
-      denominator = saturatingMultiply(denominator, domain(key));
-    }
-    long product = saturatingMultiply(probe.cardinality(), flatBuild);
     // Native appendMarkJoin keeps the probe cardinality and costs the join with no output;
     // CardinalityUpdater estimates a mark join as any hash join.
     boolean plannedMark = mode == Mode.PLANNING && join.joinType() == JoinType.MARK;
     long output =
         recursiveProbe || plannedMark
             ? probe.cardinality()
-            : atLeastOne(
-                product != Long.MAX_VALUE && denominator != Long.MAX_VALUE
-                    ? product / atLeastOne(denominator)
-                    : exactQuotient(
-                        BigInteger.valueOf(probe.cardinality())
-                            .multiply(BigInteger.valueOf(flatBuild)),
-                        domainProduct(keys)));
+            : hashJoinOutput(probe.cardinality(), flatBuild, keys);
     long probeCost =
         recursiveProbe
             ? saturatingMultiply(build.cardinality(), NativeCostModel.RECURSIVE_EXTEND_SOURCE_COST)
@@ -788,6 +777,40 @@ public final class CardinalityEstimator {
       }
     }
     return new Estimate(output, cost, Map.copyOf(multipliers));
+  }
+
+  /** Native {@code estimateHashJoin}: probe times flat build keys over the key domains. */
+  private long hashJoinOutput(long probe, long flatBuild, List<PropertyExpression> keys) {
+    long denominator = 1;
+    for (PropertyExpression key : keys) {
+      denominator = saturatingMultiply(denominator, domain(key));
+    }
+    long product = saturatingMultiply(probe, flatBuild);
+    return atLeastOne(
+        product != Long.MAX_VALUE && denominator != Long.MAX_VALUE
+            ? product / atLeastOne(denominator)
+            : exactQuotient(
+                BigInteger.valueOf(probe).multiply(BigInteger.valueOf(flatBuild)),
+                domainProduct(keys)));
+  }
+
+  /**
+   * Native {@code planInnerHashJoin}'s candidate cost, read before the join is built: {@code
+   * computeHashJoinCost} over the unflattened {@code probe} and {@code build} plans, with the
+   * output estimated on them too. Appending the join flattens the inputs first, so the joined
+   * plan's cost can exceed this one.
+   */
+  public long hashJoinCandidateCost(
+      LogicalOperator probe, LogicalOperator build, List<PropertyExpression> keys) {
+    Estimate probeEstimate = estimate(probe);
+    Estimate buildEstimate = estimate(build);
+    long flatBuild = flatKeyCardinality(buildEstimate, build.schema(), keys);
+    long output = hashJoinOutput(probeEstimate.cardinality(), flatBuild, keys);
+    return add(
+        add(
+            add(add(probeEstimate.cost(), buildEstimate.cost()), probeEstimate.cardinality()),
+            output),
+        saturatingMultiply(BUILD_PENALTY, flatBuild));
   }
 
   /** The probe key group a build group merges into, or {@code null} for a materialized group. */

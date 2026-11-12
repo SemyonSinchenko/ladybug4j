@@ -15,15 +15,16 @@ import java.util.function.BiConsumer;
  * <ol>
  *   <li>scan the first node with its properties;
  *   <li>extend the first relationship with exactly one bound endpoint whose storage direction
- *       allows it, repeatedly (native INL extends continue only from the root scan or an
- *       extend-bound node, so every extension precedes every join);
+ *       allows it, repeatedly, so every extension precedes every join;
  *   <li>join each remaining relationship as its native single-rel scan on its bound endpoints, two
  *       keys closing a cycle;
  *   <li>join each other non-trivial node's properties through its node scan;
  * </ol>
  *
- * with every conjunct filtered where it is first covered. Every step is a native DP transition, so
- * the reference plan is one member of the enumerated join-order space.
+ * with every conjunct filtered where it is first covered. An extension from a node bound by an
+ * unfiltered extension chain is not a native transition (native {@code isNodeSequentialOnPlan}), so
+ * only statistics-free enumeration, which seeds these steps, has the reference plan among its
+ * plans.
  */
 final class QueryGraphPlanner {
 
@@ -35,7 +36,7 @@ final class QueryGraphPlanner {
 
   /**
    * The reference plan, reporting each intermediate plan with the subgraph it covers to {@code
-   * steps}; every step is a native DP transition, which lets the enumerator seed its table.
+   * steps}, which lets a statistics-free enumerator seed its table.
    */
   static LogicalOperator plan(
       PlanBuilder builder, BiConsumer<SubqueryGraph, LogicalOperator> steps) {

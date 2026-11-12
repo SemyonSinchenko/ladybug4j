@@ -13,6 +13,8 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
@@ -45,8 +47,8 @@ import org.junit.jupiter.api.TestFactory;
  * entry and is compared by row count, pairwise-distinct rows, and inclusion in the uncapped entry's
  * rows, since native's choice of rows under a limit without {@code ORDER BY} is not a contract. The
  * {@code order-} queries (change 45) keep native row order and are compared under the order-by tie
- * contract ({@link #assertOrderedResult}). A query still needing an intersect fails at prepare with
- * that operator's diagnostic.
+ * contract ({@link #assertOrderedResult}). A plan forced to hold an intersection fails at mapping
+ * with that operator's diagnostic.
  */
 class NativeOracleTest {
 
@@ -348,24 +350,27 @@ class NativeOracleTest {
   }
 
   @Test
-  void anAggregateQueryExecutesAndTheIntersectQueryStillFailsAtPrepare() {
+  void anAggregateQueryExecutesAndAnIntersectionStillFailsAtMapping() {
     PhysicalPlan q12 = fixture.map(PipelineFixture.benchmarkQuery(12));
     assertEquals(List.of(List.of("0")), render(fixture.executeInAllModes(q12, 4)));
+    // Cost-based join order offers no intersection until change 147, so q30 closes its triangle
+    // through a hash join and runs; the LDBC compatibility suite compares it with native.
+    PhysicalPlan q30 = fixture.map(PipelineFixture.benchmarkQuery(30));
+    assertEquals(1, render(fixture.executeInAllModes(q30, 4)).size());
     // COUNT(DISTINCT c.ID) counts c._ID, so no hash join for c.ID sits above the intersection, as
     // in native v0.22.1: the fragment is the intersection itself.
+    LogicalPlan forced = fixture.optimizeWithIntersection(PipelineFixture.benchmarkQuery(30));
     LogicalOperator intersection =
         PhysicalMappingTest.find(
-            fixture.optimize(PipelineFixture.benchmarkQuery(30)).root(),
-            operator -> operator.type() == LogicalOperatorType.INTERSECT);
+            forced.root(), operator -> operator.type() == LogicalOperatorType.INTERSECT);
     assertNotNull(intersection);
     UnsupportedFeatureException intersect =
         assertThrows(UnsupportedFeatureException.class, () -> fixture.mapFragment(intersection));
     assertEquals("LBJ-processor-intersect", intersect.diagnosticId());
-    UnsupportedFeatureException q30 =
+    UnsupportedFeatureException whole =
         assertThrows(
-            UnsupportedFeatureException.class,
-            () -> fixture.map(PipelineFixture.benchmarkQuery(30)));
-    assertEquals("LBJ-processor-intersect", q30.diagnosticId());
+            UnsupportedFeatureException.class, () -> PhysicalMapper.map(forced, fixture.storage));
+    assertEquals("LBJ-processor-intersect", whole.diagnosticId());
   }
 
   /** Rows rendered as the native value printer renders them; NULL stays null. */

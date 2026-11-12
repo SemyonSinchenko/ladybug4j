@@ -159,10 +159,12 @@ class HashJoinPipelineTest {
     for (PhysicalOperator probe : operators(multiKey, PhysicalOperatorType.HASH_JOIN_PROBE)) {
       String probeText = probe.describe();
       String buildText = probe.children().get(1).describe();
-      if (probeText.contains("keys=[a._ID, o._ID]")) {
+      String keys = probeText.substring(0, probeText.indexOf(']') + 1);
+      if (keys.contains(", ")) {
+        // The cycle closes on two of a, b, and o, whichever the join order leaves last.
         twoKeys = true;
         assertTrue(probeText.contains("key=flat"), probeText);
-        assertTrue(buildText.startsWith("keys=[a._ID, o._ID]"), buildText);
+        assertTrue(buildText.startsWith(keys), buildText);
       }
     }
     assertTrue(twoKeys, multiKey.explain());

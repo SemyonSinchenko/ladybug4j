@@ -33,4 +33,16 @@ public final class CostBasedRetention implements SubgraphPlanRetention {
     }
     return true;
   }
+
+  /** Cost-based enumeration offers only native transitions, as native's DP does. */
+  @Override
+  public boolean seedsReferencePlan() {
+    return false;
+  }
+
+  /** No intersections until the processor executes them (change 147). */
+  @Override
+  public boolean offersIntersections() {
+    return false;
+  }
 }

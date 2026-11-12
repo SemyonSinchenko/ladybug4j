@@ -22,9 +22,16 @@ import io.github.semyonsinchenko.ladybug4j.main.PlannerStatisticsCollector;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
 import io.github.semyonsinchenko.ladybug4j.main.planner.OptimizerFixtureDatabase;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
+import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PassContext;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.planner.CanonicalRetention;
+import io.github.semyonsinchenko.ladybug4j.planner.JoinOrderEnumerator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;
@@ -176,6 +183,56 @@ public final class PipelineFixture implements AutoCloseable {
     BoundStatement statement = bind(query);
     PlannerStatistics statistics = collector.collect(statement);
     return Optimizer.optimize(statement, Optional.of(statistics), statistics.snapshotId()).plan();
+  }
+
+  /**
+   * {@code query} optimized with the first statistics-free join order of its only query graph that
+   * holds a worst-case optimal intersection. Cost-based enumeration offers none until the processor
+   * executes one (change 147), so tests of the intersection's diagnostic force it.
+   */
+  public LogicalPlan optimizeWithIntersection(String query) {
+    BoundStatement statement = bind(query);
+    PlannerStatistics statistics = collector.collect(statement);
+    LogicalOperator graphPlan = null;
+    for (LogicalOperator plan :
+        JoinOrderEnumerator.enumerate(statement, new CanonicalRetention()).getFirst().plans()) {
+      if (PhysicalMappingTest.find(plan, operator -> operator instanceof Intersect) != null) {
+        graphPlan = plan;
+        break;
+      }
+    }
+    if (graphPlan == null) {
+      throw new AssertionError("no enumerated plan of " + query + " holds an intersection");
+    }
+    List<LogicalOperator> forced = List.of(graphPlan);
+    OptimizerPass joinOrder =
+        new OptimizerPass() {
+          @Override
+          public String nativeName() {
+            return "JoinOrder";
+          }
+
+          @Override
+          public boolean isNative() {
+            return false;
+          }
+
+          @Override
+          public Status status() {
+            return Status.IMPLEMENTED;
+          }
+
+          @Override
+          public LogicalOperator apply(LogicalOperator root, PassContext context) {
+            return Planner.assemble(context.statement(), forced).root();
+          }
+        };
+    return Optimizer.optimize(
+            statement,
+            Optional.of(statistics),
+            statistics.snapshotId(),
+            PassSequence.nativeOrder().replace("JoinOrder", joinOrder))
+        .plan();
   }
 
   public PhysicalPlan map(String query) {

@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
@@ -70,6 +71,12 @@ class LookupJoinCandidateTest {
     @Override
     public long cost(LogicalOperator plan) {
       return costs.getOrDefault(plan, 0L);
+    }
+
+    @Override
+    public long hashJoinCandidateCost(
+        LogicalOperator probe, LogicalOperator build, List<PropertyExpression> keys) {
+      return 0;
     }
 
     @Override

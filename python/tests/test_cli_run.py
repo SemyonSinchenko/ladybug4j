@@ -97,9 +97,9 @@ def test_a_syntax_error(tmp_path):
 
 
 def test_an_unsupported_feature(tmp_path):
-    triangle = "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person), (a)-[:knows]->(c) RETURN a.ID, b.ID, c.ID"
-    line = single_error_line(ladybug4j_command(tmp_path, "-c", triangle), 1)
-    assert line.startswith("LBJ-processor-intersect: ")
+    unwind = "UNWIND [1, 2] AS x RETURN x"
+    line = single_error_line(ladybug4j_command(tmp_path, "-c", unwind), 1)
+    assert line.startswith("LBJ-parser-unsupported-clauses: ")
 
 
 def test_a_database_that_cannot_be_opened(tmp_path):

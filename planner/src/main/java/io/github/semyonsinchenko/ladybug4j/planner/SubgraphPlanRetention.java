@@ -37,4 +37,23 @@ public interface SubgraphPlanRetention {
   default boolean isFull(RetainedPlans retained, LogicalOperatorType rootType) {
     return false;
   }
+
+  /**
+   * Whether the enumerator seeds its table with the steps of the statistics-free reference plan, so
+   * the reference join order is among the complete plans. Native never seeds; an extension chain of
+   * the reference plan is not a native transition (see {@link
+   * JoinOrderEnumerator#isNodeSequential}).
+   */
+  default boolean seedsReferencePlan() {
+    return true;
+  }
+
+  /**
+   * Whether the enumerator offers worst-case optimal intersections. Cost-based enumeration does not
+   * until the processor executes an intersection (change 147): native would choose them, but a
+   * chosen intersection would leave the query unsupported where its hash-join closure runs.
+   */
+  default boolean offersIntersections() {
+    return true;
+  }
 }

@@ -19,8 +19,21 @@ import java.util.Set;
  * with ties kept in enumeration order, and the statement is assembled through the public planner
  * assembly. Without usable statistics the planner's reference join order stays. A graph that binds
  * no table keeps its empty result, as native {@code appendEmptyResult} does.
+ *
+ * <p>With the subplan trace on, the trace also lists every retained subplan of every enumerated
+ * query graph with its planning cardinality and cost, for comparing join order with native's.
  */
 final class JoinOrderStep implements OptimizerPass {
+
+  private final boolean traceSubplans;
+
+  JoinOrderStep() {
+    this(false);
+  }
+
+  JoinOrderStep(boolean traceSubplans) {
+    this.traceSubplans = traceSubplans;
+  }
 
   @Override
   public String nativeName() {
@@ -101,7 +114,7 @@ final class JoinOrderStep implements OptimizerPass {
   }
 
   /** Appends the cheapest enumerated plan of each graph, numbering graphs after {@code chosen}. */
-  private static void choose(
+  private void choose(
       PassContext context,
       NativeCostModel model,
       List<LogicalOperator> reference,
@@ -113,6 +126,9 @@ final class JoinOrderStep implements OptimizerPass {
         context.reason("graph " + graph + " binds no table: empty result kept");
         chosen.add(reference.get(graph));
         continue;
+      }
+      if (traceSubplans) {
+        traceSubplans(context, model, graph, plans);
       }
       int best = 0;
       long bestCost = model.cost(plans.plans().getFirst());
@@ -140,6 +156,29 @@ final class JoinOrderStep implements OptimizerPass {
             "graph " + graph + ": enumeration truncated per level " + plans.truncatedPerLevel());
       }
       chosen.add(plan);
+    }
+  }
+
+  private static void traceSubplans(
+      PassContext context, NativeCostModel model, int graph, EnumeratedPlans plans) {
+    for (EnumeratedPlans.RetainedSubgraph subgraph : plans.retained()) {
+      for (LogicalOperator plan : subgraph.plans()) {
+        context.reason(
+            "graph "
+                + graph
+                + " subplan level "
+                + subgraph.level()
+                + " nodes "
+                + subgraph.nodes()
+                + " rels "
+                + subgraph.rels()
+                + ": cardinality "
+                + model.cardinality(plan)
+                + ", cost "
+                + model.cost(plan)
+                + ", "
+                + new LogicalPlan(plan, context.statement().statementResult()).encodeJoin());
+      }
     }
   }
 }

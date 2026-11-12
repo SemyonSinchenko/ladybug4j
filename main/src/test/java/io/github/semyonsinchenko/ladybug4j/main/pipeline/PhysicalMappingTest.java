@@ -341,13 +341,17 @@ class PhysicalMappingTest {
         assertRejectedWithoutSideEffects(
             subtree(1, LogicalOperatorType.SEMI_MASKER), "LBJ-processor-semi-masker");
     assertTrue(masker.getMessage().contains("SEMI_MASKER on"), masker.getMessage());
-    assertRejectedWithoutSideEffects(
-        subtree(30, LogicalOperatorType.INTERSECT), "LBJ-processor-intersect");
+    LogicalOperator intersection =
+        find(
+            fixture.optimizeWithIntersection(PipelineFixture.benchmarkQuery(30)).root(),
+            operator -> operator.type() == LogicalOperatorType.INTERSECT);
+    assertNotNull(intersection);
+    assertRejectedWithoutSideEffects(intersection, "LBJ-processor-intersect");
     // "Aggregate plan rejected": an ordered aggregate above an intersect fails with the intersect's
     // diagnostic, never an aggregate, distinct, or order-by one.
     LogicalOperator orderedAggregate =
         fixture
-            .optimize(
+            .optimizeWithIntersection(
                 "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person), (a)-[:knows]->(c)"
                     + " RETURN a.ID, COUNT(*) AS n ORDER BY n DESC LIMIT 3")
             .root();
