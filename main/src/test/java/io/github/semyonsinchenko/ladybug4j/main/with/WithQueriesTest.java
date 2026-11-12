@@ -32,6 +32,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -238,6 +239,31 @@ class WithQueriesTest {
         List.of(row(6L), row(7L), row(8L)));
     assertRows(
         "MATCH (o:O) WITH o ORDER BY o.id LIMIT 2 RETURN o.name", List.of(row("o0"), row("o1")));
+  }
+
+  /**
+   * A carried aggregate in a later {@code WITH … WHERE} and {@code ORDER BY} reads its column
+   * (change 124.3). Persons {@code a.id < 20} know {@code a+1 .. a+3}. Weighting a multiple of 4
+   * with 4, another even id with 2 and an odd id with 1 gives 4, 7, 6 and 7 per person for {@code
+   * grp} 0 to 3, and each group has five persons.
+   */
+  @Test
+  void carriedAggregateInALaterWhereAndOrderBy() {
+    String query =
+        "MATCH (a:P)-[:K]->(b:P) WHERE a.id < 20 "
+            + "WITH a.grp AS k, SUM(CASE WHEN b.id % 4 = 0 THEN 4 WHEN b.id % 2 = 0 THEN 2 "
+            + "ELSE 1 END) AS s WHERE s >= 30 RETURN k, s ORDER BY s DESC, k";
+    // SUM over INT64 is INT128, as natively.
+    List<List<Object>> expected =
+        List.of(
+            List.of(1L, BigInteger.valueOf(35)),
+            List.of(3L, BigInteger.valueOf(35)),
+            List.of(2L, BigInteger.valueOf(30)));
+    for (CodegenOptions.Mode mode : MODES) {
+      for (int threads : new int[] {1, 3}) {
+        assertEquals(expected, run(query, mode, threads), mode + ", " + threads + " workers");
+      }
+    }
   }
 
   @Test

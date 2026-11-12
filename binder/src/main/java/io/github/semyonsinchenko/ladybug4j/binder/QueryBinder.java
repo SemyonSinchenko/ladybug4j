@@ -161,10 +161,16 @@ final class QueryBinder {
       }
     }
     for (int i = 0; i < parts.size(); i++) {
-      for (MatchBinder.Bound match : matches.get(i)) {
-        requireNoAggregateToEvaluate(match, rewritten.get(i), Optional.empty());
+      Set<String> carried = new HashSet<>();
+      if (i > 0) {
+        for (BoundExpression expression : rewritten.get(i - 1).projectionExpressions()) {
+          carried.add(expression.uniqueName());
+        }
       }
-      requireNoAggregateToEvaluate(null, rewritten.get(i), parts.get(i).predicate());
+      for (MatchBinder.Bound match : matches.get(i)) {
+        requireNoAggregateToEvaluate(match, rewritten.get(i), Optional.empty(), carried);
+      }
+      requireNoAggregateToEvaluate(null, rewritten.get(i), parts.get(i).predicate(), carried);
     }
     List<BoundProjectionBody> bodies = new ArrayList<>();
     List<Optional<BoundExpression>> predicates = new ArrayList<>();
@@ -221,26 +227,31 @@ final class QueryBinder {
    * Native fails while mapping an aggregate it cannot read from a computed column: one in a match
    * predicate, one in an order key of a projection without aggregates, and one in a {@code WITH}
    * predicate that is not one of the part's projected aggregates. A projected aggregate shares its
-   * unique name with the predicate's, which reads the computed column.
+   * unique name with the predicate's, which reads the computed column. {@code carried} holds the
+   * unique names of the previous part's projection: native's expression mapper reads an expression
+   * in scope as a column, so a carried aggregate, or an expression over one, is never evaluated.
    */
   private static void requireNoAggregateToEvaluate(
-      MatchBinder.Bound match, BoundProjectionBody body, Optional<BoundExpression> predicate) {
+      MatchBinder.Bound match,
+      BoundProjectionBody body,
+      Optional<BoundExpression> predicate,
+      Set<String> carried) {
     if (match != null && match.predicate != null) {
-      AggregateFunctionExpression aggregate = firstAggregate(match.predicate, Set.of());
+      AggregateFunctionExpression aggregate = firstAggregate(match.predicate, carried);
       if (aggregate != null) {
         throw new BinderException(AGGREGATE_EVALUATION, aggregate.span());
       }
     }
     if (!body.hasAggregates()) {
       for (BoundExpression key : body.orderByExpressions()) {
-        AggregateFunctionExpression aggregate = firstAggregate(key, Set.of());
+        AggregateFunctionExpression aggregate = firstAggregate(key, carried);
         if (aggregate != null) {
           throw new BinderException(AGGREGATE_EVALUATION, aggregate.span());
         }
       }
     }
     if (predicate.isPresent()) {
-      Set<String> projected = new HashSet<>();
+      Set<String> projected = new HashSet<>(carried);
       for (BoundExpression aggregate : body.aggregateExpressions()) {
         projected.add(aggregate.uniqueName());
       }
@@ -490,11 +501,17 @@ final class QueryBinder {
     throw new BinderException(SKIP_LIMIT_VALUE, rowCount.get().span());
   }
 
-  /** The first aggregate in {@code expression} whose unique name is not in {@code computed}. */
+  /**
+   * The first aggregate in {@code expression} outside every subexpression whose unique name is in
+   * {@code computed}, which is read as a column.
+   */
   private static AggregateFunctionExpression firstAggregate(
       BoundExpression expression, Set<String> computed) {
+    if (computed.contains(expression.uniqueName())) {
+      return null;
+    }
     if (expression instanceof AggregateFunctionExpression aggregate) {
-      return computed.contains(aggregate.uniqueName()) ? null : aggregate;
+      return aggregate;
     }
     for (BoundExpression child : expression.children()) {
       AggregateFunctionExpression found = firstAggregate(child, computed);

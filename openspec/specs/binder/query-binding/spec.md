@@ -303,11 +303,19 @@ Projection binding SHALL identify aggregate expressions, `DISTINCT` aggregate in
 - **THEN** the aggregate's argument is the property, as before the retarget
 
 ### Requirement: Aggregate outside projection
-An aggregate in a `WHERE` predicate or inline property map MUST fail during binding, before planning, with the exact message native `v0.22.1` reports for that query.
+An aggregate in a `WHERE` predicate or inline property map MUST fail during binding, before planning, with the exact message native `v0.22.1` reports for that query. An expression that resolves to an aggregate projected by the previous part, such as its alias, is a carried column and not an aggregate here; an aggregate written again in a later clause gets a fresh unique name and still fails.
 
 #### Scenario: Aggregate in WHERE
 - **WHEN** `MATCH (p:Person) WHERE COUNT(p.ID) > 0 RETURN p.ID` is bound
 - **THEN** binding fails with the native message text recorded by the oracle
+
+#### Scenario: Carried aggregate in a later match predicate
+- **WHEN** `MATCH (a:Person) WITH a, COUNT(*) AS c MATCH (a)-[:knows]->(b:Person) WHERE c > 1 RETURN b.ID` is bound
+- **THEN** it binds, and the predicate reads the first part's projected aggregate column
+
+#### Scenario: Aggregate written again in a later match predicate
+- **WHEN** `MATCH (a:Person) WITH a, COUNT(*) AS c MATCH (a)-[:knows]->(b:Person) WHERE COUNT(*) > 1 RETURN b.ID` is bound
+- **THEN** binding fails with "Cannot evaluate expression with type AGGREGATE_FUNCTION.", as native `v0.22.1` does
 
 ### Requirement: Projection, ordering, and limit
 The bound projection SHALL record items, `DISTINCT`, order keys with direction, and `SKIP`/`LIMIT` as `INT64` literal values. `ORDER BY` SHALL resolve aliases and expressions under native `v0.22.1` scoping rules: after an aggregation or `DISTINCT`, an order key may name an aliased projection item by its alias or by its expression text. A `SKIP`/`LIMIT` that is neither a literal nor a parameter MUST fail with the native message; negative values MUST fail with the native message. A parameter `SKIP`/`LIMIT` SHALL bind to its supplied value under the same checks, with native's message for a value that cannot be evaluated as a row count.
@@ -1100,6 +1108,22 @@ Aggregates, implicit grouping with internal-ID extension of node and relationshi
 #### Scenario: Fresh aggregate in a later projection
 - **WHEN** `MATCH (a:Person)-[:knows]->(b:Person) WITH a, b, COUNT(*) AS c RETURN a.ID, c, COUNT(b)` is bound
 - **THEN** the final part binds a new aggregate `COUNT(b)` grouped by `a.ID` and `c`, as native gives it a fresh unique name
+
+#### Scenario: Carried aggregate in a later ORDER BY
+- **WHEN** `MATCH (a:Person) WITH a, COUNT(*) AS c RETURN a.ID ORDER BY c` is bound
+- **THEN** it binds, and the order key resolves to the first part's projected aggregate column instead of failing with "Cannot evaluate expression with type AGGREGATE_FUNCTION."
+
+#### Scenario: Expression over a carried aggregate
+- **WHEN** `MATCH (a:Person) WITH a, COUNT(*) AS c WITH a, c + 1 AS d RETURN a.ID ORDER BY d` is bound
+- **THEN** it binds, and `d` resolves to the second part's projected column
+
+#### Scenario: Carried aggregate in a later WHERE
+- **WHEN** `MATCH (a:Person) WITH a, COUNT(*) AS c WITH a, c WHERE c > 1 RETURN a.ID` is bound
+- **THEN** it binds, and the predicate reads the carried column
+
+#### Scenario: Aggregate that is not carried
+- **WHEN** `MATCH (a:Person) RETURN a.ID ORDER BY COUNT(*)` is bound
+- **THEN** binding fails with "Cannot evaluate expression with type AGGREGATE_FUNCTION.", as native does
 
 ### Requirement: Carried graph variables are rewritten
 After binding, each non-final part's projected node SHALL be replaced by its internal ID plus the node's properties used in any later part, and each projected relationship by its source and destination internal IDs, its own internal ID, and its used properties, as native `WithClauseProjectionRewriter` does. Constant items SHALL then be removed from a part without `ORDER BY` or aggregates.

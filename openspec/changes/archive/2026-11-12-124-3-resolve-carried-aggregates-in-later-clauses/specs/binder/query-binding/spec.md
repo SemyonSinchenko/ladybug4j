@@ -2,6 +2,21 @@
 
 ## MODIFIED Requirements
 
+### Requirement: Aggregate outside projection
+An aggregate in a `WHERE` predicate or inline property map MUST fail during binding, before planning, with the exact message native `v0.22.1` reports for that query. An expression that resolves to an aggregate projected by the previous part, such as its alias, is a carried column and not an aggregate here; an aggregate written again in a later clause gets a fresh unique name and still fails.
+
+#### Scenario: Aggregate in WHERE
+- **WHEN** `MATCH (p:Person) WHERE COUNT(p.ID) > 0 RETURN p.ID` is bound
+- **THEN** binding fails with the native message text recorded by the oracle
+
+#### Scenario: Carried aggregate in a later match predicate
+- **WHEN** `MATCH (a:Person) WITH a, COUNT(*) AS c MATCH (a)-[:knows]->(b:Person) WHERE c > 1 RETURN b.ID` is bound
+- **THEN** it binds, and the predicate reads the first part's projected aggregate column
+
+#### Scenario: Aggregate written again in a later match predicate
+- **WHEN** `MATCH (a:Person) WITH a, COUNT(*) AS c MATCH (a)-[:knows]->(b:Person) WHERE COUNT(*) > 1 RETURN b.ID` is bound
+- **THEN** binding fails with "Cannot evaluate expression with type AGGREGATE_FUNCTION.", as native `v0.22.1` does
+
 ### Requirement: Aggregation and DISTINCT in WITH
 Aggregates, implicit grouping with internal-ID extension of node and relationship keys, and `DISTINCT` in a `WITH` SHALL bind as in `RETURN`. In a later clause, an expression that is a projected aggregate SHALL resolve to that projected column. An aggregate in the `WITH … WHERE` that is not a projected aggregate MUST fail with the native message recorded in the binder corpus, or with `LBJ-binder-unsupported-expressions` where native accepts it.
 

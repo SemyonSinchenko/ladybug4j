@@ -73,7 +73,9 @@ None.
 ### Modified Capabilities
 
 - `binder/query-binding`: "Aggregation and DISTINCT in WITH" gains scenarios for a carried
-  aggregate used in a later clause.
+  aggregate used in a later clause. "Aggregate outside projection" states that a carried aggregate
+  column is not an aggregate in a later match predicate, while an aggregate written again there
+  still fails as natively.
 
 ## Impact
 

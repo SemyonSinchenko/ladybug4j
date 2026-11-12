@@ -349,6 +349,79 @@ class WithBindingTest {
   }
 
   @Test
+  void carriedAggregateInALaterOrderBy() {
+    List<NormalizedQueryPart> parts =
+        parts("MATCH (a:Person) WITH a, COUNT(*) AS c RETURN a.ID ORDER BY c");
+    String count = parts.get(0).projectionBody().aggregateExpressions().getFirst().uniqueName();
+    BoundProjectionBody last = parts.get(1).projectionBody();
+    assertTrue(last.aggregateExpressions().isEmpty());
+    assertEquals(List.of(count), uniqueNames(last.orderByExpressions()));
+  }
+
+  @Test
+  void carriedAggregateInALaterOrderByOfAnAggregatingPart() {
+    List<NormalizedQueryPart> parts =
+        parts("MATCH (a:Person) WITH a, COUNT(*) AS c RETURN c, COUNT(a) AS n ORDER BY c");
+    String count = parts.get(0).projectionBody().aggregateExpressions().getFirst().uniqueName();
+    assertEquals(List.of(count), uniqueNames(parts.get(1).projectionBody().orderByExpressions()));
+  }
+
+  @Test
+  void expressionOverACarriedAggregate() {
+    List<NormalizedQueryPart> parts =
+        parts("MATCH (a:Person) WITH a, COUNT(*) AS c WITH a, c + 1 AS d RETURN a.ID ORDER BY d");
+    BoundExpression d =
+        parts.get(1).projectionBody().projectionExpressions().stream()
+            .filter(e -> "d".equals(e.alias()))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(
+        List.of(d.uniqueName()), uniqueNames(parts.get(2).projectionBody().orderByExpressions()));
+  }
+
+  @Test
+  void carriedAggregateInALaterWithPredicate() {
+    List<NormalizedQueryPart> parts =
+        parts("MATCH (a:Person) WITH a, COUNT(*) AS c WITH a, c WHERE c > 1 RETURN a.ID");
+    String count = parts.get(0).projectionBody().aggregateExpressions().getFirst().uniqueName();
+    BoundExpression operand =
+        parts.get(1).projectionBodyPredicate().orElseThrow().children().get(0);
+    assertEquals(count, operand.uniqueName());
+    assertTrue(parts.get(1).projectionBody().aggregateExpressions().isEmpty());
+  }
+
+  @Test
+  void carriedAggregateInALaterMatchPredicate() {
+    List<NormalizedQueryPart> parts =
+        parts(
+            "MATCH (a:Person) WITH a, COUNT(*) AS c "
+                + "MATCH (a)-[:knows]->(b:Person) WHERE c > 1 RETURN b.ID");
+    String count = parts.get(0).projectionBody().aggregateExpressions().getFirst().uniqueName();
+    BoundMatchClause match = (BoundMatchClause) parts.get(1).readingClauses().getFirst();
+    assertEquals(count, match.predicate().orElseThrow().children().get(0).uniqueName());
+  }
+
+  @Test
+  void aggregateThatIsNotCarried() {
+    fails(
+        "MATCH (a:Person) RETURN a.ID ORDER BY COUNT(*)",
+        "Cannot evaluate expression with type AGGREGATE_FUNCTION.",
+        "COUNT(*)");
+    // A carried aggregate does not cover a different one in the same later clause.
+    fails(
+        "MATCH (a:Person) WITH a, COUNT(*) AS c MATCH (a)-[:knows]->(b:Person) "
+            + "WHERE c > COUNT(b) RETURN b.ID",
+        "Cannot evaluate expression with type AGGREGATE_FUNCTION.",
+        "COUNT(b)");
+    // Rewritten in a later clause, an aggregate gets a fresh unique name, so native evaluates it.
+    fails(
+        "MATCH (a:Person) WITH a, COUNT(*) AS c MATCH (a)-[:knows]->(b:Person) "
+            + "WHERE COUNT(*) > 1 RETURN b.ID",
+        "Cannot evaluate expression with type AGGREGATE_FUNCTION.",
+        "COUNT(*)");
+  }
+
+  @Test
   void carriedNodeValue() {
     List<NormalizedQueryPart> parts = parts("MATCH (a:Organisation) WITH a RETURN a");
     NodeExpression returned =
