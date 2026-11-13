@@ -150,7 +150,7 @@ final class ListReference {
       case LIST_CREATION, ARRAY_VALUE -> {
         ArgumentAccess access = new ArgumentAccess(a.toArray(new ValueAccess[0]));
         for (int i = 0; i < a.size(); i++) {
-          access.mapRows(i, -1, 0);
+          access.mapRows(i, false, 0);
         }
         ListWriter writer = writer(out, governor, owned);
         ListDefinitions.create(access, writer, 0);
@@ -308,7 +308,7 @@ final class ListReference {
       case STRUCT_PACK -> {
         ArgumentAccess access = new ArgumentAccess(a.toArray(new ValueAccess[0]));
         for (int i = 0; i < a.size(); i++) {
-          access.mapRows(i, -1, 0);
+          access.mapRows(i, false, 0);
         }
         StructWriter writer = new StructWriter(out.layout(), governor);
         owned.add(writer);

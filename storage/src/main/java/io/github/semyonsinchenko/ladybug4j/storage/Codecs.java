@@ -609,6 +609,9 @@ public final class Codecs {
    * and the fields are little-endian, a page is one LSB-first bit stream in which value {@code v}
    * occupies bits {@code [v * bitWidth, (v + 1) * bitWidth)}; the decoder walks that stream with
    * 64-bit little-endian loads and applies the frame of reference from {@link CodecBitpackInfo}.
+   * Whole 32-value chunks decoded into 8-byte slots, or into 4-byte slots at widths up to 32, use
+   * the build-time generated {@code BlockUnpack} routines and then apply the frame of reference in
+   * one tight loop; page edges keep the per-value path.
    */
   private static final class IntegerBitpacking implements Codec {
     private final int bitWidth;
@@ -669,6 +672,64 @@ public final class Codecs {
         long dstByteOffset,
         int dstWidth) {
       long bit = checkedFirstBit(page, offsetInPage, count);
+      if (dstWidth == 8 || (dstWidth == 4 && bitWidth <= 32)) {
+        // Whole 32-value chunks go through the generated block routines; the values before the
+        // first chunk boundary and after the last one take the per-value path.
+        int head = Math.min(count, (32 - (offsetInPage & 31)) & 31);
+        int chunks = (count - head) >>> 5;
+        if (chunks > 0) {
+          decodeValues(page, bit, head, dst, dstByteOffset, dstWidth);
+          long at = dstByteOffset + (long) head * dstWidth;
+          long chunk = ((long) (offsetInPage + head) * bitWidth) >>> 3;
+          long chunkBytes = 4L * bitWidth;
+          for (int c = 0; c < chunks; c++, chunk += chunkBytes, at += 32L * dstWidth) {
+            BlockUnpack.unpack(bitWidth, page, chunk, dst, at, dstWidth);
+          }
+          finishInPlace(dst, dstByteOffset + (long) head * dstWidth, chunks << 5, dstWidth);
+          int done = head + (chunks << 5);
+          decodeValues(
+              page,
+              bit + (long) done * bitWidth,
+              count - done,
+              dst,
+              dstByteOffset + (long) done * dstWidth,
+              dstWidth);
+          return;
+        }
+      }
+      decodeValues(page, bit, count, dst, dstByteOffset, dstWidth);
+    }
+
+    /**
+     * Applies {@link #finish} in place to {@code count} raw block-unpacked values of {@code width}
+     * bytes, in one tight loop; a codec without frame of reference or sign handling whose
+     * destination is its own value width stores the raw values unchanged.
+     */
+    private void finishInPlace(MemorySegment dst, long from, int count, int width) {
+      if (offset == 0 && !hasNegative && width * 8 == 64 - widthShift) {
+        return;
+      }
+      long end = from + (long) count * width;
+      if (width == 8) {
+        for (long at = from; at < end; at += 8) {
+          dst.set(NativeLayouts.LE_LONG, at, finish(dst.get(NativeLayouts.LE_LONG, at)));
+        }
+      } else {
+        for (long at = from; at < end; at += 4) {
+          long raw = dst.get(NativeLayouts.LE_INT, at) & 0xFFFFFFFFL;
+          dst.set(NativeLayouts.LE_INT, at, (int) finish(raw));
+        }
+      }
+    }
+
+    /** The per-value path over {@code count} values from stream bit {@code bit}. */
+    private void decodeValues(
+        MemorySegment page,
+        long bit,
+        int count,
+        MemorySegment dst,
+        long dstByteOffset,
+        int dstWidth) {
       // Values whose 9-byte window stays inside the page take the fast path; only the last few
       // values of a page can need the bounded tail load.
       long fastEndBit = page.byteSize() >= 9 ? (page.byteSize() - 9) * 8 : -1;

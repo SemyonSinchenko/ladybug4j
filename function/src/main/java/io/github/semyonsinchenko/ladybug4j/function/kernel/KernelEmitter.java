@@ -34,7 +34,7 @@ import java.util.List;
 public final class KernelEmitter {
 
   /** The emitter ABI version; part of every fused stage's cache key. */
-  public static final int VERSION = 1;
+  public static final int VERSION = 2;
 
   /** How the definition is rendered. */
   public enum Form {
@@ -174,6 +174,21 @@ public final class KernelEmitter {
       String sink,
       String indent,
       FailureHandler onFailure) {
+    if (validities.stream().allMatch("true"::equals)) {
+      // Every input is known valid, as in a dense loop that applies validity a word at a time:
+      // the definition runs unconditionally, with no validity locals or branch.
+      out.append(indent).append(validity).append(" = true;\n");
+      if (lowBody != null) {
+        arguments(
+            out, form, body, arguments, result + "High", sink, indent, lowBody, result + "Low");
+      } else {
+        arguments(out, form, body, arguments, result, sink, indent, null, null);
+      }
+      if (descriptor.errorBehavior() != ErrorBehavior.NEVER) {
+        failure(out, body, arguments.size(), sink, indent, onFailure);
+      }
+      return;
+    }
     for (int i = 0; i < validities.size(); i++) {
       out.append(indent)
           .append("final boolean v$")

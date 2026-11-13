@@ -56,6 +56,34 @@ class ValidityTest {
   }
 
   @Test
+  void storeWordWritesOnlyMaskedBitsIncludingAPartialLastWord() {
+    Random random = new Random(124_9);
+    try (Arena arena = Arena.ofConfined()) {
+      // 13 bytes: one whole word and a 5-byte last word.
+      MemorySegment bitmap = arena.allocate(13);
+      for (int round = 0; round < 200; round++) {
+        byte[] before = new byte[13];
+        random.nextBytes(before);
+        MemorySegment.copy(before, 0, bitmap, ValueLayout.JAVA_BYTE, 0, 13);
+        int word = random.nextInt(2);
+        long mask = random.nextLong();
+        if (word == 1) {
+          mask &= (1L << 40) - 1;
+        }
+        long bits = random.nextLong();
+        Validity.storeWord(bitmap, word, mask, bits);
+        for (int bit = 0; bit < 13 * 8; bit++) {
+          boolean expected =
+              bit >>> 6 == word && ((mask >>> (bit & 63)) & 1) != 0
+                  ? ((bits >>> (bit & 63)) & 1) != 0
+                  : ((before[bit >>> 3] >>> (bit & 7)) & 1) != 0;
+          assertEquals(expected, Validity.isValid(bitmap, bit), "round " + round + " bit " + bit);
+        }
+      }
+    }
+  }
+
+  @Test
   void fillRangeCoversEmptyAllValidAllNullAndMixedMasks() {
     try (Arena arena = Arena.ofConfined()) {
       MemorySegment validity = bits(arena, 2);

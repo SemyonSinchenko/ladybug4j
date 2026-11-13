@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.common.vector;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import java.lang.foreign.MemorySegment;
 
 /**
@@ -13,10 +14,14 @@ import java.lang.foreign.MemorySegment;
  * <p>Protocol: {@link #beginIndexed(int, int)} or {@link #beginBitmask(int)} returns the writable
  * spare buffer for a row domain; the caller writes little-endian int32 positions or LSB-first int64
  * words into it; {@link #publishIndexed(int)} or {@link #publishBitmask()} validates the written
- * representation in one pass and installs it. Indexed positions must be strictly ascending and
- * inside the row domain; bitmask bits at or above the domain are cleared at publication, so a
- * writer may store whole words without tail masking. A rejected publication leaves the previously
- * published selection installed and observable, and ends the write.
+ * representation in one pass and installs it; {@link #publishTrusted(int)} installs indexed
+ * positions that a generated kernel loop wrote strictly ascending and inside the row domain by
+ * construction, without the per-position pass, except in the {@link
+ * SegmentLifetimeMode#CHECKED_LEASE} mode, where it validates exactly as {@link
+ * #publishIndexed(int)} does. Indexed positions must be strictly ascending and inside the row
+ * domain; bitmask bits at or above the domain are cleared at publication, so a writer may store
+ * whole words without tail masking. A rejected publication leaves the previously published
+ * selection installed and observable, and ends the write.
  *
  * <p>Publication also sets an unflat chunk's row count to the selected count, matching the
  * publication invariant. Caller-installed selections are only read, never written or closed.
@@ -27,13 +32,15 @@ import java.lang.foreign.MemorySegment;
 public final class SelectionWriter {
 
   private final DataChunkState state;
+  private final boolean checked;
   private SelectionForm pendingForm;
   private int pendingDomain;
   private int pendingCapacity;
   private MemorySegment pendingBuffer;
 
-  SelectionWriter(DataChunkState state) {
+  SelectionWriter(DataChunkState state, boolean checked) {
     this.state = state;
+    this.checked = checked;
   }
 
   /**
@@ -81,10 +88,40 @@ public final class SelectionWriter {
    */
   public void publishIndexed(int count) {
     MemorySegment buffer = takePending(SelectionForm.INDEXED);
+    checkCount(count);
+    validatePositions(buffer, count);
+    state.installWrittenSelection(SelectionForm.INDEXED, count, pendingDomain);
+  }
+
+  /**
+   * Installs the first {@code count} written positions as the chunk's selection without
+   * revalidating each position. Only a generated kernel loop that writes each position of its
+   * ascending iteration at most once, inside the row domain, may call it; every other writer uses
+   * {@link #publishIndexed(int)}. The count is still checked against the begun capacity, and in the
+   * {@link SegmentLifetimeMode#CHECKED_LEASE} mode the positions are validated as {@link
+   * #publishIndexed(int)} validates them.
+   *
+   * @throws IllegalStateException if no indexed write was begun
+   * @throws IllegalArgumentException if the count exceeds the begun capacity, or, in the checked
+   *     mode, the written positions are invalid; the previous selection stays installed
+   */
+  public void publishTrusted(int count) {
+    MemorySegment buffer = takePending(SelectionForm.INDEXED);
+    checkCount(count);
+    if (checked) {
+      validatePositions(buffer, count);
+    }
+    state.installWrittenSelection(SelectionForm.INDEXED, count, pendingDomain);
+  }
+
+  private void checkCount(int count) {
     if (count < 0 || count > pendingCapacity) {
       throw new IllegalArgumentException(
           "written count " + count + " exceeds the begun capacity " + pendingCapacity);
     }
+  }
+
+  private void validatePositions(MemorySegment buffer, int count) {
     int previous = -1;
     for (int i = 0; i < count; i++) {
       int position = buffer.get(NativeLayouts.LE_INT, (long) i << 2);
@@ -93,7 +130,6 @@ public final class SelectionWriter {
       }
       previous = position;
     }
-    state.installWrittenSelection(SelectionForm.INDEXED, count, pendingDomain);
   }
 
   /**

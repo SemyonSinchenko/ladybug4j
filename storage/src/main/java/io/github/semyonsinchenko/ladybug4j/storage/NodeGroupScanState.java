@@ -103,10 +103,17 @@ public final class NodeGroupScanState {
    * The page streams one chunked group of this projection may read at once: a value and a null
    * stream per stored column, plus the three dictionary sub-chunks of a string column.
    */
+  /** Whether a slot's values are synthesized or absent rather than read from a stored column. */
+  static boolean synthesized(int columnId) {
+    return columnId == NodeTable.INTERNAL_ID_COLUMN_ID
+        || columnId == NodeTable.UNREAD_ID_COLUMN_ID
+        || columnId == NodeTable.ABSENT_COLUMN_ID;
+  }
+
   int streamCount() {
     int streams = 0;
     for (int columnId : columnIds) {
-      if (columnId == NodeTable.INTERNAL_ID_COLUMN_ID || columnId == NodeTable.ABSENT_COLUMN_ID) {
+      if (synthesized(columnId)) {
         continue;
       }
       streams +=
@@ -140,8 +147,7 @@ public final class NodeGroupScanState {
       return;
     }
     for (int slot = 0; slot < columnIds.length; slot++) {
-      if (columnIds[slot] == NodeTable.INTERNAL_ID_COLUMN_ID
-          || columnIds[slot] == NodeTable.ABSENT_COLUMN_ID) {
+      if (synthesized(columnIds[slot])) {
         continue;
       }
       columns[slot] =

@@ -25,12 +25,12 @@ public final class ArrowSegments {
 
   /**
    * Forms one bounded native segment over {@code buffer}'s live allocation for {@code arena}. The
-   * extracted address is never persisted. A zero-length allocation produces an explicit empty
-   * segment and never touches an address.
+   * extracted address is never persisted. A zero-length allocation produces the native zero-length
+   * {@link MemorySegment#NULL} and never touches an address.
    */
   public static MemorySegment boundedSegment(ArrowBuf buffer, Arena arena) {
     if (buffer.capacity() == 0) {
-      return MemorySegment.ofArray(new byte[0]);
+      return MemorySegment.NULL;
     }
     return MemorySegment.ofAddress(buffer.memoryAddress())
         .reinterpret(buffer.capacity(), arena, null);

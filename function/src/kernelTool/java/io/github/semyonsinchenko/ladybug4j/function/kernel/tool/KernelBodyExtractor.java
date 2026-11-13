@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.function.kernel.tool;
 
 import com.sun.source.tree.AssignmentTree;
+import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.BlockTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
@@ -274,6 +275,10 @@ public final class KernelBodyExtractor {
         throw fail(owner, name, "cannot locate the returned expression");
       }
       String resultText = source.substring((int) start, (int) end);
+      TotalityScanner totality = new TotalityScanner();
+      for (StatementTree statement : statements) {
+        totality.scan(statement, null);
+      }
       bodies.add(
           new Body(
               owner,
@@ -283,7 +288,8 @@ public final class KernelBodyExtractor {
               returnType,
               statementText,
               resultText,
-              sink));
+              sink,
+              !sink && totality.total));
     }
   }
 
@@ -542,6 +548,8 @@ public final class KernelBodyExtractor {
           .append(javaString(body.resultExpression()))
           .append(", ")
           .append(body.fallible())
+          .append(", ")
+          .append(body.total())
           .append("));\n");
     }
     out.append("    return java.util.Map.copyOf(bodies);\n");
@@ -571,7 +579,8 @@ public final class KernelBodyExtractor {
           .append(String.join(",", body.parameterTypes()))
           .append(")->")
           .append(body.returnType())
-          .append(body.fallible() ? " fallible\n" : "\n");
+          .append(body.fallible() ? " fallible" : "")
+          .append(body.total() ? " total\n" : "\n");
       if (!body.statements().isEmpty()) {
         canonical.append(body.statements()).append('\n');
       }
@@ -623,7 +632,73 @@ public final class KernelBodyExtractor {
       String returnType,
       String statements,
       String resultExpression,
-      boolean fallible) {}
+      boolean fallible,
+      boolean total) {}
+
+  /**
+   * The JDK methods a total definition may call: each returns a value for every argument bit
+   * pattern and throws nothing.
+   */
+  private static final Set<String> TOTAL_CALLS =
+      Set.of(
+          "Boolean.compare",
+          "Byte.compare",
+          "Byte.toUnsignedInt",
+          "Byte.toUnsignedLong",
+          "Double.compare",
+          "Double.doubleToRawLongBits",
+          "Double.isNaN",
+          "Float.compare",
+          "Float.floatToRawIntBits",
+          "Float.isNaN",
+          "Integer.compare",
+          "Integer.compareUnsigned",
+          "Integer.toUnsignedLong",
+          "Long.compare",
+          "Long.compareUnsigned",
+          "Math.abs",
+          "Math.max",
+          "Math.min",
+          "Math.multiplyHigh",
+          "Math.rint",
+          "Short.compare",
+          "Short.toUnsignedInt",
+          "Short.toUnsignedLong");
+
+  /**
+   * Decides whether a definition body is total: it uses no integer or floating division or
+   * remainder (whose operand types the scan does not resolve), and calls only {@link #TOTAL_CALLS},
+   * so evaluating it on any bit pattern of its inputs neither throws nor records a failure. Dense
+   * kernel loops read unselected and null lanes only for total definitions.
+   */
+  private static final class TotalityScanner extends TreeScanner<Void, Void> {
+    boolean total = true;
+
+    @Override
+    public Void visitBinary(BinaryTree node, Void unused) {
+      if (node.getKind() == Tree.Kind.DIVIDE || node.getKind() == Tree.Kind.REMAINDER) {
+        total = false;
+      }
+      return super.visitBinary(node, unused);
+    }
+
+    @Override
+    public Void visitCompoundAssignment(CompoundAssignmentTree node, Void unused) {
+      if (node.getKind() == Tree.Kind.DIVIDE_ASSIGNMENT
+          || node.getKind() == Tree.Kind.REMAINDER_ASSIGNMENT) {
+        total = false;
+      }
+      return super.visitCompoundAssignment(node, unused);
+    }
+
+    @Override
+    public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
+      if (!TOTAL_CALLS.contains(node.getMethodSelect().toString())) {
+        total = false;
+      }
+      return super.visitMethodInvocation(node, unused);
+    }
+  }
 
   /** One failure method, used only to pair it with its fallible definition. */
   record Failure(String owner, String method, List<String> parameterTypes) {}

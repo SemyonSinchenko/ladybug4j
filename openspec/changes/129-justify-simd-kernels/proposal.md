@@ -30,7 +30,8 @@ measured crossover data.
   queries through the change 102 runner; a micro win that disappears end to end is
   recorded as such.
 - The output is one decision record per kernel, in `docs/not-for-humans/kernel-decisions.md`
-  (an approved exception; see its `INDEX.md`): either a single flavor (scalar, SWAR or
+  (an approved exception; see its `INDEX.md`), which change 124.9 creates with the record of
+  its Vector API compare kernel; this change continues it: either a single flavor (scalar, SWAR or
   vector), or multi-flavor with a measured crossover table.
 - Kernels that never win are deleted in this change, together with their generated
   templates, and replaced by the winning flavor.

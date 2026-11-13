@@ -118,6 +118,31 @@ public final class Validity {
     return shift == 0 ? low : low >>> shift | high << (64 - shift);
   }
 
+  /**
+   * Writes the bits of {@code bits} that {@code mask} selects into word {@code word} of {@code
+   * bitmap}, bitmap bits {@code 64 * word} to {@code 64 * word + 63}, and preserves every other
+   * bit. A bitmap whose size is not a whole number of words is written byte by byte in its last
+   * word, so a mask may name bits past the bitmap's end only when they are zero. Kernels write
+   * Boolean and validity outputs one word at a time through it.
+   */
+  public static void storeWord(MemorySegment bitmap, int word, long mask, long bits) {
+    long offset = (long) word << 3;
+    long size = bitmap.byteSize();
+    if (offset + 8 <= size) {
+      bitmap.set(WORD, offset, (bitmap.get(WORD, offset) & ~mask) | (bits & mask));
+      return;
+    }
+    for (int i = 0; i < 8; i++) {
+      int byteMask = (int) (mask >>> (i << 3)) & 0xFF;
+      if (byteMask == 0) {
+        continue;
+      }
+      int value = (int) (bits >>> (i << 3)) & byteMask;
+      int old = bitmap.get(ValueLayout.JAVA_BYTE, offset + i) & 0xFF;
+      bitmap.set(ValueLayout.JAVA_BYTE, offset + i, (byte) ((old & ~byteMask) | value));
+    }
+  }
+
   /** Whether every validity bit in {@code [fromBit, toBitExclusive)} is valid. */
   public static boolean allValid(MemorySegment validity, long fromBit, long toBitExclusive) {
     return countSetBits(validity, fromBit, toBitExclusive) == toBitExclusive - fromBit;

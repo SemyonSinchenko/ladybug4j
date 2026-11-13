@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Build-time generated interpreter kernels
-The scalar evaluators SHALL run each scalar overload through a kernel generated at build time from its definition: one class per (operation, physical input types). The kernel SHALL dispatch once per batch on exact batch facts (each operand's flatness and may-have-nulls flag, and the selection form) to a counted loop specialized for them, that reads final local segments with linear addressing, writes Boolean and validity outputs one 64-bit word at a time, and, for a filter, writes the selection in the same pass. The interpreter SHALL contain no hand-written per-operation batch loop.
+The scalar evaluators SHALL run each scalar overload through a kernel generated at build time from its definition: one class per (operation, physical input types). The kernel SHALL dispatch once per batch on exact batch facts (each operand's flatness and may-have-nulls flag, and the selection form) to a loop chosen for them: a counted dense loop that reads final local segments with linear addressing, or, for combinations the generator does not specialize, a per-row loop over the selected positions. Every loop SHALL write Boolean and validity outputs one 64-bit word at a time and, for a Boolean kernel used as a filter, SHALL write the selection in the same pass. The kernel's Javadoc SHALL record which combinations have a dense loop. The interpreter SHALL contain no hand-written per-operation batch loop.
 
 #### Scenario: Interpreter kernels are generated
 - **WHEN** the expression module is built from a clean checkout

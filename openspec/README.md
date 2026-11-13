@@ -50,7 +50,7 @@ Accepted outcomes:
   - No Vector API code in query-specific generated stages (K3 fails); the Vector API only in kernels with a decision record.
   - Janino stays the backend of change 105 (K5 fails as measured); the ClassFile API is re-measured once change 105's emitter exists.
   - Change 105 emits kernel bodies inline (K6 speed criterion, accepted as written).
-  - Execution does not choose a variant per batch: change 107 tiers by run length only, and change 105 emits one flavor (K7 fails).
+  - Execution does not choose a variant by density, statistics, or any estimate: change 107 tiers by run length only (K7 fails). Narrowed by change 124.9 (maintainer decision 2026-11-13): a kernel or fused region may dispatch once per batch on exact batch facts - operand flatness, operand may-have-nulls, and selection form - to loops generated from the same definition.
   - The warm gap to native on LDBC SF0.1 (about 19× at 1 worker, 6× at 4) lies outside expression evaluation; changes 104.1–104.3 take up the per-execution costs it was traced to.
   - H3 holds at `small`: native class C cost follows enumerated paths, not valid ones.
 
@@ -241,6 +241,7 @@ Changes run strictly one at a time, in the order of this table. Numbers are stab
 | 124.7 | new | new | `124-7-compact-distinct-aggregate-state` | M6 expressions and temporal types |
 | 124.8 | new | new | `124-8-scope-execution-memory-to-one-arena` | M6 expressions and temporal types |
 | 124.9 | new | new | `124-9-reshape-kernel-loops` | M6 expressions and temporal types |
+| 124.10 | new | new | `124-10-run-second-performance-checkpoint` | M6 expressions and temporal types |
 | 125 | 114 | 62 | `125-add-interval-type` | M6 expressions and temporal types |
 | 126 | 115 | 96 | `126-add-temporal-functions` | M6 expressions and temporal types |
 | 127 | 116 | new | `127-measure-scan-predicate-gate` | M6 expressions and temporal types |
@@ -291,7 +292,7 @@ Parked (no change exists; reconsider only by maintainer decision): a JGraphT ada
 - Generated classes contain no user text, raw addresses, storage state, or query-buffer ownership.
 - Correctness gates performance. Any mismatched result invalidates the corresponding benchmark sample.
 - Performance claims are relative to native Ladybug `v0.22.1` on the same machine and data, measured through the change 102 runner (Ladybug4j) and the change 103 runner (native) with the exact scope recorded.
-- Vector API kernels and generated-stage coverage exist only with a decision record in `docs/not-for-humans/kernel-decisions.md` (change 129 and later) that shows a measured win over plain Java; multi-flavor kernels select per batch from exact batch facts.
+- Vector API kernels and generated-stage coverage exist only with a decision record in `docs/not-for-humans/kernel-decisions.md` (change 124.9 and later) that shows a measured win over plain Java; multi-flavor kernels select per batch from exact batch facts.
 - Every engine-owned byte that scales with data (pages, operator state, exported results, rebuilt indexes, projected graphs, algorithm state) is leased from the database `MemoryManager`. Spilled state uses Arrow IPC only; there is no object serializer.
 - Cross-cutting facts (types and their support level, native format constants, padding, codecs, limits) live in the human-owned contract surface. Behavioral switches over contract enums and sealed types are exhaustive with no `default`.
 - Semantic behavior is pinned by self-contained unit tests; native-captured expectations are reserved for format, storage, and a small compatibility suite.

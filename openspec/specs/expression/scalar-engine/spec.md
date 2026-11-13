@@ -148,7 +148,7 @@ Evaluating an expression as a filter SHALL keep only rows whose result is valid 
 - **THEN** the selection becomes empty and the filter reports that no row passed
 
 ### Requirement: Selection forms, tails, and slices
-Evaluation SHALL support all, indexed, and bitmask selections, empty batches, partial final batches, and sliced inputs whose window starts at a non-zero base. Results SHALL be defined at every selected position, aligned with the input positions. Unselected positions SHALL NOT be read.
+Evaluation SHALL support all, indexed, and bitmask selections, empty batches, partial final batches, and sliced inputs whose window starts at a non-zero base. Results SHALL be defined at every selected position, aligned with the input positions. Unselected positions of variable-width, offset, or nested inputs SHALL NOT be read. Unselected fixed-width positions within the batch MAY be read only by operations whose definitions cannot fail, and their results SHALL be discarded.
 
 #### Scenario: Selection-form equivalence
 - **WHEN** an expression is evaluated over the same selected rows as an all, an indexed, and a bitmask selection
@@ -161,6 +161,10 @@ Evaluation SHALL support all, indexed, and bitmask selections, empty batches, pa
 #### Scenario: Empty, tail, and sliced batches
 - **WHEN** an expression is evaluated over an empty batch, a batch of one row, a batch one row short of capacity, and a slice with a non-zero base
 - **THEN** each result equals the row reference result
+
+#### Scenario: Unselected fixed-width lanes do not leak
+- **WHEN** an `INT64` comparison is evaluated over a `BITMASK` selection whose unselected positions hold arbitrary values
+- **THEN** the results at the selected positions equal the row reference results, and no unselected position appears in the output selection
 
 ### Requirement: Flat and unflat inputs
 A flat input SHALL be read once at its single selected position and applied to every selected row of the unflat inputs. A result over only flat inputs SHALL be flat. A result over unflat inputs SHALL share their row domain. Unflat inputs from different factorization domains in one expression MUST be rejected when the evaluator is created.

@@ -219,6 +219,10 @@ final class RegionCompilation {
     String source;
     try {
       source = StageEmitter.render(ir, partition, className);
+      if (source.length() > options.maxSourceChars()) {
+        // Over budget with both rows-loop forms: keep only the set-bit loop.
+        source = StageEmitter.render(ir, partition, className, false);
+      }
     } catch (RuntimeException failure) {
       return StageCompiler.Outcome.failed(
           FallbackReason.COMPILE_FAILED,

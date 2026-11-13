@@ -1,6 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.function;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelBodies;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelBody;
 import java.util.List;
 import java.util.Objects;
 
@@ -56,6 +58,25 @@ public record KernelDescriptor(
       throw new IllegalArgumentException(
           "cost, kernel version, and ABI version must be positive: " + implementation);
     }
+  }
+
+  /**
+   * Whether the kernel is total: it reports no error behavior, and every body its definition names
+   * (both words of a 128-bit output) is total in the {@link KernelBody#total()} sense, which the
+   * kernel body extractor decides from the definition's source. Only a total kernel may be
+   * evaluated densely over unselected or null fixed-width lanes, whose results are then discarded.
+   */
+  public boolean total() {
+    if (definition.isNone() || errorBehavior != ErrorBehavior.NEVER) {
+      return false;
+    }
+    if (wideOutput()) {
+      KernelBody low = KernelBodies.body(definition.owner(), definition.method() + "Low");
+      KernelBody high = KernelBodies.body(definition.owner(), definition.method() + "High");
+      return low != null && high != null && low.total() && high.total();
+    }
+    KernelBody body = KernelBodies.body(definition.owner(), definition.method());
+    return body != null && body.total();
   }
 
   /** Whether the output is a 128-bit word pair, computed by a {@code Low} and {@code High} pair. */

@@ -90,6 +90,66 @@ class SelectionWriterTest {
     }
   }
 
+  /**
+   * Change 124.9 "Trusted publication": a generated loop's positions are installed without the
+   * per-position pass and equal the validated publication; the checked lifetime mode validates.
+   */
+  @Test
+  void trustedPublicationEqualsValidatedAndIsCheckedInTheCheckedMode() {
+    int[] survivors = {0, 7, 63, 64, 99};
+    for (boolean validated : new boolean[] {true, false}) {
+      try (MemoryScope scope = MemoryScope.create("trusted", ScopeRole.WORKER)) {
+        DataChunk chunk = DataChunk.create(CAPACITY, governor, scope);
+        chunk.reset(100);
+        SelectionWriter writer = chunk.selectionWriter();
+        MemorySegment positions = writer.beginIndexed(100, 100);
+        for (int i = 0; i < survivors.length; i++) {
+          positions.set(NativeLayouts.LE_INT, (long) i << 2, survivors[i]);
+        }
+        if (validated) {
+          writer.publishIndexed(survivors.length);
+        } else {
+          writer.publishTrusted(survivors.length);
+        }
+        assertArrayEquals(survivors, positions(chunk.state().selection()));
+        assertEquals(survivors.length, chunk.rowCount());
+        chunk.close();
+      }
+    }
+    try (MemoryScope scope = MemoryScope.create("trusted", ScopeRole.WORKER)) {
+      DataChunk chunk = DataChunk.create(CAPACITY, governor, scope);
+      chunk.reset(100);
+      SelectionWriter writer = chunk.selectionWriter();
+      MemorySegment positions = writer.beginIndexed(100, 10);
+      positions.set(NativeLayouts.LE_INT, 0, 5);
+      positions.set(NativeLayouts.LE_INT, 4, 3);
+      // Outside the checked mode the trusted path does not look at the positions...
+      writer.publishTrusted(2);
+      assertEquals(2, chunk.state().selection().selectedCount());
+      // ...but still rejects a count beyond the begun capacity.
+      writer.beginIndexed(100, 10);
+      assertThrows(IllegalArgumentException.class, () -> writer.publishTrusted(11));
+      chunk.close();
+    }
+    MemoryGovernor checked =
+        new MemoryGovernor(
+            Long.MAX_VALUE,
+            new MemoryMetrics(),
+            io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode.CHECKED_LEASE);
+    try (MemoryScope scope = MemoryScope.create("checked", ScopeRole.WORKER)) {
+      DataChunk chunk = DataChunk.create(CAPACITY, checked, scope);
+      chunk.reset(100);
+      SelectionVector installed = chunk.state().selection();
+      SelectionWriter writer = chunk.selectionWriter();
+      MemorySegment positions = writer.beginIndexed(100, 10);
+      positions.set(NativeLayouts.LE_INT, 0, 5);
+      positions.set(NativeLayouts.LE_INT, 4, 3);
+      assertThrows(IllegalArgumentException.class, () -> writer.publishTrusted(2));
+      assertSame(installed, chunk.state().selection());
+      chunk.close();
+    }
+  }
+
   @Test
   void bitmaskPublicationClearsBitsBeyondTheDomain() {
     try (MemoryScope scope = MemoryScope.create("tail", ScopeRole.WORKER)) {

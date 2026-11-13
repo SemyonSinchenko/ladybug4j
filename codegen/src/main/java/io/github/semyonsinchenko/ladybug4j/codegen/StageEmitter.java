@@ -38,9 +38,13 @@ final class StageEmitter {
   /** The guarded CASE that emits a node inside its branch, or -1. */
   private final int[] guardOwner;
 
-  private StageEmitter(StageIR ir, Partition partition) {
+  /** Whether rows runs also get the counted loop for {@code ALL} selections. */
+  private final boolean denseLoops;
+
+  private StageEmitter(StageIR ir, Partition partition, boolean denseLoops) {
     this.ir = ir;
     this.partition = partition;
+    this.denseLoops = denseLoops;
     this.failSlot = new int[ir.nodes().size()];
     int next = 0;
     for (StageIR.Node node : ir.nodes()) {
@@ -71,7 +75,15 @@ final class StageEmitter {
 
   /** Renders the source of class {@code simpleName} in {@link #PACKAGE}. */
   static String render(StageIR ir, Partition partition, String simpleName) {
-    return new StageEmitter(ir, partition).source(simpleName);
+    return render(ir, partition, simpleName, true);
+  }
+
+  /**
+   * Renders the source of class {@code simpleName}; without {@code denseLoops} every rows run has
+   * only its set-bit loop, the form a region over its source budget falls back to.
+   */
+  static String render(StageIR ir, Partition partition, String simpleName, boolean denseLoops) {
+    return new StageEmitter(ir, partition, denseLoops).source(simpleName);
   }
 
   private String source(String simpleName) {
@@ -124,10 +136,14 @@ final class StageEmitter {
   private final class RunWriter {
     private final Partition.Run run;
     private final StringBuilder prelude = new StringBuilder();
-    private final StringBuilder body = new StringBuilder();
+    private StringBuilder body = new StringBuilder();
     private final StringBuilder epilogue = new StringBuilder();
     private final List<Integer> refinedSteps = new ArrayList<>();
     private final Set<Integer> outputs = new LinkedHashSet<>();
+    private final Set<Integer> scratch = new LinkedHashSet<>();
+
+    /** The input column fields the run reads, hoisted into final locals at its entry. */
+    private final Set<String> columns = new LinkedHashSet<>();
 
     RunWriter(Partition.Run run) {
       this.run = run;
@@ -146,16 +162,57 @@ final class StageEmitter {
       }
       StringBuilder method = new StringBuilder();
       method.append("  boolean run").append(run.index()).append("(StageFrame f$) {\n");
+      for (String column : columns) {
+        String field = column.substring(0, column.indexOf('$'));
+        String type =
+            switch (field) {
+              case "base", "flatRow" -> "int";
+              case "mayHaveNulls" -> "boolean";
+              default -> "MemorySegment";
+            };
+        method
+            .append("    final ")
+            .append(type)
+            .append(' ')
+            .append(column)
+            .append(" = f$.")
+            .append(field)
+            .append('[')
+            .append(column.substring(column.indexOf('$') + 1))
+            .append("];\n");
+      }
       method.append(prelude).append(body).append(epilogue);
       method.append("    return true;\n  }\n");
       return method.toString();
     }
 
+    /**
+     * The final local holding frame field {@code field} of input column {@code column} for the run,
+     * so loops read final locals rather than frame arrays.
+     */
+    private String column(String field, int column) {
+      String name = field + "$" + column;
+      columns.add(name);
+      return name;
+    }
+
+    /**
+     * The rows loop over one domain's mask words (change 124.9, design D6). At run entry it
+     * chooses, from the batch's exact selection form, a counted loop over the positions of each
+     * word for an {@code ALL} selection, or the set-bit loop over each word for a sparse one; both
+     * run the same row body. Boolean and validity outputs of the run are built in word locals and
+     * stored once per word, and the output null flag is a local. A region whose source would exceed
+     * its budget with both loops keeps only the set-bit loop.
+     */
     private void rowsLoop() {
       int domain = ir.domainIndex(run.domain());
       body.append("    final long[] mask$ = f$.mask[").append(domain).append("];\n");
       body.append("    final int end$ = f$.end[").append(domain).append("];\n");
       body.append("    final int words$ = (end$ + 63) >>> 6;\n");
+      if (denseLoops) {
+        body.append("    final boolean dense$ = f$.allSelected[").append(domain).append("];\n");
+        body.append("    final int start$ = f$.start[").append(domain).append("];\n");
+      }
       for (StageIR.Event event : run.events()) {
         if (event.action() instanceof StageIR.RefineSelection refine
             && !refinedSteps.contains(refine.step())) {
@@ -164,20 +221,22 @@ final class StageEmitter {
         }
       }
       for (StageIR.Node node : ir.nodes()) {
-        if (partition.runOf(node.id()) == run.index()
-            && partition.storage(node.id()) == Partition.Storage.OUTPUT) {
-          outputs.add(partition.storageIndex(node.id()));
+        if (partition.runOf(node.id()) == run.index() && node.domain() != StageIR.FLAT) {
+          if (partition.storage(node.id()) == Partition.Storage.OUTPUT) {
+            outputs.add(node.id());
+          } else if (partition.storage(node.id()) == Partition.Storage.SCRATCH) {
+            scratch.add(node.id());
+          }
         }
       }
-      for (int output : outputs) {
-        body.append("    final int outWords$").append(output).append(" = (end$ + 63) >>> 6;\n");
+      for (int nodeId : outputs) {
+        int output = partition.storageIndex(nodeId);
+        body.append("    boolean null$").append(output).append(" = false;\n");
         body.append("    for (int i$")
             .append(output)
             .append(" = 0; i$")
             .append(output)
-            .append(" < outWords$")
-            .append(output)
-            .append("; i$")
+            .append(" < words$; i$")
             .append(output)
             .append("++) {\n");
         body.append("      VectorOps.storeWord(f$.outValidity[")
@@ -186,20 +245,61 @@ final class StageEmitter {
             .append(output)
             .append(", 0L);\n    }\n");
       }
+      StringBuilder loopBody = body;
+      body = new StringBuilder();
+      for (StageIR.Event event : run.events()) {
+        event(event, "          ");
+      }
+      String rowBody = body.toString();
+      body = loopBody;
       body.append("    for (int w$ = 0; w$ < words$; w$++) {\n");
       body.append("      long sel$ = mask$[w$];\n");
       body.append("      if (sel$ == 0L) {\n        continue;\n      }\n");
-      body.append("      long bits$ = sel$;\n");
-      body.append("      while (bits$ != 0L) {\n");
-      body.append("        final int lane$ = Long.numberOfTrailingZeros(bits$);\n");
-      body.append("        bits$ &= bits$ - 1L;\n");
-      body.append("        final int row$ = (w$ << 6) + lane$;\n");
-      for (StageIR.Event event : run.events()) {
-        event(event, "        ");
+      for (int nodeId : outputs) {
+        wordLocals(nodeId, "o", partition.storageIndex(nodeId));
       }
-      body.append("      }\n");
+      for (int nodeId : scratch) {
+        wordLocals(nodeId, "s", partition.storageIndex(nodeId));
+      }
+      if (denseLoops) {
+        body.append("      if (dense$) {\n");
+        body.append("        final int hi$ = Math.min(end$, (w$ << 6) + 64);\n");
+        body.append("        for (int row$ = Math.max(start$, w$ << 6); row$ < hi$; row$++) {\n");
+        body.append("          final int lane$ = row$ & 63;\n");
+        body.append(rowBody);
+        body.append("        }\n");
+        body.append("      }\n");
+        // Two guarded blocks rather than an else branch, so a branch-free CASE stays branch-free.
+        body.append("      if (!dense$) {\n");
+      }
+      body.append("        long bits$ = sel$;\n");
+      body.append("        while (bits$ != 0L) {\n");
+      body.append("          final int lane$ = Long.numberOfTrailingZeros(bits$);\n");
+      body.append("          bits$ &= bits$ - 1L;\n");
+      body.append("          final int row$ = (w$ << 6) + lane$;\n");
+      body.append(rowBody);
+      body.append("        }\n");
+      if (denseLoops) {
+        body.append("      }\n");
+      }
+      for (int nodeId : outputs) {
+        wordStores(nodeId, "o", "f$.outValues", "f$.outValidity", partition.storageIndex(nodeId));
+      }
+      for (int nodeId : scratch) {
+        wordStores(
+            nodeId, "s", "f$.scratchValues", "f$.scratchValidity", partition.storageIndex(nodeId));
+      }
       body.append("      mask$[w$] = sel$;\n");
       body.append("    }\n");
+      for (int nodeId : outputs) {
+        int output = partition.storageIndex(nodeId);
+        epilogue
+            .append("    if (null$")
+            .append(output)
+            .append(") {\n      f$.outNulls[")
+            .append(output)
+            .append("] = true;\n    }\n");
+      }
       for (int step : refinedSteps) {
         epilogue
             .append("    f$.stepSelected[")
@@ -216,6 +316,41 @@ final class StageEmitter {
             .append(" == 0L) {\n      f$.droppedStep = ")
             .append(step)
             .append(";\n      return false;\n    }\n");
+      }
+    }
+
+    /** The word locals of a stored node: its validity bits and, for a Boolean, its value bits. */
+    private void wordLocals(int nodeId, String kind, int index) {
+      body.append("      long ").append(kind).append("v$").append(index).append(" = 0L;\n");
+      if (ir.nodes().get(nodeId).physicalType() == PhysicalTypeId.BOOL) {
+        body.append("      long ").append(kind).append("b$").append(index).append(" = 0L;\n");
+      }
+    }
+
+    /**
+     * Stores a word's collected bits once: lanes the loop did not reach stay zero, as the per-row
+     * stores of an all-zero word left them.
+     */
+    private void wordStores(int nodeId, String kind, String values, String validity, int index) {
+      body.append("      VectorOps.storeWord(")
+          .append(validity)
+          .append('[')
+          .append(index)
+          .append("], w$, ")
+          .append(kind)
+          .append("v$")
+          .append(index)
+          .append(");\n");
+      if (ir.nodes().get(nodeId).physicalType() == PhysicalTypeId.BOOL) {
+        body.append("      VectorOps.storeWord(")
+            .append(values)
+            .append('[')
+            .append(index)
+            .append("], w$, ")
+            .append(kind)
+            .append("b$")
+            .append(index)
+            .append(");\n");
       }
     }
 
@@ -518,62 +653,31 @@ final class StageEmitter {
       body.append(indent).append("s$").append(refine.step()).append("++;\n");
     }
 
-    /** Writes a projected node's value and validity where it is computed. */
+    /**
+     * Writes a projected or scratch node's fixed-width value where it is computed, and collects its
+     * validity, and a Boolean's value, into the run's word locals.
+     */
     private void store(
         StageIR.Node node, String result, String valid, String indent, String position) {
       Partition.Storage storage = partition.storage(node.id());
+      String kind;
+      String values;
       if (storage == Partition.Storage.SCRATCH) {
-        int index = partition.storageIndex(node.id());
-        if (wide(node.physicalType())) {
-          body.append(indent)
-              .append("VectorOps.setInt128(f$.scratchValues[")
-              .append(index)
-              .append("], ")
-              .append(position)
-              .append(", ")
-              .append(result)
-              .append("Low, ")
-              .append(result)
-              .append("High);\n");
-        } else if (node.physicalType() == PhysicalTypeId.BOOL) {
-          body.append(indent)
-              .append("VectorOps.setBit(f$.scratchValues[")
-              .append(index)
-              .append("], ")
-              .append(position)
-              .append(", ")
-              .append(result)
-              .append(");\n");
-        } else {
-          body.append(indent)
-              .append("VectorOps.")
-              .append(setter(node))
-              .append("(f$.scratchValues[")
-              .append(index)
-              .append("], ")
-              .append(position)
-              .append(", ")
-              .append(result)
-              .append(");\n");
-        }
-        body.append(indent)
-            .append("VectorOps.setBit(f$.scratchValidity[")
-            .append(index)
-            .append("], ")
-            .append(position)
-            .append(", ")
-            .append(valid)
-            .append(");\n");
+        kind = "s";
+        values = "f$.scratchValues";
+      } else if (storage == Partition.Storage.OUTPUT) {
+        kind = "o";
+        values = "f$.outValues";
+      } else {
         return;
       }
-      if (storage != Partition.Storage.OUTPUT) {
-        return;
-      }
-      int output = partition.storageIndex(node.id());
+      int index = partition.storageIndex(node.id());
       if (wide(node.physicalType())) {
         body.append(indent)
-            .append("VectorOps.setInt128(f$.outValues[")
-            .append(output)
+            .append("VectorOps.setInt128(")
+            .append(values)
+            .append('[')
+            .append(index)
             .append("], ")
             .append(position)
             .append(", ")
@@ -583,19 +687,20 @@ final class StageEmitter {
             .append("High);\n");
       } else if (node.physicalType() == PhysicalTypeId.BOOL) {
         body.append(indent)
-            .append("VectorOps.setBit(f$.outValues[")
-            .append(output)
-            .append("], ")
-            .append(position)
-            .append(", ")
+            .append(kind)
+            .append("b$")
+            .append(index)
+            .append(" |= (")
             .append(result)
-            .append(");\n");
+            .append(" ? 1L : 0L) << lane$;\n");
       } else {
         body.append(indent)
             .append("VectorOps.")
             .append(setter(node))
-            .append("(f$.outValues[")
-            .append(output)
+            .append('(')
+            .append(values)
+            .append('[')
+            .append(index)
             .append("], ")
             .append(position)
             .append(", ")
@@ -603,23 +708,20 @@ final class StageEmitter {
             .append(");\n");
       }
       body.append(indent)
-          .append("VectorOps.setBit(f$.outValidity[")
-          .append(output)
-          .append("], ")
-          .append(position)
-          .append(", ")
+          .append(kind)
+          .append("v$")
+          .append(index)
+          .append(" |= (")
           .append(valid)
-          .append(");\n");
-      body.append(indent)
-          .append("if (!(")
-          .append(valid)
-          .append(")) {\n")
-          .append(indent)
-          .append("  f$.outNulls[")
-          .append(output)
-          .append("] = true;\n")
-          .append(indent)
-          .append("}\n");
+          .append(" ? 1L : 0L) << lane$;\n");
+      if (storage == Partition.Storage.OUTPUT) {
+        body.append(indent)
+            .append("null$")
+            .append(index)
+            .append(" |= !(")
+            .append(valid)
+            .append(");\n");
+      }
     }
 
     // ---------------------------------------------------------------------------------------
@@ -635,9 +737,9 @@ final class StageEmitter {
             arguments.add("0L");
             arguments.add("c$.utf8Length(" + node.slot() + ")");
           } else {
-            String data = "f$.data[" + node.column() + "]";
-            String offsets = "f$.offsets[" + node.column() + "]";
-            String base = "f$.base[" + node.column() + "]";
+            String data = column("data", node.column());
+            String offsets = column("offsets", node.column());
+            String base = column("base", node.column());
             String row = row(node);
             arguments.add(data);
             arguments.add(
@@ -661,9 +763,9 @@ final class StageEmitter {
           }
         }
         case INTERNAL_ID -> {
-          String at = "(long) f$.base[" + node.column() + "] + " + row(node);
-          arguments.add("VectorOps.longAt(f$.tableIds[" + node.column() + "], " + at + ")");
-          arguments.add("VectorOps.longAt(f$.idOffsets[" + node.column() + "], " + at + ")");
+          String at = "(long) " + column("base", node.column()) + " + " + row(node);
+          arguments.add("VectorOps.longAt(" + column("tableIds", node.column()) + ", " + at + ")");
+          arguments.add("VectorOps.longAt(" + column("idOffsets", node.column()) + ", " + at + ")");
         }
         case INT128, UINT128 -> {
           String[] words = words(node);
@@ -689,8 +791,8 @@ final class StageEmitter {
         return new String[] {"c$.longAt(" + node.slot() + ")", "c$.highAt(" + node.slot() + ")"};
       }
       if (node.op() == StageIR.Op.COLUMN) {
-        String data = "f$.data[" + node.column() + "]";
-        String at = "(long) f$.base[" + node.column() + "] + " + row(node);
+        String data = column("data", node.column());
+        String at = "(long) " + column("base", node.column()) + " + " + row(node);
         return new String[] {
           "VectorOps.int128LowAt(" + data + ", " + at + ")",
           "VectorOps.int128HighAt(" + data + ", " + at + ")"
@@ -744,17 +846,18 @@ final class StageEmitter {
       }
       if (node.op() == StageIR.Op.COLUMN) {
         int column = node.column();
-        String at = "(long) f$.base[" + column + "] + " + row(node);
+        String at = "(long) " + column("base", column) + " + " + row(node);
+        String data = column("data", column);
         return switch (node.physicalType()) {
-          case BOOL -> "VectorOps.bit(f$.data[" + column + "], " + at + ")";
-          case INT32 -> "VectorOps.intAt(f$.data[" + column + "], " + at + ")";
-          case INT64 -> "VectorOps.longAt(f$.data[" + column + "], " + at + ")";
-          case UINT64 -> "VectorOps.longAt(f$.data[" + column + "], " + at + ")";
-          case UINT32 -> "VectorOps.intAt(f$.data[" + column + "], " + at + ")";
-          case INT16, UINT16 -> "VectorOps.shortAt(f$.data[" + column + "], " + at + ")";
-          case INT8, UINT8 -> "VectorOps.byteAt(f$.data[" + column + "], " + at + ")";
-          case DOUBLE -> "VectorOps.doubleAt(f$.data[" + column + "], " + at + ")";
-          case FLOAT -> "VectorOps.floatAt(f$.data[" + column + "], " + at + ")";
+          case BOOL -> "VectorOps.bit(" + data + ", " + at + ")";
+          case INT32 -> "VectorOps.intAt(" + data + ", " + at + ")";
+          case INT64 -> "VectorOps.longAt(" + data + ", " + at + ")";
+          case UINT64 -> "VectorOps.longAt(" + data + ", " + at + ")";
+          case UINT32 -> "VectorOps.intAt(" + data + ", " + at + ")";
+          case INT16, UINT16 -> "VectorOps.shortAt(" + data + ", " + at + ")";
+          case INT8, UINT8 -> "VectorOps.byteAt(" + data + ", " + at + ")";
+          case DOUBLE -> "VectorOps.doubleAt(" + data + ", " + at + ")";
+          case FLOAT -> "VectorOps.floatAt(" + data + ", " + at + ")";
           case ANY,
               INT128,
               INTERVAL,
@@ -841,13 +944,13 @@ final class StageEmitter {
       }
       if (node.op() == StageIR.Op.COLUMN) {
         int column = node.column();
-        return "(!f$.mayHaveNulls["
-            + column
-            + "] || VectorOps.bit(f$.validity["
-            + column
-            + "], (long) f$.base["
-            + column
-            + "] + "
+        return "(!"
+            + column("mayHaveNulls", column)
+            + " || VectorOps.bit("
+            + column("validity", column)
+            + ", (long) "
+            + column("base", column)
+            + " + "
             + row(node)
             + "))";
       }
@@ -865,7 +968,7 @@ final class StageEmitter {
     private String row(StageIR.Node node) {
       if (node.domain() == StageIR.FLAT) {
         if (node.op() == StageIR.Op.COLUMN) {
-          return "f$.flatRow[" + node.column() + "]";
+          return column("flatRow", node.column());
         }
         throw new IllegalStateException("flat node is not a column: " + StageIR.name(node));
       }

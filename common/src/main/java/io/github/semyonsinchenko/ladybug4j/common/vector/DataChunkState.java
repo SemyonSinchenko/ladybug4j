@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.common.vector;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import java.lang.foreign.MemorySegment;
 
 /**
@@ -71,7 +72,9 @@ public final class DataChunkState {
     this.capacity = capacity;
     this.scratch = scratch;
     this.spare = spare;
-    this.writer = new SelectionWriter(this);
+    this.writer =
+        new SelectionWriter(
+            this, governor.segmentLifetimeMode() == SegmentLifetimeMode.CHECKED_LEASE);
     this.packedWriter = new PackedSliceWriter(this);
     this.selection = scratch;
     this.governor = governor;

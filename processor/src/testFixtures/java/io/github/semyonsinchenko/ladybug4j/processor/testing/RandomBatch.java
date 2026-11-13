@@ -79,11 +79,13 @@ public final class RandomBatch implements AutoCloseable {
   private final int[] positions;
   private final SelectionForm form;
   private final int rowCount;
+  private final int base;
   private SelectionVector selection;
 
-  private RandomBatch(SelectionForm form, int rowCount, int[] positions) {
+  private RandomBatch(SelectionForm form, int rowCount, int base, int[] positions) {
     this.form = form;
     this.rowCount = rowCount;
+    this.base = base;
     this.positions = positions;
   }
 
@@ -98,7 +100,9 @@ public final class RandomBatch implements AutoCloseable {
       boolean invalidDates,
       MemoryGovernor governor,
       MemoryScope scope) {
-    Random random = new Random(seed);
+    // Sequential seeds give java.util.Random correlated first draws: every seed of 0..199 chose
+    // the same capacity. A multiplicative scramble spreads them over every batch shape.
+    Random random = new Random(seed * 0x9E3779B97F4A7C15L + 0x632BE59BD9B4E019L);
     int[] capacities = {1, 2, 7, 63, 64, 65, 130, 2048};
     int capacity = capacities[random.nextInt(capacities.length)];
     int base = random.nextInt(4) == 0 ? random.nextInt(Math.min(capacity, 9)) : 0;
@@ -114,7 +118,7 @@ public final class RandomBatch implements AutoCloseable {
     SelectionForm form = SelectionForm.values()[random.nextInt(3)];
     double density = new double[] {0.1, 0.5, 0.9, 1.0}[random.nextInt(4)];
     int[] positions = choosePositions(random, form, rowCount, density);
-    RandomBatch batch = new RandomBatch(form, rowCount, positions);
+    RandomBatch batch = new RandomBatch(form, rowCount, base, positions);
     try {
       for (int i = 0; i < positions.length; i++) {
         batch.rows.add(new LinkedHashMap<>());
@@ -171,6 +175,16 @@ public final class RandomBatch implements AutoCloseable {
   /** The selected positions of the unflat chunk, ascending. */
   public int[] positions() {
     return positions.clone();
+  }
+
+  /** The row count of the unflat chunk's domain, selected or not. */
+  public int rowCount() {
+    return rowCount;
+  }
+
+  /** The window base of every unflat vector; non-zero for a sliced, unaligned window. */
+  public int base() {
+    return base;
   }
 
   /** The selection form of the unflat chunk. */

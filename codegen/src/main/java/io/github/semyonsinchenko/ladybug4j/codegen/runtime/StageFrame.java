@@ -12,10 +12,10 @@ import java.util.Arrays;
  *
  * <p>Per input column {@code i}: the component segments, buffer base, may-have-nulls flag, and for
  * a flat input its selected row. Per row domain {@code d}: the working mask words (bit {@code p} is
- * position {@code p}, refined in place by filters) and the loop end (the last selected position
- * plus one). Stage-owned scratch columns, projected outputs at base 0, flat batch values, and
- * per-step results complete it. Every array is allocated once at construction; refreshing allocates
- * nothing.
+ * position {@code p}, refined in place by filters), the loop end (the last selected position plus
+ * one), and for an {@code ALL} selection its start. Stage-owned scratch columns, projected outputs
+ * at base 0, flat batch values, and per-step results complete it. Every array is allocated once at
+ * construction; refreshing allocates nothing.
  *
  * <p>The deferred first-error protocol uses one slot per fallible node, in node order: {@link
  * #errorRow} is the lowest failing row or -1, {@link #errorFailure} the native failure recorded
@@ -33,7 +33,8 @@ import java.util.Arrays;
  */
 public final class StageFrame {
 
-  private static final MemorySegment EMPTY = MemorySegment.ofArray(new byte[0]);
+  /** Unbound segments: the native zero-length segment, so stages see only native segments. */
+  private static final MemorySegment EMPTY = MemorySegment.NULL;
 
   public final MemorySegment[] data;
   public final MemorySegment[] validity;
@@ -46,6 +47,15 @@ public final class StageFrame {
 
   public final long[][] mask;
   public final int[] end;
+
+  /**
+   * Per row domain: whether the selection is {@code ALL}, so every position from {@link #start} to
+   * {@link #end} is selected, and the first selected position; generated rows loops choose their
+   * counted form from it once per batch.
+   */
+  public final boolean[] allSelected;
+
+  public final int[] start;
 
   /** Scratch values: Boolean value words, or {@code INT32} values; validity words beside them. */
   public final MemorySegment[] scratchValues;
@@ -112,6 +122,8 @@ public final class StageFrame {
     flatRow = new int[inputs];
     mask = new long[domains][words];
     end = new int[domains];
+    allSelected = new boolean[domains];
+    start = new int[domains];
     scratchValues = segments(scratch);
     scratchValidity = segments(scratch);
     outValues = segments(outputs);

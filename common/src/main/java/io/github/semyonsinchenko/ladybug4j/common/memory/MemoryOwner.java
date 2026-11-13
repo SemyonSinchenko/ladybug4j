@@ -19,7 +19,7 @@ import org.apache.arrow.memory.BufferAllocator;
  * retained lease or publication retain closes, whichever closes last. All transitions synchronize
  * on one owner state, so no lease or publication retain can be created after closure wins and every
  * allocation is physically released exactly once. Zero-length allocations are owned normally and
- * hand out explicit empty segments.
+ * hand out the native zero-length {@link java.lang.foreign.MemorySegment#NULL}.
  *
  * <p>Segment scoping follows the governor's {@link SegmentLifetimeMode}. In {@code OWNER} mode the
  * owner creates one shared arena and one bounded segment at allocation or adoption, and every lease

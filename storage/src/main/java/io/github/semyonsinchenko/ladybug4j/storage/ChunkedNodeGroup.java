@@ -460,7 +460,9 @@ public final class ChunkedNodeGroup {
   /**
    * Decodes the surviving rows of every projected column into the output chunk vectors. The
    * internal-ID column is written as table-ID and offset struct-of-arrays buffers with no object
-   * per row.
+   * per row: the constant table ID in one pass, and the offsets as {@code start + i} in a counted
+   * loop when the positions are one contiguous run, the common case of a scan without deletions or
+   * filters. An unread internal-ID slot is not written.
    */
   private void decode(
       NodeGroupScanState state,
@@ -470,6 +472,9 @@ public final class ChunkedNodeGroup {
       DataChunk output) {
     for (int slot = 0; slot < state.columns.length; slot++) {
       ValueVector vector = output.vector(slot);
+      if (state.columnIds[slot] == NodeTable.UNREAD_ID_COLUMN_ID) {
+        continue;
+      }
       if (state.columnIds[slot] == NodeTable.INTERNAL_ID_COLUMN_ID) {
         VectorView ids = vector.openWriteView(0, count);
         MemorySegment tableIds = ids.tableIds();
@@ -477,9 +482,19 @@ public final class ChunkedNodeGroup {
         long base = (long) ids.base() << 3;
         long tableId = state.tableId;
         for (int i = 0; i < count; i++) {
-          long at = base + ((long) i << 3);
-          tableIds.set(NativeLayouts.LE_LONG, at, tableId);
-          offsets.set(NativeLayouts.LE_LONG, at, startNodeOffset + positions[i]);
+          tableIds.set(NativeLayouts.LE_LONG, base + ((long) i << 3), tableId);
+        }
+        // Positions are ascending and unique, so a first-to-last span of count - 1 is a run.
+        if (positions[count - 1] - positions[0] == count - 1) {
+          long first = startNodeOffset + positions[0];
+          for (int i = 0; i < count; i++) {
+            offsets.set(NativeLayouts.LE_LONG, base + ((long) i << 3), first + i);
+          }
+        } else {
+          for (int i = 0; i < count; i++) {
+            offsets.set(
+                NativeLayouts.LE_LONG, base + ((long) i << 3), startNodeOffset + positions[i]);
+          }
         }
         continue;
       }

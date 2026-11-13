@@ -46,6 +46,38 @@ class SelectTest {
     }
   }
 
+  /**
+   * Change 124.9 "One-pass filter loop": the generated {@code INT64} less-than kernel over an
+   * unflat column and a flat constant writes the survivors in the pass that computes them, so no
+   * Boolean result vector is written, and a 2048-row batch with a sliced tail agrees with the rows.
+   */
+  @Test
+  void aComparisonFilterWritesTheSurvivorsWithoutABooleanVector() {
+    Long[] values = new Long[2048];
+    for (int i = 0; i < values.length; i++) {
+      values[i] = i % 17 == 0 ? null : (long) ((i * 7919) % 101);
+    }
+    for (int rows : new int[] {0, 1, 63, 2047}) {
+      try (Batch batch = batchOf(values)) {
+        batch.chunk(0).selectAll(rows);
+        ExpressionEvaluator filter =
+            batch.evaluator(
+                call(
+                    "LESS_THAN",
+                    ref(LogicalTypeId.INT64, 0, 0),
+                    literal(LogicalTypeId.INT64, 40L)));
+        boolean any = filter.select(batch.chunk(0));
+        int[] expected =
+            java.util.stream.IntStream.range(0, rows)
+                .filter(i -> values[i] != null && values[i] < 40)
+                .toArray();
+        assertEquals(expected.length > 0, any);
+        assertArrayEquals(expected, TestVectors.positions(batch.chunk(0).state().selection()));
+        assertEquals(0, filter.resultVector().count(), "no Boolean result vector is published");
+      }
+    }
+  }
+
   @Test
   void aFilterThatKeepsNothingEmptiesTheSelectionAndReportsIt() {
     try (Batch batch = batchOf(VALUES)) {

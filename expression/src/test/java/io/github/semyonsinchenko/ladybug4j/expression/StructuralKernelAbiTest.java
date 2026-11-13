@@ -40,16 +40,19 @@ class StructuralKernelAbiTest {
         throw new AssertionError(kernel.getSimpleName() + " declares field " + field);
       }
       assertTrue(Modifier.isFinal(kernel.getModifiers()), kernel.getSimpleName());
-      Method execute =
+      Method run =
           kernel.getMethod(
-              "execute",
+              "run",
               Operand[].class,
               io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector.class,
               io.github.semyonsinchenko.ladybug4j.common.vector.VectorView.class,
+              java.lang.foreign.MemorySegment.class,
+              int.class,
+              RowOutput.class,
               StructuralContext.class,
               SourceRef.class,
               io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink.class);
-      assertEquals(void.class, execute.getReturnType());
+      assertEquals(int.class, run.getReturnType());
     }
   }
 

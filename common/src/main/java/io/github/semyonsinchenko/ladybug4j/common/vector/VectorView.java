@@ -43,7 +43,8 @@ import java.lang.foreign.ValueLayout;
  */
 public final class VectorView {
 
-  private static final MemorySegment EMPTY = MemorySegment.ofArray(new byte[0]);
+  /** Absent components: the native zero-length segment, so views expose only native segments. */
+  private static final MemorySegment EMPTY = MemorySegment.NULL;
 
   static final VectorView[] NO_CHILDREN = new VectorView[0];
 

@@ -6,11 +6,19 @@ Runs on a dedicated instance inside tmux, from the synced repository after provi
     python3 benchmark/harness/remote/checkpoint.py --profile checkpoint-a --results ~/session-124-1-a
     python3 benchmark/harness/remote/checkpoint.py --profile checkpoint-b --results ~/session-124-1-b
     python3 benchmark/harness/remote/checkpoint.py --profile gate-124-8 --results ~/session-124-8
+    python3 benchmark/harness/remote/checkpoint.py --profile gate-124-9 --results ~/session-124-9
 
 The gate-124-8 profile is the AWS gate of change 124.8 (its design "Phase 3"): every cell runs the
 base tree (the commit before the change) and the change, whose default is one region per execution,
 interleaved and
 alternating which runs first, with the /proc/interrupts TLB shootdown count read around each run.
+
+The gate-124-9 profile is the AWS gate of change 124.9 (its design "Phase 3"): HEAD before the
+change against the change, interleaved per cell with the first tree alternating, over the typed
+experiment (types-small all queries at 1 worker and core queries at 4 workers, types-medium core
+queries, interpreted and eager, beside native for the gap), LDBC SF0.1 and SF1 at 1 and 4 workers,
+and the change's Phase 1 JMH cases plus LdbcExecutionBenchmark run from both trees. The warm-up is
+the gate setting below: a 1-worker cell runs on the "four" CPUs so C2 settles on cores of its own.
 
 Each profile is an ordered list of named phases with bounds (design D8). Before each phase, when
 the bounds of the pending phases no longer fit the session bound, items of the profile's drop order
@@ -63,6 +71,17 @@ GATE_TREES = {"base": "30d5479"}
 GATE_MEASURE = ["--warmup-min", "10s", "--warmup-max", "30s", "--runs", "30", "--measure-max",
                 "60s", "--fork-timeout", "900s"]
 GATE_JMH_QUERIES = ["q01", "q03", "q08", "q09", "q17", "q20", "q26"]
+# Change 124.9: HEAD before the change, built as the gate's base tree, and the Phase 1 JMH cases the
+# gate runs from both trees (their sources are copied into the base tree before it builds).
+GATE_124_9_TREES = {"base": "5692753"}
+GATE_124_9_JMH = "KernelLoopBenchmark|CompareToBitmaskBenchmark|BitUnpackBenchmark|IdFillBenchmark"
+GATE_124_9_JMH_SOURCES = [
+    "expression/src/jmh/java/io/github/semyonsinchenko/ladybug4j/expression/KernelLoopBenchmark.java",
+    "expression/src/jmh/java/io/github/semyonsinchenko/ladybug4j/expression/"
+    "CompareToBitmaskBenchmark.java",
+    "storage/src/jmh/java/io/github/semyonsinchenko/ladybug4j/storage/BitUnpackBenchmark.java",
+    "storage/src/jmh/java/io/github/semyonsinchenko/ladybug4j/storage/IdFillBenchmark.java",
+]
 
 # Runner settings (design D8). MEASURE is the change 104.7 setting.
 MEASURE = ["--warmup-min", "10s", "--warmup-max", "30s", "--runs", "30", "--measure-max", "60s",
@@ -88,6 +107,7 @@ EXPECTED = {
     "checkpoint-a": {'build': 20, 'datasets': 10, 'calibration-1': 2, 'shared-cell-1': 6, 'native-sf01': 30, 'head-sf01': 50, 'trees-sf01': 40, 'calibration-2': 2, 'types-small': 70, 'codegen-sf01': 35, 'cold-start': 30, 'jmh-sf01': 45, 'jfr-sf01': 40, 'profile-sf01': 35, 'attribution-sf01': 20, 'load-sf01': 35, 'micro-jmh': 30, 'gc-sf01': 28, 'repeat-a': 13, 'calibration-closing': 2},
     "checkpoint-b": {'build': 15, 'datasets': 90, 'calibration-1': 2, 'shared-cell-1': 6, 'coverage': 45, 'native-sf1': 35, 'head-sf1': 45, 'codegen-sf1': 35, 'calibration-2': 2, 'types-medium': 40, 'lsqb-long': 75, 'load-sf1': 85, 'jfr-sf1': 40, 'jmh-sf1': 25, 'tree-sf1': 15, 'repeat-b': 6, 'calibration-closing': 2},
     "gate-124-8": {'build': 25, 'datasets': 90, 'calibration-1': 2, 'gate-sf01': 100, 'gate-sf1': 140, 'gate-jmh': 75, 'gate-attribution': 40, 'gate-load': 40, 'calibration-closing': 2},
+    "gate-124-9": {'build': 10, 'datasets': 10, 'calibration-1': 2, 'gate-types-small': 110, 'gate-types-medium': 50, 'gate-sf01': 100, 'gate-sf1': 140, 'gate-micro-jmh': 25, 'gate-ldbc-jmh': 50, 'calibration-closing': 2},
 }
 
 PROFILES = {
@@ -129,6 +149,16 @@ PROFILES = {
         "drops": [("gate-load", 60), ("gate-jmh:t4", 35),
                   ("gate-attribution", 60)],
         "trees": GATE_TREES,
+    },
+    "gate-124-9": {
+        "phases": [("build", 60, True), ("datasets", 180, True), ("calibration-1", 25, True),
+                   ("gate-types-small", 150, True), ("gate-types-medium", 70, False),
+                   ("gate-sf01", 150, True), ("gate-sf1", 180, False),
+                   ("gate-micro-jmh", 90, False), ("gate-ldbc-jmh", 110, False),
+                   ("calibration-closing", 15, True)],
+        "tags": [],
+        "drops": [("gate-ldbc-jmh:t4", 40), ("gate-sf1", 180), ("gate-types-medium", 70)],
+        "trees": GATE_124_9_TREES,
     },
 }
 
@@ -465,6 +495,11 @@ class Checkpoint(kit.Session):
             cache = directory / ".build-cache"
             if not cache.exists():
                 cache.symlink_to(DATASETS.parent)
+            if self.profile_name == "gate-124-9":
+                # The Phase 1 cases measure the base tree's loops through the same benchmark code.
+                for source in GATE_124_9_JMH_SOURCES:
+                    (directory / source).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(REPO / source, directory / source)
             built = self.step(f"build-tree-{label}",
                               ["bash", "-c", f"cd {directory} && ./gradlew --no-daemon "
                                "--console=plain :benchmark:fatJarWithBenchmark"], 1800)
@@ -505,6 +540,11 @@ class Checkpoint(kit.Session):
             return
         if self.profile_name == "gate-124-8":
             self.ensure_dataset("ldbc-sf1", python + ["ldbc", "--scale", "1"], 7200)
+            return
+        if self.profile_name == "gate-124-9":
+            self.ensure_dataset("ldbc-sf1", python + ["ldbc", "--scale", "1"], 7200)
+            self.build_types("small")
+            self.build_types("medium")
             return
         self.ensure_dataset("temporal-small", python + ["temporal", "--scale", "small"], 1800)
         if self.profile_name == "checkpoint-a":
@@ -838,7 +878,8 @@ class Checkpoint(kit.Session):
         if base is None:
             self.log(f"{label}: no base tree, skipped")
             return
-        runs = [("base", base, []), ("region", attribution.bench_jar(), [])]
+        change = "change" if self.profile_name == "gate-124-9" else "region"
+        runs = [("base", base, []), (change, attribution.bench_jar(), [])]
         for engine, jar, extra in (runs if order % 2 == 0 else runs[::-1]):
             name = f"{label}-{engine}-t{threads}"
             before = tlb_shootdowns()
@@ -890,6 +931,94 @@ class Checkpoint(kit.Session):
                               runs=50 if self.dry else attribution.RUNS, settings=settings,
                               prefix="gate-attribution")
         attribution.table(out, str(self.jdk / "bin/jfr"))
+
+    # ---- profile gate-124-9: reshaped kernel loops (change 124.9 design "Phase 3") ----
+
+    def gate_types(self, scale: str, out: Path, settings: list[tuple[str, int]]) -> None:
+        """Typed cells: native once, then per (query set, workers) the base tree and the change in
+        interpreted and eager mode, interleaved with the first tree alternating."""
+        db = dataset(f"types-{scale}")
+        if not db.is_file():
+            self.log(f"gate types-{scale}: no dataset, skipped")
+            return
+        base = self.gate_jar()
+        # Typed queries scan 1-10 M rows each; the typed-experiment setting gives every one of
+        # the 202 queries several warm-up seconds, and the 1-worker cells still run on 4 CPUs.
+        options = DRY if self.dry else TYPED
+        for order, (queries, threads) in enumerate(settings):
+            query_file = TYPES_QUERIES / f"types-{scale}{queries}.queries.json"
+            label = f"gate-types-{scale}{queries}"
+            self.native_cell(f"{label}-native-t{threads}", db, query_file, threads, options,
+                             out / f"native{queries}-t{threads}.json", cpus=self.gate_cpus(threads))
+            if base is None:
+                self.log(f"{label}: no base tree, skipped")
+                continue
+            runs = [("base", base), ("change", attribution.bench_jar())]
+            for engine, jar in (runs if order % 2 == 0 else runs[::-1]):
+                for mode in ("interpreted", "eager"):
+                    self.bench(f"{label}-{engine}-{mode}-t{threads}", db, query_file, mode, threads,
+                               options, out / f"{engine}-{mode}{queries}-t{threads}.json", jar=jar,
+                               cpus=self.gate_cpus(threads))
+
+    def phase_gate_types_small(self) -> None:
+        scale = "tiny" if self.dry else "small"
+        settings = [("", 1)] if self.dry else [("", 1), ("-core", 4)]
+        self.gate_types(scale, self.results / "gate-types-small", settings)
+
+    def phase_gate_types_medium(self) -> None:
+        if self.dry:
+            return
+        self.gate_types("medium", self.results / "gate-types-medium", [("-core", 1)])
+
+    def tree_jmh(self, name: str, directory: Path, include: str, params: str, out: Path,
+                 cpus: list[int], database: Path | None, preset: str, timeout: float) -> None:
+        """One JMH run from a tree's own checkout, its run directories copied to `out`."""
+        gradle = ["./gradlew", "--no-daemon", "--console=plain", "jmh", f"-Ppreset={preset}",
+                  f"-Pinclude={include}"]
+        if params:
+            gradle.append(f"-Pparams={params}")
+        if database is not None:
+            gradle.append(f"-PjvmArgsAppend=-Dladybug4j.ldbcDb={database}")
+        perf = directory / "build/perf"
+        before = set(perf.glob("*-jmh")) if perf.is_dir() else set()
+        self.step(name, ["bash", "-c", f"cd {directory} && " + " ".join(
+            "'" + part.replace("'", "'\\''") + "'" for part in gradle)], timeout, cpus=cpus)
+        for run in sorted(set(perf.glob("*-jmh")) - before):
+            shutil.copytree(run, out / run.name, dirs_exist_ok=True)
+
+    def gate_trees(self) -> list[tuple[str, Path]]:
+        trees = [("change", REPO)]
+        base = GATE_124_9_TREES["base"]
+        directory = Path.home() / f"ladybug4j-{base}"
+        if not self.dry and (directory / "build.gradle.kts").is_file():
+            trees.insert(0, ("base", directory))
+        return trees
+
+    def phase_gate_micro_jmh(self) -> None:
+        """The Phase 1 JMH cases from both trees, alternating which runs first."""
+        out = self.results / "gate-micro-jmh"
+        trees = self.gate_trees()
+        include = "KernelLoopBenchmark" if self.dry else GATE_124_9_JMH
+        params = "shape=lt-filter;form=ALL;selectivity=50;nulls=0" if self.dry else ""
+        # The smoke preset over 96 cells per tree; the full preset would take hours per tree.
+        for label, directory in trees:
+            self.tree_jmh(f"gate-micro-jmh-{label}", directory, include, params, out / label,
+                          self.cpus(1), None, "smoke", 1200 if self.dry else 3600)
+
+    def phase_gate_ldbc_jmh(self) -> None:
+        """LdbcExecutionBenchmark, interpreted and eager, from both trees."""
+        out = self.results / "gate-ldbc-jmh"
+        queries = ",".join(GATE_JMH_QUERIES[:1] if self.dry else GATE_JMH_QUERIES)
+        settings = (1,) if self.dry or self.dropped("gate-ldbc-jmh:t4") else (1, 4)
+        trees = self.gate_trees()
+        for order, threads in enumerate(settings):
+            for label, directory in (trees if order % 2 == 0 else trees[::-1]):
+                self.tree_jmh(f"gate-ldbc-jmh-{label}-t{threads}", directory,
+                              "LdbcExecutionBenchmark",
+                              f"query={queries};mode=interpreted,eager;threads={threads}",
+                              out / label / f"t{threads}", self.gate_cpus(threads),
+                              dataset("ldbc-sf0.1"), "smoke" if self.dry else "full",
+                              1800 if self.dry else 7200)
 
     def phase_gate_load(self) -> None:
         """The SF0.1 load cells, base tree against the change with the region."""

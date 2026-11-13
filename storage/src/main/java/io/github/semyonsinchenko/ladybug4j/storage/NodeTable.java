@@ -167,7 +167,7 @@ public final class NodeTable implements NodeTableSource {
   public List<VectorLayout> scanVectorLayouts(int[] columnIds) {
     List<VectorLayout> layouts = new ArrayList<>(columnIds.length);
     for (int columnId : columnIds) {
-      if (columnId == INTERNAL_ID_COLUMN_ID) {
+      if (columnId == INTERNAL_ID_COLUMN_ID || columnId == UNREAD_ID_COLUMN_ID) {
         layouts.add(VectorLayout.internalId());
       } else if (columnId == ABSENT_COLUMN_ID) {
         layouts.add(null);
@@ -345,11 +345,11 @@ public final class NodeTable implements NodeTableSource {
   /**
    * Opens a scan over {@code columnIds} in output order inside {@code snapshot}, which must have
    * been acquired on this table's file. A column id is either a stored column ({@code
-   * 0..columnCount-1}) or {@link #INTERNAL_ID_COLUMN_ID}; duplicates and unknown ids fail before
-   * any page read. {@code predicates} attaches an optional {@link ColumnPredicateSet} to an output
-   * slot (keyed by slot, not column id); {@code semiMask} may be {@code null}. The scan state's
-   * staging page and decode scratch are allocated through {@code governor} and registered in {@code
-   * scope}; the caller closes the returned state.
+   * 0..columnCount-1}), {@link #INTERNAL_ID_COLUMN_ID}, or {@link #UNREAD_ID_COLUMN_ID}; duplicates
+   * and unknown ids fail before any page read. {@code predicates} attaches an optional {@link
+   * ColumnPredicateSet} to an output slot (keyed by slot, not column id); {@code semiMask} may be
+   * {@code null}. The scan state's staging page and decode scratch are allocated through {@code
+   * governor} and registered in {@code scope}; the caller closes the returned state.
    */
   public NodeTableScanState scan(
       ReadSnapshot snapshot,
@@ -389,7 +389,9 @@ public final class NodeTable implements NodeTableSource {
       if (columnId != ABSENT_COLUMN_ID && !seenIds.add(columnId)) {
         throw new FormatException(tableName + ": projection repeats column " + columnId);
       }
-      if (columnId == INTERNAL_ID_COLUMN_ID || columnId == ABSENT_COLUMN_ID) {
+      if (columnId == INTERNAL_ID_COLUMN_ID
+          || columnId == UNREAD_ID_COLUMN_ID
+          || columnId == ABSENT_COLUMN_ID) {
         ids[slot] = columnId;
       } else if (columnId >= 0 && columnId < storedColumns) {
         ids[slot] = columnId;
@@ -406,7 +408,8 @@ public final class NodeTable implements NodeTableSource {
           predicates == null
               ? ColumnPredicateSet.EMPTY
               : predicates.getOrDefault(slot, ColumnPredicateSet.EMPTY);
-      if (!set.isEmpty() && columnId == INTERNAL_ID_COLUMN_ID) {
+      if (!set.isEmpty()
+          && (columnId == INTERNAL_ID_COLUMN_ID || columnId == UNREAD_ID_COLUMN_ID)) {
         throw new FormatException(
             tableName + ": the internal-ID column takes no pushed predicates");
       }

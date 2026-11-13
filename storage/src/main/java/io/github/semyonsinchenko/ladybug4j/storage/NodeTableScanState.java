@@ -56,7 +56,7 @@ public final class NodeTableScanState implements NodeTableScan {
     // Validate every projected stored column's pairing at scan open, before any page read.
     for (int slot = 0; slot < groupState.columnIds.length; slot++) {
       int columnId = groupState.columnIds[slot];
-      if (columnId != NodeTable.INTERNAL_ID_COLUMN_ID && columnId != NodeTable.ABSENT_COLUMN_ID) {
+      if (!NodeGroupScanState.synthesized(columnId)) {
         Column.layoutOf(
             table.columnType(columnId), table.tableName(), columnId, table.columnName(columnId));
       }

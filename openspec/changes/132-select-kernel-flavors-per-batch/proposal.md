@@ -2,6 +2,16 @@
 
 Depends on: 131-evaluate-dictionary-predicates.
 
+## Scope after change 124.9 (maintainer decision 2026-11-13)
+
+Change 124.9 delivers the per-batch dispatch on exact structural facts (operand flatness,
+may-have-nulls, selection form), its forced-combination differential tests, and the generated
+dense and per-row loops. This change keeps only the choice between flavors by measured crossover
+thresholds on exact non-structural facts (selection density, null count, ASCII fact, lengths). Such
+a choice is what the K7 outcome still rejects unless a change 129 decision record shows a
+crossover the static choice loses; the maintainer drops this change when change 129 reports no
+multi-flavor kernel.
+
 ## Why
 
 Change 129 produces crossover tables for kernels where different flavors win on

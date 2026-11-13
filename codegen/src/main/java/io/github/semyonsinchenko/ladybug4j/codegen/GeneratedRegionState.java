@@ -528,6 +528,8 @@ final class GeneratedRegionState implements OperatorLocalState {
       inputSelected[d] = selection.selectedCount();
       int end = selection.lastPosition() + 1;
       frame.end[d] = end;
+      frame.allSelected[d] = selection.form() == SelectionForm.ALL;
+      frame.start[d] = selection.form() == SelectionForm.ALL ? selection.start() : 0;
       buildMask(selection, frame.mask[d], (end + 63) >>> 6);
     }
     for (int i = 0; i < inputs.length; i++) {

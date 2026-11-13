@@ -94,7 +94,7 @@ final class InMemoryNodeTable implements NodeTableSource {
     List<VectorLayout> layouts = new ArrayList<>(columnIds.length);
     for (int columnId : columnIds) {
       layouts.add(
-          columnId == INTERNAL_ID_COLUMN_ID
+          columnId == INTERNAL_ID_COLUMN_ID || columnId == UNREAD_ID_COLUMN_ID
               ? VectorLayout.internalId()
               : columnId == ABSENT_COLUMN_ID ? null : columns[columnId].layout());
     }
@@ -170,7 +170,9 @@ final class InMemoryNodeTable implements NodeTableSource {
     int[] ids = new int[columnIds.size()];
     Set<Integer> seen = new HashSet<>();
     for (int slot = 0; slot < ids.length; slot++) {
-      int columnId = columnIds.get(slot);
+      // An unread internal-ID slot is written like a read one; a source may write its values.
+      int columnId =
+          columnIds.get(slot) == UNREAD_ID_COLUMN_ID ? INTERNAL_ID_COLUMN_ID : columnIds.get(slot);
       if (columnId != ABSENT_COLUMN_ID && !seen.add(columnId)) {
         throw new FormatException(tableName + ": projection repeats column " + columnId);
       }

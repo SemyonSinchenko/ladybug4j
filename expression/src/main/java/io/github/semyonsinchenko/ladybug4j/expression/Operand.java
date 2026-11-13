@@ -9,7 +9,8 @@ import java.lang.foreign.MemorySegment;
 /**
  * One kernel input for the current batch: the child's result view, the row a flat child is read at,
  * and the hoisted null state. A function evaluator owns one operand per child and rebinds it once
- * per batch, so kernels read no ownership or flatness state per row.
+ * per batch; a generated kernel reads these facts once per batch, chooses its loop from them, and
+ * passes the segments, bases, and flat values into the loop as final locals.
  *
  * <p>Lifetime: worker-local, reused for every batch; the view it holds is valid for one batch.
  */
@@ -27,13 +28,7 @@ final class Operand {
   int base;
   boolean mayHaveNulls;
 
-  /**
-   * The input row of result position {@code p} is {@code (p & rowMask) | fixedRow}: an unflat child
-   * has mask {@code -1} and fixed row 0, a flat child mask 0 and its single selected row. The
-   * mapping is branch-free, so per-row code does not test flatness.
-   */
-  int rowMask;
-
+  /** The single selected row of a flat child; zero for an unflat child. */
   int fixedRow;
 
   Operand(ExpressionEvaluator child, ValueAccess access) {
@@ -60,11 +55,9 @@ final class Operand {
       if (fixedRow < 0) {
         throw new IllegalStateException("a flat input selects no row");
       }
-      rowMask = 0;
       lastRow = fixedRow;
     } else {
       fixedRow = 0;
-      rowMask = -1;
       lastRow = lastPosition;
     }
     if (lastRow >= view.count()) {
@@ -76,9 +69,9 @@ final class Operand {
     }
   }
 
-  /** The input row read for result position {@code position}. */
+  /** The input row read for result position {@code position}: the flat row, or the position. */
   int row(int position) {
-    return (position & rowMask) | fixedRow;
+    return flat ? fixedRow : position;
   }
 
   boolean isNull(int row) {

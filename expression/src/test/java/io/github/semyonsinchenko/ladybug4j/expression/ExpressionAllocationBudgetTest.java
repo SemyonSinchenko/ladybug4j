@@ -131,6 +131,19 @@ class ExpressionAllocationBudgetTest {
               false),
           new Case("CONTAINS", call("CONTAINS", STRING, string("-0")), 3, false),
           new Case("TO_DATE", call("TO_DATE", STRING), 2, false),
+          // Change 124.9: one-pass filters, a dense loop (INT64 against a literal) and a per-row
+          // loop (STRING), each writing the survivors without a result view.
+          new Case(
+              "filter INT64 < literal",
+              call("LESS_THAN", INT64, literal(LogicalTypeId.INT64, 7L)),
+              2,
+              true),
+          new Case(
+              "filter STRING >= literal",
+              call("GREATER_THAN_EQUALS", STRING, string("2020-06")),
+              2,
+              true),
+          new Case("INT64 + INT64", call("+", INT64, INT64), 3, false),
           new Case(
               "filter INT64 > literal AND CONTAINS",
               call(

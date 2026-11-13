@@ -1,3 +1,4 @@
+import org.gradle.process.CommandLineArgumentProvider
 import java.time.Duration
 
 plugins {
@@ -30,4 +31,28 @@ tasks.register<JavaExec>("pageAccessProbe") {
     workingDir = projectDir
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     timeout.set(Duration.ofMinutes(10))
+}
+
+// Block bit-unpacking routines are generated at build time from one layout definition
+// (change 124.9, design D8).
+val unpackGen: SourceSet = sourceSets.create("unpackGen")
+
+val generatedBlockUnpack = layout.buildDirectory.dir("generated/sources/unpack/java/main")
+sourceSets["main"].java.srcDir(generatedBlockUnpack)
+
+val generateBlockUnpack =
+    tasks.register<JavaExec>("generateBlockUnpack") {
+        group = "build"
+        description = "Generates the block bit-unpacking routines"
+        classpath = unpackGen.runtimeClasspath
+        mainClass.set("io.github.semyonsinchenko.ladybug4j.storage.BlockUnpackGenerator")
+        argumentProviders.add(CommandLineArgumentProvider {
+            listOf(generatedBlockUnpack.get().asFile.absolutePath)
+        })
+        inputs.files(unpackGen.runtimeClasspath).withPropertyName("generatorClasspath")
+        outputs.dir(generatedBlockUnpack)
+    }
+
+tasks.named<JavaCompile>("compileJava") {
+    dependsOn(generateBlockUnpack)
 }

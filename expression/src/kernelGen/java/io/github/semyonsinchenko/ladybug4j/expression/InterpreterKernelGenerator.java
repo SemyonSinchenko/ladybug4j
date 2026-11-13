@@ -21,9 +21,19 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Generates the interpreter's batch kernels at build time: one class per scalar descriptor, with
- * one loop per selection form that calls the descriptor's definition through {@link KernelEmitter}
- * in {@link Form#CALL} form, plus the {@code GeneratedKernels.lookup} table.
+ * Generates the interpreter's batch kernels at build time: one class per scalar descriptor, plus
+ * the {@code GeneratedKernels.lookup} table. Every loop calls the descriptor's definition through
+ * {@link KernelEmitter} in {@link Form#CALL} form (change 124.9, design D1-D5):
+ *
+ * <ul>
+ *   <li>a kernel over one or two fixed-width or Boolean operands has one dense loop per operand
+ *       flatness combination, chosen once per batch from the batch's exact facts. It walks 64-row
+ *       words with a counted inner loop over linear addresses, builds Boolean and validity results
+ *       in registers, and for a filter writes the survivors in the same pass;
+ *   <li>every kernel has per-row loops over each selection form for the batches no dense loop
+ *       takes, writing Boolean and validity outputs a word at a time through {@link RowOutput};
+ *   <li>a structural kernel that writes through an output writer keeps per-row loops only.
+ * </ul>
  *
  * <p>The output is reproducible: descriptors are visited in registry order and no timestamp is
  * written. The generated sources are build outputs; they are never committed.
@@ -143,6 +153,7 @@ public final class InterpreterKernelGenerator {
     StringBuilder out = new StringBuilder();
     out.append("package ").append(PACKAGE).append(";\n\n");
     out.append("import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;\n");
+    out.append("import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;\n");
     out.append("import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;\n");
     out.append("import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;\n");
     out.append("import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;\n");
@@ -161,11 +172,29 @@ public final class InterpreterKernelGenerator {
           .append(owner)
           .append(";\n");
     }
-    out.append("\n/** Generated batch kernel of ")
+    String writer = writer(descriptor);
+    boolean dense = dense(descriptor);
+    boolean booleanResult = writer == null && descriptor.outputType() == PhysicalTypeId.BOOL;
+    int arity = descriptor.inputTypes().size();
+    out.append("\n/**\n * Generated batch kernel of ")
         .append(descriptor.implementation())
         .append(descriptor.inputTypes())
-        .append(". Do not edit. */\n");
+        .append(". Do not edit.\n *\n * <p>Loops: ")
+        .append(loops(descriptor, writer, dense))
+        .append(".\n */\n");
     out.append("final class ").append(name).append(" implements Kernel {\n\n");
+    if (booleanResult) {
+      out.append("  @Override\n");
+      out.append("  public boolean filters() {\n");
+      out.append("    return true;\n");
+      out.append("  }\n\n");
+    }
+    if (dense) {
+      out.append("  /** Whether the definition is total, so dense loops may read every lane. */\n");
+      out.append("  private static final boolean TOTAL = ")
+          .append(descriptor.total())
+          .append(";\n\n");
+    }
     int constants = descriptor.constants().size();
     StringBuilder constantArguments = new StringBuilder();
     StringBuilder constantParameters = new StringBuilder();
@@ -183,13 +212,24 @@ public final class InterpreterKernelGenerator {
       out.append("  }\n\n");
     }
     out.append("  @Override\n");
-    out.append("  public void execute(\n");
+    out.append("  public int run(\n");
     out.append("      Operand[] operands,\n");
     out.append("      SelectionVector selection,\n");
     out.append("      VectorView out,\n");
+    out.append("      MemorySegment survivors,\n");
+    out.append("      int mode,\n");
+    out.append("      RowOutput rows,\n");
     out.append("      StructuralContext context,\n");
     out.append("      SourceRef source,\n");
     out.append("      ErrorSink errors$) {\n");
+    if (writer != null) {
+      writerLoops(out, constants, constantArguments);
+      out.append("    return 0;\n");
+      out.append("  }\n\n");
+      writerEval(out, descriptor, constantParameters, writer);
+      out.append("}\n");
+      return out.toString();
+    }
     for (int i = 0; i < constants; i++) {
       out.append("    final long constant")
           .append(i)
@@ -197,14 +237,416 @@ public final class InterpreterKernelGenerator {
           .append(i)
           .append(";\n");
     }
+    if (dense) {
+      denseDispatch(out, descriptor, constantArguments);
+    }
+    out.append("    rows.begin(mode, out, survivors, ").append(booleanResult).append(");\n");
+    String call =
+        "eval(operands, position, out, context, source, errors$" + constantArguments + ")";
+    // A fixed-width result is written by eval and starts all valid, so only a null row reaches
+    // the word output; a Boolean result reports every row's value bit.
+    perRowLoops(
+        out,
+        booleanResult
+            ? "rows.add(position, " + call + ");"
+            : "if (" + call + " == 0) {\n            rows.addNull(position);\n          }");
+    out.append("    return rows.finish();\n");
+    out.append("  }\n\n");
+    if (dense) {
+      for (boolean[] flatness : flatnesses(arity)) {
+        denseLoop(out, descriptor, flatness, constantParameters);
+      }
+    }
+    valueEval(out, descriptor, constantParameters, booleanResult);
+    out.append("}\n");
+    return out.toString();
+  }
+
+  /**
+   * Whether the kernel has dense loops: one or two operands and a result of the fixed-width and
+   * Boolean physical types, without structural access, a null rule the dense loops apply word-wise,
+   * and a definition that is total or costs one unit per row. A costlier fallible definition, such
+   * as a decimal rescale or a floating-to-integer cast, spends its time in the definition rather
+   * than the loop and runs only dense over unselected-free batches anyway, so it keeps the per-row
+   * loops and the generated code stays within its size budget (task 2.3). Every other kernel runs
+   * only its per-row loops.
+   */
+  private static boolean dense(KernelDescriptor descriptor) {
+    if (!descriptor.total() && descriptor.costPerRow() > 1) {
+      return false;
+    }
+    if (descriptor.capability() == VectorCapability.STRUCTURAL
+        || descriptor.implementation().isVarLength()
+        || descriptor.inputTypes().isEmpty()
+        || descriptor.inputTypes().size() > 2
+        || !denseType(descriptor.outputType())) {
+      return false;
+    }
+    for (PhysicalTypeId type : descriptor.inputTypes()) {
+      if (!denseType(type)) {
+        return false;
+      }
+    }
+    return switch (descriptor.nullRule()) {
+      case PROPAGATE, THREE_VALUED_AND, THREE_VALUED_OR, NEVER_NULL_INPUT_SENSITIVE -> true;
+      case NEVER_NULL, IGNORE_NULLS -> false;
+    };
+  }
+
+  private static boolean denseType(PhysicalTypeId type) {
+    return switch (type) {
+      case BOOL, INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT -> true;
+      case ANY,
+          INT128,
+          UINT128,
+          INTERVAL,
+          INTERNAL_ID,
+          STRING,
+          ALP_EXCEPTION_FLOAT,
+          ALP_EXCEPTION_DOUBLE,
+          JSON,
+          LIST,
+          ARRAY,
+          STRUCT,
+          POINTER ->
+          false;
+    };
+  }
+
+  /**
+   * The operand flatness combinations with a dense loop: unflat operands, and an unflat left
+   * operand against a flat right one, the shape of a column compared with or combined with a
+   * constant. A flat left operand against an unflat right one is rare and runs the per-row loops,
+   * which keeps the generated code within its size budget (design D1, task 2.3); all-flat operands
+   * make a flat result.
+   */
+  private static List<boolean[]> flatnesses(int arity) {
+    if (arity == 1) {
+      return List.of(new boolean[] {false});
+    }
+    return List.of(new boolean[] {false, false}, new boolean[] {false, true});
+  }
+
+  private static String flatnessName(boolean[] flatness) {
+    StringBuilder name = new StringBuilder();
+    for (boolean flat : flatness) {
+      name.append(flat ? 'F' : 'U');
+    }
+    return name.toString();
+  }
+
+  /** The loops a kernel specializes, recorded in its Javadoc. */
+  private static String loops(KernelDescriptor descriptor, String writer, boolean dense) {
+    if (writer != null) {
+      return "per-row loops for ALL, INDEXED and BITMASK selections, writing through "
+          + writer.substring("context.".length());
+    }
+    StringBuilder loops = new StringBuilder();
+    if (dense) {
+      loops.append("dense word loops for operand flatness ");
+      List<boolean[]> flatnesses = flatnesses(descriptor.inputTypes().size());
+      for (int i = 0; i < flatnesses.size(); i++) {
+        loops.append(i == 0 ? "" : ", ").append(flatnessName(flatnesses.get(i)));
+      }
+      loops
+          .append(" over ")
+          .append(
+              descriptor.total()
+                  ? "ALL and BITMASK selections (total definition)"
+                  : "ALL selections without nulls (fallible definition)")
+          .append("; ");
+    }
+    return loops
+        .append("per-row loops with word-at-a-time output for every other batch")
+        .toString();
+  }
+
+  private static void denseDispatch(
+      StringBuilder out, KernelDescriptor descriptor, StringBuilder constantArguments) {
+    int arity = descriptor.inputTypes().size();
+    StringBuilder nulls = new StringBuilder();
+    StringBuilder operands = new StringBuilder();
+    for (int i = 0; i < arity; i++) {
+      out.append("    final Operand o").append(i).append(" = operands[").append(i).append("];\n");
+      nulls.append(i == 0 ? "" : " || ").append("o").append(i).append(".mayHaveNulls");
+      operands.append("o").append(i).append(", ");
+    }
+    // Every dense loop reads the first operand unflat.
+    out.append("    if (!o0.flat\n        && KernelLoops.dense(selection, TOTAL, ")
+        .append(nulls)
+        .append(", out)) {\n");
+    String arguments =
+        "("
+            + operands
+            + "selection, mode, out, survivors, source, errors$"
+            + constantArguments
+            + ");\n";
+    List<boolean[]> flatnesses = flatnesses(arity);
+    for (int f = flatnesses.size() - 1; f >= 0; f--) {
+      boolean[] flatness = flatnesses.get(f);
+      String condition = null;
+      for (int i = 0; i < arity; i++) {
+        if (flatness[i]) {
+          condition = "o" + i + ".flat";
+        }
+      }
+      if (condition == null) {
+        out.append("      return dense").append(flatnessName(flatness)).append(arguments);
+      } else {
+        out.append("      if (").append(condition).append(") {\n");
+        out.append("        return dense").append(flatnessName(flatness)).append(arguments);
+        out.append("      }\n");
+      }
+    }
+    out.append("    }\n");
+  }
+
+  /** The value of a flat operand at its single row. */
+  private static String flatValue(PhysicalTypeId type, String operand) {
+    String row = "((long) " + operand + ".base + " + operand + ".fixedRow)";
+    if (type == PhysicalTypeId.BOOL) {
+      return "Validity.isValid(" + operand + ".data, " + row + ")";
+    }
+    return operand
+        + ".data.get("
+        + layout(type)
+        + ", "
+        + row
+        + (shift(type) == 0 ? "" : " << " + shift(type))
+        + ")";
+  }
+
+  /**
+   * One dense loop: words of 64 result positions in an outer loop, the word's lanes in a counted
+   * inner loop that reads unflat fixed-width operands at {@code base + (position << k)}, Boolean
+   * operands and validity from one word per operand, and flat operands from final parameters.
+   * Boolean results and validity are built in a register and stored once per word.
+   */
+  private static void denseLoop(
+      StringBuilder out,
+      KernelDescriptor descriptor,
+      boolean[] flatness,
+      StringBuilder constantParameters) {
+    int arity = descriptor.inputTypes().size();
+    PhysicalTypeId output = descriptor.outputType();
+    boolean booleanResult = output == PhysicalTypeId.BOOL;
+    boolean propagate = descriptor.nullRule() == NullRule.PROPAGATE;
+    out.append("  private static int dense").append(flatnessName(flatness)).append("(\n");
+    for (int i = 0; i < arity; i++) {
+      out.append("      Operand o").append(i).append(",\n");
+    }
+    out.append("      SelectionVector selection,\n");
+    out.append("      int mode,\n");
+    out.append("      VectorView out,\n");
+    out.append("      MemorySegment survivors,\n");
+    out.append("      SourceRef source,\n");
+    out.append("      ErrorSink errors$").append(constantParameters).append(") {\n");
+    out.append("    final int from = KernelLoops.denseFrom(selection);\n");
+    out.append("    final int to = KernelLoops.denseTo(selection);\n");
+    out.append("    final MemorySegment words = KernelLoops.selectedWords(selection);\n");
+    for (int i = 0; i < arity; i++) {
+      PhysicalTypeId type = descriptor.inputTypes().get(i);
+      String o = "o" + i;
+      if (flatness[i]) {
+        out.append("    final ")
+            .append(javaType(type))
+            .append(" x")
+            .append(i)
+            .append(" = ")
+            .append(flatValue(type, o))
+            .append(";\n");
+        out.append("    final boolean v")
+            .append(i)
+            .append(" = !")
+            .append(o)
+            .append(".isNull(")
+            .append(o)
+            .append(".fixedRow);\n");
+      } else {
+        out.append("    final MemorySegment d")
+            .append(i)
+            .append(" = ")
+            .append(o)
+            .append(".data;\n");
+        out.append("    final long b").append(i).append(" = ").append(o).append(".base;\n");
+        out.append("    final MemorySegment n")
+            .append(i)
+            .append(" = ")
+            .append(o)
+            .append(".validity;\n");
+        out.append("    final boolean m")
+            .append(i)
+            .append(" = ")
+            .append(o)
+            .append(".mayHaveNulls;\n");
+      }
+    }
+    out.append("    if (to <= from) {\n");
+    out.append("      return 0;\n");
+    out.append("    }\n");
+    out.append("    final boolean result$ = mode == KernelLoops.RESULT;\n");
+    out.append("    final MemorySegment values$ = result$ ? out.data() : null;\n");
+    out.append("    final MemorySegment validity$ = result$ ? out.validity() : null;\n");
+    for (int i = 0; i < arity; i++) {
+      PhysicalTypeId type = descriptor.inputTypes().get(i);
+      if (!flatness[i] && type != PhysicalTypeId.BOOL) {
+        out.append("    final long at")
+            .append(i)
+            .append(" = b")
+            .append(i)
+            .append(shift(type) == 0 ? "" : " << " + shift(type))
+            .append(";\n");
+      }
+      if (flatness[i] && propagate) {
+        out.append("    final long f").append(i).append(" = v").append(i).append(" ? -1L : 0L;\n");
+      }
+    }
+    out.append("    int kept$ = 0;\n");
+    out.append("    long nulls$ = 0L;\n");
+    out.append("    final int last$ = (to - 1) >>> 6;\n");
+    out.append("    for (int w = from >>> 6; w <= last$; w++) {\n");
+    out.append("      final int lo = Math.max(from, w << 6);\n");
+    out.append("      final int hi = Math.min(to, (w << 6) + 64);\n");
+    out.append(
+        "      final long selected$ = KernelLoops.selected(words, w, KernelLoops.lanes(lo,"
+            + " hi));\n");
+    out.append("      if (selected$ == 0L) {\n");
+    out.append("        continue;\n");
+    out.append("      }\n");
+    StringBuilder validWord = new StringBuilder();
+    for (int i = 0; i < arity; i++) {
+      PhysicalTypeId type = descriptor.inputTypes().get(i);
+      if (flatness[i]) {
+        validWord.append(validWord.isEmpty() ? "" : " & ").append("f").append(i);
+        continue;
+      }
+      out.append("      final long w")
+          .append(i)
+          .append(" = KernelLoops.validityWord(n")
+          .append(i)
+          .append(", b")
+          .append(i)
+          .append(", m")
+          .append(i)
+          .append(", w);\n");
+      if (type == PhysicalTypeId.BOOL) {
+        out.append("      final long e")
+            .append(i)
+            .append(" = KernelLoops.word(d")
+            .append(i)
+            .append(", b")
+            .append(i)
+            .append(", w);\n");
+      }
+      validWord.append(validWord.isEmpty() ? "" : " & ").append("w").append(i);
+    }
+    if (propagate) {
+      out.append("      final long valid$ = ").append(validWord).append(";\n");
+    } else {
+      out.append("      long valid$ = 0L;\n");
+    }
+    out.append("      long bits$ = 0L;\n");
+    out.append("      for (int position = lo; position < hi; position++) {\n");
+    List<String> arguments = new ArrayList<>();
+    List<String> validities = new ArrayList<>();
+    for (int i = 0; i < arity; i++) {
+      PhysicalTypeId type = descriptor.inputTypes().get(i);
+      if (flatness[i]) {
+        arguments.add("x" + i);
+        validities.add(propagate ? "true" : "v" + i);
+        continue;
+      }
+      if (type == PhysicalTypeId.BOOL) {
+        out.append("        final boolean p")
+            .append(i)
+            .append(" = ((e")
+            .append(i)
+            .append(" >>> position) & 1L) != 0;\n");
+      } else {
+        out.append("        final ")
+            .append(javaType(type))
+            .append(" p")
+            .append(i)
+            .append(" = d")
+            .append(i)
+            .append(".get(")
+            .append(layout(type))
+            .append(", at")
+            .append(i)
+            .append(" + ((long) position")
+            .append(shift(type) == 0 ? "" : " << " + shift(type))
+            .append("));\n");
+      }
+      arguments.add("p" + i);
+      validities.add(propagate ? "true" : "((w" + i + " >>> position) & 1L) != 0");
+    }
+    for (int i = 0; i < descriptor.constants().size(); i++) {
+      arguments.add("constant" + i);
+    }
+    if (descriptor.nullRule() == NullRule.NEVER_NULL_INPUT_SENSITIVE) {
+      arguments.clear();
+      arguments.addAll(validities);
+    }
+    String resultType = resultType(output);
+    out.append("        ")
+        .append(resultType)
+        .append(" result = ")
+        .append(defaultValue(resultType))
+        .append(";\n");
+    out.append("        boolean valid = false;\n");
+    out.append(
+        KernelEmitter.render(
+            Form.CALL,
+            descriptor,
+            arguments,
+            validities,
+            "result",
+            "valid",
+            "errors$",
+            "        ",
+            failureHandler()));
+    if (booleanResult) {
+      out.append("        bits$ |= (result ? 1L : 0L) << position;\n");
+    } else {
+      out.append("        values$.set(")
+          .append(layout(output))
+          .append(", (long) position")
+          .append(shift(output) == 0 ? "" : " << " + shift(output))
+          .append(", result);\n");
+    }
+    if (!propagate) {
+      out.append("        valid$ |= (valid ? 1L : 0L) << position;\n");
+    }
+    out.append("      }\n");
+    out.append("      nulls$ |= selected$ & ~valid$;\n");
+    out.append("      kept$ =\n");
+    out.append("          KernelLoops.finishWord(\n");
+    out.append("              mode,\n");
+    out.append("              kept$,\n");
+    out.append("              w,\n");
+    out.append("              lo,\n");
+    out.append("              hi,\n");
+    out.append("              selected$,\n");
+    out.append("              bits$,\n");
+    out.append("              valid$,\n");
+    out.append("              ").append(booleanResult ? "values$" : "null").append(",\n");
+    out.append("              validity$,\n");
+    out.append("              survivors);\n");
+    out.append("    }\n");
+    out.append("    if (result$ && nulls$ != 0L) {\n");
+    out.append("      out.declareMayHaveNulls();\n");
+    out.append("    }\n");
+    out.append("    return kept$;\n");
+    out.append("  }\n\n");
+  }
+
+  /** The per-row loops over each selection form; {@code statement} handles one position. */
+  private static void perRowLoops(StringBuilder out, String statement) {
     out.append("    switch (selection.form()) {\n");
     out.append("      case ALL -> {\n");
     out.append("        final int end = selection.start() + selection.count();\n");
     out.append("        for (int position = selection.start(); position < end; position++) {\n");
-    out.append(
-        "          eval(operands, position, out, context, source, errors$"
-            + constantArguments
-            + ");\n");
+    out.append("          ").append(statement).append('\n');
     out.append("        }\n");
     out.append("      }\n");
     out.append("      case INDEXED -> {\n");
@@ -212,10 +654,8 @@ public final class InterpreterKernelGenerator {
     out.append("        final int count = (int) selection.selectedCount();\n");
     out.append("        for (int i = 0; i < count; i++) {\n");
     out.append(
-        "          eval(operands, positions.get(NativeLayouts.LE_INT, (long) i << 2), out,"
-            + " context, source, errors$"
-            + constantArguments
-            + ");\n");
+        "          final int position = positions.get(NativeLayouts.LE_INT, (long) i << 2);\n");
+    out.append("          ").append(statement).append('\n');
     out.append("        }\n");
     out.append("      }\n");
     out.append("      case BITMASK -> {\n");
@@ -226,24 +666,51 @@ public final class InterpreterKernelGenerator {
     out.append("          while (word != 0) {\n");
     out.append("            final int position = (w << 6) + Long.numberOfTrailingZeros(word);\n");
     out.append("            word &= word - 1;\n");
-    out.append(
-        "            eval(operands, position, out, context, source, errors$"
-            + constantArguments
-            + ");\n");
+    out.append("            ").append(statement).append('\n');
     out.append("          }\n");
     out.append("        }\n");
     out.append("      }\n");
     out.append("    }\n");
-    out.append("  }\n\n");
-    out.append("  private static void eval(\n");
-    out.append("      Operand[] operands,\n");
-    out.append("      int position,\n");
-    out.append("      VectorView out,\n");
-    out.append("      StructuralContext context,\n");
-    out.append("      SourceRef source,\n");
-    out.append("      ErrorSink errors$").append(constantParameters).append(") {\n");
-    List<String> arguments = new ArrayList<>();
-    List<String> validities = new ArrayList<>();
+  }
+
+  private static void writerLoops(
+      StringBuilder out, int constants, StringBuilder constantArguments) {
+    for (int i = 0; i < constants; i++) {
+      out.append("    final long constant")
+          .append(i)
+          .append(" = this.constant")
+          .append(i)
+          .append(";\n");
+    }
+    perRowLoops(
+        out, "eval(operands, position, out, context, source, errors$" + constantArguments + ");");
+  }
+
+  /**
+   * The definition parameter that receives the structural output writer, or {@code null} for a
+   * kernel whose result the evaluator's output vector receives.
+   */
+  private static String writer(KernelDescriptor descriptor) {
+    if (descriptor.capability() != VectorCapability.STRUCTURAL) {
+      return null;
+    }
+    KernelBody body =
+        KernelBodies.body(descriptor.definition().owner(), descriptor.definition().method());
+    for (String type : body.parameterTypes()) {
+      if (type.endsWith("Writer")) {
+        return contextArgument(type, descriptor);
+      }
+    }
+    return null;
+  }
+
+  /** The per-row reads of every operand and the definition's arguments and validities. */
+  private static void rowArguments(
+      StringBuilder out,
+      KernelDescriptor descriptor,
+      List<String> arguments,
+      List<String> validities) {
+    boolean structural = descriptor.capability() == VectorCapability.STRUCTURAL;
     boolean varLength = descriptor.implementation().isVarLength();
     int operands = descriptor.inputTypes().size();
     for (int i = 0; i < operands && !varLength; i++) {
@@ -265,7 +732,7 @@ public final class InterpreterKernelGenerator {
       // A variable-arity kernel reads every argument, nulls included, through its arguments.
       validities.add("true");
     }
-    for (int i = 0; i < constants; i++) {
+    for (int i = 0; i < descriptor.constants().size(); i++) {
       arguments.add("constant" + i);
     }
     if (descriptor.nullRule() == NullRule.NEVER_NULL_INPUT_SENSITIVE) {
@@ -273,33 +740,35 @@ public final class InterpreterKernelGenerator {
       arguments.clear();
       arguments.addAll(validities);
     }
-    String writer = null;
     if (structural) {
       KernelBody body =
           KernelBodies.body(descriptor.definition().owner(), descriptor.definition().method());
       int parameters = body.parameterTypes().size() - (body.fallible() ? 1 : 0);
       for (int p = arguments.size(); p < parameters; p++) {
-        String type = body.parameterTypes().get(p);
-        String context = contextArgument(type, descriptor);
-        arguments.add(context);
-        if (type.endsWith("Writer")) {
-          writer = context;
-        }
+        arguments.add(contextArgument(body.parameterTypes().get(p), descriptor));
       }
     }
-    if (writer == null && descriptor.wideOutput()) {
-      out.append("    long resultLow = 0L;\n");
-      out.append("    long resultHigh = 0L;\n");
-    } else {
-      String resultType = writer != null ? "boolean" : resultType(descriptor.outputType());
-      out.append("    ")
-          .append(resultType)
-          .append(" result = ")
-          .append(defaultValue(resultType))
-          .append(";\n");
-    }
+  }
+
+  /** The per-row evaluation of a structural kernel that writes through an output writer. */
+  private static void writerEval(
+      StringBuilder out,
+      KernelDescriptor descriptor,
+      StringBuilder constantParameters,
+      String writer) {
+    out.append("  private static void eval(\n");
+    out.append("      Operand[] operands,\n");
+    out.append("      int position,\n");
+    out.append("      VectorView out,\n");
+    out.append("      StructuralContext context,\n");
+    out.append("      SourceRef source,\n");
+    out.append("      ErrorSink errors$").append(constantParameters).append(") {\n");
+    List<String> arguments = new ArrayList<>();
+    List<String> validities = new ArrayList<>();
+    rowArguments(out, descriptor, arguments, validities);
+    out.append("    boolean result = false;\n");
     out.append("    boolean valid = false;\n");
-    String rendered =
+    out.append(
         KernelEmitter.render(
             Form.CALL,
             descriptor,
@@ -309,23 +778,65 @@ public final class InterpreterKernelGenerator {
             "valid",
             "errors$",
             "    ",
-            failureHandler());
-    out.append(rendered);
-    if (writer != null) {
-      // The definition wrote a valid value itself; only a null remains to be written.
-      out.append("    if (!(valid && result)) {\n");
-      out.append("      ").append(writer).append(".setNull(position);\n");
-      out.append("    }\n");
+            failureHandler()));
+    // The definition wrote a valid value itself; only a null remains to be written.
+    out.append("    if (!(valid && result)) {\n");
+    out.append("      ").append(writer).append(".setNull(position);\n");
+    out.append("    }\n");
+    out.append("  }\n");
+  }
+
+  /**
+   * The per-row evaluation of a value kernel: writes a fixed-width value itself and returns the
+   * row's code for {@link RowOutput}, bit 0 valid and bit 1 the Boolean result.
+   */
+  private static void valueEval(
+      StringBuilder out,
+      KernelDescriptor descriptor,
+      StringBuilder constantParameters,
+      boolean booleanResult) {
+    out.append("  private static int eval(\n");
+    out.append("      Operand[] operands,\n");
+    out.append("      int position,\n");
+    out.append("      VectorView out,\n");
+    out.append("      StructuralContext context,\n");
+    out.append("      SourceRef source,\n");
+    out.append("      ErrorSink errors$").append(constantParameters).append(") {\n");
+    List<String> arguments = new ArrayList<>();
+    List<String> validities = new ArrayList<>();
+    rowArguments(out, descriptor, arguments, validities);
+    if (descriptor.wideOutput()) {
+      out.append("    long resultLow = 0L;\n");
+      out.append("    long resultHigh = 0L;\n");
+    } else {
+      String resultType = resultType(descriptor.outputType());
+      out.append("    ")
+          .append(resultType)
+          .append(" result = ")
+          .append(defaultValue(resultType))
+          .append(";\n");
+    }
+    out.append("    boolean valid = false;\n");
+    out.append(
+        KernelEmitter.render(
+            Form.CALL,
+            descriptor,
+            arguments,
+            validities,
+            "result",
+            "valid",
+            "errors$",
+            "    ",
+            failureHandler()));
+    if (booleanResult) {
+      out.append("    return (valid ? 1 : 0) | (result ? 2 : 0);\n");
     } else {
       out.append("    if (valid) {\n");
       out.append("      ").append(write(descriptor.outputType())).append('\n');
-      out.append("    } else {\n");
-      out.append("      out.setNull(position);\n");
       out.append("    }\n");
+      out.append("    return valid ? 1 : 0;\n");
     }
     out.append("  }\n");
-    out.append("}\n");
-    return out.toString();
   }
 
   /** The borrowed structural types a structural definition takes, imported by its kernel. */
@@ -494,6 +1005,63 @@ public final class InterpreterKernelGenerator {
     KernelMethod definition = descriptor.definition();
     owners.add(definition.owner());
     return owners;
+  }
+
+  /** The Java primitive a definition takes for a dense operand type. */
+  private static String javaType(PhysicalTypeId type) {
+    return type == PhysicalTypeId.BOOL ? "boolean" : resultType(type);
+  }
+
+  /** The little-endian layout of a fixed-width dense type. */
+  private static String layout(PhysicalTypeId type) {
+    return switch (type) {
+      case INT64, UINT64 -> "NativeLayouts.LE_LONG";
+      case INT32, UINT32 -> "NativeLayouts.LE_INT";
+      case INT16, UINT16 -> "NativeLayouts.LE_SHORT";
+      case INT8, UINT8 -> "java.lang.foreign.ValueLayout.JAVA_BYTE";
+      case DOUBLE -> "NativeLayouts.LE_DOUBLE";
+      case FLOAT -> "NativeLayouts.LE_FLOAT";
+      case BOOL,
+          ANY,
+          INT128,
+          UINT128,
+          INTERVAL,
+          INTERNAL_ID,
+          STRING,
+          ALP_EXCEPTION_FLOAT,
+          ALP_EXCEPTION_DOUBLE,
+          JSON,
+          LIST,
+          ARRAY,
+          STRUCT,
+          POINTER ->
+          throw new IllegalArgumentException("no fixed-width layout for " + type);
+    };
+  }
+
+  /** The base-two logarithm of a fixed-width dense type's byte width. */
+  private static int shift(PhysicalTypeId type) {
+    return switch (type) {
+      case INT64, UINT64, DOUBLE -> 3;
+      case INT32, UINT32, FLOAT -> 2;
+      case INT16, UINT16 -> 1;
+      case INT8, UINT8 -> 0;
+      case BOOL,
+          ANY,
+          INT128,
+          UINT128,
+          INTERVAL,
+          INTERNAL_ID,
+          STRING,
+          ALP_EXCEPTION_FLOAT,
+          ALP_EXCEPTION_DOUBLE,
+          JSON,
+          LIST,
+          ARRAY,
+          STRUCT,
+          POINTER ->
+          throw new IllegalArgumentException("no fixed width for " + type);
+    };
   }
 
   private static String resultType(PhysicalTypeId type) {

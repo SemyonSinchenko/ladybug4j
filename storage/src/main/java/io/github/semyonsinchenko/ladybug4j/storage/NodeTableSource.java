@@ -36,6 +36,14 @@ public interface NodeTableSource {
    */
   int ABSENT_COLUMN_ID = -2;
 
+  /**
+   * The projection sentinel for the node-internal-ID slot of a scan whose IDs no consumer reads,
+   * such as the scan under a {@code count(*)}: the slot has the internal-ID layout and the batch's
+   * rows, but a source may leave its values unwritten. It takes no pushed predicate and appears at
+   * most once, like {@link #INTERNAL_ID_COLUMN_ID}.
+   */
+  int UNREAD_ID_COLUMN_ID = -3;
+
   /** The catalog name of the table. */
   String tableName();
 
@@ -101,12 +109,13 @@ public interface NodeTableSource {
 
   /**
    * Opens a scan over {@code columnIds} in output order inside {@code snapshot}. A column id is
-   * either a stored column ({@code 0..columnCount-1}), {@link #INTERNAL_ID_COLUMN_ID}, or {@link
-   * #ABSENT_COLUMN_ID}; duplicates other than absent slots and unknown ids fail before any read.
-   * {@code predicates} attaches an optional {@link ColumnPredicateSet} to an output slot (keyed by
-   * slot, not column id) as a pruning hint that a source may ignore: a filter above the scan always
-   * re-applies it. {@code semiMask} may be {@code null}. Scratch is allocated through {@code
-   * governor} and registered in {@code scope}; the caller closes the returned scan.
+   * either a stored column ({@code 0..columnCount-1}), {@link #INTERNAL_ID_COLUMN_ID}, {@link
+   * #UNREAD_ID_COLUMN_ID}, or {@link #ABSENT_COLUMN_ID}; duplicates other than absent slots and
+   * unknown ids fail before any read. {@code predicates} attaches an optional {@link
+   * ColumnPredicateSet} to an output slot (keyed by slot, not column id) as a pruning hint that a
+   * source may ignore: a filter above the scan always re-applies it. {@code semiMask} may be {@code
+   * null}. Scratch is allocated through {@code governor} and registered in {@code scope}; the
+   * caller closes the returned scan.
    */
   NodeTableScan scan(
       ReadSnapshot snapshot,

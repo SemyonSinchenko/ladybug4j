@@ -643,7 +643,7 @@ class KernelDescriptorsTest {
         .append("CAST_TO_TIMESTAMP_MS[INT64] -> v1 castNanosToMillis\n")
         .append("CAST_TO_TIMESTAMP_TZ[INT64] -> v1 castNanosToMicros\n")
         .append("CAST_TO_TIMESTAMP[INT64] -> v1 castInt64ToInt64\n");
-    expected.append("bodies=4f7893488ac74befd7acc5f71b60750219e74f7a83fdc7f4fc71a8bd72ab7261\n");
+    expected.append("bodies=17aed5c989c2e0b39c13b80a8a31af8c482e85b9d9ec0fea6a47151aa589c3b8\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }

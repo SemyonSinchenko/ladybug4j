@@ -119,7 +119,8 @@ public final class BufferLease implements AutoCloseable {
       }
       owner.governorMetrics().recordSegmentView();
       if (length == 0) {
-        return MemorySegment.ofArray(new byte[0]);
+        // The one native zero-length segment, so views stay native at every call site.
+        return MemorySegment.NULL;
       }
       return segment.asSlice(offset, length);
     }

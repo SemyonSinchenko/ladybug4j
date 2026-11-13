@@ -85,6 +85,10 @@ public final class PhysicalMapper {
   private final Map<LogicalOperator, String> maskerDirections = new IdentityHashMap<>();
   private final Map<LogicalOperator, PhysicalOperator> mappedTargets = new IdentityHashMap<>();
 
+  /** Node scans whose internal IDs no consumer reads: the only consumer counts their rows. */
+  private final Set<LogicalOperator> unreadIdScans =
+      java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+
   /** The accumulate each expressions scan reads (change 116), and each accumulate's collector. */
   private Map<LogicalOperator.ExpressionsScan, LogicalOperator.Accumulate> expressionsScanLinks =
       Map.of();
@@ -1001,7 +1005,10 @@ public final class PhysicalMapper {
     for (long tableId : scan.tableIds()) {
       NodeTableSource table = storage.nodeTable(tableId);
       List<Integer> columns = new ArrayList<>();
-      columns.add(NodeTableSource.INTERNAL_ID_COLUMN_ID);
+      columns.add(
+          unreadIdScans.contains(scan)
+              ? NodeTableSource.UNREAD_ID_COLUMN_ID
+              : NodeTableSource.INTERNAL_ID_COLUMN_ID);
       Map<Integer, ColumnPredicateSet> tablePredicates = new HashMap<>(predicates);
       for (PropertyExpression property : scan.properties()) {
         int column = nodeColumn(table, property);
@@ -1767,9 +1774,28 @@ public final class PhysicalMapper {
    * group, as native {@code getAggregateInputInfos} computes them; its state columns follow the
    * previous aggregate's.
    */
+  /** Whether an aggregate has no keys and only non-distinct {@code count(*)} functions. */
+  private static boolean countsRowsOnly(LogicalOperator.Aggregate aggregate) {
+    if (!aggregate.keys().isEmpty()) {
+      return false;
+    }
+    for (AggregateFunctionExpression function : aggregate.aggregates()) {
+      if (function.distinct()
+          || AggregateKind.of(function.overload()) != AggregateKind.COUNT_STAR) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   private PhysicalOperator aggregate(LogicalOperator.Aggregate aggregate, PipelineLayout layout) {
     Schema input = aggregate.child().schema();
     PipelineLayout childLayout = new PipelineLayout(input);
+    if (aggregate.child() instanceof LogicalOperator.ScanNodeTable scan
+        && countsRowsOnly(aggregate)) {
+      // count(*) over a scan reads its row multiplicity only, never the node IDs (design D9).
+      unreadIdScans.add(scan);
+    }
     PhysicalOperator childTop = build(aggregate.child(), childLayout);
     Set<Integer> keyGroups = new TreeSet<>();
     for (BoundExpression key : aggregate.keys()) {

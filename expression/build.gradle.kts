@@ -3,6 +3,7 @@ import org.gradle.process.CommandLineArgumentProvider
 plugins {
     id("ladybug4j.jvm")
     id("ladybug4j.incubator-vector")
+    id("ladybug4j.jmh")
 }
 
 dependencies {
@@ -10,6 +11,7 @@ dependencies {
     implementation(project(":function"))
     testImplementation(testFixtures(project(":common")))
     testImplementation(testFixtures(project(":function")))
+    "jmhImplementation"(testFixtures(project(":common")))
 }
 
 // The interpreter's batch kernels are generated at build time from the kernel definitions.

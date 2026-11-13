@@ -32,6 +32,7 @@ final class FunctionExpressionEvaluator implements ExpressionEvaluator {
   private final Kernel kernel;
   private final StructuralContext context;
   private final ErrorSink errors = new ErrorSink();
+  private final RowOutput rows = new RowOutput();
   private final DataChunk flatChunk;
   private final ValueVector result;
   private final boolean flat;
@@ -146,27 +147,23 @@ final class FunctionExpressionEvaluator implements ExpressionEvaluator {
 
   @Override
   public void evaluate() {
-    // Nothing of a previous batch stays published while this batch's children may still fail.
-    result.setBaseAndCount(0, 0);
-    for (int i = 0; i < children.size(); i++) {
-      children.get(i).evaluate();
-    }
+    int lastPosition = evaluateChildren();
     SelectionVector selection = result.state().selection();
-    int lastPosition = selection.lastPosition();
-    for (Operand operand : operands) {
-      operand.bind(lastPosition);
-    }
-    if (context.arguments != null) {
-      for (int i = 0; i < operands.length; i++) {
-        context.arguments.mapRows(i, operands[i].rowMask, operands[i].fixedRow);
-      }
-    }
     result.resetForReuse();
     result.setBaseAndCount(0, lastPosition + 1);
     VectorView out = result.openWriteView(0, result.count());
     try {
       context.bindOutput(result);
-      kernel.execute(operands, selection, out, context, description.source(), errors);
+      kernel.run(
+          operands,
+          selection,
+          out,
+          null,
+          KernelLoops.RESULT,
+          rows,
+          context,
+          description.source(),
+          errors);
       context.finishOutput();
     } catch (RuntimeException | Error failure) {
       result.setBaseAndCount(0, 0);
@@ -174,10 +171,41 @@ final class FunctionExpressionEvaluator implements ExpressionEvaluator {
     }
   }
 
+  /**
+   * Evaluates the children and binds the operands for this batch; returns the last selected
+   * position of the result domain. The result window is empty until the kernel has run.
+   */
+  private int evaluateChildren() {
+    // Nothing of a previous batch stays published while this batch's children may still fail.
+    result.setBaseAndCount(0, 0);
+    for (int i = 0; i < children.size(); i++) {
+      children.get(i).evaluate();
+    }
+    int lastPosition = result.state().selection().lastPosition();
+    for (Operand operand : operands) {
+      operand.bind(lastPosition);
+    }
+    if (context.arguments != null) {
+      for (int i = 0; i < operands.length; i++) {
+        context.arguments.mapRows(i, operands[i].flat, operands[i].fixedRow);
+      }
+    }
+    return lastPosition;
+  }
+
+  /**
+   * A Boolean kernel over an unflat domain filters in the pass that computes it and leaves the
+   * result window empty; every other evaluator evaluates, then refines from the result vector.
+   */
   @Override
   public boolean select(DataChunk chunk) {
-    evaluate();
-    return Selections.select(result, flat, chunk, description.source());
+    if (flat || !kernel.filters()) {
+      evaluate();
+      return Selections.select(result, flat, chunk, description.source());
+    }
+    evaluateChildren();
+    return Selections.filter(
+        kernel, operands, result.state(), chunk, rows, context, description.source(), errors);
   }
 
   @Override
