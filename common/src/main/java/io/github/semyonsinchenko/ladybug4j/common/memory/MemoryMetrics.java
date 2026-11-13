@@ -90,10 +90,73 @@ public final class MemoryMetrics {
 
   private volatile SelectionConversion lastSelectionConversion;
 
+  // Execution-region counters; they stay zero outside the EXECUTION_REGION lifetime mode.
+  private final AtomicLong regionChunks = new AtomicLong();
+  private final AtomicLong regionBytes = new AtomicLong();
+  private final AtomicLong closedUnreleasedBytes = new AtomicLong();
+  private final AtomicLong closedUnreleasedHighWaterBytes = new AtomicLong();
+  private final AtomicLong[] regionFallbacks = new AtomicLong[RegionFallback.values().length];
+
   public MemoryMetrics() {
     for (int i = 0; i < copiedBytes.length; i++) {
       copiedBytes[i] = new LongAdder();
     }
+    for (int i = 0; i < regionFallbacks.length; i++) {
+      regionFallbacks[i] = new AtomicLong();
+    }
+  }
+
+  /**
+   * The execution-region counters of {@link SegmentLifetimeMode#EXECUTION_REGION}: chunks drawn and
+   * their bytes, bytes of closed members still reserved until the execution ends with their
+   * high-water mark, and allocations that fell back to an owner arena, indexed by {@link
+   * RegionFallback#ordinal()}. All zero in the other modes.
+   */
+  public record RegionSnapshot(
+      long chunks,
+      long bytes,
+      long closedUnreleasedBytes,
+      long closedUnreleasedHighWaterBytes,
+      long[] fallbacks) {
+
+    /** Allocations that fell back to an owner arena for {@code reason}. */
+    public long fallbacks(RegionFallback reason) {
+      return fallbacks[reason.ordinal()];
+    }
+  }
+
+  /** Records one region chunk of {@code bytes} drawn by an execution region. */
+  void recordRegionChunk(long bytes) {
+    regionChunks.incrementAndGet();
+    regionBytes.addAndGet(bytes);
+  }
+
+  /**
+   * Adjusts the closed-but-unreleased gauge by {@code delta}: positive when a region member closes,
+   * negative when its region releases the bytes.
+   */
+  void addClosedUnreleased(long delta) {
+    long after = closedUnreleasedBytes.addAndGet(delta);
+    closedUnreleasedHighWaterBytes.accumulateAndGet(after, Math::max);
+  }
+
+  /** Records one allocation that used an owner arena instead of the execution region. */
+  void recordRegionFallback(RegionFallback reason) {
+    regionFallbacks[reason.ordinal()].incrementAndGet();
+  }
+
+  /** A snapshot of the execution-region counters. */
+  public RegionSnapshot regionSnapshot() {
+    long[] fallbacks = new long[regionFallbacks.length];
+    for (int i = 0; i < fallbacks.length; i++) {
+      fallbacks[i] = regionFallbacks[i].get();
+    }
+    return new RegionSnapshot(
+        regionChunks.get(),
+        regionBytes.get(),
+        closedUnreleasedBytes.get(),
+        closedUnreleasedHighWaterBytes.get(),
+        fallbacks);
   }
 
   /** Reserves {@code bytes} against the governor before allocation. */
@@ -272,6 +335,21 @@ public final class MemoryMetrics {
       throw new IllegalArgumentException("negative copy size: " + bytes);
     }
     copiedBytes[reason.ordinal()].add(bytes);
+  }
+
+  /** The owner allocations so far. */
+  public long ownersAllocated() {
+    return ownersAllocated.sum();
+  }
+
+  /** The FFM arenas created so far. */
+  public long arenasCreated() {
+    return arenasCreated.sum();
+  }
+
+  /** The FFM arenas closed so far. */
+  public long arenasClosed() {
+    return arenasClosed.sum();
   }
 
   /** The current sum of live allocation bytes. */

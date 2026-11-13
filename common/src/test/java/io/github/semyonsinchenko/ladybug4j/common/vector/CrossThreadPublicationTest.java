@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
+import io.github.semyonsinchenko.ladybug4j.common.testing.ExecutionEnd;
 import java.lang.foreign.MemorySegment;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -101,6 +102,7 @@ class CrossThreadPublicationTest {
 
       consumerLease.close();
       consumerScope.close();
+      ExecutionEnd.release(governor);
       MemoryMetrics.Snapshot snapshot = metrics.snapshot();
       assertEquals(0, snapshot.ownersOutstanding());
       assertEquals(snapshot.ownersAllocated(), snapshot.ownersReleased());
@@ -156,6 +158,7 @@ class CrossThreadPublicationTest {
       vector.close();
       producerScope.close();
       consumerScope.close();
+      ExecutionEnd.release(governor);
       MemoryMetrics.Snapshot snapshot = metrics.snapshot();
       assertEquals(snapshot.leasesRetained(), snapshot.leasesReleased());
       assertEquals(0, snapshot.leasesOutstanding());

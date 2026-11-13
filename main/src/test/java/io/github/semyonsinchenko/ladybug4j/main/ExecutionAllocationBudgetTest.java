@@ -50,6 +50,22 @@ class ExecutionAllocationBudgetTest {
   }
 
   /**
+   * Change 124.8: the same warm query with one arena per owner instead of the default execution
+   * region stays within the same per-operator allowance.
+   */
+  @Test
+  @Timeout(300)
+  void aWarmShortQueryWithAnArenaPerOwnerAllocatesAConstantPerOperator() {
+    DatabaseOptions options = TestDatabases.options(1, 1L << 30, Duration.ofSeconds(20));
+    options = options.withExecution(options.execution().withExecutionRegion(false));
+    try (Database database = Database.open(TestDatabases.benchmark(), options);
+        Connection connection = database.connect()) {
+      PreparedStatement statement = connection.prepare(TWO_HOP);
+      assertWarmBudget(database, connection, statement, i -> QueryParameters.empty());
+    }
+  }
+
+  /**
    * Change 120: a warm execution with parameter values, alternating between two values of one type,
    * reuses the plan and stays within the same per-operator allowance; building the execution's
    * parameter values is per-query setup.

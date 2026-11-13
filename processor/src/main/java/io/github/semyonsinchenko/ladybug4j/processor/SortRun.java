@@ -321,8 +321,11 @@ final class SortRun implements AutoCloseable {
     if (column.segment != null && bytes <= column.segment.byteSize()) {
       return;
     }
+    long rounded = MemorySizes.roundedAllocationBytes(bytes);
     ScratchBuffers.Allocation allocation =
-        ScratchBuffers.allocate(MemorySizes.roundedAllocationBytes(bytes), governor, scope);
+        column.segment == null
+            ? ScratchBuffers.allocate(rounded, governor, scope)
+            : ScratchBuffers.allocateGrown(rounded, governor, scope);
     MemoryOwner owner = allocation.owner();
     BufferLease lease = allocation.lease();
     MemorySegment segment = lease.segment();

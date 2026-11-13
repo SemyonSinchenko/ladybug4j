@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
+import io.github.semyonsinchenko.ladybug4j.common.testing.ExecutionEnd;
 import java.util.List;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -151,6 +152,7 @@ class DataChunkPoolReuseStressTest {
       assertEquals(30, snapshot.poolReuses());
       assertEquals(0, snapshot.poolDiscards());
       pool.close();
+      ExecutionEnd.release(governor);
       assertEquals(0L, governor.metrics().snapshot().currentBytes());
       MemoryMetrics.Snapshot closed = governor.metrics().snapshot();
       assertEquals(closed.leasesRetained(), closed.leasesReleased());
@@ -230,6 +232,7 @@ class DataChunkPoolReuseStressTest {
       assertEquals(
           afterWarmup.leasesRetained(), snapshot.leasesRetained(), "lease retains must be bounded");
       pool.close();
+      ExecutionEnd.release(governor);
       assertEquals(0L, governor.metrics().snapshot().currentBytes());
     }
   }
@@ -285,6 +288,7 @@ class DataChunkPoolReuseStressTest {
       assertEquals(6, snapshot.poolAllocations());
       assertEquals(21 - 6, snapshot.poolReuses());
       pool.close();
+      ExecutionEnd.release(governor);
       assertEquals(0L, governor.metrics().snapshot().currentBytes());
     }
   }

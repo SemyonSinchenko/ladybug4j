@@ -62,6 +62,9 @@ public final class MemoryGovernor {
 
   private final SegmentLifetimeMode segmentLifetimeMode;
 
+  /** The execution region of {@code EXECUTION_REGION} mode; {@code null} in the other modes. */
+  private final ExecutionRegion region;
+
   /**
    * Creates a standalone root governor with the hard limit {@code limitBytes} reporting into {@code
    * metrics}, using the default {@link SegmentLifetimeMode#OWNER} segment lifetime. For unit tests
@@ -75,11 +78,33 @@ public final class MemoryGovernor {
    * Creates a standalone root governor with the hard limit {@code limitBytes} reporting into {@code
    * metrics}: its private budget equals the limit, so only the limit ever denies. A limit of zero
    * admits no positive reservation; negative limits are rejected. Every owner allocated or adopted
-   * under this governor scopes its segments by {@code segmentLifetimeMode}.
+   * under this governor scopes its segments by {@code segmentLifetimeMode}; an {@code
+   * EXECUTION_REGION} governor uses {@link ExecutionRegion.Settings#defaults} for its limit.
    */
   public MemoryGovernor(
       long limitBytes, MemoryMetrics metrics, SegmentLifetimeMode segmentLifetimeMode) {
-    this(standaloneHolder(limitBytes), limitBytes, 0, metrics, segmentLifetimeMode);
+    this(
+        standaloneHolder(limitBytes),
+        limitBytes,
+        0,
+        metrics,
+        segmentLifetimeMode,
+        ExecutionRegion.Settings.defaults(limitBytes));
+  }
+
+  /**
+   * Creates a standalone root governor in {@link SegmentLifetimeMode#EXECUTION_REGION} mode whose
+   * region uses {@code regionSettings}; for unit tests and benchmarks.
+   */
+  public MemoryGovernor(
+      long limitBytes, MemoryMetrics metrics, ExecutionRegion.Settings regionSettings) {
+    this(
+        standaloneHolder(limitBytes),
+        limitBytes,
+        0,
+        metrics,
+        SegmentLifetimeMode.EXECUTION_REGION,
+        regionSettings);
   }
 
   private MemoryGovernor(
@@ -87,7 +112,8 @@ public final class MemoryGovernor {
       long limitBytes,
       long floorBytes,
       MemoryMetrics metrics,
-      SegmentLifetimeMode segmentLifetimeMode) {
+      SegmentLifetimeMode segmentLifetimeMode,
+      ExecutionRegion.Settings regionSettings) {
     if (metrics == null) {
       throw new IllegalArgumentException("metrics");
     }
@@ -104,6 +130,14 @@ public final class MemoryGovernor {
     this.floorRemaining = new AtomicLong();
     this.metrics = metrics;
     this.segmentLifetimeMode = segmentLifetimeMode;
+    if (segmentLifetimeMode == SegmentLifetimeMode.EXECUTION_REGION) {
+      if (regionSettings == null) {
+        throw new IllegalArgumentException("regionSettings");
+      }
+      this.region = new ExecutionRegion(this, regionSettings);
+    } else {
+      this.region = null;
+    }
   }
 
   private static MemoryManager.Holder standaloneHolder(long limitBytes) {
@@ -135,13 +169,48 @@ public final class MemoryGovernor {
       long limitBytes,
       long floorBytes,
       MemoryMetrics metrics) {
+    return child(
+        manager,
+        pool,
+        holderName,
+        limitBytes,
+        floorBytes,
+        metrics,
+        SegmentLifetimeMode.OWNER,
+        null);
+  }
+
+  /**
+   * Creates a governor like {@link #child(MemoryManager, MemoryPool, String, long, long,
+   * MemoryMetrics)} whose owners scope their segments by {@code segmentLifetimeMode}. An {@code
+   * EXECUTION_REGION} governor uses {@code regionSettings}, or {@link
+   * ExecutionRegion.Settings#defaults} for {@code limitBytes} when it is {@code null}; the other
+   * modes ignore it.
+   */
+  public static MemoryGovernor child(
+      MemoryManager manager,
+      MemoryPool pool,
+      String holderName,
+      long limitBytes,
+      long floorBytes,
+      MemoryMetrics metrics,
+      SegmentLifetimeMode segmentLifetimeMode,
+      ExecutionRegion.Settings regionSettings) {
     if (limitBytes < 0) {
       throw new IllegalArgumentException("negative memory limit: " + limitBytes);
     }
     MemoryManager.Holder holder = manager.createHolder(holderName, pool);
     try {
       MemoryGovernor governor =
-          new MemoryGovernor(holder, limitBytes, floorBytes, metrics, SegmentLifetimeMode.OWNER);
+          new MemoryGovernor(
+              holder,
+              limitBytes,
+              floorBytes,
+              metrics,
+              segmentLifetimeMode,
+              regionSettings != null
+                  ? regionSettings
+                  : ExecutionRegion.Settings.defaults(limitBytes));
       manager.reserve(holder, floorBytes);
       governor.floorRemaining.set(floorBytes);
       return governor;
@@ -154,6 +223,11 @@ public final class MemoryGovernor {
   /** How owners under this governor scope their bounded segments. */
   public SegmentLifetimeMode segmentLifetimeMode() {
     return segmentLifetimeMode;
+  }
+
+  /** The execution region of {@code EXECUTION_REGION} mode, or {@code null} in the other modes. */
+  public ExecutionRegion region() {
+    return region;
   }
 
   /** The configured hard limit in bytes. */
@@ -185,15 +259,31 @@ public final class MemoryGovernor {
   }
 
   /**
-   * Returns the unused floor to the budget and closes the holder; idempotent. Bytes still
-   * outstanding, such as those of a live result, stay reserved under the holder until released.
+   * Ends the execution region, if any, then returns the unused floor to the budget and closes the
+   * holder; idempotent. Bytes still outstanding, such as those of a live result, stay reserved
+   * under the holder until released. A region whose members are still open stays allocated and
+   * accounted as a leak: the floor and holder still close, and the region's failure is thrown
+   * afterwards.
+   *
+   * @throws IllegalStateException if the execution region still had open members
    */
   public void close() {
+    RuntimeException regionFailure = null;
+    if (region != null) {
+      try {
+        region.close();
+      } catch (RuntimeException failure) {
+        regionFailure = failure;
+      }
+    }
     long unused = floorRemaining.getAndSet(FLOOR_CLOSED);
     if (unused > 0) {
       holder.manager().release(holder, unused);
     }
     holder.close();
+    if (regionFailure != null) {
+      throw regionFailure;
+    }
   }
 
   /**

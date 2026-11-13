@@ -1091,9 +1091,11 @@ public final class FrontierRuntime implements AutoCloseable {
       int next = capacity == 0 ? 64 : capacity;
       while (next < required) next = Math.multiplyExact(next, 2);
       int columns = 1 + (policy.trackMultiplicity() ? 1 : 0) + stateCount + (recordParents ? 4 : 0);
+      long bytes = Math.multiplyExact(Math.multiplyExact((long) next, columns), 8);
       ScratchBuffers.Allocation grown =
-          ScratchBuffers.allocate(
-              Math.multiplyExact(Math.multiplyExact((long) next, columns), 8), governor, scope);
+          capacity == 0
+              ? ScratchBuffers.allocate(bytes, governor, scope)
+              : ScratchBuffers.allocateGrown(bytes, governor, scope);
       MemorySegment target = grown.segment();
       if (size > 0)
         for (int c = 0; c < columns; c++)
@@ -1208,7 +1210,10 @@ public final class FrontierRuntime implements AutoCloseable {
             "memory limit denied: parent records exceed the addressable record index range");
       }
       int next = (int) grownRows;
-      ScratchBuffers.Allocation grown = ScratchBuffers.allocate(recordBytes(next), governor, scope);
+      ScratchBuffers.Allocation grown =
+          capacity == 0
+              ? ScratchBuffers.allocate(recordBytes(next), governor, scope)
+              : ScratchBuffers.allocateGrown(recordBytes(next), governor, scope);
       MemorySegment target = grown.segment();
       if (size > 0) {
         copyColumn(target, data, nextBase(capacity), nextBase(next), 8);

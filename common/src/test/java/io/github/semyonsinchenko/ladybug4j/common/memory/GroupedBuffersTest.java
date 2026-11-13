@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.testing.ExecutionEnd;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.List;
@@ -86,6 +87,7 @@ class GroupedBuffersTest {
       assertEquals(42L, savedValues.getAtIndex(ValueLayout.JAVA_LONG, 255));
       lease.close();
       owner.close();
+      ExecutionEnd.release(governor);
       assertEquals(0, governor.metrics().snapshot().currentBytes());
       assertThrows(
           IllegalStateException.class, () -> savedValues.getAtIndex(ValueLayout.JAVA_LONG, 0));
@@ -150,8 +152,14 @@ class GroupedBuffersTest {
       }
       long[] offsets = MemorySizes.groupOffsets(8, 8);
       MemoryScope resultSource = query.createChild("sink", ScopeRole.SINK);
+      // A result outlives its execution, so in region mode it is allocated outside the region.
+      MemoryGovernor resultGovernor =
+          ExecutionEnd.regionMode(mode)
+              ? new MemoryGovernor(Long.MAX_VALUE, metrics, SegmentLifetimeMode.OWNER)
+              : governor;
       MemoryOwner kept =
-          MemoryOwner.allocate(allocator, offsets[2], MemoryPurpose.DATA, governor, resultSource);
+          MemoryOwner.allocate(
+              allocator, offsets[2], MemoryPurpose.DATA, resultGovernor, resultSource);
       List<BufferLease> moved = resultSource.transferToResult(result);
       worker.close();
       query.close();
@@ -160,6 +168,7 @@ class GroupedBuffersTest {
       }
       result.close();
       assertTrue(kept.isClosed());
+      ExecutionEnd.release(governor);
     }
     MemoryMetrics.Snapshot snapshot = metrics.snapshot();
     assertEquals(17, snapshot.ownersAllocated());

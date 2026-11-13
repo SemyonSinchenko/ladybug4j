@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.testing.ExecutionEnd;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
@@ -51,6 +52,7 @@ class MemoryOwnerRaceTest {
         } finally {
           executor.shutdownNow();
         }
+        ExecutionEnd.release(governor);
         MemoryMetrics.Snapshot snapshot = metrics.snapshot();
         assertEquals(1, snapshot.ownersReleased(), "physical release must happen exactly once");
         assertEquals(0, snapshot.ownersOutstanding());
@@ -138,6 +140,7 @@ class MemoryOwnerRaceTest {
       } finally {
         executor.shutdownNow();
       }
+      ExecutionEnd.release(governor);
       assertEquals(1, metrics.snapshot().ownersReleased());
       assertEquals(0, metrics.snapshot().arenasOutstanding());
       assertEquals(0, allocator.getAllocatedMemory());
@@ -174,6 +177,8 @@ class MemoryOwnerRaceTest {
               () -> {
                 start.await();
                 lease.close();
+                // In region mode the saved segment fails once the execution ends.
+                ExecutionEnd.release(governor);
                 return null;
               });
           start.countDown();

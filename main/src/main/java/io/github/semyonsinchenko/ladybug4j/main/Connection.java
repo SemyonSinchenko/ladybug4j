@@ -7,11 +7,13 @@ import io.github.semyonsinchenko.ladybug4j.binder.ParameterSignature;
 import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.codegen.StatementStages;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ExecutionRegion;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.client.ArrowExport;
@@ -24,6 +26,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.processor.ConstantExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
+import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionMapper;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
@@ -455,10 +458,12 @@ public final class Connection implements AutoCloseable {
    */
   private MemoryGovernor admitQuery(long executionId) {
     long limit = database.memory().queryLimitBytes();
-    long floor =
-        Math.min(
-            limit,
-            (long) database.options().execution().maxThreads() * Limits.WORKER_CREDIT_CHUNK_BYTES);
+    ExecutionOptions execution = database.options().execution();
+    long floor = Math.min(limit, (long) execution.maxThreads() * Limits.WORKER_CREDIT_CHUNK_BYTES);
+    ExecutionRegion.Settings region =
+        execution.regionSettings() != null
+            ? execution.regionSettings()
+            : ExecutionRegion.Settings.defaults(limit);
     try {
       return MemoryGovernor.child(
           database.memory(),
@@ -466,7 +471,11 @@ public final class Connection implements AutoCloseable {
           "query " + executionId,
           limit,
           floor,
-          new MemoryMetrics());
+          new MemoryMetrics(),
+          execution.executionRegion()
+              ? SegmentLifetimeMode.EXECUTION_REGION
+              : SegmentLifetimeMode.OWNER,
+          region);
     } catch (RuntimeException admissionFailure) {
       throw QueryExecutionException.failed(
           admissionFailure, QueryExecutionException.NO_OPERATOR, -1);

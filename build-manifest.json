@@ -711,6 +711,16 @@
       },
       {
         "area": "common",
+        "contract": "ExecutionRegion",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-execution-region",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "one shared arena per execution; zeroed 64-byte-aligned slices bump-allocated from per-thread region chunks; closed members stay reserved until the execution ends, then the arena closes before the chunks are freed"
+      },
+      {
+        "area": "common",
         "contract": "FormatException",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-format-exception",
@@ -1031,6 +1041,14 @@
       },
       {
         "area": "common",
+        "contract": "RegionFallback",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-region-fallback",
+        "ownership": [],
+        "supportedScope": "size threshold, growth replacement, closed-but-unreleased cap, or a chunk over the query's limit; counted per reason"
+      },
+      {
+        "area": "common",
         "contract": "ScopeRole",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-scope-role",
@@ -1051,7 +1069,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-segment-lifetime-mode",
         "ownership": [],
-        "supportedScope": "per-governor OWNER (shared arena per owner) or CHECKED_LEASE (arena per lease) segment scoping"
+        "supportedScope": "per-governor OWNER (shared arena per owner), CHECKED_LEASE (arena per lease), or EXECUTION_REGION (one shared arena per execution) segment scoping"
       },
       {
         "area": "common",

@@ -99,7 +99,10 @@ final class DecodeScratch implements AutoCloseable {
     }
     long current = segments[slot] == null ? 0 : segments[slot].byteSize();
     long target = Math.max(Math.max(bytes, MIN_BYTES), current * 2);
-    ScratchBuffers.Allocation allocation = ScratchBuffers.allocate(target, governor, scope);
+    ScratchBuffers.Allocation allocation =
+        current == 0
+            ? ScratchBuffers.allocate(target, governor, scope)
+            : ScratchBuffers.allocateGrown(target, governor, scope);
     MemoryOwner owner = allocation.owner();
     BufferLease lease = allocation.lease();
     release(slot);

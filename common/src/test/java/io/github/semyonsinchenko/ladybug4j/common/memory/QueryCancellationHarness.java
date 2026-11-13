@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.common.memory;
 
+import io.github.semyonsinchenko.ladybug4j.common.testing.ExecutionEnd;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -218,6 +219,12 @@ final class QueryCancellationHarness {
     }
     try {
       resultScope.close();
+    } catch (Throwable failure) {
+      cleanupFailure = attach(cleanupFailure, failure);
+    }
+    try {
+      // The execution ends after its scopes closed: in region mode this releases the region.
+      ExecutionEnd.release(governor);
     } catch (Throwable failure) {
       cleanupFailure = attach(cleanupFailure, failure);
     }

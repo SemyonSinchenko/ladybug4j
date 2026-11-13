@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
+import io.github.semyonsinchenko.ladybug4j.common.testing.ExecutionEnd;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
@@ -178,6 +179,7 @@ class GroupedVectorBuffersTest {
         vector.close();
       }
     }
+    ExecutionEnd.release(governor);
     assertEquals(0, governor.metrics().snapshot().currentBytes());
   }
 

@@ -1725,14 +1725,20 @@ public final class HashTable implements OperatorSharedState {
                 + initialSlots);
       }
       this.maxSlots = maxSlots;
-      leaseDirectory(initialSlots);
+      leaseDirectory(initialSlots, false);
     }
 
-    /** Leases an empty directory of {@code slots} slots and makes it current. */
-    private void leaseDirectory(int slots) {
+    /**
+     * Leases an empty directory of {@code slots} slots and makes it current; {@code grown} marks
+     * the replacement of a directory that grew.
+     */
+    private void leaseDirectory(int slots, boolean grown) {
       int handleCount = slots / 2;
       long bytes = ((long) slots + handleCount) * Long.BYTES;
-      ScratchBuffers.Allocation scratch = ScratchBuffers.allocate(bytes, governor, scope);
+      ScratchBuffers.Allocation scratch =
+          grown
+              ? ScratchBuffers.allocateGrown(bytes, governor, scope)
+              : ScratchBuffers.allocate(bytes, governor, scope);
       directoryLease = scratch.lease();
       directoryOwner = scratch.owner();
       MemorySegment region = directoryLease.segment();
@@ -1753,7 +1759,7 @@ public final class HashTable implements OperatorSharedState {
       MemoryOwner oldOwner = directoryOwner;
       BufferLease oldLease = directoryLease;
       MemorySegment oldHandles = handles;
-      leaseDirectory(slots * 2);
+      leaseDirectory(slots * 2, true);
       MemorySegment.copy(oldHandles, 0, handles, 0, (long) inserted * Long.BYTES);
       for (int index = 0; index < inserted; index++) {
         long handle = handles.getAtIndex(NativeLayouts.LE_LONG, index);

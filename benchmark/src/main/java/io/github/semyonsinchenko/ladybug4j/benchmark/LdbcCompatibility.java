@@ -28,7 +28,9 @@ import java.util.TreeMap;
 
 /**
  * The LDBC SF0.1 compatibility check: {@code --db <path> --manifest <datasets-manifest.json>
- * [--threads <n,...>]}.
+ * [--threads <n,...>] [--execution-region true|false]}. With {@code --execution-region false},
+ * every execution governor gives each owner its own arena instead of the default execution region
+ * (change 124.8).
  *
  * <p>Opens the database read-only once per worker count (1 and 4 by default) and runs every table
  * count and query of the manifest's SF0.1 results, printing one line per entry and worker count:
@@ -45,7 +47,7 @@ public final class LdbcCompatibility {
   private LdbcCompatibility() {}
 
   /** The validated arguments. */
-  record Arguments(Path database, Path manifest, List<Integer> threads) {}
+  record Arguments(Path database, Path manifest, List<Integer> threads, boolean executionRegion) {}
 
   /**
    * One manifest entry.
@@ -122,10 +124,15 @@ public final class LdbcCompatibility {
         threads.add(count);
       }
     }
+    String region = values.getOrDefault("execution-region", "true");
+    if (!region.equals("true") && !region.equals("false")) {
+      throw new IllegalArgumentException("execution-region must be true or false, got " + region);
+    }
     return new Arguments(
         Path.of(values.get("db")).toAbsolutePath(),
         Path.of(values.get("manifest")),
-        List.copyOf(threads));
+        List.copyOf(threads),
+        region.equals("true"));
   }
 
   /** Runs the check, printing one line per entry and worker count and a summary to {@code out}. */
@@ -144,8 +151,11 @@ public final class LdbcCompatibility {
     int[] tally = new int[Outcome.values().length];
     for (int threads : arguments.threads()) {
       String workers = threads + (threads == 1 ? " worker" : " workers");
-      DatabaseOptions options =
-          DatabaseOptions.defaults().withExecution(ExecutionOptions.withThreads(threads));
+      ExecutionOptions execution = ExecutionOptions.withThreads(threads);
+      if (!arguments.executionRegion()) {
+        execution = execution.withExecutionRegion(false);
+      }
+      DatabaseOptions options = DatabaseOptions.defaults().withExecution(execution);
       try (Database database = Database.open(arguments.database(), options);
           Connection connection = database.connect()) {
         for (Entry entry : entries) {

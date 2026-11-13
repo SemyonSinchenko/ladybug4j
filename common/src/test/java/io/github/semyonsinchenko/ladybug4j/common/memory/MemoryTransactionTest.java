@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.testing.ExecutionEnd;
 import org.apache.arrow.memory.ArrowBuf;
 import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -52,6 +53,7 @@ class MemoryTransactionTest {
       assertThrows(
           IllegalStateException.class,
           () -> MemoryOwner.allocate(allocator, 8, MemoryPurpose.DATA, governor, scope));
+      ExecutionEnd.release(governor);
       assertEquals(0, allocator.getAllocatedMemory(), "the buffer rolled back");
       assertEquals(0, metrics.snapshot().currentBytes(), "the reservation rolled back");
       assertEquals(0, metrics.snapshot().ownersAllocated());
@@ -90,6 +92,7 @@ class MemoryTransactionTest {
       assertThrows(IllegalStateException.class, () -> owner.lease(deadScope));
       assertEquals(0, owner.activeLeases(), "the retain rolled back");
       owner.close();
+      ExecutionEnd.release(governor);
       assertEquals(0, allocator.getAllocatedMemory(), "no reference outlives the owner");
       assertEquals(0, metrics.snapshot().currentBytes());
       assertEquals(metrics.snapshot().leasesRetained(), metrics.snapshot().leasesReleased());

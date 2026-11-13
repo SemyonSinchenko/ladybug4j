@@ -4,7 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
+import io.github.semyonsinchenko.ladybug4j.common.testing.ExecutionEnd;
 import java.lang.foreign.ValueLayout;
 import java.lang.management.LockInfo;
 import java.lang.management.ManagementFactory;
@@ -62,6 +64,7 @@ class QueryCancellationHarnessTest {
   @Timeout(300)
   void cancellationKillingABufferDuringAnInFlightTransferRollsBackEveryRound(
       SegmentLifetimeMode mode) {
+    assumeFalse(ExecutionEnd.regionMode(mode), "region members cannot be transferred to a result");
     for (int round = 0; round < 10; round++) {
       assertTrue(transferRace(mode, round, true), "round " + round + " must roll back");
     }
@@ -71,6 +74,7 @@ class QueryCancellationHarnessTest {
   @EnumSource(SegmentLifetimeMode.class)
   @Timeout(300)
   void cancellationRacingATransferAtAnyPointReturnsToBaseline(SegmentLifetimeMode mode) {
+    assumeFalse(ExecutionEnd.regionMode(mode), "region members cannot be transferred to a result");
     // Unforced interleavings: the kill may land before, during, or after the transfer, and every
     // one must keep the invariants. The forced test above covers the rollback itself.
     for (int round = 0; round < 30; round++) {
@@ -186,6 +190,7 @@ class QueryCancellationHarnessTest {
   @EnumSource(SegmentLifetimeMode.class)
   @Timeout(60)
   void normalRunReturnsCreditAndBytesToBaseline(SegmentLifetimeMode mode) {
+    assumeFalse(ExecutionEnd.regionMode(mode), "region members cannot be transferred to a result");
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       long baseline = allocator.getAllocatedMemory();
       MemoryMetrics metrics = new MemoryMetrics();

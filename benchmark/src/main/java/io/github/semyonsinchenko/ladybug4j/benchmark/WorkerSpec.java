@@ -24,6 +24,7 @@ import java.util.Map;
  * @param queryMemoryLimitBytes the engine's per-query memory limit; 0 for the engine default, no
  *     per-query limit
  * @param oneWorkerPerPipeline whether every pipeline runs one worker
+ * @param executionRegion whether execution governors use one region per execution (the default)
  * @param warmupMin the minimum warm-up time
  * @param warmupMax the maximum warm-up time
  * @param window the warm-up runs whose spread decides stability
@@ -45,6 +46,7 @@ record WorkerSpec(
     long memoryBudgetBytes,
     long queryMemoryLimitBytes,
     boolean oneWorkerPerPipeline,
+    boolean executionRegion,
     Duration warmupMin,
     Duration warmupMax,
     int window,
@@ -71,6 +73,7 @@ record WorkerSpec(
     json.put("memoryBudgetBytes", memoryBudgetBytes);
     json.put("queryMemoryLimitBytes", queryMemoryLimitBytes);
     json.put("oneWorkerPerPipeline", oneWorkerPerPipeline);
+    json.put("executionRegion", executionRegion);
     json.put("warmupMinNanos", warmupMin.toNanos());
     json.put("warmupMaxNanos", warmupMax.toNanos());
     json.put("window", window);
@@ -95,6 +98,7 @@ record WorkerSpec(
         ((Number) json.get("memoryBudgetBytes")).longValue(),
         ((Number) json.get("queryMemoryLimitBytes")).longValue(),
         (Boolean) json.get("oneWorkerPerPipeline"),
+        (Boolean) json.get("executionRegion"),
         Duration.ofNanos(((Number) json.get("warmupMinNanos")).longValue()),
         Duration.ofNanos(((Number) json.get("warmupMaxNanos")).longValue()),
         ((Number) json.get("window")).intValue(),

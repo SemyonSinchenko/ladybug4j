@@ -327,12 +327,15 @@ class RunnerArgumentsTest {
     for (String name : named) {
       List<String> args = new ArrayList<>(List.of("--db", db(), "--queries", queries));
       args.add(name);
-      if (!name.equals("--help") && !name.equals("--one-worker-per-pipeline")) {
+      if (!name.equals("--help")
+          && !name.equals("--one-worker-per-pipeline")
+          && !name.equals("--no-execution-region")) {
         args.add(sampleValue(name));
       }
       RunnerOptions parsed = RunnerOptions.parse(args.toArray(String[]::new), directory, "stamp");
       assertEquals(name.equals("--help"), parsed.help(), name);
       assertEquals(name.equals("--one-worker-per-pipeline"), parsed.oneWorkerPerPipeline(), name);
+      assertEquals(!name.equals("--no-execution-region"), parsed.executionRegion(), name);
     }
   }
 

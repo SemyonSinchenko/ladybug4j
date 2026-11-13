@@ -92,6 +92,9 @@ requirements (task 6.1 searches for more):
 | `common/vector-memory` | Group membership, growth, and publication | "the replaced buffer is released at once" — inside a region it stays until execution end, bounded by the cap | MODIFIED |
 | `common/vector-memory` | Memory and copy instrumentation | new region counters; arena creations and closes reconcile per execution | MODIFIED |
 | `common/vector-memory` | Query governor under the database budget | bytes of closed region members stay reserved until execution end | MODIFIED |
+| `common/vector-memory` | Checked-lifetime mode | "same results as the default mode"; mode agreement "in both modes" — there are three modes | MODIFIED |
+| `common/vector-memory` | Grouped buffers under one owner | "owner-level segment lifetime unchanged"; saved member segment fails at group release "in either lifetime mode" — in a region it fails at execution end | MODIFIED |
+| `processor/pipeline-runtime` | Per-execution allocation of a prepared statement | owners "counted by their segment scopes" — region members share one scope | MODIFIED |
 | `common/vector-memory` | (new) Execution region lifetime mode; Region cap and fallbacks | — | ADDED |
 
 Also: AGENTS.md "Owners and leases" (`MemoryOwner.close()` "defers physical release until the
@@ -115,7 +118,7 @@ None.
 
 ### Modified Capabilities
 
-- `common/vector-memory`: the requirements in the table above.
+- `common/vector-memory` and `processor/pipeline-runtime`: the requirements in the table above.
 
 ## Impact
 

@@ -193,11 +193,13 @@ native counterpart to claim.
 | `LBJ-common-memory-budget-leak-exception` | `common.MemoryBudgetLeakException` | JVM-specific (no native counterpart) | holders still holding budget bytes when the database closed |
 | `LBJ-common-publication-retain` | `common.PublicationRetain` | JVM-specific (no native counterpart) | the one sanctioned Arrow boundary retain; audited-package address diagnostics, closed exactly once by the wrapper |
 | `LBJ-common-memory-metrics` | `common.MemoryMetrics` | JVM-specific (no native counterpart) | thread-safe instrumentation; snapshots exact after bounded joins |
-| `LBJ-common-memory-owner` | `common.MemoryOwner` | `BufferPool`/`BaseBuffer` ownership of `src/include/common/vector/value_vector.h` | one owner per allocation; idempotent close; physical release at the final lease close |
+| `LBJ-common-memory-owner` | `common.MemoryOwner` | `BufferPool`/`BaseBuffer` ownership of `src/include/common/vector/value_vector.h` | one owner per allocation; idempotent close; physical release at the final lease close, or at execution end for an execution-region member |
 | `LBJ-common-memory-purpose` | `common.MemoryPurpose` | JVM-specific (no native counterpart) | stable allocation-purpose codes |
 | `LBJ-common-memory-scope` | `common.MemoryScope` | query/worker/result lifetimes of `src/include/main` and `src/include/processor` | reverse-order cleanup, RESULT transfer, leak diagnostics |
 | `LBJ-common-memory-sizes` | `common.MemorySizes` | JVM-specific (no native counterpart) | checked add/multiply/alignment sizing |
-| `LBJ-common-segment-lifetime-mode` | `common.SegmentLifetimeMode` | JVM-specific (no native counterpart) | OWNER: one shared arena per owner; CHECKED_LEASE: one arena per lease for tests |
+| `LBJ-common-segment-lifetime-mode` | `common.SegmentLifetimeMode` | JVM-specific (no native counterpart) | OWNER: one shared arena per owner; CHECKED_LEASE: one arena per lease for tests; EXECUTION_REGION: one shared arena per execution, buffers are slices of region chunks |
+| `LBJ-common-execution-region` | `common.ExecutionRegion` | JVM-specific (no native counterpart) | one shared arena per execution; buffers are slices of per-thread region chunks, released at execution end after the arena closes |
+| `LBJ-common-region-fallback` | `common.RegionFallback` | JVM-specific (no native counterpart) | why an execution-region allocation used an owner arena: size, growth, cap, or a chunk over the query limit |
 | `LBJ-common-selection-cursor` | `common.SelectionCursor` | JVM-specific (iteration over native `SelectionVector` forms) | reusable amortized constant-time iteration without allocation |
 | `LBJ-common-selection-writer` | `common.SelectionWriter` | in-place selection refinement of native filter operators | double-buffered state scratch; validated INDEXED/BITMASK publication, tail bits cleared, prior selection kept on failure |
 | `LBJ-common-vector-view` | `common.VectorView` | JVM-specific (batch-level view of `value_vector.h` buffers) | per-batch validated segments and may-have-nulls flag; unchecked typed row helpers; borrow-only |

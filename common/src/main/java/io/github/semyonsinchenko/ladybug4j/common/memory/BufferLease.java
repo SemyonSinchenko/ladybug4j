@@ -13,15 +13,20 @@ import org.apache.arrow.memory.ArrowBuf;
  * {@link SegmentLifetimeMode#OWNER} mode the segment is the owner's shared view and stays readable
  * while other authority keeps the allocation alive; it fails once the allocation is physically
  * released. In {@link SegmentLifetimeMode#CHECKED_LEASE} mode the lease has its own arena and the
- * segment fails as soon as the lease closes. In no mode can a segment read released memory. A lease
- * is independently retainable through {@link #retain()}; resettable generation handles stay inside
- * the pooled implementations.
+ * segment fails as soon as the lease closes. In {@link SegmentLifetimeMode#EXECUTION_REGION} mode a
+ * region member's segment is a slice scoped to the execution arena: it stays readable until the
+ * execution ends, and its lease holds no Arrow reference of its own because the region's chunk
+ * keeps the bytes alive. In no mode can a segment read released memory. A lease is independently
+ * retainable through {@link #retain()}; resettable generation handles stay inside the pooled
+ * implementations.
  *
  * <p>Lifetime: registered in exactly one {@link MemoryScope} at creation.
  */
 public final class BufferLease implements AutoCloseable {
 
   private final MemoryOwner owner;
+
+  /** This lease's Arrow reference; {@code null} for a lease on an execution-region member. */
   private final ArrowBuf retainedBuffer;
 
   /** The per-lease arena of {@code CHECKED_LEASE} mode; {@code null} in {@code OWNER} mode. */
@@ -151,7 +156,9 @@ public final class BufferLease implements AutoCloseable {
       }
       if (segmentsInvalidated) {
         try {
-          retainedBuffer.close();
+          if (retainedBuffer != null) {
+            retainedBuffer.close();
+          }
         } finally {
           owner.leaseClosed(this);
         }

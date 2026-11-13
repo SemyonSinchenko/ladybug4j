@@ -136,6 +136,8 @@ public final class MemoryScope implements AutoCloseable {
    * responsibility. After success, closing this scope can neither invalidate nor leak the
    * transferred buffers; they remain readable until {@code resultScope} closes. The created retains
    * belong to the result holder, which closes them before the result scope itself closes.
+   *
+   * @throws IllegalStateException if an owner is an execution-region member; nothing moved
    */
   public List<BufferLease> transferToResult(MemoryScope resultScope) {
     if (resultScope.role() != ScopeRole.RESULT) {
@@ -150,6 +152,11 @@ public final class MemoryScope implements AutoCloseable {
     synchronized (this) {
       ensureOpen();
       transferred = owners.inRegistrationOrder();
+    }
+    for (MemoryOwner owner : transferred) {
+      synchronized (owner) {
+        owner.ensureNotRegionMember("transferred to a result");
+      }
     }
     List<BufferLease> resultRetains = new ArrayList<>(transferred.size());
     RuntimeException failure = null;

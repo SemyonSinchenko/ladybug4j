@@ -14,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
+import io.github.semyonsinchenko.ladybug4j.common.testing.ExecutionEnd;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.List;
@@ -164,6 +165,7 @@ class PoolConcurrencyRaceTest {
           consumerLease.get().close();
           consumerScope.close();
 
+          ExecutionEnd.release(governor);
           MemoryMetrics.Snapshot closed = governor.metrics().snapshot();
           assertEquals(closed.ownersAllocated(), closed.ownersReleased(), "round " + round);
           assertEquals(0, closed.ownersOutstanding(), "round " + round);
@@ -273,6 +275,7 @@ class PoolConcurrencyRaceTest {
         assertEquals(8L, data.get(NativeLayouts.LE_LONG, 8L));
         retained.close();
         consumerScope.close();
+        ExecutionEnd.release(governor);
 
         MemoryMetrics.Snapshot snapshot = governor.metrics().snapshot();
         assertEquals(2, snapshot.poolAllocations());
@@ -385,10 +388,12 @@ class PoolConcurrencyRaceTest {
           for (MemoryScope retainerScope : retainerScopes) {
             retainerScope.close();
           }
+          ExecutionEnd.release(governor);
           assertEquals(0L, governor.metrics().snapshot().currentBytes(), "round " + round);
           assertEquals(baseline, allocator.getAllocatedMemory(), "round " + round);
 
           pool.close();
+          ExecutionEnd.release(governor);
           MemoryMetrics.Snapshot closed = governor.metrics().snapshot();
           assertEquals(closed.ownersAllocated(), closed.ownersReleased(), "round " + round);
           assertEquals(0, closed.ownersOutstanding(), "round " + round);

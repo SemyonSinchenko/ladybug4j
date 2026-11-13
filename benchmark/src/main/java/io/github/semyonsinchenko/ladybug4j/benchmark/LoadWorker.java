@@ -104,6 +104,7 @@ final class LoadWorker {
         spec.mode(),
         spec.threads(),
         spec.oneWorkerPerPipeline(),
+        spec.executionRegion(),
         spec.memoryBudgetBytes(),
         spec.queryMemoryLimitBytes());
   }

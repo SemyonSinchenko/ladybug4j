@@ -50,6 +50,10 @@ public class LdbcExecutionBenchmark {
   @Param({"interpreted"})
   public String mode;
 
+  /** Whether the execution governor uses one region (the default) or an arena per owner. */
+  @Param({"true"})
+  public boolean region;
+
   private Database database;
   private Connection connection;
   private PreparedStatement statement;
@@ -68,12 +72,16 @@ public class LdbcExecutionBenchmark {
     }
     String cypher =
         Files.readString(root.resolve("benchmark/harness/workload/queries/" + query + ".cypher"));
+    ExecutionOptions execution =
+        new ExecutionOptions(threads, Duration.ofMinutes(1), Duration.ofSeconds(30));
+    if (!region) {
+      execution = execution.withExecutionRegion(false);
+    }
     database =
         Database.open(
             db,
             DatabaseOptions.defaults()
-                .withExecution(
-                    new ExecutionOptions(threads, Duration.ofMinutes(1), Duration.ofSeconds(30)))
+                .withExecution(execution)
                 .withCodegen(
                     CodegenOptions.defaults()
                         .withMode(CodegenOptions.Mode.valueOf(mode.toUpperCase(Locale.ROOT)))));

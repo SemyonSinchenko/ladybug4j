@@ -37,9 +37,22 @@ public final class ScratchBuffers {
    * with the lease it was zeroed through. On failure nothing stays allocated or reserved.
    */
   public static Allocation allocate(long bytes, MemoryGovernor governor, MemoryScope scope) {
-    MemoryOwner owner =
+    return zeroed(
         MemoryOwner.allocate(
-            VectorAllocators.allocator(), bytes, MemoryPurpose.SCRATCH, governor, scope);
+            VectorAllocators.allocator(), bytes, MemoryPurpose.SCRATCH, governor, scope));
+  }
+
+  /**
+   * Allocates like {@link #allocate} the replacement of scratch that grew; see {@link
+   * MemoryOwner#allocateGrown}.
+   */
+  public static Allocation allocateGrown(long bytes, MemoryGovernor governor, MemoryScope scope) {
+    return zeroed(
+        MemoryOwner.allocateGrown(
+            VectorAllocators.allocator(), bytes, MemoryPurpose.SCRATCH, governor, scope));
+  }
+
+  private static Allocation zeroed(MemoryOwner owner) {
     BufferLease lease = null;
     try {
       lease = owner.lease();

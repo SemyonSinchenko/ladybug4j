@@ -66,7 +66,7 @@ Selections SHALL preserve contiguous `ALL(start,count)`, ordered unique `INDEXED
 - **THEN** vector data addresses remain unchanged and the conversion metrics record the operation and its metadata cost
 
 ### Requirement: One owner and retainable lease model
-Every native buffer SHALL have exactly one memory owner and zero or more leases. A lease SHALL be the authority for a bounded `MemorySegment` view and SHALL be independently retainable. Owner and lease close operations MUST be idempotent, and access through a closed lease MUST fail deterministically.
+Every native buffer SHALL have exactly one memory owner and zero or more leases. A lease SHALL be the authority for a bounded `MemorySegment` view and SHALL be independently retainable. Owner and lease close operations MUST be idempotent, and access through a closed lease MUST fail deterministically. Physical release SHALL happen after the final authority closes: at once for an owner in the owner or checked-lease lifetime mode, and at the end of the execution for a member of an execution region.
 
 #### Scenario: Owner closes before retained leases
 - **WHEN** an owner closes while retained leases remain
@@ -83,6 +83,10 @@ Every native buffer SHALL have exactly one memory owner and zero or more leases.
 #### Scenario: Retain from an existing lease
 - **WHEN** a consumer retains an open lease and closes the original
 - **THEN** the retained lease keeps the buffer readable until it closes, and physical release waits for the final outstanding authority
+
+#### Scenario: Region member released at execution end
+- **WHEN** an execution-region member's owner and every lease on it close while the execution continues
+- **THEN** new leases are rejected, the member's bytes stay allocated, reserved and never handed out again, and they are physically released when the execution ends
 
 ### Requirement: Explicit scope and result transfer
 Query, worker, reusable-batch, sink, page-pin, and client-result lifetimes SHALL use the common owner/lease model. Scope closure SHALL diagnose outstanding non-result leases. A result handoff SHALL retain or transfer its buffers independently so query-scope cleanup cannot invalidate the result before explicit result close.
@@ -188,7 +192,7 @@ For supported fixed-width vectors, Arrow views, bounded FFM views, Vector API op
 - **THEN** loads and stores remain in bounds, values and validity match scalar access, and no boundary copy occurs
 
 ### Requirement: Memory and copy instrumentation
-The system SHALL expose allocation, resize, retain, release, outstanding-lease, native-byte, high-water, page-pin, segment-view, arena-creation, arena-close, Arrow-wrapper, batch-reuse, selection-conversion, compaction, and copied-byte metrics. Copy and compaction totals SHALL identify a stable reason.
+The system SHALL expose allocation, resize, retain, release, outstanding-lease, native-byte, high-water, page-pin, segment-view, arena-creation, arena-close, Arrow-wrapper, batch-reuse, selection-conversion, compaction, and copied-byte metrics. Copy and compaction totals SHALL identify a stable reason. Execution regions SHALL add region chunks, region bytes, closed-but-unreleased bytes with their high-water, fallbacks to owner arenas by reason, and arena creations and closes per execution.
 
 #### Scenario: Instrumented lifecycle returns to baseline
 - **WHEN** a query-shaped workload allocates, grows, reuses, transfers, and closes buffers
@@ -198,11 +202,15 @@ The system SHALL expose allocation, resize, retain, release, outstanding-lease, 
 - **WHEN** an explicit decode, compaction, interop, spill, or growth copy is recorded
 - **THEN** its byte count is attributed to the corresponding stable reason and an unattributed copy cannot be recorded
 
+#### Scenario: Region counters reconcile
+- **WHEN** a query-shaped workload runs with execution regions and ends
+- **THEN** the execution reports one execution-arena creation and close, every region chunk is released, closed-but-unreleased bytes return to zero, and every fallback carries its reason
+
 ### Requirement: Owner-level segment lifetime
-In the default lifetime mode, each owner SHALL create at most one segment scope for its allocation, and leases SHALL share it. Creating or closing a lease MUST NOT create or close a segment scope. The owner's segment scope SHALL close at physical release, before the final Arrow reference is dropped.
+In the owner lifetime mode, each owner SHALL create at most one segment scope for its allocation, and leases SHALL share it. In the execution-region mode, the members of an execution region SHALL share the execution's one segment scope instead, and that scope SHALL close at the end of the execution, before the region's Arrow references are dropped. Creating or closing a lease MUST NOT create or close a segment scope. The owner's segment scope SHALL close at physical release, before the final Arrow reference is dropped.
 
 #### Scenario: Leases share one segment scope
-- **WHEN** an owner hands out, retains, and closes many leases in the default mode
+- **WHEN** an owner hands out, retains, and closes many leases in the owner mode
 - **THEN** the arena-creation counter increases by at most one for that owner and lease close performs no arena close
 
 #### Scenario: Saved segment after physical release
@@ -211,18 +219,22 @@ In the default lifetime mode, each owner SHALL create at most one segment scope 
 
 #### Scenario: Saved segment while other authority remains
 - **WHEN** a caller saves a segment from a lease, closes that lease, and uses the segment while another lease keeps the allocation alive
-- **THEN** the access reads the still-allocated bytes in the default mode; it is a contract violation that the checked-lifetime mode detects
+- **THEN** the access reads the still-allocated bytes in the owner and execution-region modes; it is a contract violation that the checked-lifetime mode detects
+
+#### Scenario: Saved region segment after execution end
+- **WHEN** a caller saves the segment of an execution-region member and uses it after the execution has ended
+- **THEN** the access fails deterministically because the execution's segment scope closed before the region's memory was released
 
 ### Requirement: Checked-lifetime mode
-A per-execution checked-lifetime mode SHALL give each lease its own segment scope that closes when the lease closes, so a segment used after its lease closes fails immediately. The mode SHALL be selected explicitly per execution, never through global state, and SHALL produce the same results as the default mode for protocol-respecting code.
+A per-execution checked-lifetime mode SHALL give each lease its own segment scope that closes when the lease closes, so a segment used after its lease closes fails immediately. The mode SHALL be selected explicitly per execution, never through global state, SHALL ignore execution regions, and SHALL produce the same results as the owner and execution-region modes for protocol-respecting code.
 
 #### Scenario: Saved segment misuse detected
 - **WHEN** checked-lifetime mode is enabled and a caller uses a segment after closing the lease it came from, while another lease keeps the allocation alive
 - **THEN** the access fails deterministically
 
 #### Scenario: Modes agree on correct code
-- **WHEN** the ownership, race, leak, and pool test suites run in both modes
-- **THEN** every result, diagnostic, and counter other than arena counts is identical
+- **WHEN** the ownership, race, leak, pool, cancellation, and allocation-budget suites run in the owner, checked-lease, and execution-region modes
+- **THEN** every result, diagnostic, and counter other than arena and region counts is identical
 
 ### Requirement: Lock-light memory admission
 Small allocations SHALL be admitted without a process-wide monitor, by drawing on bounded per-worker credit reserved from an atomically updated global budget. Unused credit SHALL count against the hard limit, SHALL be bounded per worker, and SHALL return to the budget when the worker closes or a denial would otherwise occur. The global budget of a worker's credit SHALL be its query governor, which in turn reserves from the database budget, so the database budget is reached only when credit is refilled or returned.
@@ -385,7 +397,8 @@ The project SHALL provide a focused microbenchmark suite with pinned versions an
 Each query's memory governor SHALL be a child of its database's memory budget and reserve from the
 `EXECUTION` pool. A governor admission SHALL succeed only when it fits both the query's limit and
 the database budget. Bytes the governor admits SHALL stay reserved in the budget until they are
-physically released, including bytes of results that outlive the query scope.
+physically released, including bytes of results that outlive the query scope and bytes of closed
+execution-region members, which stay reserved until the execution ends.
 
 #### Scenario: Query limit denies first
 - **WHEN** a reservation fits the database budget but exceeds the query's own limit
@@ -398,6 +411,10 @@ physically released, including bytes of results that outlive the query scope.
 #### Scenario: Result bytes stay accounted
 - **WHEN** a query returns a result and its query scope closes
 - **THEN** the result's bytes remain reserved in `EXECUTION` under the query's holder until the result is closed, and then return to zero
+
+#### Scenario: Closed region bytes stay reserved
+- **WHEN** an execution-region member closes while its execution continues
+- **THEN** its bytes stay reserved under the query's governor and the database budget, and are returned when the execution ends
 
 ### Requirement: Database-level structures reserve from the budget
 Memory that the database holds across queries, such as rebuilt indexes and planner statistics
@@ -471,10 +488,14 @@ An `INT128` vector SHALL store each value in 16 little-endian bytes of two's com
 - **THEN** its 16 bytes are `02 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00`
 
 ### Requirement: Grouped buffers under one owner
-Buffers that are allocated together, belong to one scope, and are released together SHALL be able to share one memory owner over one allocation, as members of a group. Each member SHALL be a range of the allocation that starts at a 64-byte offset, and its segment SHALL be bounded to that range. The group SHALL follow the one-owner, retainable-lease model and the owner-level segment lifetime unchanged.
+Buffers that are allocated together, belong to one scope, and are released together SHALL be able to share one memory owner over one allocation, as members of a group. Each member SHALL be a range of the allocation that starts at a 64-byte offset, and its segment SHALL be bounded to that range. The group SHALL follow the one-owner, retainable-lease model and the segment lifetime of its governor's mode unchanged; in an execution region, the group's allocation SHALL be one region slice.
 
 #### Scenario: Saved member segment after group release
-- **WHEN** a caller saves the segment of one member, and the group's owner and every lease on it close, in either lifetime mode
+- **WHEN** a caller saves the segment of one member, and the group's owner and every lease on it close, in the owner or checked-lifetime mode
+- **THEN** access through the saved segment fails deterministically
+
+#### Scenario: Saved member segment after execution end
+- **WHEN** a caller saves the segment of one member of a group in an execution region, and the execution ends
 - **THEN** access through the saved segment fails deterministically
 
 #### Scenario: Member access is bounded
@@ -498,7 +519,7 @@ A buffer that grows SHALL NOT be a member of a group, and a member that must gro
 
 #### Scenario: Growth leaves the group
 - **WHEN** a vector's variable-length data must grow beyond its initial allocation
-- **THEN** the grown buffer has an owner of its own, the replaced buffer is released at once, and the vector's other buffers stay in their group
+- **THEN** the grown buffer has an owner of its own, the replaced buffer is released at once (in an execution region: marked closed and released at the end of the execution, counted as closed-but-unreleased bytes), and the vector's other buffers stay in their group
 
 #### Scenario: Result transfer moves the whole group
 - **WHEN** a scope that holds a group is transferred to a result scope
@@ -632,3 +653,48 @@ A timestamp vector SHALL store each value as a signed 8-byte little-endian count
 #### Scenario: Extreme values are values
 - **WHEN** `Long.MIN_VALUE`, `-1`, `0`, `Long.MAX_VALUE` and a null are written to a `TIMESTAMP_NS` vector and read back
 - **THEN** each value equals the written one, and only the null position is invalid
+
+### Requirement: Execution region lifetime mode
+An execution governor SHALL support an execution-region mode: workers allocate bounded, 64-byte-aligned slices of region chunks under one shared segment scope per execution, with no lock or atomic per buffer. A slice SHALL read as a fresh buffer, SHALL NOT be handed out twice in one execution, and SHALL keep its owner's authority, leases, and leak reporting. At execution end the governor SHALL close the scope, then release the chunks, then return the bytes.
+
+#### Scenario: One arena close per execution
+- **WHEN** an LDBC SF0.1-shaped query runs in the execution-region mode with 1 and 4 workers
+- **THEN** the execution's arena creations and closes are each one plus the number of owners excluded from the region
+
+#### Scenario: Slices are bounded
+- **WHEN** a caller reads or writes one byte past the end of a slice's segment
+- **THEN** the access fails deterministically and the neighbouring slice's bytes are unchanged
+
+#### Scenario: Cancellation releases the region
+- **WHEN** an execution in the execution-region mode is cancelled while workers allocate
+- **THEN** after the siblings join, the execution's scope closes, every chunk is released, and the governor's balance returns to zero
+
+### Requirement: Query execution uses a region by default
+The governor of a query execution SHALL use the execution-region mode unless the execution options turn it off for measurements. Governors of client results, the page cache, and derived structures SHALL NOT use it.
+
+#### Scenario: Query execution governors default to a region
+- **WHEN** a query executes with the default execution options
+- **THEN** its execution governor is in the execution-region mode, and the governor of its client results is not
+
+#### Scenario: Region turned off for a measurement
+- **WHEN** the execution options turn the execution region off
+- **THEN** every owner of the execution governor has a segment scope of its own, and results and counters other than arena and region counts are unchanged
+
+### Requirement: Region exclusions and cap
+Buffers that outlive the execution, buffers at or above a size threshold, buffers after their first growth, spillable state, allocations whose new region chunk does not fit the query's limit, and every allocation made after the execution's closed-but-unreleased bytes reach a cap SHALL use an owner arena, not the execution region. Each such allocation SHALL be counted by reason. Client results and Arrow exports SHALL NOT be region members.
+
+#### Scenario: Cap bounds pinned memory
+- **WHEN** an execution repeatedly allocates and closes transient buffers until its closed-but-unreleased bytes reach the cap
+- **THEN** later allocations use owner arenas, their bytes are released at once when closed, the closed-but-unreleased high-water stays at most the cap plus one chunk, and the fallback is counted with the cap reason
+
+#### Scenario: Large and growing buffers stay outside
+- **WHEN** an execution allocates a buffer above the size threshold and grows another buffer
+- **THEN** both use owner arenas, counted with the size and growth reasons, and their replaced or closed bytes are released at once
+
+#### Scenario: A chunk over the limit falls back
+- **WHEN** a query's remaining limit admits a small allocation but not a new region chunk
+- **THEN** the allocation succeeds as an owner with an arena of its own, counted with the limit reason, as it would with one arena per owner
+
+#### Scenario: Region member cannot be exported
+- **WHEN** code attempts to export or transfer an execution-region member to a client result
+- **THEN** the attempt fails deterministically before any export structure is created

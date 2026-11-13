@@ -269,7 +269,7 @@ public final class ValueVector implements AutoCloseable {
         }
         if (MemorySizes.groupFits(sizes)) {
           MemoryOwner.Member[] members =
-              group(sizes, MemoryPurpose.VALIDITY, governor, scope, created);
+              group(sizes, MemoryPurpose.VALIDITY, governor, scope, created, false);
           for (int i = 0, n = 0; i < count; i++) {
             if (validitySizes[i] >= 0) {
               validity[i] = members[n++];
@@ -436,19 +436,24 @@ public final class ValueVector implements AutoCloseable {
           members[i] = borrowed.take(logical[i]);
         }
       } else if (all.length > 1 && MemorySizes.groupFits(all)) {
-        members = group(all, mainPurpose, governor, scope, created);
+        members = group(all, mainPurpose, governor, scope, created, false);
       } else {
         MemoryOwner.Member[] mainMembers =
             main.length > 1 && MemorySizes.groupFits(main)
-                ? group(main, mainPurpose, governor, scope, created)
-                : separate(main, mainPurpose, governor, scope, created);
+                ? group(main, mainPurpose, governor, scope, created, false)
+                : separate(main, mainPurpose, governor, scope, created, false);
         members = Arrays.copyOf(mainMembers, all.length);
         if (sharedValidity != null) {
           members[main.length] = sharedValidity;
         } else if (validityBytes >= 0) {
           members[main.length] =
               separate(
-                  new long[] {validityBytes}, MemoryPurpose.VALIDITY, governor, scope, created)[0];
+                  new long[] {validityBytes},
+                  MemoryPurpose.VALIDITY,
+                  governor,
+                  scope,
+                  created,
+                  false)[0];
         }
       }
       validityBuffer = validityBytes >= 0 ? members[main.length] : null;
@@ -456,7 +461,7 @@ public final class ValueVector implements AutoCloseable {
         case FIXED_WIDTH, BOOLEAN -> valueBuffer = members[0];
         case UTF8 -> {
           offsetBuffer = members[0];
-          MemoryOwner data = newOwner(MemoryPurpose.AUXILIARY, 0, governor, scope);
+          MemoryOwner data = newOwner(MemoryPurpose.AUXILIARY, 0, governor, scope, false);
           created.add(data);
           valueBuffer = whole(data);
         }
@@ -2193,7 +2198,7 @@ public final class ValueVector implements AutoCloseable {
     MemorySegment newSegment;
     try {
       newOwner =
-          MemoryOwner.allocate(
+          MemoryOwner.allocateGrown(
               VectorAllocators.allocator(), grown, MemoryPurpose.AUXILIARY, governor, scope);
       newLease = newOwner.lease();
       newSegment = newLease.segment();
@@ -2257,7 +2262,7 @@ public final class ValueVector implements AutoCloseable {
     try {
       members =
           all.length > 1 && MemorySizes.groupFits(all)
-              ? group(all, mainPurpose(layout), governor, scope, created)
+              ? group(all, mainPurpose(layout), governor, scope, created, true)
               : separateWithValidity(main, newValidityBytes, created);
       for (int i = 0; i < members.length; i++) {
         BufferLease lease = null;
@@ -2354,14 +2359,15 @@ public final class ValueVector implements AutoCloseable {
       long[] main, long validityBytes, List<MemoryOwner> created) {
     MemoryOwner.Member[] mainMembers =
         main.length > 1 && MemorySizes.groupFits(main)
-            ? group(main, mainPurpose(layout), governor, scope, created)
-            : separate(main, mainPurpose(layout), governor, scope, created);
+            ? group(main, mainPurpose(layout), governor, scope, created, true)
+            : separate(main, mainPurpose(layout), governor, scope, created, true);
     if (validityBytes < 0) {
       return mainMembers;
     }
     MemoryOwner.Member[] members = Arrays.copyOf(mainMembers, main.length + 1);
     members[main.length] =
-        separate(new long[] {validityBytes}, MemoryPurpose.VALIDITY, governor, scope, created)[0];
+        separate(
+            new long[] {validityBytes}, MemoryPurpose.VALIDITY, governor, scope, created, true)[0];
     return members;
   }
 
@@ -2680,31 +2686,39 @@ public final class ValueVector implements AutoCloseable {
     return new MemoryOwner.Member(owner, 0, owner.size());
   }
 
-  /** One owner per buffer of {@code sizes}, each a whole-allocation member. */
+  /**
+   * One owner per buffer of {@code sizes}, each a whole-allocation member; {@code grown} marks the
+   * replacement of buffers that grew (see {@link MemoryOwner#allocateGrown}).
+   */
   private static MemoryOwner.Member[] separate(
       long[] sizes,
       MemoryPurpose purpose,
       MemoryGovernor governor,
       MemoryScope scope,
-      List<MemoryOwner> created) {
+      List<MemoryOwner> created,
+      boolean grown) {
     MemoryOwner.Member[] members = new MemoryOwner.Member[sizes.length];
     for (int i = 0; i < sizes.length; i++) {
-      MemoryOwner owner = newOwner(purpose, sizes[i], governor, scope);
+      MemoryOwner owner = newOwner(purpose, sizes[i], governor, scope, grown);
       created.add(owner);
       members[i] = whole(owner);
     }
     return members;
   }
 
-  /** One owner for all buffers of {@code sizes}, laid out by {@link MemorySizes#groupOffsets}. */
+  /**
+   * One owner for all buffers of {@code sizes}, laid out by {@link MemorySizes#groupOffsets};
+   * {@code grown} marks the replacement of buffers that grew.
+   */
   private static MemoryOwner.Member[] group(
       long[] sizes,
       MemoryPurpose purpose,
       MemoryGovernor governor,
       MemoryScope scope,
-      List<MemoryOwner> created) {
+      List<MemoryOwner> created,
+      boolean grown) {
     long[] offsets = MemorySizes.groupOffsets(sizes);
-    MemoryOwner owner = newOwner(purpose, offsets[sizes.length], governor, scope);
+    MemoryOwner owner = newOwner(purpose, offsets[sizes.length], governor, scope, grown);
     created.add(owner);
     MemoryOwner.Member[] members = new MemoryOwner.Member[sizes.length];
     for (int i = 0; i < sizes.length; i++) {
@@ -2893,13 +2907,17 @@ public final class ValueVector implements AutoCloseable {
   }
 
   private static MemoryOwner newOwner(
-      MemoryPurpose purpose, long bytes, MemoryGovernor governor, MemoryScope scope) {
-    return MemoryOwner.allocate(
-        VectorAllocators.allocator(),
-        VectorAllocators.allocationBytes(bytes),
-        purpose,
-        governor,
-        scope);
+      MemoryPurpose purpose,
+      long bytes,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      boolean grown) {
+    long allocationBytes = VectorAllocators.allocationBytes(bytes);
+    return grown
+        ? MemoryOwner.allocateGrown(
+            VectorAllocators.allocator(), allocationBytes, purpose, governor, scope)
+        : MemoryOwner.allocate(
+            VectorAllocators.allocator(), allocationBytes, purpose, governor, scope);
   }
 
   private static boolean getBit(MemorySegment bitmap, long bitIndex) {

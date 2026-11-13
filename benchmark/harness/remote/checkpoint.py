@@ -5,6 +5,12 @@ Runs on a dedicated instance inside tmux, from the synced repository after provi
 
     python3 benchmark/harness/remote/checkpoint.py --profile checkpoint-a --results ~/session-124-1-a
     python3 benchmark/harness/remote/checkpoint.py --profile checkpoint-b --results ~/session-124-1-b
+    python3 benchmark/harness/remote/checkpoint.py --profile gate-124-8 --results ~/session-124-8
+
+The gate-124-8 profile is the AWS gate of change 124.8 (its design "Phase 3"): every cell runs the
+base tree (the commit before the change) and the change, whose default is one region per execution,
+interleaved and
+alternating which runs first, with the /proc/interrupts TLB shootdown count read around each run.
 
 Each profile is an ordered list of named phases with bounds (design D8). Before each phase, when
 the bounds of the pending phases no longer fit the session bound, items of the profile's drop order
@@ -50,6 +56,13 @@ ASYNC_PROFILER = Path.home() / "async-profiler-4.6-linux-x64/lib/libasyncProfile
 PERF_EVENTS = ("cycles,instructions,cache-references,cache-misses,branch-misses,dTLB-load-misses,"
                "context-switches,cpu-migrations,page-faults")
 SESSION_BOUND_SECONDS = 9 * 3600 + 30 * 60
+# Change 124.8: the commit before the change, built as the gate's base tree.
+GATE_TREES = {"base": "30d5479"}
+# Report section 2: with one CPU per worker, a 5-10 s warm-up does not settle C2. A 1-worker gate
+# cell therefore runs on the "four" CPUs so the JIT has cores of its own, with the 104.7 setting.
+GATE_MEASURE = ["--warmup-min", "10s", "--warmup-max", "30s", "--runs", "30", "--measure-max",
+                "60s", "--fork-timeout", "900s"]
+GATE_JMH_QUERIES = ["q01", "q03", "q08", "q09", "q17", "q20", "q26"]
 
 # Runner settings (design D8). MEASURE is the change 104.7 setting.
 MEASURE = ["--warmup-min", "10s", "--warmup-max", "30s", "--runs", "30", "--measure-max", "60s",
@@ -74,6 +87,7 @@ GC_VARIANTS = {"g1": [], "parallel": ["-XX:+UseParallelGC"], "zgc": ["-XX:+UseZG
 EXPECTED = {
     "checkpoint-a": {'build': 20, 'datasets': 10, 'calibration-1': 2, 'shared-cell-1': 6, 'native-sf01': 30, 'head-sf01': 50, 'trees-sf01': 40, 'calibration-2': 2, 'types-small': 70, 'codegen-sf01': 35, 'cold-start': 30, 'jmh-sf01': 45, 'jfr-sf01': 40, 'profile-sf01': 35, 'attribution-sf01': 20, 'load-sf01': 35, 'micro-jmh': 30, 'gc-sf01': 28, 'repeat-a': 13, 'calibration-closing': 2},
     "checkpoint-b": {'build': 15, 'datasets': 90, 'calibration-1': 2, 'shared-cell-1': 6, 'coverage': 45, 'native-sf1': 35, 'head-sf1': 45, 'codegen-sf1': 35, 'calibration-2': 2, 'types-medium': 40, 'lsqb-long': 75, 'load-sf1': 85, 'jfr-sf1': 40, 'jmh-sf1': 25, 'tree-sf1': 15, 'repeat-b': 6, 'calibration-closing': 2},
+    "gate-124-8": {'build': 25, 'datasets': 90, 'calibration-1': 2, 'gate-sf01': 100, 'gate-sf1': 140, 'gate-jmh': 75, 'gate-attribution': 40, 'gate-load': 40, 'calibration-closing': 2},
 }
 
 PROFILES = {
@@ -106,6 +120,16 @@ PROFILES = {
         "drops": [("tree-sf1", 25), ("load-sf1:eager", 20), ("temporal-large", 20),
                   ("jmh-sf1", 40), ("types-medium:wide", 20), ("jfr-sf1:types", 10)],
     },
+    "gate-124-8": {
+        "phases": [("build", 50, True), ("datasets", 160, True), ("calibration-1", 25, True),
+                   ("gate-sf01", 150, True), ("gate-sf1", 180, False),
+                   ("gate-jmh", 100, False), ("gate-attribution", 60, False),
+                   ("gate-load", 60, False), ("calibration-closing", 15, True)],
+        "tags": [],
+        "drops": [("gate-load", 60), ("gate-jmh:t4", 35),
+                  ("gate-attribution", 60)],
+        "trees": GATE_TREES,
+    },
 }
 
 
@@ -129,6 +153,20 @@ def profile_problems() -> list[str]:
             if base in protected:
                 problems.append(f"{name}: drop item {item} names a never-dropped phase")
     return problems
+
+
+def tlb_shootdowns() -> int | None:
+    """The sum over CPUs of the TLB shootdown interrupts in /proc/interrupts, or None when the
+    kernel reports none (change 124.8 design D9)."""
+    try:
+        lines = Path("/proc/interrupts").read_text().splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        label, _, counts = line.strip().partition(":")
+        if label == "TLB":
+            return sum(int(field) for field in counts.split() if field.isdigit())
+    return None
 
 
 def dataset(name: str) -> Path:
@@ -412,7 +450,7 @@ class Checkpoint(kit.Session):
         if self.dry:
             return
         trees = {}
-        for label, commit in TREES.items():
+        for label, commit in self.profile.get("trees", TREES).items():
             if self.profile_name == "checkpoint-b" and label != "b0":
                 continue
             tarball = REPO / "build/checkpoint/trees" / f"{commit}.tar"
@@ -464,6 +502,9 @@ class Checkpoint(kit.Session):
         self.ensure_dataset("temporal-tiny", python + ["temporal", "--scale", "tiny"], 600)
         if self.dry:
             self.build_types("tiny")
+            return
+        if self.profile_name == "gate-124-8":
+            self.ensure_dataset("ldbc-sf1", python + ["ldbc", "--scale", "1"], 7200)
             return
         self.ensure_dataset("temporal-small", python + ["temporal", "--scale", "small"], 1800)
         if self.profile_name == "checkpoint-a":
@@ -582,8 +623,9 @@ class Checkpoint(kit.Session):
             self.log("cold-start: no AOT cache was written; see logs/cold-aot-training.log")
 
     def gradle_jmh(self, name: str, include: str, params: str, out: Path, cpus: list[int],
-                   database: Path | None = None, jfr: bool = False, timeout: float = 3600) -> None:
-        gradle = ["./gradlew", "--no-daemon", "--console=plain", "jmh", "-Ppreset=smoke",
+                   database: Path | None = None, jfr: bool = False, timeout: float = 3600,
+                   preset: str = "smoke") -> None:
+        gradle = ["./gradlew", "--no-daemon", "--console=plain", "jmh", f"-Ppreset={preset}",
                   f"-Pinclude={include}"]
         if params:
             gradle.append(f"-Pparams={params}")
@@ -778,6 +820,98 @@ class Checkpoint(kit.Session):
         self.bench("repeat-a-head-sf01-t1", dataset("ldbc-sf0.1"), LDBC_QUERIES, "interpreted", 1,
                    self.measure(), self.results / "repeat-a" / "interpreted-t1.json")
         self.shared_cell(2)
+
+    # ---- profile gate-124-8: one arena per execution (change 124.8 design "Phase 3") ----
+
+    def gate_jar(self) -> Path | None:
+        """The base tree's runner; in a dry run, the change's own runner without the region."""
+        return attribution.bench_jar() if self.dry else self.tree_jar("base")
+
+    def gate_cpus(self, threads: int) -> list[int]:
+        return self.cpus(4) if threads == 1 else self.cpus(threads)
+
+    def gate_cell(self, label: str, db: Path, queries: Path, threads: int, options: list[str],
+                  out: Path, order: int) -> None:
+        """One interleaved cell: the base tree and the change (one region per execution), the first
+        engine alternating with `order`, each run between two /proc/interrupts TLB readings."""
+        base = self.gate_jar()
+        if base is None:
+            self.log(f"{label}: no base tree, skipped")
+            return
+        runs = [("base", base, []), ("region", attribution.bench_jar(), [])]
+        for engine, jar, extra in (runs if order % 2 == 0 else runs[::-1]):
+            name = f"{label}-{engine}-t{threads}"
+            before = tlb_shootdowns()
+            self.bench(name, db, queries, "interpreted", threads, [*options, *extra],
+                       out / f"{engine}-t{threads}.json", jar=jar, cpus=self.gate_cpus(threads))
+            kit.write_json(out / f"{engine}-t{threads}.tlb.json",
+                           {"before": before, "after": tlb_shootdowns()})
+
+    def gate_options(self) -> list[str]:
+        return DRY if self.dry else ["--forks", "1", *GATE_MEASURE]
+
+    def phase_gate_sf01(self) -> None:
+        out = self.results / "gate-sf01"
+        for order, threads in enumerate((1,) if self.dry else (1, 4, self.wide())):
+            self.gate_cell("gate-sf01", dataset("ldbc-sf0.1"), LDBC_QUERIES, threads,
+                           self.gate_options(), out, order)
+
+    def phase_gate_sf1(self) -> None:
+        if self.dry:
+            return
+        out = self.results / "gate-sf1"
+        settings = (1, 4)
+        for order, threads in enumerate(settings):
+            self.gate_cell("gate-sf1", dataset("ldbc-sf1"), LDBC_QUERIES, threads,
+                           self.gate_options(), out, order + 1)
+
+    def phase_gate_jmh(self) -> None:
+        """LdbcExecutionBenchmark at the full preset, one arena per owner against the region in
+        the change's tree (JMH runs from the repository, so the base tree is not measured here)."""
+        out = self.results / "gate-jmh"
+        queries = ",".join(GATE_JMH_QUERIES[:1] if self.dry else GATE_JMH_QUERIES)
+        settings = (1,) if self.dry or self.dropped("gate-jmh:t4") else (1, 4)
+        for threads in settings:
+            self.gradle_jmh(f"gate-jmh-t{threads}", "LdbcExecutionBenchmark",
+                            f"query={queries};mode=interpreted;threads={threads};"
+                            "region=false,true", out, self.gate_cpus(threads),
+                            dataset("ldbc-sf0.1"), preset="smoke" if self.dry else "full",
+                            timeout=1800 if self.dry else 7200)
+
+    def phase_gate_attribution(self) -> None:
+        """The change 104.6 attribution, each setting with the region and with an arena per owner
+        (`-owner`); the recorded forks keep their handshake logs (H1)."""
+        out = self.results / "gate-attribution"
+        settings = []
+        for setting, threads, extra, key in attribution.SETTINGS:
+            settings.append((setting, threads, extra, key))
+            settings.append((f"{setting}-owner", threads, [*extra, "--no-execution-region"], key))
+        attribution.run_phase(self.step, self.java_path(), out, self.placement,
+                              runs=50 if self.dry else attribution.RUNS, settings=settings,
+                              prefix="gate-attribution")
+        attribution.table(out, str(self.jdk / "bin/jfr"))
+
+    def phase_gate_load(self) -> None:
+        """The SF0.1 load cells, base tree against the change with the region."""
+        base = self.gate_jar()
+        if base is None:
+            self.log("gate-load: no base tree, skipped")
+            return
+        cpus = self.placement["server"]
+        out = self.results / "gate-load"
+        warmup, measure = ("1s", "3s") if self.dry else ("20s", "45s")
+        for order, count in enumerate([1, 2] if self.dry else [1, 4, 16]):
+            load = ["--clients", str(count), "--load-warmup", warmup, "--load-measure", measure,
+                    "--fork-timeout", "900s", "--seed", "1"]
+            runs = [("base", base, []), ("region", attribution.bench_jar(), [])]
+            for engine, jar, extra in (runs if order % 2 == 0 else runs[::-1]):
+                before = tlb_shootdowns()
+                self.bench(f"gate-load-c{count}-{engine}", dataset("ldbc-sf0.1"), LDBC_QUERIES,
+                           "interpreted", len(cpus), [*load, *extra],
+                           out / f"c{count}" / f"{engine}.json", jar=jar, cpus=cpus,
+                           timeout=1200)
+                kit.write_json(out / f"c{count}" / f"{engine}.tlb.json",
+                               {"before": before, "after": tlb_shootdowns()})
 
     # ---- profile B: medium graphs ----
 

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
@@ -16,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
+import io.github.semyonsinchenko.ladybug4j.common.testing.ExecutionEnd;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -230,6 +232,7 @@ class DataChunkPoolTest {
       published.close();
       consumer.close();
       pool.close();
+      ExecutionEnd.release(governor);
       assertEquals(0L, governor.metrics().snapshot().currentBytes());
     }
   }
@@ -252,6 +255,7 @@ class DataChunkPoolTest {
     held.close();
 
     scope.close();
+    ExecutionEnd.release(governor);
     assertEquals(0L, governor.metrics().snapshot().currentBytes());
   }
 
@@ -287,6 +291,9 @@ class DataChunkPoolTest {
   @ParameterizedTest
   @EnumSource(SegmentLifetimeMode.class)
   void slotBoundAndGovernorDenialLeavePriorSlotsUsable(SegmentLifetimeMode mode) {
+    assumeFalse(
+        ExecutionEnd.regionMode(mode),
+        "measures pool slot bytes released before the execution ends");
     long slotBytes;
     MemoryMetrics metrics = new MemoryMetrics();
     MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, mode);
@@ -324,6 +331,9 @@ class DataChunkPoolTest {
   @ParameterizedTest
   @EnumSource(SegmentLifetimeMode.class)
   void oversizedUtf8StorageIsDiscardedOnReturn(SegmentLifetimeMode mode) {
+    assumeFalse(
+        ExecutionEnd.regionMode(mode),
+        "asserts a discard releases bytes before the execution ends");
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       // Default ceiling: 4 * capacity(8) * max row bytes(1) = 32 data bytes for one UTF-8 column.
@@ -349,6 +359,7 @@ class DataChunkPoolTest {
       assertEquals(2, governor.metrics().snapshot().poolAllocations());
       fresh.close();
       pool.close();
+      ExecutionEnd.release(governor);
       assertEquals(0L, governor.metrics().snapshot().currentBytes());
     }
   }
@@ -382,6 +393,7 @@ class DataChunkPoolTest {
         assertEquals(0, snapshot.poolDiscards());
       }
       pool.close();
+      ExecutionEnd.release(governor);
       assertEquals(0L, governor.metrics().snapshot().currentBytes());
     }
   }
@@ -473,6 +485,7 @@ class DataChunkPoolTest {
       consumerLease.close();
       consumerScope.close();
       pool.close();
+      ExecutionEnd.release(governor);
       assertEquals(0L, governor.metrics().snapshot().currentBytes());
     }
   }

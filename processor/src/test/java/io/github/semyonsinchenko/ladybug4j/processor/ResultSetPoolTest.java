@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLeakException;
@@ -11,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
+import io.github.semyonsinchenko.ladybug4j.common.testing.ExecutionEnd;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ArrowVectorView;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
@@ -102,6 +104,7 @@ class ResultSetPoolTest {
   @ParameterizedTest
   @EnumSource(SegmentLifetimeMode.class)
   void publishedResultsDiscardBothSlotsAndConsumerLeasesOutliveThem(SegmentLifetimeMode mode) {
+    assumeFalse(ExecutionEnd.regionMode(mode), "region members cannot be published");
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       ResultSetPool pool = ResultSetPool.create("results", 1, 8, governor, scope);
@@ -128,6 +131,7 @@ class ResultSetPoolTest {
       // The published view outlived the pool and its discarded slot.
       assertEquals(8L, published.valueCount());
       published.close();
+      ExecutionEnd.release(governor);
       assertEquals(0L, governor.metrics().snapshot().currentBytes());
     }
   }
@@ -149,6 +153,7 @@ class ResultSetPoolTest {
     assertThrows(IllegalStateException.class, pool::acquire);
     held.close();
     scope.close();
+    ExecutionEnd.release(governor);
     assertEquals(0L, governor.metrics().snapshot().currentBytes());
   }
 
@@ -177,6 +182,7 @@ class ResultSetPoolTest {
       assertEquals(4, fresh.resultSet().chunks().get(0).capacity());
       fresh.close();
       pool.close();
+      ExecutionEnd.release(governor);
       assertEquals(0L, governor.metrics().snapshot().currentBytes());
     }
   }
@@ -276,6 +282,7 @@ class ResultSetPoolTest {
       assertEquals(48, snapshot.poolReuses());
       assertEquals(0, snapshot.poolDiscards());
       pool.close();
+      ExecutionEnd.release(governor);
       assertEquals(0L, governor.metrics().snapshot().currentBytes());
     }
   }

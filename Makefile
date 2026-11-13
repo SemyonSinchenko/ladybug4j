@@ -62,8 +62,9 @@ help:
 	@echo "                          download and build the LDBC social network database"
 	@echo "                          (SCALE=1 is not available yet)"
 	@echo "  ldbc-capture DB=<file>  record the reference results of the LDBC database"
-	@echo "  ldbc-compatibility DB=<file> [THREADS=1,4]"
+	@echo "  ldbc-compatibility DB=<file> [THREADS=1,4] [REGION=false]"
 	@echo "                          compare ladybug4j with the recorded results, with 1 and 4 threads"
+	@echo "                          (REGION=false: free query memory piece by piece, for comparison)"
 	@echo "  hf-dataset NAME=<name>  download a pinned Hugging Face dataset"
 	@echo "  temporal-dataset [SCALE=small]"
 	@echo "  types-dataset [SCALE=small]     the typed experiment database (tiny, small or medium)"
@@ -160,7 +161,7 @@ ldbc-capture:
 
 ldbc-compatibility: check-jdk
 	@test -n "$(DB)" || { echo "usage: make ldbc-compatibility DB=<database file> [THREADS=1,4]"; exit 2; }
-	$(TIMEOUT) 2400s $(GRADLE) :benchmark:ldbcCompatibility -Pdb='$(DB)' $(if $(THREADS),-Pthreads=$(THREADS))
+	$(TIMEOUT) 2400s $(GRADLE) :benchmark:ldbcCompatibility -Pdb='$(DB)' $(if $(THREADS),-Pthreads=$(THREADS)) $(if $(REGION),-PexecutionRegion=$(REGION))
 
 hf-dataset:
 	@test -n "$(NAME)" || { echo "usage: make hf-dataset NAME=<dataset name>"; exit 2; }

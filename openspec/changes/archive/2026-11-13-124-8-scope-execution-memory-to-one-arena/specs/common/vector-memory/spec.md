@@ -29,7 +29,7 @@ Every native buffer SHALL have exactly one memory owner and zero or more leases.
 In the owner lifetime mode, each owner SHALL create at most one segment scope for its allocation, and leases SHALL share it. In the execution-region mode, the members of an execution region SHALL share the execution's one segment scope instead, and that scope SHALL close at the end of the execution, before the region's Arrow references are dropped. Creating or closing a lease MUST NOT create or close a segment scope. The owner's segment scope SHALL close at physical release, before the final Arrow reference is dropped.
 
 #### Scenario: Leases share one segment scope
-- **WHEN** an owner hands out, retains, and closes many leases in the default mode
+- **WHEN** an owner hands out, retains, and closes many leases in the owner mode
 - **THEN** the arena-creation counter increases by at most one for that owner and lease close performs no arena close
 
 #### Scenario: Saved segment after physical release
@@ -97,6 +97,40 @@ execution-region members, which stay reserved until the execution ends.
 - **WHEN** an execution-region member closes while its execution continues
 - **THEN** its bytes stay reserved under the query's governor and the database budget, and are returned when the execution ends
 
+### Requirement: Checked-lifetime mode
+A per-execution checked-lifetime mode SHALL give each lease its own segment scope that closes when the lease closes, so a segment used after its lease closes fails immediately. The mode SHALL be selected explicitly per execution, never through global state, SHALL ignore execution regions, and SHALL produce the same results as the owner and execution-region modes for protocol-respecting code.
+
+#### Scenario: Saved segment misuse detected
+- **WHEN** checked-lifetime mode is enabled and a caller uses a segment after closing the lease it came from, while another lease keeps the allocation alive
+- **THEN** the access fails deterministically
+
+#### Scenario: Modes agree on correct code
+- **WHEN** the ownership, race, leak, pool, cancellation, and allocation-budget suites run in the owner, checked-lease, and execution-region modes
+- **THEN** every result, diagnostic, and counter other than arena and region counts is identical
+
+### Requirement: Grouped buffers under one owner
+Buffers that are allocated together, belong to one scope, and are released together SHALL be able to share one memory owner over one allocation, as members of a group. Each member SHALL be a range of the allocation that starts at a 64-byte offset, and its segment SHALL be bounded to that range. The group SHALL follow the one-owner, retainable-lease model and the segment lifetime of its governor's mode unchanged; in an execution region, the group's allocation SHALL be one region slice.
+
+#### Scenario: Saved member segment after group release
+- **WHEN** a caller saves the segment of one member, and the group's owner and every lease on it close, in the owner or checked-lifetime mode
+- **THEN** access through the saved segment fails deterministically
+
+#### Scenario: Saved member segment after execution end
+- **WHEN** a caller saves the segment of one member of a group in an execution region, and the execution ends
+- **THEN** access through the saved segment fails deterministically
+
+#### Scenario: Member access is bounded
+- **WHEN** a caller reads or writes one byte past the end of a member's segment
+- **THEN** the access fails deterministically, and the neighboring member's bytes are unchanged
+
+#### Scenario: Members read as fresh buffers
+- **WHEN** a group of vector buffers is allocated, one for each supported vector layout
+- **THEN** every member reads as a freshly allocated buffer of the same layout would: zeroed values, the layout's initial validity, and zeroed publication tails
+
+#### Scenario: Owner counters reconcile with groups
+- **WHEN** the instrumented lifecycle test allocates, reuses, transfers, and closes grouped and ungrouped buffers
+- **THEN** owner allocations and releases, retains and releases, and arena creations and closes reconcile, and current owned native bytes return to baseline
+
 ## ADDED Requirements
 
 ### Requirement: Execution region lifetime mode
@@ -114,12 +148,19 @@ An execution governor SHALL support an execution-region mode: workers allocate b
 - **WHEN** an execution in the execution-region mode is cancelled while workers allocate
 - **THEN** after the siblings join, the execution's scope closes, every chunk is released, and the governor's balance returns to zero
 
-#### Scenario: Modes agree on correct code
-- **WHEN** the ownership, race, leak, pool, cancellation, and allocation-budget suites run in the owner, checked-lease, and execution-region modes
-- **THEN** every result, diagnostic, and counter other than arena and region counts is identical
+### Requirement: Query execution uses a region by default
+The governor of a query execution SHALL use the execution-region mode unless the execution options turn it off for measurements. Governors of client results, the page cache, and derived structures SHALL NOT use it.
+
+#### Scenario: Query execution governors default to a region
+- **WHEN** a query executes with the default execution options
+- **THEN** its execution governor is in the execution-region mode, and the governor of its client results is not
+
+#### Scenario: Region turned off for a measurement
+- **WHEN** the execution options turn the execution region off
+- **THEN** every owner of the execution governor has a segment scope of its own, and results and counters other than arena and region counts are unchanged
 
 ### Requirement: Region exclusions and cap
-Buffers that outlive the execution, buffers at or above a size threshold, buffers after their first growth, spillable state, and every allocation made after the execution's closed-but-unreleased bytes reach a cap SHALL use an owner arena, not the execution region. Each such allocation SHALL be counted by reason. Client results and Arrow exports SHALL NOT be region members.
+Buffers that outlive the execution, buffers at or above a size threshold, buffers after their first growth, spillable state, allocations whose new region chunk does not fit the query's limit, and every allocation made after the execution's closed-but-unreleased bytes reach a cap SHALL use an owner arena, not the execution region. Each such allocation SHALL be counted by reason. Client results and Arrow exports SHALL NOT be region members.
 
 #### Scenario: Cap bounds pinned memory
 - **WHEN** an execution repeatedly allocates and closes transient buffers until its closed-but-unreleased bytes reach the cap
@@ -128,6 +169,10 @@ Buffers that outlive the execution, buffers at or above a size threshold, buffer
 #### Scenario: Large and growing buffers stay outside
 - **WHEN** an execution allocates a buffer above the size threshold and grows another buffer
 - **THEN** both use owner arenas, counted with the size and growth reasons, and their replaced or closed bytes are released at once
+
+#### Scenario: A chunk over the limit falls back
+- **WHEN** a query's remaining limit admits a small allocation but not a new region chunk
+- **THEN** the allocation succeeds as an owner with an arena of its own, counted with the limit reason, as it would with one arena per owner
 
 #### Scenario: Region member cannot be exported
 - **WHEN** code attempts to export or transfer an execution-region member to a client result

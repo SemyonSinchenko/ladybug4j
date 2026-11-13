@@ -1025,8 +1025,11 @@ final class RowBuffer implements AutoCloseable {
    * reserves anyway, so the buffer uses the whole reservation.
    */
   private void grow(Buffer buffer, long bytes, long used) {
+    long rounded = MemorySizes.roundedAllocationBytes(bytes);
     ScratchBuffers.Allocation allocation =
-        ScratchBuffers.allocate(MemorySizes.roundedAllocationBytes(bytes), governor, scope);
+        buffer.segment == null
+            ? ScratchBuffers.allocate(rounded, governor, scope)
+            : ScratchBuffers.allocateGrown(rounded, governor, scope);
     MemoryOwner owner = allocation.owner();
     BufferLease lease = allocation.lease();
     MemorySegment segment = lease.segment();

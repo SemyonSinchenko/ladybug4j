@@ -3,9 +3,12 @@ package io.github.semyonsinchenko.ladybug4j.main;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.RegionFallback;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -24,9 +27,11 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * Scenario "Owners per execution" (change 104.5): a warm prepared two-hop query returning a few
  * rows, and a warm grouped aggregate over a few groups, create at most {@link
- * Connection#EXECUTION_OWNERS_PER_OPERATOR} native memory owners per plan operator per execution,
- * counted by the arena creations of the query governor that the {@code ladybug4j.Query} event
- * records.
+ * Connection#EXECUTION_OWNERS_PER_OPERATOR} native memory owners per plan operator per execution.
+ * In the default execution-region mode (change 124.8) they are counted by the owner allocations the
+ * profile records, and the execution creates and closes one arena plus one per owner excluded from
+ * the region. With one arena per owner they are counted by the arena creations of the query
+ * governor that the {@code ladybug4j.Query} event records.
  */
 class ExecutionOwnerBudgetTest {
 
@@ -49,11 +54,61 @@ class ExecutionOwnerBudgetTest {
     assertWithinAllowance(GROUPED, dir);
   }
 
+  @Test
+  @Timeout(300)
+  void aWarmShortQueryInARegionOpensOneArenaPerExecution() {
+    assertRegionWithinAllowance(TWO_HOP);
+  }
+
+  @Test
+  @Timeout(300)
+  void aWarmGroupedAggregateInARegionOpensOneArenaPerExecution() {
+    assertRegionWithinAllowance(GROUPED);
+  }
+
+  private static void assertRegionWithinAllowance(String query) {
+    DatabaseOptions options = TestDatabases.options(1, 1L << 30, Duration.ofSeconds(20));
+    try (Database database = Database.open(TestDatabases.benchmark(), options);
+        Connection connection = database.connect()) {
+      PreparedStatement statement = connection.prepare(query);
+      int operators = operatorCount(statement.plan());
+      long allowance = Connection.EXECUTION_OWNERS_PER_OPERATOR * operators;
+      for (int i = 0; i < WARMUP; i++) {
+        drain(connection, statement);
+      }
+      for (int i = 0; i < EXECUTIONS; i++) {
+        QueryProfile.ExecutionMemory memory = drainForMemory(connection, statement);
+        MemoryMetrics.RegionSnapshot region = memory.region();
+        long excluded = 0;
+        for (RegionFallback reason : RegionFallback.values()) {
+          excluded += region.fallbacks(reason);
+        }
+        assertTrue(
+            memory.ownersAllocated() <= allowance,
+            "owners " + memory.ownersAllocated() + "; allowance " + allowance);
+        assertTrue(region.chunks() > 0, "the execution allocated from its region");
+        assertEquals(1 + excluded, memory.arenasCreated(), "one arena plus the excluded owners");
+        assertEquals(memory.arenasCreated(), memory.arenasClosed());
+        assertEquals(0, region.closedUnreleasedBytes());
+      }
+    }
+  }
+
+  private static QueryProfile.ExecutionMemory drainForMemory(
+      Connection connection, PreparedStatement statement) {
+    try (QueryResult result = connection.execute(statement)) {
+      for (ResultBatch batch = result.next(); batch != null; batch = result.next()) {
+        batch.close();
+      }
+      assertTrue(result.awaitProductionEnded(Duration.ofSeconds(30).toNanos()));
+      return result.profile().executionMemory();
+    }
+  }
+
   private static void assertWithinAllowance(String query, Path dir) throws Exception {
-    try (Database database =
-            Database.open(
-                TestDatabases.benchmark(),
-                TestDatabases.options(1, 1L << 30, Duration.ofSeconds(20)));
+    DatabaseOptions options = TestDatabases.options(1, 1L << 30, Duration.ofSeconds(20));
+    options = options.withExecution(options.execution().withExecutionRegion(false));
+    try (Database database = Database.open(TestDatabases.benchmark(), options);
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(query);
       long rows = drain(connection, statement);

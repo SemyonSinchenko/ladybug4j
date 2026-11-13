@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -10,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
+import io.github.semyonsinchenko.ladybug4j.common.testing.ExecutionEnd;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -119,6 +121,7 @@ class HashTableChunkAllocationTest {
   @ParameterizedTest
   @EnumSource(SegmentLifetimeMode.class)
   void chunkColumnsReadAsArrowAndStayAccountedUntilEveryViewIsReleased(SegmentLifetimeMode mode) {
+    assumeFalse(ExecutionEnd.regionMode(mode), "region members cannot be published");
     governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
     try (HashTableFixture fixture = fixture(0, PhysicalTypeId.INT64);
         RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {

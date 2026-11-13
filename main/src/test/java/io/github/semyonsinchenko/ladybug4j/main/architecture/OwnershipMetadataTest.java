@@ -65,6 +65,7 @@ class OwnershipMetadataTest {
           owns("LBJ-common-int128", IMMUTABLE_PLAN),
           owns("LBJ-common-native-layouts", IMMUTABLE_PLAN),
           owns("LBJ-common-memory-governor", EXECUTION_GLOBAL),
+          owns("LBJ-common-execution-region", EXECUTION_GLOBAL),
           owns("LBJ-common-memory-manager", EXECUTION_GLOBAL),
           owns("LBJ-common-memory-metrics", EXECUTION_GLOBAL),
           owns("LBJ-common-memory-owner", EXECUTION_GLOBAL, WORKER_LOCAL, BATCH_LOCAL),

@@ -31,6 +31,9 @@ import java.util.Locale;
  *     per-query limit
  * @param oneWorkerPerPipeline whether every pipeline runs one worker on a database of {@code
  *     threads} scheduler threads ({@code ExecutionOptions.singleWorkerPipelines}, change 104.6)
+ * @param executionRegion whether execution governors use one region per execution, the engine
+ *     default; {@code --no-execution-region} gives each owner its own arena ({@code
+ *     ExecutionOptions.executionRegion}, change 124.8)
  * @param clients the load-mode client count; 0 runs the measurement mode
  * @param seed the load-mode client order seed ({@link ClientOrder})
  * @param loadWarmup the load-mode warm-up time
@@ -57,6 +60,7 @@ record RunnerOptions(
     long memoryBudgetBytes,
     long queryMemoryLimitBytes,
     boolean oneWorkerPerPipeline,
+    boolean executionRegion,
     int clients,
     long seed,
     Duration loadWarmup,
@@ -85,6 +89,7 @@ record RunnerOptions(
           "--memory-budget",
           "--query-memory-limit",
           "--one-worker-per-pipeline",
+          "--no-execution-region",
           "--clients",
           "--seed",
           "--load-warmup",
@@ -128,6 +133,9 @@ record RunnerOptions(
         --one-worker-per-pipeline
                                  Run each part of a query on one worker while
                                  the --threads worker threads still exist. For
+                                 measurements only.
+        --no-execution-region    Free each query's memory piece by piece instead
+                                 of all at once when the query ends. For
                                  measurements only.
         --clients <n>            Load mode: run all queries at once from n
                                  connections, see below. Default: off.
@@ -174,8 +182,10 @@ record RunnerOptions(
       one entry per process. warm holds runs, medianNanos, p95Nanos, meanNanos and
       minNanos over the measured runs of all processes. memory lists one entry per
       process: peakRssBytes, heapAllocatedBytesPerExecution, gcCount,
-      gcTimeMillis and nativeReservedBytes over the measured runs (peakRssBytes
-      over the whole process). Facts that are not known are null.
+      gcTimeMillis, nativeReservedBytes, ownersPerExecution,
+      arenaClosesPerExecution and region over the measured runs (peakRssBytes
+      over the whole process; no region with --no-execution-region). Facts
+      that are not known are null.
 
       Load mode (--clients):
         One process per mode opens the database once. Each connection runs the
@@ -233,6 +243,7 @@ record RunnerOptions(
     long memoryBudget = 0;
     long queryMemoryLimit = 0;
     boolean oneWorkerPerPipeline = false;
+    boolean executionRegion = true;
     int clients = 0;
     long seed = 1;
     Duration loadWarmup = Duration.ofSeconds(30);
@@ -251,6 +262,10 @@ record RunnerOptions(
       }
       if (name.equals("--one-worker-per-pipeline")) {
         oneWorkerPerPipeline = true;
+        continue;
+      }
+      if (name.equals("--no-execution-region")) {
+        executionRegion = false;
         continue;
       }
       if (i + 1 >= args.length) {
@@ -329,6 +344,7 @@ record RunnerOptions(
         memoryBudget,
         queryMemoryLimit,
         oneWorkerPerPipeline,
+        executionRegion,
         clients,
         seed,
         loadWarmup,
@@ -357,6 +373,7 @@ record RunnerOptions(
         0,
         0,
         false,
+        true,
         0,
         0,
         Duration.ZERO,

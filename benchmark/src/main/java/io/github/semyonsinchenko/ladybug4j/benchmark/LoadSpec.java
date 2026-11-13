@@ -23,6 +23,7 @@ import java.util.Map;
  * @param queryMemoryLimitBytes the engine's per-query memory limit; 0 for the engine default, no
  *     per-query limit
  * @param oneWorkerPerPipeline whether every pipeline runs one worker
+ * @param executionRegion whether execution governors use one region per execution (the default)
  * @param clients the client count, at least 1
  * @param seed the client order seed
  * @param warmup the time before measuring
@@ -38,6 +39,7 @@ record LoadSpec(
     long memoryBudgetBytes,
     long queryMemoryLimitBytes,
     boolean oneWorkerPerPipeline,
+    boolean executionRegion,
     int clients,
     long seed,
     Duration warmup,
@@ -72,6 +74,7 @@ record LoadSpec(
     json.put("memoryBudgetBytes", memoryBudgetBytes);
     json.put("queryMemoryLimitBytes", queryMemoryLimitBytes);
     json.put("oneWorkerPerPipeline", oneWorkerPerPipeline);
+    json.put("executionRegion", executionRegion);
     json.put("clients", clients);
     json.put("seed", seed);
     json.put("warmupNanos", warmup.toNanos());
@@ -103,6 +106,7 @@ record LoadSpec(
         ((Number) json.get("memoryBudgetBytes")).longValue(),
         ((Number) json.get("queryMemoryLimitBytes")).longValue(),
         (Boolean) json.get("oneWorkerPerPipeline"),
+        (Boolean) json.get("executionRegion"),
         ((Number) json.get("clients")).intValue(),
         ((Number) json.get("seed")).longValue(),
         Duration.ofNanos(((Number) json.get("warmupNanos")).longValue()),

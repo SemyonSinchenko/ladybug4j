@@ -695,8 +695,29 @@ public final class CommonContracts {
           "SegmentLifetimeMode",
           "LBJ-common-segment-lifetime-mode",
           Set.of(),
-          "per-governor OWNER (shared arena per owner) or CHECKED_LEASE (arena per lease) segment"
-              + " scoping");
+          "per-governor OWNER (shared arena per owner), CHECKED_LEASE (arena per lease), or"
+              + " EXECUTION_REGION (one shared arena per execution) segment scoping");
+
+  /** The memory of one execution in the execution-region lifetime mode. */
+  public static final SupportEntry EXECUTION_REGION =
+      implemented(
+          "common",
+          "ExecutionRegion",
+          "LBJ-common-execution-region",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "one shared arena per execution; zeroed 64-byte-aligned slices bump-allocated from"
+              + " per-thread region chunks; closed members stay reserved until the execution ends,"
+              + " then the arena closes before the chunks are freed");
+
+  /** Why an execution-region allocation used an owner arena instead. */
+  public static final SupportEntry REGION_FALLBACK =
+      implemented(
+          "common",
+          "RegionFallback",
+          "LBJ-common-region-fallback",
+          Set.of(),
+          "size threshold, growth replacement, closed-but-unreleased cap, or a chunk over the"
+              + " query's limit; counted per reason");
 
   /** Per-worker allocation credit. */
   public static final SupportEntry WORKER_MEMORY_CREDIT =
@@ -826,6 +847,8 @@ public final class CommonContracts {
         MEMORY_BUDGET_LEAK_EXCEPTION,
         PUBLICATION_RETAIN,
         SEGMENT_LIFETIME_MODE,
+        EXECUTION_REGION,
+        REGION_FALLBACK,
         WORKER_MEMORY_CREDIT,
         VECTOR_VIEW,
         SELECTION_WRITER,

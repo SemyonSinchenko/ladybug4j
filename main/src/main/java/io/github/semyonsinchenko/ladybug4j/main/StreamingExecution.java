@@ -104,7 +104,11 @@ final class StreamingExecution implements QueryProcessor.ProductionEnd {
     }
     try {
       governor.close();
+    } catch (RuntimeException regionLeak) {
+      // An execution region with open members stays accounted as leaked (change 124.8 D4).
+      result = attach(result, regionLeak);
     } finally {
+      recordExecutionMemory();
       database.governorClosed();
       database.executionFinished(context);
       connection.executionEnded(context);
@@ -131,6 +135,21 @@ final class StreamingExecution implements QueryProcessor.ProductionEnd {
     }
     primary.addSuppressed(next);
     return primary;
+  }
+
+  /** Records the governor's arena and region counters in the profile once the governor closed. */
+  private void recordExecutionMemory() {
+    QueryProfile profile = context.profile();
+    if (profile == null) {
+      return;
+    }
+    MemoryMetrics metrics = governor.metrics();
+    profile.recordExecutionMemory(
+        new QueryProfile.ExecutionMemory(
+            metrics.ownersAllocated(),
+            metrics.arenasCreated(),
+            metrics.arenasClosed(),
+            governor.region() == null ? null : metrics.regionSnapshot()));
   }
 
   private void commitQueryEvent(boolean succeeded) {

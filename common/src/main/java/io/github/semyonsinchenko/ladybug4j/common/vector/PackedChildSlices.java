@@ -166,7 +166,7 @@ public final class PackedChildSlices implements AutoCloseable {
     }
     // Validation is complete: nothing above this line allocated native memory.
     PackedChildSlices slices = new PackedChildSlices(governor, scope);
-    slices.allocateExact(parentCount);
+    slices.allocateExact(parentCount, false);
     for (int i = 0; i < parentCount; i++) {
       slices.parentPositions.setAtIndex(NativeLayouts.LE_INT, i, parentPositions[i]);
     }
@@ -294,6 +294,7 @@ public final class PackedChildSlices implements AutoCloseable {
             || (parentPositions != null && parentPositions.byteSize() >= neededPositions))) {
       return;
     }
+    boolean replacing = prefixOffsets != null;
     int current = prefixOffsets == null ? 0 : (int) (prefixOffsets.byteSize() >>> 3) - 1;
     int grown =
         (int)
@@ -303,7 +304,7 @@ public final class PackedChildSlices implements AutoCloseable {
     releaseBuffers();
     parentCount = 0;
     childCount = 0;
-    allocateExact(grown);
+    allocateExact(grown, replacing);
   }
 
   /** Writer support: stores served parent {@code index}'s bound-domain position. */
@@ -387,7 +388,16 @@ public final class PackedChildSlices implements AutoCloseable {
   }
 
   /** Allocates buffers for exactly {@code parents} served parents, transactionally. */
-  private void allocateExact(int parents) {
+  private MemoryOwner allocate(long bytes, boolean grown) {
+    return grown
+        ? MemoryOwner.allocateGrown(
+            VectorAllocators.allocator(), bytes, MemoryPurpose.OFFSET, governor, scope)
+        : MemoryOwner.allocate(
+            VectorAllocators.allocator(), bytes, MemoryPurpose.OFFSET, governor, scope);
+  }
+
+  /** {@code grown} marks the replacement of buffers that were too small. */
+  private void allocateExact(int parents, boolean grown) {
     MemoryOwner newPositionsOwner = null;
     BufferLease newPositionsLease = null;
     MemoryOwner newOffsetsOwner = null;
@@ -395,21 +405,15 @@ public final class PackedChildSlices implements AutoCloseable {
     try {
       if (parents > 0) {
         newPositionsOwner =
-            MemoryOwner.allocate(
-                VectorAllocators.allocator(),
+            allocate(
                 MemorySizes.roundedAllocationBytes(MemorySizes.checkedMultiply(parents, 4L)),
-                MemoryPurpose.OFFSET,
-                governor,
-                scope);
+                grown);
         newPositionsLease = newPositionsOwner.lease();
       }
       newOffsetsOwner =
-          MemoryOwner.allocate(
-              VectorAllocators.allocator(),
+          allocate(
               MemorySizes.roundedAllocationBytes(MemorySizes.checkedMultiply(parents + 1L, 8L)),
-              MemoryPurpose.OFFSET,
-              governor,
-              scope);
+              grown);
       newOffsetsLease = newOffsetsOwner.lease();
     } catch (RuntimeException | Error failure) {
       closeQuietly(newPositionsLease, newPositionsOwner);

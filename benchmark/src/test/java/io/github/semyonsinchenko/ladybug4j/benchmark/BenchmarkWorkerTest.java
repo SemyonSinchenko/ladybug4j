@@ -60,6 +60,7 @@ class BenchmarkWorkerTest {
         0,
         0,
         false,
+        true,
         warmupMin,
         warmupMax,
         3,
@@ -110,24 +111,67 @@ class BenchmarkWorkerTest {
     assertTrue(number(memory.get("gcCount")) >= 0, memory.toString());
     assertTrue(number(memory.get("gcTimeMillis")) >= 0, memory.toString());
     assertTrue(number(memory.get("nativeReservedBytes")) >= 0, memory.toString());
+    assertTrue(number(memory.get("ownersPerExecution")) > 0, memory.toString());
+    assertTrue(number(memory.get("arenaClosesPerExecution")) > 0, memory.toString());
+    Map<String, Object> facts = map(memory.get("region"));
+    assertTrue(number(facts.get("chunksPerExecution")) > 0, memory.toString());
+    Map<String, Object> fallbacks = map(facts.get("fallbacksPerExecution"));
+    long excluded =
+        number(fallbacks.get("size"))
+            + number(fallbacks.get("growth"))
+            + number(fallbacks.get("cap"))
+            + number(fallbacks.get("limit"));
+    assertEquals(1 + excluded, number(memory.get("arenaClosesPerExecution")), memory.toString());
+  }
+
+  @Test
+  void anArenaPerOwnerReportsNoRegion() {
+    WorkerSpec quick = quick(FILTER, CodegenOptions.Mode.INTERPRETED);
+    WorkerSpec owners =
+        new WorkerSpec(
+            quick.queryIndex(),
+            quick.name(),
+            quick.cypher(),
+            quick.parameters(),
+            quick.mode(),
+            quick.fork(),
+            quick.database(),
+            quick.threads(),
+            quick.memoryBudgetBytes(),
+            quick.queryMemoryLimitBytes(),
+            quick.oneWorkerPerPipeline(),
+            false,
+            quick.warmupMin(),
+            quick.warmupMax(),
+            quick.window(),
+            quick.spread(),
+            quick.runs(),
+            quick.measureMax(),
+            null);
+    Map<String, Object> outcome = BenchmarkWorker.run(owners, null);
+    assertEquals("ok", outcome.get("status"), String.valueOf(outcome.get("message")));
+    Map<String, Object> memory = map(outcome.get("memory"));
+    assertNull(memory.get("region"), memory.toString());
+    assertTrue(number(memory.get("arenaClosesPerExecution")) > 0, memory.toString());
   }
 
   @Test
   void theWorkerOpensTheDatabaseWithTheSmallerOfLimitAndBudget() {
     DatabaseOptions below =
         BenchmarkWorker.databaseOptions(
-            CodegenOptions.Mode.INTERPRETED, 2, false, 1L << 30, 512L << 20);
+            CodegenOptions.Mode.INTERPRETED, 2, false, false, 1L << 30, 512L << 20);
     try (Database database = Database.open(database(), below)) {
       assertEquals(512L << 20, database.memoryStatus().queryLimitBytes());
     }
     DatabaseOptions above =
         BenchmarkWorker.databaseOptions(
-            CodegenOptions.Mode.INTERPRETED, 2, false, 4L << 30, 8L << 30);
+            CodegenOptions.Mode.INTERPRETED, 2, false, false, 4L << 30, 8L << 30);
     try (Database database = Database.open(database(), above)) {
       assertEquals(4L << 30, database.memoryStatus().queryLimitBytes());
     }
     DatabaseOptions unlimited =
-        BenchmarkWorker.databaseOptions(CodegenOptions.Mode.INTERPRETED, 2, false, 1L << 30, 0);
+        BenchmarkWorker.databaseOptions(
+            CodegenOptions.Mode.INTERPRETED, 2, false, false, 1L << 30, 0);
     try (Database database = Database.open(database(), unlimited)) {
       assertEquals(1L << 30, database.memoryStatus().queryLimitBytes());
     }
@@ -150,6 +194,7 @@ class BenchmarkWorkerTest {
             quick.memoryBudgetBytes(),
             quick.queryMemoryLimitBytes(),
             quick.oneWorkerPerPipeline(),
+            quick.executionRegion(),
             quick.warmupMin(),
             quick.warmupMax(),
             quick.window(),

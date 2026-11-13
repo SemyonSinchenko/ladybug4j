@@ -172,10 +172,10 @@ public final class SelectionVector implements AutoCloseable {
     // The parked buffer may be too small for one int32 position after a conversion installed a
     // narrower representation (a bitmask, for example): reallocate instead of overflowing it.
     if (owner == null) {
-      allocateOwned(4L);
+      allocateOwned(4L, false);
     } else if (segment.byteSize() < 4L) {
       releaseOwned();
-      allocateOwned(4L);
+      allocateOwned(4L, false);
     }
     form = SelectionForm.INDEXED;
     segment.setAtIndex(NativeLayouts.LE_INT, 0, position);
@@ -225,7 +225,7 @@ public final class SelectionVector implements AutoCloseable {
     }
     SelectionVector selection =
         new SelectionVector(SelectionForm.INDEXED, 0, 0, domainCount, -1, governor, scope);
-    selection.allocateOwned(MemorySizes.checkedMultiply((long) positions.length, 4L));
+    selection.allocateOwned(MemorySizes.checkedMultiply((long) positions.length, 4L), false);
     for (int i = 0; i < positions.length; i++) {
       selection.segment.setAtIndex(NativeLayouts.LE_INT, i, positions[i]);
     }
@@ -280,7 +280,7 @@ public final class SelectionVector implements AutoCloseable {
     }
     SelectionVector selection =
         new SelectionVector(SelectionForm.BITMASK, 0, 0, domainCount, -1, governor, scope);
-    selection.allocateOwned(bitmaskStorageBytes(domainCount));
+    selection.allocateOwned(bitmaskStorageBytes(domainCount), false);
     for (int i = 0; i < words.length; i++) {
       long word = words[i];
       while (word != 0) {
@@ -433,8 +433,9 @@ public final class SelectionVector implements AutoCloseable {
   MemorySegment scratchBuffer(long bytes) {
     ensureOpen();
     if (owner == null || segment.byteSize() < bytes) {
+      boolean grown = owner != null;
       releaseOwned();
-      allocateOwned(bytes);
+      allocateOwned(bytes, grown);
     }
     return segment;
   }
@@ -743,14 +744,15 @@ public final class SelectionVector implements AutoCloseable {
     }
   }
 
-  private void allocateOwned(long logicalBytes) {
+  /** {@code grown} marks the replacement of an owned buffer that was too small. */
+  private void allocateOwned(long logicalBytes, boolean grown) {
+    long bytes = VectorAllocators.allocationBytes(logicalBytes);
     MemoryOwner newOwner =
-        MemoryOwner.allocate(
-            VectorAllocators.allocator(),
-            VectorAllocators.allocationBytes(logicalBytes),
-            MemoryPurpose.SELECTION,
-            governor,
-            scope);
+        grown
+            ? MemoryOwner.allocateGrown(
+                VectorAllocators.allocator(), bytes, MemoryPurpose.SELECTION, governor, scope)
+            : MemoryOwner.allocate(
+                VectorAllocators.allocator(), bytes, MemoryPurpose.SELECTION, governor, scope);
     try {
       lease = newOwner.lease();
       segment = lease.segment();

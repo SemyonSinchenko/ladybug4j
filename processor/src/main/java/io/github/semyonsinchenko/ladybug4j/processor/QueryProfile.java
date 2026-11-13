@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.RegionFallback;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -226,6 +228,17 @@ public final class QueryProfile {
     }
   }
 
+  /**
+   * The execution governor's owner allocations, arena creations and closes, and its
+   * execution-region counters ({@code null} unless the governor ran in the {@code EXECUTION_REGION}
+   * segment lifetime mode), recorded once after the governor closed.
+   */
+  public record ExecutionMemory(
+      long ownersAllocated,
+      long arenasCreated,
+      long arenasClosed,
+      MemoryMetrics.RegionSnapshot region) {}
+
   private final int operatorCount;
   private final long[] counters;
   private final String[] indexModes;
@@ -241,6 +254,8 @@ public final class QueryProfile {
   private final long[] pipelineMemoryHighWater;
   // Per operator, allocated at the first aggregate sink that records one.
   private DistinctState[] distinctStates;
+  // Recorded when production ends, after the execution governor closed.
+  private volatile ExecutionMemory executionMemory;
 
   QueryProfile(int operatorCount, int pipelineCount) {
     this.operatorCount = operatorCount;
@@ -458,6 +473,19 @@ public final class QueryProfile {
     return pipelineMemoryHighWater[pipelineId];
   }
 
+  /**
+   * Records the execution governor's memory facts; called once when production ends, after the
+   * governor closed and before the profile is published.
+   */
+  public void recordExecutionMemory(ExecutionMemory memory) {
+    executionMemory = memory;
+  }
+
+  /** The execution governor's memory facts, or {@code null} before production ended. */
+  public ExecutionMemory executionMemory() {
+    return executionMemory;
+  }
+
   /** The profile printed next to the explain tree of {@code plan}, one line per operator. */
   public String render(PhysicalPlan plan) {
     List<String> lines = new ArrayList<>();
@@ -545,6 +573,33 @@ public final class QueryProfile {
         }
         lines.add(line.toString());
       }
+    }
+    ExecutionMemory memory = executionMemory;
+    if (memory != null) {
+      StringBuilder line =
+          new StringBuilder("memory: owners=")
+              .append(memory.ownersAllocated())
+              .append(" arenasCreated=")
+              .append(memory.arenasCreated())
+              .append(" arenasClosed=")
+              .append(memory.arenasClosed());
+      MemoryMetrics.RegionSnapshot region = memory.region();
+      if (region != null) {
+        line.append(" regionChunks=")
+            .append(region.chunks())
+            .append(" regionBytes=")
+            .append(region.bytes())
+            .append(" closedUnreleasedHighWater=")
+            .append(region.closedUnreleasedHighWaterBytes());
+        for (RegionFallback reason : RegionFallback.values()) {
+          line.append(" fallback")
+              .append(reason.name().charAt(0))
+              .append(reason.name().substring(1).toLowerCase(Locale.ROOT))
+              .append('=')
+              .append(region.fallbacks(reason));
+        }
+      }
+      lines.add(line.toString());
     }
     return String.join("\n", lines) + "\n";
   }

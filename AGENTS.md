@@ -166,7 +166,7 @@ These rules are mandatory, including in prototype code.
 
 - Every native buffer has exactly one owner and zero or more retained leases.
 - A lease is the authority to access its bounded `MemorySegment`. A segment must never outlive its lease.
-- `MemoryOwner.close()` is idempotent: it rejects new leases, releases the owner's root reference, and defers physical release until the last retained lease closes.
+- `MemoryOwner.close()` is idempotent: it rejects new leases, releases the owner's root reference, and defers physical release until the last retained lease closes. For a member of an execution region (the `EXECUTION_REGION` lifetime mode of execution governors), closing the last authority only marks the member closed: its bytes stay reserved, are never handed out again, and are physically released when the execution ends, after the execution's arena closes.
 - Scope closure must report outstanding non-result leases as leaks.
 - A batch/chunk closes its leases exactly once.
 - Generated stages borrow input/output buffers. They do not close, retain indefinitely, or own them.

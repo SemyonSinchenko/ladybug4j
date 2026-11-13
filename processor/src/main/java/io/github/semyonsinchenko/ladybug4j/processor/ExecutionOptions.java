@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ExecutionRegion;
 import io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctions;
 import java.time.Duration;
 
@@ -35,6 +36,11 @@ import java.time.Duration;
  * @param singleWorkerPipelines whether every pipeline runs one worker whatever {@code maxThreads}
  *     and its source's parallelism; a measurement seam (change 104.6), not a user setting: the
  *     scheduler, the morsel planning, and the memory floor still follow {@code maxThreads}
+ * @param executionRegion whether execution governors use the {@code EXECUTION_REGION} segment
+ *     lifetime mode, one shared arena per execution (change 124.8, the default); {@code false}
+ *     gives every owner its own arena, a measurement seam, not a user setting
+ * @param regionSettings the region sizes, or {@code null} for {@code
+ *     ExecutionRegion.Settings.defaults} of the query's effective memory limit
  */
 public record ExecutionOptions(
     int maxThreads,
@@ -46,7 +52,9 @@ public record ExecutionOptions(
     boolean directJoinEnabled,
     boolean vectorIdHash,
     int aggregateDirectorySlots,
-    boolean singleWorkerPipelines) {
+    boolean singleWorkerPipelines,
+    boolean executionRegion,
+    ExecutionRegion.Settings regionSettings) {
 
   /** Ten minutes: the default execution deadline. */
   public static final Duration DEFAULT_QUERY_TIMEOUT =
@@ -138,7 +146,9 @@ public record ExecutionOptions(
         true,
         VectorHashFunctions.VECTOR_ID_HASH_DEFAULT,
         DEFAULT_AGGREGATE_DIRECTORY_SLOTS,
-        false);
+        false,
+        true,
+        null);
   }
 
   /** The defaults: available processors, ten minutes, and thirty seconds. */
@@ -163,7 +173,9 @@ public record ExecutionOptions(
         enabled,
         vectorIdHash,
         aggregateDirectorySlots,
-        singleWorkerPipelines);
+        singleWorkerPipelines,
+        executionRegion,
+        regionSettings);
   }
 
   /** These options with hash-table entry references of {@code chunkIndex << shift | localRow}. */
@@ -178,7 +190,9 @@ public record ExecutionOptions(
         directJoinEnabled,
         vectorIdHash,
         aggregateDirectorySlots,
-        singleWorkerPipelines);
+        singleWorkerPipelines,
+        executionRegion,
+        regionSettings);
   }
 
   /** These options with {@code 2^bits} hash-table partitions. */
@@ -193,7 +207,9 @@ public record ExecutionOptions(
         directJoinEnabled,
         vectorIdHash,
         aggregateDirectorySlots,
-        singleWorkerPipelines);
+        singleWorkerPipelines,
+        executionRegion,
+        regionSettings);
   }
 
   /** These options with the vector internal-ID hash path on or off. */
@@ -208,7 +224,9 @@ public record ExecutionOptions(
         directJoinEnabled,
         enabled,
         aggregateDirectorySlots,
-        singleWorkerPipelines);
+        singleWorkerPipelines,
+        executionRegion,
+        regionSettings);
   }
 
   /** These options with worker aggregate directories of {@code slots} slots. */
@@ -223,7 +241,9 @@ public record ExecutionOptions(
         directJoinEnabled,
         vectorIdHash,
         slots,
-        singleWorkerPipelines);
+        singleWorkerPipelines,
+        executionRegion,
+        regionSettings);
   }
 
   /** These options with every pipeline capped at one worker, or uncapped. */
@@ -238,6 +258,45 @@ public record ExecutionOptions(
         directJoinEnabled,
         vectorIdHash,
         aggregateDirectorySlots,
-        enabled);
+        enabled,
+        executionRegion,
+        regionSettings);
+  }
+
+  /** These options with one region per execution, or one arena per owner. */
+  public ExecutionOptions withExecutionRegion(boolean enabled) {
+    return new ExecutionOptions(
+        maxThreads,
+        queryTimeout,
+        joinTimeout,
+        joinChunkShift,
+        hashPartitionBits,
+        directJoinDensity,
+        directJoinEnabled,
+        vectorIdHash,
+        aggregateDirectorySlots,
+        singleWorkerPipelines,
+        enabled,
+        regionSettings);
+  }
+
+  /**
+   * These options with execution regions of {@code settings}, or of the defaults for the query's
+   * effective memory limit when {@code settings} is {@code null}.
+   */
+  public ExecutionOptions withRegionSettings(ExecutionRegion.Settings settings) {
+    return new ExecutionOptions(
+        maxThreads,
+        queryTimeout,
+        joinTimeout,
+        joinChunkShift,
+        hashPartitionBits,
+        directJoinDensity,
+        directJoinEnabled,
+        vectorIdHash,
+        aggregateDirectorySlots,
+        singleWorkerPipelines,
+        executionRegion,
+        settings);
   }
 }

@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
+import io.github.semyonsinchenko.ladybug4j.common.testing.ExecutionEnd;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.PackedChildSlices;
@@ -170,6 +171,7 @@ class ResultSetPoolReuseStressTest {
       assertEquals(74, snapshot.poolReuses());
       assertEquals(0, snapshot.poolDiscards());
       pool.close();
+      ExecutionEnd.release(governor);
       assertEquals(0L, governor.metrics().snapshot().currentBytes());
       MemoryMetrics.Snapshot closed = governor.metrics().snapshot();
       assertEquals(closed.leasesRetained(), closed.leasesReleased());

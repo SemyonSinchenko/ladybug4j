@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.benchmark;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
+import io.github.semyonsinchenko.ladybug4j.common.memory.RegionFallback;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.main.Connection;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
@@ -22,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 import javax.management.ObjectName;
@@ -91,6 +93,14 @@ final class BenchmarkWorker {
     long cacheMisses;
     long cacheTimeouts;
     long c2Compilations;
+    // Execution memory facts summed over the phase's executions (change 124.8).
+    long memoryExecutions;
+    long owners;
+    long arenasClosed;
+    boolean region;
+    long regionChunks;
+    long closedUnreleasedHighWaterBytes;
+    long[] regionFallbacks = new long[RegionFallback.values().length];
   }
 
   /**
@@ -184,12 +194,14 @@ final class BenchmarkWorker {
 
   /**
    * The options a worker opens its database with; a zero thread count, budget, or per-query limit
-   * keeps the engine default. Shared with {@link LoadWorker}.
+   * keeps the engine default. Without {@code executionRegion}, execution governors give each owner
+   * its own arena instead of one region per execution. Shared with {@link LoadWorker}.
    */
   static DatabaseOptions databaseOptions(
       CodegenOptions.Mode mode,
       int threads,
       boolean oneWorkerPerPipeline,
+      boolean executionRegion,
       long memoryBudgetBytes,
       long queryMemoryLimitBytes) {
     DatabaseOptions options =
@@ -205,6 +217,9 @@ final class BenchmarkWorker {
     if (queryMemoryLimitBytes > 0) {
       options = options.withQueryMemoryLimitBytes(queryMemoryLimitBytes);
     }
+    if (!executionRegion) {
+      options = options.withExecution(options.execution().withExecutionRegion(false));
+    }
     return options;
   }
 
@@ -214,6 +229,7 @@ final class BenchmarkWorker {
             spec.mode(),
             spec.threads(),
             spec.oneWorkerPerPipeline(),
+            spec.executionRegion(),
             spec.memoryBudgetBytes(),
             spec.queryMemoryLimitBytes());
     drain = new ResultDrain();
@@ -317,6 +333,26 @@ final class BenchmarkWorker {
     }
     memory.put("nativeReservedBytes", nativeReserved);
     memory.put("poolHighWaterBytes", pools);
+    PhaseFacts measuredFacts = phases.get(MEASURED);
+    long executed = measuredFacts.memoryExecutions;
+    memory.put("ownersPerExecution", executed == 0 ? null : measuredFacts.owners / executed);
+    memory.put(
+        "arenaClosesPerExecution", executed == 0 ? null : measuredFacts.arenasClosed / executed);
+    if (measuredFacts.region && executed > 0) {
+      Map<String, Object> region = new LinkedHashMap<>();
+      region.put("chunksPerExecution", measuredFacts.regionChunks / executed);
+      region.put("closedUnreleasedHighWaterBytes", measuredFacts.closedUnreleasedHighWaterBytes);
+      Map<String, Object> fallbacks = new LinkedHashMap<>();
+      for (RegionFallback reason : RegionFallback.values()) {
+        fallbacks.put(
+            reason.name().toLowerCase(Locale.ROOT),
+            measuredFacts.regionFallbacks[reason.ordinal()] / executed);
+      }
+      region.put("fallbacksPerExecution", fallbacks);
+      memory.put("region", region);
+    } else {
+      memory.put("region", null);
+    }
     if (spec.recording() != null) {
       // While the database is still open, so the summary shows its arenas and mappings.
       nativeMemorySummary = nativeMemorySummary();
@@ -461,6 +497,23 @@ final class BenchmarkWorker {
       throw new IllegalStateException("production did not end after the result was drained");
     }
     QueryProfile profile = result.profile();
+    QueryProfile.ExecutionMemory memory = profile.executionMemory();
+    if (memory != null) {
+      phase.memoryExecutions++;
+      phase.owners += memory.ownersAllocated();
+      phase.arenasClosed += memory.arenasClosed();
+      if (memory.region() != null) {
+        phase.region = true;
+        phase.regionChunks += memory.region().chunks();
+        phase.closedUnreleasedHighWaterBytes =
+            Math.max(
+                phase.closedUnreleasedHighWaterBytes,
+                memory.region().closedUnreleasedHighWaterBytes());
+        for (RegionFallback reason : RegionFallback.values()) {
+          phase.regionFallbacks[reason.ordinal()] += memory.region().fallbacks(reason);
+        }
+      }
+    }
     phase.generatedRegions = new ArrayList<>();
     phase.fallbackRegions = new ArrayList<>();
     for (int operator = 0; operator < statement.plan().operatorCount(); operator++) {

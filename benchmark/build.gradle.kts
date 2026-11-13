@@ -69,7 +69,7 @@ tasks.register<JavaExec>("profileQuery") {
 // Not part of check: it needs a database built by `make ldbc-dataset`, which check never builds.
 tasks.register<JavaExec>("ldbcCompatibility") {
     group = "benchmark"
-    description = "Compares results on the LDBC SF0.1 database with the recorded native results: -Pdb=<path> [-Pthreads=<n,...>]."
+    description = "Compares results on the LDBC SF0.1 database with the recorded native results: -Pdb=<path> [-Pthreads=<n,...>] [-PexecutionRegion=false]."
     classpath = sourceSets["main"].runtimeClasspath
     mainClass.set("io.github.semyonsinchenko.ladybug4j.benchmark.LdbcCompatibility")
     // A relative -Pdb resolves against the repository root.
@@ -83,6 +83,7 @@ tasks.register<JavaExec>("ldbcCompatibility") {
         args("--db", project.property("db").toString())
         args("--manifest", rootProject.file("benchmark/harness/datasets/datasets-manifest.json").absolutePath)
         project.findProperty("threads")?.let { args("--threads", it.toString()) }
+        project.findProperty("executionRegion")?.let { args("--execution-region", it.toString()) }
     }
 }
 

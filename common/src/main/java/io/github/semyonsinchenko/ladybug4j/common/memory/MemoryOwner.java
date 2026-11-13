@@ -25,8 +25,17 @@ import org.apache.arrow.memory.BufferAllocator;
  * owner creates one shared arena and one bounded segment at allocation or adoption, and every lease
  * shares that segment; in {@code CHECKED_LEASE} mode every lease gets its own arena. In both modes
  * the arena that scopes a segment closes before the last Arrow reference keeping the bytes alive is
- * dropped, so no saved segment can read released memory. Leases always take their own Arrow
- * reference, so Arrow reference counts stay authoritative.
+ * dropped, so no saved segment can read released memory, and leases take their own Arrow reference,
+ * so Arrow reference counts stay authoritative.
+ *
+ * <p>In {@code EXECUTION_REGION} mode most allocations become region members: the owner holds no
+ * Arrow buffer, its segment is a slice of an {@link ExecutionRegion} chunk scoped to the execution
+ * arena, and its leases take no Arrow reference, because the region's chunk keeps the bytes alive
+ * until the execution ends. The owner's state machine, lease counts, leak reports and counters are
+ * unchanged; "physical release" of a member only marks its bytes closed-but-unreleased, and the
+ * region releases them after its arena closes. A region member cannot be published or transferred
+ * to a result. Allocations the region excludes ({@link RegionFallback}) are ordinary owners with an
+ * arena of their own.
  *
  * <p>Lifetime: owners live inside exactly one {@link MemoryScope}, for query, worker, batch, pool,
  * sink, page-pin, or result lifetimes.
@@ -39,9 +48,11 @@ public final class MemoryOwner implements AutoCloseable {
    * One member of a buffer group: the range {@code [offset, offset + bytes)} of {@code owner}'s
    * allocation, laid out by {@link MemorySizes#groupOffsets}. A group is an ordinary owner whose
    * members are allocated, scoped, and released together; the owner's lease count and Arrow's
-   * reference count stay the only authorities. A member's user holds a lease on the group owner and
-   * reads and writes only through {@link #segment}, so after the group's physical release a saved
-   * member segment fails like any other segment of the owner.
+   * reference count stay the only authorities. In an execution region the group's allocation is one
+   * region slice. A member's user holds a lease on the group owner and reads and writes only
+   * through {@link #segment}, so a saved member segment fails like any other segment of the owner:
+   * after the group's physical release, or after the execution ends for a group in an execution
+   * region.
    */
   public record Member(MemoryOwner owner, long offset, long bytes) {
 
@@ -105,12 +116,19 @@ public final class MemoryOwner implements AutoCloseable {
   private final long size;
   private final MemoryGovernor governor;
 
+  /** The root Arrow reference; {@code null} for an execution-region member. */
   private final ArrowBuf buffer;
+
+  /** The execution region this owner is a member of; {@code null} for an ordinary owner. */
+  private final ExecutionRegion region;
 
   /** The shared arena of {@code OWNER} mode; {@code null} when closed, empty, or checked mode. */
   private Arena ownerArena;
 
-  /** The shared segment of {@code OWNER} mode and of empty allocations; else {@code null}. */
+  /**
+   * The shared segment of {@code OWNER} mode, of region members, and of empty allocations; else
+   * {@code null}.
+   */
   private final MemorySegment sharedSegment;
 
   /** Outstanding {@link BufferLease} and {@link PublicationRetain} authority on this allocation. */
@@ -125,14 +143,17 @@ public final class MemoryOwner implements AutoCloseable {
 
   private MemoryOwner(
       ArrowBuf buffer,
+      ExecutionRegion region,
+      long size,
       MemoryPurpose purpose,
       MemoryGovernor governor,
       MemoryScope scope,
       Arena ownerArena,
       MemorySegment sharedSegment) {
     this.buffer = buffer;
+    this.region = region;
     this.purpose = purpose;
-    this.size = buffer.capacity();
+    this.size = size;
     this.governor = governor;
     this.scope = scope;
     this.ownerArena = ownerArena;
@@ -157,12 +178,14 @@ public final class MemoryOwner implements AutoCloseable {
       MemorySegment sharedSegment = null;
       if (buffer.capacity() == 0) {
         sharedSegment = ArrowSegments.boundedSegment(buffer, null);
-      } else if (governor.segmentLifetimeMode() == SegmentLifetimeMode.OWNER) {
+      } else if (governor.segmentLifetimeMode() != SegmentLifetimeMode.CHECKED_LEASE) {
         arena = Arena.ofShared();
         governor.metrics().recordArenaCreated();
         sharedSegment = ArrowSegments.boundedSegment(buffer, arena);
       }
-      MemoryOwner owner = new MemoryOwner(buffer, purpose, governor, scope, arena, sharedSegment);
+      MemoryOwner owner =
+          new MemoryOwner(
+              buffer, null, buffer.capacity(), purpose, governor, scope, arena, sharedSegment);
       scope.register(owner);
       return owner;
     } catch (RuntimeException | Error failure) {
@@ -215,6 +238,32 @@ public final class MemoryOwner implements AutoCloseable {
       MemoryGovernor governor,
       WorkerMemoryCredit credit,
       MemoryScope scope) {
+    return allocate(allocator, size, purpose, governor, credit, scope, false);
+  }
+
+  /**
+   * Allocates like {@link #allocate(BufferAllocator, long, MemoryPurpose, MemoryGovernor,
+   * MemoryScope)} the replacement of a buffer that grew. Under an {@code EXECUTION_REGION} governor
+   * the replacement always gets an owner arena of its own ({@link RegionFallback#GROWTH}), so
+   * geometric growth never pins replaced buffers until the execution ends.
+   */
+  public static MemoryOwner allocateGrown(
+      BufferAllocator allocator,
+      long size,
+      MemoryPurpose purpose,
+      MemoryGovernor governor,
+      MemoryScope scope) {
+    return allocate(allocator, size, purpose, governor, null, scope, true);
+  }
+
+  private static MemoryOwner allocate(
+      BufferAllocator allocator,
+      long size,
+      MemoryPurpose purpose,
+      MemoryGovernor governor,
+      WorkerMemoryCredit credit,
+      MemoryScope scope,
+      boolean grown) {
     if (size < 0) {
       throw new IllegalArgumentException("negative allocation size: " + size);
     }
@@ -222,6 +271,18 @@ public final class MemoryOwner implements AutoCloseable {
       throw new IllegalArgumentException("worker credit draws on a different governor");
     }
     long target = size == 0 ? 0 : allocator.getRoundingPolicy().getRoundedSize(size);
+    ExecutionRegion region = governor.region();
+    if (region != null && target > 0) {
+      RegionFallback fallback = region.fallbackFor(target, grown);
+      if (fallback == null) {
+        try {
+          return regionMember(allocator, target, purpose, governor, credit, scope, region);
+        } catch (RegionChunkDenied denied) {
+          fallback = RegionFallback.LIMIT;
+        }
+      }
+      governor.metrics().recordRegionFallback(fallback);
+    }
     if (credit != null) {
       credit.reserve(target);
     } else {
@@ -247,6 +308,31 @@ public final class MemoryOwner implements AutoCloseable {
     }
     governor.commitReservation(target);
     MemoryOwner owner = open(buffer, purpose, governor, scope, target);
+    governor.metrics().recordOwnerAllocated();
+    return owner;
+  }
+
+  /**
+   * A new member of {@code region}: a zeroed slice of {@code target} bytes whose bytes the region's
+   * chunk already reserved. A scope registration failure marks the slice closed and rethrows.
+   */
+  private static MemoryOwner regionMember(
+      BufferAllocator allocator,
+      long target,
+      MemoryPurpose purpose,
+      MemoryGovernor governor,
+      WorkerMemoryCredit credit,
+      MemoryScope scope,
+      ExecutionRegion region) {
+    MemorySegment slice = region.allocate(allocator, target, credit);
+    MemoryOwner owner =
+        new MemoryOwner(null, region, target, purpose, governor, scope, null, slice);
+    try {
+      scope.register(owner);
+    } catch (RuntimeException | Error failure) {
+      region.memberReleased(target);
+      throw failure;
+    }
     governor.metrics().recordOwnerAllocated();
     return owner;
   }
@@ -289,6 +375,11 @@ public final class MemoryOwner implements AutoCloseable {
   /** The scope currently responsible for this owner; moves on result transfer. */
   public MemoryScope scope() {
     return scope;
+  }
+
+  /** Whether this owner is a member of an execution region. */
+  public boolean isRegionMember() {
+    return region != null;
   }
 
   /** Whether {@link #close()} has won; closed owners reject new leases. */
@@ -346,7 +437,8 @@ public final class MemoryOwner implements AutoCloseable {
         throw new IllegalStateException(
             "buffer lease for allocation " + allocationId + " is closed");
       }
-      ArrowBuf retained = ArrowSegments.retain(buffer);
+      // A region member's chunk keeps its bytes alive until the execution ends.
+      ArrowBuf retained = region == null ? ArrowSegments.retain(buffer) : null;
       Arena leaseArena = null;
       MemorySegment segment = sharedSegment;
       if (segment == null) {
@@ -395,11 +487,14 @@ public final class MemoryOwner implements AutoCloseable {
    * never drop while Arrow still holds a live reference. It is not an allocation, so no new bytes
    * are reserved.
    *
-   * @throws IllegalStateException if the owner has closed
+   * @throws IllegalStateException if the owner has closed, or is an execution-region member: a
+   *     region member's bytes are released when its execution ends, so a result must copy it or be
+   *     allocated outside the region
    */
   public PublicationRetain retainForPublication() {
     synchronized (this) {
       ensureOpen();
+      ensureNotRegionMember("published");
       ArrowBuf retained = ArrowSegments.retain(buffer);
       activeLeases++;
       return new PublicationRetain(this, allocationId, retained);
@@ -441,12 +536,6 @@ public final class MemoryOwner implements AutoCloseable {
    * governor's accounting are deliberately leaked and the failure is rethrown, because the bytes
    * must not be released under a still-open arena.
    */
-  /**
-   * Closes the owner: rejects new leases and drops the root reference. When no other authority is
-   * outstanding the owner arena closes first; if that arena close fails, the root reference and the
-   * governor's accounting are deliberately leaked and the failure is rethrown, because the bytes
-   * must not be released under a still-open arena.
-   */
   @Override
   public void close() {
     MemoryScope registeredScope = null;
@@ -462,7 +551,9 @@ public final class MemoryOwner implements AutoCloseable {
           closeOwnerArena();
         }
         try {
-          buffer.close();
+          if (buffer != null) {
+            buffer.close();
+          }
         } finally {
           if (activeLeases == 0) {
             physicallyRelease();
@@ -485,7 +576,11 @@ public final class MemoryOwner implements AutoCloseable {
       return;
     }
     released = true;
-    governor.releaseAllocation(size);
+    if (region != null) {
+      region.memberReleased(size);
+    } else {
+      governor.releaseAllocation(size);
+    }
     governor.metrics().recordOwnerReleased();
   }
 
@@ -499,6 +594,20 @@ public final class MemoryOwner implements AutoCloseable {
       ownerArena.close();
       ownerArena = null;
       governor.metrics().recordArenaClosed();
+    }
+  }
+
+  /** Callers hold the owner monitor. */
+  void ensureNotRegionMember(String action) {
+    if (region != null) {
+      throw new IllegalStateException(
+          "memory owner "
+              + allocationId
+              + " ("
+              + purpose
+              + ") is an execution-region member and cannot be "
+              + action
+              + "; copy it or allocate it outside the region");
     }
   }
 
