@@ -242,6 +242,11 @@ Changes run strictly one at a time, in the order of this table. Numbers are stab
 | 124.8 | new | new | `124-8-scope-execution-memory-to-one-arena` | M6 expressions and temporal types |
 | 124.9 | new | new | `124-9-reshape-kernel-loops` | M6 expressions and temporal types |
 | 124.10 | new | new | `124-10-run-second-performance-checkpoint` | M6 expressions and temporal types |
+| 124.11 | new | new | `124-11-stabilize-kernel-compilation` | M6 expressions and temporal types |
+| 124.12 | new | new | `124-12-batch-extend-per-bound-node-costs` | M6 expressions and temporal types |
+| 124.13 | new | new | `124-13-cut-scheduler-hand-offs` | M6 expressions and temporal types |
+| 124.14 | new | new | `124-14-evaluate-fork-join-scheduler` | M6 expressions and temporal types |
+| 124.15 | new | new | `124-15-run-third-performance-checkpoint` | M6 expressions and temporal types |
 | 125 | 114 | 62 | `125-add-interval-type` | M6 expressions and temporal types |
 | 126 | 115 | 96 | `126-add-temporal-functions` | M6 expressions and temporal types |
 | 127 | 116 | new | `127-measure-scan-predicate-gate` | M6 expressions and temporal types |

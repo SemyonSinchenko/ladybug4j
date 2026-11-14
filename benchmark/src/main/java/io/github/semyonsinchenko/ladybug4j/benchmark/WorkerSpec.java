@@ -33,6 +33,7 @@ import java.util.Map;
  * @param measureMax the maximum measurement time
  * @param recording the flight recording file of this fork; null records nothing beyond the
  *     compilation facts
+ * @param engineOptions the measurement-only engine options of {@link EngineOptions}
  */
 record WorkerSpec(
     int queryIndex,
@@ -53,7 +54,8 @@ record WorkerSpec(
     double spread,
     int runs,
     Duration measureMax,
-    Path recording) {
+    Path recording,
+    Map<String, String> engineOptions) {
 
   /** The mode's name in the result document. */
   static String modeName(CodegenOptions.Mode mode) {
@@ -81,6 +83,7 @@ record WorkerSpec(
     json.put("runs", runs);
     json.put("measureMaxNanos", measureMax.toNanos());
     json.put("recording", recording == null ? null : recording.toString());
+    json.put("engineOptions", new LinkedHashMap<String, Object>(engineOptions));
     return json;
   }
 
@@ -105,6 +108,7 @@ record WorkerSpec(
         ((Number) json.get("spread")).doubleValue(),
         ((Number) json.get("runs")).intValue(),
         Duration.ofNanos(((Number) json.get("measureMaxNanos")).longValue()),
-        json.get("recording") == null ? null : Path.of((String) json.get("recording")));
+        json.get("recording") == null ? null : Path.of((String) json.get("recording")),
+        (Map<String, String>) json.get("engineOptions"));
   }
 }

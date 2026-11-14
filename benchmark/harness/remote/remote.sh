@@ -12,12 +12,17 @@
 #                                                 start (or resume) checkpoint.py in tmux
 #   remote.sh <user@host> <key file> status-checkpoint <profile>
 #   remote.sh <user@host> <key file> fetch-checkpoint <profile> <dir>
+#   remote.sh <user@host> <key file> restore-idle <profile>
+#                                                 restore the instance's recorded CPU idle states
+#
+# Profiles checkpoint2-* (change 124.10) run checkpoint2.py into ~/session-124-10-<profile>; the
+# others run checkpoint.py into ~/session-124-1-<profile>.
 #
 # The session keeps running when the connection drops; `start` again resumes it.
 set -euo pipefail
 
 if [ $# -lt 3 ]; then
-  sed -n '2,12p' "$0"
+  sed -n '2,20p' "$0"
   exit 2
 fi
 host="$1"
@@ -27,6 +32,9 @@ repo="$(cd "$(dirname "$0")/../../.." && pwd)"
 remote_repo="ladybug4j"
 remote_results="session-104"
 known_hosts="${TMPDIR:-/tmp}/known_hosts_session_104"
+# The kit script and results directory of a checkpoint profile.
+checkpoint_script() { case "$1" in checkpoint2-*) echo checkpoint2.py ;; *) echo checkpoint.py ;; esac; }
+checkpoint_results() { case "$1" in checkpoint2-*) echo "session-124-10-$1" ;; *) echo "session-124-1-$1" ;; esac; }
 ssh_options=(-i "$key" -o UserKnownHostsFile="$known_hosts" -o StrictHostKeyChecking=accept-new
   -o ConnectTimeout=20 -o ServerAliveInterval=30 -o BatchMode=yes)
 remote() { timeout 120 ssh "${ssh_options[@]}" "$host" "$@"; }
@@ -73,22 +81,31 @@ case "$command" in
     [ $# -ge 4 ] || { echo "start-checkpoint needs a profile" >&2; exit 2; }
     profile="$4"
     extra="${*:5}"
+    script="$(checkpoint_script "$profile")"
+    results="$(checkpoint_results "$profile")"
     remote "tmux has-session -t $profile 2>/dev/null && echo 'already running' && exit 0;
       tmux new-session -d -s $profile \
-        'cd ~/$remote_repo && python3 benchmark/harness/remote/checkpoint.py --profile $profile --results ~/session-124-1-$profile $extra >> ~/session-124-1-$profile.console 2>&1'
+        'cd ~/$remote_repo && python3 benchmark/harness/remote/$script --profile $profile --results ~/$results $extra >> ~/$results.console 2>&1'
       echo started"
     ;;
   status-checkpoint)
     [ $# -ge 4 ] || { echo "status-checkpoint needs a profile" >&2; exit 2; }
-    remote "python3 -c \"import json; s=json.load(open('session-124-1-$4/state.json')); print({k: v['status'] for k, v in s['phases'].items()}, 'drops', s['drops'], 'unstable', s.get('unstable'))\" 2>/dev/null;
-      tail -n 15 ~/session-124-1-$4/session.log 2>/dev/null; df -h / | tail -1;
+    results="$(checkpoint_results "$4")"
+    remote "python3 -c \"import json; s=json.load(open('$results/state.json')); print({k: v['status'] for k, v in s['phases'].items()}, 'drops', s['drops'], 'unstable', s.get('unstable'))\" 2>/dev/null;
+      tail -n 15 ~/$results/session.log 2>/dev/null; df -h / | tail -1;
       tmux has-session -t $4 2>/dev/null && echo 'tmux: running' || echo 'tmux: not running'"
     ;;
   fetch-checkpoint)
     [ $# -eq 5 ] || { echo "fetch-checkpoint needs a profile and a destination" >&2; exit 2; }
     mkdir -p "$5"
-    timeout 7200 rsync -az -e "ssh ${ssh_options[*]}" "$host:session-124-1-$4/" "$5/"
-    timeout 600 rsync -az -e "ssh ${ssh_options[*]}" "$host:session-124-1-$4.console" "$5/" || true
+    results="$(checkpoint_results "$4")"
+    timeout 7200 rsync -az -e "ssh ${ssh_options[*]}" "$host:$results/" "$5/"
+    timeout 600 rsync -az -e "ssh ${ssh_options[*]}" "$host:$results.console" "$5/" || true
+    ;;
+  restore-idle)
+    [ $# -ge 4 ] || { echo "restore-idle needs a profile" >&2; exit 2; }
+    results="$(checkpoint_results "$4")"
+    remote "cd ~/$remote_repo && python3 benchmark/harness/remote/checkpoint2.py restore-idle --results ~/$results"
     ;;
   *)
     echo "unknown command $command" >&2

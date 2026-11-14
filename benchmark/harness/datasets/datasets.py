@@ -21,6 +21,11 @@ Subcommands:
     pin-temporal           rewrite the temporal pins: CSV checksums, planted counts, file checksums
     capture-temporal --db <path> [--scale small]
                            capture the native results of the temporal workload with liblbug
+    types --scale <s>      generate and build the typed experiment database (change 124.1)
+    pin-types              rewrite the typed query files and their pins
+    fanout                 generate and build the fan-out ladder database (change 124.10) and
+                           record its native counts and out-degrees
+    pin-fanout             rewrite the fan-out ladder query file, parameters and CSV pins
     --check-offline        the `./gradlew check` gate: pins, checksums, and coverage, no network
 
 Outputs go to .build-cache/datasets/<dataset>/ (git-ignored): archive/, csv/, db, and
@@ -68,14 +73,31 @@ TYPES_WORKLOAD = REPO / "benchmark/harness/workload/types"
 TYPES_PINNED_SCALES = ("tiny", "small")
 
 
-def load_types_generator():
-    """The typed experiment generator (change 124.1); its module name differs from the temporal
-    generator's, which is also generate.py."""
+FANOUT = REPO / "benchmark/harness/fanout"
+FANOUT_SHELL_TIMEOUT_SECONDS = 1800
+# The offline determinism and out-degree test's reduced size: 1,024 relationships per bucket.
+FANOUT_REDUCED_EDGES = 1024
+FANOUT_REDUCED_TARGETS = 64
+
+
+def load_generator(name: str, path: Path):
+    """A generator module loaded under its own name; the temporal, typed and fan-out generators are
+    all called generate.py."""
     import importlib.util
-    spec = importlib.util.spec_from_file_location("types_generate", TYPES / "generate.py")
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def load_types_generator():
+    """The typed experiment generator (change 124.1)."""
+    return load_generator("types_generate", TYPES / "generate.py")
+
+
+def load_fanout_generator():
+    """The fan-out ladder generator (change 124.10)."""
+    return load_generator("fanout_generate", FANOUT / "generate.py")
 
 HERE = Path(__file__).resolve().parent
 MANIFEST = HERE / "datasets-manifest.json"
@@ -1560,6 +1582,10 @@ def build_types(scale: str) -> None:
     run_shell(lbug_cli(), db, script, entry["shellTimeoutSeconds"])
     csv = entry.get("csv") or csv_pins(csv_dir)
     shutil.rmtree(csv_dir)
+    native = native_table_counts(db)
+    if native != {"T": entry["nodes"], "E": entry["edges"]}:
+        raise Failure(f"types {scale}: the native table counts are {native}, the manifest pins "
+                      f"{entry['nodes']} nodes and {entry['edges']} edges")
     write_build_record(db, {"dataset": f"types-{scale}", "scale": scale,
                             "seed": manifest["types"]["seed"], **counts, "csv": csv})
 
@@ -1572,7 +1598,8 @@ def pin_types() -> None:
     scales = {}
     for scale, (nodes, degree) in generator.SCALES.items():
         entry = {"nodes": nodes, "edges": nodes * degree,
-                 "shellTimeoutSeconds": {"tiny": 300, "small": 1800, "medium": 5400}[scale]}
+                 "shellTimeoutSeconds": {"tiny": 300, "small": 1800, "medium": 5400,
+                                         "large": 21600}[scale]}
         if scale in TYPES_PINNED_SCALES:
             with tempfile.TemporaryDirectory(prefix=f"types-{scale}-") as scratch:
                 print(f"generating types scale {scale}")
@@ -1606,12 +1633,140 @@ def types_problems(manifest: dict) -> list[str]:
     problems += generator.selectivity_problems("tiny")
     for scale in generator.SCALES:
         expected = generator.queries(scale)
-        path = TYPES_WORKLOAD / f"types-{scale}.queries.json"
+        suffix = "-core" if scale in generator.CORE_ONLY_SCALES else ""
+        if suffix:
+            expected = [entry for entry in expected if entry["shape"] in generator.CORE]
+        path = TYPES_WORKLOAD / f"types-{scale}{suffix}.queries.json"
         if path.is_file():
             names = [entry["name"] for entry in json.loads(path.read_text())["queries"]]
             if names != [entry["name"] for entry in expected]:
                 problems.append(f"types: {relative(path)} differs from the generator; run "
                                 "make types-queries")
+    return problems
+
+
+def fanout_files() -> list[Path]:
+    generator = load_fanout_generator()
+    return [FANOUT / "generate.py", generator.QUERIES]
+
+
+def native_out_degrees(db: Path) -> list[dict]:
+    """Per bucket of the built ladder: its source count, the smallest and largest out-degree of
+    its sources, and its relationship count, read natively."""
+    (rows,) = native_answers(db, [
+        "MATCH (a:F)-[:E]->(:G) WITH a, count(*) AS c "
+        "RETURN a.bucket, count(a), min(c), max(c), sum(c) ORDER BY a.bucket;"])
+    return [{"degree": int(row[0]), "sources": int(row[1]), "minOutDegree": int(row[2]),
+             "maxOutDegree": int(row[3]), "relationships": int(row[4])} for row in rows]
+
+
+def expected_out_degrees(generator) -> list[dict]:
+    edges = generator.EDGES_PER_BUCKET
+    return [{"degree": degree, "sources": edges // degree, "minOutDegree": degree,
+             "maxOutDegree": degree, "relationships": edges} for degree in generator.DEGREES]
+
+
+def build_fanout() -> None:
+    """Generates and builds the fan-out ladder (change 124.10, design D5), checks its CSV pins,
+    native table counts and out-degrees, and records the native facts in the manifest. The CSV
+    files are removed after the build: they are regenerated byte for byte from the seed."""
+    manifest = read_manifest()
+    entry = manifest.get("fanout")
+    if entry is None:
+        raise Failure("the manifest has no fanout section; run datasets.py pin-fanout")
+    generator = load_fanout_generator()
+    root = DATASETS / "fanout"
+    db = root / "db"
+    remove_database(db)
+    (root / "build-record.json").unlink(missing_ok=True)
+    csv_dir = root / "csv"
+    if csv_dir.exists():
+        shutil.rmtree(csv_dir)
+    print(f"generating the fan-out ladder into {relative(csv_dir)}")
+    counts = generator.generate(csv_dir)
+    problems = [problem.replace("temporal ladder", "fanout")
+                for problem in csv_pin_problems("ladder", csv_dir, entry["csv"])]
+    if problems:
+        raise Failure("; ".join(problems) + "; no database was built")
+    script = "\n".join([generator.SCHEMA.rstrip("\n"),
+                        generator.copy_statements(csv_dir).rstrip("\n"),
+                        "CHECKPOINT;", ":quit"]) + "\n"
+    run_shell(lbug_cli(), db, script, FANOUT_SHELL_TIMEOUT_SECONDS)
+    shutil.rmtree(csv_dir)
+    native = native_table_counts(db)
+    if native != counts:
+        raise Failure(f"fanout: the native table counts are {native}, the generator wrote {counts}")
+    degrees = native_out_degrees(db)
+    if degrees != expected_out_degrees(generator):
+        raise Failure(f"fanout: the native out-degrees are {degrees}")
+    entry["nativeCounts"] = native
+    entry["nativeOutDegrees"] = degrees
+    write_manifest(manifest)
+    write_build_record(db, {"dataset": "fanout", "seed": generator.SEED, **counts,
+                            "csv": entry["csv"]})
+
+
+def pin_fanout() -> None:
+    """Rewrites the fan-out ladder's query file and its pins: parameters, CSV checksums, file
+    checksums. Keeps recorded native facts only when the parameters are unchanged."""
+    manifest = read_manifest()
+    generator = load_fanout_generator()
+    generator.write_queries()
+    previous = manifest.get("fanout") or {}
+    with tempfile.TemporaryDirectory(prefix="fanout-") as scratch:
+        print("generating the fan-out ladder")
+        counts = generator.generate(Path(scratch))
+        csv = csv_pins(Path(scratch))
+    entry = {"seed": generator.SEED, "parameters": generator.parameters(), "counts": counts,
+             "csv": csv, "files": [{"path": relative(path), "sha256": sha256(path)}
+                                   for path in fanout_files()]}
+    if previous.get("parameters") == entry["parameters"] and previous.get("csv") == csv:
+        for key in ("nativeCounts", "nativeOutDegrees"):
+            if key in previous:
+                entry[key] = previous[key]
+    manifest["fanout"] = entry
+    write_manifest(manifest)
+    print(f"wrote the fanout pins to {relative(MANIFEST)}")
+
+
+def fanout_problems(manifest: dict) -> list[str]:
+    """The fan-out ladder's offline check: file pins, parameters, the query file against a
+    regeneration, recorded native facts against the parameters, and a reduced-size determinism
+    and exact out-degree test."""
+    fanout = manifest.get("fanout")
+    if fanout is None:
+        return ["the manifest has no fanout section; run datasets.py pin-fanout"]
+    generator = load_fanout_generator()
+    problems = []
+    pinned = {pin["path"]: pin["sha256"] for pin in fanout.get("files", [])}
+    for path in fanout_files():
+        if not path.is_file():
+            problems.append(f"fanout: {relative(path)} is missing; run make fanout-queries")
+        elif pinned.get(relative(path)) != sha256(path):
+            problems.append(f"fanout: {relative(path)} differs from its pin; run "
+                            "make fanout-queries")
+    if fanout.get("seed") != generator.SEED or fanout.get("parameters") != generator.parameters():
+        problems.append("fanout: the manifest seed or parameters differ from the generator's; "
+                        "run make fanout-queries")
+    if fanout.get("counts") != generator.counts():
+        problems.append(f"fanout: the manifest counts differ from {generator.counts()}")
+    if "nativeCounts" in fanout and fanout["nativeCounts"] != generator.counts():
+        problems.append(f"fanout: the native counts {fanout['nativeCounts']} differ from the "
+                        "generator's")
+    if "nativeOutDegrees" in fanout and \
+            fanout["nativeOutDegrees"] != expected_out_degrees(generator):
+        problems.append("fanout: the native out-degrees differ from the ladder")
+    if generator.QUERIES.is_file() and \
+            json.loads(generator.QUERIES.read_text())["queries"] != generator.queries():
+        problems.append(f"fanout: {relative(generator.QUERIES)} differs from the generator; run "
+                        "make fanout-queries")
+    with tempfile.TemporaryDirectory(prefix="fanout-reduced-") as scratch:
+        first, second = Path(scratch) / "first", Path(scratch) / "second"
+        for out in (first, second):
+            generator.generate(out, FANOUT_REDUCED_EDGES, FANOUT_REDUCED_TARGETS)
+        if csv_pins(first) != csv_pins(second):
+            problems.append("fanout: two reduced-size generations differ")
+        problems += generator.out_degree_problems(first, FANOUT_REDUCED_EDGES)
     return problems
 
 
@@ -1622,10 +1777,15 @@ def checkpoint_profile_problems() -> list[str]:
     remote = REPO / "benchmark/harness/remote"
     sys.path.insert(0, str(remote))
     try:
-        spec = importlib.util.spec_from_file_location("checkpoint_kit", remote / "checkpoint.py")
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        return module.profile_problems() + module.report_self_test()
+        problems = []
+        # The change 124.1 kit and the change 124.10 profiles built on it.
+        for name, file in (("checkpoint_kit", "checkpoint.py"),
+                           ("checkpoint2_kit", "checkpoint2.py")):
+            spec = importlib.util.spec_from_file_location(name, remote / file)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            problems += module.profile_problems() + module.report_self_test()
+        return problems
     finally:
         sys.path.remove(str(remote))
 
@@ -1696,6 +1856,7 @@ def check_offline() -> int:
     problems += native_runner.self_test_problems() + native_runner.order_problems()
     problems += lsqb_problems(manifest) + lsqb_self_test()
     problems += types_problems(manifest)
+    problems += fanout_problems(manifest)
     problems += checkpoint_profile_problems()
     for problem in problems:
         print(f"FAIL {problem}")
@@ -1733,8 +1894,10 @@ def main() -> int:
     temporal.add_argument("--scale", required=True)
     commands.add_parser("pin-temporal", help="rewrite the temporal CSV, planted and file pins")
     types = commands.add_parser("types", help="build the typed experiment database (change 124.1)")
-    types.add_argument("--scale", required=True, choices=["tiny", "small", "medium"])
+    types.add_argument("--scale", required=True, choices=["tiny", "small", "medium", "large"])
     commands.add_parser("pin-types", help="rewrite the typed query files and their pins")
+    commands.add_parser("fanout", help="build the fan-out ladder database (change 124.10)")
+    commands.add_parser("pin-fanout", help="rewrite the fan-out ladder query file and its pins")
     capture_temporal_command = commands.add_parser(
         "capture-temporal", help="record native results of the temporal workload")
     capture_temporal_command.add_argument("--db", required=True, type=Path)
@@ -1757,6 +1920,10 @@ def main() -> int:
             build_types(arguments.scale)
         elif arguments.command == "pin-types":
             pin_types()
+        elif arguments.command == "fanout":
+            build_fanout()
+        elif arguments.command == "pin-fanout":
+            pin_fanout()
         elif arguments.command == "capture-temporal":
             capture_temporal(arguments.db, arguments.scale)
         elif arguments.command == "capture-converted":

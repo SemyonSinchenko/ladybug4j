@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
@@ -294,6 +295,80 @@ class RunnerArgumentsTest {
     assertTrue(broken.err().contains("is not valid JSON"), broken.err());
   }
 
+  // Measurement-only engine options (change 124.10, design D4)
+
+  private static final Map<String, List<String>> ENGINE_OPTION_VALUES =
+      Map.of(
+          "region.chunkBytes", List.of("1048576", "4194304"),
+          "join.chunkShift", List.of("12", "7"),
+          "join.hashPartitionBits", List.of("6", "9"),
+          "join.directDensity", List.of("8", "0"),
+          "join.directEnabled", List.of("false", "no"),
+          "aggregate.directorySlots", List.of("1024", "1000"),
+          "codegen.tieredThreshold", List.of("10", "-1"),
+          "codegen.adaptiveBatchThreshold", List.of("100000", "0"));
+
+  @Test
+  void everyAllowedEngineOptionIsAcceptedInArgumentOrder() throws IOException {
+    assertEquals(new TreeSet<>(EngineOptions.NAMES), new TreeSet<>(ENGINE_OPTION_VALUES.keySet()));
+    List<String> args =
+        new ArrayList<>(List.of("--db", db(), "--queries", validQueries().toString()));
+    for (String name : EngineOptions.NAMES) {
+      args.add("--engine-option");
+      args.add(name + "=" + ENGINE_OPTION_VALUES.get(name).getFirst());
+    }
+    RunnerOptions options = RunnerOptions.parse(args.toArray(String[]::new), directory, "stamp");
+    assertEquals(EngineOptions.NAMES, List.copyOf(options.engineOptions().keySet()));
+    assertEquals("1048576", options.engineOptions().get("region.chunkBytes"));
+  }
+
+  @Test
+  void anInvalidEngineOptionValueIsRejectedBeforeAnyWorker() throws IOException {
+    String queries = validQueries().toString();
+    for (String name : EngineOptions.NAMES) {
+      String value = ENGINE_OPTION_VALUES.get(name).getLast();
+      rejected(
+          "--engine-option " + name + "=" + value + " is invalid",
+          "--db",
+          db(),
+          "--queries",
+          queries,
+          "--engine-option",
+          name + "=" + value);
+    }
+    rejected(
+        "--engine-option needs <name>=<value>",
+        "--db",
+        db(),
+        "--queries",
+        queries,
+        "--engine-option",
+        "region.chunkBytes");
+    rejected(
+        "--engine-option join.chunkShift is given twice",
+        "--db",
+        db(),
+        "--queries",
+        queries,
+        "--engine-option",
+        "join.chunkShift=12",
+        "--engine-option",
+        "join.chunkShift=13");
+  }
+
+  @Test
+  void anUnknownEngineOptionNamesTheAllowedOnes() throws IOException {
+    rejected(
+        "unknown --engine-option buffer.pool; the allowed options are "
+            + String.join(", ", EngineOptions.NAMES),
+        "--db",
+        db(),
+        "--queries",
+        validQueries().toString(),
+        "--engine-option",
+        "buffer.pool=1g");
+  }
+
   // Help (task 3.3)
 
   @Test
@@ -356,6 +431,7 @@ class RunnerArgumentsTest {
       case "--cpus" -> "0";
       case "--out" -> "out/result.json";
       case "--jvm-arg" -> "-Xss2m";
+      case "--engine-option" -> "join.chunkShift=12";
       default -> "2";
     };
   }

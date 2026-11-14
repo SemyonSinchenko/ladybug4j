@@ -676,7 +676,7 @@ def empty_entry(name: str) -> dict:
             "message": None, "rows": None, "columnTypes": None, "checksum": None,
             "unorderedChecksum": None, "orderStable": None, "consistentAcrossModes": None,
             "cold": None, "warmup": None, "warm": None, "codegen": None, "c2": None,
-            "memory": None}
+            "memory": None, "series": None, "phaseSplit": None, "process": None}
 
 
 def peak_rss_bytes() -> int | None:
@@ -692,6 +692,81 @@ def native_memory(peak: int | None) -> dict:
     """The memory facts of a native fork: only the peak resident set is known (change 124.1)."""
     return {"peakRssBytes": peak, "heapAllocatedBytesPerExecution": None, "gcCount": None,
             "gcTimeMillis": None, "nativeReservedBytes": None, "poolHighWaterBytes": None}
+
+
+SERIES_COMPLETE = 10_000
+SERIES_LIMIT = 2 * SERIES_COMPLETE
+
+
+class Series:
+    """ExecutionSeries of the Java runner: every warm-up and measured time in order, the first
+    10,000 kept and a seeded reservoir sample of 10,000 of the rest above 20,000 executions."""
+
+    def __init__(self, seed: int) -> None:
+        import random
+        self.random = random.Random(seed)
+        self.nanos: list[int] = []
+        self.index: list[int] | None = None
+        self.executions = 0
+        self.warmup_executions: int | None = None
+
+    def add(self, nanos: int) -> None:
+        execution = self.executions
+        self.executions += 1
+        if execution < SERIES_LIMIT:
+            self.nanos.append(nanos)
+            return
+        if self.index is None:
+            self.index = list(range(SERIES_COMPLETE, SERIES_LIMIT))
+        slot = self.random.randrange(execution - SERIES_COMPLETE + 1)
+        if slot < SERIES_COMPLETE:
+            self.nanos[SERIES_COMPLETE + slot] = nanos
+            self.index[slot] = execution
+
+    def to_json(self) -> dict:
+        nanos, index = self.nanos, None
+        if self.index is not None:
+            pairs = sorted(zip(self.index, self.nanos[SERIES_COMPLETE:]))
+            index = list(range(SERIES_COMPLETE)) + [position for position, _ in pairs]
+            nanos = self.nanos[:SERIES_COMPLETE] + [time for _, time in pairs]
+        warmup = self.executions if self.warmup_executions is None else self.warmup_executions
+        return {"executions": self.executions, "warmupExecutions": warmup,
+                "sampled": index is not None, "index": index, "nanos": nanos}
+
+
+def process_counters() -> dict:
+    """ProcessFacts of the Java runner: context switches and page faults of this process from
+    procfs, null where it is missing."""
+    counters = {"voluntaryContextSwitches": None, "involuntaryContextSwitches": None,
+                "minorPageFaults": None, "majorPageFaults": None}
+    try:
+        for line in Path("/proc/self/status").read_text().splitlines():
+            name, _, value = line.partition(":")
+            if name == "voluntary_ctxt_switches":
+                counters["voluntaryContextSwitches"] = int(value)
+            elif name == "nonvoluntary_ctxt_switches":
+                counters["involuntaryContextSwitches"] = int(value)
+    except (OSError, ValueError):
+        pass
+    try:
+        text = Path("/proc/self/stat").read_text()
+        after = text[text.rindex(")") + 1:].split()
+        counters["minorPageFaults"], counters["majorPageFaults"] = int(after[7]), int(after[9])
+    except (OSError, ValueError, IndexError):
+        pass
+    return counters
+
+
+def process_facts(measured_start: dict | None, measured_end: dict | None) -> dict:
+    """The process facts of a native fork; the JVM-only peak threads and safepoints are null."""
+    facts = {**process_counters(), "peakThreads": None, "safepoints": None,
+             "safepointNanos": None, "measured": None}
+    if measured_start is not None and measured_end is not None:
+        facts["measured"] = {
+            name: None if measured_end[name] is None or measured_start[name] is None
+            else measured_end[name] - measured_start[name] for name in measured_start}
+        facts["measured"].update(safepoints=None, safepointNanos=None)
+    return facts
 
 
 def merge(name: str, forks: list[dict]) -> dict:
@@ -721,9 +796,12 @@ def merge(name: str, forks: list[dict]) -> dict:
         entry["cold"] = None
     if all(value is None for value in entry["warmup"]):
         entry["warmup"] = None
-    entry["memory"] = [fork.get("memory") for fork in forks]
-    if all(value is None for value in entry["memory"]):
-        entry["memory"] = None
+    # phaseSplit stays null: natively only the execute call is timed, and it returns after the
+    # plan ran with the result materialized.
+    for field in ("memory", "series", "phaseSplit", "process"):
+        entry[field] = [fork.get(field) for fork in forks]
+        if all(value is None for value in entry[field]):
+            entry[field] = None
     if status == "ok":
         entry["warm"] = summarize([time for fork in forks for time in fork["measuredNanos"]])
     return entry
@@ -892,7 +970,7 @@ def load_controller(options: dict, queries: list[dict], library: Path, version: 
                "message": failure if code is None else f"{failure}: {tail}",
                "measuredExecutions": None, "executionsPerSecond": None,
                "processCpuNanos": None, "peakRssBytes": None, "verificationNanos": None,
-               "queries": None}
+               "windows": None, "queries": None}
     failed = run["status"] != "ok" or any(
         entry["status"] not in ("ok", "unsupported") for entry in run["queries"] or [])
     line = f"load [native]: {run['status']}"
@@ -929,13 +1007,29 @@ def load_controller(options: dict, queries: list[dict], library: Path, version: 
 
 
 def latency(ordered: list[int]) -> dict:
-    """LoadWorker.latency of the Java runner: median, nearest-rank p95 and p99, maximum."""
+    """LoadWorker.latency of the Java runner: median, nearest-rank p95, p99 and p99.9, maximum."""
     n = len(ordered)
     if n == 0:
-        return {"medianNanos": None, "p95Nanos": None, "p99Nanos": None, "maxNanos": None}
+        return {"medianNanos": None, "p95Nanos": None, "p99Nanos": None, "p999Nanos": None,
+                "maxNanos": None}
     median = float(ordered[n // 2]) if n % 2 else ordered[n // 2 - 1] / 2 + ordered[n // 2] / 2
     return {"medianNanos": median, "p95Nanos": ordered[math.ceil(0.95 * n) - 1],
-            "p99Nanos": ordered[math.ceil(0.99 * n) - 1], "maxNanos": ordered[-1]}
+            "p99Nanos": ordered[math.ceil(0.99 * n) - 1],
+            "p999Nanos": ordered[math.ceil(0.999 * n) - 1], "maxNanos": ordered[-1]}
+
+
+WINDOW_NANOS = 10_000_000_000
+
+
+def windows(counts: list[int], measure_nanos: int) -> list[dict]:
+    """LoadWorker.windows of the Java runner: measured executions per 10-second window."""
+    result = []
+    for index, count in enumerate(counts):
+        start = index * WINDOW_NANOS
+        length = min(WINDOW_NANOS, measure_nanos - start)
+        result.append({"startNanos": start, "nanos": length, "executions": count,
+                       "executionsPerSecond": count / (length / 1e9) if length > 0 else None})
+    return result
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1148,6 +1242,8 @@ def worker(spec_file: str, outcome_file: str) -> int:
     order_stable = True
     executions = 0
     mismatch = None
+    series = Series(spec["fork"])
+    measured_start = measured_end = None
 
     def run() -> int:
         nonlocal executions, mismatch, order_stable
@@ -1161,6 +1257,7 @@ def worker(spec_file: str, outcome_file: str) -> int:
         if checksum.ordered != reference.ordered:
             order_stable = False
         executions += 1
+        series.add(nanos)
         return nanos
 
     try:
@@ -1203,13 +1300,16 @@ def worker(spec_file: str, outcome_file: str) -> int:
                     stable = True
                     break
         outcome["warmup"] = {"runs": runs, "nanos": elapsed, "stable": stable}
+        series.warmup_executions = series.executions
 
         measured = []
+        measured_start = process_counters()
         began = time.perf_counter_ns()
         while mismatch is None and len(measured) < spec["runs"]:
             measured.append(run())
             if time.perf_counter_ns() - began >= spec["measureMaxNanos"]:
                 break
+        measured_end = process_counters()
         outcome["measuredNanos"] = measured
     except (RuntimeError, ValueError) as failure:
         outcome.update(status="failed", message=str(failure), measuredNanos=None)
@@ -1220,6 +1320,8 @@ def worker(spec_file: str, outcome_file: str) -> int:
     if outcome["rows"] is not None:
         outcome["orderStable"] = order_stable
     outcome["memory"] = native_memory(peak_rss_bytes())
+    outcome["series"] = series.to_json() if outcome["warmup"] is not None else None
+    outcome["process"] = process_facts(measured_start, measured_end)
     write_atomically(out, outcome)
     return 0
 
@@ -1238,7 +1340,7 @@ def load_worker(spec_file: str, outcome_file: str) -> int:
     count = len(names)
     run = {"mode": "native", "status": "ok", "diagnosticId": None, "message": None,
            "measuredExecutions": None, "executionsPerSecond": None, "processCpuNanos": None,
-           "peakRssBytes": None, "verificationNanos": None, "queries": None}
+           "peakRssBytes": None, "verificationNanos": None, "windows": None, "queries": None}
     entries = [{"name": name, "status": "ok", "diagnosticId": None, "message": None,
                 "rows": None, "unorderedChecksum": None, "measuredExecutions": None,
                 "executionsPerSecond": None, "latency": None} for name in names]
@@ -1265,6 +1367,8 @@ def load_worker(spec_file: str, outcome_file: str) -> int:
     go = threading.Event()
     latencies = [[[] for _ in range(count)] for _ in range(clients)]
     verification = [0] * clients
+    window_count = max(1, -(-spec["measureNanos"] // WINDOW_NANOS))
+    window_counts = [[0] * window_count for _ in range(clients)]
 
     def client(index: int) -> None:
         connection = native.connect()
@@ -1302,6 +1406,8 @@ def load_worker(spec_file: str, outcome_file: str) -> int:
                 if began >= start and ended <= end:
                     latencies[index][q].append(nanos)
                     verification[index] += checking
+                    window_counts[index][min(window_count - 1,
+                                             (ended - start) // WINDOW_NANOS)] += 1
                 if ended >= end:
                     return
         except threading.BrokenBarrierError:
@@ -1364,7 +1470,9 @@ def load_worker(spec_file: str, outcome_file: str) -> int:
                               executionsPerSecond=len(times) / seconds, latency=latency(times))
         run.update(measuredExecutions=total, executionsPerSecond=total / seconds,
                    processCpuNanos=cpu_end - cpu_start, peakRssBytes=peak_rss_bytes(),
-                   verificationNanos=verification)
+                   verificationNanos=verification,
+                   windows=windows([sum(per_client[w] for per_client in window_counts)
+                                    for w in range(window_count)], spec["measureNanos"]))
     write_atomically(outcome, run)
     if run["status"] == "timeout":
         # Clients still inside a native call cannot be stopped; leave without closing the

@@ -2,17 +2,17 @@
   "schema": "ladybug4j.benchmark-result/1",
   "engine": "native",
   "engineVersion": "0.22.1",
-  "startedAt": "2026-11-11T21:55:27.419163Z",
+  "startedAt": "2026-11-13T14:46:44.111143Z",
   "settings": {
     "queries": "/var/home/sem/github/ladybug4j/benchmark/src/test/resources/io/github/semyonsinchenko/ladybug4j/benchmark/native-sample.queries.json",
     "modes": [
       "native"
     ],
     "forks": 2,
-    "warmupMinNanos": 100000000,
+    "warmupMinNanos": 0,
     "warmupMaxNanos": 2000000000,
     "window": 5,
-    "spread": 0.05,
+    "spread": 1.0,
     "runs": 5,
     "measureMaxNanos": 60000000000,
     "forkTimeoutNanos": 600000000000,
@@ -34,18 +34,18 @@
     "logicalCpus": 12,
     "cpus": null,
     "frequenciesKHz": {
-      "0": 865922,
-      "1": 1857293,
-      "2": 399928,
-      "3": 400000,
-      "4": 399893,
-      "5": 2683497,
-      "6": 399654,
-      "7": 1480875,
-      "8": 783924,
-      "9": 400000,
-      "10": 598873,
-      "11": 400000
+      "0": 4270203,
+      "1": 4294441,
+      "2": 4296947,
+      "3": 4270183,
+      "4": 3196319,
+      "5": 3197344,
+      "6": 3200115,
+      "7": 3199886,
+      "8": 3200020,
+      "9": 3200543,
+      "10": 3199867,
+      "11": 3200044
     },
     "governors": {
       "0": "performance",
@@ -85,42 +85,42 @@
       "consistentAcrossModes": null,
       "cold": [
         {
-          "openNanos": 28763254,
-          "prepareNanos": 6233313,
-          "firstExecutionNanos": 462226,
-          "totalNanos": 35458793
+          "openNanos": 52114229,
+          "prepareNanos": 9285255,
+          "firstExecutionNanos": 462756,
+          "totalNanos": 61862240
         },
         {
-          "openNanos": 29117681,
-          "prepareNanos": 5352882,
-          "firstExecutionNanos": 310718,
-          "totalNanos": 34781281
+          "openNanos": 48883448,
+          "prepareNanos": 7466768,
+          "firstExecutionNanos": 975348,
+          "totalNanos": 57325564
         }
       ],
       "warmup": [
         {
-          "runs": 5794,
-          "nanos": 100151402,
+          "runs": 6,
+          "nanos": 461420,
           "stable": true
         },
         {
-          "runs": 5880,
-          "nanos": 100001204,
+          "runs": 6,
+          "nanos": 521434,
           "stable": true
         }
       ],
       "warm": {
         "runs": 10,
-        "medianNanos": 10603.5,
-        "p95Nanos": 11001,
-        "meanNanos": 10585.7,
-        "minNanos": 10227
+        "medianNanos": 35464.5,
+        "p95Nanos": 51719,
+        "meanNanos": 31701.9,
+        "minNanos": 15035
       },
       "codegen": null,
       "c2": null,
       "memory": [
         {
-          "peakRssBytes": 146100224,
+          "peakRssBytes": 146481152,
           "heapAllocatedBytesPerExecution": null,
           "gcCount": null,
           "gcTimeMillis": null,
@@ -128,12 +128,89 @@
           "poolHighWaterBytes": null
         },
         {
-          "peakRssBytes": 145715200,
+          "peakRssBytes": 146063360,
           "heapAllocatedBytesPerExecution": null,
           "gcCount": null,
           "gcTimeMillis": null,
           "nativeReservedBytes": null,
           "poolHighWaterBytes": null
+        }
+      ],
+      "series": [
+        {
+          "executions": 11,
+          "warmupExecutions": 6,
+          "sampled": false,
+          "index": null,
+          "nanos": [
+            92579,
+            43843,
+            37527,
+            35830,
+            35218,
+            35580,
+            51719,
+            38395,
+            36136,
+            34793,
+            45023
+          ]
+        },
+        {
+          "executions": 11,
+          "warmupExecutions": 6,
+          "sampled": false,
+          "index": null,
+          "nanos": [
+            236851,
+            30733,
+            18595,
+            15834,
+            15720,
+            16865,
+            46540,
+            17966,
+            16174,
+            15035,
+            15238
+          ]
+        }
+      ],
+      "phaseSplit": null,
+      "process": [
+        {
+          "voluntaryContextSwitches": 1,
+          "involuntaryContextSwitches": 40,
+          "minorPageFaults": 28873,
+          "majorPageFaults": 0,
+          "peakThreads": null,
+          "safepoints": null,
+          "safepointNanos": null,
+          "measured": {
+            "voluntaryContextSwitches": 0,
+            "involuntaryContextSwitches": 0,
+            "minorPageFaults": 2,
+            "majorPageFaults": 0,
+            "safepoints": null,
+            "safepointNanos": null
+          }
+        },
+        {
+          "voluntaryContextSwitches": 1,
+          "involuntaryContextSwitches": 22,
+          "minorPageFaults": 28875,
+          "majorPageFaults": 0,
+          "peakThreads": null,
+          "safepoints": null,
+          "safepointNanos": null,
+          "measured": {
+            "voluntaryContextSwitches": 0,
+            "involuntaryContextSwitches": 0,
+            "minorPageFaults": 2,
+            "majorPageFaults": 0,
+            "safepoints": null,
+            "safepointNanos": null
+          }
         }
       ]
     },
@@ -156,42 +233,42 @@
       "consistentAcrossModes": null,
       "cold": [
         {
-          "openNanos": 28234598,
-          "prepareNanos": 6801347,
-          "firstExecutionNanos": 696072,
-          "totalNanos": 35732017
+          "openNanos": 53767579,
+          "prepareNanos": 11147817,
+          "firstExecutionNanos": 1203073,
+          "totalNanos": 66118469
         },
         {
-          "openNanos": 29564150,
-          "prepareNanos": 7395951,
-          "firstExecutionNanos": 627778,
-          "totalNanos": 37587879
+          "openNanos": 37848093,
+          "prepareNanos": 10654075,
+          "firstExecutionNanos": 1166302,
+          "totalNanos": 49668470
         }
       ],
       "warmup": [
         {
-          "runs": 40,
-          "nanos": 112330591,
+          "runs": 10,
+          "nanos": 51647282,
           "stable": true
         },
         {
-          "runs": 46,
-          "nanos": 127764890,
+          "runs": 15,
+          "nanos": 65718092,
           "stable": true
         }
       ],
       "warm": {
         "runs": 10,
-        "medianNanos": 63476.5,
-        "p95Nanos": 66990,
-        "meanNanos": 63628.5,
-        "minNanos": 60771
+        "medianNanos": 336671.0,
+        "p95Nanos": 658862,
+        "meanNanos": 361564.9,
+        "minNanos": 164737
       },
       "codegen": null,
       "c2": null,
       "memory": [
         {
-          "peakRssBytes": 146923520,
+          "peakRssBytes": 147222528,
           "heapAllocatedBytesPerExecution": null,
           "gcCount": null,
           "gcTimeMillis": null,
@@ -199,12 +276,102 @@
           "poolHighWaterBytes": null
         },
         {
-          "peakRssBytes": 147091456,
+          "peakRssBytes": 147787776,
           "heapAllocatedBytesPerExecution": null,
           "gcCount": null,
           "gcTimeMillis": null,
           "nativeReservedBytes": null,
           "poolHighWaterBytes": null
+        }
+      ],
+      "series": [
+        {
+          "executions": 15,
+          "warmupExecutions": 10,
+          "sampled": false,
+          "index": null,
+          "nanos": [
+            838228,
+            339631,
+            210885,
+            240980,
+            623244,
+            537175,
+            397397,
+            202627,
+            339412,
+            214022,
+            343051,
+            658862,
+            330291,
+            258640,
+            483649
+          ]
+        },
+        {
+          "executions": 20,
+          "warmupExecutions": 15,
+          "sampled": false,
+          "index": null,
+          "nanos": [
+            318642,
+            181685,
+            130497,
+            389762,
+            223029,
+            163546,
+            369163,
+            197540,
+            159554,
+            529486,
+            332331,
+            315860,
+            402488,
+            181341,
+            198225,
+            448719,
+            240596,
+            164737,
+            424834,
+            262270
+          ]
+        }
+      ],
+      "phaseSplit": null,
+      "process": [
+        {
+          "voluntaryContextSwitches": 1,
+          "involuntaryContextSwitches": 66,
+          "minorPageFaults": 29162,
+          "majorPageFaults": 0,
+          "peakThreads": null,
+          "safepoints": null,
+          "safepointNanos": null,
+          "measured": {
+            "voluntaryContextSwitches": 0,
+            "involuntaryContextSwitches": 7,
+            "minorPageFaults": 4,
+            "majorPageFaults": 0,
+            "safepoints": null,
+            "safepointNanos": null
+          }
+        },
+        {
+          "voluntaryContextSwitches": 1,
+          "involuntaryContextSwitches": 3,
+          "minorPageFaults": 29162,
+          "majorPageFaults": 0,
+          "peakThreads": null,
+          "safepoints": null,
+          "safepointNanos": null,
+          "measured": {
+            "voluntaryContextSwitches": 0,
+            "involuntaryContextSwitches": 0,
+            "minorPageFaults": 4,
+            "majorPageFaults": 0,
+            "safepoints": null,
+            "safepointNanos": null
+          }
         }
       ]
     }

@@ -32,6 +32,9 @@ final class LoadWorker {
   /** How long clients may take to prepare, and to stop after the measurement time. */
   static final long JOIN_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(30);
 
+  /** The length of one throughput window of the measurement (change 124.10, design D4). */
+  static final long WINDOW_NANOS = TimeUnit.SECONDS.toNanos(10);
+
   private static final com.sun.management.OperatingSystemMXBean OS =
       (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
 
@@ -80,6 +83,7 @@ final class LoadWorker {
     run.put("processCpuNanos", null);
     run.put("peakRssBytes", null);
     run.put("verificationNanos", null);
+    run.put("windows", null);
     run.put("queries", null);
     try (Database database = Database.open(spec.database(), options())) {
       reference(database);
@@ -106,7 +110,8 @@ final class LoadWorker {
         spec.oneWorkerPerPipeline(),
         spec.executionRegion(),
         spec.memoryBudgetBytes(),
-        spec.queryMemoryLimitBytes());
+        spec.queryMemoryLimitBytes(),
+        spec.engineOptions());
   }
 
   /** Executes every query once on this thread; its result is the clients' reference. */
@@ -220,9 +225,43 @@ final class LoadWorker {
     run.put("executionsPerSecond", total / seconds);
     run.put("processCpuNanos", cpuStart < 0 || cpuEnd < 0 ? null : cpuEnd - cpuStart);
     run.put("peakRssBytes", BenchmarkWorker.peakRssBytes());
+    long[] windowCounts = new long[windowCount(spec.measure().toNanos())];
+    for (Client client : workers) {
+      for (int w = 0; w < windowCounts.length; w++) {
+        windowCounts[w] += client.windows[w];
+      }
+    }
+    run.put("windows", windows(windowCounts, spec.measure().toNanos()));
   }
 
-  /** Median, nearest-rank p95 and p99, and maximum of {@code sorted}, in nanoseconds. */
+  /**
+   * The number of throughput windows of a measurement {@code measureNanos} long; the last may be
+   * short.
+   */
+  static int windowCount(long measureNanos) {
+    return (int) Math.max(1, (measureNanos + WINDOW_NANOS - 1) / WINDOW_NANOS);
+  }
+
+  /**
+   * One entry per window: {@code startNanos} from the start of the measurement, its length {@code
+   * nanos}, the measured {@code executions} that ended in it, and {@code executionsPerSecond}.
+   */
+  static List<Object> windows(long[] counts, long measureNanos) {
+    List<Object> windows = new ArrayList<>();
+    for (int w = 0; w < counts.length; w++) {
+      long start = w * WINDOW_NANOS;
+      long length = Math.min(WINDOW_NANOS, measureNanos - start);
+      Map<String, Object> window = new LinkedHashMap<>();
+      window.put("startNanos", start);
+      window.put("nanos", length);
+      window.put("executions", counts[w]);
+      window.put("executionsPerSecond", length <= 0 ? null : counts[w] / (length / 1e9));
+      windows.add(window);
+    }
+    return windows;
+  }
+
+  /** Median, nearest-rank p95, p99 and p99.9, and maximum of {@code sorted}, in nanoseconds. */
   static Map<String, Object> latency(long[] sorted) {
     Map<String, Object> latency = new LinkedHashMap<>();
     int n = sorted.length;
@@ -230,6 +269,7 @@ final class LoadWorker {
       latency.put("medianNanos", null);
       latency.put("p95Nanos", null);
       latency.put("p99Nanos", null);
+      latency.put("p999Nanos", null);
       latency.put("maxNanos", null);
       return latency;
     }
@@ -238,6 +278,7 @@ final class LoadWorker {
         (n & 1) == 1 ? sorted[n / 2] : (sorted[n / 2 - 1] / 2.0 + sorted[n / 2] / 2.0));
     latency.put("p95Nanos", sorted[(int) Math.ceil(0.95 * n) - 1]);
     latency.put("p99Nanos", sorted[(int) Math.ceil(0.99 * n) - 1]);
+    latency.put("p999Nanos", sorted[(int) Math.ceil(0.999 * n) - 1]);
     latency.put("maxNanos", sorted[n - 1]);
     return latency;
   }
@@ -281,6 +322,7 @@ final class LoadWorker {
     private final CountDownLatch go;
     final long[][] latencies = new long[queries][];
     final int[] counts = new int[queries];
+    final long[] windows = new long[windowCount(spec.measure().toNanos())];
     private int executions;
     private boolean counted;
 
@@ -344,6 +386,7 @@ final class LoadWorker {
               latencies[q] = Arrays.copyOf(latencies[q], counts[q] * 2);
             }
             latencies[q][counts[q]++] = ended - started;
+            windows[(int) Math.min(windows.length - 1, (ended - measureStart) / WINDOW_NANOS)]++;
           }
           if (ended >= measureEnd) {
             return;

@@ -1,0 +1,101 @@
+{
+  "schema": "ladybug4j.benchmark-queries/1",
+  "queries": [
+    {
+      "name": "d0001-count",
+      "cypher": "MATCH (a:F)-[:E]->(b:G) WHERE a.bucket = 1 RETURN count(*)"
+    },
+    {
+      "name": "d0001-sum",
+      "cypher": "MATCH (a:F)-[e:E]->(b:G) WHERE a.bucket = 1 RETURN sum(e.weight)"
+    },
+    {
+      "name": "d0001-filter-10",
+      "cypher": "MATCH (a:F)-[e:E]->(b:G) WHERE a.bucket = 1 AND e.weight < 100 RETURN count(*)"
+    },
+    {
+      "name": "d0001-two-hop",
+      "cypher": "MATCH (a:F)-[:E]->(b:G)<-[:E]-(c:F) WHERE a.bucket = 1 RETURN count(*)"
+    },
+    {
+      "name": "d0004-count",
+      "cypher": "MATCH (a:F)-[:E]->(b:G) WHERE a.bucket = 4 RETURN count(*)"
+    },
+    {
+      "name": "d0004-sum",
+      "cypher": "MATCH (a:F)-[e:E]->(b:G) WHERE a.bucket = 4 RETURN sum(e.weight)"
+    },
+    {
+      "name": "d0004-filter-10",
+      "cypher": "MATCH (a:F)-[e:E]->(b:G) WHERE a.bucket = 4 AND e.weight < 100 RETURN count(*)"
+    },
+    {
+      "name": "d0004-two-hop",
+      "cypher": "MATCH (a:F)-[:E]->(b:G)<-[:E]-(c:F) WHERE a.bucket = 4 RETURN count(*)"
+    },
+    {
+      "name": "d0016-count",
+      "cypher": "MATCH (a:F)-[:E]->(b:G) WHERE a.bucket = 16 RETURN count(*)"
+    },
+    {
+      "name": "d0016-sum",
+      "cypher": "MATCH (a:F)-[e:E]->(b:G) WHERE a.bucket = 16 RETURN sum(e.weight)"
+    },
+    {
+      "name": "d0016-filter-10",
+      "cypher": "MATCH (a:F)-[e:E]->(b:G) WHERE a.bucket = 16 AND e.weight < 100 RETURN count(*)"
+    },
+    {
+      "name": "d0016-two-hop",
+      "cypher": "MATCH (a:F)-[:E]->(b:G)<-[:E]-(c:F) WHERE a.bucket = 16 RETURN count(*)"
+    },
+    {
+      "name": "d0064-count",
+      "cypher": "MATCH (a:F)-[:E]->(b:G) WHERE a.bucket = 64 RETURN count(*)"
+    },
+    {
+      "name": "d0064-sum",
+      "cypher": "MATCH (a:F)-[e:E]->(b:G) WHERE a.bucket = 64 RETURN sum(e.weight)"
+    },
+    {
+      "name": "d0064-filter-10",
+      "cypher": "MATCH (a:F)-[e:E]->(b:G) WHERE a.bucket = 64 AND e.weight < 100 RETURN count(*)"
+    },
+    {
+      "name": "d0064-two-hop",
+      "cypher": "MATCH (a:F)-[:E]->(b:G)<-[:E]-(c:F) WHERE a.bucket = 64 RETURN count(*)"
+    },
+    {
+      "name": "d0256-count",
+      "cypher": "MATCH (a:F)-[:E]->(b:G) WHERE a.bucket = 256 RETURN count(*)"
+    },
+    {
+      "name": "d0256-sum",
+      "cypher": "MATCH (a:F)-[e:E]->(b:G) WHERE a.bucket = 256 RETURN sum(e.weight)"
+    },
+    {
+      "name": "d0256-filter-10",
+      "cypher": "MATCH (a:F)-[e:E]->(b:G) WHERE a.bucket = 256 AND e.weight < 100 RETURN count(*)"
+    },
+    {
+      "name": "d0256-two-hop",
+      "cypher": "MATCH (a:F)-[:E]->(b:G)<-[:E]-(c:F) WHERE a.bucket = 256 RETURN count(*)"
+    },
+    {
+      "name": "d1024-count",
+      "cypher": "MATCH (a:F)-[:E]->(b:G) WHERE a.bucket = 1024 RETURN count(*)"
+    },
+    {
+      "name": "d1024-sum",
+      "cypher": "MATCH (a:F)-[e:E]->(b:G) WHERE a.bucket = 1024 RETURN sum(e.weight)"
+    },
+    {
+      "name": "d1024-filter-10",
+      "cypher": "MATCH (a:F)-[e:E]->(b:G) WHERE a.bucket = 1024 AND e.weight < 100 RETURN count(*)"
+    },
+    {
+      "name": "d1024-two-hop",
+      "cypher": "MATCH (a:F)-[:E]->(b:G)<-[:E]-(c:F) WHERE a.bucket = 1024 RETURN count(*)"
+    }
+  ]
+}

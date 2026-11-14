@@ -6,8 +6,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * The validated options of one benchmark run (designs D4 and D10 of change 102). Parsing opens
@@ -42,6 +45,8 @@ import java.util.Locale;
  * @param out the result document path
  * @param jvmArgs extra options of every fork JVM, in order
  * @param recordings the directory of one flight recording per fork; null records none
+ * @param engineOptions the measurement-only engine options of {@link EngineOptions}, validated, in
+ *     argument order
  * @param help whether only the help was asked for
  */
 record RunnerOptions(
@@ -69,6 +74,7 @@ record RunnerOptions(
     Path out,
     List<String> jvmArgs,
     Path recordings,
+    Map<String, String> engineOptions,
     boolean help) {
 
   /** Every option the runner accepts; the help names each of them. */
@@ -98,6 +104,7 @@ record RunnerOptions(
           "--out",
           "--jvm-arg",
           "--jfr",
+          "--engine-option",
           "--help");
 
   static final String HELP =
@@ -152,6 +159,15 @@ record RunnerOptions(
                                  into <dir>, one file per query, mode and
                                  process. Recorded timings are slower; do not
                                  compare them with unrecorded runs.
+        --engine-option <name>=<value>
+                                 Change an internal engine setting; repeatable.
+                                 For measurements only. Names:
+                                 region.chunkBytes, join.chunkShift,
+                                 join.hashPartitionBits, join.directDensity,
+                                 join.directEnabled, aggregate.directorySlots,
+                                 codegen.tieredThreshold and
+                                 codegen.adaptiveBatchThreshold. The result
+                                 file lists them under engineOptions.
         --help                   Print this help and exit.
 
       Times take a unit: 500ms, 20s or 2m.
@@ -176,7 +192,7 @@ record RunnerOptions(
       Each entry of queries, one per query and mode:
         name, mode, status, diagnosticId, message, rows, columnTypes, checksum,
         unorderedChecksum, orderStable, consistentAcrossModes, cold, warmup, warm,
-        codegen, c2, memory
+        codegen, c2, memory, series, phaseSplit, process
 
       status is ok, unsupported, failed, timeout or mismatch. cold and warmup list
       one entry per process. warm holds runs, medianNanos, p95Nanos, meanNanos and
@@ -186,6 +202,23 @@ record RunnerOptions(
       arenaClosesPerExecution and region over the measured runs (peakRssBytes
       over the whole process; no region with --no-execution-region). Facts
       that are not known are null.
+
+      series lists one entry per process: the time of every warm-up and measured
+      run in order. executions counts them all, and the runs before
+      warmupExecutions are warm-up. Above 20000 runs, the first 10000 are kept
+      and 10000 of the rest are picked at random; sampled is then true, and
+      index gives the number of each kept run.
+
+      phaseSplit lists one entry per process: for each measured run, the time
+      until the query started (startedNanos), until its first result batch
+      arrived (firstBatchNanos), and until all results were read
+      (drainedNanos), each counted from the start of the run.
+
+      process lists one entry per process: voluntaryContextSwitches,
+      involuntaryContextSwitches, minorPageFaults, majorPageFaults, peakThreads,
+      safepoints and safepointNanos over the whole process, and the same counts
+      over the measured runs only under measured. On systems without these
+      counters they are null.
 
       Load mode (--clients):
         One process per mode opens the database once. Each connection runs the
@@ -201,15 +234,19 @@ record RunnerOptions(
       Each entry of runs, one per mode:
         mode, status, diagnosticId, message, measuredExecutions,
         executionsPerSecond, processCpuNanos, peakRssBytes, verificationNanos,
-        queries
+        windows, queries
 
       Each entry of a run's queries:
         name, status, diagnosticId, message, rows, unorderedChecksum,
         measuredExecutions, executionsPerSecond, latency
 
-      latency holds medianNanos, p95Nanos, p99Nanos and maxNanos over the
-      measured executions of all connections. verificationNanos is null here;
-      the native runner lists its checking time per connection.
+      latency holds medianNanos, p95Nanos, p99Nanos, p999Nanos and maxNanos over
+      the measured executions of all connections. verificationNanos is null
+      here; the native runner lists its checking time per connection.
+
+      windows splits the measurement into 10-second parts (the last may be
+      shorter): startNanos, nanos, executions and executionsPerSecond of the
+      measured executions that ended in each part.
 
       Exit codes: 0 when every query is ok or unsupported; 1 when any query
       failed, timed out, returned different results between runs or between
@@ -219,6 +256,7 @@ record RunnerOptions(
   RunnerOptions {
     modes = List.copyOf(modes);
     jvmArgs = List.copyOf(jvmArgs);
+    engineOptions = Collections.unmodifiableMap(new LinkedHashMap<>(engineOptions));
   }
 
   /**
@@ -252,6 +290,7 @@ record RunnerOptions(
     Path out = null;
     List<String> jvmArgs = new ArrayList<>();
     Path recordings = null;
+    List<String> engineOptions = new ArrayList<>();
     for (int i = 0; i < args.length; i++) {
       String name = args[i];
       if (!OPTIONS.contains(name)) {
@@ -295,6 +334,7 @@ record RunnerOptions(
         case "--out" -> out = Path.of(value);
         case "--jvm-arg" -> jvmArgs.add(value);
         case "--jfr" -> recordings = Path.of(value);
+        case "--engine-option" -> engineOptions.add(value);
         default -> throw new IllegalStateException("option " + name + " has no parser");
       }
     }
@@ -307,6 +347,7 @@ record RunnerOptions(
     if (queries == null) {
       throw new IllegalArgumentException("missing --queries: the query file");
     }
+    Map<String, String> validatedEngineOptions = EngineOptions.parse(engineOptions);
     if (warmupMax.compareTo(warmupMin) < 0) {
       throw new IllegalArgumentException(
           "--warmup-max " + warmupMax + " is shorter than --warmup-min " + warmupMin);
@@ -353,6 +394,7 @@ record RunnerOptions(
         out.normalize(),
         jvmArgs,
         recordings,
+        validatedEngineOptions,
         false);
   }
 
@@ -382,6 +424,7 @@ record RunnerOptions(
         null,
         List.of(),
         null,
+        Map.of(),
         true);
   }
 

@@ -28,6 +28,7 @@ import java.util.Map;
  * @param seed the client order seed
  * @param warmup the time before measuring
  * @param measure the measured time
+ * @param engineOptions the measurement-only engine options of {@link EngineOptions}
  */
 record LoadSpec(
     List<String> names,
@@ -43,7 +44,8 @@ record LoadSpec(
     int clients,
     long seed,
     Duration warmup,
-    Duration measure) {
+    Duration measure,
+    Map<String, String> engineOptions) {
 
   LoadSpec {
     names = List.copyOf(names);
@@ -79,6 +81,7 @@ record LoadSpec(
     json.put("seed", seed);
     json.put("warmupNanos", warmup.toNanos());
     json.put("measureNanos", measure.toNanos());
+    json.put("engineOptions", new LinkedHashMap<String, Object>(engineOptions));
     return json;
   }
 
@@ -110,6 +113,7 @@ record LoadSpec(
         ((Number) json.get("clients")).intValue(),
         ((Number) json.get("seed")).longValue(),
         Duration.ofNanos(((Number) json.get("warmupNanos")).longValue()),
-        Duration.ofNanos(((Number) json.get("measureNanos")).longValue()));
+        Duration.ofNanos(((Number) json.get("measureNanos")).longValue()),
+        (Map<String, String>) json.get("engineOptions"));
   }
 }

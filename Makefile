@@ -20,7 +20,7 @@ TIMEOUT := timeout --foreground
 	compatibility-fixtures differential-test dist fat-jar inspect inspect-usage support-matrix build-manifest \
 	python-test python-wheel jmh-smoke spike-smoke profile-query bench-jar bench-run repeat-test cli-py python-tui install clean-cli-py \
 	ldbc-dataset ldbc-capture ldbc-compatibility hf-dataset temporal-dataset temporal-capture native-bench \
-	types-dataset types-queries
+	types-dataset types-queries fanout-dataset fanout-queries
 
 help:
 	@echo "Build and test"
@@ -67,8 +67,10 @@ help:
 	@echo "                          (REGION=false: free query memory piece by piece, for comparison)"
 	@echo "  hf-dataset NAME=<name>  download a pinned Hugging Face dataset"
 	@echo "  temporal-dataset [SCALE=small]"
-	@echo "  types-dataset [SCALE=small]     the typed experiment database (tiny, small or medium)"
+	@echo "  types-dataset [SCALE=small]     the typed experiment database (tiny, small, medium or large)"
 	@echo "  types-queries                   regenerate the typed experiment query files and pins"
+	@echo "  fanout-dataset                  the fan-out database: nodes with 1 to 1024 neighbours"
+	@echo "  fanout-queries                  regenerate the fan-out query file and pins"
 	@echo "                          generate and build the timestamped transfers database"
 	@echo "  temporal-capture DB=<file>"
 	@echo "                          record the reference results of the timestamped transfers queries"
@@ -171,10 +173,16 @@ temporal-dataset:
 	$(TIMEOUT) 3600s $(PYTHON) benchmark/harness/datasets/datasets.py temporal --scale $(or $(SCALE),small)
 
 types-dataset:
-	$(TIMEOUT) 7200s $(PYTHON) benchmark/harness/datasets/datasets.py types --scale $(or $(SCALE),small)
+	$(TIMEOUT) 28800s $(PYTHON) benchmark/harness/datasets/datasets.py types --scale $(or $(SCALE),small)
 
 types-queries:
 	$(TIMEOUT) 1800s $(PYTHON) benchmark/harness/datasets/datasets.py pin-types
+
+fanout-dataset:
+	$(TIMEOUT) 3600s $(PYTHON) benchmark/harness/datasets/datasets.py fanout
+
+fanout-queries:
+	$(TIMEOUT) 1800s $(PYTHON) benchmark/harness/datasets/datasets.py pin-fanout
 
 temporal-capture:
 	@test -n "$(DB)" || { echo "usage: make temporal-capture DB=<database file>"; exit 2; }

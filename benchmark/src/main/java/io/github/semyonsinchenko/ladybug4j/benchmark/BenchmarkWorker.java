@@ -74,11 +74,21 @@ final class BenchmarkWorker {
   private final Map<String, PhaseFacts> phases = new LinkedHashMap<>();
   private Map<String, Object> memory;
   private String nativeMemorySummary;
+  private final ExecutionSeries series;
+  // The phase split of every measured execution (change 124.10, design D4): cumulative nanoseconds
+  // until execute returned, until the first batch arrived, and until the drain ended.
+  private long[] splitStarted = new long[16];
+  private long[] splitFirstBatch = new long[16];
+  private long[] splitDrained = new long[16];
+  private int splits;
+  private ProcessFacts.Counters measuredStart;
+  private ProcessFacts.Counters measuredEnd;
 
   private BenchmarkWorker(WorkerSpec spec, RowCountFilter rowCountFilter, Path progress) {
     this.spec = spec;
     this.rowCountFilter = rowCountFilter;
     this.progress = progress;
+    this.series = new ExecutionSeries(spec.fork());
     for (String phase : PHASES) {
       phases.put(phase, new PhaseFacts());
     }
@@ -131,6 +141,9 @@ final class BenchmarkWorker {
     outcome.put("warmup", null);
     outcome.put("measuredNanos", null);
     outcome.put("memory", null);
+    outcome.put("series", null);
+    outcome.put("phaseSplit", null);
+    outcome.put("process", null);
     Instant[] boundaries = new Instant[PHASES.size() + 1];
     Path dump;
     try {
@@ -142,6 +155,8 @@ final class BenchmarkWorker {
       recording.setName("ladybug4j-bench");
       recording.enable("jdk.Compilation").withThreshold(Duration.ZERO);
       recording.enable("ladybug4j.RegionCompile");
+      recording.enable("jdk.SafepointBegin").withThreshold(Duration.ZERO);
+      recording.enable("jdk.SafepointEnd").withThreshold(Duration.ZERO);
       recording.start();
       Recording profile = startProfile();
       try {
@@ -181,6 +196,9 @@ final class BenchmarkWorker {
       memory.put("peakRssBytes", peakRssBytes());
       outcome.put("memory", memory);
     }
+    if (outcome.get("warmup") != null) {
+      outcome.put("series", series.toJson());
+    }
     if (mismatch != null) {
       outcome.put("status", "mismatch");
       outcome.put("message", mismatch);
@@ -195,7 +213,8 @@ final class BenchmarkWorker {
   /**
    * The options a worker opens its database with; a zero thread count, budget, or per-query limit
    * keeps the engine default. Without {@code executionRegion}, execution governors give each owner
-   * its own arena instead of one region per execution. Shared with {@link LoadWorker}.
+   * its own arena instead of one region per execution. The measurement-only {@code engineOptions}
+   * apply last. Shared with {@link LoadWorker}.
    */
   static DatabaseOptions databaseOptions(
       CodegenOptions.Mode mode,
@@ -203,7 +222,8 @@ final class BenchmarkWorker {
       boolean oneWorkerPerPipeline,
       boolean executionRegion,
       long memoryBudgetBytes,
-      long queryMemoryLimitBytes) {
+      long queryMemoryLimitBytes,
+      Map<String, String> engineOptions) {
     DatabaseOptions options =
         DatabaseOptions.defaults().withCodegen(CodegenOptions.defaults().withMode(mode));
     if (threads > 0 || oneWorkerPerPipeline) {
@@ -220,7 +240,7 @@ final class BenchmarkWorker {
     if (!executionRegion) {
       options = options.withExecution(options.execution().withExecutionRegion(false));
     }
-    return options;
+    return EngineOptions.apply(options, engineOptions);
   }
 
   private void cold(Map<String, Object> outcome) {
@@ -231,7 +251,8 @@ final class BenchmarkWorker {
             spec.oneWorkerPerPipeline(),
             spec.executionRegion(),
             spec.memoryBudgetBytes(),
-            spec.queryMemoryLimitBytes());
+            spec.queryMemoryLimitBytes(),
+            spec.engineOptions());
     drain = new ResultDrain();
     long start = System.nanoTime();
     database = Database.open(spec.database(), options);
@@ -275,7 +296,7 @@ final class BenchmarkWorker {
     long start = System.nanoTime();
     long elapsed = 0;
     while (mismatch == null && elapsed < maxNanos) {
-      recent[runs % window] = execute(phases.get(WARMUP));
+      recent[runs % window] = execute(phases.get(WARMUP), false);
       runs++;
       elapsed = System.nanoTime() - start;
       if (elapsed >= minNanos && runs >= window) {
@@ -296,6 +317,7 @@ final class BenchmarkWorker {
     warmup.put("nanos", elapsed);
     warmup.put("stable", stable);
     outcome.put("warmup", warmup);
+    series.endWarmup();
   }
 
   private void measured(Map<String, Object> outcome) {
@@ -308,14 +330,16 @@ final class BenchmarkWorker {
     long allocatedBefore = threads.getTotalThreadAllocatedBytes();
     long gcCountBefore = gcCount();
     long gcMillisBefore = gcMillis();
+    measuredStart = ProcessFacts.read();
     long start = System.nanoTime();
     while (mismatch == null && times.size() < spec.runs()) {
-      times.add(execute(phases.get(MEASURED)));
+      times.add(execute(phases.get(MEASURED), true));
       if (System.nanoTime() - start >= maxNanos) {
         break;
       }
     }
     long allocatedAfter = threads.getTotalThreadAllocatedBytes();
+    measuredEnd = ProcessFacts.read();
     memory = new LinkedHashMap<>();
     memory.put("peakRssBytes", null);
     memory.put(
@@ -358,6 +382,32 @@ final class BenchmarkWorker {
       nativeMemorySummary = nativeMemorySummary();
     }
     outcome.put("measuredNanos", times);
+    Map<String, Object> split = new LinkedHashMap<>();
+    split.put("startedNanos", list(splitStarted, splits));
+    split.put("firstBatchNanos", list(splitFirstBatch, splits));
+    split.put("drainedNanos", list(splitDrained, splits));
+    outcome.put("phaseSplit", split);
+  }
+
+  private static List<Object> list(long[] values, int count) {
+    List<Object> list = new ArrayList<>(count);
+    for (int i = 0; i < count; i++) {
+      list.add(values[i]);
+    }
+    return list;
+  }
+
+  /** Adds one measured execution's phase split, growing the arrays geometrically. */
+  private void addSplit(long started, long firstBatch, long drained) {
+    if (splits == splitStarted.length) {
+      splitStarted = Arrays.copyOf(splitStarted, splits * 2);
+      splitFirstBatch = Arrays.copyOf(splitFirstBatch, splits * 2);
+      splitDrained = Arrays.copyOf(splitDrained, splits * 2);
+    }
+    splitStarted[splits] = started;
+    splitFirstBatch[splits] = firstBatch;
+    splitDrained[splits] = drained;
+    splits++;
   }
 
   private static long gcCount() {
@@ -463,12 +513,21 @@ final class BenchmarkWorker {
     }
   }
 
-  /** One timed execution, from execute until the drained stream is released. */
-  private long execute(PhaseFacts phase) {
+  /**
+   * One timed execution, from execute until the drained stream is released; a {@code measured} one
+   * also records its phase split.
+   */
+  private long execute(PhaseFacts phase, boolean measured) {
     long start = System.nanoTime();
     QueryResult result = connection.execute(statement);
+    long started = System.nanoTime();
     drain.drain(result, database);
-    long nanos = System.nanoTime() - start;
+    long end = System.nanoTime();
+    long nanos = end - start;
+    series.add(nanos);
+    if (measured) {
+      addSplit(started - start, drain.firstBatchNanoTime() - start, nanos);
+    }
     long rows = rowCountFilter.rows(executions, drain.rows());
     if (rows != referenceRows || drain.unordered() != referenceUnordered) {
       mismatch =
@@ -591,10 +650,61 @@ final class BenchmarkWorker {
     }
   }
 
+  /**
+   * The fork's scheduling facts (change 124.10, design D4): the {@code procfs} counters and the
+   * safepoints of the whole process, its peak thread count, and under {@code measured} the same
+   * counters over the measured executions only, when they ran.
+   */
+  private Map<String, Object> processFacts(
+      long safepoints, long safepointNanos, long measuredSafepoints, long measuredSafepointNanos) {
+    Map<String, Object> facts = new LinkedHashMap<>();
+    ProcessFacts.read().putInto(facts);
+    facts.put("peakThreads", ManagementFactory.getThreadMXBean().getPeakThreadCount());
+    facts.put("safepoints", safepoints);
+    facts.put("safepointNanos", safepointNanos);
+    if (measuredStart != null && measuredEnd != null) {
+      Map<String, Object> measured = new LinkedHashMap<>();
+      measuredEnd.since(measuredStart).putInto(measured);
+      measured.put("safepoints", measuredSafepoints);
+      measured.put("safepointNanos", measuredSafepointNanos);
+      facts.put("measured", measured);
+    } else {
+      facts.put("measured", null);
+    }
+    return facts;
+  }
+
   /** Splits the recorded compilation events into the phases {@code boundaries} delimit. */
   private void classify(List<RecordedEvent> events, Instant[] boundaries, Map<String, Object> out) {
     Instant forkStart = Instant.ofEpochMilli(ManagementFactory.getRuntimeMXBean().getStartTime());
     Instant firstC2 = null;
+    Map<Long, Instant> safepointStarts = new LinkedHashMap<>();
+    long safepoints = 0;
+    long safepointNanos = 0;
+    long measuredSafepoints = 0;
+    long measuredSafepointNanos = 0;
+    for (RecordedEvent event : events) {
+      switch (event.getEventType().getName()) {
+        case "jdk.SafepointBegin" ->
+            safepointStarts.put(event.getLong("safepointId"), event.getStartTime());
+        case "jdk.SafepointEnd" -> {
+          Instant begun = safepointStarts.remove(event.getLong("safepointId"));
+          if (begun != null) {
+            long nanos = Duration.between(begun, event.getEndTime()).toNanos();
+            safepoints++;
+            safepointNanos += nanos;
+            if (!begun.isBefore(boundaries[2]) && begun.isBefore(boundaries[3])) {
+              measuredSafepoints++;
+              measuredSafepointNanos += nanos;
+            }
+          }
+        }
+        default -> {}
+      }
+    }
+    out.put(
+        "process",
+        processFacts(safepoints, safepointNanos, measuredSafepoints, measuredSafepointNanos));
     for (RecordedEvent event : events) {
       Instant at = event.getStartTime();
       int phaseIndex = -1;

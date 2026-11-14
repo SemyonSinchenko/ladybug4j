@@ -8336,13 +8336,22 @@
         "nodes": 10000000,
         "edges": 20000000,
         "shellTimeoutSeconds": 5400
+      },
+      "large": {
+        "nodes": 50000000,
+        "edges": 100000000,
+        "shellTimeoutSeconds": 21600
       }
     },
     "excludedTypes": [],
     "files": [
       {
         "path": "benchmark/harness/types/generate.py",
-        "sha256": "257f732944c3c64fa627aa95bddbf85467ec6339464a9466fa3626198a56faf4"
+        "sha256": "44a20a1dc5893d46c723d1b8ba7e8c531e863e32b7e05f030ff401a09c1961fd"
+      },
+      {
+        "path": "benchmark/harness/workload/types/types-large-core.queries.json",
+        "sha256": "f5804bb85db7b82422ad6f2a93d7fd1b2c8ceb7f13db04cce072b9c3060f18df"
       },
       {
         "path": "benchmark/harness/workload/types/types-medium-core.queries.json",
@@ -8367,6 +8376,104 @@
       {
         "path": "benchmark/harness/workload/types/types-tiny.queries.json",
         "sha256": "ecfe11559896350135ea301871df6b469e66b4e7d449caa1a4ba69b2417fdc8f"
+      }
+    ]
+  },
+  "fanout": {
+    "seed": 12410,
+    "parameters": {
+      "degrees": [
+        1,
+        4,
+        16,
+        64,
+        256,
+        1024
+      ],
+      "edgesPerBucket": 1048576,
+      "targets": 1048576,
+      "weights": 1000,
+      "filterWeight": 100
+    },
+    "counts": {
+      "F": 1397760,
+      "G": 1048576,
+      "E": 6291456
+    },
+    "csv": [
+      {
+        "file": "E.csv",
+        "sha256": "6042cf1085ce2354128c7afa8dbf80a54daafd8ca2cfa83c19ce7987a0c01158",
+        "sizeBytes": 117360416
+      },
+      {
+        "file": "F.csv",
+        "sha256": "082da1b403cecc6dc806ba138b1661dc01243a1870669de2a02a3835b2ec4068",
+        "sizeBytes": 26781532
+      },
+      {
+        "file": "G.csv",
+        "sha256": "4e54ba5225aba9f355ce897f0105f4014702b3621d1035ca05833dd10abafe4f",
+        "sizeBytes": 17647209
+      }
+    ],
+    "files": [
+      {
+        "path": "benchmark/harness/fanout/generate.py",
+        "sha256": "1cd1e72e980dd6ee646e61aa347dba97ca1f5a022c0bfa4910b6f0f58ace8089"
+      },
+      {
+        "path": "benchmark/harness/workload/fanout/fanout.queries.json",
+        "sha256": "8bfd54a5eafc6fd3349e05f230b7f3f6c3195cb05a77d0621521c166b74db197"
+      }
+    ],
+    "nativeCounts": {
+      "G": 1048576,
+      "F": 1397760,
+      "E": 6291456
+    },
+    "nativeOutDegrees": [
+      {
+        "degree": 1,
+        "sources": 1048576,
+        "minOutDegree": 1,
+        "maxOutDegree": 1,
+        "relationships": 1048576
+      },
+      {
+        "degree": 4,
+        "sources": 262144,
+        "minOutDegree": 4,
+        "maxOutDegree": 4,
+        "relationships": 1048576
+      },
+      {
+        "degree": 16,
+        "sources": 65536,
+        "minOutDegree": 16,
+        "maxOutDegree": 16,
+        "relationships": 1048576
+      },
+      {
+        "degree": 64,
+        "sources": 16384,
+        "minOutDegree": 64,
+        "maxOutDegree": 64,
+        "relationships": 1048576
+      },
+      {
+        "degree": 256,
+        "sources": 4096,
+        "minOutDegree": 256,
+        "maxOutDegree": 256,
+        "relationships": 1048576
+      },
+      {
+        "degree": 1024,
+        "sources": 1024,
+        "minOutDegree": 1024,
+        "maxOutDegree": 1024,
+        "relationships": 1048576
       }
     ]
   }

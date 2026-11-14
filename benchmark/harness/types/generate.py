@@ -25,7 +25,10 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 QUERIES = REPO / "benchmark/harness/workload/types"
 SEED = 1241
-SCALES = {"tiny": (10_000, 4), "small": (1_000_000, 4), "medium": (10_000_000, 2)}
+SCALES = {"tiny": (10_000, 4), "small": (1_000_000, 4), "medium": (10_000_000, 2),
+          "large": (50_000_000, 2)}
+# Scales with only the core query file: change 124.10 measures `large` on the core shapes only.
+CORE_ONLY_SCALES = ("large",)
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 DATE_BASE = date(1990, 1, 1)
 DATE_DAYS = 365 * 35
@@ -346,6 +349,8 @@ def write_queries() -> list[Path]:
         entries = queries(scale)
         for suffix, chosen in (("", entries), ("-core", [e for e in entries
                                                         if e["shape"] in CORE])):
+            if suffix == "" and scale in CORE_ONLY_SCALES:
+                continue
             path = QUERIES / f"types-{scale}{suffix}.queries.json"
             document = {"schema": "ladybug4j.benchmark-queries/1",
                         "queries": [{"name": e["name"], "cypher": e["cypher"]} for e in chosen]}

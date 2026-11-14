@@ -98,7 +98,7 @@ class JmhPluginTest {
     fun unknownPresetFailsBeforeAnyBenchmarkJvm() {
         val result = runner("jmh", "-Ppreset=quick").buildAndFail()
         assertTrue(result.output.contains("unknown JMH preset 'quick'"), result.output)
-        assertTrue(result.output.contains("allowed presets: smoke, full"), result.output)
+        assertTrue(result.output.contains("allowed presets: smoke, full, grid"), result.output)
         assertNull(result.task(":alpha:jmhRun"))
         assertNull(result.task(":beta:jmhRun"))
     }

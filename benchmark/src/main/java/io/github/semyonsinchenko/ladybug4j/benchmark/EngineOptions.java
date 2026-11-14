@@ -1,0 +1,159 @@
+package io.github.semyonsinchenko.ladybug4j.benchmark;
+
+import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ExecutionRegion;
+import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
+import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * The measurement-only engine options of {@code --engine-option <name>=<value>} (change 124.10,
+ * design D4): an allowlist of existing internal settings, none of them a user setting. Every value
+ * is validated by applying it to the default options, so the engine's own constraints decide (the
+ * region chunk size, for example, stays within 64 KiB to 1 MiB). Nothing outside the allowlist can
+ * be set.
+ */
+final class EngineOptions {
+
+  /** The allowlist, in the order the help lists it. */
+  static final List<String> NAMES =
+      List.of(
+          "region.chunkBytes",
+          "join.chunkShift",
+          "join.hashPartitionBits",
+          "join.directDensity",
+          "join.directEnabled",
+          "aggregate.directorySlots",
+          "codegen.tieredThreshold",
+          "codegen.adaptiveBatchThreshold");
+
+  private EngineOptions() {}
+
+  /**
+   * Parses {@code name=value} arguments into a map in argument order and validates each value.
+   *
+   * @throws IllegalArgumentException naming the allowed options for an unknown name, or the value
+   *     and the engine's reason for an invalid one
+   */
+  static Map<String, String> parse(List<String> arguments) {
+    Map<String, String> options = new LinkedHashMap<>();
+    for (String argument : arguments) {
+      int equals = argument.indexOf('=');
+      if (equals < 0) {
+        throw new IllegalArgumentException(
+            "--engine-option needs <name>=<value>, got '" + argument + "'");
+      }
+      String name = argument.substring(0, equals).strip();
+      String value = argument.substring(equals + 1).strip();
+      if (!NAMES.contains(name)) {
+        throw new IllegalArgumentException(
+            "unknown --engine-option "
+                + name
+                + "; the allowed options are "
+                + String.join(", ", NAMES));
+      }
+      if (options.put(name, value) != null) {
+        throw new IllegalArgumentException("--engine-option " + name + " is given twice");
+      }
+      try {
+        apply(DatabaseOptions.defaults(), Map.of(name, value));
+      } catch (IllegalArgumentException invalid) {
+        throw new IllegalArgumentException(
+            "--engine-option " + name + "=" + value + " is invalid: " + invalid.getMessage());
+      }
+    }
+    return options;
+  }
+
+  /**
+   * {@code options} with every entry of {@code set} applied; apply last, after the thread count,
+   * budget, and per-query limit, because the region keeps its default size threshold and cap of the
+   * effective per-query limit.
+   */
+  static DatabaseOptions apply(DatabaseOptions options, Map<String, String> set) {
+    ExecutionOptions execution = options.execution();
+    CodegenOptions codegen = options.codegen();
+    for (Map.Entry<String, String> entry : set.entrySet()) {
+      String value = entry.getValue();
+      switch (entry.getKey()) {
+        case "region.chunkBytes" -> {
+          long limit = Math.min(options.queryMemoryLimitBytes(), options.memoryBudgetBytes());
+          ExecutionRegion.Settings defaults = ExecutionRegion.Settings.defaults(limit);
+          execution =
+              execution.withRegionSettings(
+                  new ExecutionRegion.Settings(
+                      longValue(value), defaults.sizeThresholdBytes(), defaults.capBytes()));
+        }
+        case "join.chunkShift" -> execution = execution.withJoinChunkShift(intValue(value));
+        case "join.hashPartitionBits" ->
+            execution = execution.withHashPartitionBits(intValue(value));
+        case "join.directDensity" -> execution = withDirectJoinDensity(execution, intValue(value));
+        case "join.directEnabled" -> execution = execution.withDirectJoin(booleanValue(value));
+        case "aggregate.directorySlots" ->
+            execution = execution.withAggregateDirectorySlots(intValue(value));
+        case "codegen.tieredThreshold" -> codegen = withTieredThreshold(codegen, intValue(value));
+        case "codegen.adaptiveBatchThreshold" ->
+            codegen = codegen.withAdaptiveBatchThreshold(intValue(value));
+        default -> throw new IllegalArgumentException("unknown engine option " + entry.getKey());
+      }
+    }
+    return options.withExecution(execution).withCodegen(codegen);
+  }
+
+  private static ExecutionOptions withDirectJoinDensity(ExecutionOptions execution, int density) {
+    return new ExecutionOptions(
+        execution.maxThreads(),
+        execution.queryTimeout(),
+        execution.joinTimeout(),
+        execution.joinChunkShift(),
+        execution.hashPartitionBits(),
+        density,
+        execution.directJoinEnabled(),
+        execution.vectorIdHash(),
+        execution.aggregateDirectorySlots(),
+        execution.singleWorkerPipelines(),
+        execution.executionRegion(),
+        execution.regionSettings());
+  }
+
+  private static CodegenOptions withTieredThreshold(CodegenOptions codegen, int threshold) {
+    return new CodegenOptions(
+        codegen.mode(),
+        threshold,
+        codegen.cacheCapacity(),
+        codegen.maxSourceChars(),
+        codegen.compileTimeout(),
+        codegen.verify(),
+        codegen.fault(),
+        codegen.adaptiveBatchThreshold(),
+        codegen.compileThreads(),
+        codegen.compileQueueCapacity());
+  }
+
+  private static long longValue(String value) {
+    try {
+      return Long.parseLong(value);
+    } catch (NumberFormatException malformed) {
+      throw new IllegalArgumentException("'" + value + "' is not a whole number");
+    }
+  }
+
+  private static int intValue(String value) {
+    try {
+      return Integer.parseInt(value);
+    } catch (NumberFormatException malformed) {
+      throw new IllegalArgumentException("'" + value + "' is not a whole number");
+    }
+  }
+
+  private static boolean booleanValue(String value) {
+    return switch (value.toLowerCase(Locale.ROOT)) {
+      case "true" -> true;
+      case "false" -> false;
+      default -> throw new IllegalArgumentException("'" + value + "' is not true or false");
+    };
+  }
+}

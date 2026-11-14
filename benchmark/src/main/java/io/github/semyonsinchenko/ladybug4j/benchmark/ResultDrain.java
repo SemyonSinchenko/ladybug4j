@@ -25,6 +25,7 @@ final class ResultDrain implements AutoCloseable {
 
   private final BufferAllocator allocator = new RootAllocator();
   private final ResultChecksum checksum = new ResultChecksum();
+  private long firstBatchNanoTime;
 
   /**
    * Exports {@code result}, which {@code database} produced, and reads it to the end. The drain
@@ -64,12 +65,23 @@ final class ResultDrain implements AutoCloseable {
     checksum.reset(decimals);
     try (ArrowReader reader = Data.importArrayStream(allocator, stream)) {
       VectorSchemaRoot root = reader.getVectorSchemaRoot();
-      while (reader.loadNextBatch()) {
+      boolean more = reader.loadNextBatch();
+      firstBatchNanoTime = System.nanoTime();
+      while (more) {
         checksum.add(root);
+        more = reader.loadNextBatch();
       }
     } catch (IOException failure) {
       throw new UncheckedIOException(failure);
     }
+  }
+
+  /**
+   * The {@link System#nanoTime} at which the last drained result's first batch arrived, or its
+   * stream ended without a batch.
+   */
+  long firstBatchNanoTime() {
+    return firstBatchNanoTime;
   }
 
   /** The rows of the last drained result. */

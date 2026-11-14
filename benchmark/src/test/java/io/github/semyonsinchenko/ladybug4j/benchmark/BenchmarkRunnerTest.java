@@ -443,6 +443,43 @@ class BenchmarkRunnerTest {
   }
 
   @Test
+  void theDocumentRecordsEveryEngineOptionAndEveryForkUsesIt() throws IOException {
+    Map<String, String> expected =
+        Map.of("region.chunkBytes", "1048576", "join.directEnabled", "false");
+    AtomicInteger forks = new AtomicInteger();
+    RecordingLauncher launcher =
+        new RecordingLauncher(
+            spec -> {
+              assertEquals(expected, spec.engineOptions(), "the fork's spec");
+              forks.incrementAndGet();
+              return null;
+            });
+    Result result =
+        run(
+            launcher,
+            queries(entry("filter", BenchmarkWorkerTest.FILTER)),
+            "--engine-option",
+            "region.chunkBytes=1048576",
+            "--engine-option",
+            "join.directEnabled=false");
+    assertEquals(0, result.exitCode(), result.err());
+    assertEquals(1, forks.get());
+    Map<String, Object> recorded =
+        map(map(result.document().get("engineOptions")).get("measurementOptions"));
+    assertEquals(expected, recorded);
+    assertEquals(
+        List.of("region.chunkBytes", "join.directEnabled"), List.copyOf(recorded.keySet()));
+    Map<String, Object> none =
+        map(
+            run(
+                    new RecordingLauncher(spec -> null),
+                    queries(entry("filter", BenchmarkWorkerTest.FILTER)))
+                .document()
+                .get("engineOptions"));
+    assertEquals(Map.of(), none.get("measurementOptions"));
+  }
+
+  @Test
   void aLoadRunWritesTheLoadDocumentWithOneWorkerPerMode() throws IOException {
     RecordingLauncher launcher = new RecordingLauncher(spec -> null);
     Result result =
@@ -496,6 +533,9 @@ class BenchmarkRunnerTest {
         sum += measured;
       }
       assertEquals(((Number) run.get("measuredExecutions")).longValue(), sum);
+      List<?> windows = (List<?>) run.get("windows");
+      assertEquals(1, windows.size(), "a 1 s measurement is one window");
+      assertEquals(sum, ((Number) map(windows.getFirst()).get("executions")).longValue());
       assertNull(run.get("verificationNanos"));
       assertTrue(((Number) run.get("processCpuNanos")).longValue() > 0);
     }
@@ -544,9 +584,35 @@ class BenchmarkRunnerTest {
       Map<String, Object> query = map(item);
       assertEquals(helpFields("Each entry of a run's queries:"), query.keySet());
       assertEquals(map(javaQuery.get("latency")).keySet(), map(query.get("latency")).keySet());
+      assertEquals(javaQuery.get("latency") == null, query.get("latency") == null);
       sum += ((Number) query.get("measuredExecutions")).longValue();
     }
     assertEquals(((Number) run.get("measuredExecutions")).longValue(), sum);
+  }
+
+  @Test
+  void loadLatenciesHaveFourPercentilesAndWindowsCoverTheMeasurement() {
+    long[] sorted = new long[2_000];
+    for (int i = 0; i < sorted.length; i++) {
+      sorted[i] = i + 1;
+    }
+    Map<String, Object> latency = LoadWorker.latency(sorted);
+    assertEquals(1_000.5, latency.get("medianNanos"));
+    assertEquals(1_900L, latency.get("p95Nanos"));
+    assertEquals(1_980L, latency.get("p99Nanos"));
+    assertEquals(1_998L, latency.get("p999Nanos"));
+    assertEquals(2_000L, latency.get("maxNanos"));
+    long minute = Duration.ofSeconds(60).toNanos();
+    assertEquals(6, LoadWorker.windowCount(minute));
+    List<Object> windows = LoadWorker.windows(new long[] {10, 20, 30, 40, 50, 60}, minute);
+    assertEquals(6, windows.size());
+    Map<String, Object> last = map(windows.getLast());
+    assertEquals(Duration.ofSeconds(50).toNanos(), last.get("startNanos"));
+    assertEquals(6.0, last.get("executionsPerSecond"));
+    Map<String, Object> shortLast =
+        map(LoadWorker.windows(new long[] {10, 5}, Duration.ofSeconds(15).toNanos()).getLast());
+    assertEquals(Duration.ofSeconds(5).toNanos(), shortLast.get("nanos"));
+    assertEquals(1.0, shortLast.get("executionsPerSecond"));
   }
 
   @Test
@@ -582,7 +648,8 @@ class BenchmarkRunnerTest {
             2,
             1,
             Duration.ofMillis(100),
-            Duration.ofMillis(300));
+            Duration.ofMillis(300),
+            Map.of());
     Map<String, Object> run = LoadWorker.run(spec);
     Map<String, Object> query = map(((List<?>) run.get("queries")).getFirst());
     assertEquals("ok", query.get("status"), query.toString());
@@ -606,7 +673,8 @@ class BenchmarkRunnerTest {
             2,
             1,
             Duration.ofMillis(100),
-            Duration.ofMillis(500));
+            Duration.ofMillis(500),
+            Map.of());
     Map<String, Object> run = LoadWorker.run(spec, (execution, rows) -> execution == 3 ? -1 : rows);
     assertEquals("mismatch", run.get("status"));
     assertTrue(
@@ -657,6 +725,16 @@ class BenchmarkRunnerTest {
           map(((List<?>) javaEntry.get("cold")).getFirst()).keySet(),
           map(((List<?>) entry.get("cold")).getFirst()).keySet());
       assertEquals(map(javaEntry.get("warm")).keySet(), map(entry.get("warm")).keySet());
+      for (String perFork : List.of("series", "process")) {
+        Map<String, Object> javaFork = map(((List<?>) javaEntry.get(perFork)).getFirst());
+        Map<String, Object> nativeFork = map(((List<?>) entry.get(perFork)).getFirst());
+        assertEquals(javaFork.keySet(), nativeFork.keySet(), perFork);
+      }
+      Map<String, Object> nativeProcess = map(((List<?>) entry.get("process")).getFirst());
+      assertNull(nativeProcess.get("safepoints"), "no JVM in a native fork");
+      assertEquals(
+          map(map(((List<?>) javaEntry.get("process")).getFirst()).get("measured")).keySet(),
+          map(nativeProcess.get("measured")).keySet());
     }
   }
 

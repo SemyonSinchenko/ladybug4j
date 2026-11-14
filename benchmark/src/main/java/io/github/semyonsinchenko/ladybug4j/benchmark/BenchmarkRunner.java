@@ -258,7 +258,8 @@ public final class BenchmarkRunner {
                               + WorkerSpec.modeName(mode)
                               + "-f"
                               + (fork + 1)
-                              + ".jfr"));
+                              + ".jfr"),
+              options.engineOptions());
       String base = "q" + (queryIndex + 1) + "-" + WorkerSpec.modeName(mode) + "-fork" + (fork + 1);
       Path specFile = workDirectory.resolve(base + "-spec.json");
       Path outcomeFile = workDirectory.resolve(base + "-outcome.json");
@@ -321,7 +322,8 @@ public final class BenchmarkRunner {
                 options.clients(),
                 options.seed(),
                 options.loadWarmup(),
-                options.loadMeasure());
+                options.loadMeasure(),
+                options.engineOptions());
         String base = "load-" + WorkerSpec.modeName(mode);
         Path specFile = workDirectory.resolve(base + "-spec.json");
         Path outcomeFile = workDirectory.resolve(base + "-outcome.json");
@@ -351,6 +353,7 @@ public final class BenchmarkRunner {
                   "processCpuNanos",
                   "peakRssBytes",
                   "verificationNanos",
+                  "windows",
                   "queries")) {
             run.put(field, null);
           }
@@ -476,6 +479,9 @@ public final class BenchmarkRunner {
       entry.put("codegen", perFork(forks, "codegen"));
       entry.put("c2", perFork(forks, "c2"));
       entry.put("memory", perFork(forks, "memory"));
+      entry.put("series", perFork(forks, "series"));
+      entry.put("phaseSplit", perFork(forks, "phaseSplit"));
+      entry.put("process", perFork(forks, "process"));
       if (status.equals("ok")) {
         List<Long> times = new ArrayList<>();
         for (Map<String, Object> fork : forks) {
@@ -531,6 +537,9 @@ public final class BenchmarkRunner {
       entry.put("codegen", null);
       entry.put("c2", null);
       entry.put("memory", null);
+      entry.put("series", null);
+      entry.put("phaseSplit", null);
+      entry.put("process", null);
       return entry;
     }
 
@@ -598,6 +607,9 @@ public final class BenchmarkRunner {
               : budget);
       engineOptions.put("oneWorkerPerPipeline", options.oneWorkerPerPipeline());
       engineOptions.put("executionRegion", options.executionRegion());
+      // Measurement-only settings (change 124.10); empty in a normal run.
+      engineOptions.put(
+          "measurementOptions", new LinkedHashMap<String, Object>(options.engineOptions()));
       document.put("engineOptions", engineOptions);
       Map<String, Object> jvm = new LinkedHashMap<>();
       jvm.put("version", System.getProperty("java.runtime.version"));

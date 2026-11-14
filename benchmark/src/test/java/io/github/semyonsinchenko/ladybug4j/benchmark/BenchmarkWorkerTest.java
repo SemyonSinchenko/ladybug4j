@@ -7,8 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ExecutionRegion;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -67,7 +69,8 @@ class BenchmarkWorkerTest {
         spread,
         runs,
         measureMax,
-        null);
+        null,
+        Map.of());
   }
 
   static WorkerSpec quick(String cypher, CodegenOptions.Mode mode) {
@@ -125,6 +128,43 @@ class BenchmarkWorkerTest {
   }
 
   @Test
+  void theSeriesListsEveryWarmupAndMeasuredExecution() {
+    Map<String, Object> outcome =
+        BenchmarkWorker.run(quick(FILTER, CodegenOptions.Mode.INTERPRETED), null);
+    long warmupRuns = number(map(outcome.get("warmup")).get("runs"));
+    List<?> measured = (List<?>) outcome.get("measuredNanos");
+    Map<String, Object> series = map(outcome.get("series"));
+    assertEquals(warmupRuns + measured.size(), number(series.get("executions")));
+    assertEquals(warmupRuns, number(series.get("warmupExecutions")));
+    List<?> nanos = (List<?>) series.get("nanos");
+    assertEquals(measured, nanos.subList((int) warmupRuns, nanos.size()), "measured times last");
+  }
+
+  @Test
+  void processFactsCoverTheForkAndTheMeasuredRuns() {
+    Map<String, Object> outcome =
+        BenchmarkWorker.run(quick(FILTER, CodegenOptions.Mode.INTERPRETED), null);
+    Map<String, Object> process = map(outcome.get("process"));
+    assertTrue(number(process.get("peakThreads")) > 0, process.toString());
+    assertTrue(number(process.get("safepoints")) >= 0, process.toString());
+    assertTrue(number(process.get("safepointNanos")) >= 0, process.toString());
+    Map<String, Object> measured = map(process.get("measured"));
+    assertTrue(number(measured.get("safepoints")) <= number(process.get("safepoints")));
+    if (Files.exists(ProcessFacts.PROC_STATUS)) {
+      for (String counter :
+          List.of(
+              "voluntaryContextSwitches",
+              "involuntaryContextSwitches",
+              "minorPageFaults",
+              "majorPageFaults")) {
+        assertTrue(number(process.get(counter)) >= 0, counter);
+        assertTrue(number(measured.get(counter)) <= number(process.get(counter)), counter);
+      }
+      assertTrue(number(process.get("minorPageFaults")) > 0, process.toString());
+    }
+  }
+
+  @Test
   void anArenaPerOwnerReportsNoRegion() {
     WorkerSpec quick = quick(FILTER, CodegenOptions.Mode.INTERPRETED);
     WorkerSpec owners =
@@ -147,7 +187,8 @@ class BenchmarkWorkerTest {
             quick.spread(),
             quick.runs(),
             quick.measureMax(),
-            null);
+            null,
+            Map.of());
     Map<String, Object> outcome = BenchmarkWorker.run(owners, null);
     assertEquals("ok", outcome.get("status"), String.valueOf(outcome.get("message")));
     Map<String, Object> memory = map(outcome.get("memory"));
@@ -159,21 +200,92 @@ class BenchmarkWorkerTest {
   void theWorkerOpensTheDatabaseWithTheSmallerOfLimitAndBudget() {
     DatabaseOptions below =
         BenchmarkWorker.databaseOptions(
-            CodegenOptions.Mode.INTERPRETED, 2, false, false, 1L << 30, 512L << 20);
+            CodegenOptions.Mode.INTERPRETED, 2, false, false, 1L << 30, 512L << 20, Map.of());
     try (Database database = Database.open(database(), below)) {
       assertEquals(512L << 20, database.memoryStatus().queryLimitBytes());
     }
     DatabaseOptions above =
         BenchmarkWorker.databaseOptions(
-            CodegenOptions.Mode.INTERPRETED, 2, false, false, 4L << 30, 8L << 30);
+            CodegenOptions.Mode.INTERPRETED, 2, false, false, 4L << 30, 8L << 30, Map.of());
     try (Database database = Database.open(database(), above)) {
       assertEquals(4L << 30, database.memoryStatus().queryLimitBytes());
     }
     DatabaseOptions unlimited =
         BenchmarkWorker.databaseOptions(
-            CodegenOptions.Mode.INTERPRETED, 2, false, false, 1L << 30, 0);
+            CodegenOptions.Mode.INTERPRETED, 2, false, false, 1L << 30, 0, Map.of());
     try (Database database = Database.open(database(), unlimited)) {
       assertEquals(1L << 30, database.memoryStatus().queryLimitBytes());
+    }
+  }
+
+  @Test
+  void anEngineOptionReachesTheDatabaseOptions() {
+    DatabaseOptions options =
+        BenchmarkWorker.databaseOptions(
+            CodegenOptions.Mode.ADAPTIVE,
+            2,
+            false,
+            true,
+            1L << 30,
+            0,
+            Map.of("region.chunkBytes", "1048576", "codegen.adaptiveBatchThreshold", "1000"));
+    assertEquals(1L << 20, options.execution().regionSettings().chunkBytes());
+    // The default size threshold and cap of the effective limit, here the 1 GiB budget.
+    ExecutionRegion.Settings defaults = ExecutionRegion.Settings.defaults(1L << 30);
+    assertEquals(
+        defaults.sizeThresholdBytes(), options.execution().regionSettings().sizeThresholdBytes());
+    assertEquals(defaults.capBytes(), options.execution().regionSettings().capBytes());
+    assertEquals(1000, options.codegen().adaptiveBatchThreshold());
+    assertEquals(2, options.execution().maxThreads(), "applied after the thread count");
+    Map<String, Object> outcome =
+        BenchmarkWorker.run(
+            withEngineOptions(
+                quick(FILTER, CodegenOptions.Mode.INTERPRETED),
+                Map.of("region.chunkBytes", "1048576")),
+            null);
+    assertEquals("ok", outcome.get("status"), String.valueOf(outcome.get("message")));
+  }
+
+  private static WorkerSpec withEngineOptions(WorkerSpec spec, Map<String, String> options) {
+    return new WorkerSpec(
+        spec.queryIndex(),
+        spec.name(),
+        spec.cypher(),
+        spec.parameters(),
+        spec.mode(),
+        spec.fork(),
+        spec.database(),
+        spec.threads(),
+        spec.memoryBudgetBytes(),
+        spec.queryMemoryLimitBytes(),
+        spec.oneWorkerPerPipeline(),
+        spec.executionRegion(),
+        spec.warmupMin(),
+        spec.warmupMax(),
+        spec.window(),
+        spec.spread(),
+        spec.runs(),
+        spec.measureMax(),
+        spec.recording(),
+        options);
+  }
+
+  @Test
+  void theMeasuredRunsHaveAscendingPhaseSplits() {
+    Map<String, Object> outcome =
+        BenchmarkWorker.run(quick(FILTER, CodegenOptions.Mode.INTERPRETED), null);
+    List<?> measured = (List<?>) outcome.get("measuredNanos");
+    Map<String, Object> split = map(outcome.get("phaseSplit"));
+    List<?> started = (List<?>) split.get("startedNanos");
+    List<?> firstBatch = (List<?>) split.get("firstBatchNanos");
+    List<?> drained = (List<?>) split.get("drainedNanos");
+    assertEquals(measured.size(), started.size());
+    for (int i = 0; i < measured.size(); i++) {
+      long start = number(started.get(i));
+      long first = number(firstBatch.get(i));
+      long end = number(drained.get(i));
+      assertTrue(0 <= start && start <= first && first <= end, split.toString());
+      assertEquals(number(measured.get(i)), end, "the last equals the execution's time");
     }
   }
 
@@ -201,7 +313,8 @@ class BenchmarkWorkerTest {
             quick.spread(),
             quick.runs(),
             quick.measureMax(),
-            file);
+            file,
+            Map.of());
     Map<String, Object> outcome = BenchmarkWorker.run(recorded, null);
     assertEquals("ok", outcome.get("status"), String.valueOf(outcome.get("message")));
     boolean queryEvent = false;
