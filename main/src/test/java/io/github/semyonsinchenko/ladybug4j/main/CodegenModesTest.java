@@ -55,7 +55,8 @@ class CodegenModesTest {
     return Database.open(
         midScale(),
         DatabaseOptions.defaults()
-            .withExecution(ExecutionOptions.withThreads(threads))
+            // One morsel per worker, so the mid-scale scans fan out to every thread.
+            .withExecution(ExecutionOptions.withThreads(threads).withMinMorselsPerWorker(1))
             .withCodegen(codegen));
   }
 
@@ -320,7 +321,9 @@ class CodegenModesTest {
       try (Database database = openMidScale(options, 4);
           Connection connection = database.connect()) {
         PreparedStatement statement = connection.prepare(MID_SCALE_FILTER);
-        database.codegen().testCompileDelayMillis(50);
+        // The filter compiles in the build pipeline, about 60 ms warm on 4 workers over 30
+        // morsels: a short delay lands the stage mid-pipeline, before the workers' last morsels.
+        database.codegen().testCompileDelayMillis(10);
         Outcome outcome = run(connection, statement);
         assertEquals(expected, outcome.rows(), "repetition " + repetition);
         awaitStatus(statement, 60_000, status -> status.containsValue("GENERATED"));

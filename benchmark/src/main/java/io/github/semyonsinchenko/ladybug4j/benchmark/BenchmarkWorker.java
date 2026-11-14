@@ -83,6 +83,7 @@ final class BenchmarkWorker {
   private int splits;
   private ProcessFacts.Counters measuredStart;
   private ProcessFacts.Counters measuredEnd;
+  private ProcessFacts.Counters forkCounters;
 
   private BenchmarkWorker(WorkerSpec spec, RowCountFilter rowCountFilter, Path progress) {
     this.spec = spec;
@@ -144,6 +145,7 @@ final class BenchmarkWorker {
     outcome.put("series", null);
     outcome.put("phaseSplit", null);
     outcome.put("process", null);
+    outcome.put("jit", null);
     Instant[] boundaries = new Instant[PHASES.size() + 1];
     Path dump;
     try {
@@ -157,6 +159,8 @@ final class BenchmarkWorker {
       recording.enable("ladybug4j.RegionCompile");
       recording.enable("jdk.SafepointBegin").withThreshold(Duration.ZERO);
       recording.enable("jdk.SafepointEnd").withThreshold(Duration.ZERO);
+      recording.enable("jdk.Deoptimization").withoutStackTrace();
+      recording.enable("jdk.CompilationFailure");
       recording.start();
       Recording profile = startProfile();
       try {
@@ -170,6 +174,8 @@ final class BenchmarkWorker {
       } catch (RuntimeException | Error failure) {
         fail(outcome, failure);
       } finally {
+        // The engine's worker threads end with it, and their switches with them.
+        forkCounters = ProcessFacts.read();
         closeEngine(outcome);
         stopProfile(profile);
       }
@@ -651,14 +657,14 @@ final class BenchmarkWorker {
   }
 
   /**
-   * The fork's scheduling facts (change 124.10, design D4): the {@code procfs} counters and the
-   * safepoints of the whole process, its peak thread count, and under {@code measured} the same
-   * counters over the measured executions only, when they ran.
+   * The fork's scheduling facts (change 124.10, design D4): the {@code procfs} counters of the
+   * whole process, read before the engine closed, its safepoints and peak thread count, and under
+   * {@code measured} the same counters over the measured executions only, when they ran.
    */
   private Map<String, Object> processFacts(
       long safepoints, long safepointNanos, long measuredSafepoints, long measuredSafepointNanos) {
     Map<String, Object> facts = new LinkedHashMap<>();
-    ProcessFacts.read().putInto(facts);
+    (forkCounters != null ? forkCounters : ProcessFacts.read()).putInto(facts);
     facts.put("peakThreads", ManagementFactory.getThreadMXBean().getPeakThreadCount());
     facts.put("safepoints", safepoints);
     facts.put("safepointNanos", safepointNanos);
@@ -674,6 +680,11 @@ final class BenchmarkWorker {
     return facts;
   }
 
+  /** {@code type::name} of a recorded method, for the JIT facts. */
+  private static String methodName(RecordedMethod method) {
+    return method.getType().getName() + "::" + method.getName();
+  }
+
   /** Splits the recorded compilation events into the phases {@code boundaries} delimit. */
   private void classify(List<RecordedEvent> events, Instant[] boundaries, Map<String, Object> out) {
     Instant forkStart = Instant.ofEpochMilli(ManagementFactory.getRuntimeMXBean().getStartTime());
@@ -683,8 +694,25 @@ final class BenchmarkWorker {
     long safepointNanos = 0;
     long measuredSafepoints = 0;
     long measuredSafepointNanos = 0;
+    JitFacts jit = new JitFacts();
     for (RecordedEvent event : events) {
       switch (event.getEventType().getName()) {
+        case "jdk.Compilation" -> {
+          RecordedMethod method = event.getValue("method");
+          if (method != null) {
+            jit.addCompilation(
+                event.getLong("compileId"),
+                methodName(method),
+                ((Number) event.getValue("compileLevel")).intValue());
+          }
+        }
+        case "jdk.Deoptimization" -> {
+          RecordedMethod method = event.getValue("method");
+          jit.addDeoptimization(
+              method == null ? null : methodName(method), event.getString("reason"));
+        }
+        case "jdk.CompilationFailure" ->
+            jit.addFailure(event.getLong("compileId"), event.getString("failureMessage"));
         case "jdk.SafepointBegin" ->
             safepointStarts.put(event.getLong("safepointId"), event.getStartTime());
         case "jdk.SafepointEnd" -> {
@@ -705,6 +733,7 @@ final class BenchmarkWorker {
     out.put(
         "process",
         processFacts(safepoints, safepointNanos, measuredSafepoints, measuredSafepointNanos));
+    out.put("jit", jit.toJson());
     for (RecordedEvent event : events) {
       Instant at = event.getStartTime();
       int phaseIndex = -1;

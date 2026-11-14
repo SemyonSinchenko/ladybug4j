@@ -54,6 +54,16 @@ public interface PhysicalOperator {
     return Integer.MAX_VALUE;
   }
 
+  /**
+   * The exact number of morsels this source hands out in the execution of {@code context}, read
+   * from its installed shared state before any worker starts, or -1 when the source cannot tell. It
+   * sets the pipeline's worker count (change 124.13, design D2), so it must be exact, never an
+   * estimate.
+   */
+  default int morselCount(ExecutionContext context) {
+    return -1;
+  }
+
   /** Creates the per-execution shared state, or {@link OperatorSharedState#NONE}. */
   default OperatorSharedState createSharedState(ExecutionContext context) {
     return OperatorSharedState.NONE;

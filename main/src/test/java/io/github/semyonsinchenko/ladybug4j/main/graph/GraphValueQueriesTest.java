@@ -755,7 +755,11 @@ class GraphValueQueriesTest {
       MemoryScope scope = MemoryScope.create("graph payload cleanup", ScopeRole.QUERY);
       ExecutionContext context =
           ExecutionContext.create(
-              transaction, governor, scope, ExecutionOptions.withThreads(threads));
+              transaction,
+              governor,
+              scope,
+              // One morsel per worker, so two threads fan the small build out to two workers.
+              ExecutionOptions.withThreads(threads).withMinMorselsPerWorker(1));
       published.set(context);
       try {
         ResultBatches.execute(scheduler, plan, context).close();

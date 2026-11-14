@@ -12,6 +12,11 @@ package io.github.semyonsinchenko.ladybug4j.common.vector;
  * {@code allValidEnd} therefore sets the flag, unless the producer first extended the all-valid
  * prefix by writing those bits valid.
  *
+ * <p>{@link #dirtyEnd} bounds the validity bits that may be one: every bit at or above it, up to
+ * the end of the buffer, is zero (change 124.12, design D1). Every path that may set a bit to one
+ * raises it - a row setter to the row, a write or read view to its window end, a raw segment
+ * accessor to the whole buffer - so a batch reset rewrites only the bits below it.
+ *
  * <p>It also carries the vector's immutable layout, so a {@link VectorView} reads it through the
  * state it already references.
  */
@@ -20,6 +25,9 @@ final class NullTracking {
   final VectorLayout layout;
   boolean mayHaveNulls;
   long allValidEnd;
+
+  /** Validity bits at or above it are zero; unknown (every bit may be one) until allocation. */
+  long dirtyEnd = Long.MAX_VALUE;
 
   NullTracking(VectorLayout layout, boolean mayHaveNulls) {
     this.layout = layout;
@@ -37,6 +45,13 @@ final class NullTracking {
   void truncateValid(long from) {
     if (from < allValidEnd) {
       allValidEnd = from;
+    }
+  }
+
+  /** Records that bits below {@code end} may have been set to one. */
+  void markWritten(long end) {
+    if (end > dirtyEnd) {
+      dirtyEnd = end;
     }
   }
 

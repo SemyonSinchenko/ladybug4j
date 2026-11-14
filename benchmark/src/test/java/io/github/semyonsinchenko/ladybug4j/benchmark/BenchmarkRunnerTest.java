@@ -720,6 +720,7 @@ class BenchmarkRunnerTest {
       assertEquals("ok", entry.get("status"));
       assertNull(entry.get("codegen"));
       assertNull(entry.get("c2"));
+      assertNull(entry.get("jit"), "no JIT in a native fork");
       assertEquals(2, ((List<?>) entry.get("cold")).size());
       assertEquals(
           map(((List<?>) javaEntry.get("cold")).getFirst()).keySet(),

@@ -4,7 +4,6 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
-import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.RelTableScan;
@@ -235,8 +234,7 @@ public final class ScanRelTable implements PhysicalOperator {
         int boundPosition = firstSelected(boundChunk.state().selection());
         // A node an optional match null-extended has no neighbours, as native skips a null bound
         // node ID (change 116); the bound group is flat, so this is one check per input tuple.
-        VectorView boundView = boundIds.view();
-        if (boundView.mayHaveNulls() && !boundView.isValid(boundPosition)) {
+        if (boundIds.mayHaveNulls() && boundIds.isNull(boundPosition)) {
           Arrays.fill(active, false);
           current = states.length;
           continue;

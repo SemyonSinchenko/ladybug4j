@@ -7,7 +7,10 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
-/** One bounded join window shared by every job of a task, including iterative rounds. */
+/**
+ * One bounded join window shared by every job of a task, including iterative rounds, or the watch
+ * over a worker its coordinator runs inline.
+ */
 final class BoundedJobJoin implements AutoCloseable {
   private static final long POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(Limits.TASK_POLL_MILLIS);
   private final ExecutionContext context;
@@ -72,6 +75,25 @@ final class BoundedJobJoin implements AutoCloseable {
         context.recordFailure(
             QueryExecutionException.cancelled(QueryExecutionException.NO_OPERATOR, pipeline.id()));
       }
+    }
+  }
+
+  /**
+   * What {@link #await} watches, for a coordinator that runs its pipeline's only worker itself
+   * (change 124.13, design D1), called at each of the worker's cancellation checks: a passed query
+   * deadline records the timeout, and an interrupt of the coordinator records a cancellation and is
+   * restored when the task returns, as for a join.
+   */
+  void checkInline() {
+    if (Thread.interrupted()) {
+      interrupted = true;
+      context.recordFailure(
+          QueryExecutionException.cancelled(QueryExecutionException.NO_OPERATOR, pipeline.id()));
+    }
+    if (!context.isCancelled() && context.remainingNanos() <= 0) {
+      context.recordFailure(
+          new ExecutionTimeoutException(
+              "the query deadline", context.options().queryTimeout(), pipeline.id()));
     }
   }
 

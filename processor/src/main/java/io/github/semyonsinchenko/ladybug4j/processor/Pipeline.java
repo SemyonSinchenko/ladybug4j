@@ -86,11 +86,31 @@ public final class Pipeline {
     return expressionStages;
   }
 
-  /** The number of workers a task of this pipeline starts. */
+  /**
+   * The number of workers a task of this pipeline starts, before its source's shared state exists:
+   * {@code min(maxThreads, source parallelism)}, the upper bound of {@link #workerCount(
+   * ExecutionOptions, int)}.
+   */
   int workerCount(ExecutionOptions options) {
     if (options.singleWorkerPipelines()) {
       return 1;
     }
     return Math.max(1, Math.min(options.maxThreads(), source().maxParallelism(options)));
+  }
+
+  /**
+   * The number of workers a task of this pipeline starts once its source's shared state exists:
+   * with {@code morsels}, the source's exact morsel count, {@code ceil(morsels /
+   * minMorselsPerWorker)} capped by {@link #workerCount(ExecutionOptions)}, at least one (change
+   * 124.13, design D2); a negative {@code morsels}, a source that cannot count, keeps the bound.
+   */
+  int workerCount(ExecutionOptions options, int morsels) {
+    int bound = workerCount(options);
+    if (morsels < 0) {
+      return bound;
+    }
+    int perWorker = options.minMorselsPerWorker();
+    int needed = (int) Math.min(Integer.MAX_VALUE, ((long) morsels + perWorker - 1) / perWorker);
+    return Math.max(1, Math.min(bound, needed));
   }
 }

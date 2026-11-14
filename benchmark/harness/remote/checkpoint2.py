@@ -84,6 +84,34 @@ SUBSET_MEASURE = ["--forks", "1", "--warmup-min", "5s", "--warmup-max", "20s", "
 SERIES = ["--forks", "1", "--warmup-min", "0s", "--warmup-max", "1ms", "--window", "1",
           "--runs", "2000", "--measure-max", "120s", "--fork-timeout", "900s"]
 DRY = base.DRY
+# The gate's LDBC cells: shorter than MEASURE, so six cells fit its 24 minutes (design D7).
+GATE_LDBC = ["--forks", "1", "--warmup-min", "5s", "--warmup-max", "10s", "--runs", "10",
+             "--measure-max", "30s", "--fork-timeout", "900s"]
+# The committed tree of the archived change 124.10, the base of gate-124-11.
+GATE_TREES = {"base1210": "277451e"}
+GATE_FORKS = 5
+# The tree of the archived change 124.11, packed from the working tree as t1211.tar.
+GATE_124_12_TREES = {"base1211": "t1211"}
+# Accept rule of gate-124-12 (design D6): ns per bound node at most this share of the base's.
+GATE_124_12_NODE_COST = 0.75
+# Accept rules of gate-124-11 (design D7).
+GATE_MAX_FORK_SPREAD = 1.3
+GATE_T4_TOLERANCE = 0.03
+# The tree of the archived change 124.12, packed on instance A from the tree its gate ran.
+GATE_124_13_TREES = {"base1212": "t1212"}
+# The gate-124-13 LDBC cells: 30 queries in about three minutes per cell (design D4).
+GATE_124_13_LDBC = ["--forks", "1", "--warmup-min", "3s", "--warmup-max", "6s", "--runs", "10",
+                    "--measure-max", "15s", "--fork-timeout", "900s"]
+GATE_124_13_LOAD = ["--clients", "4", "--load-warmup", "20s", "--load-measure", "45s",
+                    "--fork-timeout", "900s", "--seed", "1"]
+# Accept rule of gate-124-13 (design D4): at 4 and 7 workers at least 10 % faster.
+GATE_124_13_SPEEDUP = 0.90
+# Gate 124.14 (design D4) compared two scheduler implementations of one jar; its profile and the
+# `scheduler.forkJoin` option were removed with the losing ForkJoinPool after the gate, and the
+# report still reads the recorded result directories of both.
+GATE_124_14_SCHEDULERS = ("executor", "forkjoin")
+# Accept rule of gate-124-14: the pool wins by at least 5 % somewhere and loses nowhere beyond 3 %.
+GATE_124_14_WIN = 0.95
 
 # Phases: (name, bound minutes, protected). Expected minutes are design D8's "Expected" column,
 # recalibrated in task 4.3: gaps-a from the 124.1 per-pass times (about 8-10 minutes per engine
@@ -124,6 +152,40 @@ PROFILES = {
         "drops": [("typed-large-repeat", 30), ("memory-large", 40), ("idle-b", 32)],
         "trees": {"pre1249": TREES["pre1249"]},
     },
+    # Change 124.11 (design D7): at most one hour on one instance, the build included; the
+    # committed tree of the archived change 124.10 against HEAD, interleaved per cell with the
+    # first tree alternating.
+    "gate-124-11": {
+        "phases": [("gate-build", 15, True), ("gate-datasets", 10, True),
+                   ("gate-typed", 24, False), ("gate-ldbc", 26, False),
+                   ("calibration-closing", 6, True)],
+        "tags": [],
+        "drops": [("gate-ldbc:t4", 8)],
+        "trees": GATE_TREES,
+        "boundSeconds": 3600,
+    },
+    # Change 124.12 (design D6): at most one hour; the tree of the archived change 124.11 (a
+    # working-tree tarball, uncommitted when the gate was written) against HEAD, native once.
+    "gate-124-12": {
+        "phases": [("gate-build", 15, True), ("gate-datasets", 15, True),
+                   ("gate-fanout", 20, False), ("gate-typed-extend", 8, False),
+                   ("gate-ldbc", 20, False), ("calibration-closing", 6, True)],
+        "tags": [],
+        "drops": [("gate-ldbc:t4", 8), ("gate-typed-extend", 6)],
+        "trees": GATE_124_12_TREES,
+        "boundSeconds": 3600,
+    },
+    # Change 124.13 (design D4): at most one hour; the 124.12 tree against HEAD on LDBC SF0.1,
+    # shallow idle states at 1, 4 and 7 workers, default ones at 4 workers, and 4 clients.
+    "gate-124-13": {
+        "phases": [("gate-build", 15, True), ("gate-datasets", 5, True),
+                   ("gate-shallow", 24, False), ("gate-default", 12, False),
+                   ("gate-load", 10, False), ("calibration-closing", 6, True)],
+        "tags": [],
+        "drops": [("gate-shallow:t7", 7)],
+        "trees": GATE_124_13_TREES,
+        "boundSeconds": 3600,
+    },
 }
 EXPECTED = {
     "checkpoint2-a": {"build": 25, "datasets": 10, "calibration-1": 3, "shared-cell-1": 6,
@@ -137,6 +199,12 @@ EXPECTED = {
     "checkpoint2-b-extra": {"build": 10, "calibration-1": 3, "trees-typed": 22, "idle-b": 32,
                             "memory-large": 40, "typed-large-repeat": 30,
                             "calibration-closing": 3},
+    "gate-124-11": {"gate-build": 10, "gate-datasets": 1, "gate-typed": 22, "gate-ldbc": 24,
+                    "calibration-closing": 3},
+    "gate-124-12": {"gate-build": 5, "gate-datasets": 8, "gate-fanout": 16,
+                    "gate-typed-extend": 4, "gate-ldbc": 16, "calibration-closing": 3},
+    "gate-124-13": {"gate-build": 8, "gate-datasets": 1, "gate-shallow": 20, "gate-default": 10,
+                    "gate-load": 8, "calibration-closing": 3},
 }
 # The hypothesis families each phase feeds (design "Hypothesis families").
 FAMILIES = {
@@ -147,6 +215,11 @@ FAMILIES = {
     "profiles-b": ["PR1", "PR2"], "codegen": ["CG1", "CG2"], "lsqb-temporal": ["PR1", "PR5"],
     "recordings-b": ["PR1", "FC2"], "trees-typed": ["TR1", "PR2"], "idle-b": ["EN1"],
     "memory-large": ["MM2"], "typed-large-repeat": ["PR2"],
+    # JT1: the per-JVM compilation modes of change 124.11.
+    "gate-typed": ["JT1"], "gate-ldbc": ["JT1", "TR1"],
+    "gate-fanout": ["PR5"], "gate-typed-extend": ["PR1", "PR5"],
+    # EM2 and EN1: the scheduler's hand-offs and their idle-state sensitivity (change 124.13).
+    "gate-shallow": ["EM2"], "gate-default": ["EM2", "EN1"], "gate-load": ["EM3"],
 }
 
 
@@ -173,7 +246,7 @@ def profile_problems() -> list[str]:
                 problems.append(f"{name}: drop item {item} names no phase or tag")
             if stem in protected:
                 problems.append(f"{name}: drop item {item} names a never-dropped phase")
-        if sum(EXPECTED[name].values()) * 60 > SESSION_BOUND_SECONDS:
+        if sum(EXPECTED[name].values()) * 60 > profile.get("boundSeconds", SESSION_BOUND_SECONDS):
             problems.append(f"{name}: the expected minutes exceed the session bound")
     return problems
 
@@ -315,7 +388,8 @@ class Checkpoint2(base.Checkpoint):
             self.state.setdefault("endByEpoch", end_by)
 
     def remaining(self) -> float:
-        left = SESSION_BOUND_SECONDS - (time.time() - self.state["startedEpoch"])
+        bound = self.profile.get("boundSeconds", SESSION_BOUND_SECONDS)
+        left = bound - (time.time() - self.state["startedEpoch"])
         if self.state.get("endByEpoch"):
             left = min(left, self.state["endByEpoch"] - time.time())
         return left
@@ -887,6 +961,175 @@ class Checkpoint2(base.Checkpoint):
                    self.results / "typed-large-repeat" / "interpreted-t1.json")
 
 
+    # ---- gate-124-11 (change 124.11, design D7) ----
+
+    def phase_gate_build(self) -> None:
+        """HEAD's bench jar and the spike grid plan the closing calibration reads, the pinned
+        liblbug, and the base tree's bench jar; without the kit's test and JMH-class steps, which
+        a one-hour gate cannot afford."""
+        if not self.step_finished("facts"):
+            kit.write_json(self.results / "facts.json", kit.instance_facts(self.jdk))
+            self.done_step("facts")
+        gradle = ["./gradlew", "--no-daemon", "--console=plain"]
+        self.step("build-jars", gradle + [":benchmark:fatJarWithBenchmark", ":spike:jmhJar"],
+                  1800, required=True)
+        self.step("fetch-liblbug",
+                  [sys.executable, "-c", "import sys; sys.path.insert(0, 'tools'); "
+                   "import lbug_oracle; print(lbug_oracle.oracle_library())"], 600, required=True)
+        self.step("grid-plan", [self.java_path(), "--add-modules", "jdk.incubator.vector",
+                                "--enable-native-access=ALL-UNNAMED", "-cp", str(kit.SPIKE_JAR),
+                                f"{kit.SPIKE_PACKAGE}.GridPlan"], 300, required=True,
+                  stdout=self.results / "grid-plan.json")
+        if not self.dry:
+            self.build_trees()
+
+    def phase_gate_datasets(self) -> None:
+        python = [sys.executable, str(kit.DATASETS_PY)]
+        self.ensure_dataset("ldbc-sf0.1", python + ["ldbc", "--scale", "0.1"], 1800)
+        if self.profile_name == "gate-124-13":
+            return
+        temporal = "tiny" if self.dry else "small"
+        self.ensure_dataset(f"temporal-{temporal}", python + ["temporal", "--scale", temporal],
+                            1800)
+        self.build_types("tiny" if self.dry else "small")
+        if self.profile_name == "gate-124-12":
+            self.ensure_fanout()
+
+    def gate_trees(self) -> list[tuple[str, Path]]:
+        """The base tree and HEAD, in that order, with their jars; a missing tree is skipped."""
+        trees = []
+        for label in [*self.profile["trees"], "head"]:
+            jar = self.tree_jar(label)
+            if jar is None:
+                self.log(f"gate: tree {label} missing, skipped")
+                continue
+            trees.append((label, jar))
+        return trees
+
+    def phase_gate_typed(self) -> None:
+        """JT1: the typed filters of types `small`, the placement that showed the per-JVM modes,
+        at 1 worker on one CPU, interpreted; five single-fork cells per tree, interleaved."""
+        out = self.results / "gate-typed"
+        scale = "tiny" if self.dry else "small"
+        source = TYPES_QUERIES / f"types-{scale}-core.queries.json"
+        names = [query["name"] for query in json.loads(source.read_text())["queries"]
+                 if "-filter-" in query["name"]]
+        queries = self.subset(f"gate-typed-{scale}", source, names)
+        trees = self.gate_trees()
+        for fork in range(1, (1 if self.dry else GATE_FORKS) + 1):
+            self.interleaved([
+                lambda label=label, jar=jar: self.bench(
+                    f"gate-typed-{label}-f{fork}", dataset(f"types-{scale}"), queries,
+                    "interpreted", 1, self.cell_options(TYPED),
+                    out / label / f"fork-{fork}.json", jar=jar)
+                for label, jar in trees], fork)
+
+    def phase_gate_ldbc(self) -> None:
+        """JT1, TR1: LDBC SF0.1 at 1 worker on one CPU, two single-fork cells per tree, and at 4
+        workers one cell per tree, interleaved."""
+        out = self.results / "gate-ldbc"
+        t1_forks = [(1, 1)] if self.profile_name == "gate-124-12" else [(1, 1), (1, 2)]
+        plan = [(1, 1)] if self.dry else t1_forks + (
+            [] if self.dropped("gate-ldbc:t4") else [(4, 1)])
+        trees = self.gate_trees()
+        for order, (threads, fork) in enumerate(plan):
+            self.interleaved([
+                lambda label=label, jar=jar: self.bench(
+                    f"gate-ldbc-{label}-t{threads}-f{fork}", dataset("ldbc-sf0.1"), LDBC_QUERIES,
+                    "interpreted", threads, self.cell_options(GATE_LDBC),
+                    out / label / f"t{threads}-fork-{fork}.json", jar=jar)
+                for label, jar in trees], order)
+
+
+    def phase_gate_fanout(self) -> None:
+        """PR5: the fan-out ladder, interpreted, at 1 and 4 workers; native, the base tree and HEAD
+        interleaved, the first alternating."""
+        out = self.results / "gate-fanout"
+        trees = self.gate_trees()
+        for order, threads in enumerate((1,) if self.dry else (1, 4)):
+            cells = [lambda threads=threads: self.native_cell(
+                f"gate-fanout-native-t{threads}", dataset("fanout"), FANOUT_QUERIES, threads,
+                self.cell_options(TYPED), out / f"native-t{threads}.json")]
+            cells += [lambda label=label, jar=jar, threads=threads: self.bench(
+                f"gate-fanout-{label}-t{threads}", dataset("fanout"), FANOUT_QUERIES,
+                "interpreted", threads, self.cell_options(TYPED),
+                out / f"{label}-t{threads}.json", jar=jar)
+                for label, jar in trees]
+            self.interleaved(cells, order)
+
+    def phase_gate_typed_extend(self) -> None:
+        """PR1, PR5: the typed extend shapes of types `small` at 1 worker, native and both trees."""
+        out = self.results / "gate-typed-extend"
+        scale = "tiny" if self.dry else "small"
+        source = TYPES_QUERIES / f"types-{scale}-core.queries.json"
+        names = [query["name"] for query in json.loads(source.read_text())["queries"]
+                 if query["name"].endswith("-extend")]
+        queries = self.subset(f"gate-typed-extend-{scale}", source, names)
+        cells = [lambda: self.native_cell("gate-typed-extend-native-t1", dataset(f"types-{scale}"),
+                                          queries, 1, self.cell_options(TYPED),
+                                          out / "native-t1.json")]
+        cells += [lambda label=label, jar=jar: self.bench(
+            f"gate-typed-extend-{label}-t1", dataset(f"types-{scale}"), queries, "interpreted", 1,
+            self.cell_options(TYPED), out / f"{label}-t1.json", jar=jar)
+            for label, jar in self.gate_trees()]
+        self.interleaved(cells, 0)
+
+    # ---- gate-124-13 (change 124.13, design D4) ----
+
+    def gate_ldbc_cells(self, label: str, threads: int, out: Path, order: int,
+                        head_variants: list[tuple[str, list[str]]]) -> None:
+        """One LDBC SF0.1 cell per tree at `threads` workers, interleaved with the first
+        alternating; HEAD runs once per variant (a file suffix and its engine options)."""
+        options = self.cell_options(GATE_124_13_LDBC)
+        cells = []
+        for tree, jar in self.gate_trees():
+            variants = head_variants if tree == "head" else [("", [])]
+            for suffix, extra in variants:
+                cells.append(lambda tree=tree, jar=jar, suffix=suffix, extra=extra: self.bench(
+                    f"{label}-{tree}{suffix}-t{threads}", dataset("ldbc-sf0.1"), LDBC_QUERIES,
+                    "interpreted", threads, [*options, *extra],
+                    out / f"{tree}{suffix}" / f"t{threads}-fork-1.json", jar=jar))
+        self.interleaved(cells, order)
+
+    def phase_gate_shallow(self) -> None:
+        """EM2: LDBC SF0.1 at 1, 4 and 7 workers under the session's shallow idle states."""
+        out = self.results / "gate-shallow"
+        plan = (1,) if self.dry else (1, 4) if self.dropped("gate-shallow:t7") else (1, 4, 7)
+        for order, threads in enumerate(plan):
+            self.write_label(out / f"t{threads}.idle.json", state="shallow")
+            self.gate_ldbc_cells("gate-shallow", self.wide_or(threads), out, order, [("", [])])
+
+    def phase_gate_default(self) -> None:
+        """EM2, EN1: LDBC SF0.1 at 4 workers under the default idle states; the shallow states are
+        restored afterwards. The gate's run also had HEAD with its spin off (`head-spin0`), a
+        variant removed with the spin after the gate (design D3)."""
+        out = self.results / "gate-default"
+        threads = 2 if self.dry else 4
+        variants = [("", [])]
+        try:
+            self.idle.apply_default()
+            self.write_label(out / f"t{threads}.idle.json", state="default")
+            self.gate_ldbc_cells("gate-default", threads, out, 1, variants)
+        finally:
+            self.idle.apply_shallow()
+
+    def phase_gate_load(self) -> None:
+        """EM3: 4 clients over LDBC SF0.1 with 1 and 4 workers per query, both trees."""
+        out = self.results / "gate-load"
+        warmup, measure = ("1s", "3s") if self.dry else ("20s", "45s")
+        load = [*GATE_124_13_LOAD]
+        load[load.index("--load-warmup") + 1] = warmup
+        load[load.index("--load-measure") + 1] = measure
+        cpus = self.placement["server"]
+        for order, workers in enumerate((1,) if self.dry else (1, 4)):
+            self.interleaved([
+                lambda tree=tree, jar=jar: self.bench(
+                    f"gate-load-{tree}-w{workers}", dataset("ldbc-sf0.1"), LDBC_QUERIES,
+                    "interpreted", workers, load, out / f"w{workers}-c4" / f"{tree}.json",
+                    jar=jar, cpus=cpus, timeout=1200)
+                for tree, jar in self.gate_trees()], order)
+
+
 def dataset(name: str) -> Path:
     """The 124.1 datasets plus typed `large` and the fan-out ladder (only this module's cells use
     the two new names)."""
@@ -1072,12 +1315,12 @@ def candidate_problems(out: Path, decomposition: dict) -> list[dict]:
     return ranked[:40]
 
 
-def fanout_fit(out: Path) -> dict:
+def fanout_fit(out: Path, directory: str = "fanout") -> dict:
     """PR5: per query kind and mode, the least-squares line t(d) = a + c * n_d through the six
     buckets, n_d = 2^20 / d bound nodes: c is the cost per bound node (ns), a the rest (the scan
     and the 2^20 edges, equal in every bucket)."""
     fits = {}
-    for path in sorted((out / "fanout").glob("*-t*.json")):
+    for path in sorted((out / directory).glob("*-t*.json")):
         engine = path.stem
         entries = ok_entries(read(path))
         kinds: dict[str, list[tuple[float, float]]] = {}
@@ -1132,6 +1375,9 @@ def process_facts(out: Path, path: str) -> dict:
         facts[name] = {key: (process.get(key) / runs if process.get(key) is not None else None)
                        for key in ("voluntaryContextSwitches", "involuntaryContextSwitches",
                                    "minorPageFaults", "majorPageFaults")}
+        # Runners before change 124.11 (design D5) read the main thread's switches only, and
+        # record no threadsRead.
+        facts[name]["mainThreadOnly"] = bool(process) and "threadsRead" not in process
     return facts
 
 
@@ -1139,7 +1385,9 @@ def sum_facts(facts: dict) -> dict:
     totals = {}
     for row in facts.values():
         for key, value in row.items():
-            if value is not None:
+            if key == "mainThreadOnly":
+                totals[key] = totals.get(key, False) or value
+            elif value is not None:
                 totals[key] = totals.get(key, 0) + value
     return totals
 
@@ -1293,6 +1541,231 @@ def environment(out: Path) -> dict:
     return {"idle": idle, "collectors": collectors, "jit": jit}
 
 
+def storms(out: Path) -> list[dict]:
+    """Every fork of every result document under `out` whose JIT facts name a recompilation
+    storm (change 124.11, design D4), by cell, query, mode and fork."""
+    rows = []
+    for path in sorted(out.rglob("*.json")):
+        if "workers" in path.parts:
+            continue
+        document = read(path)
+        if not isinstance(document, dict) or not isinstance(document.get("queries"), list):
+            continue
+        for entry in document["queries"]:
+            for fork, jit in enumerate(entry.get("jit") or [], 1):
+                storm = (jit or {}).get("recompilationStorm") or []
+                if storm:
+                    rows.append({"cell": str(path.relative_to(out)), "query": entry.get("name"),
+                                 "mode": entry.get("mode"), "fork": fork,
+                                 "methods": [f"{item['method']} x{item['topTierCount']}"
+                                             for item in storm]})
+    return rows
+
+
+def fork_medians(directory: Path, pattern: str) -> dict[str, list[float]]:
+    """Query to the warm median (ms) of every single-fork document matching `pattern`."""
+    medians: dict[str, list[float]] = {}
+    for path in sorted(directory.glob(pattern)):
+        for name, entry in ok_entries(read(path)).items():
+            medians.setdefault(name, []).append(median_ms(entry))
+    return medians
+
+
+def gate_124_11(out: Path, storm_rows: list[dict]) -> dict | None:
+    """The accept rules of gate-124-11 (design D7): per typed query the slowest over the fastest
+    fork at most 1.3 on HEAD, no recompilation storm on HEAD, and LDBC SF0.1 at 1 worker not above
+    the base and at 4 workers within 3 %. None when the results hold no gate cells."""
+    typed_root, ldbc_root = out / "gate-typed", out / "gate-ldbc"
+    if not typed_root.is_dir():
+        # Every gate-124-11 session has typed cells; later gates reuse only gate-ldbc.
+        return None
+    base_label = next(iter(GATE_TREES))
+    spreads = {}
+    for label in [base_label, "head"]:
+        per_query = {name: max(values) / min(values)
+                     for name, values in fork_medians(typed_root / label, "fork-*.json").items()
+                     if len(values) > 1 and min(values) > 0}
+        spreads[label] = {"queries": len(per_query),
+                          "maxSpread": max(per_query.values()) if per_query else None,
+                          "over": sorted(name for name, value in per_query.items()
+                                         if value > GATE_MAX_FORK_SPREAD),
+                          "perQuery": per_query}
+    ldbc = {}
+    for threads in (1, 4):
+        base_medians = fork_medians(ldbc_root / base_label, f"t{threads}-fork-*.json")
+        head_medians = fork_medians(ldbc_root / "head", f"t{threads}-fork-*.json")
+        common = sorted(set(base_medians) & set(head_medians))
+        ratios = [statistics.median(head_medians[name]) / statistics.median(base_medians[name])
+                  for name in common if statistics.median(base_medians[name]) > 0]
+        ldbc[f"t{threads}"] = {"queries": len(ratios),
+                               "geomeanHeadOverBase": base.geomean(ratios) if ratios else None}
+    head_storms = [row for row in storm_rows if row["cell"].startswith("gate-")
+                   and "/head/" in f"/{row['cell']}"]
+    t1, t4 = ldbc["t1"]["geomeanHeadOverBase"], ldbc["t4"]["geomeanHeadOverBase"]
+    checks = {
+        "forkSpread": spreads["head"]["queries"] > 0 and not spreads["head"]["over"],
+        "noStorm": not head_storms,
+        "ldbcT1": t1 is not None and t1 <= 1.0,
+        "ldbcT4": t4 is not None and abs(t4 - 1) <= GATE_T4_TOLERANCE,
+    }
+    return {"typedForkSpread": spreads, "ldbc": ldbc, "headStorms": head_storms,
+            "checks": checks, "accepted": all(checks.values())}
+
+
+def gate_124_12(out: Path) -> dict | None:
+    """The accept rules of gate-124-12 (design D6): the fan-out cost per bound node of HEAD at 1
+    worker at most 0.75 of the base's for every query kind, LDBC SF0.1 geomeans of HEAD within 3 %
+    of the base at 1 and 4 workers, and every HEAD result equal to native's. None without gate
+    cells."""
+    fanout = out / "gate-fanout"
+    if not fanout.is_dir():
+        return None
+    base_label = next(iter(GATE_124_12_TREES))
+    fits = fanout_fit(out, "gate-fanout")
+    node_cost = {}
+    for key, fit in fits.items():
+        engine, kind = key.split(" ", 1)
+        if engine == "head-t1":
+            base_fit = fits.get(f"{base_label}-t1 {kind}") or {}
+            if fit["nsPerBoundNode"] and base_fit.get("nsPerBoundNode"):
+                node_cost[kind] = {"head": fit["nsPerBoundNode"],
+                                   "base": base_fit["nsPerBoundNode"],
+                                   "ratio": fit["nsPerBoundNode"] / base_fit["nsPerBoundNode"]}
+    ldbc = {}
+    for threads in (1, 4):
+        base_medians = fork_medians(out / "gate-ldbc" / base_label, f"t{threads}-fork-*.json")
+        head_medians = fork_medians(out / "gate-ldbc" / "head", f"t{threads}-fork-*.json")
+        ratios = [statistics.median(head_medians[name]) / statistics.median(base_medians[name])
+                  for name in sorted(set(base_medians) & set(head_medians))
+                  if statistics.median(base_medians[name]) > 0]
+        ldbc[f"t{threads}"] = {"queries": len(ratios),
+                               "geomeanHeadOverBase": base.geomean(ratios) if ratios else None}
+    disagreements = []
+    for directory in ("gate-fanout", "gate-typed-extend"):
+        for native_path in sorted((out / directory).glob("native-t*.json")):
+            native = ok_entries(read(native_path))
+            head = ok_entries(read(native_path.with_name(
+                native_path.name.replace("native", "head"))))
+            for name in sorted(set(native) & set(head)):
+                if (native[name].get("rows"), native[name].get("unorderedChecksum")) != (
+                        head[name].get("rows"), head[name].get("unorderedChecksum")):
+                    disagreements.append(f"{directory}/{native_path.stem} {name}")
+    t1, t4 = ldbc["t1"]["geomeanHeadOverBase"], ldbc["t4"]["geomeanHeadOverBase"]
+    checks = {
+        "nodeCost": bool(node_cost) and all(value["ratio"] <= GATE_124_12_NODE_COST
+                                            for value in node_cost.values()),
+        "ldbcT1": t1 is not None and t1 <= 1 + GATE_T4_TOLERANCE,
+        "ldbcT4": t4 is not None and t4 <= 1 + GATE_T4_TOLERANCE,
+        "equalToNative": not disagreements,
+    }
+    return {"fits": fits, "nodeCost": node_cost, "ldbc": ldbc, "disagreements": disagreements,
+            "checks": checks, "accepted": all(checks.values())}
+
+
+def head_over_base(directory: Path, base_label: str, head_label: str, threads: int) -> dict:
+    """The geomean over common queries of HEAD's warm median over the base's at `threads`."""
+    base_medians = fork_medians(directory / base_label, f"t{threads}-fork-*.json")
+    head_medians = fork_medians(directory / head_label, f"t{threads}-fork-*.json")
+    ratios = [statistics.median(head_medians[name]) / statistics.median(base_medians[name])
+              for name in sorted(set(base_medians) & set(head_medians))
+              if statistics.median(base_medians[name]) > 0]
+    return {"queries": len(ratios), "geomean": base.geomean(ratios) if ratios else None}
+
+
+def gate_124_13(out: Path) -> dict | None:
+    """The accept rules of gate-124-13 (design D4): at 1 worker no geomean regression beyond 3 %;
+    at 4 and 7 workers HEAD at least 10 % faster, or within 3 % with a smaller default/shallow
+    ratio at 4 workers; and under 4 clients no lower throughput than the base beyond 3 %. Also
+    HEAD's spin against no spin under the default idle states. None without gate cells."""
+    shallow, default = out / "gate-shallow", out / "gate-default"
+    if not shallow.is_dir():
+        return None
+    base_label = next(iter(GATE_124_13_TREES))
+    shallow_ratios = {f"t{threads}": head_over_base(shallow, base_label, "head", threads)
+                      for threads in (1, 4, 7)}
+    idle = {}
+    for label in (base_label, "head"):
+        idle[label] = head_over_base(out, f"gate-shallow/{label}", f"gate-default/{label}", 4)
+    spin = head_over_base(default, "head-spin0", "head", 4)
+    load = {}
+    for cell in sorted((out / "gate-load").glob("w*-c4")):
+        row = {}
+        for label in (base_label, "head"):
+            runs = (read(cell / f"{label}.json") or {}).get("runs") or []
+            if runs:
+                row[label] = runs[0].get("executionsPerSecond")
+        if row.get(base_label) and row.get("head"):
+            row["headOverBase"] = row["head"] / row[base_label]
+        load[cell.name] = row
+    t1 = shallow_ratios["t1"]["geomean"]
+    base_idle, head_idle = idle[base_label]["geomean"], idle["head"]["geomean"]
+    smaller_idle_ratio = base_idle is not None and head_idle is not None and head_idle < base_idle
+
+    def faster(ratio):
+        return ratio is not None and (ratio <= GATE_124_13_SPEEDUP
+                                      or (ratio <= 1 + GATE_T4_TOLERANCE and smaller_idle_ratio))
+
+    checks = {
+        "t1": t1 is not None and t1 <= 1 + GATE_T4_TOLERANCE,
+        "t4": faster(shallow_ratios["t4"]["geomean"]),
+        "t7": faster(shallow_ratios["t7"]["geomean"]),
+        "load": bool(load) and all(row.get("headOverBase") is not None
+                                   and row["headOverBase"] >= 1 - GATE_T4_TOLERANCE
+                                   for row in load.values()),
+    }
+    return {"shallow": shallow_ratios, "defaultOverShallow": idle, "spinOverNoSpin": spin,
+            "load": load, "checks": checks, "accepted": all(checks.values())}
+
+
+def gate_124_14(out: Path) -> dict | None:
+    """The accept rule of gate-124-14 (design D4): the ForkJoinPool scheduler wins by at least
+    5 % (geomean ForkJoinPool / executor at most 0.95) at 4 or 7 workers or in a load cell
+    (throughput at least 1.05), and loses nowhere beyond 3 %. At 1 worker each query takes the
+    smaller warm median of its two forks. None without gate cells."""
+    root = out / "gate-schedulers"
+    if not root.is_dir():
+        return None
+
+    def ratio(directory: Path, threads: int, best: bool = False) -> dict:
+        medians = {}
+        for name in GATE_124_14_SCHEDULERS:
+            per_query = fork_medians(directory / name, f"t{threads}-fork-*.json")
+            medians[name] = {query: (min(values) if best else statistics.median(values))
+                             for query, values in per_query.items()}
+        common = sorted(set(medians["executor"]) & set(medians["forkjoin"]))
+        values = [medians["forkjoin"][q] / medians["executor"][q] for q in common
+                  if medians["executor"][q] > 0]
+        return {"queries": len(values), "geomean": base.geomean(values) if values else None}
+
+    ldbc = {"t1": ratio(root, 1, best=True), "t4": ratio(root, 4), "t7": ratio(root, 7)}
+    default = ratio(out / "gate-schedulers-default", 4)
+    load = {}
+    for cell in sorted((out / "gate-schedulers-load").glob("w*-c*")):
+        row = {}
+        for name in GATE_124_14_SCHEDULERS:
+            for path in cell.glob(f"{name}/t*-fork-1.json"):
+                runs = (read(path) or {}).get("runs") or []
+                if runs:
+                    row[name] = runs[0].get("executionsPerSecond")
+        if row.get("executor") and row.get("forkjoin"):
+            row["forkjoinOverExecutor"] = row["forkjoin"] / row["executor"]
+        load[cell.name] = row
+    latencies = [value["geomean"] for value in (*ldbc.values(), default)
+                 if value["geomean"] is not None]
+    throughputs = [row["forkjoinOverExecutor"] for row in load.values()
+                   if row.get("forkjoinOverExecutor") is not None]
+    wins = [value["geomean"] for key, value in ldbc.items()
+            if key != "t1" and value["geomean"] is not None and value["geomean"] <= GATE_124_14_WIN]
+    wins += [value for value in throughputs if value >= 1 / GATE_124_14_WIN]
+    checks = {
+        "win": bool(wins),
+        "noLoss": bool(latencies) and all(value <= 1 + GATE_T4_TOLERANCE for value in latencies)
+        and all(value >= 1 - GATE_T4_TOLERANCE for value in throughputs),
+    }
+    return {"ldbc": ldbc, "default": default, "load": load, "checks": checks,
+            "forkJoinWins": all(checks.values())}
+
+
 def report(out: Path) -> dict:
     """The tables of design D10 that the fetched results of one profile support."""
     state = read(out / "state.json") or {}
@@ -1318,6 +1791,11 @@ def report(out: Path) -> dict:
     result["families"] = families(out)
     result["candidates"] = candidate_problems(out, result["families"]["FC1"]["costDecomposition"])
     result["environment"] = environment(out)
+    result["storms"] = storms(out)
+    result["gate"] = gate_124_11(out, result["storms"])
+    result["gate12"] = gate_124_12(out)
+    result["gate13"] = gate_124_13(out)
+    result["gate14"] = gate_124_14(out)
     return result
 
 
@@ -1371,6 +1849,73 @@ def markdown(result: dict) -> str:
         for label, per_query in environment_table[kind].items():
             ratio_value = base.geomean(list(per_query.values()))
             lines.append(f"| {kind} {label} | {number(ratio_value, 3)} |")
+    lines += ["", "## Recompilation storms (methods compiled by C2 more than 10 times)", "",
+              "| Cell | Query | Mode | Fork | Methods |", "|---|---|---|---:|---|"]
+    for row in result.get("storms") or []:
+        lines.append(f"| {row['cell']} | {row['query']} | {row['mode']} | {row['fork']} | "
+                     f"{'; '.join(row['methods'])} |")
+    if not result.get("storms"):
+        lines.append("| none | | | | |")
+    gate = result.get("gate")
+    if gate:
+        lines += ["", "## Gate 124.11", "", f"Accepted: {gate['accepted']} {gate['checks']}", "",
+                  "| Tree | Typed queries | Max fork spread | Over 1.3 |", "|---|---:|---:|---|"]
+        for label, spread in gate["typedForkSpread"].items():
+            lines.append(f"| {label} | {spread['queries']} | {number(spread['maxSpread'])} | "
+                         f"{', '.join(spread['over']) or '-'} |")
+        lines += ["", "| LDBC SF0.1 | Queries | HEAD / base |", "|---|---:|---:|"]
+        for label, value in gate["ldbc"].items():
+            lines.append(f"| {label} | {value['queries']} | "
+                         f"{number(value['geomeanHeadOverBase'], 3)} |")
+    gate12 = result.get("gate12")
+    if gate12:
+        lines += ["", "## Gate 124.12", "", f"Accepted: {gate12['accepted']} {gate12['checks']}",
+                  "", "| Fit | ns per bound node | Rest ms |", "|---|---:|---:|"]
+        for label, fit in gate12["fits"].items():
+            lines.append(f"| {label} | {number(fit['nsPerBoundNode'], 1)} | "
+                         f"{number(fit['restMs'])} |")
+        lines += ["", "| Kind | Base ns | HEAD ns | HEAD / base |", "|---|---:|---:|---:|"]
+        for kind, value in gate12["nodeCost"].items():
+            lines.append(f"| {kind} | {number(value['base'], 1)} | {number(value['head'], 1)} | "
+                         f"{number(value['ratio'], 3)} |")
+        lines += ["", "| LDBC SF0.1 | Queries | HEAD / base |", "|---|---:|---:|"]
+        for label, value in gate12["ldbc"].items():
+            lines.append(f"| {label} | {value['queries']} | "
+                         f"{number(value['geomeanHeadOverBase'], 3)} |")
+        lines += ["", f"Disagreements with native: {gate12['disagreements'] or 'none'}"]
+    gate13 = result.get("gate13")
+    if gate13:
+        lines += ["", "## Gate 124.13", "", f"Accepted: {gate13['accepted']} {gate13['checks']}",
+                  "", "| LDBC SF0.1, shallow idle states | Queries | HEAD / base |",
+                  "|---|---:|---:|"]
+        for label, value in gate13["shallow"].items():
+            lines.append(f"| {label} | {value['queries']} | {number(value['geomean'], 3)} |")
+        lines += ["", "| 4 workers | Queries | Ratio |", "|---|---:|---:|"]
+        for label, value in gate13["defaultOverShallow"].items():
+            lines.append(f"| {label} default / shallow | {value['queries']} | "
+                         f"{number(value['geomean'], 3)} |")
+        spin = gate13["spinOverNoSpin"]
+        lines.append(f"| HEAD spin / no spin, default | {spin['queries']} | "
+                     f"{number(spin['geomean'], 3)} |")
+        lines += ["", "| Load, 4 clients | Base exec/s | HEAD exec/s | HEAD / base |",
+                  "|---|---:|---:|---:|"]
+        base_label = next(iter(GATE_124_13_TREES))
+        for cell, row in gate13["load"].items():
+            lines.append(f"| {cell} | {number(row.get(base_label), 1)} | "
+                         f"{number(row.get('head'), 1)} | {number(row.get('headOverBase'), 3)} |")
+    gate14 = result.get("gate14")
+    if gate14:
+        lines += ["", "## Gate 124.14", "",
+                  f"ForkJoinPool wins: {gate14['forkJoinWins']} {gate14['checks']}", "",
+                  "| LDBC SF0.1 | Queries | ForkJoinPool / executor |", "|---|---:|---:|"]
+        for label, value in {**gate14["ldbc"], "t4 default idle": gate14["default"]}.items():
+            lines.append(f"| {label} | {value['queries']} | {number(value['geomean'], 3)} |")
+        lines += ["", "| Load | Executor exec/s | ForkJoinPool exec/s | Ratio |",
+                  "|---|---:|---:|---:|"]
+        for cell, row in gate14["load"].items():
+            lines.append(f"| {cell} | {number(row.get('executor'), 1)} | "
+                         f"{number(row.get('forkjoin'), 1)} | "
+                         f"{number(row.get('forkjoinOverExecutor'), 3)} |")
     return "\n".join(lines) + "\n"
 
 
@@ -1418,6 +1963,57 @@ def report_self_test() -> list[str]:
             "executionsPerSecond": 100.0, "windows": [{"executionsPerSecond": 50.0},
                                                       {"executionsPerSecond": 100.0}],
             "queries": [{"latency": {"p99Nanos": 2_000_000}}]}]},
+        "gate-typed/base1210/fork-1.json": doc(entry("i64-filter-10", 1, "f", 7_000_000)),
+        "gate-typed/base1210/fork-2.json": doc(entry("i64-filter-10", 1, "f", 35_000_000)),
+        "gate-typed/head/fork-1.json": doc(entry("i64-filter-10", 1, "f", 6_000_000)),
+        "gate-typed/head/fork-2.json": doc({**entry("i64-filter-10", 1, "f", 6_600_000),
+                                            "mode": "interpreted",
+                                            "jit": [{"recompilationStorm": [
+                                                {"method": "K::denseUF", "count": 12,
+                                                 "topTierCount": 11}]}]}),
+        "gate-ldbc/base1210/t1-fork-1.json": doc(entry("q01", 5, "aa", 2_000_000),
+                                                 entry("q02", 5, "bb", 2_000_000)),
+        "gate-ldbc/head/t1-fork-1.json": doc(entry("q01", 5, "aa", 1_000_000),
+                                             entry("q02", 5, "bb", 2_000_000)),
+        "gate-ldbc/base1210/t4-fork-1.json": doc(entry("q01", 5, "aa", 1_000_000)),
+        "gate-ldbc/head/t4-fork-1.json": doc(entry("q01", 5, "aa", 1_020_000)),
+        **{f"gate-fanout/{engine}-t1.json": doc(*[
+            entry(f"d{d:04d}-count", 1, "x", 1_000_000 + per_node * (1 << 20) // d)
+            for d in (1, 4, 16, 64, 256, 1024)])
+           for engine, per_node in (("native", 50), ("base1211", 600), ("head", 300))},
+        # With the 124.11 fixture's HEAD cell (q01 1 ms, q02 2 ms): geomean sqrt(0.5) at 1 worker.
+        "gate-ldbc/base1211/t1-fork-1.json": doc(entry("q01", 5, "aa", 2_000_000),
+                                                 entry("q02", 5, "bb", 2_000_000)),
+        # Gate 124.13: HEAD 0.5x at 1 worker on q01 only, 0.8x at 4 and 7 workers; default
+        # idle states double the base and raise HEAD by 1.5; 4 clients 10 % more throughput.
+        **{f"gate-shallow/{label}/t{threads}-fork-1.json": doc(
+            entry("q01", 5, "aa", median * (2 if threads == 1 and label == "base1212" else 1)),
+            entry("q02", 5, "bb", 2_000_000))
+           for threads in (1, 4, 7)
+           for label, median in (("base1212", 1_000_000), ("head", 1_000_000))
+           if not (threads > 1 and label == "head")},
+        **{f"gate-shallow/head/t{threads}-fork-1.json": doc(entry("q01", 5, "aa", 800_000),
+                                                            entry("q02", 5, "bb", 1_600_000))
+           for threads in (4, 7)},
+        "gate-default/base1212/t4-fork-1.json": doc(entry("q01", 5, "aa", 2_000_000),
+                                                    entry("q02", 5, "bb", 4_000_000)),
+        "gate-default/head/t4-fork-1.json": doc(entry("q01", 5, "aa", 1_200_000),
+                                                entry("q02", 5, "bb", 2_400_000)),
+        "gate-default/head-spin0/t4-fork-1.json": doc(entry("q01", 5, "aa", 1_500_000),
+                                                      entry("q02", 5, "bb", 3_000_000)),
+        "gate-load/w1-c4/base1212.json": {"runs": [{"executionsPerSecond": 100.0}]},
+        "gate-load/w1-c4/head.json": {"runs": [{"executionsPerSecond": 110.0}]},
+        # Gate 124.14: the pool 0.9x at 4 workers, equal elsewhere; at 1 worker the better fork.
+        **{f"gate-schedulers/{name}/t{threads}-fork-{fork}.json": doc(
+            entry("q01", 5, "aa", 900_000 if (name, threads) == ("forkjoin", 4)
+                  else 3_000_000 if (name, fork) == ("forkjoin", 2) else 1_000_000))
+           for name in ("executor", "forkjoin") for threads, fork in ((1, 1), (1, 2), (4, 1))},
+        **{f"gate-schedulers-default/{name}/t4-fork-1.json": doc(entry("q01", 5, "aa", 1_000_000))
+           for name in ("executor", "forkjoin")},
+        "gate-schedulers-load/w1-c8/executor/t1-fork-1.json": {
+            "runs": [{"executionsPerSecond": 100.0}]},
+        "gate-schedulers-load/w1-c8/forkjoin/t1-fork-1.json": {
+            "runs": [{"executionsPerSecond": 99.0}]},
         "jmh-a/t1/run/result.json": [{"benchmark": "a.b.LdbcExecutionBenchmark.run",
                                       "params": {"query": "q01"},
                                       "primaryMetric": {"score": 3.0, "scoreUnit": "ms/op"},
@@ -1468,9 +2064,57 @@ def report_self_test() -> list[str]:
     expect(result["families"]["CG1"]["jmh"][0]["allocBytesPerOp"] == 64,
            f"jmh rows {result['families']['CG1']['jmh']}")
     switches = result["families"]["EM1"]["contextSwitches"]["t1"]
-    expect(switches.get("voluntaryContextSwitches") == 2.0, f"context switches {switches}")
+    expect(switches.get("voluntaryContextSwitches") == 2.0 and switches.get("mainThreadOnly"),
+           f"context switches {switches} (a fixture without threadsRead is main-thread only)")
+    storm_rows = result["storms"]
+    expect(len(storm_rows) == 1 and storm_rows[0]["cell"] == "gate-typed/head/fork-2.json"
+           and storm_rows[0]["fork"] == 1 and storm_rows[0]["methods"] == ["K::denseUF x11"],
+           f"storms {storm_rows}")
+    gate = result["gate"] or {}
+    spread = (gate.get("typedForkSpread") or {})
+    expect(abs((spread.get("base1210") or {}).get("maxSpread", 0) - 5.0) < 1e-9
+           and (spread.get("base1210") or {}).get("over") == ["i64-filter-10"]
+           and abs((spread.get("head") or {}).get("maxSpread", 0) - 1.1) < 1e-9,
+           f"gate fork spreads {spread}")
+    ldbc = gate.get("ldbc") or {}
+    expect(abs((ldbc.get("t1") or {}).get("geomeanHeadOverBase", 0) - math.sqrt(0.5)) < 1e-9
+           and abs((ldbc.get("t4") or {}).get("geomeanHeadOverBase", 0) - 1.02) < 1e-9,
+           f"gate LDBC ratios {ldbc}")
+    expect(gate.get("checks") == {"forkSpread": True, "noStorm": False, "ldbcT1": True,
+                                  "ldbcT4": True} and gate.get("accepted") is False,
+           f"gate checks {gate.get('checks')}")
+    gate12 = result["gate12"] or {}
+    cost = (gate12.get("nodeCost") or {}).get("count") or {}
+    expect(abs(cost.get("ratio", 0) - 0.5) < 1e-6 and abs(cost.get("head", 0) - 300) < 1e-6,
+           f"gate 124.12 node cost {cost}")
+    expect(gate12.get("checks") == {"nodeCost": True, "ldbcT1": True, "ldbcT4": False,
+                                    "equalToNative": True},
+           f"gate 124.12 checks {gate12.get('checks')}")
+    gate13 = result["gate13"] or {}
+    shallow13 = gate13.get("shallow") or {}
+    expect(abs((shallow13.get("t1") or {}).get("geomean", 0) - math.sqrt(0.5)) < 1e-9
+           and abs((shallow13.get("t4") or {}).get("geomean", 0) - 0.8) < 1e-9,
+           f"gate 124.13 shallow ratios {shallow13}")
+    idle13 = gate13.get("defaultOverShallow") or {}
+    expect(abs((idle13.get("base1212") or {}).get("geomean", 0) - 2.0) < 1e-9
+           and abs((idle13.get("head") or {}).get("geomean", 0) - 1.5) < 1e-9,
+           f"gate 124.13 default/shallow {idle13}")
+    expect(abs((gate13.get("spinOverNoSpin") or {}).get("geomean", 0) - 0.8) < 1e-9,
+           f"gate 124.13 spin {gate13.get('spinOverNoSpin')}")
+    expect(abs(((gate13.get("load") or {}).get("w1-c4") or {}).get("headOverBase", 0) - 1.1)
+           < 1e-9, f"gate 124.13 load {gate13.get('load')}")
+    expect(gate13.get("checks") == {"t1": True, "t4": True, "t7": True, "load": True}
+           and gate13.get("accepted") is True, f"gate 124.13 checks {gate13.get('checks')}")
+    gate14 = result["gate14"] or {}
+    expect(abs(((gate14.get("ldbc") or {}).get("t4") or {}).get("geomean", 0) - 0.9) < 1e-9
+           and abs(((gate14.get("ldbc") or {}).get("t1") or {}).get("geomean", 0) - 1.0) < 1e-9,
+           f"gate 124.14 ratios {gate14.get('ldbc')}")
+    expect(gate14.get("checks") == {"win": True, "noLoss": True}
+           and gate14.get("forkJoinWins") is True, f"gate 124.14 checks {gate14.get('checks')}")
     for heading in ("## Phases", "## Gap to native", "## Candidate problems",
-                    "## Hypothesis families", "## Environment sensitivity"):
+                    "## Hypothesis families", "## Environment sensitivity",
+                    "## Recompilation storms", "## Gate 124.11", "## Gate 124.12",
+                    "## Gate 124.13", "## Gate 124.14"):
         expect(heading in text, f"the markdown has no {heading} section")
     return problems
 
@@ -1515,7 +2159,8 @@ def idle_self_test(root: Path) -> list[str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="change 124.10 checkpoint session")
+    parser = argparse.ArgumentParser(description="change 124.10 checkpoint session and the gates "
+                                                 "built on its kit")
     parser.add_argument("command", nargs="?", default="run",
                         choices=["run", "report", "restore-idle"])
     parser.add_argument("--profile", choices=sorted(PROFILES))

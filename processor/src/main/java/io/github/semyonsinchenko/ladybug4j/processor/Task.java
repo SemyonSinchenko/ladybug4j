@@ -14,9 +14,12 @@ import java.util.concurrent.RejectedExecutionException;
 /**
  * The execution of one pipeline: native {@code ProcessorTask} with the waiting part of {@code
  * TaskScheduler::scheduleTaskAndWaitOrError}. It creates the pipeline operators' shared states in
- * operator-ID order, submits {@code min(maxThreads, source parallelism)} worker jobs together,
- * waits for every one with the query deadline, and, only when no worker failed, finalizes the
- * pipeline's shared states once from the source to the sink.
+ * operator-ID order, submits {@code min(maxThreads, source parallelism, ceil(morsels / M))} worker
+ * jobs together (the morsel term only for a source that reports its exact morsel count), waits for
+ * every one with the query deadline, and, only when no worker failed, finalizes the pipeline's
+ * shared states once from the source to the sink. A pipeline of one worker runs it on the
+ * coordinating thread instead, with no job and no wait, unless that thread is a scheduler thread;
+ * its cancellation checks then watch the deadline and the coordinator's interrupt (change 124.13).
  *
  * <p>Each worker builds its result set from the pipeline descriptor and its operator instances from
  * the source up, with one region-stage state in place of the operators of each region the
@@ -67,7 +70,12 @@ public final class Task {
       }
       context.installSharedState(operator.id(), state);
     }
-    int workers = pipeline.workerCount(context.options());
+    int workers = pipeline.workerCount(context.options(), pipeline.source().morselCount(context));
+    boolean iterativeSink = pipeline.sink() instanceof IterativeSink;
+    // Change 124.13, design D1: one worker runs on the coordinator itself, unless the coordinator
+    // is a scheduler thread, which must not hold its thread for a whole pipeline.
+    boolean inline =
+        workers == 1 && !iterativeSink && !scheduler.isWorkerThread(Thread.currentThread());
     boolean timed = new TaskWorkerEvent().isEnabled();
     long wallStart = System.nanoTime();
     BoundedJobJoin join = new BoundedJobJoin(context, pipeline);
@@ -89,13 +97,16 @@ public final class Task {
         if (runner != null) cpu = runner.cpuNanos();
       }
     }
-    for (int worker = 0;
-        !(pipeline.sink() instanceof IterativeSink) && worker < workers;
-        worker++) {
+    if (inline) {
+      WorkerOutcome outcome = runWorker(0, TaskWorkerEvent.submissionTime(timed), join);
+      context.profile().merge(outcome.profile());
+      cpu += outcome.cpuNanos();
+    }
+    for (int worker = 0; !iterativeSink && !inline && worker < workers; worker++) {
       int index = worker;
       long submitted = TaskWorkerEvent.submissionTime(timed);
       try {
-        futures.add(scheduler.submit(() -> runWorker(index, submitted)));
+        futures.add(scheduler.submit(() -> runWorker(index, submitted, null)));
       } catch (RejectedExecutionException rejected) {
         // The scheduler is closing, which cancels the execution; the jobs already submitted are
         // cancelled and awaited below.
@@ -184,8 +195,11 @@ public final class Task {
         "operator " + operatorId + " is bound to a region stage but starts no region");
   }
 
-  /** Runs worker {@code index}, whose job was submitted at {@code submitted}. */
-  private WorkerOutcome runWorker(int index, long submitted) {
+  /**
+   * Runs worker {@code index}, whose job was submitted at {@code submitted}; {@code inline} is the
+   * join of a coordinator that runs the worker itself, or {@code null} on a scheduler thread.
+   */
+  private WorkerOutcome runWorker(int index, long submitted, BoundedJobJoin inline) {
     long cpuStart = THREADS.getCurrentThreadCpuTime();
     TaskWorkerEvent event = new TaskWorkerEvent();
     boolean timed = event.isEnabled();
@@ -219,6 +233,9 @@ public final class Task {
         }
       }
       worker = new WorkerContext(context, pipeline, index, scope, resultSet, chunks, profile);
+      if (inline != null) {
+        worker.runInline(inline);
+      }
       OperatorLocalState instance = null;
       StageBindings bindings = context.stageBindings();
       int boundUntil = -1;
@@ -253,6 +270,10 @@ public final class Task {
     } catch (QueryExecutionException failure) {
       context.recordFailure(failure);
     } catch (RuntimeException | Error failure) {
+      if (inline != null) {
+        // A page read that saw the coordinator's interrupt before the next check: a cancellation.
+        inline.checkInline();
+      }
       context.recordFailure(QueryExecutionException.failed(failure, creating, pipeline.id()));
     } finally {
       RuntimeException cleanup = null;

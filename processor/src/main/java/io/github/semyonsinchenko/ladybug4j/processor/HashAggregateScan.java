@@ -121,6 +121,17 @@ final class HashAggregateScan implements PhysicalOperator {
       this.tables = tables;
     }
 
+    /** The number of non-empty partitions, each one morsel. */
+    int nonEmptyPartitions() {
+      int count = 0;
+      for (int p = 0; p < tables.main.partitionCount(); p++) {
+        if (tables.main.partitionRows(p) > 0) {
+          count++;
+        }
+      }
+      return count;
+    }
+
     /** The next non-empty partition, or -1. */
     int next() {
       int count = tables.main.partitionCount();
@@ -134,6 +145,11 @@ final class HashAggregateScan implements PhysicalOperator {
         }
       }
     }
+  }
+
+  @Override
+  public int morselCount(ExecutionContext context) {
+    return ((Partitions) context.sharedState(id)).nonEmptyPartitions();
   }
 
   @Override

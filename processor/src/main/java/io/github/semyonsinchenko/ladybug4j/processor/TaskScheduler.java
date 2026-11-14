@@ -19,8 +19,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  * ({@code src/common/task_system/task_scheduler.cpp}). It has exactly {@code threads} platform
  * daemon threads named {@code ladybug4j-worker-N}, started at creation, so per-worker pools and
  * memory credits stay bounded. A dependency pipeline's coordinating caller thread waits and
- * finalizes but never runs worker jobs, as in native; the streamed root pipeline is finalized by
- * whichever thread ends its production.
+ * finalizes, as in native, and runs the worker itself only when the pipeline has exactly one
+ * (change 124.13); the streamed root pipeline is finalized by whichever thread ends its production.
+ * A {@code ThreadPoolExecutor} with one shared queue runs the jobs: change 124.14 measured a
+ * work-stealing {@code ForkJoinPool} against it and kept the executor.
  *
  * <p>Lifetime: owned by the database ({@code EXECUTION_GLOBAL}); {@link #close(Duration)} stops the
  * threads with a bounded join.

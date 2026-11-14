@@ -41,6 +41,9 @@ import java.time.Duration;
  *     gives every owner its own arena, a measurement seam, not a user setting
  * @param regionSettings the region sizes, or {@code null} for {@code
  *     ExecutionRegion.Settings.defaults} of the query's effective memory limit
+ * @param minMorselsPerWorker a pipeline whose source reports its exact morsel count runs {@code
+ *     min(maxThreads, ceil(morsels / minMorselsPerWorker))} workers, at least one (change 124.13,
+ *     design D2)
  */
 public record ExecutionOptions(
     int maxThreads,
@@ -54,7 +57,8 @@ public record ExecutionOptions(
     int aggregateDirectorySlots,
     boolean singleWorkerPipelines,
     boolean executionRegion,
-    ExecutionRegion.Settings regionSettings) {
+    ExecutionRegion.Settings regionSettings,
+    int minMorselsPerWorker) {
 
   /** Ten minutes: the default execution deadline. */
   public static final Duration DEFAULT_QUERY_TIMEOUT =
@@ -94,7 +98,20 @@ public record ExecutionOptions(
   /** The direct-address table may cover at most four offsets per build row (design D2). */
   public static final int DEFAULT_DIRECT_JOIN_DENSITY = 4;
 
+  /** The measured minimum of morsels per worker (change 124.13, design D2). */
+  public static final int DEFAULT_MIN_MORSELS_PER_WORKER = 8;
+
+  /** The largest minimum of morsels per worker a measurement may set. */
+  public static final int MAX_MIN_MORSELS_PER_WORKER = 1024;
+
   public ExecutionOptions {
+    if (minMorselsPerWorker < 1 || minMorselsPerWorker > MAX_MIN_MORSELS_PER_WORKER) {
+      throw new IllegalArgumentException(
+          "minMorselsPerWorker outside [1, "
+              + MAX_MIN_MORSELS_PER_WORKER
+              + "]: "
+              + minMorselsPerWorker);
+    }
     if (maxThreads < 1) {
       throw new IllegalArgumentException("maxThreads must be positive: " + maxThreads);
     }
@@ -148,7 +165,8 @@ public record ExecutionOptions(
         DEFAULT_AGGREGATE_DIRECTORY_SLOTS,
         false,
         true,
-        null);
+        null,
+        DEFAULT_MIN_MORSELS_PER_WORKER);
   }
 
   /** The defaults: available processors, ten minutes, and thirty seconds. */
@@ -175,7 +193,8 @@ public record ExecutionOptions(
         aggregateDirectorySlots,
         singleWorkerPipelines,
         executionRegion,
-        regionSettings);
+        regionSettings,
+        minMorselsPerWorker);
   }
 
   /** These options with hash-table entry references of {@code chunkIndex << shift | localRow}. */
@@ -192,7 +211,8 @@ public record ExecutionOptions(
         aggregateDirectorySlots,
         singleWorkerPipelines,
         executionRegion,
-        regionSettings);
+        regionSettings,
+        minMorselsPerWorker);
   }
 
   /** These options with {@code 2^bits} hash-table partitions. */
@@ -209,7 +229,8 @@ public record ExecutionOptions(
         aggregateDirectorySlots,
         singleWorkerPipelines,
         executionRegion,
-        regionSettings);
+        regionSettings,
+        minMorselsPerWorker);
   }
 
   /** These options with the vector internal-ID hash path on or off. */
@@ -226,7 +247,8 @@ public record ExecutionOptions(
         aggregateDirectorySlots,
         singleWorkerPipelines,
         executionRegion,
-        regionSettings);
+        regionSettings,
+        minMorselsPerWorker);
   }
 
   /** These options with worker aggregate directories of {@code slots} slots. */
@@ -243,7 +265,8 @@ public record ExecutionOptions(
         slots,
         singleWorkerPipelines,
         executionRegion,
-        regionSettings);
+        regionSettings,
+        minMorselsPerWorker);
   }
 
   /** These options with every pipeline capped at one worker, or uncapped. */
@@ -260,7 +283,8 @@ public record ExecutionOptions(
         aggregateDirectorySlots,
         enabled,
         executionRegion,
-        regionSettings);
+        regionSettings,
+        minMorselsPerWorker);
   }
 
   /** These options with one region per execution, or one arena per owner. */
@@ -277,7 +301,8 @@ public record ExecutionOptions(
         aggregateDirectorySlots,
         singleWorkerPipelines,
         enabled,
-        regionSettings);
+        regionSettings,
+        minMorselsPerWorker);
   }
 
   /**
@@ -297,6 +322,25 @@ public record ExecutionOptions(
         aggregateDirectorySlots,
         singleWorkerPipelines,
         executionRegion,
-        settings);
+        settings,
+        minMorselsPerWorker);
+  }
+
+  /** These options with at least {@code morsels} morsels per worker of a counted source. */
+  public ExecutionOptions withMinMorselsPerWorker(int morsels) {
+    return new ExecutionOptions(
+        maxThreads,
+        queryTimeout,
+        joinTimeout,
+        joinChunkShift,
+        hashPartitionBits,
+        directJoinDensity,
+        directJoinEnabled,
+        vectorIdHash,
+        aggregateDirectorySlots,
+        singleWorkerPipelines,
+        executionRegion,
+        regionSettings,
+        morsels);
   }
 }

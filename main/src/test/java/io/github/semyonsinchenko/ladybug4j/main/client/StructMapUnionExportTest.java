@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.main.Connection;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
+import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
 import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
@@ -70,7 +71,11 @@ class StructMapUnionExportTest {
   void open() {
     consumer = new RootAllocator();
     exportAllocatorBaseline = ArrowExport.allocator().getAllocatedMemory();
-    database = Database.open(STRUCT_DB, TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
+    DatabaseOptions options = TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20));
+    // One morsel per worker: two workers stream the small fixture in several batches.
+    database =
+        Database.open(
+            STRUCT_DB, options.withExecution(options.execution().withMinMorselsPerWorker(1)));
   }
 
   @AfterEach

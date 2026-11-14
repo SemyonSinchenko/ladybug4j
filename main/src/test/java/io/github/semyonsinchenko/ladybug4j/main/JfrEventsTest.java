@@ -74,7 +74,8 @@ class JfrEventsTest {
     return Database.open(
         CodegenModesTest.database(),
         DatabaseOptions.defaults()
-            .withExecution(ExecutionOptions.withThreads(threads))
+            // One morsel per worker, so the small fixture's scans fan out to every thread.
+            .withExecution(ExecutionOptions.withThreads(threads).withMinMorselsPerWorker(1))
             .withCodegen(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER)));
   }
 

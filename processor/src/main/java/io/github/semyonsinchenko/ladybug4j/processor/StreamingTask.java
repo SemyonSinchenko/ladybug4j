@@ -141,6 +141,10 @@ final class StreamingTask {
       }
       return;
     }
+    // Change 124.13, design D2: the source's exact morsel count may lower the bound counted above.
+    int started = pipeline.workerCount(context.options(), pipeline.source().morselCount(context));
+    handOff.fewerWorkers(count - started);
+    count = started;
     for (int index = 0; index < count; index++) {
       workers.add(new Worker(index));
     }

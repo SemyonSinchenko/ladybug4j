@@ -75,7 +75,8 @@ class WorkerTimingEventsTest {
 
   private long execute(PhysicalPlan plan) {
     MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
-    ExecutionOptions options = ExecutionOptions.withThreads(THREADS);
+    // One morsel per worker, so the root scan runs a scheduler job per row range.
+    ExecutionOptions options = ExecutionOptions.withThreads(THREADS).withMinMorselsPerWorker(1);
     try (TaskScheduler scheduler = TaskScheduler.create(THREADS)) {
       MemoryScope scope = MemoryScope.create("test-query", ScopeRole.QUERY);
       ResultBatches.Drained table;
@@ -114,7 +115,15 @@ class WorkerTimingEventsTest {
       }
     }
     assertEquals(2, taskStarts.size(), "one task event per pipeline");
-    assertEquals(2 * THREADS, workers.size(), "both pipelines run every worker");
+    Map<Integer, Integer> perPipeline = new HashMap<>();
+    for (RecordedEvent worker : workers) {
+      perPipeline.merge(worker.getInt("pipelineId"), 1, Integer::sum);
+    }
+    assertEquals(THREADS, perPipeline.get(0), "the count-less source runs every thread");
+    // The root scan's morsels are the child workers' row buffers, so a child worker that claimed
+    // no batch leaves one range, and one worker, fewer.
+    int root = perPipeline.getOrDefault(1, 0);
+    assertTrue(root >= 1 && root <= THREADS, "root workers " + root);
     boolean anyQueued = false;
     for (RecordedEvent worker : workers) {
       int pipeline = worker.getInt("pipelineId");

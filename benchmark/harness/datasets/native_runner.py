@@ -676,7 +676,7 @@ def empty_entry(name: str) -> dict:
             "message": None, "rows": None, "columnTypes": None, "checksum": None,
             "unorderedChecksum": None, "orderStable": None, "consistentAcrossModes": None,
             "cold": None, "warmup": None, "warm": None, "codegen": None, "c2": None,
-            "memory": None, "series": None, "phaseSplit": None, "process": None}
+            "memory": None, "series": None, "phaseSplit": None, "process": None, "jit": None}
 
 
 def peak_rss_bytes() -> int | None:
@@ -734,20 +734,46 @@ class Series:
                 "sampled": index is not None, "index": index, "nanos": nanos}
 
 
-def process_counters() -> dict:
-    """ProcessFacts of the Java runner: context switches and page faults of this process from
-    procfs, null where it is missing."""
-    counters = {"voluntaryContextSwitches": None, "involuntaryContextSwitches": None,
-                "minorPageFaults": None, "majorPageFaults": None}
+COUNTER_NAMES = ("voluntaryContextSwitches", "involuntaryContextSwitches", "minorPageFaults",
+                 "majorPageFaults", "threadsRead")
+
+
+def thread_switches() -> dict[int, tuple[int, int]] | None:
+    """Each readable thread's voluntary and involuntary context switches from
+    /proc/self/task/<tid>/status; a thread that ends while being read is skipped; None when the
+    task list is unreadable."""
     try:
-        for line in Path("/proc/self/status").read_text().splitlines():
-            name, _, value = line.partition(":")
-            if name == "voluntary_ctxt_switches":
-                counters["voluntaryContextSwitches"] = int(value)
-            elif name == "nonvoluntary_ctxt_switches":
-                counters["involuntaryContextSwitches"] = int(value)
-    except (OSError, ValueError):
-        pass
+        entries = list(Path("/proc/self/task").iterdir())
+    except OSError:
+        return None
+    threads = {}
+    for entry in entries:
+        values = {}
+        try:
+            for line in (entry / "status").read_text().splitlines():
+                name, _, value = line.partition(":")
+                if name in ("voluntary_ctxt_switches", "nonvoluntary_ctxt_switches"):
+                    values[name] = int(value)
+            tid = int(entry.name)
+        except (OSError, ValueError):
+            continue
+        if len(values) == 2:
+            threads[tid] = (values["voluntary_ctxt_switches"],
+                            values["nonvoluntary_ctxt_switches"])
+    return threads
+
+
+def process_counters() -> dict:
+    """ProcessFacts of the Java runner: context switches summed over every thread and page faults
+    of this process from procfs, null where it is missing. The per-thread readings stay under
+    "threads" for process_facts and are not written."""
+    counters = {name: None for name in COUNTER_NAMES}
+    threads = thread_switches()
+    if threads is not None:
+        counters["voluntaryContextSwitches"] = sum(v for v, _ in threads.values())
+        counters["involuntaryContextSwitches"] = sum(i for _, i in threads.values())
+        counters["threadsRead"] = len(threads)
+    counters["threads"] = threads
     try:
         text = Path("/proc/self/stat").read_text()
         after = text[text.rindex(")") + 1:].split()
@@ -757,14 +783,32 @@ def process_counters() -> dict:
     return counters
 
 
-def process_facts(measured_start: dict | None, measured_end: dict | None) -> dict:
-    """The process facts of a native fork; the JVM-only peak threads and safepoints are null."""
-    facts = {**process_counters(), "peakThreads": None, "safepoints": None,
-             "safepointNanos": None, "measured": None}
+def counters_since(later: dict, earlier: dict) -> dict:
+    """later - earlier as ProcessFacts.Counters.since: each thread of the later reading from its
+    own earlier reading, or whole when it started later; a thread that ended adds nothing."""
+    since = {name: None for name in COUNTER_NAMES}
+    if later["threads"] is not None and earlier["threads"] is not None:
+        voluntary = involuntary = 0
+        for tid, (v, i) in later["threads"].items():
+            v0, i0 = earlier["threads"].get(tid, (0, 0))
+            voluntary += v - v0
+            involuntary += i - i0
+        since.update(voluntaryContextSwitches=voluntary, involuntaryContextSwitches=involuntary)
+    for name in ("minorPageFaults", "majorPageFaults"):
+        if later[name] is not None and earlier[name] is not None:
+            since[name] = later[name] - earlier[name]
+    since["threadsRead"] = later["threadsRead"]
+    return since
+
+
+def process_facts(counters: dict, measured_start: dict | None,
+                  measured_end: dict | None) -> dict:
+    """The process facts of a native fork from its whole-fork reading `counters`, taken before
+    the database closed; the JVM-only peak threads and safepoints are null."""
+    facts = {name: counters[name] for name in COUNTER_NAMES}
+    facts.update(peakThreads=None, safepoints=None, safepointNanos=None, measured=None)
     if measured_start is not None and measured_end is not None:
-        facts["measured"] = {
-            name: None if measured_end[name] is None or measured_start[name] is None
-            else measured_end[name] - measured_start[name] for name in measured_start}
+        facts["measured"] = counters_since(measured_end, measured_start)
         facts["measured"].update(safepoints=None, safepointNanos=None)
     return facts
 
@@ -1314,6 +1358,8 @@ def worker(spec_file: str, outcome_file: str) -> int:
     except (RuntimeError, ValueError) as failure:
         outcome.update(status="failed", message=str(failure), measuredNanos=None)
     finally:
+        # The library's threads end with the database, and their switches with them.
+        fork_counters = process_counters()
         native.close()
     if mismatch is not None:
         outcome.update(status="mismatch", message=mismatch, measuredNanos=None)
@@ -1321,7 +1367,7 @@ def worker(spec_file: str, outcome_file: str) -> int:
         outcome["orderStable"] = order_stable
     outcome["memory"] = native_memory(peak_rss_bytes())
     outcome["series"] = series.to_json() if outcome["warmup"] is not None else None
-    outcome["process"] = process_facts(measured_start, measured_end)
+    outcome["process"] = process_facts(fork_counters, measured_start, measured_end)
     write_atomically(out, outcome)
     return 0
 

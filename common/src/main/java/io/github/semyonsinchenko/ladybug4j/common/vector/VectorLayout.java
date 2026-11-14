@@ -470,6 +470,25 @@ public final class VectorLayout {
   }
 
   /**
+   * The bytes the engine allocates for the validity bitmap of a domain of {@code capacity} rows:
+   * {@link #domainValidityBytes} and {@link Validity#PADDING_BYTES} zero bytes, so kernels load its
+   * words without an end-of-buffer path; zero for non-nullable layouts.
+   */
+  long domainValidityAllocationBytes(int capacity) {
+    checkChildCapacity(capacity);
+    return nullable ? Validity.paddedBytes(capacity) : 0;
+  }
+
+  /**
+   * The bytes the engine allocates for the fixed data region: {@link #domainDataBytes}, and for a
+   * Boolean value bitmap also {@link Validity#PADDING_BYTES} zero bytes, like a validity bitmap.
+   */
+  long domainDataAllocationBytes(int capacity) {
+    checkChildCapacity(capacity);
+    return form == Form.BOOLEAN ? Validity.paddedBytes(capacity) : domainDataBytes(capacity);
+  }
+
+  /**
    * The byte size of the int32 offset region: {@code capacity + 1} entries for UTF-8 and lists,
    * {@code capacity} entries for dense unions, and zero for every other form.
    */

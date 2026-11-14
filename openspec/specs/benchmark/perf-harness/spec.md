@@ -768,14 +768,18 @@ The Java runner SHALL record, per measured execution of the statement prepared i
 - **THEN** its started, first-batch, and drained times are nonnegative, ascending, and the last equals the execution's wall time within the timer resolution
 
 ### Requirement: Process scheduling facts
-The Java runner SHALL record per fork the voluntary and involuntary context switches, minor and major page faults, peak thread count, and safepoint count and time. A fact the platform does not provide SHALL be recorded as absent, never as zero.
+The Java runner SHALL record per fork the voluntary and involuntary context switches summed over every thread of the process, minor and major page faults, peak thread count, and safepoint count and time. A fact the platform does not provide SHALL be recorded as absent, never as zero. A thread that ends while the runner reads the counters SHALL be skipped, and the record SHALL state how many threads were read.
 
 #### Scenario: Platform without a source
 - **WHEN** the runner runs where `/proc/self/status` does not exist
 - **THEN** the context-switch and page-fault facts are absent and the run continues
 
+#### Scenario: Worker threads counted
+- **WHEN** a fork runs a query with four engine workers
+- **THEN** its context switches include those of the worker threads, not only the main thread
+
 ### Requirement: Measurement-only engine options
-The Java runner SHALL accept `--engine-option <name>=<value>` for an allowlist of existing internal settings: `region.chunkBytes`, `join.chunkShift`, `join.hashPartitionBits`, `join.directDensity`, `join.directEnabled`, `aggregate.directorySlots`, `codegen.tieredThreshold`, and `codegen.adaptiveBatchThreshold`. It SHALL reject any other name or an invalid value before running a query, record every option set in the result document, and describe the option as for measurements only.
+The Java runner SHALL accept `--engine-option <name>=<value>` for an allowlist of existing internal settings: `region.chunkBytes`, `join.chunkShift`, `join.hashPartitionBits`, `join.directDensity`, `join.directEnabled`, `aggregate.directorySlots`, `codegen.tieredThreshold`, `codegen.adaptiveBatchThreshold`, and `scheduler.minMorselsPerWorker`. It SHALL reject any other name or an invalid value before running a query, record every option set in the result document, and describe the option as for measurements only.
 
 #### Scenario: Unknown option
 - **WHEN** the runner is started with `--engine-option buffer.pool=1g`
@@ -784,6 +788,10 @@ The Java runner SHALL accept `--engine-option <name>=<value>` for an allowlist o
 #### Scenario: Recorded option
 - **WHEN** the runner runs with `--engine-option region.chunkBytes=1048576`
 - **THEN** every process uses that chunk size and the result document's settings list the option
+
+#### Scenario: Minimum morsels per worker
+- **WHEN** the runner runs with `--engine-option scheduler.minMorselsPerWorker=1`
+- **THEN** every pipeline whose source counts its morsels runs one worker per morsel up to the thread count, and a value outside 1 to 1024 is rejected before any query
 
 ### Requirement: Load latency percentiles
 Load mode SHALL record per query the p50, p95, p99, and p99.9 latency, and the executions per second of every 10-second window of the measurement.
@@ -823,3 +831,10 @@ The root `jmh` command SHALL accept a third fixed preset, `grid`, for parameter 
 #### Scenario: Grid preset options
 - **WHEN** `./gradlew jmh -Ppreset=grid` runs a benchmark
 - **THEN** the run record lists two forks, three 1 s warmup iterations, five 1 s measurement iterations, and the GC profiler
+
+### Requirement: JIT facts per fork
+The Java runner SHALL record per fork, from the fork's flight recording, the deoptimizations by method and reason, the compilation count of the most compiled methods, the compilation failures, and the methods compiled at the top tier more than 10 times as a recompilation storm. The native runner SHALL record these facts as null, and the checkpoint report SHALL list every storm by cell.
+
+#### Scenario: Storm flagged
+- **WHEN** a kernel method is recompiled at the top tier more than 10 times in one fork
+- **THEN** the result document names it under the fork's recompilation storm and the report lists the cell

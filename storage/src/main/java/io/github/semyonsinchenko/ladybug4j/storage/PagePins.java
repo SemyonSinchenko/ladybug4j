@@ -134,18 +134,26 @@ final class PagePins implements AutoCloseable {
     if (entries == 0) {
       return;
     }
+    // A window of a few pages - a one-row extend batch, for example - removes its pages one by
+    // one instead of clearing the whole table (change 124.12, design D4).
+    boolean fewPages = entries * 4 < tablePages.length;
     for (int entry = 0; entry < entries; entry++) {
       int page = entryPage[entry];
       entryPage[entry] = EMPTY;
       entryView[entry] = null;
       entryPins[entry] = 0;
       if (page != EMPTY) {
+        if (fewPages) {
+          remove(page);
+        }
         cache.unpin(page);
       }
     }
     entries = 0;
     giveUpHand = 0;
-    Arrays.fill(tablePages, EMPTY);
+    if (!fewPages) {
+      Arrays.fill(tablePages, EMPTY);
+    }
   }
 
   /** The most pages held at once. */

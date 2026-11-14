@@ -15,14 +15,15 @@
 #   remote.sh <user@host> <key file> restore-idle <profile>
 #                                                 restore the instance's recorded CPU idle states
 #
-# Profiles checkpoint2-* (change 124.10) run checkpoint2.py into ~/session-124-10-<profile>; the
-# others run checkpoint.py into ~/session-124-1-<profile>.
+# Profiles checkpoint2-* (change 124.10) run checkpoint2.py into ~/session-124-10-<profile>, and
+# gate-124-11 to gate-124-19 run it into ~/session-<profile>; the others run checkpoint.py into
+# ~/session-124-1-<profile>.
 #
 # The session keeps running when the connection drops; `start` again resumes it.
 set -euo pipefail
 
 if [ $# -lt 3 ]; then
-  sed -n '2,20p' "$0"
+  sed -n '2,22p' "$0"
   exit 2
 fi
 host="$1"
@@ -33,8 +34,14 @@ remote_repo="ladybug4j"
 remote_results="session-104"
 known_hosts="${TMPDIR:-/tmp}/known_hosts_session_104"
 # The kit script and results directory of a checkpoint profile.
-checkpoint_script() { case "$1" in checkpoint2-*) echo checkpoint2.py ;; *) echo checkpoint.py ;; esac; }
-checkpoint_results() { case "$1" in checkpoint2-*) echo "session-124-10-$1" ;; *) echo "session-124-1-$1" ;; esac; }
+checkpoint_script() { case "$1" in checkpoint2-*|gate-124-1[1-9]) echo checkpoint2.py ;; *) echo checkpoint.py ;; esac; }
+checkpoint_results() {
+  case "$1" in
+    checkpoint2-*) echo "session-124-10-$1" ;;
+    gate-124-1[1-9]) echo "session-$1" ;;
+    *) echo "session-124-1-$1" ;;
+  esac
+}
 ssh_options=(-i "$key" -o UserKnownHostsFile="$known_hosts" -o StrictHostKeyChecking=accept-new
   -o ConnectTimeout=20 -o ServerAliveInterval=30 -o BatchMode=yes)
 remote() { timeout 120 ssh "${ssh_options[@]}" "$host" "$@"; }

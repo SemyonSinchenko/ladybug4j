@@ -21,6 +21,9 @@ public final class Validity {
   /** LSB-first bitmaps are little-endian words: bit {@code k} of the word is bit {@code k}. */
   private static final ValueLayout.OfLong WORD = NativeLayouts.LE_LONG;
 
+  /** The bytes past the byte of its last bit that every engine-allocated bitmap carries. */
+  public static final int PADDING_BYTES = 8;
+
   private Validity() {}
 
   /** Whether the validity bit at {@code bitIndex} is set (valid). */
@@ -93,18 +96,52 @@ public final class Validity {
    * The 64 bits of {@code bitmap} starting at {@code bit}, which may be unaligned: bit {@code k} of
    * the result is bitmap bit {@code bit + k}. Bits past the end of the segment read as zero, so a
    * kernel can combine a whole selection word with the validity or value bits of a sliced vector
-   * without tail handling.
+   * without tail handling. Inside a hot loop over a bitmap that {@link #wordsReadable} admits, use
+   * {@link #loadPaddedWord}, which has no end-of-buffer branch.
    */
   public static long loadWord(MemorySegment bitmap, long bit) {
     long byteIndex = bit >>> 3;
-    int shift = (int) (bit & 7);
-    long size = bitmap.byteSize();
-    if (byteIndex + 9 <= size) {
-      long word = bitmap.get(WORD, byteIndex) >>> shift;
-      return shift == 0
-          ? word
-          : word | (long) (bitmap.get(ValueLayout.JAVA_BYTE, byteIndex + 8) & 0xFF) << (64 - shift);
+    if (byteIndex + 9 <= bitmap.byteSize()) {
+      return loadPaddedWord(bitmap, bit);
     }
+    return loadWordNearEnd(bitmap, byteIndex, (int) (bit & 7));
+  }
+
+  /**
+   * {@link #loadWord} for a bit whose word and following byte lie inside {@code bitmap}, as {@link
+   * #wordsReadable} proves once per batch: two loads and no branch, so C2 compiles a loop around it
+   * without a rarely taken path.
+   */
+  public static long loadPaddedWord(MemorySegment bitmap, long bit) {
+    long byteIndex = bit >>> 3;
+    int shift = (int) (bit & 7);
+    long low = bitmap.get(WORD, byteIndex);
+    long high = bitmap.get(ValueLayout.JAVA_BYTE, byteIndex + 8) & 0xFFL;
+    // (high << 1) << (63 - shift) is high << (64 - shift), and zero for shift 0.
+    return low >>> shift | (high << 1) << (63 - shift);
+  }
+
+  /**
+   * Whether every 64-bit word load at a bit below {@code endBit} reads inside {@code bitmap} with
+   * its following byte: true for every bitmap this engine allocates, which carries {@link
+   * #PADDING_BYTES} past its last bit, and possibly false for a foreign or sliced one.
+   */
+  public static boolean wordsReadable(MemorySegment bitmap, long endBit) {
+    return endBit <= 0 || ((endBit - 1) >>> 3) + 9 <= bitmap.byteSize();
+  }
+
+  /**
+   * The bytes of an engine-allocated bitmap over {@code bits} bits: the bytes the bits occupy and
+   * {@link #PADDING_BYTES} zero bytes, so a word load at any bit takes the word path.
+   */
+  public static long paddedBytes(long bits) {
+    checkBits(bits);
+    return ((bits + 7) >>> 3) + PADDING_BYTES;
+  }
+
+  /** The byte-wise path of {@link #loadWord} near the end of a foreign or sliced bitmap. */
+  private static long loadWordNearEnd(MemorySegment bitmap, long byteIndex, int shift) {
+    long size = bitmap.byteSize();
     long low = 0;
     long high = 0;
     for (int i = 0; i < 9 && byteIndex + i < size; i++) {
@@ -127,11 +164,24 @@ public final class Validity {
    */
   public static void storeWord(MemorySegment bitmap, int word, long mask, long bits) {
     long offset = (long) word << 3;
-    long size = bitmap.byteSize();
-    if (offset + 8 <= size) {
-      bitmap.set(WORD, offset, (bitmap.get(WORD, offset) & ~mask) | (bits & mask));
+    if (offset + 8 <= bitmap.byteSize()) {
+      storePaddedWord(bitmap, word, mask, bits);
       return;
     }
+    storeWordNearEnd(bitmap, offset, mask, bits);
+  }
+
+  /**
+   * {@link #storeWord} for a word that lies inside {@code bitmap}, as {@link #wordsReadable} proves
+   * once per batch for the batch's last bit: one read-modify-write and no branch.
+   */
+  public static void storePaddedWord(MemorySegment bitmap, int word, long mask, long bits) {
+    long offset = (long) word << 3;
+    bitmap.set(WORD, offset, (bitmap.get(WORD, offset) & ~mask) | (bits & mask));
+  }
+
+  /** The byte-wise path of {@link #storeWord} in the last, partial word of a foreign bitmap. */
+  private static void storeWordNearEnd(MemorySegment bitmap, long offset, long mask, long bits) {
     for (int i = 0; i < 8; i++) {
       int byteMask = (int) (mask >>> (i << 3)) & 0xFF;
       if (byteMask == 0) {

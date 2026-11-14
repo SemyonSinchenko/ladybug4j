@@ -30,6 +30,7 @@ public final class WorkerContext {
   private final OperatorProfile profile;
   private final MorselTracker morsels;
   private final PipelineCompletion completion;
+  private BoundedJobJoin coordinator;
 
   WorkerContext(
       ExecutionContext execution,
@@ -51,12 +52,26 @@ public final class WorkerContext {
   }
 
   /**
-   * Checks the execution's cancellation flag: once per {@code getNextTuple} and once per morsel.
+   * Marks this worker as run inline by its coordinator, whose {@code join} then watches the query
+   * deadline and the coordinator's interrupt at every cancellation check (change 124.13, design
+   * D1).
+   */
+  void runInline(BoundedJobJoin join) {
+    coordinator = join;
+  }
+
+  /**
+   * Checks the execution's cancellation flag: once per {@code getNextTuple} and once per morsel. A
+   * worker that its coordinator runs inline first lets the coordinator's join check the deadline
+   * and the coordinator's interrupt, which nobody else watches during the run.
    *
    * @throws QueryExecutionException with {@link QueryExecutionException#CANCELLED} if set
    */
   public void checkCancelled(int operatorId) {
     profile.add(QueryProfile.Metric.CANCELLATION_CHECKS, operatorId, 1);
+    if (coordinator != null) {
+      coordinator.checkInline();
+    }
     if (execution.isCancelled()) {
       throw QueryExecutionException.cancelled(operatorId, pipeline.id());
     }

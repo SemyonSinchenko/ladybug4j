@@ -193,8 +193,10 @@ class CsrHeaderAccessTest {
             + metrics.rowsDroppedByVisibility();
     assertEquals(headerLengths[node], examined);
     assertTrue(metrics.rowsDroppedByNeighborMask() > 0);
-    // Two offsets and one length header value, then each examined row's neighbor exactly once.
-    assertEquals(3 + examined, metrics.valuesDecoded());
+    // The first node window's headers (change 124.12: offsets from the node before it and one
+    // length per node), then each examined row's neighbor exactly once.
+    int window = Math.min(RelTableScanState.NODE_WINDOW_MIN, headerOffsets.length - node);
+    assertEquals((window + 1) + window + examined, metrics.valuesDecoded());
   }
 
   @Test

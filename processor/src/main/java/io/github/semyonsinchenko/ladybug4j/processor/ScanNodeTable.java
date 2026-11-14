@@ -92,6 +92,11 @@ public final class ScanNodeTable implements PhysicalOperator {
   }
 
   @Override
+  public int morselCount(ExecutionContext context) {
+    return ((NodeScanMorsels) context.sharedState(id)).morselCount();
+  }
+
+  @Override
   public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState child) {
     return new LocalState(worker);
   }

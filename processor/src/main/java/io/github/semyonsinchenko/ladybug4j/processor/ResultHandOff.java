@@ -65,6 +65,7 @@ final class ResultHandOff<W> {
   private final ReentrantLock lock = new ReentrantLock();
   private final Condition changed = lock.newCondition();
   private final ResultBatch[] queue;
+  private int limit;
   private final ArrayDeque<W> parked = new ArrayDeque<>();
   private int head;
   private int size;
@@ -80,9 +81,34 @@ final class ResultHandOff<W> {
   private long waitingSince;
   private long waitedNanos;
 
-  /** A hand-off for {@code workers} root workers: capacity {@code 2 × workers}, at least 2. */
+  /**
+   * A hand-off for at most {@code workers} root workers: capacity {@code 2 × workers}, at least 2,
+   * until {@link #fewerWorkers} lowers it.
+   */
   ResultHandOff(int workers) {
     this.queue = new ResultBatch[Math.max(2, 2 * workers)];
+    this.limit = queue.length;
+  }
+
+  /**
+   * {@code workers} of the workers counted by {@link #workersStarting} will not start, because the
+   * source's exact morsel count needs fewer; the capacity shrinks to {@code 2 ×} the rest, at least
+   * 2. Call before the first worker is submitted, with at least one worker left.
+   */
+  void fewerWorkers(int workers) {
+    if (workers == 0) {
+      return;
+    }
+    lock.lock();
+    try {
+      active -= workers;
+      if (active < 1 || size > 0) {
+        throw new IllegalStateException("fewer workers after the start: " + workers);
+      }
+      limit = Math.max(2, 2 * active);
+    } finally {
+      lock.unlock();
+    }
   }
 
   /**
@@ -129,7 +155,12 @@ final class ResultHandOff<W> {
 
   /** The maximum number of published, untaken batches. */
   int capacity() {
-    return queue.length;
+    lock.lock();
+    try {
+      return limit;
+    } finally {
+      lock.unlock();
+    }
   }
 
   /** Counts {@code workers} workers as running before their jobs are submitted. */
@@ -149,7 +180,7 @@ final class ResultHandOff<W> {
   boolean offer(ResultBatch batch) {
     lock.lock();
     try {
-      if (failure != null || consumerClosed || size == queue.length) {
+      if (failure != null || consumerClosed || size == limit) {
         return false;
       }
       queue[(head + size) % queue.length] = batch;
@@ -168,7 +199,7 @@ final class ResultHandOff<W> {
       if (failure != null || consumerClosed) {
         return Park.STOP;
       }
-      if (size < queue.length) {
+      if (size < limit) {
         return Park.RETRY;
       }
       parked.addLast(worker);

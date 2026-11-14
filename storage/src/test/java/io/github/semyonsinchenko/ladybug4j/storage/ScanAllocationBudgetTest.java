@@ -630,6 +630,72 @@ class ScanAllocationBudgetTest {
   }
 
   /**
+   * Change 124.12, design D5: the flat extend path - one bound node per bound batch, as {@code
+   * ScanRelTable} feeds it below the planner's flatten - allocates nothing per bound node once
+   * warm: the bound and output views are the vectors' reused shells, the batch reset touches only
+   * written validity, and the CSR headers come from the node window kept across bound batches.
+   */
+  @Test
+  @Timeout(300)
+  void oneNodeBoundBatchesAllocateNothingPerBoundNode() {
+    MemoryMetrics metrics = new MemoryMetrics();
+    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+    try (MidScaleFixtures.Opened opened = MidScaleFixtures.open();
+        MemoryScope scope = MemoryScope.create("csr-flat-budget", ScopeRole.WORKER)) {
+      RelTable knows = opened.relTable("KNOWS");
+      List<Integer> projection = List.of(0, 1, 2);
+      List<VectorLayout> layouts = new ArrayList<>();
+      layouts.add(VectorLayout.internalId());
+      layouts.add(VectorLayout.internalId());
+      layouts.add(Column.layoutOf(knows.columnType(2), "KNOWS", 2, knows.columnName(2)));
+      try (RelTableScanState scan =
+              knows.scan(
+                  opened.file().acquireReadSnapshot(),
+                  RelDirection.FWD,
+                  projection,
+                  governor,
+                  scope);
+          DataChunk bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+          DataChunk output = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+        ValueVector ids =
+            boundBatch(bound, knows.srcTableId(), new long[] {20_000}, governor, scope);
+        for (int slot = 0; slot < layouts.size(); slot++) {
+          output.setVector(
+              slot,
+              ValueVector.allocate(
+                  layouts.get(slot), output.capacity(), output.state(), governor, scope));
+        }
+        long[] children = new long[1];
+        int[] next = {0};
+        java.lang.foreign.MemorySegment offsets = ids.idOffsetData();
+        Runnable boundNode =
+            () -> {
+              // Ascending bound nodes, as a node scan feeds them, wrapping over a window of 2,048;
+              // the offset is written in place, so the test itself allocates nothing.
+              offsets.set(
+                  io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts.LE_LONG,
+                  0,
+                  20_000L + (next[0]++ & 2047));
+              scan.init(ids);
+              for (int produced = scan.next(output); produced >= 0; produced = scan.next(output)) {
+                children[0] += produced;
+              }
+            };
+        for (int i = 0; i < 4 * AllocationBudget.DEFAULT_WARMUP; i++) {
+          boundNode.run();
+        }
+        MemoryMetrics.Snapshot before = metrics.snapshot();
+        long bytes = AllocationBudget.bytesPerIteration(boundNode);
+        MemoryMetrics.Snapshot after = metrics.snapshot();
+        assertEquals(before.ownersAllocated(), after.ownersAllocated(), "native allocation");
+        assertEquals(before.arenasCreated(), after.arenasCreated(), "arena creation");
+        assertTrue(children[0] > 0, "the bound nodes have neighbours");
+        assertTrue(bytes <= 16, "a one-node bound batch allocated " + bytes + " bytes");
+      }
+    }
+  }
+
+  /**
    * Change 113, design I18: a CSR expansion with repeated absent relationship slots writes null
    * rows of the installed vectors within the same per-batch budget, independent of the row count,
    * with no native allocation per batch.

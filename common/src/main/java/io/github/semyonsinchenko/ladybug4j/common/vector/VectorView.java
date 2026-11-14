@@ -37,6 +37,13 @@ import java.lang.foreign.ValueLayout;
  * view, so the child views of a nested view stay valid only until another view of the same vector
  * is taken.
  *
+ * <p>Shells: a scalar batch vector (one owned by a {@link DataChunkState}) returns its own read
+ * shell from every {@link ValueVector#view()} and its own write shell from every {@link
+ * ValueVector#openWriteView}, refilled after the checks, so obtaining a view in steady state
+ * allocates nothing. A view therefore reflects the vector's state at the latest request: a caller
+ * that changes the vector's window, or requests another view of it, must not keep using an older
+ * one.
+ *
  * <p>Lifetime: borrow-only, for one batch. A view must not be stored beyond the batch, published to
  * another thread, or kept in generated or global state; the segments it carries are valid only
  * while the vector's leases are.
@@ -48,13 +55,14 @@ public final class VectorView {
 
   static final VectorView[] NO_CHILDREN = new VectorView[0];
 
-  private final int base;
-  private final int count;
-  private final MemorySegment data;
-  private final MemorySegment validity;
-  private final MemorySegment offsets;
-  private final MemorySegment tableIds;
-  private final MemorySegment idOffsets;
+  // Not final: a batch vector refills its own shell per request (change 124.12, design D2).
+  private int base;
+  private int count;
+  private MemorySegment data;
+  private MemorySegment validity;
+  private MemorySegment offsets;
+  private MemorySegment tableIds;
+  private MemorySegment idOffsets;
   private final NullTracking nulls;
   private final VectorView[] children;
 
@@ -77,6 +85,27 @@ public final class VectorView {
     this.idOffsets = idOffsets == null ? EMPTY : idOffsets;
     this.nulls = nulls;
     this.children = children;
+  }
+
+  /**
+   * Refills this shell with a scalar vector's current window and segments; the vector calls it
+   * after the checks that obtaining a view runs.
+   */
+  void refill(
+      int base,
+      int count,
+      MemorySegment data,
+      MemorySegment validity,
+      MemorySegment offsets,
+      MemorySegment tableIds,
+      MemorySegment idOffsets) {
+    this.base = base;
+    this.count = count;
+    this.data = data == null ? EMPTY : data;
+    this.validity = validity == null ? EMPTY : validity;
+    this.offsets = offsets == null ? EMPTY : offsets;
+    this.tableIds = tableIds == null ? EMPTY : tableIds;
+    this.idOffsets = idOffsets == null ? EMPTY : idOffsets;
   }
 
   /** The vector's physical layout. */
@@ -137,6 +166,8 @@ public final class VectorView {
 
   /** The Arrow-polarity validity bitmap; empty for non-nullable layouts. */
   public MemorySegment validity() {
+    // The caller may write the window's bits through the raw segment.
+    nulls.markWritten((long) base + count);
     return validity;
   }
 
@@ -253,6 +284,7 @@ public final class VectorView {
     long bit = (long) base + row;
     Validity.setValid(validity, bit);
     nulls.markValid(bit, bit + 1);
+    nulls.markWritten(bit + 1);
   }
 
   /**
@@ -265,6 +297,7 @@ public final class VectorView {
       long end = (long) base + count;
       Validity.fillRange(validity, base, end, true);
       nulls.markValid(base, end);
+      nulls.markWritten(end);
     }
   }
 

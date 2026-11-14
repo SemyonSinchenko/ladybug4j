@@ -17,8 +17,10 @@ import java.lang.foreign.MemorySegment;
  * {@code base + (position << k)} and accumulates Boolean results in a register. It reads every lane
  * of the range, so it runs only when that reads nothing a per-row loop would not: over an {@code
  * ALL} selection when the definition is total or no operand may hold a null, and over a {@code
- * BITMASK} selection only when the definition is total. Words without a selected lane are skipped;
- * the results of unselected lanes are discarded.
+ * BITMASK} selection only when the definition is total, and only when every bitmap it loads or
+ * stores a word at a time is padded through the range ({@link #wordsReadable}), so no helper inside
+ * the loop has an end-of-buffer path. Words without a selected lane are skipped; the results of
+ * unselected lanes are discarded.
  *
  * <p>Lifetime: stateless.
  */
@@ -52,6 +54,40 @@ final class KernelLoops {
     };
   }
 
+  /**
+   * Whether every bitmap the dense loop reads or writes a word at a time is padded through the
+   * loop's last position, so its word loads and stores need no end-of-buffer path (change 124.11,
+   * design D1): the validity of every unflat operand that may hold a null, the values of every
+   * unflat Boolean operand (bit {@code i} of {@code booleanOperands} for operand {@code i}), and in
+   * result mode the output's validity and Boolean values. Every bitmap the engine allocates passes;
+   * a foreign or sliced one may not, and its batch runs the per-row loops instead. Checked once per
+   * batch, before the loop.
+   */
+  static boolean wordsReadable(
+      Operand[] operands,
+      int booleanOperands,
+      SelectionVector selection,
+      VectorView out,
+      boolean booleanResult) {
+    int to = denseTo(selection);
+    for (int i = 0; i < operands.length; i++) {
+      Operand operand = operands[i];
+      if (operand.flat) {
+        continue;
+      }
+      long end = (long) operand.base + to;
+      if (operand.mayHaveNulls && !Validity.wordsReadable(operand.validity, end)) {
+        return false;
+      }
+      if ((booleanOperands >>> i & 1) != 0 && !Validity.wordsReadable(operand.data, end)) {
+        return false;
+      }
+    }
+    return out == null
+        || (Validity.wordsReadable(out.validity(), to)
+            && (!booleanResult || Validity.wordsReadable(out.data(), to)));
+  }
+
   /** The first position of a dense loop over {@code selection}. */
   static int denseFrom(SelectionVector selection) {
     return selection.form() == SelectionForm.ALL ? selection.start() : 0;
@@ -81,10 +117,11 @@ final class KernelLoops {
 
   /**
    * The 64 bits of a bitmap - validity or Boolean values - for the positions of word {@code word},
-   * starting at buffer bit {@code base + 64 * word}, which may be unaligned.
+   * starting at buffer bit {@code base + 64 * word}, which may be unaligned; {@link #wordsReadable}
+   * has proven the load in range.
    */
   static long word(MemorySegment bitmap, long base, int word) {
-    return Validity.loadWord(bitmap, base + ((long) word << 6));
+    return Validity.loadPaddedWord(bitmap, base + ((long) word << 6));
   }
 
   /** The validity bits of word {@code word}, or all ones when the operand has no nulls. */
@@ -93,10 +130,11 @@ final class KernelLoops {
   }
 
   /**
-   * Stores one word's results: in {@link #RESULT} mode the validity bits of its selected lanes when
-   * one is null (the output starts all valid) and its Boolean values when {@code values} is not
-   * {@code null}; in a filter mode the selected lanes whose result is a valid {@code true}. Returns
-   * the new indexed survivor count.
+   * Stores one word's results: in {@link #RESULT} mode the validity bits of its selected lanes and
+   * its Boolean values when {@code values} is not {@code null}; in a filter mode the selected lanes
+   * whose result is a valid {@code true}. Returns the new indexed survivor count. The validity word
+   * is stored even when every lane is valid: the output starts all valid, so the store changes
+   * nothing then, and the loop keeps no branch on whether a word holds a null.
    */
   static int finishWord(
       int mode,
@@ -112,11 +150,9 @@ final class KernelLoops {
       MemorySegment survivors) {
     switch (mode) {
       case RESULT -> {
-        if ((selected & ~valid) != 0) {
-          Validity.storeWord(validity, word, selected, valid);
-        }
+        Validity.storePaddedWord(validity, word, selected, valid);
         if (values != null) {
-          Validity.storeWord(values, word, selected, bits);
+          Validity.storePaddedWord(values, word, selected, bits);
         }
         return kept;
       }

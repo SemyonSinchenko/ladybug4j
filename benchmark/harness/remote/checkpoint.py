@@ -479,6 +479,11 @@ class Checkpoint(kit.Session):
         self.step("build-jmh-classes", gradle + ["jmhClasses"], 1800)
         if self.dry:
             return
+        self.build_trees()
+
+    def build_trees(self) -> None:
+        """Builds the bench jar of every tree of the profile from its tarball and records the
+        jars with HEAD's in trees.json."""
         trees = {}
         for label, commit in self.profile.get("trees", TREES).items():
             if self.profile_name == "checkpoint-b" and label != "b0":

@@ -7,12 +7,13 @@ import java.nio.file.Path;
 
 /**
  * Generates {@code BlockUnpack} at build time (change 124.9, design D8): one fully unrolled routine
- * per bit width and destination width that unpacks one fastpfor chunk of 32 values. The single
- * definition of the layout lives here: value {@code i} of a chunk occupies bits {@code [i * w, (i +
- * 1) * w)} of the chunk's little-endian 32-bit words, LSB first, so its first word, shift, and the
- * words it spans are constants of {@code (w, i)}. Each value is read with the narrowest load that
- * covers its bits - an int word, a long over two words, or a long and a third word - so no load
- * leaves the chunk's {@code 4 * w} bytes.
+ * per bit width and destination width that unpacks one fastpfor chunk of 32 values, in parts of
+ * {@link #PART_VALUES} values, or as one bulk copy when the width equals the destination width and
+ * the raw values are the chunk's bytes. The single definition of the layout lives here: value
+ * {@code i} of a chunk occupies bits {@code [i * w, (i + 1) * w)} of the chunk's little-endian
+ * 32-bit words, LSB first, so its first word, shift, and the words it spans are constants of {@code
+ * (w, i)}. Each value is read with the narrowest load that covers its bits - an int word, a long
+ * over two words, or a long and a third word - so no load leaves the chunk's {@code 4 * w} bytes.
  *
  * <p>The routines store the raw {@code w}-bit values; the codec applies its frame of reference and
  * sign handling afterwards. Destinations are 8-byte slots for every width and 4-byte slots for
@@ -21,6 +22,15 @@ import java.nio.file.Path;
 public final class BlockUnpackGenerator {
 
   private static final String PACKAGE = "io.github.semyonsinchenko.ladybug4j.storage";
+
+  /**
+   * The values one generated method unpacks (change 124.11, design D3). Every memory-segment access
+   * inlines a deep chain of checks, and C1's profiling tier fails on a whole 32-value routine of a
+   * wide width ("out of virtual registers in LIR generator"); the method then never reaches C2 and
+   * the JVM keeps a slow tier at random. A routine therefore calls four parts of 8 values, each at
+   * most 24 accesses: 8 stores and at most two loads per value.
+   */
+  static final int PART_VALUES = 8;
 
   private BlockUnpackGenerator() {}
 
@@ -95,15 +105,48 @@ public final class BlockUnpackGenerator {
   }
 
   private static void routine(StringBuilder out, int width, int dstWidth) {
-    out.append("\n  private static void unpack")
-        .append(width)
-        .append('x')
-        .append(dstWidth)
+    String name = "unpack" + width + "x" + dstWidth;
+    out.append("\n  private static void ")
+        .append(name)
+        .append(
+            "(\n      final MemorySegment page, final long chunk, final MemorySegment dst,"
+                + " final long at) {\n");
+    if (width == 8 * dstWidth) {
+      // The raw values are the chunk's bytes: little-endian words of the destination width.
+      out.append("    MemorySegment.copy(page, chunk, dst, at, ").append(4 * width).append(");\n");
+      out.append("  }\n");
+    } else {
+      for (int part = 0; part < 32 / PART_VALUES; part++) {
+        out.append("    ")
+            .append(name)
+            .append("part")
+            .append(part)
+            .append("(page, chunk, dst, at);\n");
+      }
+      out.append("  }\n");
+      for (int part = 0; part < 32 / PART_VALUES; part++) {
+        part(out, name, part, width, dstWidth);
+      }
+    }
+    if (width == 1 && dstWidth == 8) {
+      out.append("\n  /** The unsigned little-endian 32-bit word at {@code offset}. */\n");
+      out.append("  private static long int32(MemorySegment page, long offset) {\n");
+      out.append("    return page.get(NativeLayouts.LE_INT, offset) & 0xFFFFFFFFL;\n");
+      out.append("  }\n");
+    }
+  }
+
+  /** Values {@code [PART_VALUES * part, PART_VALUES * (part + 1))} of a routine's chunk. */
+  private static void part(StringBuilder out, String name, int part, int width, int dstWidth) {
+    out.append("\n  private static void ")
+        .append(name)
+        .append("part")
+        .append(part)
         .append(
             "(\n      final MemorySegment page, final long chunk, final MemorySegment dst,"
                 + " final long at) {\n");
     String mask = width == 64 ? "-1L" : "0x" + Long.toHexString((1L << width) - 1) + "L";
-    for (int i = 0; i < 32; i++) {
+    for (int i = PART_VALUES * part; i < PART_VALUES * (part + 1); i++) {
       long firstBit = (long) i * width;
       int word = (int) (firstBit >>> 5);
       int shift = (int) (firstBit & 31);
@@ -143,11 +186,5 @@ public final class BlockUnpackGenerator {
       }
     }
     out.append("  }\n");
-    if (width == 1 && dstWidth == 8) {
-      out.append("\n  /** The unsigned little-endian 32-bit word at {@code offset}. */\n");
-      out.append("  private static long int32(MemorySegment page, long offset) {\n");
-      out.append("    return page.get(NativeLayouts.LE_INT, offset) & 0xFFFFFFFFL;\n");
-      out.append("  }\n");
-    }
   }
 }

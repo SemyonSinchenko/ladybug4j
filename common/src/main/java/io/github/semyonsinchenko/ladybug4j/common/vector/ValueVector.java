@@ -65,6 +65,11 @@ public final class ValueVector implements AutoCloseable {
   // Final for every vector except independent child domains, which grow in place.
   private int capacity;
   private final DataChunkState state;
+
+  /** A batch vector's reused view shells (change 124.12, design D2); null until first requested. */
+  private VectorView readShell;
+
+  private VectorView writeShell;
   private final MemoryGovernor governor;
   private final MemoryMetrics metrics;
   private final MemoryScope scope;
@@ -327,7 +332,7 @@ public final class ValueVector implements AutoCloseable {
   private static long[] mainBytes(VectorLayout layout, int capacity) {
     return switch (layout.form()) {
       case FIXED_WIDTH, BOOLEAN ->
-          new long[] {VectorAllocators.allocationBytes(layout.domainDataBytes(capacity))};
+          new long[] {VectorAllocators.allocationBytes(layout.domainDataAllocationBytes(capacity))};
       case UTF8, LIST ->
           new long[] {VectorAllocators.allocationBytes(layout.domainOffsetBytes(capacity))};
       case INTERNAL_ID ->
@@ -356,7 +361,7 @@ public final class ValueVector implements AutoCloseable {
   }
 
   private static long validityBytes(VectorLayout layout, int capacity) {
-    return VectorAllocators.allocationBytes(layout.domainValidityBytes(capacity));
+    return VectorAllocators.allocationBytes(layout.domainValidityAllocationBytes(capacity));
   }
 
   private static long[] append(long[] sizes, long last) {
@@ -533,6 +538,7 @@ public final class ValueVector implements AutoCloseable {
       Validity.fillRange(vector.validity, 0, capacity, true);
       Validity.clearPublicationTail(vector.validity, capacity, vector.validity.byteSize() << 3);
       vector.nulls.allValidEnd = capacity;
+      vector.nulls.dirtyEnd = capacity;
     }
     return vector;
   }
@@ -670,7 +676,7 @@ public final class ValueVector implements AutoCloseable {
   private static long[] chunkNodeBytes(VectorLayout layout, int rows) {
     long[] main =
         switch (layout.form()) {
-          case FIXED_WIDTH, BOOLEAN -> new long[] {layout.domainDataBytes(rows)};
+          case FIXED_WIDTH, BOOLEAN -> new long[] {layout.domainDataAllocationBytes(rows)};
           case UTF8, LIST -> new long[] {layout.domainOffsetBytes(rows)};
           case INTERNAL_ID -> new long[] {layout.domainIdBytes(rows), layout.domainIdBytes(rows)};
           case DENSE_UNION ->
@@ -678,7 +684,7 @@ public final class ValueVector implements AutoCloseable {
           case FIXED_LIST, STRUCT -> new long[0];
           case UNSUPPORTED -> throw new AssertionError("unsupported layouts are rejected earlier");
         };
-    return layout.nullable() ? append(main, layout.domainValidityBytes(rows)) : main;
+    return layout.nullable() ? append(main, layout.domainValidityAllocationBytes(rows)) : main;
   }
 
   /**
@@ -1209,6 +1215,8 @@ public final class ValueVector implements AutoCloseable {
     if (!layout.nullable()) {
       throw new IllegalStateException("non-nullable layouts have no validity buffer");
     }
+    // A raw segment may be written anywhere; the next reset rewrites the whole buffer.
+    nulls.markWritten(Long.MAX_VALUE);
     return validity;
   }
 
@@ -1332,16 +1340,41 @@ public final class ValueVector implements AutoCloseable {
       }
       case UNSUPPORTED -> throw new AssertionError("unsupported layouts are never constructed");
     }
-    return new VectorView(
-        viewBase,
-        rows,
-        value,
-        validity,
-        offsets,
-        tableIds,
-        idOffsets,
-        nulls,
-        VectorView.NO_CHILDREN);
+    if (state == null) {
+      // Stores and child domains may be read by several workers: a fresh view each time.
+      return new VectorView(
+          viewBase,
+          rows,
+          value,
+          validity,
+          offsets,
+          tableIds,
+          idOffsets,
+          nulls,
+          VectorView.NO_CHILDREN);
+    }
+    VectorView shell = readWindow ? readShell : writeShell;
+    if (shell == null) {
+      shell =
+          new VectorView(
+              viewBase,
+              rows,
+              value,
+              validity,
+              offsets,
+              tableIds,
+              idOffsets,
+              nulls,
+              VectorView.NO_CHILDREN);
+      if (readWindow) {
+        readShell = shell;
+      } else {
+        writeShell = shell;
+      }
+    } else {
+      shell.refill(viewBase, rows, value, validity, offsets, tableIds, idOffsets);
+    }
+    return shell;
   }
 
   private VectorView checkedNestedView(
@@ -1467,7 +1500,7 @@ public final class ValueVector implements AutoCloseable {
   void clearValidityFrom(int rowCount) {
     if (layout.nullable()) {
       long fromBit = (long) base + rowCount;
-      Validity.clearPublicationTail(validity, fromBit, validity.byteSize() << 3);
+      clearValidityBits(fromBit);
       nulls.truncateValid(fromBit);
     }
     switch (layout.form()) {
@@ -1865,6 +1898,7 @@ public final class ValueVector implements AutoCloseable {
     long bit = (long) base + index;
     Validity.setValid(validity, bit);
     nulls.markValid(bit, bit + 1);
+    nulls.markWritten(bit + 1);
   }
 
   private void requireNullable() {
@@ -2010,6 +2044,7 @@ public final class ValueVector implements AutoCloseable {
               + capacity);
     }
     long firstBit = (long) base + fromRow;
+    nulls.markWritten(firstBit + rowCount);
     if (Validity.invertNativeNullMask(nativeNulls, sourceBit, validity, firstBit, rowCount)) {
       nulls.mayHaveNulls = true;
     } else {
@@ -2345,6 +2380,7 @@ public final class ValueVector implements AutoCloseable {
       validityLease = newLeases.get(main.length);
       validity = grown;
       nulls.markValid(oldCapacity, newCapacity);
+      nulls.markWritten(newCapacity);
     }
     capacity = newCapacity;
     metrics.recordCopy(CopyReason.GROW, copied);
@@ -2500,14 +2536,65 @@ public final class ValueVector implements AutoCloseable {
       throw new IllegalStateException(
           "a sliced vector shares its parent's buffers; reset the allocating vector instead");
     }
+    resetRows(capacity);
+    for (ValueVector child : children) {
+      child.resetForReuse();
+    }
+  }
+
+  /**
+   * The batch reset of {@link DataChunk#reset(int)}: like {@link #resetForReuse()} followed by
+   * clearing validity from {@code rowCount}, in time proportional to {@code rowCount} and to the
+   * validity bits written since the last reset (change 124.12, design D1) rather than to the
+   * capacity: bits {@code [0, rowCount)} become valid and every bit above is zero. Struct and
+   * fixed-list children are reset at the same rows; list and union children as {@link
+   * #resetForReuse()} does.
+   *
+   * @throws IllegalStateException for a slice
+   * @throws IndexOutOfBoundsException if {@code rowCount} is outside {@code [0, capacity]}
+   */
+  public void resetForBatch(int rowCount) {
+    ensureOpen();
+    if (rowCount < 0 || rowCount > capacity) {
+      throw new IndexOutOfBoundsException(
+          "batch reset of " + rowCount + " rows outside the capacity " + capacity);
+    }
+    if (slice) {
+      throw new IllegalStateException(
+          "a sliced vector shares its parent's buffers; reset the allocating vector instead");
+    }
+    resetRows(rowCount);
+    switch (layout.form()) {
+      case STRUCT -> {
+        for (ValueVector child : children) {
+          child.resetForBatch(rowCount);
+        }
+      }
+      case FIXED_LIST -> children[0].resetForBatch(rowCount * layout.listSize());
+      case LIST, DENSE_UNION -> {
+        for (ValueVector child : children) {
+          child.resetForReuse();
+        }
+      }
+      case BOOLEAN, FIXED_WIDTH, UTF8, INTERNAL_ID, UNSUPPORTED -> {}
+    }
+  }
+
+  /**
+   * Resets this vector's own window, validity and offsets: validity bits {@code [0, validRows)}
+   * valid and every bit above zero, the window empty. Only bits below the dirty end can be one, so
+   * the bits from {@code validRows} up to it are cleared and nothing above.
+   */
+  private void resetRows(int validRows) {
     base = 0;
     count = 0;
     if (layout.nullable()) {
-      Validity.fillRange(validity, 0, capacity, true);
-      Validity.clearPublicationTail(validity, capacity, validity.byteSize() << 3);
+      Validity.fillRange(validity, 0, validRows, true);
+      clearValidityBits(validRows);
+      nulls.dirtyEnd = validRows;
     }
     nulls.mayHaveNulls = false;
-    nulls.allValidEnd = capacity;
+    nulls.allValidEnd = validRows;
     switch (layout.form()) {
       case UTF8 -> {
         // The whole offsets buffer covers capacity + 1 entries; zeroing all of it allocates
@@ -2523,8 +2610,14 @@ public final class ValueVector implements AutoCloseable {
       }
       case BOOLEAN, FIXED_WIDTH, INTERNAL_ID, FIXED_LIST, STRUCT, UNSUPPORTED -> {}
     }
-    for (ValueVector child : children) {
-      child.resetForReuse();
+  }
+
+  /** Zeroes validity bits from {@code fromBit} up to the dirty end and lowers the dirty end. */
+  private void clearValidityBits(long fromBit) {
+    long end = Math.min(nulls.dirtyEnd, validity.byteSize() << 3);
+    if (fromBit < end) {
+      Validity.fillRange(validity, fromBit, end, false);
+      nulls.dirtyEnd = fromBit;
     }
   }
 

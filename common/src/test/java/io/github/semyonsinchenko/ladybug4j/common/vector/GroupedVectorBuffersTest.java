@@ -54,8 +54,9 @@ class GroupedVectorBuffersTest {
 
   private static long[] expectedMainBytes(VectorLayout layout, int capacity) {
     return switch (layout.form()) {
-      case FIXED_WIDTH, BOOLEAN ->
-          new long[] {VectorAllocators.allocationBytes(layout.dataBytes(capacity))};
+      case FIXED_WIDTH -> new long[] {VectorAllocators.allocationBytes(layout.dataBytes(capacity))};
+      // Bitmaps carry readable padding past their last bit (change 124.11, design D1).
+      case BOOLEAN -> new long[] {VectorAllocators.allocationBytes(Validity.paddedBytes(capacity))};
       case UTF8 -> new long[] {VectorAllocators.allocationBytes(layout.offsetBytes(capacity))};
       case INTERNAL_ID ->
           new long[] {
@@ -127,7 +128,7 @@ class GroupedVectorBuffersTest {
           if (layout.nullable()) {
             MemorySegment validity = vector.validitySegment();
             assertEquals(
-                VectorAllocators.allocationBytes(layout.validityBytes(capacity)),
+                VectorAllocators.allocationBytes(Validity.paddedBytes(capacity)),
                 validity.byteSize(),
                 label + " validity size");
             long bits = validity.byteSize() << 3;

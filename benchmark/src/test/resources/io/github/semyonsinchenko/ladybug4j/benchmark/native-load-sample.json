@@ -2,7 +2,7 @@
   "schema": "ladybug4j.load-result/1",
   "engine": "native",
   "engineVersion": "0.22.1",
-  "startedAt": "2026-11-13T14:14:55.697931Z",
+  "startedAt": "2026-11-14T11:26:10.597969Z",
   "settings": {
     "queries": "/var/home/sem/github/ladybug4j/benchmark/src/test/resources/io/github/semyonsinchenko/ladybug4j/benchmark/native-sample.queries.json",
     "modes": [
@@ -31,18 +31,18 @@
     "logicalCpus": 12,
     "cpus": null,
     "frequenciesKHz": {
-      "0": 2065822,
-      "1": 2562184,
-      "2": 3500000,
-      "3": 3499964,
-      "4": 2699243,
-      "5": 2700118,
-      "6": 2699539,
-      "7": 2699961,
-      "8": 2700775,
-      "9": 2699934,
-      "10": 2701126,
-      "11": 2700074
+      "0": 401111,
+      "1": 400199,
+      "2": 4299947,
+      "3": 3548805,
+      "4": 3216559,
+      "5": 1946989,
+      "6": 3296641,
+      "7": 3203273,
+      "8": 3205276,
+      "9": 3327043,
+      "10": 3276048,
+      "11": 3323214
     },
     "governors": {
       "0": "performance",
@@ -71,20 +71,20 @@
       "status": "ok",
       "diagnosticId": null,
       "message": null,
-      "measuredExecutions": 162,
-      "executionsPerSecond": 162.0,
-      "processCpuNanos": 1446233123,
-      "peakRssBytes": 150798336,
+      "measuredExecutions": 332,
+      "executionsPerSecond": 332.0,
+      "processCpuNanos": 1487750224,
+      "peakRssBytes": 150736896,
       "verificationNanos": [
-        996524944,
-        983680625
+        989632337,
+        990497177
       ],
       "windows": [
         {
           "startNanos": 0,
           "nanos": 1000000000,
-          "executions": 162,
-          "executionsPerSecond": 162.0
+          "executions": 332,
+          "executionsPerSecond": 332.0
         }
       ],
       "queries": [
@@ -95,14 +95,14 @@
           "message": null,
           "rows": 1,
           "unorderedChecksum": "d480970422b0517c",
-          "measuredExecutions": 81,
-          "executionsPerSecond": 81.0,
+          "measuredExecutions": 165,
+          "executionsPerSecond": 165.0,
           "latency": {
-            "medianNanos": 137129.0,
-            "p95Nanos": 476136,
-            "p99Nanos": 945764,
-            "p999Nanos": 945764,
-            "maxNanos": 945764
+            "medianNanos": 27721.0,
+            "p95Nanos": 121028,
+            "p99Nanos": 216840,
+            "p999Nanos": 228590,
+            "maxNanos": 228590
           }
         },
         {
@@ -112,14 +112,14 @@
           "message": null,
           "rows": 250,
           "unorderedChecksum": "7b3cf38a0f67a484",
-          "measuredExecutions": 81,
-          "executionsPerSecond": 81.0,
+          "measuredExecutions": 167,
+          "executionsPerSecond": 167.0,
           "latency": {
-            "medianNanos": 305665.0,
-            "p95Nanos": 822438,
-            "p99Nanos": 1089548,
-            "p999Nanos": 1089548,
-            "maxNanos": 1089548
+            "medianNanos": 88772.0,
+            "p95Nanos": 220790,
+            "p99Nanos": 389628,
+            "p999Nanos": 400031,
+            "maxNanos": 400031
           }
         }
       ]

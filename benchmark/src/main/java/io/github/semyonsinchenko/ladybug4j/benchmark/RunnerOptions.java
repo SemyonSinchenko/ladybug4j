@@ -165,8 +165,9 @@ record RunnerOptions(
                                  region.chunkBytes, join.chunkShift,
                                  join.hashPartitionBits, join.directDensity,
                                  join.directEnabled, aggregate.directorySlots,
-                                 codegen.tieredThreshold and
-                                 codegen.adaptiveBatchThreshold. The result
+                                 codegen.tieredThreshold,
+                                 codegen.adaptiveBatchThreshold and
+                                 scheduler.minMorselsPerWorker. The result
                                  file lists them under engineOptions.
         --help                   Print this help and exit.
 
@@ -192,7 +193,7 @@ record RunnerOptions(
       Each entry of queries, one per query and mode:
         name, mode, status, diagnosticId, message, rows, columnTypes, checksum,
         unorderedChecksum, orderStable, consistentAcrossModes, cold, warmup, warm,
-        codegen, c2, memory, series, phaseSplit, process
+        codegen, c2, memory, series, phaseSplit, process, jit
 
       status is ok, unsupported, failed, timeout or mismatch. cold and warmup list
       one entry per process. warm holds runs, medianNanos, p95Nanos, meanNanos and
@@ -217,8 +218,17 @@ record RunnerOptions(
       process lists one entry per process: voluntaryContextSwitches,
       involuntaryContextSwitches, minorPageFaults, majorPageFaults, peakThreads,
       safepoints and safepointNanos over the whole process, and the same counts
-      over the measured runs only under measured. On systems without these
+      over the measured runs only under measured. Context switches are added up
+      over all threads; threadsRead says how many. On systems without these
       counters they are null.
+
+      jit lists one entry per process, about the Java just-in-time compiler:
+      deoptimizationCount and the 20 most frequent deoptimizations (method,
+      reason, count); the 20 most compiled methods (method, count, and
+      topTierCount for the optimizing compiler); failureCount and up to 20
+      failures (method, message); and recompilationStorm, every method the
+      optimizing compiler compiled more than 10 times. A storm means that
+      method's speed in this process is not reliable.
 
       Load mode (--clients):
         One process per mode opens the database once. Each connection runs the

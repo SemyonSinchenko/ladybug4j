@@ -406,9 +406,9 @@ public final class SelectionVector implements AutoCloseable {
   /**
    * The read-only LSB-first words of a {@code BITMASK} selection, readable as little-endian int64:
    * domain bit {@code i} is bit {@code i & 63} of word {@code i >>> 6}, at bit offset zero. The
-   * segment holds at least {@code ceil(domainCount() / 64)} whole words, so word-sized and
-   * vector-sized loads inside it need no tail handling, and every bit at or above the domain is
-   * zero. Writes through it fail.
+   * segment holds at least {@code ceil(domainCount() / 64)} whole words and {@link
+   * Validity#PADDING_BYTES} bytes past them, so word-sized and vector-sized loads inside it need no
+   * tail handling, and every bit at or above the domain is zero. Writes through it fail.
    *
    * @throws IllegalStateException for other forms or a closed selection
    */
@@ -499,9 +499,12 @@ public final class SelectionVector implements AutoCloseable {
     installWritten(SelectionForm.INDEXED, count, rowDomain);
   }
 
-  /** The bytes a bitmask over {@code domainCount} rows occupies: whole little-endian words. */
+  /**
+   * The bytes a bitmask over {@code domainCount} rows occupies: whole little-endian words and
+   * {@link Validity#PADDING_BYTES} zero bytes past them, like every engine-allocated bitmap.
+   */
   static long bitmaskStorageBytes(int domainCount) {
-    return ((domainCount + 63L) >>> 6) << 3;
+    return (((domainCount + 63L) >>> 6) << 3) + Validity.PADDING_BYTES;
   }
 
   /**

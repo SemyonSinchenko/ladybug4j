@@ -216,6 +216,17 @@ public final class FactorizedTableScan implements PhysicalOperator {
       int index = cursor.getAndIncrement();
       return index < starts.length ? index : -1;
     }
+
+    /** The number of row ranges, plus the row of nulls of an empty optional accumulate. */
+    int morselCount() {
+      return starts.length + (nullRow.get() ? 1 : 0);
+    }
+  }
+
+  /** The row ranges of a one-chunk scan; a scan over several chunks hands out single rows. */
+  @Override
+  public int morselCount(ExecutionContext context) {
+    return chunks.length > 1 ? -1 : ((RowRanges) context.sharedState(id)).morselCount();
   }
 
   @Override

@@ -713,3 +713,36 @@ Vector, selection, and stage views SHALL expose only native memory segments, inc
 #### Scenario: No heap segment in main sources
 - **WHEN** the architecture test scans main sources
 - **THEN** `MemorySegment.ofArray` appears only in the documented boundary helpers
+
+### Requirement: Readable padding past the last bitmap word
+Validity bitmaps, Boolean value bitmaps, and selection bitmaps that the engine allocates SHALL have at least 8 readable bytes past the byte that holds their last bit. The padding SHALL be zero, SHALL be counted by the memory governor, and SHALL NOT change exported buffer lengths or the rule that unused validity tail bits are zero.
+
+#### Scenario: Word load at the last word
+- **WHEN** a 64-bit word is loaded at the last bit position of an engine-allocated validity bitmap
+- **THEN** the load reads within the allocation, and the bits past the last row are zero
+
+#### Scenario: Export unchanged
+- **WHEN** a padded validity buffer is exported through the Arrow C Data Interface
+- **THEN** the exported buffer length equals the unpadded length and no padding byte is visible
+
+### Requirement: Reset proportional to written rows
+A batch reset of a vector to `n` rows SHALL make validity bits `[0, n)` valid and every bit above zero while rewriting only bits below the larger of `n` and the end of the validity bits written since the last reset. Every path that may set a validity bit SHALL record how far it may have written. Offsets keep their full reset.
+
+#### Scenario: One-row batch
+- **WHEN** a nullable vector of capacity 2,048 has one row written and is reset for a batch of zero rows
+- **THEN** the reset rewrites only the validity bits below that row's end, and every validity bit of the buffer is zero afterwards
+
+#### Scenario: Unwritten vector
+- **WHEN** a vector whose validity no tracked path wrote since its last reset is reset again for zero rows
+- **THEN** no validity byte is written
+
+### Requirement: Reusable view shells
+Obtaining a view of a scalar batch vector (one owned by a chunk state) in steady state SHALL allocate no heap object: the vector SHALL refill and return its own read or write view shell, and SHALL run the generation, open-state and bounds checks on every request. Vectors without a chunk state (stores and child domains, which several workers may read) SHALL return a fresh view.
+
+#### Scenario: Repeated views
+- **WHEN** a warmed operator obtains views of the same vectors for many batches
+- **THEN** per-thread allocated heap bytes for the views are zero
+
+#### Scenario: View after a mutation
+- **WHEN** a vector's count or buffers change after a view was obtained
+- **THEN** the next view reflects the change and the checks run again

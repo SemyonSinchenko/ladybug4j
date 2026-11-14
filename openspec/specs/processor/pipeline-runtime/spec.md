@@ -1042,3 +1042,39 @@ Subquery queries outside the exclusions SHALL return the rows native `v0.22.1` r
 #### Scenario: Null correlated node
 - **WHEN** the capture whose subquery correlates on a node an optional match null-extended runs
 - **THEN** each null-extended row gets `false` and `0`, as native returns
+
+### Requirement: No object per bound node in extend
+Steady-state extend SHALL allocate no heap object per bound node and at most a documented constant per output batch, equal for full and one-row batches.
+
+#### Scenario: Low-degree expansion budget
+- **WHEN** an allocation-budget test extends many warmed bound batches whose nodes have out-degree one
+- **THEN** allocated heap bytes per bound node are zero and per batch stay within the documented constant
+
+### Requirement: One-worker dependency pipelines run on the coordinator
+A dependency pipeline whose resolved worker count is one SHALL run its worker on the coordinating thread without a scheduler submission, with the same worker context, memory credit, profile, cancellation checks, and deadline as a scheduler job. The streamed root pipeline, iterative pipelines, and pipelines whose coordinator is a scheduler thread SHALL keep their scheduler paths.
+
+#### Scenario: Hash-join build with one worker
+- **WHEN** a query's hash-join build pipeline resolves to one worker
+- **THEN** the build runs on the coordinating thread, no job is queued for it, and the query's result equals a run with the build on a scheduler thread
+
+#### Scenario: Cancellation during an inline run
+- **WHEN** an execution is cancelled while its coordinator runs a dependency pipeline inline
+- **THEN** the run stops between batches and the execution fails with `LBJ-processor-execution-cancelled`, with every credit and lease released
+
+### Requirement: Worker count from the exact morsel count
+A pipeline whose source reports its exact morsel count before the pipeline starts SHALL run `min(threads, ceil(morsels / M))` workers, at least one, with `M` the documented minimum of morsels per worker. A source that cannot report its count SHALL keep `min(threads, source parallelism)` workers.
+
+#### Scenario: Small source
+- **WHEN** a node scan of fewer than `M` morsels runs with four threads
+- **THEN** the pipeline runs one worker
+
+### Requirement: One scheduler implementation chosen by measurement
+The engine SHALL have exactly one scheduler implementation, a `ThreadPoolExecutor` with one shared queue, chosen by a recorded measurement against a work-stealing `ForkJoinPool` (change 124.14). It SHALL run a fixed number of named daemon worker threads with no compensation threads, and SHALL keep every bounded-wait, cancellation, first-error, interrupt, and shutdown guarantee of this capability. A replacement SHALL be measured against it before it is adopted.
+
+#### Scenario: Guarantees hold
+- **WHEN** the scheduler, saturation, shutdown, cancellation and interrupt tests run
+- **THEN** they pass against the kept implementation, and the scheduler never grows beyond its fixed thread count
+
+#### Scenario: Blocked threads
+- **WHEN** every worker thread of a three-thread scheduler is blocked and more jobs are queued
+- **THEN** no further thread starts, the queued jobs run in submission order once threads free up, and closing the scheduler cancels jobs still queued on the closing thread

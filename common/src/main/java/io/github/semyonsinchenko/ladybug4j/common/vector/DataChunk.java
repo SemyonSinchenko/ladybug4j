@@ -306,16 +306,15 @@ public final class DataChunk implements AutoCloseable {
       if (vector == null) {
         continue;
       }
-      vector.resetForReuse();
+      // Validity bits [0, rowCount) become valid and every bit above is zero, so the publication
+      // tail above the exposed rows is clean; the cost follows rowCount and the bits written since
+      // the last reset, not the capacity. A producer that later widens the window past rowCount
+      // must write those validity bits (VectorView.fillAllValid, for example); otherwise
+      // publication reports possible nulls. Struct and fixed-list children reset at the same rows.
+      vector.resetForBatch(rowCount);
       // The batch declares the vector's logical window for the next batch, so publication exposes
       // exactly the declared rows without a per-producer declaration step.
       vector.setBaseAndCount(0, rowCount);
-      // The vector-level reset only guarantees a clean tail above the vector capacity; the batch
-      // knows the exposed row count, so the publication tail above it is cleared here as well.
-      // A producer that later widens the window past rowCount must write those validity bits
-      // (VectorView.fillAllValid, for example); otherwise publication reports possible nulls.
-      // Struct and fixed-list children are cleared at the same rows; see clearValidityFrom.
-      vector.clearValidityFrom(rowCount);
     }
   }
 

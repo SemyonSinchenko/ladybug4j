@@ -298,15 +298,16 @@ class RunnerArgumentsTest {
   // Measurement-only engine options (change 124.10, design D4)
 
   private static final Map<String, List<String>> ENGINE_OPTION_VALUES =
-      Map.of(
-          "region.chunkBytes", List.of("1048576", "4194304"),
-          "join.chunkShift", List.of("12", "7"),
-          "join.hashPartitionBits", List.of("6", "9"),
-          "join.directDensity", List.of("8", "0"),
-          "join.directEnabled", List.of("false", "no"),
-          "aggregate.directorySlots", List.of("1024", "1000"),
-          "codegen.tieredThreshold", List.of("10", "-1"),
-          "codegen.adaptiveBatchThreshold", List.of("100000", "0"));
+      Map.ofEntries(
+          Map.entry("region.chunkBytes", List.of("1048576", "4194304")),
+          Map.entry("join.chunkShift", List.of("12", "7")),
+          Map.entry("join.hashPartitionBits", List.of("6", "9")),
+          Map.entry("join.directDensity", List.of("8", "0")),
+          Map.entry("join.directEnabled", List.of("false", "no")),
+          Map.entry("aggregate.directorySlots", List.of("1024", "1000")),
+          Map.entry("codegen.tieredThreshold", List.of("10", "-1")),
+          Map.entry("codegen.adaptiveBatchThreshold", List.of("100000", "0")),
+          Map.entry("scheduler.minMorselsPerWorker", List.of("8", "0")));
 
   @Test
   void everyAllowedEngineOptionIsAcceptedInArgumentOrder() throws IOException {

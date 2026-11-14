@@ -150,18 +150,43 @@ class BenchmarkWorkerTest {
     assertTrue(number(process.get("safepointNanos")) >= 0, process.toString());
     Map<String, Object> measured = map(process.get("measured"));
     assertTrue(number(measured.get("safepoints")) <= number(process.get("safepoints")));
-    if (Files.exists(ProcessFacts.PROC_STATUS)) {
-      for (String counter :
-          List.of(
-              "voluntaryContextSwitches",
-              "involuntaryContextSwitches",
-              "minorPageFaults",
-              "majorPageFaults")) {
+    if (Files.isDirectory(ProcessFacts.PROC_TASKS)) {
+      // Switches are summed per live thread, so a thread that ended after the measured runs may
+      // leave the measured sum above the fork's; page faults are process-wide and monotonic.
+      for (String counter : List.of("voluntaryContextSwitches", "involuntaryContextSwitches")) {
+        assertTrue(number(process.get(counter)) >= 0, counter);
+        assertTrue(number(measured.get(counter)) >= 0, counter);
+      }
+      for (String counter : List.of("minorPageFaults", "majorPageFaults")) {
         assertTrue(number(process.get(counter)) >= 0, counter);
         assertTrue(number(measured.get(counter)) <= number(process.get(counter)), counter);
       }
       assertTrue(number(process.get("minorPageFaults")) > 0, process.toString());
+      assertTrue(number(process.get("threadsRead")) > 1, "the engine's threads too: " + process);
     }
+  }
+
+  @Test
+  void jitFactsListTheForksCompilations() {
+    Map<String, Object> outcome =
+        BenchmarkWorker.run(quick(FILTER, CodegenOptions.Mode.INTERPRETED), null);
+    Map<String, Object> jit = map(outcome.get("jit"));
+    assertEquals(
+        List.of(
+            "deoptimizationCount",
+            "deoptimizations",
+            "compilations",
+            "failureCount",
+            "failures",
+            "recompilationStorm"),
+        List.copyOf(jit.keySet()));
+    List<?> compilations = (List<?>) jit.get("compilations");
+    assertFalse(compilations.isEmpty(), jit.toString());
+    assertTrue(compilations.size() <= JitFacts.LISTED);
+    Map<String, Object> top = map(compilations.getFirst());
+    assertTrue(((String) top.get("method")).contains("::"), top.toString());
+    assertTrue(number(top.get("count")) >= number(top.get("topTierCount")));
+    assertTrue(number(jit.get("deoptimizationCount")) >= 0);
   }
 
   @Test
@@ -228,7 +253,13 @@ class BenchmarkWorkerTest {
             true,
             1L << 30,
             0,
-            Map.of("region.chunkBytes", "1048576", "codegen.adaptiveBatchThreshold", "1000"));
+            Map.of(
+                "region.chunkBytes",
+                "1048576",
+                "codegen.adaptiveBatchThreshold",
+                "1000",
+                "scheduler.minMorselsPerWorker",
+                "8"));
     assertEquals(1L << 20, options.execution().regionSettings().chunkBytes());
     // The default size threshold and cap of the effective limit, here the 1 GiB budget.
     ExecutionRegion.Settings defaults = ExecutionRegion.Settings.defaults(1L << 30);
@@ -236,6 +267,7 @@ class BenchmarkWorkerTest {
         defaults.sizeThresholdBytes(), options.execution().regionSettings().sizeThresholdBytes());
     assertEquals(defaults.capBytes(), options.execution().regionSettings().capBytes());
     assertEquals(1000, options.codegen().adaptiveBatchThreshold());
+    assertEquals(8, options.execution().minMorselsPerWorker());
     assertEquals(2, options.execution().maxThreads(), "applied after the thread count");
     Map<String, Object> outcome =
         BenchmarkWorker.run(

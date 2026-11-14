@@ -371,10 +371,20 @@ public final class InterpreterKernelGenerator {
       nulls.append(i == 0 ? "" : " || ").append("o").append(i).append(".mayHaveNulls");
       operands.append("o").append(i).append(", ");
     }
+    int booleanOperands = 0;
+    for (int i = 0; i < arity; i++) {
+      if (descriptor.inputTypes().get(i) == PhysicalTypeId.BOOL) {
+        booleanOperands |= 1 << i;
+      }
+    }
     // Every dense loop reads the first operand unflat.
     out.append("    if (!o0.flat\n        && KernelLoops.dense(selection, TOTAL, ")
         .append(nulls)
-        .append(", out)) {\n");
+        .append(", out)\n        && KernelLoops.wordsReadable(operands, ")
+        .append(booleanOperands)
+        .append(", selection, out, ")
+        .append(descriptor.outputType() == PhysicalTypeId.BOOL)
+        .append(")) {\n");
     String arguments =
         "("
             + operands

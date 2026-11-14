@@ -482,6 +482,7 @@ public final class BenchmarkRunner {
       entry.put("series", perFork(forks, "series"));
       entry.put("phaseSplit", perFork(forks, "phaseSplit"));
       entry.put("process", perFork(forks, "process"));
+      entry.put("jit", perFork(forks, "jit"));
       if (status.equals("ok")) {
         List<Long> times = new ArrayList<>();
         for (Map<String, Object> fork : forks) {
@@ -540,6 +541,7 @@ public final class BenchmarkRunner {
       entry.put("series", null);
       entry.put("phaseSplit", null);
       entry.put("process", null);
+      entry.put("jit", null);
       return entry;
     }
 

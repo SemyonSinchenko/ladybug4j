@@ -139,6 +139,9 @@ final class TestPlans {
     final Events events;
     boolean ids;
 
+    /** The exact morsel count the source reports, or -1 for a source that cannot count. */
+    int reportedMorsels = -1;
+
     NumberSource(
         int id,
         int batches,
@@ -189,6 +192,11 @@ final class TestPlans {
     @Override
     public boolean isSource() {
       return true;
+    }
+
+    @Override
+    public int morselCount(ExecutionContext context) {
+      return reportedMorsels;
     }
 
     @Override

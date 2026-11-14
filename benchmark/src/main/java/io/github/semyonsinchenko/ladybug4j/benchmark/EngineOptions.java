@@ -28,7 +28,8 @@ final class EngineOptions {
           "join.directEnabled",
           "aggregate.directorySlots",
           "codegen.tieredThreshold",
-          "codegen.adaptiveBatchThreshold");
+          "codegen.adaptiveBatchThreshold",
+          "scheduler.minMorselsPerWorker");
 
   private EngineOptions() {}
 
@@ -97,6 +98,8 @@ final class EngineOptions {
         case "codegen.tieredThreshold" -> codegen = withTieredThreshold(codegen, intValue(value));
         case "codegen.adaptiveBatchThreshold" ->
             codegen = codegen.withAdaptiveBatchThreshold(intValue(value));
+        case "scheduler.minMorselsPerWorker" ->
+            execution = execution.withMinMorselsPerWorker(intValue(value));
         default -> throw new IllegalArgumentException("unknown engine option " + entry.getKey());
       }
     }
@@ -116,7 +119,8 @@ final class EngineOptions {
         execution.aggregateDirectorySlots(),
         execution.singleWorkerPipelines(),
         execution.executionRegion(),
-        execution.regionSettings());
+        execution.regionSettings(),
+        execution.minMorselsPerWorker());
   }
 
   private static CodegenOptions withTieredThreshold(CodegenOptions codegen, int threshold) {

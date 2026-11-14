@@ -406,7 +406,16 @@ class GraphValueCompatibilityTest {
    */
   @Test
   void singleLabelNodeValuesAcrossResultBatches() {
-    int batches = assertCaptured("node-p", "MATCH (n:P) RETURN n", true);
+    // One morsel per worker: several workers stream the small table in several batches.
+    DatabaseOptions options =
+        DatabaseOptions.defaults()
+            .withExecution(ExecutionOptions.withThreads(4).withMinMorselsPerWorker(1));
+    int batches;
+    try (Database workers =
+            Database.open(ROOT.resolve("graph-values-db/graph-values-db"), options);
+        Connection through = workers.connect()) {
+      batches = assertCaptured(through, "node-p", "MATCH (n:P) RETURN n", true);
+    }
     assertTrue(batches > 1, "MATCH (n:P) RETURN n crossed " + batches + " result batch(es)");
   }
 

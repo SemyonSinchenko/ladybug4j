@@ -595,7 +595,7 @@ The node-scan fixtures SHALL contain columns of all five timestamp types written
 - **THEN** it fails if any timestamp type lacks a bit-packed segment with a frame of reference, a constant segment, nulls in a bit-packed segment, or a value before the epoch; if `TIMESTAMP` lacks an uncompressed segment; or if no chunked group can be skipped by a timestamp window
 
 ### Requirement: Block bit-unpacking
-Integer bit-packed segments SHALL decode full 32-value chunks with per-width unpack routines generated at build time from one definition, and SHALL use the per-value path only at page edges. Decoded values SHALL equal the per-value decoder and the native oracle for every bit width, frame-of-reference offset, sign, and edge position.
+Integer bit-packed segments SHALL decode full 32-value chunks with per-width unpack routines generated at build time from one definition, and SHALL use the per-value path only at page edges. Decoded values SHALL equal the per-value decoder and the native oracle for every bit width, frame-of-reference offset, sign, and edge position. Every generated routine SHALL compile at every JIT tier: a routine unpacks its chunk in parts of at most 8 values per generated method, or as one bulk copy where the raw values are the chunk's bytes, and a test SHALL fail when any routine's compilation fails at the C1 profiling tier.
 
 #### Scenario: Every width agrees
 - **WHEN** random chunks of every bit width from 1 to 64, with and without frame-of-reference offsets and negative values, are decoded through the block and the per-value paths
@@ -604,3 +604,7 @@ Integer bit-packed segments SHALL decode full 32-value chunks with per-width unp
 #### Scenario: Fixtures still match
 - **WHEN** the native node-scan and CSR fixtures are scanned
 - **THEN** every decoded value equals the native oracle's
+
+#### Scenario: Every routine compiles at the profiling tier
+- **WHEN** a fresh JVM whose top JIT tier is C1's profiling tier calls every unpack routine often enough to compile it
+- **THEN** no compilation of an unpack routine fails

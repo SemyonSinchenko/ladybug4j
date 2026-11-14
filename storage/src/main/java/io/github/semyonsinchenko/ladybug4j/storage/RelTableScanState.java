@@ -120,6 +120,21 @@ public final class RelTableScanState implements RelTableScan {
   private int headerFrom;
   private int headerTo;
 
+  // Raw CSR headers of the nodes [nodeWindowFirst, nodeWindowFirst + nodeWindowCount) of
+  // nodeWindowGroup, kept across bound batches (change 124.12, design D4): a flat extend serves
+  // one bound node per batch, usually in ascending offset order, so one decoded window serves the
+  // following nodes. nodeWindowEnds[k] is the end of node nodeWindowFirst + k - 1 (the start of
+  // node nodeWindowFirst + k). Entries are validated when a node is served, as before, so a
+  // corrupt header of a node the query never serves still fails nothing.
+  static final int NODE_WINDOW_MIN = 16;
+  private static final int NODE_WINDOW_MAX = 256;
+  private final long[] nodeWindowEnds = new long[NODE_WINDOW_MAX + 1];
+  private final long[] nodeWindowLengths = new long[NODE_WINDOW_MAX];
+  private CsrGroup nodeWindowGroup;
+  private int nodeWindowFirst;
+  private int nodeWindowCount;
+  private int nodeWindowSize = NODE_WINDOW_MIN;
+
   // Header columns of headerColumnsGroup and projected columns of columnsGroup. Each group field is
   // set only after its columns opened and validated, so a failed open is never treated as cached.
   private CsrGroup headerColumnsGroup;
@@ -603,6 +618,14 @@ public final class RelTableScanState implements RelTableScan {
     }
     // The cached window is published only after every entry validated.
     headerGroup = null;
+    if (to - from == 1) {
+      singleHeader(group, from);
+      ensureRowScratch(1);
+      headerGroup = group;
+      headerFrom = from;
+      headerTo = to;
+      return;
+    }
     int firstNode = nodeInGroup(from);
     int lastHeader = Math.min(nodeInGroup(to - 1), headerCount - 1);
     long span = (long) lastHeader - firstNode + 1;
@@ -629,6 +652,59 @@ public final class RelTableScanState implements RelTableScan {
     headerGroup = group;
     headerFrom = from;
     headerTo = to;
+  }
+
+  /** The header of a one-parent bound batch, from the node window kept across batches. */
+  private void singleHeader(CsrGroup group, int parent) {
+    int node = nodeInGroup(parent);
+    if (node >= headerCount) {
+      parentStart[0] = 0;
+      parentLength[0] = 0;
+      return;
+    }
+    if (nodeWindowGroup != group
+        || node < nodeWindowFirst
+        || node >= nodeWindowFirst + nodeWindowCount) {
+      decodeNodeWindow(group, node);
+    }
+    int k = node - nodeWindowFirst;
+    publishHeader(0, node, nodeWindowEnds[k], nodeWindowEnds[k + 1], nodeWindowLengths[k]);
+  }
+
+  /**
+   * Decodes the raw headers of a window of nodes from {@code node}. The window doubles, up to
+   * {@link #NODE_WINDOW_MAX}, while each miss lands just past the previous window (a dense
+   * ascending walk), and falls back to {@link #NODE_WINDOW_MIN} after a jump, so sparse bound nodes
+   * do not decode headers they never use.
+   */
+  private void decodeNodeWindow(CsrGroup group, int node) {
+    boolean ahead =
+        nodeWindowGroup == group
+            && node >= nodeWindowFirst + nodeWindowCount
+            && node < nodeWindowFirst + 2L * nodeWindowCount;
+    nodeWindowSize = ahead ? Math.min(NODE_WINDOW_MAX, nodeWindowSize * 2) : NODE_WINDOW_MIN;
+    nodeWindowGroup = null;
+    int nodes = Math.min(nodeWindowSize, headerCount - node);
+    MemorySegment offsets =
+        scratch.segment(DecodeScratch.HEADER_OFFSETS, (long) (BATCH_CAPACITY + 1) * 8);
+    MemorySegment lengths =
+        scratch.segment(DecodeScratch.HEADER_LENGTHS, (long) BATCH_CAPACITY * 8);
+    if (node == 0) {
+      offsets.set(NativeLayouts.LE_LONG, 0, 0L);
+      offsetColumn.decodeTo(0, nodes, offsets, 8, 8);
+    } else {
+      offsetColumn.decodeTo(node - 1L, nodes + 1, offsets, 0, 8);
+    }
+    lengthColumn.decodeTo(node, nodes, lengths, 0, 8);
+    for (int k = 0; k <= nodes; k++) {
+      nodeWindowEnds[k] = offsets.get(NativeLayouts.LE_LONG, (long) k * 8);
+    }
+    for (int k = 0; k < nodes; k++) {
+      nodeWindowLengths[k] = lengths.get(NativeLayouts.LE_LONG, (long) k * 8);
+    }
+    nodeWindowFirst = node;
+    nodeWindowCount = nodes;
+    nodeWindowGroup = group;
   }
 
   private void decodeDenseHeaders(int from, int to, int firstNode, int lastHeader) {

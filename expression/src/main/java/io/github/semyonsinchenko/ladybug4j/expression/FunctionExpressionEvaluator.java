@@ -149,7 +149,8 @@ final class FunctionExpressionEvaluator implements ExpressionEvaluator {
   public void evaluate() {
     int lastPosition = evaluateChildren();
     SelectionVector selection = result.state().selection();
-    result.resetForReuse();
+    // Only the result rows are made valid: the reset costs the rows, not the capacity.
+    result.resetForBatch(lastPosition + 1);
     result.setBaseAndCount(0, lastPosition + 1);
     VectorView out = result.openWriteView(0, result.count());
     try {
