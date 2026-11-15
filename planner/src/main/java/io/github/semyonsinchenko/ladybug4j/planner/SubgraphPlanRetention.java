@@ -50,7 +50,7 @@ public interface SubgraphPlanRetention {
 
   /**
    * Whether the enumerator offers worst-case optimal intersections. Cost-based enumeration does not
-   * until the processor executes an intersection (change 147): native would choose them, but a
+   * until the processor executes an intersection (change 141): native would choose them, but a
    * chosen intersection would leave the query unsupported where its hash-join closure runs.
    */
   default boolean offersIntersections() {

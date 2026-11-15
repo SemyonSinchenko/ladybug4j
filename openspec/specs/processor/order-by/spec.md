@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Executes Cypher `ORDER BY`, with and without `SKIP` and `LIMIT`, as a native-shaped full sort or a bounded top-k. It has native `v0.22.1` key ordering, an explicit tie contract, and Arrow-shaped state that change 140 can spill without redesign.
+Executes Cypher `ORDER BY`, with and without `SKIP` and `LIMIT`, as a native-shaped full sort or a bounded top-k. It has native `v0.22.1` key ordering, an explicit tie contract, and Arrow-shaped state that change 139 can spill without redesign.
 
 ## Requirements
 

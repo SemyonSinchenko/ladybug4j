@@ -1,6 +1,6 @@
 # Proposal
 
-Depends on: 144-add-shortest-paths.
+Depends on: 156-add-shortest-paths.
 
 Status: deferred. Not in the order table since the 2026-10-31 replan; the graph-algorithm
 layer, the graph layout view and the Valhalla spike wait for a maintainer decision. The
@@ -12,7 +12,7 @@ scheduled again.
 Native variable-length paths, shortest paths, and the graph algorithms all run on one
 frontier-based framework (`src/function/gds`): frontiers, morsel dispatch over CSR,
 and per-node state. Building it once, under the memory manager, serves Cypher parity
-(changes 111–114 and 136–144) and algorithms (changes 202–203).
+(changes 111–114 and 154–156) and algorithms (changes 202–203).
 
 ## What Changes
 
@@ -28,7 +28,7 @@ and per-node state. Building it once, under the memory manager, serves Cypher pa
 
 ## Non-goals
 
-Exposing any Cypher feature or algorithm (changes 111–117 and 136–203).
+Exposing any Cypher feature or algorithm (changes 111–117 and 154–203).
 
 ## Capabilities
 

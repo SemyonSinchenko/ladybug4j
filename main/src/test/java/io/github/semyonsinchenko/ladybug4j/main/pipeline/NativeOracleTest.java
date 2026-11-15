@@ -353,7 +353,7 @@ class NativeOracleTest {
   void anAggregateQueryExecutesAndAnIntersectionStillFailsAtMapping() {
     PhysicalPlan q12 = fixture.map(PipelineFixture.benchmarkQuery(12));
     assertEquals(List.of(List.of("0")), render(fixture.executeInAllModes(q12, 4)));
-    // Cost-based join order offers no intersection until change 147, so q30 closes its triangle
+    // Cost-based join order offers no intersection until change 141, so q30 closes its triangle
     // through a hash join and runs; the LDBC compatibility suite compares it with native.
     PhysicalPlan q30 = fixture.map(PipelineFixture.benchmarkQuery(30));
     assertEquals(1, render(fixture.executeInAllModes(q30, 4)).size());

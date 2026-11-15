@@ -622,7 +622,7 @@ final class ExpressionBinder {
 
   /**
    * Native {@code CostFunction::rewriteFunc}: only a weighted shortest path defines the cost of a
-   * recursive relationship, and shortest paths arrive with change 144, so every recursive
+   * recursive relationship, and shortest paths arrive with change 156, so every recursive
    * relationship gets native's message. A named path argument reaches an unchecked cast natively
    * and is unsupported.
    */
@@ -887,7 +887,7 @@ final class ExpressionBinder {
    * Native's cast function {@code TIMESTAMP(STRING)}: a STRING constant folds at bind time through
    * native's parser, which ignores a UTC offset for {@code TIMESTAMP}, into a literal named by the
    * call; a null constant folds to a null {@code TIMESTAMP}. Any other argument is a run-time
-   * string cast, which change 126 owns.
+   * string cast, which change 145 owns.
    */
   private BoundExpression bindTimestampFunction(
       FunctionOverload overload, List<BoundExpression> children, ParsedFunctionExpression parsed) {

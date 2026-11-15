@@ -1,0 +1,9 @@
+PROFILE          MATCH (c:Comment)         WHERE c.content CONTAINS "World War II" AND c.length > 1000         RETURN COUNT(c.ID) AS long_comment_count;
+PROFILE          MATCH (p:Person)-[:knows]->(p2:Person)-[:studyAt]->(o:Organisation)               -[:organisationIsLocatedIn]->(l:Place)         WHERE l.name = "Tallinn" AND p.lastName = "Johansson"         RETURN p.ID, p.firstName, p.lastName;
+PROFILE          MATCH (c:Comment)         WHERE c.content CONTAINS "World War II" AND c.length > 1000         RETURN COUNT(c.ID) AS long_comment_count;
+PROFILE          MATCH (p:Person)-[:knows]->(p2:Person)-[:studyAt]->(o:Organisation)               -[:organisationIsLocatedIn]->(l:Place)         WHERE l.name = "Tallinn" AND p.lastName = "Johansson"         RETURN p.ID, p.firstName, p.lastName;
+CALL table_info('Person') RETURN *;
+CALL table_info('Place') RETURN *;
+CALL table_info('Organisation') RETURN *;
+CALL table_info('Tag') RETURN *;
+CALL show_indexes() RETURN *;

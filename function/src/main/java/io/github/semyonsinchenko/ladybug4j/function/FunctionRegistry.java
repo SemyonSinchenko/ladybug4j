@@ -339,7 +339,7 @@ public final class FunctionRegistry {
     register(descriptors, new FunctionDescriptor("DATE", FunctionKind.SCALAR, List.of(toDate)));
     // Native CastToTimestampFunction: the cast function TIMESTAMP(STRING). It has no kernel: the
     // binder folds a string constant through TimestampText (change 124), and any other argument is
-    // a run-time string cast, which change 126 owns.
+    // a run-time string cast, which change 145 owns.
     register(
         descriptors,
         new FunctionDescriptor(

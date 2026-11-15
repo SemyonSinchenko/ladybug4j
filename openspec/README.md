@@ -6,7 +6,7 @@ Parity is claimed in versioned tranches through `support-matrix.json`, never as 
 
 History: stages 01–21 (archived) built the baseline under an earlier plan whose acceptance target was the 30-query LDBC workload from `prrao87/graph-benchmark-ldbc`. That workload remains a useful regression and profiling set (`benchmark/harness/workload/`), but it is no longer the acceptance target or a go/no-go gate. The former stages 22–24 (benchmark operators, Java shell with seeded fuzzing, go/no-go benchmark) were withdrawn on 2026-10-28; their content is redistributed over the changes below, and their text remains in git history only.
 
-The order was replanned on 2026-10-31, after change 45 (breadth before tuning), and again on 2026-11-01, after change 47.1. The second replan makes code generation the project's research thesis instead of a late optimization phase. It also renumbers every active draft into the range 100–151 in execution order, and the deferred drafts into 200–205. Archived documents still cite the former numbers; the order table lists them in its “Former” column. On 2026-11-03, after change 104.7 mapped data scale and concurrency (its `design.md`), the maintainer moved the analytic query features forward, right after the code-generation foundation, and renumbered every later draft in execution order into 108–152 (option C of that decision). Documents written before then cite those numbers; the order table lists them in its “Until 2026-11-03” column. The flow is now:
+The order was replanned on 2026-10-31, after change 45 (breadth before tuning), and again on 2026-11-01, after change 47.1. The second replan makes code generation the project's research thesis instead of a late optimization phase. It also renumbers every active draft into the range 100–151 in execution order, and the deferred drafts into 200–205. Archived documents still cite the former numbers; the order table lists them in its “Former” column. On 2026-11-03, after change 104.7 mapped data scale and concurrency (its `design.md`), the maintainer moved the analytic query features forward, right after the code-generation foundation, and renumbered every later draft in execution order into 108–152 (option C of that decision). Documents written before then cite those numbers; the order table lists them in its “Until 2026-11-03” column. On 2026-11-15, after the third performance checkpoint (change 124.15), the maintainer put the runtime model first (milestone M6a): first the fixes of that checkpoint's findings (the kit, scans and plans, workers, extend, allocation and fixed costs, memory checks and JIT, strings, generated stages, generated hash, aggregate and top-k stages) and the fourth checkpoint that measures them, then the rest of the runtime model (spilling, intersect, factorized accumulate, the planning-time budget), and only then further data types, functions, paths and algorithms; every active draft was renumbered from 125 in execution order. The order table lists the numbers before that in its “Until 2026-11-15” column. The flow is now:
 1. measure and decide: a temporal workload with a native baseline, the execution-model spike, and the scale and concurrency map;
 2. the code-generation foundation: one kernel definition for both backends, adaptive compilation;
 3. analytic query coverage: nested values, lists, variable-length paths, STRUCT, MAP, UNION, node, relationship and path values, `WITH`, `OPTIONAL MATCH`, `EXISTS` and `COUNT` subqueries with pattern expressions, and `id()`;
@@ -22,7 +22,7 @@ Generated-stage coverage is frozen from change 100 until change 105 lands; from 
 ## Research thesis
 
 Ladybug4j tests one claim, in two halves, against native Ladybug `v0.22.1` on the same machine and data:
-1. **Parity:** the same performance class on join-heavy graph workloads (the change 47 LDBC regression set). Change 149 fixes the numeric target before it measures.
+1. **Parity:** the same performance class on join-heavy graph workloads (the change 47 LDBC regression set). Change 159 fixes the numeric target before it measures.
 2. **Advantage:** faster on predicate-heavy and temporal graphs (the change 103 workload). Three mechanisms are candidates:
    - fused generated kernels for arithmetic, decimal and temporal predicates;
    - kernels inside CSR extend, plus a time-ordered rebuilt adjacency;
@@ -37,9 +37,9 @@ Change 103 verifies them at the tag and measures native first. A rejected hypoth
 
 Gates decide what is kept:
 - change 104: micro crossover map and kill criteria;
-- change 127: end-to-end scan predicates;
-- change 137: temporal thesis, with an ablation that attributes each gain to code generation, the data structure or the algorithm;
-- change 149: LDBC parity.
+- change 146: end-to-end scan predicates;
+- change 155: temporal thesis, with an ablation that attributes each gain to code generation, the data structure or the algorithm;
+- change 159: LDBC parity.
 
 Each gate records its numbers and exact scope in its own `design.md`. The maintainer accepts its outcome, and this section is updated with it. Code generation never receives credit for an algorithmic or data-structure win.
 
@@ -165,120 +165,130 @@ A placeholder consists of the correctly located public contract, semantic docume
 
 ## Change order
 
-Changes run strictly one at a time, in the order of this table. Numbers are stable identifiers; the table is the execution order. A change may rely only on the archived stage 01–21 baseline and on changes earlier in this table (its proposal names the direct dependencies). New changes — for example refactorings accepted from change 25's report, or a storage defect found by change 47 — receive the next free number (153 or higher; 206 or higher for deferred drafts) and are inserted into this table by the maintainer. Analysis, inventory, decision, and smoke-measurement outputs are written into the change's own directory and archived with it; they never go to `docs/`.
+Changes run strictly one at a time, in the order of this table. Numbers are stable identifiers; the table is the execution order. A change may rely only on the archived stage 01–21 baseline and on changes earlier in this table (its proposal names the direct dependencies). New changes — for example refactorings accepted from change 25's report, or a storage defect found by change 47 — receive the next free number (163 or higher; 206 or higher for deferred drafts) and are inserted into this table by the maintainer. Analysis, inventory, decision, and smoke-measurement outputs are written into the change's own directory and archived with it; they never go to `docs/`.
 
-| # | Until 2026-11-03 | Former | Change | Milestone |
-|---:|---:|---:|---|---|
-| 25 | — | — | `25-analyze-refactoring-opportunities` | M0 reset |
-| 25.1 | — | — | `25-1-mid-run-code-polishing` | M0 reset |
-| 26 | — | — | `26-inventory-tests-and-gate-native-processes` | M0 reset |
-| 27 | — | — | `27-add-jmh-jfr-harness` | M0 reset |
-| 28 | — | — | `28-add-contract-type-table` | M1 contract and memory foundation |
-| 29 | — | — | `29-add-contract-native-format-and-limits` | M1 contract and memory foundation |
-| 30 | — | — | `30-enforce-exhaustive-switches` | M1 contract and memory foundation |
-| 31 | — | — | `31-add-database-memory-manager` | M1 contract and memory foundation |
-| 32 | — | — | `32-share-page-cache-under-memory-manager` | M1 contract and memory foundation |
-| 33 | — | — | `33-account-derived-structures-and-client-results` | M1 contract and memory foundation |
-| 34 | — | — | `34-add-client-session` | M1 client session, Python, TUI |
-| 35 | — | — | `35-export-results-via-arrow-c-data` | M1 client session, Python, TUI |
-| 35.1 | — | — | `35-1-mid-run-follow-ups` | M1 mid-run follow-ups |
-| 35.2 | — | — | `35-2-slim-dependencies-and-fat-jar` | M1 mid-run follow-ups |
-| 36 | — | — | `36-generalize-hash-table` | M1 mid-run follow-ups |
-| 37 | — | — | `37-stream-results-via-arrow-stream` | M1 mid-run follow-ups |
-| 38 | — | — | `38-detect-concurrent-checkpoints` | M1 mid-run follow-ups |
-| 39 | — | — | `39-add-python-package-and-bridge` | M1 client session, Python, TUI |
-| 40 | — | — | `40-add-python-cli-and-config` | M1 client session, Python, TUI |
-| 41 | — | — | `41-add-tui-editor-and-results` | M1 client session, Python, TUI |
-| 42 | — | — | `42-add-tui-completion-explain-and-schema` | M1 client session, Python, TUI |
-| 42.1 | — | — | `42-1-add-int128-result-type` | M1 blocking operators and dataset |
-| 43 | — | — | `43-add-hash-aggregate` | M1 blocking operators and dataset |
-| 44 | — | — | `44-add-distinct` | M1 blocking operators and dataset |
-| 45 | — | — | `45-add-order-by-and-top-k` | M1 blocking operators and dataset |
-| 87 | — | — | `87-stabilize-cancellation-and-allocation-tests` | M2 hygiene and retarget |
-| 46 | — | — | `46-add-existence-early-stop` | M2 hygiene and retarget |
-| 88 | — | — | `88-retarget-native-v0-22-1` | M2 hygiene and retarget |
-| 71 | — | — | `71-decide-wal-replay` | M2 hygiene and retarget |
-| 47 | — | — | `47-add-ldbc-sf01-dataset-and-profiles` | M2 hygiene and retarget |
-| 47.1 | — | — | `47-1-decode-multi-segment-string-chunks` | M2 hygiene and retarget |
-| 100 | — | 89 | `100-default-to-interpreted-execution` | M3 measure and decide |
-| 101 | — | 55 | `101-add-in-memory-test-sources` | M3 measure and decide |
-| 102 | — | 90 | `102-add-java-benchmark-runner` | M3 measure and decide |
-| 103 | — | new | `103-add-temporal-workload-and-native-baseline` | M3 measure and decide |
-| 104 | — | new | `104-spike-execution-model` | M3 measure and decide |
-| 104.1 | — | new | `104-1-batch-string-column-copies` | M3 measure and decide |
-| 104.2 | — | new | `104-2-reuse-execution-state` | M3 measure and decide |
-| 104.3 | — | new | `104-3-pool-per-execution-native-buffers` | M3 measure and decide |
-| 104.5 | — | new | `104-5-consolidate-native-owners` | M3 measure and decide |
-| 104.6 | — | new | `104-6-attribute-short-query-wall-time` | M3 measure and decide |
-| 104.7 | — | new | `104-7-map-scale-and-concurrency` | M3 measure and decide |
-| 105 | — | new | `105-add-single-source-kernel-emitter` | M4 code-generation foundation |
-| 106 | — | 91 | `106-consolidate-per-type-value-operations` | M4 code-generation foundation |
-| 107 | — | new | `107-add-adaptive-tiered-compilation` | M4 code-generation foundation |
-| 108 | 125 | 93 | `108-add-nested-value-vectors` | M5 analytic query coverage |
-| 109 | 126 | 78 | `109-add-list-and-array-types` | M5 analytic query coverage |
-| 110 | 127 | 95 | `110-add-recursive-extend-runtime` | M5 analytic query coverage |
-| 111 | 128 | 73 | `111-add-variable-length-paths` | M5 analytic query coverage |
-| 112 | 137 | 79 | `112-add-struct-map-union-types` | M5 analytic query coverage |
-| 113 | 138 | 94 | `113-add-node-and-rel-values` | M5 analytic query coverage |
-| 114 | 139 | new | `114-add-path-values` | M5 analytic query coverage |
-| 115 | 141 | 66 | `115-add-with-clause` | M5 analytic query coverage |
-| 116 | 143 | 68 | `116-add-optional-match` | M5 analytic query coverage |
-| 117 | 145 | 70 | `117-add-exists-and-count-subqueries` | M5 analytic query coverage |
-| 118.1 | new | new | `118-1-restore-filter-selection` | M5 analytic query coverage |
-| 118 | new | new | `118-add-id-function` | M5 analytic query coverage |
-| 119 | 108 | 60 | `119-add-boolean-and-arithmetic-expressions` | M6 expressions and temporal types |
-| 120 | 109 | 92 | `120-add-query-parameters` | M6 expressions and temporal types |
-| 121 | 110 | 63 | `121-add-integer-widths-and-unsigned` | M6 expressions and temporal types |
-| 122 | 111 | 64 | `122-add-float-double-and-alp` | M6 expressions and temporal types |
-| 123 | 112 | 65 | `123-add-decimal-and-int128` | M6 expressions and temporal types |
-| 124 | 113 | 61 | `124-add-timestamp-types` | M6 expressions and temporal types |
-| 124.1 | new | new | `124-1-run-night-performance-checkpoint` | M6 expressions and temporal types |
-| 124.2 | new | new | `124-2-fix-allocation-rounding-above-chunk-size` | M6 expressions and temporal types |
-| 124.3 | new | new | `124-3-resolve-carried-aggregates-in-later-clauses` | M6 expressions and temporal types |
-| 124.4 | new | new | `124-4-harden-benchmark-harness-limits-and-typed-data` | M6 expressions and temporal types |
-| 124.5 | new | new | `124-5-restore-native-join-order-parity` | M6 expressions and temporal types |
-| 124.6 | new | new | `124-6-add-count-chain-rewrites` | M6 expressions and temporal types |
-| 124.7 | new | new | `124-7-compact-distinct-aggregate-state` | M6 expressions and temporal types |
-| 124.8 | new | new | `124-8-scope-execution-memory-to-one-arena` | M6 expressions and temporal types |
-| 124.9 | new | new | `124-9-reshape-kernel-loops` | M6 expressions and temporal types |
-| 124.10 | new | new | `124-10-run-second-performance-checkpoint` | M6 expressions and temporal types |
-| 124.11 | new | new | `124-11-stabilize-kernel-compilation` | M6 expressions and temporal types |
-| 124.12 | new | new | `124-12-batch-extend-per-bound-node-costs` | M6 expressions and temporal types |
-| 124.13 | new | new | `124-13-cut-scheduler-hand-offs` | M6 expressions and temporal types |
-| 124.14 | new | new | `124-14-evaluate-fork-join-scheduler` | M6 expressions and temporal types |
-| 124.15 | new | new | `124-15-run-third-performance-checkpoint` | M6 expressions and temporal types |
-| 125 | 114 | 62 | `125-add-interval-type` | M6 expressions and temporal types |
-| 126 | 115 | 96 | `126-add-temporal-functions` | M6 expressions and temporal types |
-| 127 | 116 | new | `127-measure-scan-predicate-gate` | M6 expressions and temporal types |
-| 128 | 117 | 56 | `128-migrate-semantic-oracle-tests` | M7 code generation where it pays |
-| 129 | 118 | 52 | `129-justify-simd-kernels` | M7 code generation where it pays |
-| 130 | 119 | 57 | `130-publish-encoding-facts` | M7 code generation where it pays |
-| 131 | 120 | 58 | `131-evaluate-dictionary-predicates` | M7 code generation where it pays |
-| 132 | 121 | 59 | `132-select-kernel-flavors-per-batch` | M7 code generation where it pays |
-| 133 | 122 | 80 | `133-fuse-filters-into-scans` | M7 code generation where it pays |
-| 134 | 123 | new | `134-add-generated-extend-kernels` | M7 code generation where it pays |
-| 135 | 124 | new | `135-add-rebuilt-temporal-adjacency` | M7 code generation where it pays |
-| 136 | 129 | new | `136-add-time-respecting-paths` | M8 time-respecting paths |
-| 137 | 130 | new | `137-measure-temporal-thesis-gate` | M8 time-respecting paths |
-| 138 | 131 | 48 | `138-add-spill-manager-arrow-ipc` | M9 spilling and generated blocking state |
-| 139 | 132 | 49 | `139-spill-aggregate-and-distinct` | M9 spilling and generated blocking state |
-| 140 | 133 | 50 | `140-spill-order-by` | M9 spilling and generated blocking state |
-| 141 | 134 | 51 | `141-spill-hash-join-build` | M9 spilling and generated blocking state |
-| 142 | 135 | 81 | `142-generate-hash-and-aggregate-stages` | M9 spilling and generated blocking state |
-| 143 | 136 | new | `143-add-planning-time-budget` | M10 operators for LDBC parity |
-| 144 | 140 | 74 | `144-add-shortest-paths` | M10 operators for LDBC parity |
-| 145 | 142 | 67 | `145-add-unwind` | M10 operators for LDBC parity |
-| 146 | 144 | 69 | `146-add-union-and-cross-product` | M10 operators for LDBC parity |
-| 147 | 146 | 53 | `147-add-intersect` | M10 operators for LDBC parity |
-| 148 | 147 | 54 | `148-add-factorized-accumulate` | M10 operators for LDBC parity |
-| 149 | 148 | new | `149-measure-ldbc-parity-gate` | M10 operators for LDBC parity |
-| 150 | 149 | 84 | `150-add-remaining-string-functions` | M11 functions and remaining types |
-| 151 | 150 | 82 | `151-add-table-functions` | M11 functions and remaining types |
-| 152 | 151 | 83 | `152-add-blob-uuid-and-json-types` | M11 functions and remaining types |
+| # | Until 2026-11-15 | Until 2026-11-03 | Former | Change | Milestone |
+|---|---|---|---|---|---|
+| 25 | — | — | — | `25-analyze-refactoring-opportunities` | M0 reset |
+| 25.1 | — | — | — | `25-1-mid-run-code-polishing` | M0 reset |
+| 26 | — | — | — | `26-inventory-tests-and-gate-native-processes` | M0 reset |
+| 27 | — | — | — | `27-add-jmh-jfr-harness` | M0 reset |
+| 28 | — | — | — | `28-add-contract-type-table` | M1 contract and memory foundation |
+| 29 | — | — | — | `29-add-contract-native-format-and-limits` | M1 contract and memory foundation |
+| 30 | — | — | — | `30-enforce-exhaustive-switches` | M1 contract and memory foundation |
+| 31 | — | — | — | `31-add-database-memory-manager` | M1 contract and memory foundation |
+| 32 | — | — | — | `32-share-page-cache-under-memory-manager` | M1 contract and memory foundation |
+| 33 | — | — | — | `33-account-derived-structures-and-client-results` | M1 contract and memory foundation |
+| 34 | — | — | — | `34-add-client-session` | M1 client session, Python, TUI |
+| 35 | — | — | — | `35-export-results-via-arrow-c-data` | M1 client session, Python, TUI |
+| 35.1 | — | — | — | `35-1-mid-run-follow-ups` | M1 mid-run follow-ups |
+| 35.2 | — | — | — | `35-2-slim-dependencies-and-fat-jar` | M1 mid-run follow-ups |
+| 36 | — | — | — | `36-generalize-hash-table` | M1 mid-run follow-ups |
+| 37 | — | — | — | `37-stream-results-via-arrow-stream` | M1 mid-run follow-ups |
+| 38 | — | — | — | `38-detect-concurrent-checkpoints` | M1 mid-run follow-ups |
+| 39 | — | — | — | `39-add-python-package-and-bridge` | M1 client session, Python, TUI |
+| 40 | — | — | — | `40-add-python-cli-and-config` | M1 client session, Python, TUI |
+| 41 | — | — | — | `41-add-tui-editor-and-results` | M1 client session, Python, TUI |
+| 42 | — | — | — | `42-add-tui-completion-explain-and-schema` | M1 client session, Python, TUI |
+| 42.1 | — | — | — | `42-1-add-int128-result-type` | M1 blocking operators and dataset |
+| 43 | — | — | — | `43-add-hash-aggregate` | M1 blocking operators and dataset |
+| 44 | — | — | — | `44-add-distinct` | M1 blocking operators and dataset |
+| 45 | — | — | — | `45-add-order-by-and-top-k` | M1 blocking operators and dataset |
+| 87 | — | — | — | `87-stabilize-cancellation-and-allocation-tests` | M2 hygiene and retarget |
+| 46 | — | — | — | `46-add-existence-early-stop` | M2 hygiene and retarget |
+| 88 | — | — | — | `88-retarget-native-v0-22-1` | M2 hygiene and retarget |
+| 71 | — | — | — | `71-decide-wal-replay` | M2 hygiene and retarget |
+| 47 | — | — | — | `47-add-ldbc-sf01-dataset-and-profiles` | M2 hygiene and retarget |
+| 47.1 | — | — | — | `47-1-decode-multi-segment-string-chunks` | M2 hygiene and retarget |
+| 100 | — | — | 89 | `100-default-to-interpreted-execution` | M3 measure and decide |
+| 101 | — | — | 55 | `101-add-in-memory-test-sources` | M3 measure and decide |
+| 102 | — | — | 90 | `102-add-java-benchmark-runner` | M3 measure and decide |
+| 103 | — | — | new | `103-add-temporal-workload-and-native-baseline` | M3 measure and decide |
+| 104 | — | — | new | `104-spike-execution-model` | M3 measure and decide |
+| 104.1 | — | — | new | `104-1-batch-string-column-copies` | M3 measure and decide |
+| 104.2 | — | — | new | `104-2-reuse-execution-state` | M3 measure and decide |
+| 104.3 | — | — | new | `104-3-pool-per-execution-native-buffers` | M3 measure and decide |
+| 104.5 | — | — | new | `104-5-consolidate-native-owners` | M3 measure and decide |
+| 104.6 | — | — | new | `104-6-attribute-short-query-wall-time` | M3 measure and decide |
+| 104.7 | — | — | new | `104-7-map-scale-and-concurrency` | M3 measure and decide |
+| 105 | — | — | new | `105-add-single-source-kernel-emitter` | M4 code-generation foundation |
+| 106 | — | — | 91 | `106-consolidate-per-type-value-operations` | M4 code-generation foundation |
+| 107 | — | — | new | `107-add-adaptive-tiered-compilation` | M4 code-generation foundation |
+| 108 | — | 125 | 93 | `108-add-nested-value-vectors` | M5 analytic query coverage |
+| 109 | — | 126 | 78 | `109-add-list-and-array-types` | M5 analytic query coverage |
+| 110 | — | 127 | 95 | `110-add-recursive-extend-runtime` | M5 analytic query coverage |
+| 111 | — | 128 | 73 | `111-add-variable-length-paths` | M5 analytic query coverage |
+| 112 | — | 137 | 79 | `112-add-struct-map-union-types` | M5 analytic query coverage |
+| 113 | — | 138 | 94 | `113-add-node-and-rel-values` | M5 analytic query coverage |
+| 114 | — | 139 | new | `114-add-path-values` | M5 analytic query coverage |
+| 115 | — | 141 | 66 | `115-add-with-clause` | M5 analytic query coverage |
+| 116 | — | 143 | 68 | `116-add-optional-match` | M5 analytic query coverage |
+| 117 | — | 145 | 70 | `117-add-exists-and-count-subqueries` | M5 analytic query coverage |
+| 118.1 | — | new | new | `118-1-restore-filter-selection` | M5 analytic query coverage |
+| 118 | — | new | new | `118-add-id-function` | M5 analytic query coverage |
+| 119 | — | 108 | 60 | `119-add-boolean-and-arithmetic-expressions` | M6 expressions and temporal types |
+| 120 | — | 109 | 92 | `120-add-query-parameters` | M6 expressions and temporal types |
+| 121 | — | 110 | 63 | `121-add-integer-widths-and-unsigned` | M6 expressions and temporal types |
+| 122 | — | 111 | 64 | `122-add-float-double-and-alp` | M6 expressions and temporal types |
+| 123 | — | 112 | 65 | `123-add-decimal-and-int128` | M6 expressions and temporal types |
+| 124 | — | 113 | 61 | `124-add-timestamp-types` | M6 expressions and temporal types |
+| 124.1 | — | new | new | `124-1-run-night-performance-checkpoint` | M6 expressions and temporal types |
+| 124.2 | — | new | new | `124-2-fix-allocation-rounding-above-chunk-size` | M6 expressions and temporal types |
+| 124.3 | — | new | new | `124-3-resolve-carried-aggregates-in-later-clauses` | M6 expressions and temporal types |
+| 124.4 | — | new | new | `124-4-harden-benchmark-harness-limits-and-typed-data` | M6 expressions and temporal types |
+| 124.5 | — | new | new | `124-5-restore-native-join-order-parity` | M6 expressions and temporal types |
+| 124.6 | — | new | new | `124-6-add-count-chain-rewrites` | M6 expressions and temporal types |
+| 124.7 | — | new | new | `124-7-compact-distinct-aggregate-state` | M6 expressions and temporal types |
+| 124.8 | — | new | new | `124-8-scope-execution-memory-to-one-arena` | M6 expressions and temporal types |
+| 124.9 | — | new | new | `124-9-reshape-kernel-loops` | M6 expressions and temporal types |
+| 124.10 | — | new | new | `124-10-run-second-performance-checkpoint` | M6 expressions and temporal types |
+| 124.11 | — | new | new | `124-11-stabilize-kernel-compilation` | M6 expressions and temporal types |
+| 124.12 | — | new | new | `124-12-batch-extend-per-bound-node-costs` | M6 expressions and temporal types |
+| 124.13 | — | new | new | `124-13-cut-scheduler-hand-offs` | M6 expressions and temporal types |
+| 124.14 | — | new | new | `124-14-evaluate-fork-join-scheduler` | M6 expressions and temporal types |
+| 124.15 | — | new | new | `124-15-run-third-performance-checkpoint` | M6 expressions and temporal types |
+| 125 | new | new | new | `125-harden-checkpoint-kit` | M6a runtime model |
+| 126 | 133 | 122 | 80 | `126-fuse-filters-into-scans` | M6a runtime model |
+| 127 | new | new | new | `127-fix-plan-and-access-paths` | M6a runtime model |
+| 128 | new | new | new | `128-count-workers-from-source-work` | M6a runtime model |
+| 129 | new | new | new | `129-cut-per-bound-node-extend-cost` | M6a runtime model |
+| 130 | new | new | new | `130-investigate-per-execution-heap-allocation` | M6a runtime model |
+| 131 | new | new | new | `131-cut-fixed-execution-setup-and-teardown` | M6a runtime model |
+| 132 | new | new | new | `132-analyze-memory-checks-and-jit-in-hot-paths` | M6a runtime model |
+| 133 | new | new | new | `133-investigate-zero-copy-strings` | M6a runtime model |
+| 134 | new | new | new | `134-analyze-generated-stage-gains` | M6a runtime model |
+| 135 | 142 | 135 | 81 | `135-generate-hash-and-aggregate-stages` | M6a runtime model |
+| 136 | new | new | new | `136-run-fourth-performance-checkpoint` | M6a runtime model |
+| 137 | 138 | 131 | 48 | `137-add-spill-manager-arrow-ipc` | M6a runtime model |
+| 138 | 139 | 132 | 49 | `138-spill-aggregate-and-distinct` | M6a runtime model |
+| 139 | 140 | 133 | 50 | `139-spill-order-by` | M6a runtime model |
+| 140 | 141 | 134 | 51 | `140-spill-hash-join-build` | M6a runtime model |
+| 141 | 147 | 146 | 53 | `141-add-intersect` | M6a runtime model |
+| 142 | 148 | 147 | 54 | `142-add-factorized-accumulate` | M6a runtime model |
+| 143 | 143 | 136 | new | `143-add-planning-time-budget` | M6a runtime model |
+| 144 | 125 | 114 | 62 | `144-add-interval-type` | M6 expressions and temporal types |
+| 145 | 126 | 115 | 96 | `145-add-temporal-functions` | M6 expressions and temporal types |
+| 146 | 127 | 116 | new | `146-measure-scan-predicate-gate` | M6 expressions and temporal types |
+| 147 | 128 | 117 | 56 | `147-migrate-semantic-oracle-tests` | M7 code generation where it pays |
+| 148 | 129 | 118 | 52 | `148-justify-simd-kernels` | M7 code generation where it pays |
+| 149 | 130 | 119 | 57 | `149-publish-encoding-facts` | M7 code generation where it pays |
+| 150 | 131 | 120 | 58 | `150-evaluate-dictionary-predicates` | M7 code generation where it pays |
+| 151 | 132 | 121 | 59 | `151-select-kernel-flavors-per-batch` | M7 code generation where it pays |
+| 152 | 134 | 123 | new | `152-add-generated-extend-kernels` | M7 code generation where it pays |
+| 153 | 135 | 124 | new | `153-add-rebuilt-temporal-adjacency` | M7 code generation where it pays |
+| 154 | 136 | 129 | new | `154-add-time-respecting-paths` | M8 time-respecting paths |
+| 155 | 137 | 130 | new | `155-measure-temporal-thesis-gate` | M8 time-respecting paths |
+| 156 | 144 | 140 | 74 | `156-add-shortest-paths` | M10 operators for LDBC parity |
+| 157 | 145 | 142 | 67 | `157-add-unwind` | M10 operators for LDBC parity |
+| 158 | 146 | 144 | 69 | `158-add-union-and-cross-product` | M10 operators for LDBC parity |
+| 159 | 149 | 148 | new | `159-measure-ldbc-parity-gate` | M10 operators for LDBC parity |
+| 160 | 150 | 149 | 84 | `160-add-remaining-string-functions` | M11 functions and remaining types |
+| 161 | 151 | 150 | 82 | `161-add-table-functions` | M11 functions and remaining types |
+| 162 | 152 | 151 | 83 | `162-add-blob-uuid-and-json-types` | M11 functions and remaining types |
 
 Archived rows keep their numbers; “—” means the number did not change.
 
-Milestone gate: when change 150 is archived, all nine queries of the maintainer's `graph-benchmark` workload run through the change 102 runner. They need parameters (120), variable-length paths (111), WITH (115) and `lower()` (150).
+Milestone gate: when change 160 is archived, all nine queries of the maintainer's `graph-benchmark` workload run through the change 102 runner. They need parameters (120), variable-length paths (111), WITH (115) and `lower()` (160).
 
 Deferred drafts (they keep their proposals but are not in the order table; only the maintainer reschedules them): `200-add-gds-frontier-framework` (former 72; the general algorithm framework; change 110 covers what paths need), `201-add-projected-graphs` (75), `202-add-pagerank-and-wcc` (76), `203-add-scc-kcore-louvain` (77), `204-add-graph-layout-and-tui-view` (85), `205-spike-valhalla-value-objects` (86).
 
@@ -293,7 +303,7 @@ Parked (no change exists; reconsider only by maintainer decision): a JGraphT ada
 - Internal IDs are logically presented as `(tableId, offset)`, decoded from native AoS order `(offset, tableId)`, and stored in execution as named struct-of-arrays buffers unless a fixture-tested operator requires otherwise.
 - Every operation has one definition. Until change 105, scalar execution is the semantic oracle and complete fallback for every implemented generated operation. From change 105 on, the row reference evaluator is the semantic oracle, the build-time generated kernels are the complete fallback, and fused stages come from the same emitter.
 - Graph-native CSR, dense internal IDs, selection vectors, multiplicity, packed expansion, factorization, indexes, and SIP remain first-class.
-- Code generation occurs after bind, logical optimization, physical planning, and pipeline cutting. From change 134 on, a CSR extend may run one borrowed generated kernel on its own neighbor batch; it still ends a generated block and stays a visible operator. From change 107 on, a region may switch from interpreted to compiled at a worker's morsel boundary, never inside a morsel.
+- Code generation occurs after bind, logical optimization, physical planning, and pipeline cutting. From change 152 on, a CSR extend may run one borrowed generated kernel on its own neighbor batch; it still ends a generated block and stays a visible operator. From change 107 on, a region may switch from interpreted to compiled at a worker's morsel boundary, never inside a morsel.
 - Generated classes contain no user text, raw addresses, storage state, or query-buffer ownership.
 - Correctness gates performance. Any mismatched result invalidates the corresponding benchmark sample.
 - Performance claims are relative to native Ladybug `v0.22.1` on the same machine and data, measured through the change 102 runner (Ladybug4j) and the change 103 runner (native) with the exact scope recorded.

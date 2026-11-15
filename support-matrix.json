@@ -3079,7 +3079,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-recursive-extend",
       "ownership": ["EXECUTION_GLOBAL", "IMMUTABLE_PLAN"],
-      "supportedScope": "variable-length walk, TRAIL and ACYCLIC patterns, with path tracking for directed patterns whose path value is used: each row also carries the path's intermediate node IDs and relationship IDs, enumerated through parent recording; shortest paths unsupported until change 144"
+      "supportedScope": "variable-length walk, TRAIL and ACYCLIC patterns, with path tracking for directed patterns whose path value is used: each row also carries the path's intermediate node IDs and relationship IDs, enumerated through parent recording; shortest paths unsupported until change 156"
     },
     {
       "area": "processor",

@@ -142,7 +142,7 @@ class ReadOnlyApiTest {
         assertEquals(1, result.rowCount(), "an ungrouped aggregate returns one row");
         assertEquals(0, result.getLong(0, 0), "no comment matches q12 in the small database");
       }
-      // A triangle closes through a hash join while intersections are not costed (change 147).
+      // A triangle closes through a hash join while intersections are not costed (change 141).
       String triangle =
           "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person), (a)-[:knows]->(c) "
               + "RETURN a.ID, b.ID, c.ID";

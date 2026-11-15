@@ -201,13 +201,13 @@ instructions against 1.0.
    - for strings, `commitUtf8` rewriting all remaining offsets up to capacity on every commit
      (`ValueVector.java:2146`).
 
-   No change in the order table addresses this. Change 134 adds kernels inside extend but keeps
+   No change in the order table addresses this. Change 152 adds kernels inside extend but keeps
    the per-call cost.
 3. **One-value-at-a-time bit-unpacking.** `Codecs.java:742-775` unpacks one value at a time, where
    native uses FastPFor's unrolled 32-value routines (`compression.cpp:681-691`). It accounts for
    35–55 % of samples on scan-heavy queries.
 4. **No in-scan predicate.** q20 (68×) decodes `content` for 1.8 M comments before
-   `length > 1000` keeps 628. Change 133 covers this.
+   `length > 1000` keeps 628. Change 126 covers this.
 5. **Primary-key lookup decodes a 2,048-row window per key.** About 32 µs per key, 95 % of q17
    (`QueryPrimaryKeyLookup.java:246/267`). No change covers it.
 6. **Scaling at 7 workers:**

@@ -1,7 +1,7 @@
 # Kernel decisions
 
 One record per Vector API kernel or per kernel with several generated flavors (roadmap invariant in
-`openspec/README.md`; created by change 124.9, continued by change 129). A kernel ships only while
+`openspec/README.md`; created by change 124.9, continued by change 148). A kernel ships only while
 its record shows a measured win over the plain scalar loop under C2 for the stated densities and
 selections; a kernel that loses its record is removed.
 

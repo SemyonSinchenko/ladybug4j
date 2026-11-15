@@ -564,7 +564,7 @@ For each shape in the optimizer fixture manifest's `database.shapePlans`, the op
 - **THEN** no hash-join build side holds a pattern made only of `knows` relationships with two or more hops
 
 ### Requirement: Native join-order transitions
-Cost-based join-order enumeration SHALL offer only transitions native `v0.22.1` `plan_join_order.cpp` offers: extensions as `isNodeSequentialOnPlan` allows, hash joins below the subgraph's maximum retained cost, and no seeded reference plan. Until the processor executes an intersection (change 147), it SHALL offer no worst-case optimal intersection, so cycles close through hash joins.
+Cost-based join-order enumeration SHALL offer only transitions native `v0.22.1` `plan_join_order.cpp` offers: extensions as `isNodeSequentialOnPlan` allows, hash joins below the subgraph's maximum retained cost, and no seeded reference plan. Until the processor executes an intersection (change 141), it SHALL offer no worst-case optimal intersection, so cycles close through hash joins.
 
 #### Scenario: Unfiltered chains are not continued
 - **WHEN** a query graph is enumerated with a cost model and a plan scans `a`, then extends to `b` with no filter below the outermost extension

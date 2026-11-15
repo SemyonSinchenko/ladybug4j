@@ -61,7 +61,7 @@ class TimestampOrderKeysTest {
       assertFalse(OrderKeys.unsignedKey(type), type.name());
       assertFalse(OrderKeys.floatingKey(type), type.name());
     }
-    // INTERVAL belongs to change 125 and stays rejected.
+    // INTERVAL belongs to change 144 and stays rejected.
     assertEquals(null, OrderKeys.formOf(LogicalTypeId.INTERVAL));
   }
 

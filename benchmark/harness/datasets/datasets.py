@@ -1778,9 +1778,10 @@ def checkpoint_profile_problems() -> list[str]:
     sys.path.insert(0, str(remote))
     try:
         problems = []
-        # The change 124.1 kit and the change 124.10 profiles built on it.
+        # The change 124.1 kit and the change 124.10 and 124.15 profiles built on it.
         for name, file in (("checkpoint_kit", "checkpoint.py"),
-                           ("checkpoint2_kit", "checkpoint2.py")):
+                           ("checkpoint2_kit", "checkpoint2.py"),
+                           ("checkpoint3_kit", "checkpoint3.py")):
             spec = importlib.util.spec_from_file_location(name, remote / file)
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)

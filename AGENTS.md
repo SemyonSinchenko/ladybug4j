@@ -136,7 +136,7 @@ Code should be understandable from its names, types, and structure.
 ## Architecture invariants
 
 - Keep the flow: parser → binder → logical planner → optimizer → physical mapper → pipeline DAG → scalar or generated stage.
-- Code generation is an execution backend. It must not replace binding, graph planning, CSR, indexes, storage decoding, or blocking operators. It may run inside them only as a borrowed kernel behind a visible operator: extend-step kernels (change 134), recursive step kernels (change 136), and hash and aggregate stages (change 142).
+- Code generation is an execution backend. It must not replace binding, graph planning, CSR, indexes, storage decoding, or blocking operators. It may run inside them only as a borrowed kernel behind a visible operator: extend-step kernels (change 152), recursive step kernels (change 154), and hash and aggregate stages (change 135).
 - Graph-native CSR, dense IDs, selection vectors, multiplicity, packed expansion, factorization, SIP, and specialized count/existence operators remain first-class.
 - Do not flatten factorized data or compact a selection merely to simplify an implementation. Such materialization must be explicit, justified by the consumer/cost model, and measured.
 - Distinguish generated-block boundaries, physical-operator boundaries, and pipeline/task boundaries.
@@ -197,7 +197,7 @@ These rules are mandatory, including in prototype code.
 
 ### Unified memory manager and spilling
 
-These rules apply from change 31 (memory manager) and change 138 (spilling) onward. Before those changes, the per-query `MemoryGovernor` remains the authority.
+These rules apply from change 31 (memory manager) and change 137 (spilling) onward. Before those changes, the per-query `MemoryGovernor` remains the authority.
 
 - One database-level `MemoryManager` owns the budget. Per-query governors and worker credits draw from it. Do not create a second, independent budget or allocator.
 - Every data-sized allocation — page frames, operator state, exported client results, rebuilt indexes, projected CSR graphs, and algorithm state — is leased through it under a named pool.
@@ -277,7 +277,7 @@ A hot path is any loop that runs per row, value, edge, page, or steady-state bat
 - Cache keys include every semantic/configuration input required by OpenSpec. Caches are bounded and class loaders must be reclaimable or deliberately bounded.
 - Keep generated methods within explicit source/bytecode budgets; split oversized stages rather than producing giant methods.
 - A compilation failure may fall back only to a semantically complete scalar implementation and must remain visible in diagnostics/profiling.
-- New Vector API kernels and multi-flavor kernels need a decision record in `docs/not-for-humans/kernel-decisions.md` (introduced by change 124.9). Fused plain-Java stage coverage follows the change 105 coverage rule and is justified as a backend by the roadmap gates (changes 104, 127, 137, 149), not per kernel. The record shows a measured win over a plain scalar loop under C2 for the relevant densities and selections. A kernel that loses its record is removed rather than kept "just in case". Kernels with several flavors choose per batch from exact batch facts, never per row.
+- New Vector API kernels and multi-flavor kernels need a decision record in `docs/not-for-humans/kernel-decisions.md` (introduced by change 124.9). Fused plain-Java stage coverage follows the change 105 coverage rule and is justified as a backend by the roadmap gates (changes 104, 146, 155, 159), not per kernel. The record shows a measured win over a plain scalar loop under C2 for the relevant densities and selections. A kernel that loses its record is removed rather than kept "just in case". Kernels with several flavors choose per batch from exact batch facts, never per row.
 
 ## Unsupported features and prototype evolution
 
