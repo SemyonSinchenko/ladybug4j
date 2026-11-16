@@ -71,7 +71,7 @@ PROFILES = {
 # each) and its SF1 cells at the LDBC windows (about 8); lsqb-temporal is a lower bound (temporal
 # `medium` took 77 minutes at 1 worker, temporal `large` hit the 60-minute step timeout);
 # memory-large, micro-jmh, typed-large-repeat and recordings-b were dropped in 124.15 and keep
-# their 124.10 times. B no longer fits one 15-hour session; change 136 splits it over two
+# their 124.10 times. B no longer fits one 15-hour session; change 135 splits it over two
 # instances (maintainer decision 2026-11-15).
 EXPECTED = {
     "checkpoint3-a": {"build": 5, "datasets": 1, "calibration-1": 3, "shared-cell-1": 4,

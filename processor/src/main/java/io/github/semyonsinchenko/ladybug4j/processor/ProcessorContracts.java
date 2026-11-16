@@ -713,7 +713,7 @@ public final class ProcessorContracts {
           "variable-length walk, TRAIL and ACYCLIC patterns, with path tracking for directed"
               + " patterns whose path value is used: each row also carries the path's intermediate"
               + " node IDs and relationship IDs, enumerated through parent recording; shortest"
-              + " paths unsupported until change 156");
+              + " paths unsupported until change 152");
 
   /** PathPropertyProbe: the recursive relationship's value over a tracking extend (change 114). */
   public static final SupportEntry PATH_PROPERTY_PROBE =

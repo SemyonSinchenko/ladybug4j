@@ -666,3 +666,10 @@ A node scan SHALL take the decoded segments of each flat column chunk from a str
 #### Scenario: Same rows
 - **WHEN** a table of several node groups is scanned twice over shared segments
 - **THEN** both scans decode the same rows
+
+### Requirement: Measured string decode strategy
+The string decode strategy of node and relationship scans SHALL be the offsets-and-data layout, chosen by the recorded measurement of change 133 against the dictionary, view and bulk-copy alternatives. Every result batch SHALL own its string bytes and stay independent of mapped pages.
+
+#### Scenario: Batch outlives the pages
+- **WHEN** a string column is scanned into a batch and the pages it was decoded from are evicted
+- **THEN** every value of the batch still reads its original bytes, and the exported client batch owns its bytes

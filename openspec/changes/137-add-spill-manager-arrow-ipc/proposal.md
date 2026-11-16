@@ -1,8 +1,8 @@
 # Proposal
 
-Depends on: 136-run-fourth-performance-checkpoint (its predecessor in the order since the
-maintainer put the runtime model first and the fixes of the 124.15 findings before it,
-2026-11-15; spilling needs none of the temporal changes).
+Depends on: 136-generate-hash-and-aggregate-stages (its predecessor in the order since the
+maintainer moved the generated stages after the fourth checkpoint, 2026-11-16; spilling needs none
+of the temporal changes).
 
 ## Why
 

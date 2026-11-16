@@ -8,7 +8,7 @@ An ID-keyed hash join build side can exceed the budget.
 
 ## What Changes
 
-- **Generated variants (since 2026-11-15):** change 135 now precedes this change, so its
+- **Generated variants (since 2026-11-15):** change 136 now precedes this change, so its
   generated stages of this operator get the same spill differential tests as the interpreted one.
 
 - The build side is already partitioned by hash bits (change 36); the probe side

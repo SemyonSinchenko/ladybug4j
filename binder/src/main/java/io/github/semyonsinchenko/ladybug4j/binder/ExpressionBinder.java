@@ -622,7 +622,7 @@ final class ExpressionBinder {
 
   /**
    * Native {@code CostFunction::rewriteFunc}: only a weighted shortest path defines the cost of a
-   * recursive relationship, and shortest paths arrive with change 156, so every recursive
+   * recursive relationship, and shortest paths arrive with change 152, so every recursive
    * relationship gets native's message. A named path argument reaches an unchecked cast natively
    * and is unsupported.
    */

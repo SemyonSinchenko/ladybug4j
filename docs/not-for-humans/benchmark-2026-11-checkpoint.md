@@ -201,7 +201,7 @@ instructions against 1.0.
    - for strings, `commitUtf8` rewriting all remaining offsets up to capacity on every commit
      (`ValueVector.java:2146`).
 
-   No change in the order table addresses this. Change 152 adds kernels inside extend but keeps
+   No change in the order table addresses this. Change 148 adds kernels inside extend but keeps
    the per-call cost.
 3. **One-value-at-a-time bit-unpacking.** `Codecs.java:742-775` unpacks one value at a time, where
    native uses FastPFor's unrolled 32-value routines (`compression.cpp:681-691`). It accounts for

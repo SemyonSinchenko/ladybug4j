@@ -33,7 +33,7 @@ functions phase (change 145).
 ## Non-goals
 
 Temporal functions beyond operators and casts (change 145); explicit Vector API kernels
-(change 148); types outside this change.
+(the kernel decision records, `docs/not-for-humans/kernel-decisions.md`); types outside this change.
 
 ## Capabilities
 
