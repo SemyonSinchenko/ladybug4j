@@ -836,7 +836,7 @@ class CsrScanDifferentialTest {
   void neighborMaskDropsChildrenAndRebuildsPrefixes() {
     try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
       RelTable table = opened.table();
-      SemiMask mask = SemiMask.create(4000);
+      SemiMask mask = TestSemiMasks.create(4000);
       mask.mask(10);
       mask.enable();
       try (RelTableScanState scan =
@@ -845,6 +845,7 @@ class CsrScanDifferentialTest {
               RelDirection.BWD,
               List.of(0, 1, 2),
               mask,
+              null,
               governor,
               scope)) {
         DataChunk out = outputFor(table, List.of(0, 1, 2));
@@ -874,6 +875,7 @@ class CsrScanDifferentialTest {
               RelDirection.BWD,
               List.of(0, 1, 2),
               emptyMask(),
+              null,
               governor,
               scope)) {
         DataChunk out = outputFor(table, List.of(0, 1, 2));
@@ -890,7 +892,7 @@ class CsrScanDifferentialTest {
   }
 
   private static SemiMask emptyMask() {
-    SemiMask mask = SemiMask.create(4000);
+    SemiMask mask = TestSemiMasks.create(4000);
     mask.enable();
     return mask;
   }
@@ -925,13 +927,19 @@ class CsrScanDifferentialTest {
   void projectionOrderDoesNotChangeMaskedNeighborDecode() {
     try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
       RelTable table = opened.table();
-      SemiMask mask = SemiMask.create(4000);
+      SemiMask mask = TestSemiMasks.create(4000);
       mask.mask(10);
       mask.enable();
       List<Integer> projection = List.of(1, 0, 2);
       try (RelTableScanState scan =
           table.scan(
-              TestReads.snapshot(table), RelDirection.BWD, projection, mask, governor, scope)) {
+              TestReads.snapshot(table),
+              RelDirection.BWD,
+              projection,
+              mask,
+              null,
+              governor,
+              scope)) {
         DataChunk out = outputFor(table, projection);
         scan.init(boundVector(0, 9));
         int count = scan.next(out);
@@ -984,7 +992,7 @@ class CsrScanDifferentialTest {
     }
     try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
       RelTable table = opened.table();
-      SemiMask mask = SemiMask.create(4000);
+      SemiMask mask = TestSemiMasks.create(4000);
       mask.mask(10);
       mask.enable();
       assertEquals(

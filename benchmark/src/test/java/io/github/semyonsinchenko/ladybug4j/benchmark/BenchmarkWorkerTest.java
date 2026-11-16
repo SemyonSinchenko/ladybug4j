@@ -258,7 +258,7 @@ class BenchmarkWorkerTest {
                 "1048576",
                 "codegen.adaptiveBatchThreshold",
                 "1000",
-                "scheduler.minMorselsPerWorker",
+                "scheduler.rowsPerWorker",
                 "8"));
     assertEquals(1L << 20, options.execution().regionSettings().chunkBytes());
     // The default size threshold and cap of the effective limit, here the 1 GiB budget.
@@ -267,7 +267,7 @@ class BenchmarkWorkerTest {
         defaults.sizeThresholdBytes(), options.execution().regionSettings().sizeThresholdBytes());
     assertEquals(defaults.capBytes(), options.execution().regionSettings().capBytes());
     assertEquals(1000, options.codegen().adaptiveBatchThreshold());
-    assertEquals(8, options.execution().minMorselsPerWorker());
+    assertEquals(8, options.execution().rowsPerWorker());
     assertEquals(2, options.execution().maxThreads(), "applied after the thread count");
     Map<String, Object> outcome =
         BenchmarkWorker.run(

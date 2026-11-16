@@ -103,22 +103,63 @@ public final class PlannerTableStatistics {
   /** The primary-key availability of {@code table}, from its index descriptors only. */
   public static PrimaryKeyAvailability primaryKey(NodeTable table) {
     for (IndexDescriptor descriptor : table.indexDescriptors()) {
-      if (!descriptor.primary()) {
-        continue;
+      if (descriptor.primary()) {
+        return availability(descriptor);
       }
-      if (descriptor.effectiveMode() != IndexAccessMode.SCAN) {
-        return new PrimaryKeyAvailability(
-            descriptor.effectiveMode(), descriptor.accessPath().reason());
-      }
-      if (descriptor.selectable() && descriptor.plannedMode() != IndexAccessMode.SCAN) {
-        return new PrimaryKeyAvailability(
-            descriptor.plannedMode(), descriptor.accessPath().reason());
-      }
-      String reason = descriptor.unavailableReason();
-      return new PrimaryKeyAvailability(
-          IndexAccessMode.SCAN, reason.isEmpty() ? descriptor.accessPath().reason() : reason);
     }
     return new PrimaryKeyAvailability(
         IndexAccessMode.SCAN, table.tableName() + " has no primary-key index descriptor");
+  }
+
+  /**
+   * A non-primary single-column ART index and the access mode a lookup through it would use (change
+   * 129.3); {@code SCAN} carries the reason none applies.
+   */
+  public record SecondaryIndexAvailability(
+      String name, int columnId, IndexAccessMode mode, String reason) {
+
+    public SecondaryIndexAvailability {
+      Objects.requireNonNull(name, "name");
+      Objects.requireNonNull(mode, "mode");
+      reason = reason == null ? "" : reason;
+    }
+  }
+
+  /**
+   * The table's non-primary single-column ART indexes in catalog order, as native {@code
+   * popSecondaryARTEqualityComparison} considers them.
+   */
+  public static List<SecondaryIndexAvailability> secondaryIndexes(NodeTable table) {
+    List<SecondaryIndexAvailability> result = new ArrayList<>();
+    for (IndexDescriptor descriptor : table.indexDescriptors()) {
+      IndexInfo info = descriptor.info();
+      if (descriptor.primary()
+          || info.columnIds().size() != 1
+          || !info.indexType().equalsIgnoreCase("ART")) {
+        continue;
+      }
+      PrimaryKeyAvailability availability = availability(descriptor);
+      result.add(
+          new SecondaryIndexAvailability(
+              info.name(),
+              info.columnIds().getFirst(),
+              availability.mode(),
+              availability.reason()));
+    }
+    return result;
+  }
+
+  /** The access mode a lookup through {@code descriptor} would use, with its reason. */
+  private static PrimaryKeyAvailability availability(IndexDescriptor descriptor) {
+    if (descriptor.effectiveMode() != IndexAccessMode.SCAN) {
+      return new PrimaryKeyAvailability(
+          descriptor.effectiveMode(), descriptor.accessPath().reason());
+    }
+    if (descriptor.selectable() && descriptor.plannedMode() != IndexAccessMode.SCAN) {
+      return new PrimaryKeyAvailability(descriptor.plannedMode(), descriptor.accessPath().reason());
+    }
+    String reason = descriptor.unavailableReason();
+    return new PrimaryKeyAvailability(
+        IndexAccessMode.SCAN, reason.isEmpty() ? descriptor.accessPath().reason() : reason);
   }
 }

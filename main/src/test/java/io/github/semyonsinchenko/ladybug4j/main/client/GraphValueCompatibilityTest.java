@@ -409,7 +409,7 @@ class GraphValueCompatibilityTest {
     // One morsel per worker: several workers stream the small table in several batches.
     DatabaseOptions options =
         DatabaseOptions.defaults()
-            .withExecution(ExecutionOptions.withThreads(4).withMinMorselsPerWorker(1));
+            .withExecution(ExecutionOptions.withThreads(4).withRowsPerWorker(1));
     int batches;
     try (Database workers =
             Database.open(ROOT.resolve("graph-values-db/graph-values-db"), options);

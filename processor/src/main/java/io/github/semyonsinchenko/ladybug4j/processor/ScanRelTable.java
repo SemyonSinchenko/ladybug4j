@@ -51,6 +51,7 @@ public final class ScanRelTable implements PhysicalOperator {
   private final DataPos bound;
   private final int chunkPosition;
   private final int[] outputScope;
+  private final ScanPredicates scanPredicates;
   private final int hash;
 
   ScanRelTable(
@@ -62,6 +63,23 @@ public final class ScanRelTable implements PhysicalOperator {
       DataPos bound,
       int chunkPosition,
       int[] outputScope) {
+    this(id, child, relName, direction, scans, bound, chunkPosition, outputScope, List.of());
+  }
+
+  /**
+   * An extend whose scans evaluate {@code scanPredicates} over relationship properties before
+   * decoding the rest (change 126); the filters above still apply every one.
+   */
+  ScanRelTable(
+      int id,
+      PhysicalOperator child,
+      String relName,
+      String direction,
+      List<RelScan> scans,
+      DataPos bound,
+      int chunkPosition,
+      int[] outputScope,
+      List<ScanPredicates.Candidate> scanPredicates) {
     this.id = id;
     this.child = child;
     this.relName = relName;
@@ -70,6 +88,10 @@ public final class ScanRelTable implements PhysicalOperator {
     this.bound = bound;
     this.chunkPosition = chunkPosition;
     this.outputScope = outputScope.clone();
+    this.scanPredicates =
+        scanPredicates.isEmpty()
+            ? ScanPredicates.NONE
+            : ScanPredicates.of(scanPredicates, planLayouts(this.scans));
     this.hash = 31 * id + PhysicalOperatorType.SCAN_REL_TABLE.stableCode();
   }
 
@@ -120,8 +142,32 @@ public final class ScanRelTable implements PhysicalOperator {
         + bound.chunkPosition()
         + ":"
         + bound.vectorPosition()
+        + scanPredicates.describe()
         + " out=chunk "
         + chunkPosition;
+  }
+
+  /** The scan predicates in evaluation order, for tests. */
+  ScanPredicates scanPredicates() {
+    return scanPredicates;
+  }
+
+  /** The output layout per slot from the first table storing it; worker scans recheck sharing. */
+  private static List<VectorLayout> planLayouts(List<RelScan> scans) {
+    List<VectorLayout> shared = null;
+    for (RelScan scan : scans) {
+      int[] columns = scan.columnIds().stream().mapToInt(Integer::intValue).toArray();
+      List<VectorLayout> own = scan.table().scanVectorLayouts(columns);
+      if (shared == null) {
+        shared = new ArrayList<>(own);
+      }
+      for (int slot = 0; slot < shared.size(); slot++) {
+        if (shared.get(slot) == null) {
+          shared.set(slot, own.get(slot));
+        }
+      }
+    }
+    return shared;
   }
 
   @Override
@@ -143,6 +189,7 @@ public final class ScanRelTable implements PhysicalOperator {
     private final DataChunk[] chunks;
     private final RelTableScan[] states;
     private final boolean[] active;
+    private final ScanPredicateFilter predicateFilter;
     private int current;
 
     LocalState(WorkerContext worker, OperatorLocalState input) {
@@ -156,6 +203,7 @@ public final class ScanRelTable implements PhysicalOperator {
       this.active = new boolean[scans.size()];
       this.current = scans.size();
       MaskBindings masks = (MaskBindings) worker.execution().sharedState(id);
+      this.predicateFilter = scanPredicates.newFilter();
       try {
         for (int i = 0; i < states.length; i++) {
           RelScan scan = scans.get(i);
@@ -166,10 +214,14 @@ public final class ScanRelTable implements PhysicalOperator {
                       scan.direction(),
                       scan.columnIds(),
                       masks.mask(i),
+                      predicateFilter,
                       worker.governor(),
                       worker.scope());
         }
         VectorLayouts.install(output, sharedLayouts(), worker.governor(), worker.scope());
+        if (predicateFilter != null) {
+          predicateFilter.open(worker);
+        }
       } catch (RuntimeException | Error failure) {
         close();
         throw failure;
@@ -261,6 +313,9 @@ public final class ScanRelTable implements PhysicalOperator {
         states[i] = null;
         ScanNodeTable.recordStorage(profile, operatorId, state.metrics());
         failure = Cleanup.close(state, failure);
+      }
+      if (predicateFilter != null) {
+        failure = Cleanup.close(predicateFilter, failure);
       }
       if (failure != null) {
         throw failure;

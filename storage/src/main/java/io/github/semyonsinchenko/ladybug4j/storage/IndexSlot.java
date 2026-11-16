@@ -1,7 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
-import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexType;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import java.time.Duration;
@@ -180,7 +179,7 @@ final class IndexSlot implements AutoCloseable {
       }
       try {
         store.afterLoadReads().run();
-        store.snapshot().requireUnchanged(new byte[NativeFormat.PAGE_SIZE]);
+        store.snapshot().requireUnchanged();
       } catch (RuntimeException | Error changed) {
         loaded.release();
         throw changed;

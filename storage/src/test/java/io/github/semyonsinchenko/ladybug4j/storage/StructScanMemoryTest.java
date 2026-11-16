@@ -116,7 +116,7 @@ class StructScanMemoryTest {
   /** Heap bytes a decode of the selected ids into the warmed {@code chunk} allocates. */
   private static long selectedBytes(
       NodeTable table, List<Integer> columns, List<Integer> ids, DataChunk chunk) {
-    SemiMask mask = SemiMask.create(3000);
+    SemiMask mask = TestSemiMasks.create(3000);
     for (int id : ids) {
       mask.mask(id);
     }
@@ -126,7 +126,7 @@ class StructScanMemoryTest {
 
   /** Heap bytes a first-morsel decode of {@code rows} selected rows allocates. */
   private static long firstMorselBytes(NodeTable table, List<Integer> columns, int rows) {
-    SemiMask mask = SemiMask.create(3000);
+    SemiMask mask = TestSemiMasks.create(3000);
     for (int id = 0; id < rows; id++) {
       mask.mask(id);
     }
@@ -151,6 +151,7 @@ class StructScanMemoryTest {
                   columns,
                   java.util.Map.of(),
                   mask,
+                  null,
                   new MemoryGovernor(1L << 34, new MemoryMetrics()),
                   MemoryScope.create("alloc", ScopeRole.QUERY))) {
             scan.next(chunk);

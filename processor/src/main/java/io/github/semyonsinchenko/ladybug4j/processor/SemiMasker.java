@@ -173,8 +173,8 @@ public final class SemiMasker implements PhysicalOperator {
 
   /**
    * The masks of one execution: every worker's local masks, then, after finalize, one merged and
-   * enabled mask per node table. Mask words are heap arrays whose bytes are reserved and committed
-   * through the query governor and released when they are dropped.
+   * enabled mask per node table. Mask words are governed off-heap scratch in the query scope
+   * (change 130, design D2), closed when they are dropped.
    */
   static final class Masks implements OperatorSharedState {
 
@@ -186,7 +186,6 @@ public final class SemiMasker implements PhysicalOperator {
     private final SemiMaskTargetType targetType;
     private final List<SemiMask[]> locals = new ArrayList<>();
     private SemiMask[] merged;
-    private long accountedBytes;
     private boolean closed;
 
     Masks(
@@ -217,25 +216,23 @@ public final class SemiMasker implements PhysicalOperator {
 
     private SemiMask[] allocate() {
       SemiMask[] masks = new SemiMask[tableIds.length];
-      for (int t = 0; t < masks.length; t++) {
-        masks[t] = allocate(Math.max(cardinalities[t] - 1, 0));
+      try {
+        for (int t = 0; t < masks.length; t++) {
+          masks[t] = allocate(Math.max(cardinalities[t] - 1, 0));
+        }
+      } catch (RuntimeException | Error failure) {
+        for (SemiMask mask : masks) {
+          if (mask != null) {
+            mask.close();
+          }
+        }
+        throw failure;
       }
       return masks;
     }
 
     private SemiMask allocate(long maxOffset) {
-      long bytes = ((maxOffset >>> 6) + 1) * Long.BYTES;
-      governor.reserve(bytes);
-      SemiMask mask;
-      try {
-        mask = SemiMask.create(maxOffset);
-      } catch (RuntimeException | Error failure) {
-        governor.abandonReservation(bytes);
-        throw failure;
-      }
-      governor.commitReservation(bytes);
-      accountedBytes += bytes;
-      return mask;
+      return SemiMask.create(maxOffset, governor, context.queryScope());
     }
 
     /** Native {@code mergeToGlobal}: the union of every worker's masks, then enabled. */
@@ -244,20 +241,26 @@ public final class SemiMasker implements PhysicalOperator {
       if (merged != null) {
         throw new IllegalStateException("semi masker " + operatorId + " finalized twice");
       }
-      SemiMask[] result = allocate();
+      // One worker's masks are the union already: adopt them instead of copying (change 130).
+      boolean adopt = locals.size() == 1;
+      SemiMask[] result = adopt ? locals.getFirst() : allocate();
       long set = 0;
       long domain = 0;
       for (int t = 0; t < result.length; t++) {
-        for (SemiMask[] local : locals) {
-          result[t].union(local[t]);
+        if (!adopt) {
+          for (SemiMask[] local : locals) {
+            result[t].union(local[t]);
+          }
         }
         result[t].enable();
         set += result[t].getNumMaskedNodes();
         domain += cardinalities[t];
       }
-      for (SemiMask[] local : locals) {
-        for (SemiMask mask : local) {
-          release(mask);
+      if (!adopt) {
+        for (SemiMask[] local : locals) {
+          for (SemiMask mask : local) {
+            release(mask);
+          }
         }
       }
       locals.clear();
@@ -267,8 +270,7 @@ public final class SemiMasker implements PhysicalOperator {
     }
 
     private void release(SemiMask mask) {
-      governor.releaseAllocation(mask.byteSize());
-      accountedBytes -= mask.byteSize();
+      mask.close();
     }
 
     /**
@@ -296,10 +298,22 @@ public final class SemiMasker implements PhysicalOperator {
         return;
       }
       closed = true;
-      governor.releaseAllocation(accountedBytes);
-      accountedBytes = 0;
+      RuntimeException failure = null;
+      for (SemiMask[] local : locals) {
+        for (SemiMask mask : local) {
+          failure = Cleanup.close(mask, failure);
+        }
+      }
+      if (merged != null) {
+        for (SemiMask mask : merged) {
+          failure = Cleanup.close(mask, failure);
+        }
+      }
       locals.clear();
       merged = null;
+      if (failure != null) {
+        throw failure;
+      }
     }
   }
 }

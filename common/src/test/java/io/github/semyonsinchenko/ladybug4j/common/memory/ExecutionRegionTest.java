@@ -29,6 +29,35 @@ class ExecutionRegionTest {
   private static final ExecutionRegion.Settings SMALL =
       new ExecutionRegion.Settings(CHUNK, 256L << 10, 1L << 30);
 
+  /**
+   * Change 131: members are zeroed when handed out, not when their chunk is drawn, so memory a
+   * closed region dirtied and the allocator hands to the next region still reads as zero in every
+   * new member, and bytes after a member are not touched by its zeroing.
+   */
+  @Test
+  void everyMemberReadsZeroAfterAnEarlierRegionDirtiedTheMemory() {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+      for (int round = 0; round < 3; round++) {
+        MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), SMALL);
+        MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
+        for (int member = 0; member < 8; member++) {
+          MemoryOwner owner =
+              MemoryOwner.allocate(allocator, 4096, MemoryPurpose.DATA, governor, scope);
+          try (BufferLease lease = owner.lease()) {
+            MemorySegment bytes = lease.segment();
+            for (long i = 0; i < bytes.byteSize(); i++) {
+              assertEquals(0, bytes.get(ValueLayout.JAVA_BYTE, i), "round " + round + " byte " + i);
+            }
+            bytes.fill((byte) 0x5A);
+          }
+        }
+        scope.close();
+        governor.close();
+      }
+      assertEquals(0, allocator.getAllocatedMemory());
+    }
+  }
+
   @Test
   void slicesAreBoundedAndNeighboursUnchanged() {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {

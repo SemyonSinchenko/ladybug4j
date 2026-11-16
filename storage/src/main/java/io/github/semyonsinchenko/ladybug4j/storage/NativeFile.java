@@ -44,6 +44,10 @@ public final class NativeFile implements AutoCloseable {
 
   private final int fd;
   private final long sizeBytes;
+  // The struct flock of the record-lock calls, allocated once: a fresh arena per call put a new
+  // memory session kind into the steady state of the query thread, and its memory accesses then
+  // deoptimized (change 131.1, measured 8x on one-CPU LDBC queries). Callers serialize the calls.
+  private final MemorySegment flock = Arena.ofAuto().allocate(FLOCK_BYTES, 8);
   private boolean closed;
 
   private NativeFile(int fd, long sizeBytes) {
@@ -103,6 +107,54 @@ public final class NativeFile implements AutoCloseable {
           "native file access is disabled at database open: run the JVM with"
               + " --enable-native-access=ALL-UNNAMED");
     }
+  }
+
+  // Linux x86-64 struct flock: short l_type, short l_whence, then off_t l_start and l_len at 8 and
+  // 16, pid_t l_pid at 24; 32 bytes.
+  private static final int F_SETLK = 6;
+  private static final short F_RDLCK = 0;
+  private static final short F_UNLCK = 2;
+  private static final long FLOCK_BYTES = 32;
+
+  /**
+   * Tries to take a shared whole-file POSIX record lock ({@code F_RDLCK}) on this descriptor
+   * without waiting, as native {@code LocalFileSystem::openFile} takes its locks with {@code
+   * F_SETLK} (change 131.1). Returns whether the lock is held; {@code false} when another process
+   * holds a conflicting lock, such as a native writer's exclusive lock, or the filesystem has no
+   * record locks. The lock belongs to the process and is released by {@link #unlock()} or by
+   * closing any descriptor of the file.
+   *
+   * @throws IOException when the handle is closed
+   */
+  public boolean tryLockShared() throws IOException {
+    return setLock(F_RDLCK);
+  }
+
+  /**
+   * Releases this process's record lock on the file; a no-op when none is held.
+   *
+   * @throws IOException when the handle is closed or {@code fcntl} fails
+   */
+  public void unlock() throws IOException {
+    if (!setLock(F_UNLCK)) {
+      throw new IOException("fcntl F_UNLCK failed with errno " + Libc.errno(Libc.callState()));
+    }
+  }
+
+  private boolean setLock(short type) throws IOException {
+    if (closed) {
+      throw new IOException("native file is closed");
+    }
+    MemorySegment state = Libc.callState();
+    // l_whence SEEK_SET, l_start 0 and l_len 0 (to end of file) stay zero; only l_type changes.
+    flock.set(java.lang.foreign.ValueLayout.JAVA_SHORT, 0, type);
+    int rc;
+    try {
+      rc = (int) Libc.FCNTL.invokeExact(state, fd, F_SETLK, flock);
+    } catch (Throwable t) {
+      throw linkageFailure("fcntl", t);
+    }
+    return rc == 0;
   }
 
   /** The file size read at open; positional reads do not depend on the file offset. */
@@ -230,6 +282,12 @@ public final class NativeFile implements AutoCloseable {
     static final MethodHandle LSEEK =
         downcall("lseek", FunctionDescriptor.of(JAVA_LONG, JAVA_INT, JAVA_LONG, JAVA_INT));
     static final MethodHandle CLOSE = downcall("close", FunctionDescriptor.of(JAVA_INT, JAVA_INT));
+    // fcntl is variadic: the struct flock pointer is its first variadic argument.
+    static final MethodHandle FCNTL =
+        downcall(
+            "fcntl",
+            FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS),
+            Linker.Option.firstVariadicArg(2));
     private static final FunctionDescriptor PREAD_DESCRIPTOR =
         FunctionDescriptor.of(JAVA_LONG, JAVA_INT, ADDRESS, JAVA_LONG, JAVA_LONG);
     static final MethodHandle PREAD = downcall("pread", PREAD_DESCRIPTOR);

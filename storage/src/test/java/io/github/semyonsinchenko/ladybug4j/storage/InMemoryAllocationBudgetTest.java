@@ -108,6 +108,7 @@ class InMemoryAllocationBudgetTest {
                 projection,
                 Map.of(),
                 null,
+                null,
                 InMemoryReads.GOVERNOR,
                 InMemoryReads.SCOPE);
         DataChunk chunk = InMemoryReads.chunk(scan.vectorLayouts())) {
@@ -129,6 +130,7 @@ class InMemoryAllocationBudgetTest {
                 InMemoryReads.snapshot(),
                 RelDirection.FWD,
                 List.of(0, 1, 2),
+                null,
                 null,
                 InMemoryReads.GOVERNOR,
                 InMemoryReads.SCOPE);

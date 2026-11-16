@@ -55,12 +55,12 @@ public interface PhysicalOperator {
   }
 
   /**
-   * The exact number of morsels this source hands out in the execution of {@code context}, read
-   * from its installed shared state before any worker starts, or -1 when the source cannot tell. It
-   * sets the pipeline's worker count (change 124.13, design D2), so it must be exact, never an
-   * estimate.
+   * The exact work this source hands out in the execution of {@code context}: the rows its morsels
+   * cover, read from its installed shared state before any worker starts, or -1 when the source
+   * cannot tell. It sets the pipeline's worker count (change 128, design D1), so it must be exact,
+   * never an estimate.
    */
-  default int morselCount(ExecutionContext context) {
+  default long exactWork(ExecutionContext context) {
     return -1;
   }
 

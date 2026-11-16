@@ -31,12 +31,31 @@ public final class PendingWalArtifacts {
   /** One detected pending artifact: its class and sibling path. */
   public record PendingArtifact(String artifactClass, Path path) {}
 
+  /**
+   * The three sibling paths of one database file, derived once, so a read-snapshot acquisition
+   * builds no path string (change 131.1).
+   */
+  public record Siblings(Path databaseFile, Path activeWal, Path frozenWal, Path shadow) {}
+
+  /** The sibling paths of {@code databaseFile}. */
+  public static Siblings siblings(Path databaseFile) {
+    return new Siblings(
+        databaseFile,
+        Path.of(databaseFile + ".wal"),
+        Path.of(databaseFile + ".wal.checkpoint"),
+        Path.of(databaseFile + ".shadow"));
+  }
+
   /** Returns every pending artifact present beside {@code databaseFile}, in class order. */
   public static List<PendingArtifact> detect(Path databaseFile) {
+    return detect(siblings(databaseFile));
+  }
+
+  private static List<PendingArtifact> detect(Siblings siblings) {
     List<PendingArtifact> detected = new ArrayList<>(3);
-    addIfPresent(detected, "active-wal", Path.of(databaseFile + ".wal"));
-    addIfPresent(detected, "frozen-wal", Path.of(databaseFile + ".wal.checkpoint"));
-    addIfPresent(detected, "shadow", Path.of(databaseFile + ".shadow"));
+    addIfPresent(detected, "active-wal", siblings.activeWal());
+    addIfPresent(detected, "frozen-wal", siblings.frozenWal());
+    addIfPresent(detected, "shadow", siblings.shadow());
     return List.copyOf(detected);
   }
 
@@ -46,7 +65,18 @@ public final class PendingWalArtifacts {
    * otherwise returns normally so open can proceed to the next boundary.
    */
   public static void requireClean(Path databaseFile) {
-    List<PendingArtifact> detected = detect(databaseFile);
+    requireClean(siblings(databaseFile));
+  }
+
+  /** {@link #requireClean(Path)} over sibling paths derived once. */
+  public static void requireClean(Siblings siblings) {
+    if (!Files.exists(siblings.activeWal())
+        && !Files.exists(siblings.frozenWal())
+        && !Files.exists(siblings.shadow())) {
+      return;
+    }
+    Path databaseFile = siblings.databaseFile();
+    List<PendingArtifact> detected = detect(siblings);
     if (detected.isEmpty()) {
       return;
     }

@@ -489,11 +489,14 @@ class ClientExportTest {
 
   @Test
   void anOwnedDatabaseClosesWithoutALeakWhileAStreamIsLive() throws IOException {
+    // One worker: it parks on the full hand-off with batches left, so production is still live when
+    // the session closes. With several workers the whole bulk result can be produced before the
+    // close, and the stream then ends instead of being cancelled.
     ClientSession session =
         ClientSession.open(
             TestDatabases.bulk().toString(),
             DatabaseOptions.defaultMemoryBudgetBytes(),
-            0,
+            1,
             "EAGER");
     Database database = session.database();
     try (ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {

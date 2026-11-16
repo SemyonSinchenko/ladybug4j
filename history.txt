@@ -7,3 +7,5 @@ CALL table_info('Place') RETURN *;
 CALL table_info('Organisation') RETURN *;
 CALL table_info('Tag') RETURN *;
 CALL show_indexes() RETURN *;
+EXPLAIN MATCH (n:Person) WHERE n.firstName = 'Alice' AND n.lastName = 'Smith' RETURN n.ID;
+EXPLAIN MATCH (n:Person) WHERE n.lastName = 'Smith' AND n.firstName = 'Alice' RETURN n.ID;

@@ -140,7 +140,7 @@ final class TestPlans {
     boolean ids;
 
     /** The exact morsel count the source reports, or -1 for a source that cannot count. */
-    int reportedMorsels = -1;
+    long reportedWork = -1;
 
     NumberSource(
         int id,
@@ -195,8 +195,8 @@ final class TestPlans {
     }
 
     @Override
-    public int morselCount(ExecutionContext context) {
-      return reportedMorsels;
+    public long exactWork(ExecutionContext context) {
+      return reportedWork;
     }
 
     @Override

@@ -228,7 +228,7 @@ class NodeScanMultiSegmentStringTest {
         }
       }
       List<Long> masked = new ArrayList<>(maskedIds);
-      SemiMask mask = SemiMask.create(table.cardinality() - 1);
+      SemiMask mask = TestSemiMasks.create(table.cardinality() - 1);
       for (long id : masked) {
         mask.mask(id);
       }

@@ -35,10 +35,11 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Checkpoint fingerprint validation of the streamed root pipeline: before every published result
- * batch and before end-of-stream, counted in the profile, and a change of the file mid-stream or
- * before a zero-row end fails the stream with {@code LBJ-storage-database-changed}. Each test runs
- * over its own quiescent temp file, which the test rewrites in place.
+ * Checkpoint fingerprint validation of an execution (change 131.1): once, at snapshot acquisition,
+ * counted in the profile; a published batch and end-of-stream validate nothing, so a change of the
+ * file while a query streams does not fail it, and the next acquisition refuses the changed file
+ * with {@code LBJ-storage-database-changed}. Each test runs over its own quiescent temp file, which
+ * the test rewrites in place.
  */
 @Timeout(60)
 class ResultValidationTest {
@@ -110,7 +111,7 @@ class ResultValidationTest {
     assertEquals(0, snapshot.leasesOutstanding(), "leases released");
   }
 
-  private void assertCountsMatchPublications(int threads, boolean parkFirst) throws Exception {
+  private void assertOneValidation(int threads, boolean parkFirst) throws Exception {
     try (PageFile file = PageFile.open(quietFile());
         TaskScheduler scheduler = TaskScheduler.create(threads);
         MemoryScope scope = MemoryScope.create("counts", ScopeRole.QUERY)) {
@@ -123,17 +124,15 @@ class ResultValidationTest {
           await(() -> stream.parkedWorkers() == threads, "every worker parked");
         }
         for (ResultBatch batch = stream.next(); batch != null; batch = stream.next()) {
-          published++;
+          published += batch.rowCount();
           batch.close();
         }
         await(stream::productionEnded, "production ended");
-        QueryProfile profile = stream.profile();
-        int root = plan.root().id();
+        assertEquals(200 * 2048, published);
         assertEquals(
-            published + 2,
-            profile.get(QueryProfile.Metric.FINGERPRINT_VALIDATIONS, root),
-            "acquisition, each published batch, and end-of-stream with " + threads + " workers");
-        assertEquals(0, profile.get(QueryProfile.Metric.FINGERPRINT_MISMATCHES, root));
+            1,
+            stream.profile().get(QueryProfile.Metric.FINGERPRINT_VALIDATIONS, plan.root().id()),
+            "acquisition only, with " + threads + " workers");
       }
       assertFalse(file.isStale());
     }
@@ -141,84 +140,40 @@ class ResultValidationTest {
   }
 
   @Test
-  void anUnchangedQueryValidatesEachPublicationOnce() throws Exception {
-    assertCountsMatchPublications(1, false);
-    assertCountsMatchPublications(4, false);
+  void anExecutionValidatesOnceWhateverItPublishes() throws Exception {
+    assertOneValidation(1, false);
+    assertOneValidation(4, false);
+    assertOneValidation(2, true);
   }
 
   @Test
-  void aReofferedHeldBatchIsNotValidatedAgain() throws Exception {
-    assertCountsMatchPublications(1, true);
-    assertCountsMatchPublications(2, true);
-  }
-
-  @Test
-  void aRewriteMidStreamFailsTheNextRequestAndKeepsTheTakenBatch() throws Exception {
-    assertMidStreamFailure(1);
-  }
-
-  @Test
-  void aRewriteMidStreamCountsOneMismatchWithSeveralWorkers() throws Exception {
-    assertMidStreamFailure(4);
-  }
-
-  private void assertMidStreamFailure(int threads) throws Exception {
-    Path path = quietFile();
-    try (PageFile file = PageFile.open(path);
-        TaskScheduler scheduler = TaskScheduler.create(threads)) {
-      MemoryScope scope = MemoryScope.create("mid-stream", ScopeRole.QUERY);
-      PhysicalPlan plan = numbers(400, 2048);
-      ExecutionContext context = context(file, scope, threads);
-      try (ResultBatches.Stream started = ResultBatches.start(scheduler, plan, context)) {
-        ResultStream stream = started.stream();
-        await(() -> stream.parkedWorkers() == threads, "every worker parked");
-        rewrite(path);
-        // Validated before the rewrite: a consistent batch of the opened state.
-        ResultBatch first = stream.next();
-        long firstBytes = first.retainedBytes();
-        await(stream::productionEnded, "production ended");
-        QueryExecutionException failure = assertThrows(QueryExecutionException.class, stream::next);
-        assertEquals(DatabaseChangedException.DIAGNOSTIC, failure.diagnosticId());
-        assertEquals(plan.root().id(), failure.operatorId());
-        QueryExecutionException again = assertThrows(QueryExecutionException.class, stream::next);
-        assertEquals(DatabaseChangedException.DIAGNOSTIC, again.diagnosticId());
-        assertEquals(
-            firstBytes,
-            started.holder().governor().outstandingBytes(),
-            "untaken batches were released; only the taken batch holds bytes");
-        assertTrue(first.getLong(0, 0) >= 0, "the taken batch stays readable");
-        assertTrue(file.isStale());
-        QueryProfile profile = stream.profile();
-        assertEquals(1, profile.get(QueryProfile.Metric.FINGERPRINT_MISMATCHES, plan.root().id()));
-        first.close();
-      }
-      scope.close();
-      assertEquals(0, file.outstandingLeases());
-    }
-    assertBalanced();
-  }
-
-  @Test
-  void aZeroRowQueryWhoseFileChangedFailsInsteadOfEnding() throws Exception {
+  void aRewriteMidStreamLetsTheStreamEndAndFailsTheNextAcquisition() throws Exception {
     Path path = quietFile();
     try (PageFile file = PageFile.open(path);
         TaskScheduler scheduler = TaskScheduler.create(2)) {
-      MemoryScope scope = MemoryScope.create("zero-rows", ScopeRole.QUERY);
-      PhysicalPlan plan = numbers(0, 2048);
+      MemoryScope scope = MemoryScope.create("mid-stream", ScopeRole.QUERY);
+      PhysicalPlan plan = numbers(400, 2048);
       ExecutionContext context = context(file, scope, 2);
-      rewrite(path);
       try (ResultBatches.Stream started = ResultBatches.start(scheduler, plan, context)) {
         ResultStream stream = started.stream();
-        QueryExecutionException failure = assertThrows(QueryExecutionException.class, stream::next);
-        assertEquals(DatabaseChangedException.DIAGNOSTIC, failure.diagnosticId());
+        await(() -> stream.parkedWorkers() == 2, "every worker parked");
+        rewrite(path);
+        long published = 0;
+        for (ResultBatch batch = stream.next(); batch != null; batch = stream.next()) {
+          published += batch.rowCount();
+          batch.close();
+        }
         await(stream::productionEnded, "production ended");
-        assertFalse(stream.productionSucceeded());
-        QueryProfile profile = stream.profile();
-        assertEquals(2, profile.get(QueryProfile.Metric.FINGERPRINT_VALIDATIONS, plan.root().id()));
-        assertEquals(1, profile.get(QueryProfile.Metric.FINGERPRINT_MISMATCHES, plan.root().id()));
+        assertTrue(stream.productionSucceeded());
+        assertEquals(400 * 2048, published);
       }
       scope.close();
+      assertFalse(file.isStale(), "nothing validated while the query streamed");
+      DatabaseChangedException changed =
+          assertThrows(DatabaseChangedException.class, file::acquireReadSnapshot);
+      assertEquals(DatabaseChangedException.DIAGNOSTIC, changed.diagnosticId());
       assertTrue(file.isStale());
+      assertEquals(0, file.outstandingLeases());
     }
     assertBalanced();
   }

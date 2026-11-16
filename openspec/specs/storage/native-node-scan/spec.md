@@ -608,3 +608,61 @@ Integer bit-packed segments SHALL decode full 32-value chunks with per-width unp
 #### Scenario: Every routine compiles at the profiling tier
 - **WHEN** a fresh JVM whose top JIT tier is C1's profiling tier calls every unpack routine often enough to compile it
 - **THEN** no compilation of an unpack routine fails
+
+### Requirement: Scan predicates with late materialization
+A sequential node scan SHALL evaluate its scan predicates inside the scan: per batch it SHALL decode only the columns the predicates read, evaluate the predicates in increasing cost class (fixed-width comparisons and null tests before string predicates), and decode the other projected columns only at the surviving rows. A batch with no surviving row SHALL read no page of the other columns. The emitted chunk SHALL hold exactly the rows a scan without scan predicates followed by the same filters would keep, densely in ascending offset order, and the rows dropped SHALL be counted.
+
+#### Scenario: Selective string predicate
+- **WHEN** a scan of `Comment` carries the scan predicates `c.length > 1000` and `c.content CONTAINS 'World War II'`
+- **THEN** the length test runs first, `content` is decoded only for rows whose length passes, and the result equals the result without scan predicates
+
+#### Scenario: No row survives
+- **WHEN** no row of a batch passes the scan predicates
+- **THEN** no other projected column of that batch is decoded and no batch is emitted for it
+
+### Requirement: Scan predicates that keep most rows are sampled
+A worker's scan SHALL stop applying its scan predicates once the rows its sampled batches kept exceed half of their input, decode the whole projection for the other batches, and still sample every sixteenth batch; the filters above apply every predicate either way.
+
+#### Scenario: Unselective predicate
+- **WHEN** a scan predicate keeps nine of every ten rows
+- **THEN** after the first batch the scan applies it to one batch in sixteen, and the query's result is unchanged
+
+### Requirement: Relationship scan predicates
+An extend's rel scan SHALL evaluate scan predicates over its projected relationship properties the same way: the predicate columns decode first, failing rows are dropped with their neighbor IDs, a bound parent left without rows is not served, the other columns decode only at the survivors, and no empty batch is published while parents remain.
+
+#### Scenario: Parent whose relationships all fail
+- **WHEN** every relationship of one bound node fails the scan predicates and other bound nodes have passing relationships
+- **THEN** the batch's packed slices do not list that node, and the emitted rows equal an unfiltered extend followed by the same filter
+
+### Requirement: Scan predicates never change errors
+Only conjuncts that read the scan's own output and cannot raise an error SHALL become scan predicates, taken from the filters directly above the scan in application order up to the first filter whose conjunct may raise. Every filter SHALL remain in the plan and apply its conjunct, and `EXPLAIN` SHALL list the scan predicates on the scan in evaluation order.
+
+#### Scenario: Filter that may raise blocks later predicates
+- **WHEN** a filter whose conjunct may raise sits between the scan and a filter with an error-free conjunct
+- **THEN** the later conjunct is not a scan predicate, and the query reports the same first error as without scan predicates
+
+### Requirement: One-row node lookup
+A node table scan SHALL read the single row at a node offset, as native `v0.22.1` `NodeTable::lookup` does: it decodes the row's projected columns at that one position, and no other row of the offset's window. It SHALL apply committed visibility, return no row for a row that is not visible, ignore the scan's semi mask and row filter, and leave the opened range unchanged. An offset outside the table and a closed scan SHALL be rejected before any page access. The primary-key lookup operator SHALL read each resolved key's properties through it, so its per-key cost does not grow with the window.
+
+#### Scenario: Lookup equals the scanned row
+- **WHEN** a scan looks up offsets in descending order across windows and node groups of a table with deleted rows
+- **THEN** each visible offset yields exactly the sequential scan's row of that offset, each deleted offset yields no row, and an opened range still emits its rows afterwards
+
+#### Scenario: Tag names of a person's interests
+- **WHEN** a query extends from persons over `hasInterest` and returns `t.name`, which native plans as `QUERY_PRIMARY_KEY_LOOKUP` on `Tag` keyed by `t._ID`
+- **THEN** the plan keeps that lookup, and every key decodes only its own row of `t.name`
+
+#### Scenario: In-memory lookup conformance
+- **WHEN** the native-backed and the in-memory source of one fixture table look up the same offsets
+- **THEN** both return the same visibility and the same rows
+
+### Requirement: Column segments shared across scans
+A node scan SHALL take the decoded segments of each flat column chunk from a structure built once per chunk per open database and shared by every scan. The segments are their boundaries, codecs, and validation. A segment SHALL hold no scan state: the scan passes its page pins and metrics to each decode. Opening a chunked group over shared segments SHALL allocate only the column reader, not a segment, codec, or list per segment.
+
+#### Scenario: Second open of a column
+- **WHEN** a column chunk is opened a second time by a scan of the same database
+- **THEN** it returns the same segment objects as the first open, and the open allocates no more than one column reader's heap
+
+#### Scenario: Same rows
+- **WHEN** a table of several node groups is scanned twice over shared segments
+- **THEN** both scans decode the same rows

@@ -166,8 +166,9 @@ record RunnerOptions(
                                  join.hashPartitionBits, join.directDensity,
                                  join.directEnabled, aggregate.directorySlots,
                                  codegen.tieredThreshold,
-                                 codegen.adaptiveBatchThreshold and
-                                 scheduler.minMorselsPerWorker. The result
+                                 codegen.adaptiveBatchThreshold,
+                                 scheduler.rowsPerWorker and
+                                 database.exclusiveReads. The result
                                  file lists them under engineOptions.
         --help                   Print this help and exit.
 
@@ -197,7 +198,8 @@ record RunnerOptions(
 
       status is ok, unsupported, failed, timeout or mismatch. cold and warmup list
       one entry per process. warm holds runs, medianNanos, p95Nanos, meanNanos and
-      minNanos over the measured runs of all processes. memory lists one entry per
+      minNanos over the measured runs of all processes, and forkMedianNanos, the
+      median of each process. memory lists one entry per
       process: peakRssBytes, heapAllocatedBytesPerExecution, gcCount,
       gcTimeMillis, nativeReservedBytes, ownersPerExecution,
       arenaClosesPerExecution and region over the measured runs (peakRssBytes

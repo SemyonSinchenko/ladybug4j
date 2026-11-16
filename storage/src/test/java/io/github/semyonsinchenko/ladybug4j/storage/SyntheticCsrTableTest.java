@@ -202,7 +202,13 @@ class SyntheticCsrTableTest {
           UnsupportedFeatureException.class,
           () ->
               table.scan(
-                  TestReads.snapshot(table), RelDirection.BWD, List.of(0, 1), null, null, null));
+                  TestReads.snapshot(table),
+                  RelDirection.BWD,
+                  List.of(0, 1),
+                  null,
+                  null,
+                  null,
+                  null));
     }
     try (SyntheticCsrTable.Built built =
         SyntheticCsrTable.relationship("bwd_only", 12, 2, 2)
@@ -216,7 +222,13 @@ class SyntheticCsrTableTest {
           UnsupportedFeatureException.class,
           () ->
               table.scan(
-                  TestReads.snapshot(table), RelDirection.FWD, List.of(0, 1), null, null, null));
+                  TestReads.snapshot(table),
+                  RelDirection.FWD,
+                  List.of(0, 1),
+                  null,
+                  null,
+                  null,
+                  null));
     }
   }
 
@@ -294,7 +306,7 @@ class SyntheticCsrTableTest {
           expanded,
           table.count(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 0, 4));
 
-      SemiMask mask = SemiMask.create(4);
+      SemiMask mask = TestSemiMasks.create(4);
       mask.mask(1);
       mask.enable();
       long masked = 0;
@@ -510,7 +522,8 @@ class SyntheticCsrTableTest {
           ValueVector.allocate(
               VectorLayout.internalId(), out.capacity(), out.state(), governor, scope));
       try (RelTableScanState scan =
-          table.scan(TestReads.snapshot(table), direction, List.of(0, 1), mask, governor, scope)) {
+          table.scan(
+              TestReads.snapshot(table), direction, List.of(0, 1), mask, null, governor, scope)) {
         scan.init(ids);
         List<long[]> children = new ArrayList<>();
         while (true) {

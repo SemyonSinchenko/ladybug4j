@@ -52,6 +52,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanEstimates;
 import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms;
 import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms.OrderedComparison;
+import io.github.semyonsinchenko.ladybug4j.planner.ScanNodeTableType;
 import io.github.semyonsinchenko.ladybug4j.planner.Schema;
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -576,7 +577,8 @@ public final class CardinalityEstimator {
         switch (operator) {
           case ScanNodeTable scan ->
               new Estimate(
-                  scan.primaryKeyScan().isPresent()
+                  // Native keeps the node domain for a secondary index scan.
+                  scan.scanType() == ScanNodeTableType.PRIMARY_KEY_SCAN
                       ? 1
                       : atLeastOne(domain(scan.node().internalId())),
                   0,

@@ -43,7 +43,7 @@ class RecursiveAllocationTest {
         Runnable openClose =
             () -> {
               try (var scan =
-                  source.scan(snapshot, RelDirection.FWD, columns, null, governor, scope)) {
+                  source.scan(snapshot, RelDirection.FWD, columns, null, null, governor, scope)) {
                 // Publish the closed scan to keep its scratch arrays observable to escape analysis.
                 openedScan = scan;
               }

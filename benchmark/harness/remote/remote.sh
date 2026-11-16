@@ -38,7 +38,7 @@ known_hosts="${TMPDIR:-/tmp}/known_hosts_session_104"
 checkpoint_script() {
   case "$1" in
     checkpoint3-*) echo checkpoint3.py ;;
-    checkpoint2-*|gate-124-1[1-9]) echo checkpoint2.py ;;
+    checkpoint2-*|gate-124-1[1-9]|gate-1[2-9][0-9]|gate-1[2-9][0-9]-[0-9]*) echo checkpoint2.py ;;
     *) echo checkpoint.py ;;
   esac
 }
@@ -46,7 +46,7 @@ checkpoint_results() {
   case "$1" in
     checkpoint3-*) echo "session-124-15-$1" ;;
     checkpoint2-*) echo "session-124-10-$1" ;;
-    gate-124-1[1-9]) echo "session-$1" ;;
+    gate-124-1[1-9]|gate-1[2-9][0-9]|gate-1[2-9][0-9]-[0-9]*) echo "session-$1" ;;
     *) echo "session-124-1-$1" ;;
   esac
 }
@@ -98,7 +98,9 @@ case "$command" in
     extra="${*:5}"
     script="$(checkpoint_script "$profile")"
     results="$(checkpoint_results "$profile")"
+    # The step self-test first: a kit that leaves cut processes running would spoil the session.
     remote "tmux has-session -t $profile 2>/dev/null && echo 'already running' && exit 0;
+      cd ~/$remote_repo && timeout 60 python3 benchmark/harness/remote/session.py --self-test || exit 1;
       tmux new-session -d -s $profile \
         'cd ~/$remote_repo && python3 benchmark/harness/remote/$script --profile $profile --results ~/$results $extra >> ~/$results.console 2>&1'
       echo started"

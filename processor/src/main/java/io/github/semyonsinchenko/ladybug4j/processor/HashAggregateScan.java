@@ -121,15 +121,13 @@ final class HashAggregateScan implements PhysicalOperator {
       this.tables = tables;
     }
 
-    /** The number of non-empty partitions, each one morsel. */
-    int nonEmptyPartitions() {
-      int count = 0;
+    /** The rows of every partition, the empty ones holding none. */
+    long rows() {
+      long rows = 0;
       for (int p = 0; p < tables.main.partitionCount(); p++) {
-        if (tables.main.partitionRows(p) > 0) {
-          count++;
-        }
+        rows += tables.main.partitionRows(p);
       }
-      return count;
+      return rows;
     }
 
     /** The next non-empty partition, or -1. */
@@ -148,8 +146,8 @@ final class HashAggregateScan implements PhysicalOperator {
   }
 
   @Override
-  public int morselCount(ExecutionContext context) {
-    return ((Partitions) context.sharedState(id)).nonEmptyPartitions();
+  public long exactWork(ExecutionContext context) {
+    return ((Partitions) context.sharedState(id)).rows();
   }
 
   @Override
@@ -240,7 +238,9 @@ final class HashAggregateScan implements PhysicalOperator {
       this.chunk = chunk;
       this.vectors = vectors;
       this.chunks = worker.chunks().toArray(DataChunk[]::new);
-      this.output = new AggregateEntries(chunk.capacity());
+      // Grown per batch to the emitted rows: a DISTINCT scan with few groups never pays for the
+      // full-capacity entry arrays (change 131.1).
+      this.output = AggregateEntries.growable(chunk.capacity());
       this.emitted = new long[chunk.capacity()];
       this.positions = new int[chunk.capacity()];
       for (int i = 0; i < positions.length; i++) {
@@ -401,6 +401,7 @@ final class HashAggregateScan implements PhysicalOperator {
                 payloadNested[c],
                 worker.governor().metrics());
       }
+      output.ensure(rows);
       for (int i = 0; i < rows; i++) {
         main.locate(emitted[i], output, i);
       }

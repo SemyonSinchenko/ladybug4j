@@ -384,7 +384,7 @@ A failure, cancellation, or timeout that happens after batches were taken SHALL 
 
 #### Scenario: Database changed mid-stream
 - **WHEN** the data file is rewritten in place after the consumer took the first batch of a multi-batch stream
-- **THEN** the next batch request fails with `LBJ-storage-database-changed`, every untaken batch is released, the first batch stays readable, and page pins and leases other than the taken batch return to their baselines
+- **THEN** the stream is not failed by the change: it delivers its remaining batches and ends, page pins and leases return to their baselines, and the next query fails with `LBJ-storage-database-changed` at snapshot acquisition
 
 ### Requirement: Closing a stream early
 Closing a stream before its end SHALL cancel the execution, release every untaken batch, and wait for production to stop within the join timeout. A close that times out SHALL fail with the stable execution-timeout diagnostic, and production SHALL then release its state itself when it stops. Batches already taken SHALL stay valid until closed.
@@ -414,39 +414,6 @@ Building result batches SHALL allocate native buffers only when a worker starts 
 #### Scenario: Steady-state streaming allocation
 - **WHEN** a fixed-width result of many result batches streams with one worker
 - **THEN** the native allocations equal the number of result batches times the buffers per batch, and per-thread heap bytes per pipeline batch stay within the documented shell constant
-
-### Requirement: Results are validated before publication
-The root result collector SHALL validate the checkpoint fingerprint before it publishes each result batch to the hand-off and before end-of-stream is published. Validation SHALL run on the publishing thread after every read that contributed to the batch. On a mismatch the batch and end-of-stream SHALL NOT be published, and the execution SHALL fail with `LBJ-storage-database-changed`.
-
-#### Scenario: Change during a streaming query
-- **WHEN** a page of the data file is rewritten while a streaming query's root pipeline is running
-- **THEN** no batch whose validation follows the rewrite reaches the consumer, the stream fails with `LBJ-storage-database-changed`, and the database is stale
-
-#### Scenario: Zero-row query sees the change
-- **WHEN** a query that returns no rows runs while the data file is rewritten after its snapshot was acquired
-- **THEN** the stream fails with `LBJ-storage-database-changed` instead of ending successfully
-
-#### Scenario: Unchanged file publishes normally
-- **WHEN** queries run against a database whose file no process writes
-- **THEN** their results equal the results before checkpoint detection was added
-
-### Requirement: Validation cost per published batch
-Validating before publication SHALL allocate at most a small documented constant of heap objects per published batch and nothing per row, and SHALL allocate no native memory. A parked worker that re-offers an already validated batch SHALL NOT validate it again.
-
-#### Scenario: Validation allocation budget
-- **WHEN** a fixed-width result of many result batches streams with one worker on a warmed database
-- **THEN** per-thread heap bytes per published batch exceed the existing root-sink budget by at most the documented validation constant, and native allocations are unchanged
-
-### Requirement: Checkpoint validation in the execution profile
-The execution profile SHALL count, per execution, the fingerprint validations run and the mismatches found, including the validation at snapshot acquisition.
-
-#### Scenario: Counts match publications
-- **WHEN** a query on an unchanged database publishes N result batches and then ends
-- **THEN** its profile reports N + 2 validations (acquisition, each batch, end-of-stream) and zero mismatches
-
-#### Scenario: Mismatch is counted
-- **WHEN** a streaming query fails at a batch publication because the database changed
-- **THEN** its profile, read once production ended, reports exactly one mismatch
 
 ### Requirement: Aggregate pipeline cut
 An aggregate SHALL end a child pipeline in its sink. The parent pipeline's source SHALL be the aggregate's result scan, which depends on that child pipeline. A grouped aggregate SHALL map to the native hash-aggregate operators and an ungrouped aggregate to the native simple-aggregate operators, and the explanation SHALL name them.
@@ -1062,11 +1029,19 @@ A dependency pipeline whose resolved worker count is one SHALL run its worker on
 - **THEN** the run stops between batches and the execution fails with `LBJ-processor-execution-cancelled`, with every credit and lease released
 
 ### Requirement: Worker count from the exact morsel count
-A pipeline whose source reports its exact morsel count before the pipeline starts SHALL run `min(threads, ceil(morsels / M))` workers, at least one, with `M` the documented minimum of morsels per worker. A source that cannot report its count SHALL keep `min(threads, source parallelism)` workers.
+A pipeline whose source reports its exact work before the pipeline starts SHALL run `min(threads, ceil(work / W))` workers, at least one, with `work` the rows its morsels cover and `W` the documented rows per worker. A source that cannot report its work SHALL keep `min(threads, source parallelism)` workers.
 
 #### Scenario: Small source
-- **WHEN** a node scan of fewer than `M` morsels runs with four threads
+- **WHEN** a node scan of fewer than `W` rows runs with four threads
 - **THEN** the pipeline runs one worker
+
+#### Scenario: Counted sources
+- **WHEN** a hash-aggregate scan or a one-chunk accumulated-table scan starts
+- **THEN** its work is the rows of its partitions or of its accumulated table, and the worker count follows that work
+
+#### Scenario: Source of many node groups
+- **WHEN** a node scan of eight full node groups runs with four threads
+- **THEN** the pipeline runs four workers, although the scan has only eight morsels
 
 ### Requirement: One scheduler implementation chosen by measurement
 The engine SHALL have exactly one scheduler implementation, a `ThreadPoolExecutor` with one shared queue, chosen by a recorded measurement against a work-stealing `ForkJoinPool` (change 124.14). It SHALL run a fixed number of named daemon worker threads with no compensation threads, and SHALL keep every bounded-wait, cancellation, first-error, interrupt, and shutdown guarantee of this capability. A replacement SHALL be measured against it before it is adopted.
@@ -1078,3 +1053,82 @@ The engine SHALL have exactly one scheduler implementation, a `ThreadPoolExecuto
 #### Scenario: Blocked threads
 - **WHEN** every worker thread of a three-thread scheduler is blocked and more jobs are queued
 - **THEN** no further thread starts, the queued jobs run in submission order once threads free up, and closing the scheduler cancels jobs still queued on the closing thread
+
+### Requirement: Bounded per-bound-node cost of extend
+The work a one-direction extend and the operators above it do per bound node SHALL stay within 8 times native `v0.22.1`'s per-bound-node time on the fan-out ladder, at one worker, for every query kind and degree of the ladder (change 129 measured at most 7.6 times).
+
+#### Scenario: Degree-1 bucket
+- **WHEN** the fan-out ladder's degree-1 count query runs at one worker
+- **THEN** its time per bound node is within 8 times native's
+
+### Requirement: Operator times only for a profiled execution
+An execution SHALL record every operator's time only when it was started with its profile requested or the JFR operator-morsel event is enabled, as native `v0.22.1` times operators only under `PROFILE`. Without either, no operator SHALL read a clock per batch, its profile time SHALL be zero, and every other profile metric SHALL be recorded as before.
+
+#### Scenario: Profiled execution
+- **WHEN** a query runs with its profile requested and is read to its end
+- **THEN** every operator that produced a batch has a positive time in the profile
+
+#### Scenario: Unprofiled execution
+- **WHEN** the same query runs without a profile request and without JFR
+- **THEN** every operator's time is zero, and its output-row and batch metrics equal those of the profiled run
+
+### Requirement: Amortized inline deadline check
+A worker its coordinator runs inline SHALL check the interrupt flag and cancellation at every operator call, and the query deadline at its first and then every 64th cancellation check.
+
+#### Scenario: Deadline passed before start
+- **WHEN** an inline worker starts after its query deadline passed
+- **THEN** its first cancellation check records the deadline failure
+
+### Requirement: Secondary index scan operator
+A secondary index scan SHALL evaluate its key once per execution, look up every visible row offset of that key through its index in ascending offset order, and emit the scan's properties for exactly those rows in batches of at most one vector. A null key SHALL yield no rows. Its results SHALL equal those of the plain scan and filter it replaces.
+
+#### Scenario: Several rows of one key
+- **WHEN** a secondary index scan's key matches several visible rows, or none
+- **THEN** it emits exactly those rows, in ascending offset order, with the same values as the scan and filter it replaces
+
+#### Scenario: LDBC native equality
+- **WHEN** the LDBC regression queries whose plans gain a secondary index scan run at SF0.1
+- **THEN** their results equal native's
+
+### Requirement: Semi masks off the heap
+A semi mask's words SHALL be governed off-heap memory leased from the creating execution's governor in its scope, so that no heap array is sized by the masked table. A one-worker semi masker SHALL publish its worker's mask as the merged mask instead of copying it. Every mask SHALL be closed exactly once by its creator, after its readers are done.
+
+#### Scenario: Semi mask
+- **WHEN** a semi mask is built over a node table of ten million offsets
+- **THEN** the words are in a governed off-heap segment, the heap allocated by the building thread stays within a few hundred bytes, and closing the mask returns its governor bytes
+
+### Requirement: Fingerprint checks borrow their header page
+A checkpoint fingerprint check during an execution SHALL read the header page into scratch lent from the database file's bounded pool, not into a page allocated per check.
+
+#### Scenario: Repeated checks
+- **WHEN** executions validate the checkpoint fingerprint at their snapshot acquisitions, one after another
+- **THEN** no check allocates a page-sized heap array once the pool holds a page
+
+### Requirement: Region members zeroed on hand-out
+An execution region SHALL zero each member slice when it hands the slice out, and SHALL NOT zero-fill a region chunk when it draws one. Every member SHALL still read as a zeroed buffer, also when the allocator hands the region memory that an earlier region wrote.
+
+#### Scenario: Reused memory
+- **WHEN** a region's members are written, the region closes, and a later region allocates members from the same allocator
+- **THEN** every byte of every new member reads as zero
+
+### Requirement: One checkpoint validation per execution
+An execution SHALL validate the checkpoint fingerprint once, at snapshot acquisition, before any task starts. The root result collector SHALL NOT validate before it publishes a result batch, and production SHALL NOT validate before end-of-stream. A change of the data file while a query runs therefore SHALL NOT fail that query; the next snapshot acquisition SHALL refuse it. The execution profile SHALL count the one validation under the root collector.
+
+#### Scenario: Counts per execution
+- **WHEN** a query on an unchanged database publishes N result batches and then ends, with one worker or with several
+- **THEN** its profile reports one fingerprint validation
+
+#### Scenario: Change while a query streams
+- **WHEN** the data file is rewritten in place while a query's root pipeline is running
+- **THEN** that query delivers its remaining batches and ends successfully, and the next snapshot acquisition fails with `LBJ-storage-database-changed` and marks the database stale
+
+### Requirement: Exclusive reads hold a shared lock while queries run
+Under `exclusiveReads`, a query's snapshot acquisition SHALL take or join the database's shared record lock on the data file before it validates the fingerprint, and the last query to end SHALL release it. Acquisitions outside a query, such as open and statistics collection, SHALL NOT take it. When the lock cannot be taken, the query SHALL run without it and the fallback SHALL be counted.
+
+#### Scenario: Same rows
+- **WHEN** a query runs on a database opened with `exclusiveReads`
+- **THEN** its rows equal those of the same query without the option, its profile counts one fingerprint validation, and no lock remains once it ended
+
+#### Scenario: A writer holds its lock
+- **WHEN** another process holds a write lock on the data file and a query starts under `exclusiveReads`
+- **THEN** the query runs without the lock and the fallback is counted; the same holds on a filesystem without record locks

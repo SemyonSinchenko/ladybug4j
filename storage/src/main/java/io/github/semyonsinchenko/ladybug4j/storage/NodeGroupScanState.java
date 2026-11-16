@@ -37,6 +37,9 @@ public final class NodeGroupScanState {
   /** The enabled semi mask, or {@code null}. */
   final SemiMask semiMask;
 
+  /** The scan predicates evaluated before the rest of the projection decodes, or {@code null}. */
+  final ScanRowFilter rowFilter;
+
   /** The decode accounting of this scan. */
   final ScanMetrics metrics = new ScanMetrics();
 
@@ -45,6 +48,12 @@ public final class NodeGroupScanState {
    * largest morsel scanned, at most the vector capacity.
    */
   private int[] positionScratch = HeapScratch.emptyInts();
+
+  /** The row indices that pass the scan predicates, grown like the position scratch. */
+  private int[] keptScratch = HeapScratch.emptyInts();
+
+  /** Per output slot, whether it holds the current survivors of a staged scan-predicate pass. */
+  private final boolean[] currentSlots;
 
   private final String tableName;
   private final String[] columnNames;
@@ -76,6 +85,17 @@ public final class NodeGroupScanState {
     return positionScratch;
   }
 
+  /** The kept-row scratch of the scan predicates, grown once per morsel to {@code rows}. */
+  int[] keptScratch(int rows) {
+    keptScratch = HeapScratch.ensure(keptScratch, rows, Limits.DEFAULT_VECTOR_CAPACITY);
+    return keptScratch;
+  }
+
+  /** The per-slot flags of a staged scan-predicate pass, reused across batches. */
+  boolean[] currentSlots() {
+    return currentSlots;
+  }
+
   /** The current position scratch length, for tests. */
   int positionScratchLength() {
     return positionScratch.length;
@@ -88,7 +108,8 @@ public final class NodeGroupScanState {
       LogicalTypeFrame[] columnTypes,
       int[] columnIds,
       ColumnPredicateSet[] predicates,
-      SemiMask semiMask) {
+      SemiMask semiMask,
+      ScanRowFilter rowFilter) {
     this.columns = new Column[columnIds.length];
     this.tableName = tableName;
     this.tableId = tableId;
@@ -97,6 +118,8 @@ public final class NodeGroupScanState {
     this.columnIds = columnIds;
     this.predicates = predicates;
     this.semiMask = semiMask;
+    this.rowFilter = rowFilter;
+    this.currentSlots = new boolean[columnIds.length];
   }
 
   /**
@@ -160,7 +183,11 @@ public final class NodeGroupScanState {
               frames,
               scratch,
               chunkedGroup.numRows(),
-              metrics);
+              metrics,
+              StorageContracts.NODE_TABLE,
+              0,
+              chunkedGroup.segmentCache(),
+              columnIds[slot]);
     }
     openedForChunkedGroup = chunkedGroup;
   }

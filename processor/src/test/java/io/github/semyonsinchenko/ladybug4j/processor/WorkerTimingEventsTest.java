@@ -76,7 +76,7 @@ class WorkerTimingEventsTest {
   private long execute(PhysicalPlan plan) {
     MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
     // One morsel per worker, so the root scan runs a scheduler job per row range.
-    ExecutionOptions options = ExecutionOptions.withThreads(THREADS).withMinMorselsPerWorker(1);
+    ExecutionOptions options = ExecutionOptions.withThreads(THREADS).withRowsPerWorker(1);
     try (TaskScheduler scheduler = TaskScheduler.create(THREADS)) {
       MemoryScope scope = MemoryScope.create("test-query", ScopeRole.QUERY);
       ResultBatches.Drained table;

@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.optimizer;
 
 import io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -56,6 +57,7 @@ public record PlannerStatistics(
       Map<Integer, DistinctValues> distinctValues,
       Map<Integer, ValueRange> ranges,
       PrimaryKeyIndex primaryKey,
+      List<SecondaryIndex> secondaryIndexes,
       StatisticsSource source) {
 
     public NodeTableStatistics {
@@ -65,7 +67,33 @@ public record PlannerStatistics(
       distinctValues = Collections.unmodifiableMap(new TreeMap<>(distinctValues));
       ranges = Collections.unmodifiableMap(new TreeMap<>(ranges));
       Objects.requireNonNull(primaryKey, "primaryKey");
+      secondaryIndexes = List.copyOf(secondaryIndexes);
       Objects.requireNonNull(source, "source");
+    }
+
+    /** Statistics of a table without secondary indexes. */
+    public NodeTableStatistics(
+        long tableId,
+        long cardinality,
+        Map<Integer, DistinctValues> distinctValues,
+        Map<Integer, ValueRange> ranges,
+        PrimaryKeyIndex primaryKey,
+        StatisticsSource source) {
+      this(tableId, cardinality, distinctValues, ranges, primaryKey, List.of(), source);
+    }
+  }
+
+  /**
+   * A non-primary ART index of one property, in catalog order (change 129.3): {@code NATIVE} or
+   * {@code REBUILT}, or empty with the reason a lookup cannot use it.
+   */
+  public record SecondaryIndex(
+      int propertyId, String name, Optional<IndexAccessMode> mode, String reason) {
+
+    public SecondaryIndex {
+      Objects.requireNonNull(name, "name");
+      Objects.requireNonNull(mode, "mode");
+      reason = reason == null ? "" : reason;
     }
   }
 

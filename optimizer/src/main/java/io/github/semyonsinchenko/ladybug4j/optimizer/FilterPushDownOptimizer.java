@@ -217,6 +217,17 @@ final class FilterPushDownOptimizer extends NativePass {
         break;
       }
     }
+    if (primaryKey.isEmpty()
+        && scan.tableIds().size() == 1
+        && scan.scanType() == ScanNodeTableType.SCAN) {
+      primaryKey = secondaryIndexScan(scan, remaining, context);
+      primaryKey.ifPresent(
+          chosen ->
+              remaining.removeIf(
+                  predicate ->
+                      PredicateForms.isEquality(predicate)
+                          && equalityOf(predicate, chosen.key(), chosen.value())));
+    }
     List<PushedPredicate> hints = hints(scan.properties(), remaining);
     reportHints(scan, scan.pushedPredicates(), hints, context);
     LogicalOperator chosen =
@@ -226,12 +237,85 @@ final class FilterPushDownOptimizer extends NativePass {
                 scan.node(),
                 scan.tableIds(),
                 scan.properties(),
-                primaryKey.isPresent() ? ScanNodeTableType.PRIMARY_KEY_SCAN : scan.scanType(),
+                primaryKey.map(PrimaryKeyScan::scanType).orElse(scan.scanType()),
                 primaryKey,
                 hints,
                 alternatives,
                 null);
     return reapply(chosen, remaining, context);
+  }
+
+  /**
+   * Native {@code popSecondaryARTEqualityComparison} (change 129.3): the first equality, in written
+   * order, between a non-primary-key property of the scanned node and a constant, whose property
+   * has a non-primary ART index the statistics report usable; the first such index in catalog order
+   * is used. The trace says why a candidate equality stays a filter.
+   */
+  private static Optional<PrimaryKeyScan> secondaryIndexScan(
+      ScanNodeTable scan, List<BoundExpression> predicates, PassContext context) {
+    long tableId = scan.tableIds().getFirst();
+    // Native's predicate set holds a scan's conjuncts in written order and pops the first match;
+    // the collected list is top-down, written order reversed (EXPLAIN on the index fixture).
+    List<BoundExpression> written = new ArrayList<>(predicates);
+    java.util.Collections.reverse(written);
+    for (BoundExpression predicate : nativeOrder(written)) {
+      if (!PredicateForms.isEquality(predicate)) {
+        break;
+      }
+      List<BoundExpression> children = predicate.children();
+      for (int side = 0; side < 2; side++) {
+        if (!(children.get(side) instanceof PropertyExpression property)
+            || !property.variableUniqueName().equals(scan.node().uniqueName())
+            || !PhysicalAlternative.isLookupKey(children.get(1 - side))) {
+          continue;
+        }
+        BoundExpression.PropertyInfo info = null;
+        for (BoundExpression.PropertyInfo candidate : property.infos()) {
+          if (candidate.tableId() == tableId) {
+            info = candidate;
+          }
+        }
+        if (info == null || !info.exists() || info.primaryKey()) {
+          continue;
+        }
+        String what = Describe.operator(scan) + " " + predicate.render();
+        if (context.statistics().isEmpty()) {
+          context.reason(what + ": filter kept, secondary index mode unknown");
+          return Optional.empty();
+        }
+        NodeTableStatistics table = context.statistics().get().nodeTables().get(tableId);
+        if (table == null) {
+          continue;
+        }
+        for (PlannerStatistics.SecondaryIndex index : table.secondaryIndexes()) {
+          if (index.propertyId() != info.propertyId()) {
+            continue;
+          }
+          if (index.mode().isEmpty()) {
+            context.reason(what + ": filter kept, " + index.name() + " " + index.reason());
+            continue;
+          }
+          context.reason(
+              what
+                  + ": SECONDARY_INDEX_SCAN index="
+                  + index.name()
+                  + " mode="
+                  + index.mode().get());
+          return Optional.of(
+              PrimaryKeyScan.secondary(
+                  property, children.get(1 - side), index.mode().get(), index.name()));
+        }
+      }
+    }
+    return Optional.empty();
+  }
+
+  /** Whether {@code predicate} is {@code key = value} in either operand order. */
+  private static boolean equalityOf(
+      BoundExpression predicate, BoundExpression key, BoundExpression value) {
+    List<BoundExpression> children = predicate.children();
+    return (children.get(0).equals(key) && children.get(1).equals(value))
+        || (children.get(1).equals(key) && children.get(0).equals(value));
   }
 
   /** The collected conjunct a primary-key lookup candidate stands for, either operand order. */

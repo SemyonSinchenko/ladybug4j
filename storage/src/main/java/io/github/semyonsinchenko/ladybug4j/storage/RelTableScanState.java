@@ -17,7 +17,6 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import java.lang.foreign.MemorySegment;
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -113,10 +112,32 @@ public final class RelTableScanState implements RelTableScan {
 
   private long[] rowScratch = HeapScratch.emptyLongs();
 
+  // Scan predicates over projected relationship properties (change 126), or null; the kept-row
+  // scratch holds the indices of the batch rows that pass.
+  private final ScanRowFilter rowFilter;
+  private final int[] keptScratch;
+  // A staged pass's surviving data rows, their batch row indices, and the slots holding them.
+  private final long[] stageRows;
+  private final int[] stageOrigins;
+  private final boolean[] currentSlots;
+  // Whether the read slots already hold the batch's final rows (every row passed).
+  private boolean readSlotsCurrent;
+
   // Decoded list windows of the bound parents [headerFrom, headerTo) of headerGroup.
   private long[] parentStart = HeapScratch.emptyLongs();
   private long[] parentLength = HeapScratch.emptyLongs();
   private CsrGroup headerGroup;
+
+  /**
+   * The bound batches one expansion window may span (change 129.2, design D1): the pins of a window
+   * stay held across consecutive bound batches of one CSR node group, so consecutive bound nodes
+   * reuse their pages without another shared pin.
+   */
+  static final int WINDOW_BATCHES = 64;
+
+  // The CSR node group of the open expansion window, or -1, and its batches so far.
+  private long windowNodeGroup = -1;
+  private int windowBatches;
   private int headerFrom;
   private int headerTo;
 
@@ -151,6 +172,7 @@ public final class RelTableScanState implements RelTableScan {
       RelTableData data,
       int[] projection,
       SemiMask mask,
+      ScanRowFilter rowFilter,
       BufferManager cache,
       long boundRowCount,
       long neighborRowCount,
@@ -164,6 +186,11 @@ public final class RelTableScanState implements RelTableScan {
     this.data = data;
     this.projection = projection.clone();
     this.mask = mask;
+    this.rowFilter = rowFilter;
+    this.keptScratch = rowFilter == null ? HeapScratch.emptyInts() : new int[BATCH_CAPACITY];
+    this.stageRows = rowFilter == null ? HeapScratch.emptyLongs() : new long[BATCH_CAPACITY];
+    this.stageOrigins = rowFilter == null ? HeapScratch.emptyInts() : new int[BATCH_CAPACITY];
+    this.currentSlots = new boolean[projection.length];
     this.boundRowCount = boundRowCount;
     this.neighborRowCount = neighborRowCount;
     this.nextRelOffset = nextRelOffset;
@@ -203,21 +230,7 @@ public final class RelTableScanState implements RelTableScan {
    * stored layout of each projected property.
    */
   public List<VectorLayout> vectorLayouts() {
-    List<VectorLayout> layouts = new ArrayList<>(projection.length);
-    for (int columnId : projection) {
-      layouts.add(
-          columnId == RelTableSource.ABSENT_COLUMN_ID
-              ? null
-              : columnId < 2
-                  ? VectorLayout.internalId()
-                  : Column.layoutOf(
-                      table.columnType(columnId),
-                      table.tableName(),
-                      columnId,
-                      table.columnName(columnId),
-                      StorageContracts.REL_TABLE));
-    }
-    return layouts;
+    return table.scanVectorLayouts(projection);
   }
 
   /** The relationship table name. */
@@ -371,9 +384,25 @@ public final class RelTableScanState implements RelTableScan {
       headerGroup = null;
       failed = false;
       initialized = true;
-    } finally {
-      frames.endWindow();
+    } catch (RuntimeException | Error failure) {
+      endExpansionWindow();
+      throw failure;
     }
+    // A bound batch inside the open window's CSR node group continues the window.
+    long group = boundCount == 0 ? -1 : boundOffsets[0] / NativeFormat.NODE_GROUP_SIZE;
+    if (group < 0
+        || group != boundOffsets[boundCount - 1] / NativeFormat.NODE_GROUP_SIZE
+        || group != windowNodeGroup) {
+      endExpansionWindow();
+      windowNodeGroup = group;
+    }
+  }
+
+  /** Returns every pin of the expansion window and closes it. */
+  private void endExpansionWindow() {
+    frames.endWindow();
+    windowNodeGroup = -1;
+    windowBatches = 0;
   }
 
   /**
@@ -443,8 +472,20 @@ public final class RelTableScanState implements RelTableScan {
     servedCount = 0;
     prefixOffsets[0] = 0;
     output.reset(0);
+    readSlotsCurrent = false;
     try {
       expand(output);
+      // Scan predicates may drop every row of a batch while parents remain; expand again then.
+      while (rowFilter != null && childCount > 0 && rowFilter.active()) {
+        applyRowFilter(output);
+        if (childCount > 0 || parentCursor >= boundCount) {
+          break;
+        }
+        servedCount = 0;
+        prefixOffsets[0] = 0;
+        output.reset(0);
+        expand(output);
+      }
       if (childCount == 0 && parentCursor >= boundCount) {
         return -1;
       }
@@ -475,9 +516,11 @@ public final class RelTableScanState implements RelTableScan {
       failed = true;
       headerGroup = null;
       output.reset(0);
+      endExpansionWindow();
       throw failure;
-    } finally {
-      frames.endWindow();
+    }
+    if (++windowBatches >= WINDOW_BATCHES) {
+      endExpansionWindow();
     }
     metrics.recordChildrenEmitted(childCount);
     metrics.recordMorselEmitted();
@@ -826,21 +869,112 @@ public final class RelTableScanState implements RelTableScan {
     }
   }
 
+  /**
+   * Late materialization of relationship properties in stages (ScanRowFilter): each stage decodes
+   * the slots it reads at the rows that passed the earlier stages and evaluates; the survivors'
+   * batch row indices then compact the row scratch, the written neighbor IDs, and the served
+   * parents' prefix offsets in place (the packed-children semantics the visibility and
+   * neighbor-mask drops already use). A parent left with no row is no longer served. The remaining
+   * slots then decode at the survivors in {@link #decodeBatch}.
+   */
+  private void applyRowFilter(DataChunk output) {
+    int count = childCount;
+    for (int i = 0; i < count; i++) {
+      stageRows[i] = rowScratch[i];
+      stageOrigins[i] = i;
+    }
+    java.util.Arrays.fill(currentSlots, false);
+    for (int stage = 0; stage < rowFilter.stages() && count > 0; stage++) {
+      for (int slot = 0; slot < projection.length; slot++) {
+        if (rowFilter.reads(stage, slot) && !currentSlots[slot]) {
+          decodeSlot(output, slot, stageRows, count);
+          currentSlots[slot] = true;
+        }
+      }
+      output.selectAll(count);
+      for (int slot = 0; slot < projection.length; slot++) {
+        if (currentSlots[slot]) {
+          output.vector(slot).setBaseAndCount(0, count);
+        }
+      }
+      int passing = rowFilter.filter(stage, output, count, keptScratch);
+      if (passing < 0 || passing > count) {
+        throw new IllegalStateException(
+            "scan predicates kept " + passing + " of " + count + " rows");
+      }
+      if (passing < count) {
+        for (int i = 0; i < passing; i++) {
+          stageRows[i] = stageRows[keptScratch[i]];
+          stageOrigins[i] = stageOrigins[keptScratch[i]];
+        }
+        count = passing;
+        java.util.Arrays.fill(currentSlots, false);
+      }
+    }
+    int passing = count;
+    metrics.recordRowsDroppedByPredicates(childCount - passing);
+    readSlotsCurrent = passing == childCount;
+    if (readSlotsCurrent) {
+      return;
+    }
+    System.arraycopy(stageOrigins, 0, keptScratch, 0, passing);
+    VectorView neighbors = output.vector(neighborSlot).openWriteView(0, childCount);
+    MemorySegment offsets = neighbors.idOffsets();
+    MemorySegment tableIds = neighbors.tableIds();
+    long base = neighbors.base();
+    int next = 0;
+    int written = 0;
+    int served = 0;
+    for (int parent = 0; parent < servedCount; parent++) {
+      long end = prefixOffsets[parent + 1];
+      int first = written;
+      // keptScratch is ascending and never behind the write cursor, so the compaction is in place.
+      while (next < passing && keptScratch[next] < end) {
+        int row = keptScratch[next++];
+        rowScratch[written] = rowScratch[row];
+        long from = (base + row) << 3;
+        long to = (base + written) << 3;
+        offsets.set(NativeLayouts.LE_LONG, to, offsets.get(NativeLayouts.LE_LONG, from));
+        tableIds.set(NativeLayouts.LE_LONG, to, tableIds.get(NativeLayouts.LE_LONG, from));
+        written++;
+      }
+      if (written > first) {
+        servedParents[served] = servedParents[parent];
+        prefixOffsets[served + 1] = written;
+        served++;
+      }
+    }
+    servedCount = served;
+    childCount = written;
+  }
+
   /** Decodes every projected column except the already written neighbor IDs from rowScratch. */
   private void decodeBatch(DataChunk output) {
     for (int slot = 0; slot < projection.length; slot++) {
-      if (slot == neighborSlot) {
+      if (slot == neighborSlot || (readSlotsCurrent && rowFilter.reads(slot))) {
         continue;
       }
-      ValueVector vector = output.vector(slot);
-      if (projection[slot] == RelTableSource.ABSENT_COLUMN_ID) {
-        StructColumn.nullRows(vector, 0, childCount);
-        continue;
-      }
-      columns[slot].scan(rowScratch, childCount, vector);
-      if (projection[slot] == 1) {
-        validateRelationshipIds(vector);
-      }
+      decodeSlot(output, slot, rowScratch, childCount);
+    }
+  }
+
+  /**
+   * Decodes slot {@code slot} at data rows {@code rows[0, count)} into output rows {@code [0,
+   * count)}.
+   */
+  private void decodeSlot(DataChunk output, int slot, long[] rows, int count) {
+    ValueVector vector = output.vector(slot);
+    if (rowFilter != null && rowFilter.reads(slot)) {
+      // A UTF-8 vector appends only from its cursor, so a read slot restarts empty each time.
+      vector.resetForBatch(0);
+    }
+    if (projection[slot] == RelTableSource.ABSENT_COLUMN_ID) {
+      StructColumn.nullRows(vector, 0, count);
+      return;
+    }
+    columns[slot].scan(rows, count, vector);
+    if (projection[slot] == 1) {
+      validateRelationshipIds(vector);
     }
   }
 

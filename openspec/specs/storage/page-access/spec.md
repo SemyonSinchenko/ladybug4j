@@ -7,7 +7,7 @@ Defines bounded, accounted, read-only reuse of native database pages across stor
 ## Requirements
 
 ### Requirement: Page reuse within a scan window
-The system SHALL serve every storage read of a node-column scan, CSR expansion, or degree/count helper through a page-access layer that reads each distinct file page at most once per scan window. A scan window is one morsel or expansion batch together with the column chunks it touches. Repeated access to a pinned page within the window MUST NOT issue another file read.
+The system SHALL serve every storage read of a node-column scan, CSR expansion, or degree/count helper through a page-access layer that reads each distinct file page at most once per scan window. A scan window is one morsel or expansion batch together with the column chunks it touches; a CSR expansion's window spans the consecutive bound batches of one scan that read one CSR node group, at most 64 of them, and ends at a node-group change, after the 64th batch, on any failure, and on close. Repeated access to a pinned page within the window MUST NOT issue another file read.
 
 #### Scenario: Bit-packed null page is read once per window
 - **WHEN** a node-column scan decodes several morsels whose null markers lie on the same bit-packed null page within one scan window
@@ -20,6 +20,14 @@ The system SHALL serve every storage read of a node-column scan, CSR expansion, 
 #### Scenario: Values match the unoptimized reader
 - **WHEN** every stage-07, stage-09, and stage-10 golden fixture is read through the page-access layer
 - **THEN** decoded values, nulls, selections, packed slices, and degrees equal the recorded expected outputs unchanged
+
+#### Scenario: Consecutive bound nodes reuse pinned pages
+- **WHEN** a CSR expansion runs one bound batch per node for consecutive nodes of one CSR node group
+- **THEN** pages the earlier batches pinned are hits for the later ones, and the scan pins each shared page once per window
+
+#### Scenario: Expansion window ends with its bounds
+- **WHEN** a bound batch leaves the window's CSR node group, the 64th batch of the window ends, a batch fails, or the scan closes
+- **THEN** every page pin of the window has returned to the page cache
 
 ### Requirement: Bounded and accounted page memory
 Page frames held by the page-access layer SHALL be bounded by the database budget's `PAGE_CACHE` pool and reserved from that pool under one named page-cache holder before use. Page frames MUST NOT be reserved from a query's governor. Exhausting the pool MUST either reuse an unpinned frame or fail deterministically with a memory-limit diagnostic; it MUST NOT grow unaccounted memory or read past the pool.
@@ -310,7 +318,7 @@ The first failed validation SHALL mark the database stale. Every later read-snap
 - **THEN** close releases the file handle once, and memory, page-cache, and lease balances return to zero
 
 ### Requirement: Checkpoint detection takes no lock
-Ladybug4j SHALL NOT lock the data file and SHALL NOT read, create, or lock the native checkpoint sidecar files `<db>.checkpoint.intent.lock` and `<db>.checkpoint.apply.lock`. A native read-write process MUST be able to open, commit to, and checkpoint a database while Ladybug4j has it open.
+Unless the database was opened with the `exclusiveReads` option, Ladybug4j SHALL NOT lock the data file. It SHALL NOT read, create, or lock the native checkpoint sidecar files `<db>.checkpoint.intent.lock` and `<db>.checkpoint.apply.lock`. Without the option, a native read-write process MUST be able to open, commit to, and checkpoint a database while Ladybug4j has it open. With the option, Ladybug4j SHALL hold one shared whole-file record lock on the data file while any query of the database runs, and no lock otherwise.
 
 #### Scenario: No lock on the data file
 - **WHEN** a database is open in Ladybug4j and has served queries
@@ -320,8 +328,12 @@ Ladybug4j SHALL NOT lock the data file and SHALL NOT read, create, or lock the n
 - **WHEN** a checkpoint sidecar lock file exists beside a clean database
 - **THEN** open and queries succeed and the sidecar file is unchanged
 
+#### Scenario: Exclusive reads lock only while queries run
+- **WHEN** a database opened with `exclusiveReads` runs two overlapping queries, and then both end
+- **THEN** the system's lock table lists one read lock on the data file's inode held by the Ladybug4j process while either query runs, and none after both ended
+
 ### Requirement: Checkpoint detection is claimed with its qualified scope
-The support matrix SHALL carry a storage entry for checkpoint detection that states the guarantee: every returned result is a consistent view of the checkpointed state that open recorded, and native writers are never blocked. Its scope SHALL state the racy-window bound and that same-process native writers and network filesystems with attribute caching are unsupported.
+The support matrix SHALL carry a storage entry for checkpoint detection that states the guarantee: every query starts on the checkpointed state that open recorded, checked once when it starts; without `exclusiveReads` native writers are never blocked, so a checkpoint while a query runs can mix states in that query's results; with `exclusiveReads` a running query keeps a native writer that starts during it from opening the file. Its scope SHALL state the racy-window bound and that same-process native writers and network filesystems with attribute caching are unsupported.
 
 #### Scenario: Matrix entry present
 - **WHEN** the support matrix is regenerated

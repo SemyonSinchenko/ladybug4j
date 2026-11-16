@@ -67,6 +67,7 @@ class MultiStringLeafScanTest {
             columns,
             Map.of(),
             null,
+            null,
             InMemoryReads.GOVERNOR,
             InMemoryReads.SCOPE)) {
       try (DataChunk chunk = InMemoryReads.chunk(scan.vectorLayouts())) {
@@ -101,6 +102,7 @@ class MultiStringLeafScanTest {
               InMemoryReads.snapshot(),
               List.of(1),
               Map.of(),
+              null,
               null,
               InMemoryReads.GOVERNOR,
               InMemoryReads.SCOPE)) {

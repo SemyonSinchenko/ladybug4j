@@ -29,9 +29,7 @@ class SingleWorkerPipelinesTest {
   private static Run run(String query, boolean capped) {
     // One morsel per worker, so the small fixture fans out without the cap.
     ExecutionOptions execution =
-        ExecutionOptions.withThreads(4)
-            .withMinMorselsPerWorker(1)
-            .withSingleWorkerPipelines(capped);
+        ExecutionOptions.withThreads(4).withRowsPerWorker(1).withSingleWorkerPipelines(capped);
     try (Database database =
             Database.open(
                 CodegenModesTest.database(), DatabaseOptions.defaults().withExecution(execution));

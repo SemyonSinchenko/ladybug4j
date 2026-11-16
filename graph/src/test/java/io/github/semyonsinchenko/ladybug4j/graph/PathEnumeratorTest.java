@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
+import io.github.semyonsinchenko.ladybug4j.storage.TestSemiMasks;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -243,13 +244,13 @@ class PathEnumeratorTest {
   void pathNodeMaskCoversIntermediateNodesOnly() throws Exception {
     try (InMemoryTables tables = graph(3).edge("E", 0, 1, 1L).edge("E", 1, 2, 1L).build();
         RecursiveTestSupport.Env env = new RecursiveTestSupport.Env(directory)) {
-      SemiMask mask = SemiMask.create(2);
+      SemiMask mask = TestSemiMasks.create(2);
       mask.mask(0);
       mask.mask(2);
       SemiMask[] pathMask = new SemiMask[] {mask};
       List<long[]> paths = paths(env, tables, 3, 0, 2, 1, PathSemantic.WALK, 1, pathMask, null);
       assertEquals(List.of("[1, 1]"), paths.stream().map(Arrays::toString).toList());
-      SemiMask output = SemiMask.create(2);
+      SemiMask output = TestSemiMasks.create(2);
       output.mask(2);
       List<long[]> masked =
           paths(env, tables, 3, 0, 2, 1, PathSemantic.WALK, 1, null, new SemiMask[] {output});

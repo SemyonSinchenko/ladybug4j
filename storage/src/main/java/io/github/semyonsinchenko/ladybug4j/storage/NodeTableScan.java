@@ -45,6 +45,18 @@ public interface NodeTableScan extends AutoCloseable {
    */
   boolean next(DataChunk output);
 
+  /**
+   * Native {@code NodeTable::lookup}: fills {@code output} with the single row at the table-local
+   * node {@code offset}, decoding no other row of its window, and returns whether the row is
+   * visible; for a row that is not, {@code output} stays empty. It ignores the scan's semi mask and
+   * row filter and leaves the opened range unchanged for {@link #next}. The chunk follows the same
+   * contract as for {@link #next}.
+   *
+   * @throws IllegalStateException if the scan is closed
+   * @throws IllegalArgumentException for an offset outside the table
+   */
+  boolean lookup(long offset, DataChunk output);
+
   /** Idempotently releases the scan's scratch; later {@link #next} calls fail. */
   @Override
   void close();

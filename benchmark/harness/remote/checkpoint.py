@@ -98,6 +98,12 @@ DRY = ["--forks", "1", "--warmup-min", "0s", "--warmup-max", "1s", "--runs", "3"
        "5s", "--fork-timeout", "300s"]
 GC_VARIANTS = {"g1": [], "parallel": ["-XX:+UseParallelGC"], "zgc": ["-XX:+UseZGC"],
                "g1-fixed-2g": ["-Xms2g", "-Xmx2g"]}
+# Change 125: a cell starts only when its longest possible time fits what is left of its phase; a
+# cell the bound cuts writes no result document. Per fork, beyond the windows: the JVM start, the
+# database open and the cold run.
+FORK_START_SECONDS = 5
+RUNNER_DEFAULTS = {"--forks": "1", "--warmup-max": "20s", "--measure-max": "60s",
+                   "--load-warmup": "30s", "--load-measure": "60s"}
 
 # Profiles (design D8): (phase, bound in minutes, never dropped). Drop items are phases or
 # "phase:part" names with the minutes they save.
@@ -391,6 +397,8 @@ class Checkpoint(kit.Session):
             self.log(f"step {name}: skipped, no database {db}")
             kit.write_json(out.with_suffix(".skipped.json"), {"reason": f"no database {db}"})
             return False
+        if not self.fits(name, queries, len(mode.split(",")), options, out):
+            return False
         jar = jar or attribution.bench_jar()
         out.parent.mkdir(parents=True, exist_ok=True)
         command = [self.java_path(), "--add-modules", "jdk.incubator.vector", "-jar", str(jar),
@@ -405,12 +413,30 @@ class Checkpoint(kit.Session):
         if not db.is_file():
             self.log(f"step {name}: skipped, no database {db}")
             return False
+        if not self.fits(name, queries, 1, options, out):
+            return False
         out.parent.mkdir(parents=True, exist_ok=True)
         command = [sys.executable, str(kit.NATIVE_RUNNER), "--db", str(db), "--queries",
                    str(queries), "--threads", str(threads),
                    "--cpus", ",".join(map(str, cpus or self.cpus(threads))), *options,
                    "--out", str(out)]
         return self.step(name, (wrap or []) + command, timeout, controller=True)
+
+    def fits(self, name: str, queries: Path, modes: int, options: list[str], out: Path) -> bool:
+        """Whether cell `name` can end within its phase (longest_seconds); a cell that cannot is
+        skipped and recorded, and the phase goes on with its next cell."""
+        if self.deadline is None or self.step_finished(name):
+            return True
+        longest = longest_seconds(queries, modes, options)
+        left = self.deadline - time.time()
+        if longest is None or longest <= left:
+            return True
+        self.log(f"step {name}: skipped, it can take {int(longest)} s and the phase has "
+                 f"{int(left)} s left")
+        kit.write_json(out.with_suffix(".skipped.json"),
+                       {"reason": "does not fit the phase", "longestSeconds": longest,
+                        "leftSeconds": round(left, 1)})
+        return False
 
     def java_path(self) -> str:
         return str(self.jdk / "bin/java")
@@ -697,11 +723,12 @@ class Checkpoint(kit.Session):
         self.ldbc_jmh("jmh-sf01", dataset("ldbc-sf0.1"), (1,) if self.dry else (1, 4))
 
     def recorded(self, label: str, db: Path, queries: Path, mode: str, threads: int,
-                 out: Path) -> None:
+                 out: Path, windows: list[str] | None = None) -> None:
         """A recorded cell (design D5): one JFR file per fork plus native memory tracking, then the
-        `jfr view` summaries and zstd compression (design D11)."""
+        `jfr view` summaries and zstd compression (design D11). `windows` replaces RECORDED when
+        the cell is one side of a ratio (change 125 design D3)."""
         recordings = out / "jfr" / f"{mode}-t{threads}"
-        options = [*(DRY if self.dry else RECORDED), "--jfr", str(recordings),
+        options = [*(DRY if self.dry else windows or RECORDED), "--jfr", str(recordings),
                    "--jvm-arg", "-XX:NativeMemoryTracking=summary"]
         self.bench(label, db, queries, mode, threads, options, out / f"{mode}-t{threads}.json")
         self.summarize_recordings(recordings)
@@ -1209,6 +1236,34 @@ class Checkpoint(kit.Session):
         self.shared_cell(2)
 
 
+def seconds(text: str) -> float:
+    """A runner duration (`500ms`, `20s`, `2m`) in seconds."""
+    for unit, scale in (("ms", 0.001), ("s", 1), ("m", 60)):
+        if text.endswith(unit):
+            return int(text[:-len(unit)]) * scale
+    raise ValueError(f"no runner duration: {text}")
+
+
+def longest_seconds(queries: Path, modes: int, options: list[str]) -> float | None:
+    """The longest time a runner cell can take from its windows: per query, mode and fork the
+    maximum warm-up and measurement plus FORK_START_SECONDS; a load cell its warm-up and
+    measurement once. None when the query file cannot be read."""
+    values = dict(RUNNER_DEFAULTS)
+    for flag, value in zip(options, options[1:]):
+        if flag in values or flag == "--clients":
+            values[flag] = value
+    if "--clients" in values:
+        return seconds(values["--load-warmup"]) + seconds(values["--load-measure"]) + \
+            FORK_START_SECONDS
+    try:
+        count = len(json.loads(queries.read_text())["queries"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    per_fork = seconds(values["--warmup-max"]) + seconds(values["--measure-max"]) + \
+        FORK_START_SECONDS
+    return count * modes * int(values["--forks"]) * per_fork
+
+
 def file_sha256(path: Path) -> str:
     import hashlib
     digest = hashlib.sha256()
@@ -1236,6 +1291,21 @@ def spread(entry: dict) -> float | None:
     warm = entry.get("warm") or {}
     median, p95 = warm.get("medianNanos"), warm.get("p95Nanos")
     return (p95 - median) / median if median and p95 is not None else None
+
+
+# The runner settings that make a cell's warm-up and measuring windows, for series and load
+# cells too (change 125 design D3).
+WINDOW_SETTINGS = ("warmupMinNanos", "warmupMaxNanos", "window", "spread", "runs",
+                   "measureMaxNanos", "warmupNanos", "measureNanos")
+
+
+def window_difference(first: dict | None, second: dict | None) -> list[str]:
+    """The window settings in which two result documents differ; empty when they agree or when
+    either records no settings."""
+    a, b = (first or {}).get("settings"), (second or {}).get("settings")
+    if not isinstance(a, dict) or not isinstance(b, dict):
+        return []
+    return [key for key in WINDOW_SETTINGS if a.get(key) != b.get(key)]
 
 
 def compare(native_doc: dict | None, java_doc: dict | None) -> dict:
@@ -1267,14 +1337,15 @@ def compare(native_doc: dict | None, java_doc: dict | None) -> dict:
         rows.append(row)
     gaps = [r["gap"] for r in rows if "gap" in r]
     return {"geomeanGap": geomean(gaps), "queries": len(gaps), "rows": rows,
-            "mismatches": mismatches}
+            "mismatches": mismatches, "windowsDiffer": window_difference(native_doc, java_doc)}
 
 
 def ratio(base: dict | None, other: dict | None) -> dict:
     """Per-query median ratio other/base over queries ok in both."""
     a, b = medians(base), medians(other)
     rows = {q: b[q] / a[q] for q in a if q in b and a[q] > 0}
-    return {"geomean": geomean(list(rows.values())), "queries": len(rows), "perQuery": rows}
+    return {"geomean": geomean(list(rows.values())), "queries": len(rows), "perQuery": rows,
+            "windowsDiffer": window_difference(base, other)}
 
 
 def cold(document: dict | None) -> dict[str, float]:

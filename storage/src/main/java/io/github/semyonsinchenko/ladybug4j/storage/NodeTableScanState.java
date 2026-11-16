@@ -229,6 +229,52 @@ public final class NodeTableScanState implements NodeTableScan {
     }
   }
 
+  @Override
+  public boolean lookup(long offset, DataChunk output) {
+    if (closed) {
+      throw new IllegalStateException(table.tableName() + ": node scan state is closed");
+    }
+    if (offset < 0 || offset >= table.cardinality()) {
+      throw new IllegalArgumentException(
+          table.tableName()
+              + ": node offset "
+              + offset
+              + " outside the table's "
+              + table.cardinality()
+              + " rows");
+    }
+    if (output.capacity() < Limits.DEFAULT_VECTOR_CAPACITY) {
+      throw new IllegalArgumentException(
+          "morsel capacity "
+              + output.capacity()
+              + " below the vector capacity "
+              + Limits.DEFAULT_VECTOR_CAPACITY);
+    }
+    output.reset(0);
+    int group = (int) (offset / NativeFormat.NODE_GROUP_SIZE);
+    try {
+      groupState.metrics.reset();
+      int rows =
+          table
+              .nodeGroups()
+              .groups()
+              .get(group)
+              .lookup(groupState, offset - (long) group * NativeFormat.NODE_GROUP_SIZE, output);
+      metrics.accumulate(groupState.metrics);
+      if (rows == 0) {
+        return false;
+      }
+      output.selectAll(rows);
+      for (int slot = 0; slot < output.vectorSlots(); slot++) {
+        output.vector(slot).setBaseAndCount(0, rows);
+      }
+      output.validateForPublication();
+      return true;
+    } finally {
+      groupState.frames.endWindow();
+    }
+  }
+
   /**
    * Idempotently closes the scan state, releasing its page pins and decode scratch; later {@link
    * #next} calls fail.

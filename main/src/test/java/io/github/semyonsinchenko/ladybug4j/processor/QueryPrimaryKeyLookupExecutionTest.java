@@ -440,7 +440,7 @@ class QueryPrimaryKeyLookupExecutionTest {
    * Steady state: differenced between a short and a long key list of the same plan, the heap
    * allocated per outer row (one batch each through the source, the lookup, and the collector)
    * stays within three operators' shell constants, and no native buffer is allocated per row. The
-   * keys alternate between two vector windows, so every lookup re-decodes its window.
+   * keys alternate between two vector windows, so every lookup decodes its row afresh.
    */
   @Test
   void steadyStateLookupsStayWithinTheShellBudget() {

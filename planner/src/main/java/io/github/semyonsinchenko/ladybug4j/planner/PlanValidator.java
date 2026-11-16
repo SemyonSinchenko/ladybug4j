@@ -70,7 +70,7 @@ import java.util.TreeSet;
  * <p>A violation throws {@link PlannerInvariantException} naming the checkpoint and, for an
  * operator rule, the operator ID. A representable but unsupported kind (a non-inner join, an
  * optional accumulate, a path or node-ID-list mask key, a GDS mask target, a forced build-to-probe
- * SIP, a secondary index scan) throws the stable unsupported-plan diagnostic first.
+ * SIP) throws the stable unsupported-plan diagnostic first.
  */
 public final class PlanValidator {
 
@@ -360,11 +360,7 @@ public final class PlanValidator {
           throw UnsupportedPlans.reject(masker.targetType() + " semi-mask target");
         }
       }
-      case ScanNodeTable scan -> {
-        if (scan.scanType() == ScanNodeTableType.SECONDARY_INDEX_SCAN) {
-          throw UnsupportedPlans.reject("secondary index scan");
-        }
-      }
+      case ScanNodeTable _ -> {}
       case Extend _,
           RecursiveExtend _,
           PathPropertyProbe _,
@@ -862,7 +858,21 @@ public final class PlanValidator {
   private static void checkPrimaryKeyScan(ScanNodeTable scan, PrimaryKeyScan primaryKey) {
     PropertyExpression key = primaryKey.key();
     if (scan.tableIds().size() != 1) {
-      throw new PlannerInvariantException("PRIMARY_KEY_SCAN of a multi-table node");
+      throw new PlannerInvariantException(primaryKey.scanType() + " of a multi-table node");
+    }
+    if (primaryKey.secondary()) {
+      // Change 129.3: a secondary index covers a stored non-primary-key property of the node.
+      if (!key.variableUniqueName().equals(scan.node().uniqueName())
+          || key.infos().isEmpty()
+          || key.infos().getFirst().primaryKey()) {
+        throw new PlannerInvariantException(
+            "SECONDARY_INDEX_SCAN key " + key.uniqueName() + " is not a non-key node property");
+      }
+      if (!PhysicalAlternative.isLookupKey(primaryKey.value())) {
+        throw new PlannerInvariantException(
+            "SECONDARY_INDEX_SCAN value " + primaryKey.value().uniqueName() + " is not a constant");
+      }
+      return;
     }
     if (!key.variableUniqueName().equals(scan.node().uniqueName())
         || key.infos().isEmpty()

@@ -62,6 +62,8 @@ final class StructColumn {
   private final Part[] parts;
   private final DecodeScratch scratch;
   private final ScanMetrics metrics;
+  // The scan's page pins, which the shared row segments read through (change 130.1).
+  private final PagePins frames;
   private int[] gather = HeapScratch.emptyInts();
   private final int[] starts;
   private final boolean preflights;
@@ -78,7 +80,8 @@ final class StructColumn {
       int depth,
       Part[] parts,
       DecodeScratch scratch,
-      ScanMetrics metrics) {
+      ScanMetrics metrics,
+      PagePins frames) {
     this.location = location;
     this.id = id;
     this.layout = layout;
@@ -86,6 +89,7 @@ final class StructColumn {
     this.parts = parts;
     this.scratch = scratch;
     this.metrics = metrics;
+    this.frames = frames;
     this.starts = new int[parts.length == 0 ? 0 : parts[0].fields().length];
     this.preflights = id == LogicalTypeId.UNION || anyFieldPreflights(parts);
     this.descendants = depth == 0 && preflights ? new long[ListColumn.STRING_BYTES + 1] : null;
@@ -205,7 +209,8 @@ final class StructColumn {
         depth,
         parts.toArray(new Part[0]),
         scratch,
-        metrics);
+        metrics,
+        frames);
   }
 
   private static StorageMetadata.ColumnChunk single(
@@ -363,7 +368,7 @@ final class StructColumn {
       int run = runEnd - row;
       long local = position - part.rows().startValue();
       if (part.rows().hasNulls()) {
-        part.rows().decodeNulls(local, run, validity, row);
+        part.rows().decodeNulls(frames, metrics, local, run, validity, row);
       }
       if (id == LogicalTypeId.UNION) {
         MemorySegment tags = scratch.segment(DecodeScratch.unionTags(depth), (long) run * 2);
@@ -416,7 +421,8 @@ final class StructColumn {
       int run = runEnd - row;
       long local = first - part.rows().startValue();
       if (part.rows().hasNulls()) {
-        anyNull |= part.rows().decodeNulls(local, run, validity, validityBase + row);
+        anyNull |=
+            part.rows().decodeNulls(frames, metrics, local, run, validity, validityBase + row);
       }
       if (id == LogicalTypeId.UNION) {
         decodeUnionRun(part, local, run, output, outRow + row, validity, validityBase + row);

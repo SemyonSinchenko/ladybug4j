@@ -428,6 +428,7 @@ class InMemoryConformanceTest {
                 projection,
                 predicates,
                 mask,
+                null,
                 InMemoryReads.GOVERNOR,
                 InMemoryReads.SCOPE);
         DataChunk chunk = InMemoryReads.chunk(scan.vectorLayouts())) {
@@ -438,6 +439,10 @@ class InMemoryConformanceTest {
             start, Math.min(table.cardinality(), start + Limits.DEFAULT_VECTOR_CAPACITY));
         out.add(drain(scan, chunk));
       }
+      for (long offset = table.cardinality() - 1; offset >= 0; offset -= 7) {
+        out.add(scan.lookup(offset, chunk));
+        out.add(InMemoryReads.rows(chunk));
+      }
       out.add(scan.metrics().morselsEmitted());
       out.add(scan.metrics().rowsDroppedByVisibility());
       out.add(scan.metrics().rowsDroppedBySemiMask());
@@ -446,7 +451,7 @@ class InMemoryConformanceTest {
   }
 
   private static SemiMask everyThird(long rows) {
-    SemiMask mask = SemiMask.create(rows);
+    SemiMask mask = TestSemiMasks.create(rows);
     for (long offset = 0; offset < rows; offset += 3) {
       mask.mask(offset);
     }
@@ -502,6 +507,7 @@ class InMemoryConformanceTest {
                 direction,
                 projection,
                 mask,
+                null,
                 InMemoryReads.GOVERNOR,
                 InMemoryReads.SCOPE);
         DataChunk out = InMemoryReads.chunk(scan.vectorLayouts())) {
@@ -571,6 +577,7 @@ class InMemoryConformanceTest {
                       direction,
                       projection,
                       mask,
+                      null,
                       InMemoryReads.GOVERNOR,
                       InMemoryReads.SCOPE);
               RelTableScan memoryScan =
@@ -579,6 +586,7 @@ class InMemoryConformanceTest {
                       direction,
                       projection,
                       mask,
+                      null,
                       InMemoryReads.GOVERNOR,
                       InMemoryReads.SCOPE)) {
             assertEquals(
@@ -614,6 +622,7 @@ class InMemoryConformanceTest {
                       direction,
                       projection,
                       null,
+                      null,
                       InMemoryReads.GOVERNOR,
                       InMemoryReads.SCOPE));
       UnsupportedFeatureException memoryRefusal =
@@ -624,6 +633,7 @@ class InMemoryConformanceTest {
                       snapshot,
                       direction,
                       projection,
+                      null,
                       null,
                       InMemoryReads.GOVERNOR,
                       InMemoryReads.SCOPE));
@@ -798,6 +808,7 @@ class InMemoryConformanceTest {
                 snapshot,
                 projection,
                 predicates,
+                null,
                 null,
                 InMemoryReads.GOVERNOR,
                 InMemoryReads.SCOPE);

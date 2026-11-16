@@ -67,6 +67,7 @@ class InMemoryNodeTableScanTest {
         columns,
         Map.of(),
         mask,
+        null,
         InMemoryReads.GOVERNOR,
         InMemoryReads.SCOPE);
   }
@@ -153,7 +154,7 @@ class InMemoryNodeTableScanTest {
   @Test
   void aSemiMaskKeepsOnlyMaskedRowsAndSkipsUnmaskedWindows() {
     NodeTableSource table = rows(5000).build().nodeTable("N");
-    SemiMask mask = SemiMask.create(5000);
+    SemiMask mask = TestSemiMasks.create(5000);
     mask.mask(5);
     mask.mask(4097);
     mask.enable();
@@ -244,6 +245,7 @@ class InMemoryNodeTableScanTest {
             InMemoryReads.snapshot(),
             List.of(0),
             Map.of(0, greaterThanFive),
+            null,
             null,
             InMemoryReads.GOVERNOR,
             InMemoryReads.SCOPE)) {

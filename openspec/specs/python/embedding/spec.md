@@ -59,8 +59,8 @@ Every failure the package raises SHALL be an instance of one package error base 
 - **THEN** the raised error is a package unsupported-feature error whose code is that feature's stable diagnostic
 
 #### Scenario: Error during streaming
-- **WHEN** a result's stream fails after the first batch, for example because the database changed under it
-- **THEN** reading the next batch raises a package error whose code is the stable diagnostic at the start of the stream's error text, such as `LBJ-storage-database-changed`, and not a pyarrow error
+- **WHEN** a result's stream fails after the first batch, for example because an evaluation error happened on a later row
+- **THEN** reading the next batch raises a package error whose code is the stable diagnostic at the start of the stream's error text, and not a pyarrow error
 
 #### Scenario: Unexpected Java failure
 - **WHEN** a bridge call fails with a Java throwable that is not a client exception, including a JVM error
@@ -308,6 +308,10 @@ The pytest suite SHALL exercise, with fixed seeds and bounded timeouts: arrays r
 #### Scenario: Release from foreign threads
 - **WHEN** the batches of one result are handed to several Python threads that drop them concurrently
 - **THEN** the live-export count returns to its baseline and no error is logged
+
+#### Scenario: Release tests stream several batches
+- **WHEN** a release-order or mid-stream cancellation test reads a result smaller than one worker's share of rows
+- **THEN** it runs on a test database with several threads and one row per worker, so its result streams in several batches, and it fails if the result arrives in one batch
 
 ### Requirement: Connection interrupt
 `Connection.interrupt()` SHALL request cancellation, from any thread and without waiting, of every query of the connection that is in `execute` or whose result was not read to its end. It SHALL close nothing: an interrupted `execute` or result read SHALL raise `QueryCancelledError` with `LBJ-processor-execution-cancelled`, batches already read SHALL stay valid, and later queries SHALL run normally.

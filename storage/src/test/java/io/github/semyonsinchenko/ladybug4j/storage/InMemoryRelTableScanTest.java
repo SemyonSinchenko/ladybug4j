@@ -46,6 +46,7 @@ class InMemoryRelTableScanTest {
         direction,
         List.of(0, 1, 2),
         null,
+        null,
         InMemoryReads.GOVERNOR,
         InMemoryReads.SCOPE);
   }

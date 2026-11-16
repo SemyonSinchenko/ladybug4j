@@ -71,7 +71,7 @@ class PhysicalMappingTest {
       Map.ofEntries(
           Map.entry("SCAN_NODE_TABLE(SCAN)", "implemented"),
           Map.entry("SCAN_NODE_TABLE(PRIMARY_KEY_SCAN)", "implemented"),
-          Map.entry("SCAN_NODE_TABLE(SECONDARY_INDEX_SCAN)", "LBJ-processor-secondary-index-scan"),
+          Map.entry("SCAN_NODE_TABLE(SECONDARY_INDEX_SCAN)", "implemented"),
           Map.entry("EXTEND(FWD)", "implemented"),
           Map.entry("EXTEND(BWD)", "implemented"),
           Map.entry("EXTEND(BOTH)", "implemented"),
@@ -377,18 +377,6 @@ class PhysicalMappingTest {
     assertNotNull(other);
     assertRejectedWithoutSideEffects(
         new LogicalOperator.CrossProduct(scan, other), "LBJ-processor-cross-product");
-    LogicalOperator.ScanNodeTable plain = (LogicalOperator.ScanNodeTable) scan;
-    assertRejectedWithoutSideEffects(
-        new LogicalOperator.ScanNodeTable(
-            plain.node(),
-            plain.tableIds(),
-            plain.properties(),
-            ScanNodeTableType.SECONDARY_INDEX_SCAN,
-            Optional.empty(),
-            plain.pushedPredicates(),
-            plain.alternatives(),
-            null),
-        "LBJ-processor-secondary-index-scan");
     LogicalPlan count = fixture.optimize("MATCH (a:Person)-[:knows]->(b:Person) RETURN count(*)");
     LogicalOperator countRel =
         find(count.root(), operator -> operator.type() == LogicalOperatorType.COUNT_REL_TABLE);

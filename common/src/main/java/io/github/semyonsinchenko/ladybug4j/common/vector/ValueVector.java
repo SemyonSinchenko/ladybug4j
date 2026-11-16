@@ -2711,18 +2711,25 @@ public final class ValueVector implements AutoCloseable {
 
   /** Zeroes every freshly allocated buffer; Arrow does not zero-fill and callers expect zeros. */
   private void zeroFreshBuffers() {
-    if (value != null) {
-      VectorAllocators.zero(value);
+    zeroUnlessRegionZeroed(value, valueBuffer);
+    zeroUnlessRegionZeroed(offsets, offsetBuffer);
+    zeroUnlessRegionZeroed(tableIds, tableIdBuffer);
+    zeroUnlessRegionZeroed(idOffsets, idOffsetBuffer);
+  }
+
+  /**
+   * Zeroes a fresh buffer, except one this vector allocated as an execution-region member: the
+   * region zeroes every member when it hands it out (change 131), so a second fill only repeats it
+   * (change 131.1). Borrowed members come from the caller and are always zeroed.
+   */
+  private void zeroUnlessRegionZeroed(MemorySegment segment, MemoryOwner.Member buffer) {
+    if (segment == null) {
+      return;
     }
-    if (offsets != null) {
-      VectorAllocators.zero(offsets);
+    if (!borrowedBuffers && buffer.owner().isRegionMember()) {
+      return;
     }
-    if (tableIds != null) {
-      VectorAllocators.zero(tableIds);
-    }
-    if (idOffsets != null) {
-      VectorAllocators.zero(idOffsets);
-    }
+    VectorAllocators.zero(segment);
   }
 
   /**

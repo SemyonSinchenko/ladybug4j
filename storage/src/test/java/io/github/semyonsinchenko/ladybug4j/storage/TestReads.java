@@ -37,6 +37,11 @@ final class TestReads {
       List<Integer> columnIds,
       Map<Integer, ColumnPredicateSet> predicates,
       SemiMask semiMask) {
-    return table.scan(snapshot(table), columnIds, predicates, semiMask, GOVERNOR, SCOPE);
+    return table.scan(snapshot(table), columnIds, predicates, semiMask, null, GOVERNOR, SCOPE);
+  }
+
+  static NodeTableScanState scan(
+      NodeTable table, List<Integer> columnIds, SemiMask semiMask, ScanRowFilter rowFilter) {
+    return table.scan(snapshot(table), columnIds, Map.of(), semiMask, rowFilter, GOVERNOR, SCOPE);
   }
 }

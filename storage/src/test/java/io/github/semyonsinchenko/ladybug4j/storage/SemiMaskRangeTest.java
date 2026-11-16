@@ -28,7 +28,7 @@ class SemiMaskRangeTest {
     Random random = new Random(160_016L);
     int maxOffset = 199;
     for (int round = 0; round < 20; round++) {
-      SemiMask mask = SemiMask.create(maxOffset);
+      SemiMask mask = TestSemiMasks.create(maxOffset);
       int bits = round % 5 == 0 ? 0 : 1 + random.nextInt(4);
       for (int i = 0; i < bits; i++) {
         mask.mask(random.nextInt(maxOffset + 1));
@@ -48,7 +48,7 @@ class SemiMaskRangeTest {
 
   @Test
   void offsetsAboveTheDomainAreUnmaskedAndCannotBeMarked() {
-    SemiMask mask = SemiMask.create(99);
+    SemiMask mask = TestSemiMasks.create(99);
     mask.mask(99);
     assertTrue(mask.isMasked(99));
     assertFalse(mask.isMasked(100), "an offset above the maximum is never masked");
@@ -60,7 +60,7 @@ class SemiMaskRangeTest {
 
   @Test
   void theCountFollowsMarksRepeatsAndUnions() {
-    SemiMask mask = SemiMask.create(200);
+    SemiMask mask = TestSemiMasks.create(200);
     assertEquals(0, mask.getNumMaskedNodes());
     mask.mask(3);
     mask.mask(3);
@@ -68,7 +68,7 @@ class SemiMaskRangeTest {
     assertEquals(2, mask.getNumMaskedNodes(), "a repeated mark counts once");
     mask.mask(200);
     assertEquals(3, mask.getNumMaskedNodes(), "a mark after a read is counted");
-    SemiMask other = SemiMask.create(200);
+    SemiMask other = TestSemiMasks.create(200);
     other.mask(64);
     other.mask(65);
     mask.union(other);
@@ -102,7 +102,7 @@ class SemiMaskRangeTest {
 
   @Test
   void readsWriteNoFieldEvenWhenTheCountIsStale() throws IllegalAccessException {
-    SemiMask mask = SemiMask.create(500);
+    SemiMask mask = TestSemiMasks.create(500);
     mask.mask(7);
     mask.mask(300);
     List<Object> before = fields(mask);
@@ -125,7 +125,7 @@ class SemiMaskRangeTest {
   @Test
   @Timeout(60)
   void anEnabledMaskIsReadConsistentlyByConcurrentWorkers() throws Exception {
-    SemiMask mask = SemiMask.create((1 << 17) - 1);
+    SemiMask mask = TestSemiMasks.create((1 << 17) - 1);
     long expected = 0;
     for (long offset = 3; offset < (1 << 17); offset += 97) {
       mask.mask(offset);

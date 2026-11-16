@@ -12,8 +12,8 @@ import java.nio.file.Path;
  * the raw values are the chunk's bytes. The single definition of the layout lives here: value
  * {@code i} of a chunk occupies bits {@code [i * w, (i + 1) * w)} of the chunk's little-endian
  * 32-bit words, LSB first, so its first word, shift, and the words it spans are constants of {@code
- * (w, i)}. Each value is read with the narrowest load that covers its bits - an int word, a long
- * over two words, or a long and a third word - so no load leaves the chunk's {@code 4 * w} bytes.
+ * (w, i)}. A part loads each 32-bit word its values span once and assembles every value from those
+ * words (change 132), so no load leaves the chunk's {@code 4 * w} bytes.
  *
  * <p>The routines store the raw {@code w}-bit values; the codec applies its frame of reference and
  * sign handling afterwards. Destinations are 8-byte slots for every width and 4-byte slots for
@@ -31,6 +31,9 @@ public final class BlockUnpackGenerator {
    * most 24 accesses: 8 stores and at most two loads per value.
    */
   static final int PART_VALUES = 8;
+
+  /** The widest values a part assembles from 32-bit words loaded once (change 132). */
+  static final int WORD_LOCAL_MAX_WIDTH = 18;
 
   private BlockUnpackGenerator() {}
 
@@ -146,12 +149,36 @@ public final class BlockUnpackGenerator {
             "(\n      final MemorySegment page, final long chunk, final MemorySegment dst,"
                 + " final long at) {\n");
     String mask = width == 64 ? "-1L" : "0x" + Long.toHexString((1L << width) - 1) + "L";
+    // Change 132: up to WORD_LOCAL_MAX_WIDTH bits, every 32-bit word the part's values span is
+    // loaded once into a local and each value is assembled from those locals, so a part makes at
+    // most width / 4 + 2 checked loads instead of one or two per value. Wider values keep the
+    // narrowest covering load per value: assembling them from 32-bit words measured slower (JMH
+    // BitUnpackBenchmark on AWS: width 3 0.66, 8 0.73, 11 0.85, 18 0.95, 27 1.49, 45 1.54).
+    boolean wordLocals = width <= WORD_LOCAL_MAX_WIDTH;
+    if (wordLocals) {
+      int firstWord = (int) (((long) PART_VALUES * part * width) >>> 5);
+      int lastWord = (int) (((long) PART_VALUES * (part + 1) * width - 1) >>> 5);
+      for (int word = firstWord; word <= lastWord; word++) {
+        out.append("    final long w")
+            .append(word)
+            .append(" = int32(page, chunk + ")
+            .append(4 * word)
+            .append(");\n");
+      }
+    }
     for (int i = PART_VALUES * part; i < PART_VALUES * (part + 1); i++) {
       long firstBit = (long) i * width;
       int word = (int) (firstBit >>> 5);
       int shift = (int) (firstBit & 31);
       String value;
-      if (shift + width <= 32) {
+      if (wordLocals) {
+        StringBuilder assembled =
+            new StringBuilder("((w").append(word).append(" >>> ").append(shift).append(")");
+        if (shift + width > 32) {
+          assembled.append(" | (w").append(word + 1).append(" << ").append(32 - shift).append(")");
+        }
+        value = assembled.append(")").toString();
+      } else if (shift + width <= 32) {
         value = "(int32(page, chunk + " + 4 * word + ") >>> " + shift + ")";
       } else if (shift + width <= 64) {
         value = "(page.get(NativeLayouts.LE_LONG, chunk + " + 4 * word + ") >>> " + shift + ")";

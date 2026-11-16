@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
-import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException.Component;
@@ -138,7 +137,7 @@ class CheckpointDetectionTest {
   }
 
   @Test
-  void aRewriteMidStreamReleasesUntakenBatchesPinsAndLeases() throws Exception {
+  void aRewriteMidStreamLetsTheQueryEndAndFailsTheNextQuery() throws Exception {
     Path path = tempDir.resolve("bulk-db");
     Files.copy(TestDatabases.bulk(), path);
     Files.setLastModifiedTime(
@@ -149,40 +148,32 @@ class CheckpointDetectionTest {
     try (Database database = Database.open(path, oneWorker);
         Connection connection = database.connect()) {
       int leases = database.file().outstandingLeases();
+      long expected;
+      try (QueryResults.Rows rows =
+          QueryResults.materialize(connection.query("MATCH (b:bulk) RETURN b.id"))) {
+        expected = rows.rowCount();
+      }
       try (QueryResult result = connection.query("MATCH (b:bulk) RETURN b.id")) {
         ResultBatch first = result.next();
-        long firstBytes = first.retainedBytes();
-        rewritePage(path);
-        // One worker publishes into a hand-off of one batch and parks with one more held, so at
-        // most two batches validated before the rewrite follow; the bulk table has eight or more.
-        int delivered = 0;
-        QueryExecutionException failure = null;
-        while (failure == null) {
-          try {
-            ResultBatch batch = result.next();
-            assertTrue(batch != null, "the stream ended although the file changed");
-            delivered++;
-            batch.close();
-          } catch (QueryExecutionException changed) {
-            failure = changed;
-          }
-        }
-        assertTrue(delivered <= 2, delivered + " batches followed the rewrite");
-        assertEquals(DatabaseChangedException.DIAGNOSTIC, failure.diagnosticId());
-        assertTrue(result.awaitProductionEnded(TimeUnit.SECONDS.toNanos(20)));
-        assertFalse(result.productionSucceeded());
-        assertEquals(
-            DatabaseChangedException.DIAGNOSTIC,
-            assertThrows(QueryExecutionException.class, result::next).diagnosticId());
-        assertTrue(first.getLong(0, 0) >= 0, "the taken batch stays readable");
-        assertEquals(firstBytes, result.holder().governor().outstandingBytes());
-        assertEquals(0, database.pageCacheStatus().outstandingPins(), "no page stays pinned");
-        assertEquals(leases, database.file().outstandingLeases(), "leases back at the baseline");
-        assertTrue(database.file().isStale());
+        long delivered = first.rowCount();
         first.close();
+        // Rewritten with its own bytes: a query validates only at its start, so it reads on.
+        rewritePage(path);
+        for (ResultBatch batch = result.next(); batch != null; batch = result.next()) {
+          delivered += batch.rowCount();
+          batch.close();
+        }
+        assertEquals(expected, delivered);
+        assertTrue(result.awaitProductionEnded(TimeUnit.SECONDS.toNanos(20)));
+        assertTrue(result.productionSucceeded());
       }
-      assertThrows(
-          DatabaseChangedException.class, () -> connection.query("MATCH (b:bulk) RETURN b.id"));
+      assertEquals(0, database.pageCacheStatus().outstandingPins(), "no page stays pinned");
+      assertEquals(leases, database.file().outstandingLeases(), "leases back at the baseline");
+      DatabaseChangedException changed =
+          assertThrows(
+              DatabaseChangedException.class, () -> connection.query("MATCH (b:bulk) RETURN b.id"));
+      assertEquals(DatabaseChangedException.DIAGNOSTIC, changed.diagnosticId());
+      assertTrue(database.file().isStale());
     }
   }
 

@@ -126,6 +126,7 @@ class InMemoryNestedColumnTest {
         columns,
         Map.of(),
         mask,
+        null,
         InMemoryReads.GOVERNOR,
         InMemoryReads.SCOPE);
   }
@@ -214,7 +215,7 @@ class InMemoryNestedColumnTest {
     List<List<Object>> values = values();
     try (InMemoryTables tables = builder(catalog(), values).deleted("N", 1, 4).build()) {
       NodeTableSource table = tables.nodeTable("N");
-      SemiMask mask = SemiMask.create(6);
+      SemiMask mask = TestSemiMasks.create(6);
       mask.mask(3);
       mask.mask(5);
       mask.mask(1);

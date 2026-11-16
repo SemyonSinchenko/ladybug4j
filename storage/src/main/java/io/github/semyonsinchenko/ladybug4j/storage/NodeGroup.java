@@ -173,4 +173,26 @@ public final class NodeGroup {
     }
     return -1;
   }
+
+  /**
+   * Decodes the group-local row {@code rowInGroup} into row 0 of {@code output} through the chunked
+   * group holding it. Returns 1, or 0 when the row is past the group's rows or not visible.
+   */
+  int lookup(NodeGroupScanState state, long rowInGroup, DataChunk output) {
+    for (int c = 0; c < chunkedGroups.size(); c++) {
+      ChunkedNodeGroup chunked = chunkedGroups.get(c);
+      if (rowInGroup < chunked.startRowIdx() + chunked.numRows()) {
+        if (rowInGroup < chunked.startRowIdx()) {
+          return 0;
+        }
+        // Opening resolves metadata and codecs only; no page is read.
+        state.openColumnsFor(chunked, c, chunked.chunks());
+        long startNodeOffset =
+            groupIndex * (long) NativeFormat.NODE_GROUP_SIZE + chunked.startRowIdx();
+        return chunked.lookup(
+            state, (int) (rowInGroup - chunked.startRowIdx()), startNodeOffset, output);
+      }
+    }
+    return 0;
+  }
 }

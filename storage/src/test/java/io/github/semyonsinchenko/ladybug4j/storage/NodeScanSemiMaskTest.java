@@ -71,7 +71,7 @@ class NodeScanSemiMaskTest {
     try (PageFile file = opened.file();
         opened) {
       NodeTable table = opened.table();
-      SemiMask mask = SemiMask.create(table.cardinality() - 1);
+      SemiMask mask = TestSemiMasks.create(table.cardinality() - 1);
       mask.mask(0);
       mask.mask(17);
       mask.mask(2048);
@@ -121,7 +121,7 @@ class NodeScanSemiMaskTest {
     try (PageFile file = opened.file();
         opened) {
       NodeTable table = opened.table();
-      SemiMask mask = SemiMask.create(table.cardinality() - 1);
+      SemiMask mask = TestSemiMasks.create(table.cardinality() - 1);
       // No offset masked: every morsel range is empty and every page must be skipped.
       mask.enable();
       try (NodeTableScanState scan = TestReads.scan(table, List.of(0), new HashMap<>(), mask)) {
@@ -156,7 +156,7 @@ class NodeScanSemiMaskTest {
     try (PageFile file = opened.file();
         opened) {
       NodeTable table = opened.table();
-      SemiMask mask = SemiMask.create(table.cardinality() - 1);
+      SemiMask mask = TestSemiMasks.create(table.cardinality() - 1);
       mask.mask(3);
       // Not enabled: the scan must ignore it.
       try (NodeTableScanState scan = TestReads.scan(table, List.of(0), new HashMap<>(), mask)) {
@@ -203,7 +203,7 @@ class NodeScanSemiMaskTest {
     try (PageFile file = opened.file();
         opened) {
       NodeTable table = opened.table();
-      SemiMask mask = SemiMask.create(table.cardinality() - 1);
+      SemiMask mask = TestSemiMasks.create(table.cardinality() - 1);
       mask.mask(12);
       mask.mask(25); // deleted: must not surface despite the mask
       mask.mask(90);

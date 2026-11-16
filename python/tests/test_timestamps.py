@@ -20,6 +20,7 @@ import pytest
 from textual.app import App, ComposeResult
 
 import ladybug4j
+from _fanned_out import FannedOutDatabase
 from conftest import REPOSITORY, client_results
 from ladybug4j import _bridge, _output, _values
 from ladybug4j.tui.grid import ResultGrid
@@ -44,6 +45,16 @@ ITERATIONS = 10
 def temporal(jvm):
     with ladybug4j.Database(TEMPORAL_DB) as database:
         yield database
+
+
+@pytest.fixture(scope="module")
+def fanned_temporal(jvm):
+    """The temporal fixture with one row per worker, so its small results stream in several batches."""
+    fanned = FannedOutDatabase(TEMPORAL_DB)
+    try:
+        yield fanned.database
+    finally:
+        fanned.close()
 
 
 def baselines(database) -> tuple[int, int]:
@@ -218,7 +229,8 @@ def test_the_grid_draws_timestamps_and_node_cells_as_native_text(temporal):
 
 @QUERIES
 @pytest.mark.parametrize("stream_first", [True, False])
-def test_arrays_and_stream_released_in_either_order(temporal, stream_first, query):
+def test_arrays_and_stream_released_in_either_order(fanned_temporal, stream_first, query):
+    temporal = fanned_temporal
     baseline = baselines(temporal)
     connection = ladybug4j.Connection(temporal)
     for _ in range(ITERATIONS):

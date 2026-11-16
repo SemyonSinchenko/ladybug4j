@@ -227,8 +227,9 @@ def open_parameter_sets(session: Session) -> int:
     return int(call(lambda: session._java.openParameterSetCount()))
 
 
-def run(session: Session, handle: int) -> None:
-    call(lambda: session._java.run(handle))
+def run(session: Session, handle: int, profile: bool = False) -> None:
+    """Runs a prepared handle; with ``profile`` the execution also times every operator."""
+    call(lambda: session._java.run(handle, profile))
 
 
 def cancel(session: Session, handle: int) -> None:

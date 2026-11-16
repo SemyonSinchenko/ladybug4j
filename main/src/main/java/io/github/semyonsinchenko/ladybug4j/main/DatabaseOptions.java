@@ -22,13 +22,18 @@ import java.time.Duration;
  * @param memoryBudgetBytes the database memory budget every pool draws from; positive
  * @param memoryWaitTimeout how long a reservation that does not fit the budget waits; positive
  * @param codegen when and how expression-stage regions are compiled
+ * @param exclusiveReads whether queries hold a shared lock on the data file while they run, so no
+ *     native writer can checkpoint it underneath them and each query validates the file once
+ *     instead of before every result batch (change 131.1). Off by default: while a query holds the
+ *     lock, a native read-write process cannot open the database
  */
 public record DatabaseOptions(
     ExecutionOptions execution,
     long queryMemoryLimitBytes,
     long memoryBudgetBytes,
     Duration memoryWaitTimeout,
-    CodegenOptions codegen) {
+    CodegenOptions codegen,
+    boolean exclusiveReads) {
 
   /** The default per-query native memory limit: unlimited, so the effective limit is the budget. */
   public static final long DEFAULT_QUERY_MEMORY_LIMIT = Limits.DEFAULT_QUERY_MEMORY_BYTES;
@@ -54,6 +59,16 @@ public record DatabaseOptions(
       throw new IllegalArgumentException(
           "memoryWaitTimeout must be positive: " + memoryWaitTimeout);
     }
+  }
+
+  /** Options without exclusive reads. */
+  public DatabaseOptions(
+      ExecutionOptions execution,
+      long queryMemoryLimitBytes,
+      long memoryBudgetBytes,
+      Duration memoryWaitTimeout,
+      CodegenOptions codegen) {
+    this(execution, queryMemoryLimitBytes, memoryBudgetBytes, memoryWaitTimeout, codegen, false);
   }
 
   /**
@@ -93,30 +108,66 @@ public record DatabaseOptions(
   /** These options with {@code execution}. */
   public DatabaseOptions withExecution(ExecutionOptions execution) {
     return new DatabaseOptions(
-        execution, queryMemoryLimitBytes, memoryBudgetBytes, memoryWaitTimeout, codegen);
+        execution,
+        queryMemoryLimitBytes,
+        memoryBudgetBytes,
+        memoryWaitTimeout,
+        codegen,
+        exclusiveReads);
   }
 
   /** These options with the per-query limit {@code queryMemoryLimitBytes}. */
   public DatabaseOptions withQueryMemoryLimitBytes(long queryMemoryLimitBytes) {
     return new DatabaseOptions(
-        execution, queryMemoryLimitBytes, memoryBudgetBytes, memoryWaitTimeout, codegen);
+        execution,
+        queryMemoryLimitBytes,
+        memoryBudgetBytes,
+        memoryWaitTimeout,
+        codegen,
+        exclusiveReads);
   }
 
   /** These options with the memory budget {@code memoryBudgetBytes}. */
   public DatabaseOptions withMemoryBudgetBytes(long memoryBudgetBytes) {
     return new DatabaseOptions(
-        execution, queryMemoryLimitBytes, memoryBudgetBytes, memoryWaitTimeout, codegen);
+        execution,
+        queryMemoryLimitBytes,
+        memoryBudgetBytes,
+        memoryWaitTimeout,
+        codegen,
+        exclusiveReads);
   }
 
   /** These options with the memory wait {@code memoryWaitTimeout}. */
   public DatabaseOptions withMemoryWaitTimeout(Duration memoryWaitTimeout) {
     return new DatabaseOptions(
-        execution, queryMemoryLimitBytes, memoryBudgetBytes, memoryWaitTimeout, codegen);
+        execution,
+        queryMemoryLimitBytes,
+        memoryBudgetBytes,
+        memoryWaitTimeout,
+        codegen,
+        exclusiveReads);
   }
 
   /** These options with {@code codegen}. */
   public DatabaseOptions withCodegen(CodegenOptions codegen) {
     return new DatabaseOptions(
-        execution, queryMemoryLimitBytes, memoryBudgetBytes, memoryWaitTimeout, codegen);
+        execution,
+        queryMemoryLimitBytes,
+        memoryBudgetBytes,
+        memoryWaitTimeout,
+        codegen,
+        exclusiveReads);
+  }
+
+  /** These options with exclusive reads on or off; see {@code exclusiveReads}. */
+  public DatabaseOptions withExclusiveReads(boolean exclusiveReads) {
+    return new DatabaseOptions(
+        execution,
+        queryMemoryLimitBytes,
+        memoryBudgetBytes,
+        memoryWaitTimeout,
+        codegen,
+        exclusiveReads);
   }
 }

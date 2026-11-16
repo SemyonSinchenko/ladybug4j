@@ -27,6 +27,10 @@ import java.util.Map;
  * <p>Pushed predicates are zone-map hints: the planner keeps a filter applying the same conjunct,
  * so a predicate storage cannot take is simply not pushed.
  *
+ * <p>Scan predicates (change 126) are error-free conjuncts of the filters directly above the scan,
+ * in cost order: the storage scan decodes the slots they read, evaluates them, and decodes the rest
+ * of the projection only for the rows that pass. The filters above still apply every one.
+ *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); each worker opens one storage scan
  * state per table lazily and reuses it for every later morsel of that table.
  */
@@ -47,13 +51,25 @@ public final class ScanNodeTable implements PhysicalOperator {
   private final List<TableScan> tables;
   private final List<VectorLayout> layouts;
   private final int chunkPosition;
+  private final ScanPredicates scanPredicates;
   private final int hash;
 
   ScanNodeTable(int id, String alias, List<TableScan> tables, int chunkPosition) {
+    this(id, alias, tables, chunkPosition, List.of());
+  }
+
+  /** A scan with the scan predicates its layouts take ({@link ScanPredicates#of}). */
+  ScanNodeTable(
+      int id,
+      String alias,
+      List<TableScan> tables,
+      int chunkPosition,
+      List<ScanPredicates.Candidate> scanPredicates) {
     this.id = id;
     this.alias = alias;
     this.tables = List.copyOf(tables);
     this.layouts = sharedLayouts(this.tables);
+    this.scanPredicates = ScanPredicates.of(scanPredicates, layouts);
     this.chunkPosition = chunkPosition;
     this.hash = 31 * id + PhysicalOperatorType.SCAN_NODE_TABLE.stableCode();
   }
@@ -92,8 +108,8 @@ public final class ScanNodeTable implements PhysicalOperator {
   }
 
   @Override
-  public int morselCount(ExecutionContext context) {
-    return ((NodeScanMorsels) context.sharedState(id)).morselCount();
+  public long exactWork(ExecutionContext context) {
+    return ((NodeScanMorsels) context.sharedState(id)).rows();
   }
 
   @Override
@@ -117,8 +133,14 @@ public final class ScanNodeTable implements PhysicalOperator {
         + tables.getFirst().columnIds()
         + " pushedPredicates="
         + predicates
+        + scanPredicates.describe()
         + " out=chunk "
         + chunkPosition;
+  }
+
+  /** The scan predicates in evaluation order, for tests. */
+  ScanPredicates scanPredicates() {
+    return scanPredicates;
   }
 
   @Override
@@ -137,6 +159,7 @@ public final class ScanNodeTable implements PhysicalOperator {
     private final NodeScanMorsels morsels;
     private final NodeTableScan[] scans;
     private final List<VectorLayout> layouts;
+    private final ScanPredicateFilter predicateFilter;
     private NodeTableScan current;
 
     LocalState(WorkerContext worker) {
@@ -146,6 +169,10 @@ public final class ScanNodeTable implements PhysicalOperator {
       this.scans = new NodeTableScan[tables.size()];
       this.layouts = ScanNodeTable.this.layouts;
       VectorLayouts.install(chunk, layouts, worker.governor(), worker.scope());
+      this.predicateFilter = scanPredicates.newFilter();
+      if (predicateFilter != null) {
+        predicateFilter.open(worker);
+      }
     }
 
     private NodeTableScan open(int tableIndex) {
@@ -160,6 +187,7 @@ public final class ScanNodeTable implements PhysicalOperator {
                     table.columnIds(),
                     table.predicates(),
                     morsels.masks().mask(tableIndex),
+                    predicateFilter,
                     worker.governor(),
                     worker.scope());
         scans[tableIndex] = scan;
@@ -217,6 +245,13 @@ public final class ScanNodeTable implements PhysicalOperator {
         recordStorage(profile, operatorId, scan.metrics());
         try {
           scan.close();
+        } catch (RuntimeException closeFailure) {
+          failure = Cleanup.attach(failure, closeFailure);
+        }
+      }
+      if (predicateFilter != null) {
+        try {
+          predicateFilter.close();
         } catch (RuntimeException closeFailure) {
           failure = Cleanup.attach(failure, closeFailure);
         }
@@ -287,6 +322,8 @@ public final class ScanNodeTable implements PhysicalOperator {
         QueryProfile.Metric.MASK_ROWS_FILTERED, operatorId, metrics.rowsDroppedBySemiMask());
     profile.add(
         QueryProfile.Metric.MASK_EDGES_FILTERED, operatorId, metrics.rowsDroppedByNeighborMask());
+    profile.add(
+        QueryProfile.Metric.PREDICATE_ROWS_DROPPED, operatorId, metrics.rowsDroppedByPredicates());
     profile.add(
         QueryProfile.Metric.BYTES_COPIED, operatorId, metrics.snapshot().bytesCopiedTotal());
   }

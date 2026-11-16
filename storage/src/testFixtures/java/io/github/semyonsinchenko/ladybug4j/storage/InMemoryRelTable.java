@@ -171,6 +171,7 @@ final class InMemoryRelTable implements RelTableSource {
       RelDirection direction,
       List<Integer> columnIds,
       SemiMask mask,
+      ScanRowFilter rowFilter,
       MemoryGovernor governor,
       MemoryScope scope) {
     if (snapshot == null) {
@@ -208,15 +209,20 @@ final class InMemoryRelTable implements RelTableSource {
     if (governor == null || scope == null) {
       throw new IllegalArgumentException("governor and scope");
     }
-    List<VectorLayout> layouts = new ArrayList<>(ids.length);
-    for (int columnId : ids) {
+    return new InMemoryRelTableScan(
+        this, adjacency, ids, java.util.Collections.unmodifiableList(scanVectorLayouts(ids)), mask);
+  }
+
+  @Override
+  public List<VectorLayout> scanVectorLayouts(int[] columnIds) {
+    List<VectorLayout> layouts = new ArrayList<>(columnIds.length);
+    for (int columnId : columnIds) {
       layouts.add(
           columnId == ABSENT_COLUMN_ID
               ? null
               : columnId < 2 ? VectorLayout.internalId() : columns[columnId].layout());
     }
-    return new InMemoryRelTableScan(
-        this, adjacency, ids, java.util.Collections.unmodifiableList(layouts), mask);
+    return layouts;
   }
 
   @Override

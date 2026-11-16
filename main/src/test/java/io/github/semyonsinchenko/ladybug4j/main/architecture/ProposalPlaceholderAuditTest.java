@@ -88,11 +88,6 @@ class ProposalPlaceholderAuditTest {
         "LBJ-processor-count-rel-table",
         () -> io.github.semyonsinchenko.ladybug4j.processor.CountRelTable.reject("audit")),
     new Row(
-        "secondary-index scan",
-        "processor",
-        "LBJ-processor-secondary-index-scan",
-        () -> io.github.semyonsinchenko.ladybug4j.processor.SecondaryIndexScan.reject("audit")),
-    new Row(
         "factorized accumulate",
         "processor",
         "LBJ-processor-accumulate-factorized",

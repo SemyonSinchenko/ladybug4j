@@ -397,7 +397,7 @@ final class CountChainRuntime {
             0,
             ValueVector.allocate(
                 VectorLayout.internalId(false), CAPACITY, bound.state(), governor, scope));
-        scan = hop.table().scan(snapshot, hop.direction(), List.of(0), null, governor, scope);
+        scan = hop.table().scan(snapshot, hop.direction(), List.of(0), null, null, governor, scope);
         neighbours = DataChunk.create(CAPACITY, governor, scope);
         neighbours.setVector(
             0,

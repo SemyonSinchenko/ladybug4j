@@ -252,9 +252,16 @@ Changes run strictly one at a time, in the order of this table. Numbers are stab
 | 127 | new | new | new | `127-fix-plan-and-access-paths` | M6a runtime model |
 | 128 | new | new | new | `128-count-workers-from-source-work` | M6a runtime model |
 | 129 | new | new | new | `129-cut-per-bound-node-extend-cost` | M6a runtime model |
+| 129.1 | — | new | new | `129-1-fan-out-stream-release-tests` | M6a runtime model |
+| 129.2 | — | new | new | `129-2-keep-extend-pins-across-bound-batches` | M6a runtime model |
+| 129.3 | — | new | new | `129-3-add-secondary-index-scans` | M6a runtime model |
 | 130 | new | new | new | `130-investigate-per-execution-heap-allocation` | M6a runtime model |
+| 130.1 | — | new | new | `130-1-share-column-chunk-metadata-across-scans` | M6a runtime model |
 | 131 | new | new | new | `131-cut-fixed-execution-setup-and-teardown` | M6a runtime model |
+| 131.1 | — | new | new | `131-1-reuse-execution-state-across-runs` | M6a runtime model |
 | 132 | new | new | new | `132-analyze-memory-checks-and-jit-in-hot-paths` | M6a runtime model |
+| 132.1 | — | new | new | `132-1-fill-utf8-offset-tails-lazily` | M6a runtime model |
+| 132.2 | — | new | new | `132-2-name-per-fork-slow-modes` | M6a runtime model |
 | 133 | new | new | new | `133-investigate-zero-copy-strings` | M6a runtime model |
 | 134 | new | new | new | `134-analyze-generated-stage-gains` | M6a runtime model |
 | 135 | 142 | 135 | 81 | `135-generate-hash-and-aggregate-stages` | M6a runtime model |

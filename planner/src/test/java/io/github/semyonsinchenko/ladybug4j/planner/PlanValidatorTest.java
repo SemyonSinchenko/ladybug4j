@@ -8,6 +8,7 @@ import static io.github.semyonsinchenko.ladybug4j.planner.TestExpressions.prop;
 import static io.github.semyonsinchenko.ladybug4j.planner.TestExpressions.rel;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -18,7 +19,6 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.SubqueryExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
-import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
@@ -426,7 +426,7 @@ class PlanValidatorTest {
         node,
         tables,
         List.of(prop(node, "name")),
-        ScanNodeTableType.PRIMARY_KEY_SCAN,
+        key.scanType(),
         Optional.of(key),
         List.of(),
         alts,
@@ -483,23 +483,58 @@ class PlanValidatorTest {
                 null));
   }
 
+  /**
+   * Change 129.3: a secondary index scan of a non-primary-key property and a constant passes every
+   * checkpoint that admits rewrite shapes; a primary-key property, a non-constant value, several
+   * tables, and a scan type without its index scan are rejected.
+   */
   @Test
-  void secondaryIndexScanIsUnsupported() {
-    ScanNodeTable secondary =
-        new ScanNodeTable(
-            a,
-            List.of(0L),
-            List.of(),
-            ScanNodeTableType.SECONDARY_INDEX_SCAN,
-            Optional.empty(),
-            List.of(),
-            List.of(),
-            null);
+  void secondaryIndexScanRulesHoldAtEveryRewriteCheckpoint() {
+    PrimaryKeyScan key =
+        PrimaryKeyScan.secondary(
+            prop(a, "name"), int64("_6_1", 1), IndexAccessMode.NATIVE, "a_name_art");
+    ScanNodeTable valid = primaryKeyScan(a, List.of(0L), key, List.of());
+    assertFalse(valid.schema().group(0).singleState(), "every row with the key is scanned");
+    LogicalPlan plan = new LogicalPlan(valid, NO_RESULT);
+    assertTrue(
+        plan.explain()
+            .contains("  scan: SECONDARY_INDEX_SCAN(_0_a.name=1) index=a_name_art mode=NATIVE\n"),
+        plan.explain());
+    List<ScanNodeTable> invalid =
+        List.of(
+            primaryKeyScan(
+                a,
+                List.of(0L),
+                PrimaryKeyScan.secondary(
+                    prop(a, "ID"), int64("_6_1", 1), IndexAccessMode.NATIVE, "a_id_art"),
+                List.of()),
+            primaryKeyScan(a, List.of(0L, 1L), key, List.of()),
+            primaryKeyScan(
+                a,
+                List.of(0L),
+                PrimaryKeyScan.secondary(
+                    prop(a, "name"), prop(a, "ID"), IndexAccessMode.NATIVE, "a_name_art"),
+                List.of()));
     for (Checkpoint checkpoint : Checkpoint.values()) {
-      UnsupportedFeatureException e =
-          assertThrows(UnsupportedFeatureException.class, () -> validate(secondary, checkpoint));
-      assertTrue(e.getMessage().contains("secondary index scan"), e.getMessage());
+      if (checkpoint != Checkpoint.PLANNER_OUTPUT) {
+        assertDoesNotThrow(() -> validate(valid, checkpoint));
+      }
+      for (ScanNodeTable scan : invalid) {
+        assertRejected(scan, checkpoint, 0);
+      }
     }
+    assertThrows(
+        PlannerInvariantException.class,
+        () ->
+            new ScanNodeTable(
+                a,
+                List.of(0L),
+                List.of(),
+                ScanNodeTableType.SECONDARY_INDEX_SCAN,
+                Optional.empty(),
+                List.of(),
+                List.of(),
+                null));
   }
 
   // Pushed predicates.

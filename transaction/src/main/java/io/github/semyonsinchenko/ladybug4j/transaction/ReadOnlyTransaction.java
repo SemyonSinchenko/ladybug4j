@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.transaction;
 
 import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
+import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
 
 /**
  * A read-only transaction over clean committed files: one storage read snapshot, acquired at open
@@ -22,7 +23,7 @@ public final class ReadOnlyTransaction implements Transaction {
   private volatile boolean closed;
 
   private ReadOnlyTransaction(PageFile file) {
-    this.snapshot = new Snapshot(this, file.acquireReadSnapshot());
+    this.snapshot = new Snapshot(this, file.acquireQuerySnapshot());
   }
 
   /**
@@ -55,9 +56,16 @@ public final class ReadOnlyTransaction implements Transaction {
     return closed;
   }
 
+  /** Releases the snapshot, and with it the file's shared read lock under exclusive reads. */
   @Override
   public void close() {
+    if (closed) {
+      return;
+    }
+    // Release before closing: the snapshot's accessor requires an open transaction.
+    ReadSnapshot storage = snapshot.storage();
     closed = true;
+    storage.release();
   }
 
   void requireOpen() {

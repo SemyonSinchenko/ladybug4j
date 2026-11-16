@@ -114,7 +114,11 @@
         "medianNanos": 12483.0,
         "p95Nanos": 39778,
         "meanNanos": 16328.9,
-        "minNanos": 11007
+        "minNanos": 11007,
+        "forkMedianNanos": [
+          12338,
+          12628
+        ]
       },
       "codegen": null,
       "c2": null,
@@ -267,7 +271,11 @@
         "medianNanos": 82388.5,
         "p95Nanos": 164662,
         "meanNanos": 85248.6,
-        "minNanos": 63249
+        "minNanos": 63249,
+        "forkMedianNanos": [
+          80653,
+          84124
+        ]
       },
       "codegen": null,
       "c2": null,

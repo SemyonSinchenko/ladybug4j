@@ -8,7 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
  * execution when the target's pipeline starts, after every masker naming it was finalized (design
  * D13). A table no masker names has no mask. When several maskers name one table, the target reads
  * their union, as native maskers all write into the target's single mask; the union's words are
- * governor-accounted and released when the bindings close.
+ * governed off-heap scratch in the query scope, closed when the bindings close.
  *
  * <p>Lifetime: one execution of the target's pipeline ({@code EXECUTION_GLOBAL}); scan states
  * borrow the masks read-only.
@@ -16,16 +16,15 @@ import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
 final class MaskBindings implements OperatorSharedState, AutoCloseable {
 
   /** The bindings of a target without maskers. */
-  static final MaskBindings NONE = new MaskBindings(new SemiMask[0], null, 0);
+  static final MaskBindings NONE = new MaskBindings(new SemiMask[0], new boolean[0]);
 
   private final SemiMask[] masks;
-  private final MemoryGovernor governor;
-  private long accountedBytes;
+  // Whether this binding created the mask at the same index (a union), so it closes it.
+  private final boolean[] owned;
 
-  private MaskBindings(SemiMask[] masks, MemoryGovernor governor, long accountedBytes) {
+  private MaskBindings(SemiMask[] masks, boolean[] owned) {
     this.masks = masks;
-    this.governor = governor;
-    this.accountedBytes = accountedBytes;
+    this.owned = owned;
   }
 
   /**
@@ -38,12 +37,11 @@ final class MaskBindings implements OperatorSharedState, AutoCloseable {
       return NONE;
     }
     SemiMask[] masks = new SemiMask[tableIds.length];
+    boolean[] owned = new boolean[tableIds.length];
     MemoryGovernor governor = context.governor();
-    long accounted = 0;
     try {
       for (int t = 0; t < tableIds.length; t++) {
         SemiMask mask = null;
-        boolean owned = false;
         for (int maskerId : maskerIds) {
           SemiMasker.Masks masker = (SemiMasker.Masks) context.sharedState(maskerId);
           SemiMask merged = masker.merged(tableIds[t]);
@@ -54,32 +52,23 @@ final class MaskBindings implements OperatorSharedState, AutoCloseable {
             mask = merged;
             continue;
           }
-          if (!owned) {
-            long bytes = mask.byteSize();
-            governor.reserve(bytes);
-            SemiMask union;
-            try {
-              union = SemiMask.create(mask.getMaxOffset());
-            } catch (RuntimeException | Error failure) {
-              governor.abandonReservation(bytes);
-              throw failure;
-            }
-            governor.commitReservation(bytes);
-            accounted += bytes;
+          if (!owned[t]) {
+            SemiMask union = SemiMask.create(mask.getMaxOffset(), governor, context.queryScope());
+            masks[t] = union;
+            owned[t] = true;
             union.union(mask);
             union.enable();
             mask = union;
-            owned = true;
           }
           mask.union(merged);
         }
         masks[t] = mask;
       }
     } catch (RuntimeException | Error failure) {
-      governor.releaseAllocation(accounted);
+      new MaskBindings(masks, owned).close();
       throw failure;
     }
-    return new MaskBindings(masks, governor, accounted);
+    return new MaskBindings(masks, owned);
   }
 
   /** The mask of the target's table at {@code tableIndex}, or null. */
@@ -94,9 +83,11 @@ final class MaskBindings implements OperatorSharedState, AutoCloseable {
 
   @Override
   public void close() {
-    if (accountedBytes > 0) {
-      governor.releaseAllocation(accountedBytes);
-      accountedBytes = 0;
+    for (int t = 0; t < masks.length; t++) {
+      if (owned[t] && masks[t] != null) {
+        masks[t].close();
+        owned[t] = false;
+      }
     }
   }
 }

@@ -1,7 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
-import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
@@ -31,10 +30,10 @@ import java.util.Map;
  * properties are written at the outer row's position into vectors this operator owns in the key's
  * chunk.
  *
- * <p>Properties are read through a worker-local node scan of the aligned vector-capacity window
- * holding the offset, as {@link PrimaryKeyScanNodeTable} reads one row; the decoded window is kept
- * until a later key leaves it, so keys clustered in one window decode it once. Every outer row
- * counts one {@link QueryProfile.Metric#LOOKUPS lookup}.
+ * <p>Properties are read through a worker-local node scan's {@link NodeTableScan#lookup one-row
+ * lookup}, as native {@code NodeTable::lookupMultiple} reads each resolved row, so no other row of
+ * the offset's window is decoded; a key equal to the previous one reuses the decoded row. Every
+ * outer row counts one {@link QueryProfile.Metric#LOOKUPS lookup}.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); the scan state, the window chunk, and
  * the output vectors are worker-local, allocated once in the worker scope, and reused for every
@@ -146,8 +145,8 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
     private ValueVector[] windowVectors;
     private ValueVector[] outputVectors;
     private final VectorView[] windowViews;
-    private long windowStart = -1;
-    private int windowCount;
+    // The offset whose row the window holds, or -1.
+    private long decodedOffset = -1;
 
     LocalState(WorkerContext worker, OperatorLocalState input) {
       super(id, worker);
@@ -162,7 +161,13 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
       try {
         rows =
             table.scan(
-                worker.snapshot(), columnIds, Map.of(), null, worker.governor(), worker.scope());
+                worker.snapshot(),
+                columnIds,
+                Map.of(),
+                null,
+                null,
+                worker.governor(),
+                worker.scope());
         List<VectorLayout> layouts = rows.vectorLayouts();
         window =
             DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, worker.governor(), worker.scope());
@@ -241,43 +246,17 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
       if (offset < 0 || offset >= committedRows || !table.isVisible(offset)) {
         return -1;
       }
-      long start = offset - offset % NativeFormat.CHUNKED_NODE_GROUP_CAPACITY;
-      if (start != windowStart) {
-        decodeWindow(offset, start);
-      }
-      // The scan emits the window's visible rows densely in ascending offset order.
-      VectorView ids = windowViews[0];
-      int low = 0;
-      int high = windowCount - 1;
-      while (low <= high) {
-        int middle = (low + high) >>> 1;
-        long found = ids.offsetAt(middle);
-        if (found < offset) {
-          low = middle + 1;
-        } else if (found > offset) {
-          high = middle - 1;
-        } else {
-          return middle;
+      if (offset != decodedOffset) {
+        decodedOffset = -1;
+        if (!rows.lookup(offset, window)) {
+          return -1;
         }
+        for (int slot = 0; slot < windowVectors.length; slot++) {
+          windowViews[slot] = windowVectors[slot].view();
+        }
+        decodedOffset = offset;
       }
-      return -1;
-    }
-
-    /** Scans the aligned window starting at {@code start}, which holds {@code offset}. */
-    private void decodeWindow(long offset, long start) {
-      int group = (int) (offset / NativeFormat.NODE_GROUP_SIZE);
-      long groupEnd = (long) group * NativeFormat.NODE_GROUP_SIZE + table.numRowsInNodeGroup(group);
-      windowStart = -1;
-      windowCount = 0;
-      rows.openRange(start, Math.min(groupEnd, start + NativeFormat.CHUNKED_NODE_GROUP_CAPACITY));
-      // A window of at most one vector capacity is one morsel.
-      if (rows.next(window)) {
-        windowCount = window.rowCount();
-      }
-      for (int slot = 0; slot < windowVectors.length; slot++) {
-        windowViews[slot] = windowVectors[slot].view();
-      }
-      windowStart = start;
+      return 0;
     }
 
     @Override

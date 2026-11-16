@@ -95,7 +95,7 @@ public final class StorageGraphLoader {
     List<Integer> properties = new ArrayList<>();
     for (int column = 2; column < table.columnCount(); column++) {
       try (RelTableScanState probe =
-          table.scan(snapshot, RelDirection.FWD, List.of(0, column), null, governor, scope)) {
+          table.scan(snapshot, RelDirection.FWD, List.of(0, column), null, null, governor, scope)) {
         probe.vectorLayouts();
         columns.add(column);
         properties.add(column);
@@ -105,7 +105,7 @@ public final class StorageGraphLoader {
     }
     List<InMemoryGraph.Edge> edges = new ArrayList<>();
     try (RelTableScanState scan =
-            table.scan(snapshot, RelDirection.FWD, columns, null, governor, scope);
+            table.scan(snapshot, RelDirection.FWD, columns, null, null, governor, scope);
         DataChunk bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
         DataChunk output = chunkFor(scan.vectorLayouts(), governor, scope)) {
       ValueVector boundIds =

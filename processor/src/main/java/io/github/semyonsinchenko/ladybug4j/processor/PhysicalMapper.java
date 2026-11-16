@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
+import io.github.semyonsinchenko.ladybug4j.function.ErrorBehavior;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
@@ -84,6 +85,9 @@ public final class PhysicalMapper {
   private final Map<LogicalOperator, List<LogicalOperator>> maskerTargets = new IdentityHashMap<>();
   private final Map<LogicalOperator, String> maskerDirections = new IdentityHashMap<>();
   private final Map<LogicalOperator, PhysicalOperator> mappedTargets = new IdentityHashMap<>();
+  // The scan predicates of each sequential node scan under a filter chain (change 126 D1).
+  private final Map<LogicalOperator, List<ScanPredicates.Candidate>> scanPredicates =
+      new IdentityHashMap<>();
 
   /** Node scans whose internal IDs no consumer reads: the only consumer counts their rows. */
   private final Set<LogicalOperator> unreadIdScans =
@@ -460,8 +464,10 @@ public final class PhysicalMapper {
 
   private void rejectScan(LogicalOperator.ScanNodeTable scan) {
     switch (scan.scanType()) {
-      case SECONDARY_INDEX_SCAN ->
-          throw SecondaryIndexScan.reject("SECONDARY_INDEX_SCAN of " + scan.node().render());
+      case SECONDARY_INDEX_SCAN -> {
+        requireProperties(scan);
+        requirePlannedAccessMode(scan.tableIds().getFirst(), scan.primaryKeyScan().orElseThrow());
+      }
       case PRIMARY_KEY_SCAN -> {
         requireProperties(scan);
         if (scan.tableIds().size() != 1) {
@@ -513,7 +519,12 @@ public final class PhysicalMapper {
    */
   private void requirePlannedAccessMode(long tableId, PrimaryKeyScan primaryKey) {
     NodeTableSource table = storage.nodeTable(tableId);
-    IndexDescriptor descriptor = table.indexDescriptor(PRIMARY_KEY_INDEX);
+    String indexName = primaryKey.secondary() ? primaryKey.secondaryIndex() : PRIMARY_KEY_INDEX;
+    SupportEntry contract =
+        primaryKey.secondary()
+            ? ProcessorContracts.SECONDARY_INDEX_SCAN
+            : ProcessorContracts.PRIMARY_KEY_SCAN_NODE_TABLE;
+    IndexDescriptor descriptor = table.indexDescriptor(indexName);
     String planned = primaryKey.mode().name();
     String offered = "no index";
     if (descriptor != null) {
@@ -527,11 +538,11 @@ public final class PhysicalMapper {
     }
     if (!offered.equals(planned)) {
       throw Placeholder.fail(
-          ProcessorContracts.PRIMARY_KEY_SCAN_NODE_TABLE,
+          contract,
           "table "
               + table.tableName()
               + " index "
-              + PRIMARY_KEY_INDEX
+              + indexName
               + ": the planned access mode "
               + planned
               + " is unavailable; the opened index store offers "
@@ -919,9 +930,11 @@ public final class PhysicalMapper {
   private PhysicalOperator build(LogicalOperator logical, PipelineLayout layout) {
     return switch (logical) {
       case LogicalOperator.ScanNodeTable scan ->
-          scan.scanType() == ScanNodeTableType.PRIMARY_KEY_SCAN
-              ? primaryKeyScan(scan, layout)
-              : nodeScan(scan, layout);
+          scan.scanType() == ScanNodeTableType.SECONDARY_INDEX_SCAN
+              ? secondaryIndexScan(scan, layout)
+              : scan.scanType() == ScanNodeTableType.PRIMARY_KEY_SCAN
+                  ? primaryKeyScan(scan, layout)
+                  : nodeScan(scan, layout);
       case LogicalOperator.ExpressionsScan scan -> expressionsScan(scan, layout);
       case LogicalOperator.DummyScan dummy -> {
         FactorizationGroup group = dummy.schema().group(0);
@@ -932,6 +945,7 @@ public final class PhysicalMapper {
       case LogicalOperator.RecursiveExtend recursive -> recursiveExtend(recursive, layout);
       case LogicalOperator.PathPropertyProbe probe -> pathPropertyProbe(probe, layout);
       case LogicalOperator.Filter filter -> {
+        collectScanPredicates(filter, layout);
         PhysicalOperator child = build(filter.child(), layout);
         ExpressionDescription predicate =
             ExpressionMapper.map(filter.predicate(), layout.inputs(filter.child().schema()));
@@ -1023,7 +1037,13 @@ public final class PhysicalMapper {
       tables.add(new ScanNodeTable.TableScan(table, columns, tablePredicates));
     }
     ScanNodeTable physical =
-        register(new ScanNodeTable(nextId(), scan.node().variableName(), tables, chunk));
+        register(
+            new ScanNodeTable(
+                nextId(),
+                scan.node().variableName(),
+                tables,
+                chunk,
+                scanPredicates.getOrDefault(scan, List.of())));
     mappedTargets.put(scan, physical);
     return physical;
   }
@@ -1047,6 +1067,30 @@ public final class PhysicalMapper {
             columns,
             key,
             primaryKey.mode().name(),
+            chunk));
+  }
+
+  /** Native {@code SECONDARY_INDEX_SCAN} mapping: the key, the index, and the scanned columns. */
+  private PhysicalOperator secondaryIndexScan(
+      LogicalOperator.ScanNodeTable scan, PipelineLayout layout) {
+    int chunk = producedChunk(layout, scan.node().internalId(), scan.properties());
+    PrimaryKeyScan index = scan.primaryKeyScan().orElseThrow();
+    ExpressionDescription key = ExpressionMapper.map(index.value(), name -> Optional.empty());
+    NodeTableSource table = storage.nodeTable(scan.tableIds().getFirst());
+    List<Integer> columns = new ArrayList<>();
+    columns.add(NodeTableSource.INTERNAL_ID_COLUMN_ID);
+    for (PropertyExpression property : scan.properties()) {
+      columns.add(nodeColumn(table, property));
+    }
+    return register(
+        new SecondaryIndexScan(
+            nextId(),
+            scan.node().variableName(),
+            table,
+            index.secondaryIndex(),
+            columns,
+            key,
+            index.mode().name(),
             chunk));
   }
 
@@ -1105,7 +1149,8 @@ public final class PhysicalMapper {
                 scans,
                 layout.position(extend.boundNode().internalId()),
                 chunk,
-                PipelineLayout.groupsInScope(extend.schema())));
+                PipelineLayout.groupsInScope(extend.schema()),
+                scanPredicates.getOrDefault(extend, List.of())));
     mappedTargets.put(extend, physical);
     return physical;
   }
@@ -2586,6 +2631,116 @@ public final class PhysicalMapper {
       }
     }
     return -1;
+  }
+
+  /**
+   * Native has no counterpart (change 126 D1): when {@code top} heads a chain of filters over a
+   * sequential node scan, the conjuncts that read only the scan's projection and cannot raise
+   * become the scan's predicates, taken in application order (nearest the scan first) up to the
+   * first conjunct that may raise, as moving a predicate below it could change which error is
+   * reported. Every filter stays and still applies its conjunct.
+   */
+  private void collectScanPredicates(LogicalOperator.Filter top, PipelineLayout layout) {
+    List<LogicalOperator.Filter> chain = new ArrayList<>();
+    LogicalOperator current = top;
+    while (current instanceof LogicalOperator.Filter filter) {
+      chain.add(filter);
+      current = filter.child();
+    }
+    List<PropertyExpression> projected;
+    Schema scanSchema;
+    if (current instanceof LogicalOperator.ScanNodeTable scan
+        && scan.scanType() != ScanNodeTableType.PRIMARY_KEY_SCAN) {
+      projected = scan.properties();
+      scanSchema = scan.schema();
+    } else if (current instanceof LogicalOperator.Extend extend) {
+      projected = extend.properties();
+      scanSchema = extend.schema();
+    } else {
+      return;
+    }
+    if (scanPredicates.containsKey(current)) {
+      return;
+    }
+    List<ScanPredicates.Candidate> found = new ArrayList<>();
+    for (int i = chain.size() - 1; i >= 0; i--) {
+      BoundExpression predicate = chain.get(i).predicate();
+      if (!errorFree(predicate)) {
+        break;
+      }
+      java.util.TreeSet<Integer> slots = new java.util.TreeSet<>();
+      if (readsOnly(predicate, projected, slots) && !slots.isEmpty()) {
+        found.add(
+            new ScanPredicates.Candidate(
+                ExpressionMapper.map(predicate, layout.inputs(scanSchema)),
+                new ArrayList<>(slots)));
+      }
+    }
+    scanPredicates.put(current, found);
+  }
+
+  /** Whether evaluating {@code expression} can never raise: every function is declared so. */
+  private static boolean errorFree(BoundExpression expression) {
+    return switch (expression) {
+      case PropertyExpression _, LiteralExpression _, BoundExpression.ParameterExpression _ -> true;
+      case ScalarFunctionExpression function -> {
+        if (function.overload().errorBehavior() != ErrorBehavior.NEVER) {
+          yield false;
+        }
+        for (BoundExpression child : function.children()) {
+          if (!errorFree(child)) {
+            yield false;
+          }
+        }
+        yield true;
+      }
+      case BoundExpression.NodeExpression _,
+          BoundExpression.RelExpression _,
+          BoundExpression.PathExpression _,
+          AggregateFunctionExpression _,
+          BoundExpression.VariableExpression _,
+          BoundExpression.LambdaExpression _,
+          BoundExpression.SubqueryExpression _,
+          BoundExpression.CaseExpression _ ->
+          false;
+    };
+  }
+
+  /**
+   * Whether {@code expression} reads nothing but {@code properties} (a scan's projection),
+   * literals, and parameters; adds the output slot of every property it reads to {@code slots}.
+   */
+  private static boolean readsOnly(
+      BoundExpression expression,
+      List<PropertyExpression> properties,
+      java.util.Set<Integer> slots) {
+    return switch (expression) {
+      case PropertyExpression property -> {
+        int index = indexOf(properties, property);
+        if (index >= 0) {
+          slots.add(1 + index);
+        }
+        yield index >= 0;
+      }
+      case LiteralExpression _, BoundExpression.ParameterExpression _ -> true;
+      case ScalarFunctionExpression function -> {
+        for (BoundExpression child : function.children()) {
+          if (!readsOnly(child, properties, slots)) {
+            yield false;
+          }
+        }
+        yield true;
+      }
+      case BoundExpression.NodeExpression _,
+          BoundExpression.RelExpression _,
+          BoundExpression.PathExpression _,
+          AggregateFunctionExpression _,
+          BoundExpression.VariableExpression _,
+          BoundExpression.LambdaExpression _,
+          BoundExpression.SubqueryExpression _,
+          BoundExpression.CaseExpression _ ->
+          false;
+    };
   }
 
   private static int indexOf(List<PropertyExpression> properties, PropertyExpression property) {

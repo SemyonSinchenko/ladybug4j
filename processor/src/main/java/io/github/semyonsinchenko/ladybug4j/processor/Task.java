@@ -70,7 +70,7 @@ public final class Task {
       }
       context.installSharedState(operator.id(), state);
     }
-    int workers = pipeline.workerCount(context.options(), pipeline.source().morselCount(context));
+    int workers = pipeline.workerCount(context.options(), pipeline.source().exactWork(context));
     boolean iterativeSink = pipeline.sink() instanceof IterativeSink;
     // Change 124.13, design D1: one worker runs on the coordinator itself, unless the coordinator
     // is a scheduler thread, which must not hold its thread for a whole pipeline.

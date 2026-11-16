@@ -779,7 +779,7 @@ The Java runner SHALL record per fork the voluntary and involuntary context swit
 - **THEN** its context switches include those of the worker threads, not only the main thread
 
 ### Requirement: Measurement-only engine options
-The Java runner SHALL accept `--engine-option <name>=<value>` for an allowlist of existing internal settings: `region.chunkBytes`, `join.chunkShift`, `join.hashPartitionBits`, `join.directDensity`, `join.directEnabled`, `aggregate.directorySlots`, `codegen.tieredThreshold`, `codegen.adaptiveBatchThreshold`, and `scheduler.minMorselsPerWorker`. It SHALL reject any other name or an invalid value before running a query, record every option set in the result document, and describe the option as for measurements only.
+The Java runner SHALL accept `--engine-option <name>=<value>` for an allowlist of existing internal settings: `region.chunkBytes`, `join.chunkShift`, `join.hashPartitionBits`, `join.directDensity`, `join.directEnabled`, `aggregate.directorySlots`, `codegen.tieredThreshold`, `codegen.adaptiveBatchThreshold`, `scheduler.rowsPerWorker`, and `database.exclusiveReads`. It SHALL reject any other name or an invalid value before running a query, record every option set in the result document, and describe the option as for measurements only.
 
 #### Scenario: Unknown option
 - **WHEN** the runner is started with `--engine-option buffer.pool=1g`
@@ -790,8 +790,12 @@ The Java runner SHALL accept `--engine-option <name>=<value>` for an allowlist o
 - **THEN** every process uses that chunk size and the result document's settings list the option
 
 #### Scenario: Minimum morsels per worker
-- **WHEN** the runner runs with `--engine-option scheduler.minMorselsPerWorker=1`
-- **THEN** every pipeline whose source counts its morsels runs one worker per morsel up to the thread count, and a value outside 1 to 1024 is rejected before any query
+- **WHEN** the runner runs with `--engine-option scheduler.rowsPerWorker=65536`
+- **THEN** every pipeline whose source reports its work runs one worker per 65,536 rows, rounded up, up to the thread count, and a value outside 1 to 16,777,216 is rejected before any query
+
+#### Scenario: Exclusive reads
+- **WHEN** the runner runs with `--engine-option database.exclusiveReads=true`
+- **THEN** every process opens its database with exclusive reads, and the result document's settings list the option
 
 ### Requirement: Load latency percentiles
 Load mode SHALL record per query the p50, p95, p99, and p99.9 latency, and the executions per second of every 10-second window of the measurement.
@@ -856,3 +860,38 @@ For every cell with two or more forks, the checkpoint report SHALL list per quer
 #### Scenario: Bimodal query
 - **WHEN** one fork of a query measures 8 ms and the other 150 ms
 - **THEN** the report flags the query with a spread of about 19 and lists any storm of either fork
+
+### Requirement: Cut steps leave no process behind
+A session step that the kit cuts at its bound, times out or stops SHALL end its whole process tree before the next step starts, and the kit SHALL record a step whose processes did not end as failed.
+
+#### Scenario: Runner cut mid-cell
+- **WHEN** a phase bound cuts a runner cell while a fork JVM runs
+- **THEN** the fork JVM ends before the next step starts, and the next calibration runs on an idle machine
+
+### Requirement: Comparable windows in a comparison
+The two sides of every ratio a checkpoint report computes SHALL use the same warm-up and measuring windows, and the report SHALL flag any pair that does not.
+
+#### Scenario: Adaptive against interpreted
+- **WHEN** the report compares an adaptive-mode cell with its interpreted baseline
+- **THEN** both cells used the same windows, or the ratio is flagged
+
+### Requirement: Profiles build only the datasets they read
+A session profile's dataset phase SHALL build exactly the datasets its phases read, and the kit's offline check SHALL fail for a profile phase that does not name the datasets it reads.
+
+#### Scenario: Profile without temporal cells
+- **WHEN** a profile none of whose phases reads temporal `medium` or `large` runs its dataset phase
+- **THEN** neither dataset is built
+
+### Requirement: Cells start only when they can end within their phase
+Before a runner cell starts, the kit SHALL compute the cell's longest possible time from its query count, modes, forks and windows, and SHALL skip the cell, recording why, when that time exceeds what is left of the phase; the phase SHALL continue with its next cell.
+
+#### Scenario: Long cell late in a phase
+- **WHEN** a typed cell whose longest time is 50 minutes would start with 10 minutes left in its phase
+- **THEN** the cell does not start, its skip is recorded with both times, and the phase's next cell is considered
+
+### Requirement: Per-fork medians in the result
+The runner result SHALL state, per query and mode, the warm median of every fork beside the pooled statistics, so a query whose forks disagree is visible.
+
+#### Scenario: Bimodal query
+- **WHEN** a query runs in several forks whose warm medians differ
+- **THEN** the result lists each fork's warm median and the pooled statistics unchanged

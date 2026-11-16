@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.util.List;
 
 /**
@@ -56,16 +57,27 @@ public interface RelTableSource {
   List<RelDirection> storedDirections();
 
   /**
+   * The execution vector layout per output slot of a scan projecting {@code columnIds}, without
+   * opening it: internal IDs for columns 0 and 1, the stored layout of each property, and a {@code
+   * null} entry for an {@link #ABSENT_COLUMN_ID} slot, whose layout is the caller's.
+   */
+  List<VectorLayout> scanVectorLayouts(int[] columnIds);
+
+  /**
    * Opens a reusable worker-local extend scan over {@code columnIds} (relationship column ids in
    * output order) inside {@code snapshot}. The projection must include the neighbor-ID column 0.
-   * {@code mask} filters neighbors and may be {@code null}. Scratch is allocated through {@code
-   * governor} and registered in {@code scope}; the caller closes the returned scan.
+   * {@code mask} filters neighbors and may be {@code null}. {@code rowFilter} holds scan predicates
+   * over projected properties that the source may evaluate before decoding the rest ({@link
+   * ScanRowFilter}); it may be {@code null} or ignored, as the filters above re-apply it. Scratch
+   * is allocated through {@code governor} and registered in {@code scope}; the caller closes the
+   * returned scan.
    */
   RelTableScan scan(
       ReadSnapshot snapshot,
       RelDirection direction,
       List<Integer> columnIds,
       SemiMask mask,
+      ScanRowFilter rowFilter,
       MemoryGovernor governor,
       MemoryScope scope);
 

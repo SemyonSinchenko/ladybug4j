@@ -41,9 +41,9 @@ import java.time.Duration;
  *     gives every owner its own arena, a measurement seam, not a user setting
  * @param regionSettings the region sizes, or {@code null} for {@code
  *     ExecutionRegion.Settings.defaults} of the query's effective memory limit
- * @param minMorselsPerWorker a pipeline whose source reports its exact morsel count runs {@code
- *     min(maxThreads, ceil(morsels / minMorselsPerWorker))} workers, at least one (change 124.13,
- *     design D2)
+ * @param rowsPerWorker a pipeline whose source reports its exact work, the rows its morsels cover,
+ *     runs {@code min(maxThreads, ceil(work / rowsPerWorker))} workers, at least one (change 128,
+ *     design D1)
  */
 public record ExecutionOptions(
     int maxThreads,
@@ -58,7 +58,7 @@ public record ExecutionOptions(
     boolean singleWorkerPipelines,
     boolean executionRegion,
     ExecutionRegion.Settings regionSettings,
-    int minMorselsPerWorker) {
+    int rowsPerWorker) {
 
   /** Ten minutes: the default execution deadline. */
   public static final Duration DEFAULT_QUERY_TIMEOUT =
@@ -98,19 +98,16 @@ public record ExecutionOptions(
   /** The direct-address table may cover at most four offsets per build row (design D2). */
   public static final int DEFAULT_DIRECT_JOIN_DENSITY = 4;
 
-  /** The measured minimum of morsels per worker (change 124.13, design D2). */
-  public static final int DEFAULT_MIN_MORSELS_PER_WORKER = 8;
+  /** The measured rows per worker: 16 k beat 64 k in gate-128 (change 128, design D2). */
+  public static final int DEFAULT_ROWS_PER_WORKER = 1 << 14;
 
-  /** The largest minimum of morsels per worker a measurement may set. */
-  public static final int MAX_MIN_MORSELS_PER_WORKER = 1024;
+  /** The largest rows per worker a measurement may set: 128 node groups. */
+  public static final int MAX_ROWS_PER_WORKER = 1 << 24;
 
   public ExecutionOptions {
-    if (minMorselsPerWorker < 1 || minMorselsPerWorker > MAX_MIN_MORSELS_PER_WORKER) {
+    if (rowsPerWorker < 1 || rowsPerWorker > MAX_ROWS_PER_WORKER) {
       throw new IllegalArgumentException(
-          "minMorselsPerWorker outside [1, "
-              + MAX_MIN_MORSELS_PER_WORKER
-              + "]: "
-              + minMorselsPerWorker);
+          "rowsPerWorker outside [1, " + MAX_ROWS_PER_WORKER + "]: " + rowsPerWorker);
     }
     if (maxThreads < 1) {
       throw new IllegalArgumentException("maxThreads must be positive: " + maxThreads);
@@ -166,7 +163,7 @@ public record ExecutionOptions(
         false,
         true,
         null,
-        DEFAULT_MIN_MORSELS_PER_WORKER);
+        DEFAULT_ROWS_PER_WORKER);
   }
 
   /** The defaults: available processors, ten minutes, and thirty seconds. */
@@ -194,7 +191,7 @@ public record ExecutionOptions(
         singleWorkerPipelines,
         executionRegion,
         regionSettings,
-        minMorselsPerWorker);
+        rowsPerWorker);
   }
 
   /** These options with hash-table entry references of {@code chunkIndex << shift | localRow}. */
@@ -212,7 +209,7 @@ public record ExecutionOptions(
         singleWorkerPipelines,
         executionRegion,
         regionSettings,
-        minMorselsPerWorker);
+        rowsPerWorker);
   }
 
   /** These options with {@code 2^bits} hash-table partitions. */
@@ -230,7 +227,7 @@ public record ExecutionOptions(
         singleWorkerPipelines,
         executionRegion,
         regionSettings,
-        minMorselsPerWorker);
+        rowsPerWorker);
   }
 
   /** These options with the vector internal-ID hash path on or off. */
@@ -248,7 +245,7 @@ public record ExecutionOptions(
         singleWorkerPipelines,
         executionRegion,
         regionSettings,
-        minMorselsPerWorker);
+        rowsPerWorker);
   }
 
   /** These options with worker aggregate directories of {@code slots} slots. */
@@ -266,7 +263,7 @@ public record ExecutionOptions(
         singleWorkerPipelines,
         executionRegion,
         regionSettings,
-        minMorselsPerWorker);
+        rowsPerWorker);
   }
 
   /** These options with every pipeline capped at one worker, or uncapped. */
@@ -284,7 +281,7 @@ public record ExecutionOptions(
         enabled,
         executionRegion,
         regionSettings,
-        minMorselsPerWorker);
+        rowsPerWorker);
   }
 
   /** These options with one region per execution, or one arena per owner. */
@@ -302,7 +299,7 @@ public record ExecutionOptions(
         singleWorkerPipelines,
         enabled,
         regionSettings,
-        minMorselsPerWorker);
+        rowsPerWorker);
   }
 
   /**
@@ -323,11 +320,11 @@ public record ExecutionOptions(
         singleWorkerPipelines,
         executionRegion,
         settings,
-        minMorselsPerWorker);
+        rowsPerWorker);
   }
 
-  /** These options with at least {@code morsels} morsels per worker of a counted source. */
-  public ExecutionOptions withMinMorselsPerWorker(int morsels) {
+  /** These options with {@code rows} rows per worker of a source that reports its work. */
+  public ExecutionOptions withRowsPerWorker(int rows) {
     return new ExecutionOptions(
         maxThreads,
         queryTimeout,
@@ -341,6 +338,6 @@ public record ExecutionOptions(
         singleWorkerPipelines,
         executionRegion,
         regionSettings,
-        morsels);
+        rows);
   }
 }

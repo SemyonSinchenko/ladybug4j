@@ -2,7 +2,8 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 /**
  * The common {@code getNextTuple} wrapper of every non-sink operator instance: one cancellation
- * check, one early-completion check, the inclusive wall time, and the batch count, as native {@code
+ * check, one early-completion check, the inclusive wall time of a profiled execution ({@link
+ * ExecutionContext#timesOperators}), and the batch count, as native {@code
  * PhysicalOperator::getNextTuple} wraps {@code getNextTuplesInternal}. Everything is per batch.
  * Cancellation keeps priority over early completion; a completed operator returns {@code false}
  * without pulling its input, like natural exhaustion.
@@ -13,12 +14,14 @@ abstract class StreamingState implements OperatorLocalState {
   final WorkerContext worker;
   final OperatorProfile profile;
   final int pipelineIndex;
+  private final boolean timed;
 
   StreamingState(int operatorId, WorkerContext worker) {
     this.operatorId = operatorId;
     this.worker = worker;
     this.profile = worker.profile();
     this.pipelineIndex = worker.pipeline().indexOf(operatorId);
+    this.timed = worker.execution().timesOperators();
   }
 
   @Override
@@ -27,7 +30,7 @@ abstract class StreamingState implements OperatorLocalState {
     if (completedEarly()) {
       return false;
     }
-    long start = System.nanoTime();
+    long start = timed ? System.nanoTime() : 0;
     boolean produced;
     try {
       produced = next();
@@ -36,7 +39,9 @@ abstract class StreamingState implements OperatorLocalState {
     } catch (RuntimeException failure) {
       throw QueryExecutionException.failed(failure, operatorId, worker.pipeline().id());
     } finally {
-      profile.add(QueryProfile.Metric.TIME_NANOS, operatorId, System.nanoTime() - start);
+      if (timed) {
+        profile.add(QueryProfile.Metric.TIME_NANOS, operatorId, System.nanoTime() - start);
+      }
     }
     if (produced) {
       profile.add(QueryProfile.Metric.BATCHES, operatorId, 1);

@@ -58,15 +58,20 @@ public final class StorageContracts {
           "CheckpointFingerprint",
           CheckpointFingerprint.DatabaseChangedException.DIAGNOSTIC,
           Set.of(),
-          "every returned result is a consistent view of the checkpointed state of the main file"
-              + " that open recorded (path identity, size, modification time, and header page);"
-              + " native writers may open, commit, and checkpoint at any time and are never"
-              + " blocked: no lock is taken and the checkpoint sidecar lock files are never read;"
-              + " the first mismatch fails the running query and every later snapshot until the"
-              + " database is reopened. Open waits until the file's last write is at least a racy"
-              + " window old (100 ms, 2 s for whole-second modification times), at most one window;"
-              + " a modification time further than the window in the future (clock skew) is"
-              + " accepted, so a write landing exactly on the skewed timestamp with an unchanged"
+          "every query starts on the checkpointed state of the main file that open recorded"
+              + " (path identity, size, modification time, and header page), checked once when"
+              + " the query starts; without exclusiveReads native writers may open, commit, and"
+              + " checkpoint at any time"
+              + " and are never blocked: no lock is taken and the checkpoint sidecar lock files are"
+              + " never read, so a checkpoint while a query runs can mix states in that query's"
+              + " results; with exclusiveReads a running query holds a shared lock on the file,"
+              + " which keeps a native writer that starts during it from opening, and the query"
+              + " falls back to no lock when a writer already holds one; the first mismatch fails"
+              + " that query and every later one until the database is reopened. Open waits until"
+              + " the file's last write is at least a racy window old (100 ms, 2 s for"
+              + " whole-second modification times), at most one window; a modification time"
+              + " further than the window in the future (clock skew) is accepted, so a write"
+              + " landing exactly on the skewed timestamp with an unchanged"
               + " header and size stays a residual risk. Optimistic native transaction writes to"
               + " the main file, and the header a native read-write session rewrites when it"
               + " checkpoints on close even without changes, mark the database stale too"
@@ -263,6 +268,17 @@ public final class StorageContracts {
           "LBJ-storage-column-predicate-set",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "per-column predicate conjunctions driving chunk-level and segment-level zone-map skips");
+
+  /** Scan predicates a node or relationship scan evaluates before decoding the rest. */
+  public static final SupportEntry SCAN_ROW_FILTER =
+      implemented(
+          "storage",
+          "ScanRowFilter",
+          "LBJ-storage-scan-row-filter",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "error-free predicates over projected node and relationship properties, evaluated on the "
+              + "predicate columns first; the other projected columns decode only for the rows "
+              + "that pass, and the filters above re-apply every predicate");
 
   /** The node-offset semi mask a scan intersects with. */
   public static final SupportEntry SEMI_MASK =
@@ -760,6 +776,7 @@ public final class StorageContracts {
         CODECS,
         COLUMN_PREDICATE,
         COLUMN_PREDICATE_SET,
+        SCAN_ROW_FILTER,
         SEMI_MASK,
         COMMITTED_VISIBILITY,
         SCAN_METRICS,

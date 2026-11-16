@@ -45,6 +45,9 @@ def test_the_profile_after_a_whole_read(benchmark):
     for metric in ("time_nanos", "output_rows"):
         assert {(row["pipeline"], row["operator"]) for row in rows if row["metric"] == metric} == operators
     assert {row["pipeline"] for row in rows if row["metric"] == "wall_nanos" and row["operator"] == -1} == pipelines
+    batched = {(row["pipeline"], row["operator"]) for row in rows if row["metric"] == "batches" and row["value"] > 0}
+    timed = {(row["pipeline"], row["operator"]) for row in rows if row["metric"] == "time_nanos" and row["value"] > 0}
+    assert batched and batched <= timed, "a profiled run times every operator that produced a batch"
     assert result.get_profile() is table
 
 

@@ -45,6 +45,7 @@ public final class ExecutionContext {
   private volatile ResultHolder results;
   private ResultHandOff<?> handOff;
   private boolean timedResultWaits;
+  private boolean timedOperators;
   private OperatorSharedState[] sharedStates;
   private PipelineCompletion[] completions;
   private PhysicalPlan plan;
@@ -267,6 +268,24 @@ public final class ExecutionContext {
    */
   public void timeResultWaits() {
     timedResultWaits = true;
+  }
+
+  /**
+   * Records every operator's {@link QueryProfile.Metric#TIME_NANOS time}, for a profiled execution;
+   * call before {@link QueryProcessor#start}. Without it no operator reads a clock per batch, as
+   * native times operators only under {@code PROFILE} (change 129, design D5); the other metrics
+   * are recorded either way.
+   */
+  public void timeOperators() {
+    timedOperators = true;
+  }
+
+  /**
+   * Whether {@link #timeOperators} was called, or the JFR operator-morsel event, which reports the
+   * operators' times, is enabled; read once per worker.
+   */
+  public boolean timesOperators() {
+    return timedOperators || new OperatorMorselEvent().isEnabled();
   }
 
   /**

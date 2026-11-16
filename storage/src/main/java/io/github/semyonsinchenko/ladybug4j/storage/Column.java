@@ -242,6 +242,42 @@ final class Column {
       ScanMetrics metrics,
       SupportEntry support,
       int depth) {
+    return open(
+        tableName,
+        columnId,
+        columnName,
+        type,
+        chunk,
+        frames,
+        scratch,
+        expectedRows,
+        metrics,
+        support,
+        depth,
+        null,
+        -1);
+  }
+
+  /**
+   * {@link #open} that takes a flat column's segments from {@code segmentCache} at {@code
+   * cacheIndex} when a scan built them already, and stores the segments it builds there (change
+   * 130.1). Segments hold no scan state, so every scan of the chunk shares them; a {@code null}
+   * cache builds them for this scan only.
+   */
+  static Column open(
+      String tableName,
+      int columnId,
+      String columnName,
+      LogicalTypeFrame type,
+      StorageMetadata.ColumnChunk chunk,
+      PagePins frames,
+      DecodeScratch scratch,
+      long expectedRows,
+      ScanMetrics metrics,
+      SupportEntry support,
+      int depth,
+      SegmentCache segmentCache,
+      int cacheIndex) {
     Pairing pairing = pairing(tableName, columnId, columnName, type, support);
     if (pairing.form() == ValueForm.STRUCT) {
       if (scratch == null) {
@@ -311,8 +347,13 @@ final class Column {
           list,
           null);
     }
-    List<Segment> segments =
-        openSegments(tableName, columnId, columnName, pairing, chunk, frames, metrics);
+    List<Segment> segments = segmentCache == null ? null : segmentCache.get(cacheIndex);
+    if (segments == null) {
+      segments = openSegments(tableName, columnId, columnName, pairing, chunk, frames, metrics);
+      if (segmentCache != null) {
+        segments = segmentCache.publish(cacheIndex, segments);
+      }
+    }
     long total = 0;
     for (Segment segment : segments) {
       total += segment.numValues();
@@ -527,9 +568,7 @@ final class Column {
                 tableName + " column " + columnName,
                 segmentData.sourceLocation()),
             null,
-            pairing.valueWidth(),
-            frames,
-            metrics);
+            pairing.valueWidth());
     return new Column(
         tableName,
         columnId,
@@ -767,7 +806,7 @@ final class Column {
                 data.nullData(),
                 location);
       }
-      segments.add(new Segment(data, startValue, codec, nullCodec, decodeWidth, frames, metrics));
+      segments.add(new Segment(data, startValue, codec, nullCodec, decodeWidth));
       startValue += data.numValues();
     }
     return segments;
@@ -1136,10 +1175,19 @@ final class Column {
       switch (form) {
         case INTEGER, FLOATING, WIDE ->
             segment.decodeValues(
-                inSegment, step, out.data(), bufferRow * valueWidth, valueWidth, false);
-        case BOOLEAN -> segment.decodeBooleans(inSegment, step, out.data(), bufferRow);
+                frames,
+                metrics,
+                inSegment,
+                step,
+                out.data(),
+                bufferRow * valueWidth,
+                valueWidth,
+                false);
+        case BOOLEAN ->
+            segment.decodeBooleans(frames, metrics, inSegment, step, out.data(), bufferRow);
         case INTERNAL_ID -> {
-          segment.decodeValues(inSegment, step, out.idOffsets(), bufferRow << 3, 8, false);
+          segment.decodeValues(
+              frames, metrics, inSegment, step, out.idOffsets(), bufferRow << 3, 8, false);
           fillTableIds(out.tableIds(), bufferRow, step);
         }
         case STRING, BYTES, LIST, STRUCT ->
@@ -1158,13 +1206,13 @@ final class Column {
    * Writes the validity of {@code count} rows of one segment run from bit {@code bufferRow}; null-
    * free runs fill valid. Returns whether any row is null.
    */
-  private static boolean writeValidity(
+  private boolean writeValidity(
       Segment segment, MemorySegment validity, long bufferRow, long inSegment, int count) {
     if (segment.nullCodec == null) {
       Validity.fillRange(validity, bufferRow, bufferRow + count, true);
       return false;
     }
-    return segment.decodeNulls(inSegment, count, validity, bufferRow);
+    return segment.decodeNulls(frames, metrics, inSegment, count, validity, bufferRow);
   }
 
   private void fillTableIds(MemorySegment tableIds, long bufferRow, int count) {
@@ -1206,7 +1254,8 @@ final class Column {
     while (remaining > 0) {
       Segment segment = requireSegment(position);
       int step = (int) Math.min(remaining, segment.endValue - position);
-      segment.decodeValues(position - segment.startValue, step, dst, at, dstWidth, toScratch);
+      segment.decodeValues(
+          frames, metrics, position - segment.startValue, step, dst, at, dstWidth, toScratch);
       position += step;
       at += (long) step * dstWidth;
       remaining -= step;
@@ -1219,7 +1268,7 @@ final class Column {
    */
   long valueAt(long position) {
     Segment segment = requireSegment(position);
-    return segment.decodeOne(position - segment.startValue);
+    return segment.decodeOne(frames, metrics, position - segment.startValue);
   }
 
   /**
@@ -1233,7 +1282,7 @@ final class Column {
     int from = 0;
     while (from < count) {
       Segment segment = requireSegment(positions.get(NativeLayouts.LE_LONG, (long) from * 8));
-      from = segment.gather(positions, from, count, dst);
+      from = segment.gather(frames, metrics, positions, from, count, dst);
     }
   }
 
@@ -1732,7 +1781,7 @@ final class Column {
                 false,
                 data.nullData(),
                 data.sourceLocation());
-    return new Segment(data, startValue, null, nullCodec, 0, frames, metrics);
+    return new Segment(data, startValue, null, nullCodec, 0);
   }
 
   /**
@@ -1746,10 +1795,14 @@ final class Column {
     private final Codec codec;
     private final Codec nullCodec;
     private final int decodeWidth;
-    private final PagePins frames;
-    private final ScanMetrics metrics;
 
-    /** Whether this ALP segment's exception positions were validated; once per open segment. */
+    /**
+     * Whether this ALP segment's exception positions were validated; once per segment. Segments are
+     * shared by every scan of the chunk (change 130.1). The flag is a plain field on purpose: the
+     * check reads immutable file pages and is deterministic, a failing check throws without setting
+     * it, and a scan that misses another scan's write only validates again, so the race publishes
+     * nothing and decoding takes no volatile access.
+     */
     private boolean exceptionsValidated;
 
     private Segment(
@@ -1757,9 +1810,7 @@ final class Column {
         long startValue,
         Codec codec,
         Codec nullCodec,
-        int decodeWidth,
-        PagePins frames,
-        ScanMetrics metrics) {
+        int decodeWidth) {
       String location = data.sourceLocation();
       if (data.numValues() < 0) {
         throw new FormatException(location + ": segment declares a negative value count");
@@ -1781,8 +1832,6 @@ final class Column {
       this.codec = codec;
       this.nullCodec = nullCodec;
       this.decodeWidth = decodeWidth;
-      this.frames = frames;
-      this.metrics = metrics;
     }
 
     /**
@@ -1899,6 +1948,8 @@ final class Column {
      * count as a decode copy (uncompressed) or decompression.
      */
     void decodeValues(
+        PagePins frames,
+        ScanMetrics metrics,
         long first,
         int count,
         MemorySegment dst,
@@ -1915,7 +1966,7 @@ final class Column {
         } else {
           metrics.recordBytesDecompressed((long) count * decodeWidth);
         }
-        patchAlpExceptions(first, count, dst, dstByteOffset);
+        patchAlpExceptions(frames, first, count, dst, dstByteOffset);
         return;
       }
       PageRange range = data.metadata().pageRange();
@@ -1943,7 +1994,7 @@ final class Column {
         at += (long) inPage * dstWidth;
         decoded += inPage;
       }
-      patchAlpExceptions(first, count, dst, dstByteOffset);
+      patchAlpExceptions(frames, first, count, dst, dstByteOffset);
     }
 
     /**
@@ -1952,12 +2003,13 @@ final class Column {
      * values. The first record at or past {@code first} is found by binary search; the records in
      * range then follow in a merge walk with one page pin per record page.
      */
-    private void patchAlpExceptions(long first, int count, MemorySegment dst, long dstByteOffset) {
+    private void patchAlpExceptions(
+        PagePins frames, long first, int count, MemorySegment dst, long dstByteOffset) {
       if (!(codec instanceof Codecs.Alp alp) || alp.exceptionCount() == 0 || count == 0) {
         return;
       }
       if (!exceptionsValidated) {
-        validateAlpExceptions(alp);
+        validateAlpExceptions(frames, alp);
         exceptionsValidated = true;
       }
       int width = alp.valueWidth();
@@ -1967,7 +2019,7 @@ final class Column {
       int high = alp.exceptionCount();
       while (low < high) {
         int middle = (low + high) >>> 1;
-        if (exceptionPosition(alp, middle) < first) {
+        if (exceptionPosition(frames, alp, middle) < first) {
           low = middle + 1;
         } else {
           high = middle;
@@ -2005,7 +2057,7 @@ final class Column {
     }
 
     /** The segment position of exception record {@code record}. */
-    private long exceptionPosition(Codecs.Alp alp, int record) {
+    private long exceptionPosition(PagePins frames, Codecs.Alp alp, int record) {
       int frame = frames.pin(exceptionPage(alp, record), data.metadata().pageRange());
       try {
         long at = (long) (record % alp.recordsPerPage()) * Codecs.Alp.recordBytes(alp.valueWidth());
@@ -2020,7 +2072,7 @@ final class Column {
      * rejects a position past the chunk; the merge walk relies on both, so they are checked over
      * every record before the first patch.
      */
-    private void validateAlpExceptions(Codecs.Alp alp) {
+    private void validateAlpExceptions(PagePins frames, Codecs.Alp alp) {
       PageRange range = data.metadata().pageRange();
       int perPage = alp.recordsPerPage();
       int recordBytes = Codecs.Alp.recordBytes(alp.valueWidth());
@@ -2054,7 +2106,13 @@ final class Column {
     }
 
     /** Decodes {@code count} boolean values starting {@code first} into the bitmap at a bit. */
-    void decodeBooleans(long first, int count, MemorySegment dst, long dstBit) {
+    void decodeBooleans(
+        PagePins frames,
+        ScanMetrics metrics,
+        long first,
+        int count,
+        MemorySegment dst,
+        long dstBit) {
       long valuesPerPage = valuesPerPage();
       if (valuesPerPage == Long.MAX_VALUE) {
         codec.decodeBits(null, 0, count, dst, dstBit, false);
@@ -2086,7 +2144,13 @@ final class Column {
      * Inverts {@code count} native null markers starting {@code first} into Arrow validity at
      * {@code dstBit}; returns whether any row is null.
      */
-    boolean decodeNulls(long first, int count, MemorySegment validity, long dstBit) {
+    boolean decodeNulls(
+        PagePins frames,
+        ScanMetrics metrics,
+        long first,
+        int count,
+        MemorySegment validity,
+        long dstBit) {
       long valuesPerPage = nullCodec.numValuesPerPage(NativeFormat.PAGE_SIZE);
       if (valuesPerPage == Long.MAX_VALUE) {
         metrics.recordBytesDecompressed(count);
@@ -2120,7 +2184,13 @@ final class Column {
      * with one pin and one codec call; returns the slot after the group. The group's slots are
      * rewritten to in-page offsets before the codec reads them.
      */
-    int gather(MemorySegment positions, int from, int count, MemorySegment dst) {
+    int gather(
+        PagePins frames,
+        ScanMetrics metrics,
+        MemorySegment positions,
+        int from,
+        int count,
+        MemorySegment dst) {
       long valuesPerPage = valuesPerPage();
       long first = positions.get(NativeLayouts.LE_LONG, (long) from * 8) - startValue;
       // A constant body is one zero-page group spanning the whole segment.
@@ -2157,7 +2227,7 @@ final class Column {
     }
 
     /** The single value at {@code position} within this segment. */
-    long decodeOne(long position) {
+    long decodeOne(PagePins frames, ScanMetrics metrics, long position) {
       long valuesPerPage = valuesPerPage();
       if (valuesPerPage == Long.MAX_VALUE) {
         metrics.recordValuesDecoded(1);

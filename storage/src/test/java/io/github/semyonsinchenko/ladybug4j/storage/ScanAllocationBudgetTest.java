@@ -169,6 +169,7 @@ class ScanAllocationBudgetTest {
                     projection,
                     java.util.Map.of(),
                     mask(16, maskStride),
+                    null,
                     governor,
                     scope);
         NodeTableScanState largeScan =
@@ -179,6 +180,7 @@ class ScanAllocationBudgetTest {
                     projection,
                     java.util.Map.of(),
                     mask(2 * Limits.DEFAULT_VECTOR_CAPACITY, maskStride),
+                    null,
                     governor,
                     scope);
         DataChunkPool smallPool =
@@ -462,6 +464,7 @@ class ScanAllocationBudgetTest {
                     projection,
                     java.util.Map.of(),
                     mask(rows, 7),
+                    null,
                     governor,
                     scope);
         DataChunkPool pool =
@@ -492,7 +495,7 @@ class ScanAllocationBudgetTest {
     if (stride == null) {
       return null;
     }
-    SemiMask mask = SemiMask.create(rows - 1);
+    SemiMask mask = TestSemiMasks.create(rows - 1);
     for (int offset = 0; offset < rows; offset += stride) {
       mask.mask(offset);
     }
@@ -957,12 +960,15 @@ class ScanAllocationBudgetTest {
         before.assertUnchangedBy(
             BudgetCounters.of(memory, queryMetrics, pageCache), "CSR expansion");
         assertEquals(loads, pageCache.status().loads(), "warm batches read no page");
-        assertEquals(0, pageCache.status().outstandingPins());
+        // An expansion window holds at most the scan's pin capacity across bound batches.
+        assertTrue(pageCache.status().outstandingPins() <= scan.frames().capacity());
         long budget =
             DataChunkPool.borrowShellBudgetBytes(projection.size())
                 + NodeTableScanState.SCAN_STATE_BUDGET_BYTES;
         assertTrue(bytes <= budget, "warm CSR batch allocated " + bytes + "; budget " + budget);
       }
+      assertEquals(
+          0, pageCache.status().outstandingPins(), "closing the scan returns its window's pins");
     } finally {
       governor.close();
     }

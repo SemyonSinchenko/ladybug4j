@@ -154,7 +154,6 @@ AST and bound nodes MUST NOT carry these choices. The planner never chooses a fo
 - **WHEN** a test turns the `post` scan of benchmark query 3 into a chosen primary-key scan and keeps the lookup candidate on it
 - **THEN** every checkpoint rejects the plan
 
-
 #### Scenario: Parameter lookup candidate
 - **WHEN** `MATCH (p:Post) WHERE p.ID = $id RETURN p.ID` is planned with `id` as an `INT64`
 - **THEN** the scan of `p` is annotated with a primary-key lookup candidate whose key is the parameter, and the plan is the same for every `INT64` value of `id`
@@ -346,7 +345,7 @@ An order-by SHALL carry an optional skip and an optional limit row count. A limi
 - **THEN** both return the same sequence on every seeded graph
 
 ### Requirement: Chosen primary-key scan
-A node scan SHALL support native scan type `PRIMARY_KEY_SCAN` with a primary-key equality key, a constant. The key replaces the equality conjunct, which no filter applies. It records the index mode it was costed with, `NATIVE` or `REBUILT`. Its group is single-state. `SECONDARY_INDEX_SCAN` MUST fail through the unsupported-plan entry. Range keys are not representable.
+A node scan SHALL support native scan type `PRIMARY_KEY_SCAN` with a primary-key equality key, a constant. The key replaces the equality conjunct, which no filter applies. It records the index mode it was costed with, `NATIVE` or `REBUILT`. Its group is single-state. A node scan SHALL also support `SECONDARY_INDEX_SCAN` of one table, with an index name and an equality key, a constant, on a non-primary-key property that index covers; the key replaces its equality conjunct, and the scan's group is unflat. Range keys are not representable.
 
 #### Scenario: Valid primary-key scan
 - **WHEN** a test turns the `post` scan of benchmark query 3 into a primary-key scan on `962077547172`, removes the `post.ID` filter and the lookup candidate
@@ -359,6 +358,10 @@ A node scan SHALL support native scan type `PRIMARY_KEY_SCAN` with a primary-key
 #### Scenario: Duplicate application
 - **WHEN** a primary-key scan's equality is also applied by a filter
 - **THEN** every checkpoint rejects the plan because the conjunct is applied twice
+
+#### Scenario: Valid secondary index scan
+- **WHEN** a test turns the `p` scan of a person-by-first-name query into a secondary index scan on `Person_firstName_art` with key `"Justine"` and removes that equality filter
+- **THEN** every checkpoint admits the plan and the conjunct is counted as applied once
 
 ### Requirement: Pushed property predicates
 Node scans and extensions SHALL carry pushed property predicates: each pairs one of the operator's own properties with comparisons against constants and `IS NULL`/`IS NOT NULL` tests, the forms native `ColumnPredicateUtil::tryConvert` accepts. Pushed predicates are zone-map hints and never replace a filter. Every pushed predicate MUST also be applied by a filter.

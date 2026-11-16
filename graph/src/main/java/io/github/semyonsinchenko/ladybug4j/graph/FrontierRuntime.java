@@ -1257,7 +1257,7 @@ public final class FrontierRuntime implements AutoCloseable {
       target = direction == RelDirection.FWD ? spec.targetTable() : spec.sourceTable();
       stateColumn = spec.columns().size();
       try {
-        scan = spec.table().scan(snapshot, direction, spec.columns(), null, governor, scope);
+        scan = spec.table().scan(snapshot, direction, spec.columns(), null, null, governor, scope);
         neighbours = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
         for (int c = 0; c < stateColumn; c++)
           neighbours.setVector(

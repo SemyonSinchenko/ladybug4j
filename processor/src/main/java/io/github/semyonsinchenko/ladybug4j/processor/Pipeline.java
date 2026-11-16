@@ -100,17 +100,16 @@ public final class Pipeline {
 
   /**
    * The number of workers a task of this pipeline starts once its source's shared state exists:
-   * with {@code morsels}, the source's exact morsel count, {@code ceil(morsels /
-   * minMorselsPerWorker)} capped by {@link #workerCount(ExecutionOptions)}, at least one (change
-   * 124.13, design D2); a negative {@code morsels}, a source that cannot count, keeps the bound.
+   * with {@code work}, the rows the source's morsels cover, {@code ceil(work / rowsPerWorker)}
+   * capped by {@link #workerCount(ExecutionOptions)}, at least one (change 128, design D1); a
+   * negative {@code work}, a source that cannot tell, keeps the bound.
    */
-  int workerCount(ExecutionOptions options, int morsels) {
+  int workerCount(ExecutionOptions options, long work) {
     int bound = workerCount(options);
-    if (morsels < 0) {
+    if (work < 0) {
       return bound;
     }
-    int perWorker = options.minMorselsPerWorker();
-    int needed = (int) Math.min(Integer.MAX_VALUE, ((long) morsels + perWorker - 1) / perWorker);
-    return Math.max(1, Math.min(bound, needed));
+    long needed = work / options.rowsPerWorker() + (work % options.rowsPerWorker() == 0 ? 0 : 1);
+    return (int) Math.max(1, Math.min(bound, needed));
   }
 }

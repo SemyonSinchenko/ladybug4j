@@ -116,9 +116,10 @@ public sealed interface LogicalOperator {
       alternatives = List.copyOf(alternatives);
       OperatorSchemas.requireOwnProperties(node.uniqueName(), properties, "SCAN_NODE_TABLE");
       OperatorSchemas.requireNotInternalId(properties, "SCAN_NODE_TABLE");
-      if ((scanType == ScanNodeTableType.PRIMARY_KEY_SCAN) != primaryKeyScan.isPresent()) {
+      if (scanType != primaryKeyScan.map(PrimaryKeyScan::scanType).orElse(ScanNodeTableType.SCAN)) {
         throw new PlannerInvariantException(
-            "SCAN_NODE_TABLE has a primary-key scan exactly when its type is PRIMARY_KEY_SCAN");
+            "SCAN_NODE_TABLE has a primary-key scan exactly when its type is PRIMARY_KEY_SCAN, and"
+                + " a secondary index scan exactly when it is SECONDARY_INDEX_SCAN");
       }
       schema =
           checked(

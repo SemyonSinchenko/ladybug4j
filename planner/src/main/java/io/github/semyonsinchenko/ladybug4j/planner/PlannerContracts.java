@@ -201,8 +201,8 @@ public final class PlannerContracts {
           "ScanNodeTableType",
           "LBJ-planner-scan-node-table-type",
           Set.of(),
-          "native codes; the planner emits SCAN, rewrites choose PRIMARY_KEY_SCAN, "
-              + "SECONDARY_INDEX_SCAN is unsupported");
+          "native codes; the planner emits SCAN, rewrites choose PRIMARY_KEY_SCAN and "
+              + "SECONDARY_INDEX_SCAN");
 
   /** Semi-mask target vocabulary. */
   public static final SupportEntry SEMI_MASK_TARGET_TYPE =

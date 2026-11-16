@@ -1,11 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
-import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
-import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException;
 import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -142,7 +140,7 @@ final class StreamingTask {
       return;
     }
     // Change 124.13, design D2: the source's exact morsel count may lower the bound counted above.
-    int started = pipeline.workerCount(context.options(), pipeline.source().morselCount(context));
+    int started = pipeline.workerCount(context.options(), pipeline.source().exactWork(context));
     handOff.fewerWorkers(count - started);
     count = started;
     for (int index = 0; index < count; index++) {
@@ -262,9 +260,6 @@ final class StreamingTask {
         }
       }
     }
-    if (failure == null) {
-      failure = validateEndOfStream();
-    }
     OperatorSharedState[] states = context.sharedStates();
     for (int id = states.length - 1; id >= 0; id--) {
       if (states[id] != null) {
@@ -302,28 +297,6 @@ final class StreamingTask {
       } finally {
         handOff.markProductionDone();
       }
-    }
-  }
-
-  /**
-   * Validates the database file's checkpoint fingerprint before a successful end-of-stream is
-   * published, so a stream whose last reads followed a change, a zero-row one included, fails
-   * instead of ending. Every worker's finish was observed through the hand-off's lock, so every
-   * read of the pipeline happened before this validation. Returns the failure, or {@code null}.
-   */
-  private RuntimeException validateEndOfStream() {
-    int root = pipeline.sink().id();
-    context.profile().add(QueryProfile.Metric.FINGERPRINT_VALIDATIONS, root, 1);
-    try {
-      context.snapshot().requireUnchanged(new byte[NativeFormat.PAGE_SIZE]);
-      return null;
-    } catch (DatabaseChangedException changed) {
-      if (changed.firstDetection()) {
-        context.profile().add(QueryProfile.Metric.FINGERPRINT_MISMATCHES, root, 1);
-      }
-      return QueryExecutionException.failed(changed, root, pipeline.id());
-    } catch (RuntimeException validationFailure) {
-      return QueryExecutionException.failed(validationFailure, root, pipeline.id());
     }
   }
 

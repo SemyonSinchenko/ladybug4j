@@ -517,7 +517,7 @@ native counterpart to claim.
 | `LBJ-processor-path-property-probe` | `processor.PathPropertyProbe` | `src/processor/operator/path_property_probe.cpp` and `src/processor/map/map_path_property_probe.cpp`; planned in `src/planner/plan/append_extend.cpp` | implemented: RECURSIVE_REL values of a tracking recursive extend, properties gathered from ID-keyed hash-join builds |
 | `LBJ-processor-scan-node-table` | `processor.ScanNodeTable` | `src/processor/operator/scan/scan_node_table.cpp` | node-group morsel scan with semi-mask skips |
 | `LBJ-processor-scan-rel-table` | `processor.ScanRelTable` | `src/processor/operator/scan/scan_rel_table.cpp` | CSR extend with semi-mask neighbor filter |
-| `LBJ-processor-secondary-index-scan` | `processor.SecondaryIndexScan` | `src/processor/operator/index_lookup.cpp` | deferred |
+| `LBJ-processor-secondary-index-scan` | `processor.SecondaryIndexScan` | `src/processor/operator/scan/primary_key_scan_node_table.cpp` | one-morsel secondary ART equality scan (change 129.3) |
 | `LBJ-processor-semi-masker` | `processor.SemiMasker` | `src/processor/operator/semi_masker.cpp` | node-key masks of node scans and extensions, merged at finalize; other key and target types deferred |
 | `LBJ-processor-sink` | `processor.Sink` | `src/include/processor/operator/sink.h` | pipeline-ending instance |
 | `LBJ-processor-skip` | `processor.Skip` | `src/processor/operator/skip.cpp` | shared-counter skip |
@@ -569,6 +569,7 @@ native counterpart to claim.
 | `LBJ-storage-node-table-scan-state` | `storage.NodeTableScanState` | `src/include/processor/operator/scan_table/table_scan_state.h` | single-worker morsel loop across node-group, chunked-group, and vector boundaries |
 | `LBJ-storage-node-group-scan-state` | `storage.NodeGroupScanState` | native `NodeGroupScanState` in `src/include/storage/table/node_group.h` | projected columns opened per chunked group, pushed predicates, and decode accounting |
 | `LBJ-storage-scan-metrics` | `storage.ScanMetrics` | JVM-specific accounting of the native scan counters | pages read/skipped by reason, skips, byte attribution, values, dropped rows, emitted morsels |
+| `LBJ-storage-scan-row-filter` | `storage.ScanRowFilter` | — (no native counterpart; native evaluates filters after the scan) | scan predicates a node or rel scan evaluates before decoding the rest of its projection (change 126) |
 | `LBJ-storage-semi-mask` | `storage.SemiMask` | `src/include/common/mask.h` `SemiMask` | mask, maskRange, isMasked, range, enable; the scan pre-checks and intersects |
 | `LBJ-storage-buffer-manager` | `storage.BufferManager` | `src/include/storage/buffer_manager/buffer_manager.h`, `page_state.h` | one shared page cache per database: CAS page-state words, pinned read-only frames, second-chance eviction of clean frames, PAGE_CACHE evictor |
 | `LBJ-storage-page-cache-status` | `storage.PageCacheStatus` | JVM-specific diagnostics of the native buffer manager | lock-free snapshot of frames, pins, loads, and evictions |

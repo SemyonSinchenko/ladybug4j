@@ -154,7 +154,13 @@ public final class PrimaryKeyScanNodeTable implements PhysicalOperator {
         if (columnIds.size() > 1) {
           rows =
               table.scan(
-                  worker.snapshot(), columnIds, Map.of(), null, worker.governor(), worker.scope());
+                  worker.snapshot(),
+                  columnIds,
+                  Map.of(),
+                  null,
+                  null,
+                  worker.governor(),
+                  worker.scope());
           layouts = rows.vectorLayouts();
         }
         ids = VectorLayouts.install(chunk, layouts, worker.governor(), worker.scope())[0];

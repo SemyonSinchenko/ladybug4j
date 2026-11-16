@@ -529,7 +529,15 @@ public final class ProcessorContracts {
 
   /** Deferred physical contract SecondaryIndexScan. */
   public static final SupportEntry SECONDARY_INDEX_SCAN =
-      placeholder("processor", "SecondaryIndexScan", "LBJ-processor-secondary-index-scan");
+      partial(
+          "processor",
+          "SecondaryIndexScan",
+          "LBJ-processor-secondary-index-scan",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "one-morsel single-table equality scan of a non-primary ART index, native"
+              + " SECONDARY_INDEX_SCAN, emitting every visible row with the key in ascending offset"
+              + " order and reporting the NATIVE or REBUILT mode; range scans and other index types"
+              + " are not mapped (change 129.3)");
 
   /**
    * FactorizedAccumulate: a regular accumulate with unflat payloads maps (change 115), and so does

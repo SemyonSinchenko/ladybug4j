@@ -7,9 +7,8 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
  * Natively plannable constructs the read-only planner does not plan yet: the optional-match
  * primary-key lookup leg, shortest paths, {@code UNWIND}, {@code UNION}, table functions, DDL, and
  * writes; and representable plan kinds no stage executes yet: path and node-ID-list mask keys,
- * recursive and GDS mask targets, forced build-to-probe SIP, and secondary index scans. {@link
- * #reject(String)} raises the stable diagnostic, naming the construct, before any plan is produced
- * or accepted.
+ * recursive and GDS mask targets, and forced build-to-probe SIP. {@link #reject(String)} raises the
+ * stable diagnostic, naming the construct, before any plan is produced or accepted.
  */
 public final class UnsupportedPlans {
 

@@ -235,7 +235,7 @@ class CsrFailureDisciplineTest {
             .nextRelOffset(3)
             .build(tempDir)) {
       RelTable table = built.open().tables().get(0);
-      SemiMask mask = SemiMask.create(4);
+      SemiMask mask = TestSemiMasks.create(4);
       mask.enable();
       ReadSnapshot snapshot = TestReads.snapshot(table);
       built.file().close();

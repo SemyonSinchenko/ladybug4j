@@ -159,6 +159,7 @@ final class InMemoryNodeTable implements NodeTableSource {
       List<Integer> columnIds,
       Map<Integer, ColumnPredicateSet> predicates,
       SemiMask semiMask,
+      ScanRowFilter rowFilter,
       MemoryGovernor governor,
       MemoryScope scope) {
     if (snapshot == null || governor == null || scope == null) {

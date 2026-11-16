@@ -237,6 +237,7 @@ class AbsentColumnScanTest {
                 direction,
                 projection,
                 null,
+                null,
                 TestReads.GOVERNOR,
                 TestReads.SCOPE)) {
           List<VectorLayout> layouts = scan.vectorLayouts();
@@ -300,6 +301,7 @@ class AbsentColumnScanTest {
             projection,
             Map.of(),
             null,
+            null,
             InMemoryReads.GOVERNOR,
             InMemoryReads.SCOPE)) {
       assertEquals(expectedLayouts, scan.vectorLayouts());
@@ -344,6 +346,7 @@ class AbsentColumnScanTest {
                 List.of(NODE_ABSENT, 0, NODE_ABSENT),
                 Map.of(),
                 null,
+                null,
                 InMemoryReads.GOVERNOR,
                 InMemoryReads.SCOPE);
         DataChunk chunk = InMemoryReads.chunk(install(scan.vectorLayouts(), struct, fixed))) {
@@ -385,6 +388,7 @@ class AbsentColumnScanTest {
                     List.of(INTERNAL_ID, NODE_ABSENT),
                     Map.of(1, greaterThanZero()),
                     null,
+                    null,
                     InMemoryReads.GOVERNOR,
                     InMemoryReads.SCOPE));
     assertEquals("N: an absent column takes no pushed predicates", failure.getMessage());
@@ -420,6 +424,7 @@ class AbsentColumnScanTest {
                   InMemoryReads.snapshot(),
                   direction,
                   projection,
+                  null,
                   null,
                   InMemoryReads.GOVERNOR,
                   InMemoryReads.SCOPE);

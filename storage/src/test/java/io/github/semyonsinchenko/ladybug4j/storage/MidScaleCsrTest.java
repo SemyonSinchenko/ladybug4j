@@ -1,10 +1,13 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -230,6 +233,89 @@ class MidScaleCsrTest {
         assertEquals(single.children(), batched.children(), direction.lowerName());
         assertEquals(single.neighborChecksum(), batched.neighborChecksum(), direction.lowerName());
       }
+    }
+  }
+
+  /**
+   * Change 129.2: one-node bound batches of one CSR node group share one expansion window. Later
+   * nodes read no page the window holds again, and the window's pins return to the page cache at a
+   * node-group change, after {@link RelTableScanState#WINDOW_BATCHES} batches, on a failure, and on
+   * close.
+   */
+  @Test
+  void consecutiveBoundNodesShareAnExpansionWindowUntilItsBounds() {
+    try (MidScaleFixtures.Opened opened = MidScaleFixtures.open()) {
+      RelTable knows = opened.relTable("KNOWS");
+      long boundTableId = knows.srcTableId();
+      try (RelTableScanState scan =
+              knows.scan(
+                  opened.file().acquireReadSnapshot(),
+                  RelDirection.FWD,
+                  List.of(0, 1, 2),
+                  governor,
+                  scope);
+          DataChunk bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+          DataChunk out = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+        ValueVector ids =
+            ValueVector.allocate(
+                VectorLayout.internalId(), bound.capacity(), bound.state(), governor, scope);
+        bound.setVector(0, ids);
+        for (int slot = 0; slot < 3; slot++) {
+          VectorLayout layout =
+              slot < 2
+                  ? VectorLayout.internalId()
+                  : Column.layoutOf(knows.columnType(2), "KNOWS", 2, knows.columnName(2));
+          out.setVector(
+              slot, ValueVector.allocate(layout, out.capacity(), out.state(), governor, scope));
+        }
+        java.util.function.LongConsumer expandOne =
+            node -> {
+              bound.reset(1);
+              ids.setId(0, new InternalId(boundTableId, node));
+              scan.init(ids);
+              while (scan.next(out) >= 0) {
+                // drain
+              }
+            };
+        expandOne.accept(20_000);
+        long pins = opened.cache().status().outstandingPins();
+        assertTrue(pins > 0, "the window holds the first node's pages");
+        long read = scan.metrics().pagesRead();
+        expandOne.accept(20_001);
+        assertEquals(read, scan.metrics().pagesRead(), "the next node reads no page again");
+        assertTrue(opened.cache().status().outstandingPins() <= scan.frames().capacity());
+        // A node of the next CSR node group ends the window before it pins its own pages.
+        long nextGroup = NativeFormat.NODE_GROUP_SIZE + 20_000L;
+        bound.reset(1);
+        ids.setId(0, new InternalId(boundTableId, nextGroup));
+        scan.init(ids);
+        assertEquals(0, opened.cache().status().outstandingPins(), "a group change ends it");
+        while (scan.next(out) >= 0) {
+          // drain
+        }
+        // The window ends after its batch bound, at the latest.
+        int published = 0;
+        for (long node = 20_000; published < 2 * RelTableScanState.WINDOW_BATCHES; node++) {
+          bound.reset(1);
+          ids.setId(0, new InternalId(boundTableId, node));
+          scan.init(ids);
+          while (scan.next(out) >= 0) {
+            published++;
+            if (published == RelTableScanState.WINDOW_BATCHES) {
+              assertEquals(
+                  0, opened.cache().status().outstandingPins(), "the 64th batch ends the window");
+            }
+          }
+        }
+        // A failing init ends the window.
+        bound.reset(1);
+        ids.setId(0, new InternalId(boundTableId + 1000, 0));
+        assertThrows(FormatException.class, () -> scan.init(ids));
+        assertEquals(0, opened.cache().status().outstandingPins(), "a failure ends it");
+        expandOne.accept(20_000);
+        assertTrue(opened.cache().status().outstandingPins() > 0);
+      }
+      assertEquals(0, opened.cache().status().outstandingPins(), "close ends it");
     }
   }
 }

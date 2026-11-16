@@ -20,6 +20,7 @@ import json
 import math
 import sys
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -53,30 +54,35 @@ PROFILES = {
     "checkpoint3-b": {
         "phases": [("build", 40, True), ("datasets", 240, True), ("calibration-1", 25, True),
                    ("shared-cell-1", 15, True), ("coverage-b3", 70, True), ("typed3", 340, True),
-                   ("fanout", 45, False), ("calibration-2", 25, True), ("codegen3", 100, False),
-                   ("lsqb-temporal", 180, False), ("idle-b", 45, False),
+                   ("fanout", 45, False), ("calibration-2", 25, True), ("codegen3", 150, False),
+                   ("lsqb-temporal", 330, False), ("idle-b", 75, False),
                    ("memory-large", 50, False), ("micro-jmh", 130, False),
                    ("typed-large-repeat", 40, False), ("recordings-b", 60, False),
                    ("repeat-b", 20, True), ("calibration-closing", 15, True)],
         "tags": [],
         "drops": [("recordings-b", 41), ("typed-large-repeat", 30), ("micro-jmh", 76),
-                  ("lsqb-temporal:t7", 60), ("fanout:t4", 12), ("codegen3:adaptive", 25),
+                  ("lsqb-temporal:t7", 100), ("fanout:t4", 12), ("codegen3:adaptive", 80),
                   ("memory-large", 40)],
         "trees": {},
     },
 }
-# From the 124.10 phase times (task 2.3): A's trees ran 130 minutes for one round and part of a
-# second over four trees; B's lsqb-temporal overran 150 at 1 worker.
+# Change 125: from the 124.15 phase and step times. A's datasets phase builds only what A reads
+# (all present then); B's codegen3 runs its typed cells at the typed windows (about 18 minutes
+# each) and its SF1 cells at the LDBC windows (about 8); lsqb-temporal is a lower bound (temporal
+# `medium` took 77 minutes at 1 worker, temporal `large` hit the 60-minute step timeout);
+# memory-large, micro-jmh, typed-large-repeat and recordings-b were dropped in 124.15 and keep
+# their 124.10 times. B no longer fits one 15-hour session; change 136 splits it over two
+# instances (maintainer decision 2026-11-15).
 EXPECTED = {
-    "checkpoint3-a": {"build": 10, "datasets": 1, "calibration-1": 3, "shared-cell-1": 4,
-                      "gaps-a": 135, "trees3": 95, "memory": 75, "calibration-2": 3,
-                      "execution": 85, "idle": 8, "jvm": 30, "cold-warm": 31,
-                      "recordings-a": 26, "jmh-a": 76, "repeat-a": 10, "calibration-closing": 3},
+    "checkpoint3-a": {"build": 5, "datasets": 1, "calibration-1": 3, "shared-cell-1": 4,
+                      "gaps-a": 135, "trees3": 85, "memory": 80, "calibration-2": 3,
+                      "execution": 90, "idle": 8, "jvm": 30, "cold-warm": 35,
+                      "recordings-a": 30, "jmh-a": 76, "repeat-a": 10, "calibration-closing": 3},
     "checkpoint3-b": {"build": 5, "datasets": 1, "calibration-1": 3, "shared-cell-1": 4,
-                      "coverage-b3": 45, "typed3": 320, "fanout": 23, "calibration-2": 3,
-                      "codegen3": 85, "lsqb-temporal": 170, "idle-b": 32, "memory-large": 40,
+                      "coverage-b3": 45, "typed3": 310, "fanout": 25, "calibration-2": 3,
+                      "codegen3": 135, "lsqb-temporal": 300, "idle-b": 65, "memory-large": 40,
                       "micro-jmh": 76, "typed-large-repeat": 30, "recordings-b": 41,
-                      "repeat-b": 4, "calibration-closing": 3},
+                      "repeat-b": 5, "calibration-closing": 3},
 }
 FAMILIES = {"trees3": ["TR1"], "coverage-b3": [], "typed3": ["PR1", "PR2", "CG1", "JT1"],
             "codegen3": ["CG1", "CG2"]}
@@ -153,20 +159,22 @@ class Checkpoint3(c2.Checkpoint2):
         out = self.results / "codegen"
         typed = ("tiny", c2.TYPES_QUERIES / "types-tiny-core.queries.json") if self.dry else \
             ("medium", c2.TYPES_QUERIES / "types-medium-core.queries.json")
-        cells = [(f"types-{typed[0]}", typed[1])] + ([] if self.dry else
-                                                      [("ldbc-sf1", c2.LDBC_QUERIES)])
+        cells = [(f"types-{typed[0]}", typed[1], "typed")] + (
+            [] if self.dry else [("ldbc-sf1", c2.LDBC_QUERIES, "ldbc")])
+        # Change 125 D3: the adaptive cells and their recorded baselines share the windows of the
+        # dataset's kind (124.15 ran adaptive with the LDBC windows, 38 minutes per typed cell).
         if not self.dry and not self.dropped("codegen3:adaptive"):
-            for name, queries in cells:
+            for name, queries, kind in cells:
                 for threshold in c2.ADAPTIVE_THRESHOLDS:
                     self.bench(f"codegen-{name}-adaptive-{threshold}", c2.dataset(name),
                                queries, "adaptive", 1,
-                               ["--forks", "1", *c2.MEASURE, "--engine-option",
+                               [*self.windows(kind), "--engine-option",
                                 f"codegen.adaptiveBatchThreshold={threshold}"],
                                out / name / f"adaptive-{threshold}-t1.json")
-        for name, queries in cells:
+        for name, queries, kind in cells:
             for mode in ("interpreted", "eager"):
                 self.recorded(f"codegen-{name}-{mode}-t1", c2.dataset(name), queries, mode, 1,
-                              out / name)
+                              out / name, self.windows(kind))
 
 
 def profile_problems() -> list[str]:
@@ -177,7 +185,84 @@ def profile_problems() -> list[str]:
             and "has no handler" not in problem] \
         + [f"{name}: phase {phase} has no handler" for name, profile in PROFILES.items()
            for phase, _, _ in profile["phases"]
-           if not hasattr(Checkpoint3, "phase_" + phase.replace("-", "_"))]
+           if not hasattr(Checkpoint3, "phase_" + phase.replace("-", "_"))] \
+        + datasets_self_test() + cells_self_test()
+
+
+def cells_self_test() -> list[str]:
+    """Change 125 D3: codegen3's adaptive cells use the windows of their recorded baselines, and a
+    cell whose longest time does not fit what is left of its phase is skipped before it starts."""
+    problems = []
+    window_flags = ("--forks", "--warmup-min", "--warmup-max", "--runs", "--measure-max")
+    saved = c2.dataset, base.attribution.bench_jar
+    with tempfile.TemporaryDirectory() as directory:
+        database = Path(directory) / "db"
+        database.write_bytes(b"")
+        c2.dataset = lambda name: database
+        base.attribution.bench_jar = lambda: Path(directory) / "bench.jar"
+        try:
+            session = Checkpoint3(Path(directory) / "results", Path(directory) / "no-jdk", False,
+                                  "checkpoint3-b")
+            session.log = lambda message: None
+            session.placement = {"single": [1], "four": [1, 2, 3, 4], "coldPath": [1, 2],
+                                 "wide": [1, 2, 3, 4, 5, 6, 7]}
+            started = {}
+
+            def step(name, command, timeout, **_):
+                started[name] = {flag: command[command.index(flag) + 1]
+                                 for flag in window_flags if flag in command}
+                return True
+
+            session.step = step
+            session.deadline = time.time() + 100 * 3600
+            session.phase_codegen3()
+            for name in ("types-medium", "ldbc-sf1"):
+                cells = {cell: windows for cell, windows in started.items()
+                         if cell.startswith(f"codegen-{name}-")}
+                if len(cells) != 5 or len({tuple(w.items()) for w in cells.values()}) != 1:
+                    problems.append(f"codegen3 {name}: the cells use different windows {cells}")
+            # Typed medium core at the typed windows can take about 50 minutes; 10 are left.
+            started.clear()
+            session.deadline = time.time() + 600
+            ran = session.bench("fit-check", database, c2.TYPES_QUERIES /
+                                "types-medium-core.queries.json", "interpreted", 1,
+                                session.windows("typed"), Path(directory) / "fit" / "cell.json")
+            skipped = Path(directory) / "fit" / "cell.skipped.json"
+            if ran or started or not skipped.is_file():
+                problems.append("a cell longer than what is left of its phase starts")
+            if base.longest_seconds(Path(directory) / "none.json", 1,
+                                    ["--clients", "4", "--load-warmup", "20s",
+                                     "--load-measure", "45s"]) != 70:
+                problems.append("a load cell's longest time is not its warm-up and measurement")
+        finally:
+            c2.dataset, base.attribution.bench_jar = saved
+    return problems
+
+
+def datasets_self_test() -> list[str]:
+    """Change 125 D2: profile A's `datasets` phase builds only the LDBC scales and temporal
+    `small` its phases read; profile B's builds what B reads."""
+    expected = {
+        "checkpoint3-a": ["ldbc-sf0.1", "temporal-small", "ldbc-sf1"],
+        "checkpoint3-b": ["ldbc-sf0.1", "temporal-small", "ldbc-sf1", "lsqb-sf1",
+                          "temporal-medium", "temporal-large", "types-small", "types-medium",
+                          "fanout", "types-large"]}
+    problems = []
+    saved = c2.dataset
+    c2.dataset = lambda name: Path("/nonexistent") / name
+    try:
+        for profile, names in expected.items():
+            with tempfile.TemporaryDirectory() as directory:
+                session = Checkpoint3(Path(directory), Path(directory) / "no-jdk", False, profile)
+                session.log = lambda message: None
+                built = []
+                session.step = lambda name, command, timeout, **_: built.append(name) or True
+                session.phase_datasets()
+            if built != [f"dataset-{name}" for name in names]:
+                problems.append(f"{profile}: the datasets phase builds {built}, not {names}")
+    finally:
+        c2.dataset = saved
+    return problems
 
 
 # ---- the report (design D4, D5) ----
@@ -256,7 +341,8 @@ def comparison(out: Path, previous: Path) -> dict:
             continue
         new_value, old_value = warm_geomean(new, common), warm_geomean(old, common)
         cells[str(relative)] = {"queries": len(common), "newMs": new_value, "previousMs": old_value,
-                                "ratio": new_value / old_value if old_value else None}
+                                "ratio": new_value / old_value if old_value else None,
+                                "windowsDiffer": base.window_difference(old, new)}
     for name, cell in cells.items():
         path = Path(name)
         if "native" not in path.name and "-" in path.name:
@@ -330,8 +416,10 @@ def report_self_test() -> list[str]:
            "gaps-a/sf0.1/interpreted-t1.json": doc(entry("q01", 2_000_000)),
            "typed/small/all/interpreted-t1.json": doc(entry("i64-filter-10", 8_000_000)),
            "typed/small/all/interpreted-t1-fork-2.json": doc(entry("i64-filter-10", 150_000_000)),
-           "trees/round-1/sf0.1/t1210-t1.json": doc(entry("q01", 4_000_000)),
-           "trees/round-1/sf0.1/head-t1.json": doc(entry("q01", 2_000_000))}
+           "trees/round-1/sf0.1/t1210-t1.json": {**doc(entry("q01", 4_000_000)),
+                                                 "settings": {"runs": 30, "window": 5}},
+           "trees/round-1/sf0.1/head-t1.json": {**doc(entry("q01", 2_000_000)),
+                                                "settings": {"runs": 10, "window": 5}}}
     old = {"stability.json": stable,
            "shared-cell-1/native-t1.json": doc(entry("q01", 1_000_000)),
            "gaps-a/sf0.1/native-t1.json": doc(entry("q01", 1_000_000)),
@@ -368,6 +456,12 @@ def report_self_test() -> list[str]:
            f"fork spread {spread}")
     ladder = result["treeLadder"].get("sf0.1 t1 head/t1210") or {}
     expect(abs((ladder.get("geomean") or 0) - 0.5) < 1e-9, f"tree ladder {ladder}")
+    # Change 125 D3: a pair whose cells used different windows is flagged, and only that pair.
+    expect(ladder.get("windowsDiffer") == ["runs"], f"tree ladder windows {ladder}")
+    expect([path for path, _ in c2.window_flags(result)] == ["treeLadder / sf0.1 t1 head/t1210"],
+           f"window flags {c2.window_flags(result)}")
+    expect("- treeLadder / sf0.1 t1 head/t1210: runs" in text,
+           "the markdown does not list the pair with different windows")
     for heading in ("## Tree ladder (124.15)", "## Fork spread", "## Against the previous session"):
         expect(heading in text, f"the markdown has no {heading} section")
     return problems

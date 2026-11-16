@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -291,6 +292,7 @@ public final class RelTable implements RelTableSource {
       RelDirection direction,
       List<Integer> columnIds,
       SemiMask mask,
+      ScanRowFilter rowFilter,
       MemoryGovernor governor,
       MemoryScope scope) {
     requireSnapshot(snapshot);
@@ -329,6 +331,7 @@ public final class RelTable implements RelTableSource {
         tableData,
         ids,
         mask,
+        rowFilter,
         cache,
         boundRowCount(tableData),
         neighborRowCount(tableData),
@@ -356,6 +359,25 @@ public final class RelTable implements RelTableSource {
     }
   }
 
+  @Override
+  public List<VectorLayout> scanVectorLayouts(int[] columnIds) {
+    List<VectorLayout> layouts = new ArrayList<>(columnIds.length);
+    for (int columnId : columnIds) {
+      layouts.add(
+          columnId == RelTableSource.ABSENT_COLUMN_ID
+              ? null
+              : columnId < 2
+                  ? VectorLayout.internalId()
+                  : Column.layoutOf(
+                      columnType(columnId),
+                      tableName(),
+                      columnId,
+                      columnName(columnId),
+                      StorageContracts.REL_TABLE));
+    }
+    return layouts;
+  }
+
   /** Convenience overload without a neighbor mask. */
   public RelTableScanState scan(
       ReadSnapshot snapshot,
@@ -363,7 +385,7 @@ public final class RelTable implements RelTableSource {
       List<Integer> columnIds,
       MemoryGovernor governor,
       MemoryScope scope) {
-    return scan(snapshot, direction, columnIds, null, governor, scope);
+    return scan(snapshot, direction, columnIds, null, null, governor, scope);
   }
 
   /**
@@ -514,6 +536,7 @@ public final class RelTable implements RelTableSource {
                 data,
                 new int[] {0},
                 mask,
+                null,
                 cache,
                 boundRowCount(data),
                 neighborRowCount(data),

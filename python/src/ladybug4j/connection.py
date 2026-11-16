@@ -152,7 +152,9 @@ class Connection:
         try:
             failure = None
             try:
-                _interrupt.call(lambda: _bridge.run(session, handle), lambda: _bridge.cancel(session, handle))
+                _interrupt.call(
+                    lambda: _bridge.run(session, handle, bool(profile)), lambda: _bridge.cancel(session, handle)
+                )
                 reader = _export(session, handle)
             except BaseException as error:
                 _close_handle(session, handle)

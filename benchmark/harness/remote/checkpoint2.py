@@ -84,6 +84,9 @@ SUBSET_MEASURE = ["--forks", "1", "--warmup-min", "5s", "--warmup-max", "20s", "
 SERIES = ["--forks", "1", "--warmup-min", "0s", "--warmup-max", "1ms", "--window", "1",
           "--runs", "2000", "--measure-max", "120s", "--fork-timeout", "900s"]
 DRY = base.DRY
+# Change 125 design D3: the windows per cell kind. Both sides of a ratio the report computes take
+# their windows from one entry; `recorded` serves cells that are no side of a ratio.
+WINDOWS = {"ldbc": MEASURE, "typed": TYPED[2:], "recorded": base.RECORDED[2:]}
 # The gate's LDBC cells: shorter than MEASURE, so six cells fit its 24 minutes (design D7).
 GATE_LDBC = ["--forks", "1", "--warmup-min", "5s", "--warmup-max", "10s", "--runs", "10",
              "--measure-max", "30s", "--fork-timeout", "900s"]
@@ -112,6 +115,52 @@ GATE_124_13_SPEEDUP = 0.90
 GATE_124_14_SCHEDULERS = ("executor", "forkjoin")
 # Accept rule of gate-124-14: the pool wins by at least 5 % somewhere and loses nowhere beyond 3 %.
 GATE_124_14_WIN = 0.95
+# Change 126 (design D7): the committed tree before the change (HEAD of 2026-11-15; change 125
+# changed only the kit), against the working tree with scan predicates.
+GATE_126_TREES = {"base125": "93cdc12"}
+GATE_126_CLASS_A = ["a01_window_sum_1pct", "a01_window_sum_1pct_ctl", "a02_window_count_10pct",
+                    "a02_window_count_10pct_ctl", "a03_window_sum_50pct",
+                    "a03_window_sum_50pct_ctl", "a04_structuring_daily",
+                    "a04_structuring_daily_ctl", "a05_velocity_7d", "a05_velocity_7d_ctl",
+                    "a06_risk_score_case", "a06_risk_score_case_ctl"]
+# Accept rules of gate-126: q20 at SF1 at least halved, no geomean slower beyond the noise rule.
+GATE_126_Q20 = 0.5
+GATE_126_NOISE = 1.03
+# Change 127 (design D5): the tree of the archived change 126, packed on instance A from the tree
+# its gate ran, against the working tree with the one-row node lookup.
+GATE_127_TREES = {"base126": "t126"}
+# Accept rules of gate-127: the per-row cost of each fixed query at most halved, no geomean
+# slower beyond the noise rule of gate-126.
+GATE_127_FIXED = ["q17", "q03"]
+GATE_127_PER_ROW = 0.5
+# Change 128 (design D3): the 124.10 tree, whose worker counts the 124.13 rule regressed, for the
+# typed and fan-out cells, and the tree of the archived change 127, packed on instance A from the
+# tree its gate ran, for the LDBC cells.
+GATE_128_TREES = {"base1210": "277451e", "base127": "t127"}
+# Typed `small` core windows of gate-128: 92 queries; their longest time (1564 s) must fit the
+# phase after the earlier cells.
+GATE_128_TYPED = ["--forks", "1", "--warmup-min", "2s", "--warmup-max", "4s", "--runs", "10",
+                  "--measure-max", "8s", "--fork-timeout", "300s"]
+# The HEAD variant of the LDBC cells: the next candidate of design D2's rows per worker.
+GATE_128_W64K = ["--engine-option", "scheduler.rowsPerWorker=65536"]
+# Accept rules of gate-128: typed and fan-out within 5 % of 124.10, LDBC within the noise rule.
+GATE_128_TYPED_TOLERANCE = 1.05
+# Change 129 (design D6): the tree of the archived change 128, packed on instance A from the
+# tree its gate ran, against the working tree with the cheaper one-row protocol.
+GATE_129_TREES = {"base128": "t128"}
+# Accept rule of gate-129: ns per bound node at most half the base's on the buckets where the
+# per-batch protocol dominates (design D5); the higher degrees are reported only.
+GATE_129_BUCKETS = ("d0001", "d0004", "d0016")
+GATE_129_PER_NODE = 0.5
+# Change 129.2 (design D2): the 129 tree, packed on instance A from the tree its gate ran.
+GATE_129_2_TREES = {"base129": "t129"}
+# Accept rule of gate-129-2: the fan-out ladder at one worker at most this geomean of the base's.
+GATE_129_2_LADDER = 0.95
+# Change 129.3 (design D4): the 129.2 tree, packed on instance A from the tree its gate ran.
+GATE_129_3_TREES = {"base1292": "t1292"}
+# The LDBC queries whose plans gain a secondary index scan (change 129.3, at SF0.1 and SF1).
+GATE_129_3_INDEXED = ["q01", "q02", "q04", "q07", "q09", "q10", "q12", "q13", "q16", "q18", "q21",
+                      "q23", "q24", "q25", "q26", "q27", "q28", "q29"]
 
 # Phases: (name, bound minutes, protected). Expected minutes are design D8's "Expected" column,
 # recalibrated in task 4.3: gaps-a from the 124.1 per-pass times (about 8-10 minutes per engine
@@ -175,6 +224,71 @@ PROFILES = {
         "trees": GATE_124_12_TREES,
         "boundSeconds": 3600,
     },
+    # Change 126 (design D7): at most one hour; the tree before the change against HEAD on LDBC
+    # SF1 (q20, q29 and the rest as a regression check) and the temporal class A queries.
+    "gate-126": {
+        "phases": [("gate-build", 15, True), ("gate-datasets", 5, True),
+                   ("gate-126-ldbc", 36, False), ("gate-126-temporal", 12, False),
+                   ("calibration-closing", 6, True)],
+        "tags": [],
+        "drops": [("gate-126-temporal", 10)],
+        "trees": GATE_126_TREES,
+        "boundSeconds": 3600,
+    },
+    # Change 127 (design D5): at most one hour; the 126 tree against HEAD on LDBC SF1 and SF0.1,
+    # the two scales of the per-row fit.
+    "gate-127": {
+        "phases": [("gate-build", 15, True), ("gate-datasets", 5, True),
+                   ("gate-127-sf1", 36, False), ("gate-127-sf01", 16, False),
+                   ("calibration-closing", 6, True)],
+        "tags": [],
+        "drops": [("gate-127-sf01", 12)],
+        "trees": GATE_127_TREES,
+        "boundSeconds": 3600,
+    },
+    # Change 129 (design D6): at most one hour; the fan-out ladder, the typed extend shapes and LDBC,
+    # the 128 tree against HEAD.
+    "gate-129": {
+        "phases": [("gate-build", 15, True), ("gate-datasets", 5, True),
+                   ("gate-129-fanout", 32, False), ("gate-129-typed-extend", 10, False),
+                   ("gate-129-ldbc", 36, False), ("calibration-closing", 6, True)],
+        "tags": [],
+        "drops": [("gate-129-typed-extend", 4)],
+        "trees": GATE_129_TREES,
+        "boundSeconds": 3600,
+    },
+    # Change 129.3 (design D4): at most one hour; LDBC SF1 then SF0.1 at 1 and 4 workers.
+    "gate-129-3": {
+        "phases": [("gate-build", 15, True), ("gate-datasets", 5, True),
+                   ("gate-129-3-sf1", 36, False), ("gate-129-3-sf01", 32, False),
+                   ("calibration-closing", 6, True)],
+        "tags": [],
+        "drops": [("gate-129-3-sf01", 14)],
+        "trees": GATE_129_3_TREES,
+        "boundSeconds": 3600,
+    },
+    # Change 129.2 (design D2): at most one hour; gate-129's cells, the 129 tree against HEAD.
+    "gate-129-2": {
+        "phases": [("gate-build", 15, True), ("gate-datasets", 5, True),
+                   ("gate-129-2-fanout", 32, False), ("gate-129-2-typed-extend", 10, False),
+                   ("gate-129-2-ldbc", 36, False), ("calibration-closing", 6, True)],
+        "tags": [],
+        "drops": [("gate-129-2-typed-extend", 4)],
+        "trees": GATE_129_2_TREES,
+        "boundSeconds": 3600,
+    },
+    # Change 128 (design D3): at most one hour; typed `small` core and the fan-out ladder at 4 and
+    # 7 workers against 124.10, LDBC at 4 workers against 127 under both idle states.
+    "gate-128": {
+        "phases": [("gate-build", 15, True), ("gate-datasets", 5, True),
+                   ("gate-128-typed", 45, False), ("gate-128-fanout", 25, False),
+                   ("gate-128-default", 25, False), ("gate-128-shallow", 20, False),
+                   ("calibration-closing", 6, True)],
+        "tags": [],
+        "drops": [("gate-128-fanout:t7", 7), ("gate-128-shallow", 8)],
+        "trees": GATE_128_TREES,
+        "boundSeconds": 3600,
+    },
     # Change 124.13 (design D4): at most one hour; the 124.12 tree against HEAD on LDBC SF0.1,
     # shallow idle states at 1, 4 and 7 workers, default ones at 4 workers, and 4 clients.
     "gate-124-13": {
@@ -205,6 +319,18 @@ EXPECTED = {
                     "gate-typed-extend": 4, "gate-ldbc": 16, "calibration-closing": 3},
     "gate-124-13": {"gate-build": 8, "gate-datasets": 1, "gate-shallow": 20, "gate-default": 10,
                     "gate-load": 8, "calibration-closing": 3},
+    "gate-126": {"gate-build": 8, "gate-datasets": 1, "gate-126-ldbc": 33, "gate-126-temporal": 10,
+                 "calibration-closing": 3},
+    "gate-127": {"gate-build": 8, "gate-datasets": 1, "gate-127-sf1": 33, "gate-127-sf01": 12,
+                 "calibration-closing": 3},
+    "gate-128": {"gate-build": 3, "gate-datasets": 1, "gate-128-typed": 18, "gate-128-fanout": 14,
+                 "gate-128-default": 12, "gate-128-shallow": 8, "calibration-closing": 3},
+    "gate-129": {"gate-build": 3, "gate-datasets": 1, "gate-129-fanout": 22,
+                 "gate-129-typed-extend": 4, "gate-129-ldbc": 18, "calibration-closing": 3},
+    "gate-129-3": {"gate-build": 3, "gate-datasets": 1, "gate-129-3-sf1": 30, "gate-129-3-sf01": 14,
+                   "calibration-closing": 3},
+    "gate-129-2": {"gate-build": 3, "gate-datasets": 1, "gate-129-2-fanout": 22,
+                   "gate-129-2-typed-extend": 4, "gate-129-2-ldbc": 18, "calibration-closing": 3},
 }
 # The hypothesis families each phase feeds (design "Hypothesis families").
 FAMILIES = {
@@ -220,13 +346,27 @@ FAMILIES = {
     "gate-fanout": ["PR5"], "gate-typed-extend": ["PR1", "PR5"],
     # EM2 and EN1: the scheduler's hand-offs and their idle-state sensitivity (change 124.13).
     "gate-shallow": ["EM2"], "gate-default": ["EM2", "EN1"], "gate-load": ["EM3"],
+    # PR1: per-row work, here decode work saved by scan predicates (change 126).
+    "gate-126-ldbc": ["PR1"], "gate-126-temporal": ["PR1"],
+    # PR1: per-row work, here the window decode a lookup saves (change 127).
+    "gate-127-sf1": ["PR1"], "gate-127-sf01": ["PR1"],
+    # EM2 and EN1: the worker count and its idle-state sensitivity (change 128).
+    "gate-128-typed": ["EM2"], "gate-128-fanout": ["EM2", "PR5"],
+    "gate-128-default": ["EM2", "EN1"], "gate-128-shallow": ["EM2"],
+    # PR5: the per-bound-node cost of extend (change 129).
+    "gate-129-fanout": ["PR5"], "gate-129-typed-extend": ["PR1", "PR5"], "gate-129-ldbc": ["PR1"],
+    "gate-129-2-fanout": ["PR5"], "gate-129-2-typed-extend": ["PR1", "PR5"],
+    "gate-129-2-ldbc": ["PR1"],
+    # PR1: rows a secondary index scan does not read (change 129.3).
+    "gate-129-3-sf1": ["PR1"], "gate-129-3-sf01": ["PR1"],
 }
 
 
 def profile_problems() -> list[str]:
     """The offline consistency check of both profiles, with the 124.1 rules, plus: every phase has
-    a session handler, every measured phase names its families, and the expected minutes fit the
-    15-hour bound."""
+    a session handler, every measured phase names its families and the datasets it reads, the
+    never-dropped phases' expected minutes fit the session bound, and no phase is expected to
+    outlast its bound."""
     problems = []
     for name, profile in PROFILES.items():
         phases = [phase for phase, _, _ in profile["phases"]]
@@ -240,15 +380,69 @@ def profile_problems() -> list[str]:
                 problems.append(f"{name}: phase {phase} has no handler")
             if phase not in protected | {"datasets", "build"} and phase not in FAMILIES:
                 problems.append(f"{name}: phase {phase} names no hypothesis family")
+            if "datasets" in phases and phase not in PHASE_DATASETS:
+                problems.append(f"{name}: phase {phase} names no datasets it reads")
         for item, _ in profile["drops"]:
             stem = item.split(":")[0]
             if stem not in phases and stem not in profile.get("tags", []):
                 problems.append(f"{name}: drop item {item} names no phase or tag")
             if stem in protected:
                 problems.append(f"{name}: drop item {item} names a never-dropped phase")
-        if sum(EXPECTED[name].values()) * 60 > profile.get("boundSeconds", SESSION_BOUND_SECONDS):
-            problems.append(f"{name}: the expected minutes exceed the session bound")
+        # Change 125: the never-dropped phases must fit the session bound, the drop order covers
+        # the rest; no phase is expected to outlast its own bound.
+        bound_seconds = profile.get("boundSeconds", SESSION_BOUND_SECONDS)
+        if sum(EXPECTED[name][phase] for phase in protected if phase in EXPECTED[name]) * 60 > \
+                bound_seconds:
+            problems.append(f"{name}: the never-dropped phases' expected minutes exceed the "
+                            "session bound")
+        for phase, bound, _ in profile["phases"]:
+            if EXPECTED[name].get(phase, 0) > bound:
+                problems.append(f"{name}: phase {phase} is expected to outlast its bound")
     return problems
+
+
+# Change 125 design D2: the datasets each phase reads, so a profile's `datasets` phase builds only
+# what its phases read (124.15 profile A built temporal `medium` and `large` and typed `medium`,
+# which only profile B reads, and overran its bound). A dry run reads the `tiny` stand-ins.
+PHASE_DATASETS = {
+    "build": [], "datasets": [],
+    "calibration-1": ["temporal-small"], "calibration-2": ["temporal-small"],
+    "calibration-closing": ["temporal-small"],
+    "shared-cell-1": ["ldbc-sf0.1"], "repeat-a": ["ldbc-sf0.1"], "repeat-b": ["ldbc-sf0.1"],
+    "gaps-a": ["ldbc-sf0.1", "ldbc-sf1"], "trees": ["ldbc-sf0.1", "ldbc-sf1"],
+    "trees3": ["ldbc-sf0.1", "ldbc-sf1"], "memory": ["ldbc-sf0.1", "ldbc-sf1"],
+    "execution": ["ldbc-sf0.1", "ldbc-sf1"], "recordings-a": ["ldbc-sf0.1", "ldbc-sf1"],
+    "jvm": ["ldbc-sf0.1"], "cold-warm": ["ldbc-sf0.1"], "idle": ["ldbc-sf0.1"],
+    "jmh-a": ["ldbc-sf0.1"], "micro-jmh": ["ldbc-sf0.1"],
+    "coverage-b": ["ldbc-sf1", "lsqb-sf1", "temporal-medium", "types-small", "fanout"],
+    "coverage-b3": ["ldbc-sf1", "lsqb-sf1", "temporal-medium", "types-small", "fanout"],
+    "typed": ["types-small", "types-medium", "types-large"],
+    "typed3": ["types-small", "types-medium", "types-large"],
+    "fanout": ["fanout"], "profiles-b": ["types-small", "types-medium"],
+    "codegen": ["types-medium", "ldbc-sf1"], "codegen3": ["types-medium", "ldbc-sf1"],
+    "lsqb-temporal": ["lsqb-sf1", "temporal-medium", "temporal-large"],
+    "recordings-b": ["types-medium", "ldbc-sf1"], "idle-b": ["types-small", "fanout"],
+    "memory-large": ["types-large"], "typed-large-repeat": ["types-large"],
+    "trees-typed": ["types-medium"],
+}
+DRY_DATASETS = ["ldbc-sf0.1", "temporal-tiny", "types-tiny", "fanout"]
+# datasets.py arguments and step timeout per dataset, in build order. Typed `large` takes about
+# 2.5 hours; maintainer decision 2026-11-13 builds it attended before a session, so it is
+# normally present.
+DATASET_BUILDS = {
+    "ldbc-sf0.1": (["ldbc", "--scale", "0.1"], 1800),
+    "temporal-tiny": (["temporal", "--scale", "tiny"], 600),
+    "temporal-small": (["temporal", "--scale", "small"], 1800),
+    "ldbc-sf1": (["ldbc", "--scale", "1"], 7200),
+    "lsqb-sf1": (["hf", "lsqb-sf1"], 3600),
+    "temporal-medium": (["temporal", "--scale", "medium"], 1800),
+    "temporal-large": (["temporal", "--scale", "large"], 3600),
+    "types-tiny": (["types", "--scale", "tiny"], 5400),
+    "types-small": (["types", "--scale", "small"], 5400),
+    "types-medium": (["types", "--scale", "medium"], 5400),
+    "fanout": (["fanout"], 1800),
+    "types-large": (["types", "--scale", "large"], 6 * 3600),
+}
 
 
 # ---- idle states (design D2) ----
@@ -425,6 +619,10 @@ class Checkpoint2(base.Checkpoint):
     def cell_options(self, options: list[str]) -> list[str]:
         return DRY if self.dry else options
 
+    def windows(self, kind: str, forks: int = 1) -> list[str]:
+        """The runner options of a cell of `kind` (WINDOWS), or DRY in a dry run."""
+        return DRY if self.dry else ["--forks", str(forks), *WINDOWS[kind]]
+
     def wide_or(self, threads: int) -> int:
         return self.wide() if threads == 7 else threads
 
@@ -457,28 +655,18 @@ class Checkpoint2(base.Checkpoint):
     # ---- build and datasets ----
 
     def phase_datasets(self) -> None:
-        python = [sys.executable, str(kit.DATASETS_PY)]
-        self.ensure_dataset("ldbc-sf0.1", python + ["ldbc", "--scale", "0.1"], 1800)
-        self.ensure_dataset("temporal-tiny", python + ["temporal", "--scale", "tiny"], 600)
-        if self.dry:
-            self.build_types("tiny")
-            self.ensure_fanout()
-            return
-        # Calibrations use temporal small (124.1 D7).
-        self.ensure_dataset("temporal-small", python + ["temporal", "--scale", "small"], 1800)
-        self.ensure_dataset("ldbc-sf1", python + ["ldbc", "--scale", "1"], 7200)
-        if self.profile_name == "checkpoint2-a":
-            return
-        self.ensure_dataset("lsqb-sf1", python + ["hf", "lsqb-sf1"], 3600)
-        self.ensure_dataset("temporal-medium", python + ["temporal", "--scale", "medium"], 1800)
-        self.ensure_dataset("temporal-large", python + ["temporal", "--scale", "large"], 3600)
-        self.build_types("small")
-        self.build_types("medium")
-        self.ensure_fanout()
-        # Typed large: about 2.5 hours; maintainer decision 2026-11-13 builds it attended before
-        # the session, so here it is normally present. A failed build skips the large cells.
-        if not dataset("types-large").is_file():
-            self.step("dataset-types-large", python + ["types", "--scale", "large"], 6 * 3600)
+        """Builds exactly the datasets the profile's phases read (change 125 design D2)."""
+        for name in profile_datasets(self.profile_name, self.dry):
+            arguments, timeout = DATASET_BUILDS[name]
+            if dataset(name).is_file():
+                self.log(f"dataset {name}: present")
+            elif name.startswith("types-") and not any(
+                    (TYPES_QUERIES / f"{name}{suffix}.queries.json").is_file()
+                    for suffix in ("", "-core")):
+                self.log(f"dataset {name}: no typed query file yet, skipped")
+            else:
+                self.step(f"dataset-{name}", [sys.executable, str(kit.DATASETS_PY), *arguments],
+                          timeout)
 
     def ensure_fanout(self) -> None:
         if dataset("fanout").is_file():
@@ -839,19 +1027,19 @@ class Checkpoint2(base.Checkpoint):
         out = self.results / "codegen"
         typed = ("tiny", TYPES_QUERIES / "types-tiny-core.queries.json") if self.dry else \
             ("medium", TYPES_QUERIES / "types-medium-core.queries.json")
-        cells = [(f"types-{typed[0]}", typed[1])] + ([] if self.dry else
-                                                      [("ldbc-sf1", LDBC_QUERIES)])
-        for name, queries in cells:
+        cells = [(f"types-{typed[0]}", typed[1], "typed")] + ([] if self.dry else
+                                                               [("ldbc-sf1", LDBC_QUERIES, "ldbc")])
+        for name, queries, kind in cells:
             for mode in ("interpreted", "eager"):
                 self.recorded(f"codegen-{name}-{mode}-t1", dataset(name), queries, mode, 1,
-                              out / name)
+                              out / name, self.windows(kind))
         if self.dry or self.dropped("codegen:adaptive"):
             return
-        for name, queries in cells:
+        for name, queries, kind in cells:
             for threshold in ADAPTIVE_THRESHOLDS:
                 self.bench(f"codegen-{name}-adaptive-{threshold}", dataset(name), queries,
                            "adaptive", 1,
-                           ["--forks", "1", *MEASURE, "--engine-option",
+                           [*self.windows(kind), "--engine-option",
                             f"codegen.adaptiveBatchThreshold={threshold}"],
                            out / name / f"adaptive-{threshold}-t1.json")
 
@@ -988,6 +1176,9 @@ class Checkpoint2(base.Checkpoint):
         self.ensure_dataset("ldbc-sf0.1", python + ["ldbc", "--scale", "0.1"], 1800)
         if self.profile_name == "gate-124-13":
             return
+        if self.profile_name in ("gate-126", "gate-127", "gate-128", "gate-129", "gate-129-2",
+                                 "gate-129-3") and not self.dry:
+            self.ensure_dataset("ldbc-sf1", python + ["ldbc", "--scale", "1"], 7200)
         temporal = "tiny" if self.dry else "small"
         self.ensure_dataset(f"temporal-{temporal}", python + ["temporal", "--scale", temporal],
                             1800)
@@ -1091,6 +1282,175 @@ class Checkpoint2(base.Checkpoint):
                     out / f"{tree}{suffix}" / f"t{threads}-fork-1.json", jar=jar))
         self.interleaved(cells, order)
 
+    def gate_126_cells(self, label: str, db: Path, queries: Path, out: Path) -> None:
+        """Both trees at 1 and 4 workers, interleaved with the first tree alternating per cell; a
+        one-worker cell pools two forks, as one fork's JIT mode can double a query (124.15 H3)."""
+        for order, threads in enumerate((1,) if self.dry else (1, 4)):
+            options = self.cell_options(GATE_124_13_LDBC)
+            if threads == 1 and not self.dry:
+                options = ["--forks", "2", *options[2:]]
+            self.interleaved([
+                lambda tree=tree, jar=jar: self.bench(
+                    f"{label}-{tree}-t{threads}", db, queries, "interpreted", threads, options,
+                    out / tree / f"t{threads}-fork-1.json", jar=jar)
+                for tree, jar in self.gate_trees()], order)
+
+    def phase_gate_126_ldbc(self) -> None:
+        """PR1: the LDBC regression set at SF1 (SF0.1 in a dry run), both trees."""
+        scale = "sf0.1" if self.dry else "sf1"
+        self.gate_126_cells("gate-126-ldbc", dataset(f"ldbc-{scale}"), LDBC_QUERIES,
+                            self.results / "gate-126-ldbc" / scale)
+
+    def phase_gate_126_temporal(self) -> None:
+        """PR1: the class A temporal queries (change 103) at `small` (`tiny` in a dry run)."""
+        scale = "tiny" if self.dry else "small"
+        queries = self.subset("gate-126-class-a", TEMPORAL_QUERIES, GATE_126_CLASS_A)
+        self.gate_126_cells("gate-126-temporal", dataset(f"temporal-{scale}"), queries,
+                            self.results / "gate-126-temporal" / scale)
+
+    def phase_gate_127_sf1(self) -> None:
+        """PR1: the LDBC regression set at SF1 (SF0.1 in a dry run), both trees."""
+        scale = "sf0.1" if self.dry else "sf1"
+        self.gate_126_cells("gate-127-sf1", dataset(f"ldbc-{scale}"), LDBC_QUERIES,
+                            self.results / "gate-127" / scale)
+
+    def phase_gate_127_sf01(self) -> None:
+        """PR1: the LDBC regression set at SF0.1, both trees: the small scale of the fit."""
+        if self.dry:
+            return
+        self.gate_126_cells("gate-127-sf01", dataset("ldbc-sf0.1"), LDBC_QUERIES,
+                            self.results / "gate-127" / "sf0.1")
+
+    def gate_128_cells(self, label: str, db: Path, queries: Path, threads: int,
+                       options: list[str], cells: list[tuple[str, list[str]]], out: Path,
+                       order: int) -> None:
+        """One cell per (tree label, extra engine options), interleaved; a label ending in
+        `-w64k` runs HEAD with those options."""
+        jars = dict(self.gate_trees())
+        runs = []
+        for name, extra in cells:
+            jar = jars.get(name.split("-")[0])
+            if jar is None:
+                continue
+            runs.append(lambda name=name, extra=extra, jar=jar: self.bench(
+                f"{label}-{name}-t{threads}", db, queries, "interpreted", threads,
+                [*options, *extra], out / name / f"t{threads}-fork-1.json", jar=jar))
+        self.interleaved(runs, order)
+
+    def phase_gate_128_typed(self) -> None:
+        """EM2: typed `small` core at 4 and 7 workers, 124.10 against HEAD (124.15 H4)."""
+        scale = "tiny" if self.dry else "small"
+        plan = (2,) if self.dry else (4, 7)
+        for order, threads in enumerate(plan):
+            self.gate_128_cells("gate-128-typed", dataset(f"types-{scale}"),
+                                TYPES_QUERIES / f"types-{scale}-core.queries.json",
+                                self.wide_or(threads), self.cell_options(GATE_128_TYPED),
+                                [("base1210", []), ("head", [])],
+                                self.results / "gate-128" / "typed", order)
+
+    def phase_gate_128_fanout(self) -> None:
+        """EM2, PR5: the fan-out ladder at 4 and 7 workers, 124.10 against HEAD."""
+        plan = (2,) if self.dry else (4,) if self.dropped("gate-128-fanout:t7") else (4, 7)
+        for order, threads in enumerate(plan):
+            self.gate_128_cells("gate-128-fanout", dataset("fanout"), FANOUT_QUERIES,
+                                self.wide_or(threads), self.cell_options(TYPED),
+                                [("base1210", []), ("head", [])],
+                                self.results / "gate-128" / "fanout", order)
+
+    def phase_gate_128_default(self) -> None:
+        """EM2, EN1: LDBC SF0.1 and SF1 at 4 workers under the default idle states, 127 against
+        HEAD and, at SF0.1, HEAD at 64 k rows per worker; the shallow states are restored."""
+        threads = 2 if self.dry else 4
+        try:
+            self.idle.apply_default()
+            for order, (scale, cells) in enumerate([
+                    ("sf0.1", [("base127", []), ("head", []), ("head-w64k", GATE_128_W64K)]),
+                    ("sf1", [("base127", []), ("head", [])])]):
+                if self.dry and scale == "sf1":
+                    continue
+                out = self.results / "gate-128" / "default" / scale
+                self.write_label(out / f"t{threads}.idle.json", state="default")
+                self.gate_128_cells(f"gate-128-default-{scale}", dataset(f"ldbc-{scale}"),
+                                    LDBC_QUERIES, threads, self.cell_options(GATE_124_13_LDBC),
+                                    cells, out, order)
+        finally:
+            self.idle.apply_shallow()
+
+    def phase_gate_128_shallow(self) -> None:
+        """EM2: LDBC SF1 at 4 workers under the shallow idle states (124.15: small SF1 sources
+        spread over workers cost wake-ups there), 127 against HEAD at 16 k and 64 k."""
+        scale = "sf0.1" if self.dry else "sf1"
+        threads = 2 if self.dry else 4
+        out = self.results / "gate-128" / "shallow" / scale
+        self.write_label(out / f"t{threads}.idle.json", state="shallow")
+        self.gate_128_cells("gate-128-shallow", dataset(f"ldbc-{scale}"), LDBC_QUERIES, threads,
+                            self.cell_options(GATE_124_13_LDBC),
+                            [("base127", []), ("head", []), ("head-w64k", GATE_128_W64K)], out, 0)
+
+    def phase_gate_129_3_sf1(self) -> None:
+        """PR1: the LDBC regression set at SF1 (SF0.1 in a dry run), both trees."""
+        scale = "sf0.1" if self.dry else "sf1"
+        self.gate_126_cells("gate-129-3-sf1", dataset(f"ldbc-{scale}"), LDBC_QUERIES,
+                            self.results / "gate-129-3" / scale)
+
+    def phase_gate_129_3_sf01(self) -> None:
+        """PR1: the LDBC regression set at SF0.1, both trees."""
+        if self.dry:
+            return
+        self.gate_126_cells("gate-129-3-sf01", dataset("ldbc-sf0.1"), LDBC_QUERIES,
+                            self.results / "gate-129-3" / "sf0.1")
+
+    def gate_129_family(self) -> tuple[str, str]:
+        """The results directory and base tree label of a gate-129 profile (129, 129.2)."""
+        return self.profile_name, next(iter(self.profile["trees"]))
+
+    def phase_gate_129_2_fanout(self) -> None:
+        self.phase_gate_129_fanout()
+
+    def phase_gate_129_2_typed_extend(self) -> None:
+        self.phase_gate_129_typed_extend()
+
+    def phase_gate_129_2_ldbc(self) -> None:
+        self.phase_gate_129_ldbc()
+
+    def phase_gate_129_fanout(self) -> None:
+        """PR5: the fan-out ladder at 1 worker with native, the base tree and HEAD, and at 4 workers
+        with both trees, interleaved."""
+        root, base_label = self.gate_129_family()
+        out = self.results / root / "fanout"
+        for order, threads in enumerate((1,) if self.dry else (1, 4)):
+            if threads == 1:
+                self.native_cell(f"gate-129-fanout-native-t{threads}", dataset("fanout"),
+                                 FANOUT_QUERIES, threads, self.cell_options(TYPED),
+                                 out / "native" / f"t{threads}-fork-1.json")
+            self.gate_128_cells("gate-129-fanout", dataset("fanout"), FANOUT_QUERIES, threads,
+                                self.cell_options(TYPED), [(base_label, []), ("head", [])], out,
+                                order)
+
+    def phase_gate_129_typed_extend(self) -> None:
+        """PR1, PR5: the typed extend shapes of types `small` at 1 worker, both trees."""
+        scale = "tiny" if self.dry else "small"
+        source = TYPES_QUERIES / f"types-{scale}-core.queries.json"
+        names = [query["name"] for query in json.loads(source.read_text())["queries"]
+                 if query["name"].endswith("-extend")]
+        queries = self.subset(f"gate-129-typed-extend-{scale}", source, names)
+        root, base_label = self.gate_129_family()
+        self.gate_128_cells("gate-129-typed-extend", dataset(f"types-{scale}"), queries, 1,
+                            self.cell_options(TYPED), [(base_label, []), ("head", [])],
+                            self.results / root / "typed-extend", 0)
+
+    def phase_gate_129_ldbc(self) -> None:
+        """PR1: LDBC SF0.1 at 1 worker (two forks pooled) and 4 workers, and SF1 at 4 workers."""
+        plan = [("sf0.1", 1)] if self.dry else [("sf0.1", 1), ("sf0.1", 4), ("sf1", 4)]
+        root, base_label = self.gate_129_family()
+        for order, (scale, threads) in enumerate(plan):
+            options = self.cell_options(GATE_124_13_LDBC)
+            if threads == 1 and not self.dry:
+                options = ["--forks", "2", *options[2:]]
+            self.gate_128_cells(f"gate-129-ldbc-{scale}", dataset(f"ldbc-{scale}"), LDBC_QUERIES,
+                                threads, options, [(base_label, []), ("head", [])],
+                                self.results / root / "ldbc" / scale, order)
+
     def phase_gate_shallow(self) -> None:
         """EM2: LDBC SF0.1 at 1, 4 and 7 workers under the session's shallow idle states."""
         out = self.results / "gate-shallow"
@@ -1128,6 +1488,16 @@ class Checkpoint2(base.Checkpoint):
                     "interpreted", workers, load, out / f"w{workers}-c4" / f"{tree}.json",
                     jar=jar, cpus=cpus, timeout=1200)
                 for tree, jar in self.gate_trees()], order)
+
+
+def profile_datasets(profile: str, dry: bool = False) -> list[str]:
+    """The datasets the phases of `profile` read, in DATASET_BUILDS order; a dry run reads the
+    `tiny` stand-ins of DRY_DATASETS."""
+    if dry:
+        return DRY_DATASETS
+    names = {name for phase, _, _ in PROFILES[profile]["phases"]
+             for name in PHASE_DATASETS[phase]}
+    return [name for name in DATASET_BUILDS if name in names]
 
 
 def dataset(name: str) -> Path:
@@ -1170,7 +1540,8 @@ def gap_table(out: Path, pairs: list[tuple[str, str, str]]) -> dict:
         if nat and lb:
             compared = base.compare(nat, lb)
             table[label] = {"geomeanGap": compared["geomeanGap"], "queries": compared["queries"],
-                            "mismatches": len(compared["mismatches"])}
+                            "mismatches": len(compared["mismatches"]),
+                            "windowsDiffer": compared["windowsDiffer"]}
     return table
 
 
@@ -1180,7 +1551,8 @@ def ratio_table(out: Path, pairs: list[tuple[str, str, str]]) -> dict:
         a, b = read(out / first), read(out / second)
         if a and b:
             compared = base.ratio(a, b)
-            table[label] = {"geomean": compared["geomean"], "queries": compared["queries"]}
+            table[label] = {"geomean": compared["geomean"], "queries": compared["queries"],
+                            "windowsDiffer": compared["windowsDiffer"]}
     return table
 
 
@@ -1796,7 +2168,303 @@ def report(out: Path) -> dict:
     result["gate12"] = gate_124_12(out)
     result["gate13"] = gate_124_13(out)
     result["gate14"] = gate_124_14(out)
+    result["gate126"] = gate_126(out)
+    result["gate127"] = gate_127(out)
+    result["gate128"] = gate_128(out)
+    result["gate129"] = gate_129(out)
+    result["gate129_2"] = gate_129_2(out)
+    result["gate129_3"] = gate_129_3(out)
     return result
+
+
+def gate_126(out: Path) -> dict | None:
+    """Gate 126 (design D7): HEAD over the base per cell, q20 at SF1, the five slowest queries."""
+    base_label = next(iter(GATE_126_TREES))
+    cells = {}
+    for kind in ("gate-126-ldbc", "gate-126-temporal"):
+        for directory in sorted((out / kind).glob("*")) if (out / kind).is_dir() else []:
+            for threads in (1, 4):
+                base_doc = read(directory / base_label / f"t{threads}-fork-1.json")
+                head_doc = read(directory / "head" / f"t{threads}-fork-1.json")
+                if not base_doc or not head_doc:
+                    continue
+                compared = base.ratio(base_doc, head_doc)
+                slowest = sorted(compared["perQuery"].items(), key=lambda item: -item[1])[:5]
+                # Scan predicates must not change a result: rows and checksum per query.
+                base_entries, head_entries = ok_entries(base_doc), ok_entries(head_doc)
+                # A query that ran on one side only differs too (gate run 3: q08 failed in HEAD).
+                differ = sorted(name for name in set(base_entries) | set(head_entries)
+                                if name not in base_entries or name not in head_entries
+                                or (base_entries[name].get("rows"),
+                                    base_entries[name].get("unorderedChecksum"))
+                                != (head_entries[name].get("rows"),
+                                    head_entries[name].get("unorderedChecksum")))
+                cells[f"{kind} {directory.name} t{threads}"] = {
+                    "queries": compared["queries"], "geomean": compared["geomean"],
+                    "q20": compared["perQuery"].get("q20"), "slowest": slowest,
+                    "resultsDiffer": differ, "windowsDiffer": compared["windowsDiffer"]}
+    if not cells:
+        return None
+    q20 = [cell["q20"] for label, cell in cells.items() if " sf1 " in label and cell["q20"]]
+    checks = {"q20Halved": bool(q20) and max(q20) <= GATE_126_Q20,
+              "sameResults": not any(cell["resultsDiffer"] for cell in cells.values()),
+              "noGeomeanSlower": all(cell["geomean"] is not None
+                                     and cell["geomean"] <= GATE_126_NOISE
+                                     for cell in cells.values())}
+    return {"accepted": all(checks.values()), "checks": checks, "cells": cells}
+
+
+def gate_127(out: Path) -> dict | None:
+    """Gate 127 (design D5): HEAD over the base per cell, and per fixed query the per-row cost
+    (SF1 minus SF0.1 median over the 0.9 scale difference) of HEAD over the base's; without the
+    SF0.1 cell the SF1 medians' ratio, which overstates a per-row ratio below one."""
+    base_label = next(iter(GATE_127_TREES))
+    root = out / "gate-127"
+    cells, docs = {}, {}
+    for scale in ("sf1", "sf0.1"):
+        for threads in (1, 4):
+            pair = (read(root / scale / base_label / f"t{threads}-fork-1.json"),
+                    read(root / scale / "head" / f"t{threads}-fork-1.json"))
+            if not all(pair):
+                continue
+            docs[(scale, threads)] = pair
+            compared = base.ratio(*pair)
+            base_entries, head_entries = ok_entries(pair[0]), ok_entries(pair[1])
+            differ = sorted(name for name in set(base_entries) | set(head_entries)
+                            if name not in base_entries or name not in head_entries
+                            or (base_entries[name].get("rows"),
+                                base_entries[name].get("unorderedChecksum"))
+                            != (head_entries[name].get("rows"),
+                                head_entries[name].get("unorderedChecksum")))
+            cells[f"{scale} t{threads}"] = {
+                "queries": compared["queries"], "geomean": compared["geomean"],
+                "slowest": sorted(compared["perQuery"].items(), key=lambda item: -item[1])[:5],
+                "resultsDiffer": differ, "windowsDiffer": compared["windowsDiffer"]}
+    if not cells:
+        return None
+
+    def median(doc: dict, name: str):
+        entry = ok_entries(doc).get(name) or {}
+        return (entry.get("warm") or {}).get("medianNanos")
+
+    per_row = {}
+    for threads in (1, 4):
+        large = docs.get(("sf1", threads))
+        if not large:
+            continue
+        small = docs.get(("sf0.1", threads))
+        for name in GATE_127_FIXED:
+            values = [median(doc, name) for doc in large]
+            if None in values:
+                continue
+            if small and None not in (lows := [median(doc, name) for doc in small]):
+                slopes = [(high - low) / 0.9 for high, low in zip(values, lows)]
+                ratio = slopes[1] / slopes[0] if slopes[0] > 0 else None
+                basis = "perRow"
+            else:
+                ratio, basis = values[1] / values[0], "sf1Median"
+            per_row[f"{name} t{threads}"] = {"ratio": ratio, "basis": basis}
+    checks = {"fixedHalved": len(per_row) == 2 * len(GATE_127_FIXED)
+              and all(item["ratio"] is not None and item["ratio"] <= GATE_127_PER_ROW
+                      for item in per_row.values()),
+              "sameResults": not any(cell["resultsDiffer"] for cell in cells.values()),
+              "noGeomeanSlower": all(cell["geomean"] is not None
+                                     and cell["geomean"] <= GATE_126_NOISE
+                                     for cell in cells.values())}
+    return {"accepted": all(checks.values()), "checks": checks, "perRow": per_row,
+            "cells": cells}
+
+
+def gate_128(out: Path) -> dict | None:
+    """Gate 128 (design D3): HEAD over 124.10 for typed `small` core and the fan-out ladder, HEAD
+    over 127 for LDBC under each idle state, and HEAD at 64 k rows per worker over HEAD (D2)."""
+    root = out / "gate-128"
+    pairs = {}
+    for kind, base_label in (("typed", "base1210"), ("fanout", "base1210")):
+        for threads in (2, 4, 7):
+            pairs[f"{kind} t{threads}"] = (root / kind / base_label / f"t{threads}-fork-1.json",
+                                           root / kind / "head" / f"t{threads}-fork-1.json")
+    for state in ("default", "shallow"):
+        for scale in ("sf0.1", "sf1"):
+            for threads in (2, 4):
+                directory = root / state / scale
+                pairs[f"ldbc {state} {scale} t{threads}"] = (
+                    directory / "base127" / f"t{threads}-fork-1.json",
+                    directory / "head" / f"t{threads}-fork-1.json")
+                pairs[f"w64k {state} {scale} t{threads}"] = (
+                    directory / "head" / f"t{threads}-fork-1.json",
+                    directory / "head-w64k" / f"t{threads}-fork-1.json")
+    cells = {}
+    for label, (base_path, head_path) in pairs.items():
+        base_doc, head_doc = read(base_path), read(head_path)
+        if not base_doc or not head_doc:
+            continue
+        compared = base.ratio(base_doc, head_doc)
+        base_entries, head_entries = ok_entries(base_doc), ok_entries(head_doc)
+        differ = sorted(name for name in set(base_entries) | set(head_entries)
+                        if name not in base_entries or name not in head_entries
+                        or (base_entries[name].get("rows"),
+                            base_entries[name].get("unorderedChecksum"))
+                        != (head_entries[name].get("rows"),
+                            head_entries[name].get("unorderedChecksum")))
+        cells[label] = {
+            "queries": compared["queries"], "geomean": compared["geomean"],
+            "slowest": sorted(compared["perQuery"].items(), key=lambda item: -item[1])[:5],
+            "resultsDiffer": differ, "windowsDiffer": compared["windowsDiffer"]}
+    if not cells:
+        return None
+
+    def within(prefix: str, limit: float) -> bool:
+        chosen = [cell for label, cell in cells.items() if label.startswith(prefix)]
+        return bool(chosen) and all(cell["geomean"] is not None and cell["geomean"] <= limit
+                                    for cell in chosen)
+
+    checks = {"typedWithin": within("typed ", GATE_128_TYPED_TOLERANCE),
+              "fanoutWithin": within("fanout ", GATE_128_TYPED_TOLERANCE),
+              "ldbcNotSlower": within("ldbc ", GATE_126_NOISE),
+              "sameResults": not any(cell["resultsDiffer"] for cell in cells.values())}
+    return {"accepted": all(checks.values()), "checks": checks, "cells": cells}
+
+
+def gate_129(out: Path, name: str = "gate-129", base_label: str = "base128") -> dict | None:
+    """Gate 129 (design D6) and 129.2: per fan-out query HEAD over the base and over native, per
+    fan-out and typed-extend cell and per LDBC cell the geomean of HEAD over the base."""
+    root = out / name
+    cells, per_query = {}, {}
+    for kind in ("fanout", "typed-extend"):
+        for threads in (1, 2, 4):
+            pair = (read(root / kind / base_label / f"t{threads}-fork-1.json"),
+                    read(root / kind / "head" / f"t{threads}-fork-1.json"))
+            if all(pair):
+                cells[f"{kind} t{threads}"] = pair
+    for scale in ("sf0.1", "sf1"):
+        for threads in (1, 2, 4):
+            pair = (read(root / "ldbc" / scale / base_label / f"t{threads}-fork-1.json"),
+                    read(root / "ldbc" / scale / "head" / f"t{threads}-fork-1.json"))
+            if all(pair):
+                cells[f"ldbc {scale} t{threads}"] = pair
+    if not cells:
+        return None
+    report_cells = {}
+    for label, (base_doc, head_doc) in cells.items():
+        compared = base.ratio(base_doc, head_doc)
+        base_entries, head_entries = ok_entries(base_doc), ok_entries(head_doc)
+        differ = sorted(name for name in set(base_entries) | set(head_entries)
+                        if name not in base_entries or name not in head_entries
+                        or (base_entries[name].get("rows"),
+                            base_entries[name].get("unorderedChecksum"))
+                        != (head_entries[name].get("rows"),
+                            head_entries[name].get("unorderedChecksum")))
+        report_cells[label] = {
+            "queries": compared["queries"], "geomean": compared["geomean"],
+            "slowest": sorted(compared["perQuery"].items(), key=lambda item: -item[1])[:5],
+            "resultsDiffer": differ, "windowsDiffer": compared["windowsDiffer"]}
+        if label.startswith("fanout "):
+            native = read(root / "fanout" / "native" / f"t{label[-1]}-fork-1.json")
+            native_medians = base.medians(native) if native else {}
+            for name, ratio in compared["perQuery"].items():
+                per_query[f"{name} {label.split()[1]}"] = {
+                    "headOverBase": ratio,
+                    "headOverNative": (base.medians(head_doc).get(name, 0)
+                                       / native_medians[name]) if native_medians.get(name) else None}
+    fixed = [item["headOverBase"] for name, item in per_query.items()
+             if name.startswith(GATE_129_BUCKETS)]
+    checks = {"perNodeHalved": bool(fixed) and max(fixed) <= GATE_129_PER_NODE,
+              "sameResults": not any(cell["resultsDiffer"] for cell in report_cells.values()),
+              "ldbcNotSlower": all(cell["geomean"] is not None
+                                   and cell["geomean"] <= GATE_126_NOISE
+                                   for label, cell in report_cells.items()
+                                   if label.startswith("ldbc "))}
+    return {"accepted": all(checks.values()), "checks": checks, "perQuery": per_query,
+            "cells": report_cells}
+
+
+def gate_129_2(out: Path) -> dict | None:
+    """Gate 129.2 (design D2): gate-129's table against the 129 tree; accepted when the fan-out
+    ladder at one worker is at most GATE_129_2_LADDER of the base and nothing is slower."""
+    result = gate_129(out, "gate-129-2", "base129")
+    if result is None:
+        return None
+    ladder = result["cells"].get("fanout t1", {}).get("geomean")
+    checks = {"ladderFaster": ladder is not None and ladder <= GATE_129_2_LADDER,
+              "noCellSlower": all(cell["geomean"] is not None
+                                  and cell["geomean"] <= GATE_126_NOISE
+                                  for cell in result["cells"].values()),
+              "sameResults": result["checks"]["sameResults"]}
+    return {**result, "accepted": all(checks.values()), "checks": checks}
+
+
+def gate_129_3(out: Path) -> dict | None:
+    """Gate 129.3 (design D4): HEAD over the 129.2 tree per LDBC cell, and every query whose plan
+    gains a secondary index scan faster at SF1."""
+    base_label = next(iter(GATE_129_3_TREES))
+    root = out / "gate-129-3"
+    cells = {}
+    indexed = {}
+    for scale in ("sf1", "sf0.1"):
+        for threads in (1, 4):
+            pair = (read(root / scale / base_label / f"t{threads}-fork-1.json"),
+                    read(root / scale / "head" / f"t{threads}-fork-1.json"))
+            if not all(pair):
+                continue
+            compared = base.ratio(*pair)
+            base_entries, head_entries = ok_entries(pair[0]), ok_entries(pair[1])
+            differ = sorted(name for name in set(base_entries) | set(head_entries)
+                            if name not in base_entries or name not in head_entries
+                            or (base_entries[name].get("rows"),
+                                base_entries[name].get("unorderedChecksum"))
+                            != (head_entries[name].get("rows"),
+                                head_entries[name].get("unorderedChecksum")))
+            cells[f"{scale} t{threads}"] = {
+                "queries": compared["queries"], "geomean": compared["geomean"],
+                "slowest": sorted(compared["perQuery"].items(), key=lambda item: -item[1])[:5],
+                "resultsDiffer": differ, "windowsDiffer": compared["windowsDiffer"]}
+            if scale == "sf1":
+                for name in GATE_129_3_INDEXED:
+                    if name in compared["perQuery"]:
+                        indexed[f"{name} t{threads}"] = compared["perQuery"][name]
+    if not cells:
+        return None
+    checks = {"indexedFaster": bool(indexed) and all(ratio < 1.0 for ratio in indexed.values()),
+              "sameResults": not any(cell["resultsDiffer"] for cell in cells.values()),
+              "noGeomeanSlower": all(cell["geomean"] is not None
+                                     and cell["geomean"] <= GATE_126_NOISE
+                                     for cell in cells.values())}
+    return {"accepted": all(checks.values()), "checks": checks, "indexed": indexed,
+            "cells": cells}
+
+
+def gate_129_lines(gate: dict | None, heading: str, number) -> list[str]:
+    """The markdown section of a gate-129 family report, or nothing when it did not run."""
+    if not gate:
+        return []
+    lines = ["", f"## {heading}", "", f"Accepted: {gate['accepted']} {gate['checks']}", "",
+             "| Fan-out query | HEAD / base | HEAD / native |", "|---|---:|---:|"]
+    for label, item in gate["perQuery"].items():
+        lines.append(f"| {label} | {number(item['headOverBase'], 3)} | "
+                     f"{number(item['headOverNative'], 2)} |")
+    lines += ["", "| Cell | Queries | HEAD / base | Slowest | Results differ |",
+              "|---|---:|---:|---|---|"]
+    for label, cell in gate["cells"].items():
+        slowest = ", ".join(f"{name} {ratio:.2f}" for name, ratio in cell["slowest"])
+        lines.append(f"| {label} | {cell['queries']} | {number(cell['geomean'], 3)} | "
+                     f"{slowest} | {', '.join(cell['resultsDiffer']) or '-'} |")
+    return lines
+
+
+def window_flags(value, path: str = "") -> list[tuple[str, list[str]]]:
+    """Every pair in a report whose two cells used different windows: (its path in the report,
+    the differing settings)."""
+    found = []
+    if isinstance(value, dict):
+        if value.get("windowsDiffer"):
+            found.append((path, value["windowsDiffer"]))
+        for key, item in value.items():
+            found += window_flags(item, f"{path} / {key}" if path else str(key))
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            found += window_flags(item, f"{path} [{index}]")
+    return found
 
 
 def markdown(result: dict) -> str:
@@ -1837,6 +2505,9 @@ def markdown(result: dict) -> str:
                      f"{number(evidence['fixedShare'])} | {split_text} | "
                      f"{number(evidence['heapBytesPerExecution'], 0)} | "
                      f"{evidence['unexplainedNanos'] or '-'} |")
+    lines += ["", "## Pairs with different windows (their ratios are not comparable)", ""]
+    flagged = window_flags(result)
+    lines += [f"- {path}: {', '.join(keys)}" for path, keys in flagged] or ["None."]
     lines += ["", "## Hypothesis families", ""]
     for family, table in result["families"].items():
         lines += [f"### {family}", "", "```json", json.dumps(table, indent=1, sort_keys=True,
@@ -1903,6 +2574,52 @@ def markdown(result: dict) -> str:
         for cell, row in gate13["load"].items():
             lines.append(f"| {cell} | {number(row.get(base_label), 1)} | "
                          f"{number(row.get('head'), 1)} | {number(row.get('headOverBase'), 3)} |")
+    gate126 = result.get("gate126")
+    if gate126:
+        lines += ["", "## Gate 126", "", f"Accepted: {gate126['accepted']} {gate126['checks']}",
+                  "", "| Cell | Queries | HEAD / base | q20 | Slowest | Results differ |",
+                  "|---|---:|---:|---:|---|---|"]
+        for label, cell in gate126["cells"].items():
+            slowest = ", ".join(f"{name} {ratio:.2f}" for name, ratio in cell["slowest"])
+            lines.append(f"| {label} | {cell['queries']} | {number(cell['geomean'], 3)} | "
+                         f"{number(cell['q20'], 3)} | {slowest} | "
+                         f"{', '.join(cell['resultsDiffer']) or '-'} |")
+    gate127 = result.get("gate127")
+    if gate127:
+        lines += ["", "## Gate 127", "", f"Accepted: {gate127['accepted']} {gate127['checks']}",
+                  "", "| Fixed query | HEAD / base per row | Basis |", "|---|---:|---|"]
+        for label, item in gate127["perRow"].items():
+            lines.append(f"| {label} | {number(item['ratio'], 3)} | {item['basis']} |")
+        lines += ["", "| Cell | Queries | HEAD / base | Slowest | Results differ |",
+                  "|---|---:|---:|---|---|"]
+        for label, cell in gate127["cells"].items():
+            slowest = ", ".join(f"{name} {ratio:.2f}" for name, ratio in cell["slowest"])
+            lines.append(f"| {label} | {cell['queries']} | {number(cell['geomean'], 3)} | "
+                         f"{slowest} | {', '.join(cell['resultsDiffer']) or '-'} |")
+    gate128 = result.get("gate128")
+    if gate128:
+        lines += ["", "## Gate 128", "", f"Accepted: {gate128['accepted']} {gate128['checks']}",
+                  "", "| Cell | Queries | HEAD / base | Slowest | Results differ |",
+                  "|---|---:|---:|---|---|"]
+        for label, cell in gate128["cells"].items():
+            slowest = ", ".join(f"{name} {ratio:.2f}" for name, ratio in cell["slowest"])
+            lines.append(f"| {label} | {cell['queries']} | {number(cell['geomean'], 3)} | "
+                         f"{slowest} | {', '.join(cell['resultsDiffer']) or '-'} |")
+    for key, heading in (("gate129", "Gate 129"), ("gate129_2", "Gate 129.2")):
+        lines += gate_129_lines(result.get(key), heading, number)
+    gate129_3 = result.get("gate129_3")
+    if gate129_3:
+        lines += ["", "## Gate 129.3", "",
+                  f"Accepted: {gate129_3['accepted']} {gate129_3['checks']}", "",
+                  "| Indexed query at SF1 | HEAD / base |", "|---|---:|"]
+        for label, ratio in gate129_3["indexed"].items():
+            lines.append(f"| {label} | {number(ratio, 3)} |")
+        lines += ["", "| Cell | Queries | HEAD / base | Slowest | Results differ |",
+                  "|---|---:|---:|---|---|"]
+        for label, cell in gate129_3["cells"].items():
+            slowest = ", ".join(f"{name} {ratio:.2f}" for name, ratio in cell["slowest"])
+            lines.append(f"| {label} | {cell['queries']} | {number(cell['geomean'], 3)} | "
+                         f"{slowest} | {', '.join(cell['resultsDiffer']) or '-'} |")
     gate14 = result.get("gate14")
     if gate14:
         lines += ["", "## Gate 124.14", "",
@@ -2037,6 +2754,11 @@ def report_self_test() -> list[str]:
             return [f"checkpoint2 report: fails on the fixture tree: "
                     f"{type(failure).__name__}: {failure}"]
         problems += idle_self_test(Path(directory) / "idle")
+        problems += gate_126_self_test(Path(directory) / "gate-126")
+        problems += gate_127_self_test(Path(directory) / "gate-127")
+        problems += gate_128_self_test(Path(directory) / "gate-128")
+        problems += gate_129_self_test(Path(directory) / "gate-129")
+        problems += gate_129_3_self_test(Path(directory) / "gate-129-3")
     gap = result["gaps"].get("LDBC sf0.1 interpreted t1") or {}
     expect(abs((gap.get("geomeanGap") or 0) - math.sqrt(8)) < 1e-9, f"gap {gap}")
     decomposition = result["families"]["FC1"]["costDecomposition"]["q01"]
@@ -2117,6 +2839,139 @@ def report_self_test() -> list[str]:
                     "## Gate 124.13", "## Gate 124.14"):
         expect(heading in text, f"the markdown has no {heading} section")
     return problems
+
+
+def gate_126_self_test(root: Path) -> list[str]:
+    """Gate 126's table over a fixture: q20 halved at SF1, the geomeans within the noise rule."""
+    def doc(**medians):
+        return {"schema": "ladybug4j.benchmark-result/1", "queries": [
+            {"name": name, "status": "ok", "warm": {"medianNanos": median}}
+            for name, median in medians.items()]}
+
+    for threads in (1, 4):
+        for label, q20 in (("base125", 100), ("head", 40)):
+            path = root / "gate-126-ldbc" / "sf1" / label / f"t{threads}-fork-1.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(doc(q01=100, q20=q20)))
+    result = gate_126(root)
+    if not result or not result["accepted"] or len(result["cells"]) != 2 \
+            or abs(result["cells"]["gate-126-ldbc sf1 t1"]["q20"] - 0.4) > 1e-9:
+        return [f"gate-126 report: {result}"]
+    # A query that failed in HEAD only is a result difference.
+    path = root / "gate-126-ldbc" / "sf1" / "head" / "t4-fork-1.json"
+    path.write_text(json.dumps(doc(q20=40)))
+    failed = gate_126(root)
+    if failed["accepted"] or failed["cells"]["gate-126-ldbc sf1 t4"]["resultsDiffer"] != ["q01"]:
+        return [f"gate-126 report: a query missing in HEAD is accepted: {failed}"]
+    return []
+
+
+def gate_127_self_test(root: Path) -> list[str]:
+    """Gate 127's per-row ratios over a fixture: from both scales, and from SF1 alone."""
+    def doc(**medians):
+        return {"schema": "ladybug4j.benchmark-result/1", "queries": [
+            {"name": name, "status": "ok", "warm": {"medianNanos": median}}
+            for name, median in medians.items()]}
+
+    for threads in (1, 4):
+        for scale, label, q17, q03 in (("sf1", "base126", 1000, 100), ("sf1", "head", 550, 60),
+                                       ("sf0.1", "base126", 100, 10), ("sf0.1", "head", 100, 10)):
+            path = root / "gate-127" / scale / label / f"t{threads}-fork-1.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(doc(q01=100, q17=q17, q03=q03)))
+    result = gate_127(root)
+    # q17: (550 - 100) / (1000 - 100) = 0.5; q03: (60 - 10) / (100 - 10) = 0.556.
+    if not result or result["accepted"] or result["checks"] != {
+            "fixedHalved": False, "sameResults": True, "noGeomeanSlower": True} \
+            or abs(result["perRow"]["q17 t1"]["ratio"] - 0.5) > 1e-9 \
+            or result["perRow"]["q03 t4"]["basis"] != "perRow":
+        return [f"gate-127 report: {result}"]
+    for threads in (1, 4):
+        (root / "gate-127" / "sf0.1" / "head" / f"t{threads}-fork-1.json").unlink()
+    alone = gate_127(root)
+    if alone["perRow"]["q17 t4"] != {"ratio": 0.55, "basis": "sf1Median"}:
+        return [f"gate-127 report without SF0.1: {alone}"]
+    return []
+
+
+def gate_128_self_test(root: Path) -> list[str]:
+    """Gate 128's checks over a fixture: typed within 5 % of 124.10, LDBC within the noise rule,
+    and the 64 k variant reported against HEAD without entering the checks."""
+    def doc(**medians):
+        return {"schema": "ladybug4j.benchmark-result/1", "queries": [
+            {"name": name, "status": "ok", "warm": {"medianNanos": median}}
+            for name, median in medians.items()]}
+
+    files = {"typed/base1210/t4-fork-1.json": doc(a=100, b=100),
+             "typed/head/t4-fork-1.json": doc(a=104, b=104),
+             "fanout/base1210/t4-fork-1.json": doc(a=100),
+             "fanout/head/t4-fork-1.json": doc(a=90),
+             "default/sf0.1/base127/t4-fork-1.json": doc(q01=100),
+             "default/sf0.1/head/t4-fork-1.json": doc(q01=102),
+             "default/sf0.1/head-w64k/t4-fork-1.json": doc(q01=200)}
+    for name, content in files.items():
+        (root / "gate-128" / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / "gate-128" / name).write_text(json.dumps(content))
+    result = gate_128(root)
+    if not result or not result["accepted"] or \
+            abs(result["cells"]["w64k default sf0.1 t4"]["geomean"] - 200 / 102) > 1e-9:
+        return [f"gate-128 report: {result}"]
+    (root / "gate-128" / "typed/head/t4-fork-1.json").write_text(json.dumps(doc(a=110, b=110)))
+    if gate_128(root)["checks"]["typedWithin"]:
+        return ["gate-128 report: typed 10 % slower than 124.10 is accepted"]
+    return []
+
+
+def gate_129_self_test(root: Path) -> list[str]:
+    """Gate 129's checks over a fixture: a degree-1 query halved passes, a degree-1024 query is
+    reported only, and a degree-4 query at 0.6 fails."""
+    def doc(**medians):
+        return {"schema": "ladybug4j.benchmark-result/1", "queries": [
+            {"name": name.replace("_", "-"), "status": "ok", "warm": {"medianNanos": median}}
+            for name, median in medians.items()]}
+
+    files = {"fanout/base128/t1-fork-1.json": doc(d0001_count=100, d1024_count=100),
+             "fanout/head/t1-fork-1.json": doc(d0001_count=40, d1024_count=90),
+             "fanout/native/t1-fork-1.json": doc(d0001_count=20, d1024_count=10),
+             "ldbc/sf0.1/base128/t4-fork-1.json": doc(q01=100),
+             "ldbc/sf0.1/head/t4-fork-1.json": doc(q01=101)}
+    for name, content in files.items():
+        (root / "gate-129" / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / "gate-129" / name).write_text(json.dumps(content))
+    result = gate_129(root)
+    if not result or not result["accepted"] \
+            or abs(result["perQuery"]["d0001-count t1"]["headOverNative"] - 2.0) > 1e-9:
+        return [f"gate-129 report: {result}"]
+    files["fanout/base128/t1-fork-1.json"] = doc(d0001_count=100, d0004_count=100)
+    files["fanout/head/t1-fork-1.json"] = doc(d0001_count=40, d0004_count=60)
+    for name in ("fanout/base128/t1-fork-1.json", "fanout/head/t1-fork-1.json"):
+        (root / "gate-129" / name).write_text(json.dumps(files[name]))
+    if gate_129(root)["checks"]["perNodeHalved"]:
+        return ["gate-129 report: a degree-4 query at 0.6 of the base is accepted"]
+    return []
+
+
+def gate_129_3_self_test(root: Path) -> list[str]:
+    """Gate 129.3's checks over a fixture: an indexed query faster and the rest within the noise
+    rule pass; an indexed query no faster fails."""
+    def doc(**medians):
+        return {"schema": "ladybug4j.benchmark-result/1", "queries": [
+            {"name": name, "status": "ok", "warm": {"medianNanos": median}}
+            for name, median in medians.items()]}
+
+    for threads in (1, 4):
+        for label, q29 in (("base1292", 100), ("head", 20)):
+            path = root / "gate-129-3" / "sf1" / label / f"t{threads}-fork-1.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(doc(q05=100, q29=q29)))
+    result = gate_129_3(root)
+    if not result or not result["accepted"] or abs(result["indexed"]["q29 t4"] - 0.2) > 1e-9:
+        return [f"gate-129-3 report: {result}"]
+    path = root / "gate-129-3" / "sf1" / "head" / "t1-fork-1.json"
+    path.write_text(json.dumps(doc(q05=100, q29=100)))
+    if gate_129_3(root)["checks"]["indexedFaster"]:
+        return ["gate-129-3 report: an indexed query no faster is accepted"]
+    return []
 
 
 def idle_self_test(root: Path) -> list[str]:

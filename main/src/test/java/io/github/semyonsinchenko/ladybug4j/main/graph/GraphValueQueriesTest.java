@@ -57,6 +57,7 @@ import io.github.semyonsinchenko.ladybug4j.storage.NodeTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.storage.ScanMetrics;
+import io.github.semyonsinchenko.ladybug4j.storage.ScanRowFilter;
 import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
 import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
 import java.util.ArrayList;
@@ -759,7 +760,7 @@ class GraphValueQueriesTest {
               governor,
               scope,
               // One morsel per worker, so two threads fan the small build out to two workers.
-              ExecutionOptions.withThreads(threads).withMinMorselsPerWorker(1));
+              ExecutionOptions.withThreads(threads).withRowsPerWorker(1));
       published.set(context);
       try {
         ResultBatches.execute(scheduler, plan, context).close();
@@ -1020,9 +1021,11 @@ class GraphValueQueriesTest {
         List<Integer> columnIds,
         Map<Integer, ColumnPredicateSet> predicates,
         SemiMask semiMask,
+        ScanRowFilter rowFilter,
         MemoryGovernor governor,
         MemoryScope scope) {
-      NodeTableScan scan = table.scan(snapshot, columnIds, predicates, semiMask, governor, scope);
+      NodeTableScan scan =
+          table.scan(snapshot, columnIds, predicates, semiMask, rowFilter, governor, scope);
       return new NodeTableScan() {
         @Override
         public List<VectorLayout> vectorLayouts() {
@@ -1043,6 +1046,11 @@ class GraphValueQueriesTest {
         public boolean next(DataChunk output) {
           onBatch.run();
           return scan.next(output);
+        }
+
+        @Override
+        public boolean lookup(long offset, DataChunk output) {
+          return scan.lookup(offset, output);
         }
 
         @Override

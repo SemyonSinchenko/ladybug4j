@@ -169,7 +169,7 @@ class PackedChildSlicesTest {
   }
 
   @Test
-  void consistencyCheckRejectsMutatedOffsetsAndStaleChildCounts() {
+  void consistencyCheckRejectsUnpublishedWriterChangesAndStaleChildCounts() {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       PackedChildSlices slices =
@@ -178,8 +178,12 @@ class PackedChildSlicesTest {
       slices.validateConsistency(2);
       assertThrows(IllegalStateException.class, () -> slices.validateConsistency(1));
 
-      // Offsets rewritten behind the descriptor's back fail the re-check at publication.
-      slices.prefixOffsets().setAtIndex(NativeLayouts.LE_LONG, 2, 5L);
+      // Readers cannot rewrite published offsets: their view is read-only.
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> slices.prefixOffsets().setAtIndex(NativeLayouts.LE_LONG, 2, 5L));
+      // A writer change not published again fails the re-check at publication.
+      slices.writeOffset(2, 5L);
       assertThrows(IllegalStateException.class, () -> slices.validateConsistency(2));
       slices.close();
       assertThrows(IllegalStateException.class, () -> slices.parentChildStart(0));

@@ -233,10 +233,7 @@ public final class OptimizerContracts {
               "constant-SUM count",
               "second-run degree top-k");
       case "FilterPushDownOptimizer" ->
-          List.of(
-              "cross-product-to-hash-join conversion",
-              "primary-key range scan",
-              "secondary index scan");
+          List.of("cross-product-to-hash-join conversion", "primary-key range scan");
       case "ProjectionPushDownOptimizer" ->
           List.of("accumulate pruning", "order-by pruning", "intersect-build pruning");
       case "HashJoinSIPOptimizer" -> List.of("probe-to-build limit variant", "path masks");

@@ -746,3 +746,10 @@ Obtaining a view of a scalar batch vector (one owned by a chunk state) in steady
 #### Scenario: View after a mutation
 - **WHEN** a vector's count or buffers change after a view was obtained
 - **THEN** the next view reflects the change and the checks run again
+
+### Requirement: Hot loops without per-access memory checks
+The inner loops of storage decode, validity reads, and string and comparison kernels SHALL validate their segments once per batch or page and SHALL compile without a per-element liveness, bounds, alignment or read-only check inside the loop, shown by a recorded compiled-code analysis of each loop.
+
+#### Scenario: Profiled hot loop
+- **WHEN** an LDBC query whose profile is dominated by one of these loops runs in steady state
+- **THEN** memory-check leaf frames (session, bounds, alignment and read-only checks, offset computation, byte reads), not counting bulk copies, are at most 10 % of its execution samples

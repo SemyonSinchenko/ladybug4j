@@ -76,7 +76,7 @@ class NodeScanSparseDictionaryTest {
   }
 
   private static SemiMask mask(NodeTable table, List<Integer> rows) {
-    SemiMask mask = SemiMask.create(table.cardinality() - 1);
+    SemiMask mask = TestSemiMasks.create(table.cardinality() - 1);
     for (int row : rows) {
       mask.mask(row);
     }
@@ -86,7 +86,13 @@ class NodeScanSparseDictionaryTest {
 
   private NodeTableScanState scan(NodeTable table, SemiMask mask) {
     return table.scan(
-        table.file().acquireReadSnapshot(), List.of(0), new HashMap<>(), mask, governor, scope);
+        table.file().acquireReadSnapshot(),
+        List.of(0),
+        new HashMap<>(),
+        mask,
+        null,
+        governor,
+        scope);
   }
 
   private DataChunk chunkFor(NodeTableScanState scan) {

@@ -81,7 +81,7 @@ class StructScanFixtureTest {
     List<List<Object>> expected = expectedRows();
     try (NodeScanFixtures.Opened opened = NodeScanFixtures.open(DB, "S")) {
       NodeTable table = opened.table();
-      SemiMask mask = SemiMask.create(3000);
+      SemiMask mask = TestSemiMasks.create(3000);
       List<Integer> selected = new ArrayList<>();
       for (int id = 0; id < 3000; id += 1 + id % 5) {
         mask.mask(id);
@@ -373,7 +373,7 @@ class StructScanFixtureTest {
   private static void assertCorruptTagFailsASemiMaskedMorselBeforeAnyUnionWrite(
       NodeScanFixtures.Opened opened, int columnId) {
     NodeTable table = opened.table();
-    SemiMask mask = SemiMask.create(3000);
+    SemiMask mask = TestSemiMasks.create(3000);
     int before = 0;
     for (int id = 0; id < 3000; id += 2) {
       mask.mask(id);

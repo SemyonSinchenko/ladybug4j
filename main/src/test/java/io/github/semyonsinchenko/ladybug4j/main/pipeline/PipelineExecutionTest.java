@@ -657,8 +657,9 @@ class PipelineExecutionTest {
    */
   @ParameterizedTest
   @CsvSource({
-    "'MATCH (n:%s) WHERE n.id < n.id RETURN n.id', 4",
-    "'MATCH (n:%s) WHERE n.id >= n.id AND n.id < n.id RETURN n.id', 4",
+    // `n.id + 1` may overflow, so these conjuncts stay filters and never become scan predicates.
+    "'MATCH (n:%s) WHERE n.id + 1 < n.id RETURN n.id', 4",
+    "'MATCH (n:%s) WHERE n.id + 1 >= n.id AND n.id + 1 < n.id RETURN n.id', 4",
     "'MATCH (n:%s) RETURN n.id SKIP 1000000 LIMIT 1', 6"
   })
   void steadyStateBatchesStayWithinTheShellBudget(String shape, int operators) {
@@ -672,7 +673,7 @@ class PipelineExecutionTest {
       long batches =
           many.run().profile().get(QueryProfile.Metric.BATCHES, scanLarge)
               - few.run().profile().get(QueryProfile.Metric.BATCHES, scanSmall);
-      assertTrue(batches >= 60, "batches " + batches);
+      assertTrue(batches >= 60, "batches " + batches + "\n" + large.explain());
       long perBatch = Math.max(0, (many.workerBytes() - few.workerBytes()) / batches);
       long budget = operators * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
       assertTrue(
@@ -689,6 +690,47 @@ class PipelineExecutionTest {
           many.ownersAllocated(),
           shape + ": native allocations must not grow with the batch count");
     }
+  }
+
+  /**
+   * Scan-predicate steady state (change 126): a scan whose predicate rejects every row emits no
+   * batch, so the per-batch heap allocation is differenced over the scanned 2048-row batches of a
+   * small and a large table; it stays within the scan's shell constant, and no native buffer is
+   * allocated per batch.
+   */
+  @Test
+  void scanPredicateBatchesStayWithinTheShellBudget() {
+    try (PipelineFixture fixture = PipelineFixture.open(csrDatabase())) {
+      String shape = "MATCH (n:%s) WHERE n.id < 0 AND n.id > 0 RETURN n.id";
+      PhysicalPlan small = fixture.map(shape.formatted("person"));
+      PhysicalPlan large = fixture.map(shape.formatted("bulk"));
+      assertTrue(large.explain().contains("scanPredicates="), "the predicates run in the scan");
+      long smallBatches = scannedBatches(fixture, "person");
+      long largeBatches = scannedBatches(fixture, "bulk");
+      PipelineFixture.Measured few = fixture.measure(small, 5);
+      PipelineFixture.Measured many = fixture.measure(large, 5);
+      assertTrue(many.run().rows().isEmpty(), "no row passes");
+      long batches = largeBatches - smallBatches;
+      assertTrue(batches >= 60, "batches " + batches);
+      long perBatch = Math.max(0, (many.workerBytes() - few.workerBytes()) / batches);
+      long budget = OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
+      assertTrue(
+          perBatch <= budget,
+          perBatch + " heap bytes per scanned batch, budget " + budget + "\n" + large.explain());
+      assertEquals(
+          few.ownersAllocated(),
+          many.ownersAllocated(),
+          "native allocations must not grow with the batch count");
+    }
+  }
+
+  /** The batches an unfiltered scan of {@code table} emits. */
+  private static long scannedBatches(PipelineFixture fixture, String table) {
+    PhysicalPlan plan = fixture.map("MATCH (n:%s) RETURN n.id".formatted(table));
+    PipelineFixture.Measured run = fixture.measure(plan, 1);
+    return run.run()
+        .profile()
+        .get(QueryProfile.Metric.BATCHES, first(plan, PhysicalOperatorType.SCAN_NODE_TABLE).id());
   }
 
   /**

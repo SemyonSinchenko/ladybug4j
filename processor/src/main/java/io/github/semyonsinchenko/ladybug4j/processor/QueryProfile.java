@@ -95,6 +95,11 @@ public final class QueryProfile {
     MASK_ROWS_FILTERED,
     /** Neighbors a semi mask removed from an extension. */
     MASK_EDGES_FILTERED,
+    /**
+     * Rows a scan's pushed predicates removed: zone-map segment drops and scan predicates (change
+     * 126).
+     */
+    PREDICATE_ROWS_DROPPED,
     /** Factorized tuples an aggregate sink consumed, multiplicity included. */
     AGGREGATE_INPUT_ROWS,
     /** Entries an aggregate sink stored: one per group, worker, and directory run. */
@@ -131,12 +136,10 @@ public final class QueryProfile {
     /** Sort rows a top-k sink's boundary filter rejected before storing them. */
     TOP_K_BOUNDARY_REJECTED,
     /**
-     * Checkpoint fingerprint validations of the execution: at snapshot acquisition, before each
-     * published result batch, and before end-of-stream; under the root collector.
+     * Checkpoint fingerprint validations of the execution: one, at snapshot acquisition, under the
+     * root collector. No validation runs while the execution reads.
      */
     FINGERPRINT_VALIDATIONS,
-    /** Validations that found the database file changed since open; under the root collector. */
-    FINGERPRINT_MISMATCHES,
     /**
      * Early completions of the operator's pipeline: a limit that passed its last row, or a capped
      * distinct sink that reached its cap. At most one per operator and execution, under the

@@ -65,6 +65,8 @@ final class ListColumn {
   private final Part[] parts;
   private final DecodeScratch scratch;
   private final ScanMetrics metrics;
+  // The scan's page pins, which the shared row segments read through (change 130.1).
+  private final PagePins frames;
   private final Range run = new Range();
   // A table column's per-level descendant element totals of one morsel's preflight; else null.
   private final long[] descendants;
@@ -84,7 +86,8 @@ final class ListColumn {
       int depth,
       Part[] parts,
       DecodeScratch scratch,
-      ScanMetrics metrics) {
+      ScanMetrics metrics,
+      PagePins frames) {
     this.location = location;
     this.layout = layout;
     this.arraySize = arraySize;
@@ -92,6 +95,7 @@ final class ListColumn {
     this.parts = parts;
     this.scratch = scratch;
     this.metrics = metrics;
+    this.frames = frames;
     this.descendants = depth == 0 ? new long[STRING_BYTES + 1] : null;
     run.parts0InPlace = parts.length > 0 && parts[0].elements().decodesInPlace();
   }
@@ -186,7 +190,8 @@ final class ListColumn {
         depth,
         parts.toArray(new Part[0]),
         scratch,
-        metrics);
+        metrics,
+        frames);
   }
 
   private static StorageMetadata.ColumnChunk single(
@@ -300,7 +305,8 @@ final class ListColumn {
       part.sizes().decodeTo(local, run, sizes, (long) row * 4, 4);
       part.ends().decodeTo(local, run, ends, (long) row * 8, 8);
       if (part.rows().hasNulls()) {
-        anyNull |= part.rows().decodeNulls(local, run, validity, validityBase + row);
+        anyNull |=
+            part.rows().decodeNulls(frames, metrics, local, run, validity, validityBase + row);
       }
       row = runEnd;
     }

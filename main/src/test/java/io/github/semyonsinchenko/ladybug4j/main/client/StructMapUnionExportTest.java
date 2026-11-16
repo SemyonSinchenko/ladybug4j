@@ -74,8 +74,7 @@ class StructMapUnionExportTest {
     DatabaseOptions options = TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20));
     // One morsel per worker: two workers stream the small fixture in several batches.
     database =
-        Database.open(
-            STRUCT_DB, options.withExecution(options.execution().withMinMorselsPerWorker(1)));
+        Database.open(STRUCT_DB, options.withExecution(options.execution().withRowsPerWorker(1)));
   }
 
   @AfterEach

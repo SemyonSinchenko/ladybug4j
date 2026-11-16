@@ -53,6 +53,9 @@ class FormatReadOnlyArchitectureTest {
   void nativeFileOpensReadOnlyAndLinksNoWritingCall() throws IOException {
     String source = find(Path.of("src", "main", "java"), "NativeFile.java");
     assertTrue(source.contains("O_RDONLY | O_CLOEXEC"), "NativeFile opens read-only");
+    assertTrue(
+        source.contains("setLock(F_RDLCK)") && source.contains("setLock(F_UNLCK)"),
+        "NativeFile takes only shared record locks and releases them");
     for (String token :
         List.of(
             "O_WRONLY",
@@ -65,7 +68,9 @@ class FormatReadOnlyArchitectureTest {
             "\"ftruncate\"",
             "\"unlink\"",
             "\"mmap\"",
-            "\"fcntl\"",
+            // Record locks are shared only (change 131.1, exclusive reads): never a write lock.
+            "F_WRLCK",
+            "F_SETLKW",
             "address()",
             "Unsafe")) {
       assertTrue(!source.contains(token), "NativeFile references forbidden API: " + token);

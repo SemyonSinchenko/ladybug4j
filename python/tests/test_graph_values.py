@@ -25,6 +25,7 @@ import pytest
 from textual.app import App, ComposeResult
 
 import ladybug4j
+from _fanned_out import FannedOutDatabase
 from conftest import REPOSITORY, client_results
 from ladybug4j import _bridge, _output, _values
 from ladybug4j.tui import grid as grid_module
@@ -52,6 +53,16 @@ def captured(label: str) -> tuple[str, list[list[str | None]]]:
 def graph(jvm):
     with ladybug4j.Database(GRAPH_DB) as database:
         yield database
+
+
+@pytest.fixture(scope="module")
+def fanned_graph(jvm):
+    """The graph-values fixture with one row per worker, so its 2500 P values stream in several batches."""
+    fanned = FannedOutDatabase(GRAPH_DB)
+    try:
+        yield fanned.database
+    finally:
+        fanned.close()
 
 
 def baselines(database) -> tuple[int, int]:
@@ -625,11 +636,12 @@ def test_value_arrays_released_only_by_garbage_collection(graph, query):
         assert baselines(graph) == baseline
 
 
-# Without ORDER BY the 2500 P values stream in several result batches.
+# Without ORDER BY, and with several workers, the 2500 P values stream in several result batches.
 STREAMED_NODES = "MATCH (n:P) RETURN n"
 
 
-def test_cancelling_a_value_stream_mid_stream_keeps_its_read_arrays(graph):
+def test_cancelling_a_value_stream_mid_stream_keeps_its_read_arrays(fanned_graph):
+    graph = fanned_graph
     _, rows = captured("node-p")
     native = {row[0] for row in rows}
     baseline = baselines(graph)

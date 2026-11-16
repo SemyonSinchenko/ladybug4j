@@ -2356,7 +2356,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-optimizer-pass-filter-push-down-optimizer",
         "ownership": [],
-        "supportedScope": "pushes through filters, cross products other than optional ones, and extensions; estimate-ordered re-application; primary-key scans by index mode; zone-map hints; placeholder sub-rules: cross-product-to-hash-join conversion, primary-key range scan, secondary index scan"
+        "supportedScope": "pushes through filters, cross products other than optional ones, and extensions; estimate-ordered re-application; primary-key scans by index mode; zone-map hints; placeholder sub-rules: cross-product-to-hash-join conversion, primary-key range scan"
       },
       {
         "area": "optimizer",
@@ -3104,7 +3104,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-planner-scan-node-table-type",
         "ownership": [],
-        "supportedScope": "native codes; the planner emits SCAN, rewrites choose PRIMARY_KEY_SCAN, SECONDARY_INDEX_SCAN is unsupported"
+        "supportedScope": "native codes; the planner emits SCAN, rewrites choose PRIMARY_KEY_SCAN and SECONDARY_INDEX_SCAN"
       },
       {
         "area": "planner",
@@ -3740,10 +3740,12 @@
       {
         "area": "processor",
         "contract": "SecondaryIndexScan",
-        "status": "PLACEHOLDER",
+        "status": "PARTIAL",
         "diagnosticId": "LBJ-processor-secondary-index-scan",
-        "ownership": [],
-        "supportedScope": ""
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "one-morsel single-table equality scan of a non-primary ART index, native SECONDARY_INDEX_SCAN, emitting every visible row with the key in ascending offset order and reporting the NATIVE or REBUILT mode; range scans and other index types are not mapped (change 129.3)"
       },
       {
         "area": "processor",
@@ -3975,7 +3977,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-storage-database-changed",
         "ownership": [],
-        "supportedScope": "every returned result is a consistent view of the checkpointed state of the main file that open recorded (path identity, size, modification time, and header page); native writers may open, commit, and checkpoint at any time and are never blocked: no lock is taken and the checkpoint sidecar lock files are never read; the first mismatch fails the running query and every later snapshot until the database is reopened. Open waits until the file's last write is at least a racy window old (100 ms, 2 s for whole-second modification times), at most one window; a modification time further than the window in the future (clock skew) is accepted, so a write landing exactly on the skewed timestamp with an unchanged header and size stays a residual risk. Optimistic native transaction writes to the main file, and the header a native read-write session rewrites when it checkpoints on close even without changes, mark the database stale too (spurious refusal, never a mixed result). Same-process native liblbug writers and network filesystems whose attribute caching hides changes are unsupported"
+        "supportedScope": "every query starts on the checkpointed state of the main file that open recorded (path identity, size, modification time, and header page), checked once when the query starts; without exclusiveReads native writers may open, commit, and checkpoint at any time and are never blocked: no lock is taken and the checkpoint sidecar lock files are never read, so a checkpoint while a query runs can mix states in that query's results; with exclusiveReads a running query holds a shared lock on the file, which keeps a native writer that starts during it from opening, and the query falls back to no lock when a writer already holds one; the first mismatch fails that query and every later one until the database is reopened. Open waits until the file's last write is at least a racy window old (100 ms, 2 s for whole-second modification times), at most one window; a modification time further than the window in the future (clock skew) is accepted, so a write landing exactly on the skewed timestamp with an unchanged header and size stays a residual risk. Optimistic native transaction writes to the main file, and the header a native read-write session rewrites when it checkpoints on close even without changes, mark the database stale too (spurious refusal, never a mixed result). Same-process native liblbug writers and network filesystems whose attribute caching hides changes are unsupported"
       },
       {
         "area": "storage",
@@ -4355,6 +4357,16 @@
           "WORKER_LOCAL"
         ],
         "supportedScope": "page pins, page-cache hits, and page reads; pages skipped by reason, groups and segments skipped, bytes read/decompressed/decoded into scratch/copied with reasons, values decoded, rows dropped by visibility, predicates, and neighbor masks, parents served, children emitted, and morsels emitted"
+      },
+      {
+        "area": "storage",
+        "contract": "ScanRowFilter",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-scan-row-filter",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "error-free predicates over projected node and relationship properties, evaluated on the predicate columns first; the other projected columns decode only for the rows that pass, and the filters above re-apply every predicate"
       },
       {
         "area": "storage",

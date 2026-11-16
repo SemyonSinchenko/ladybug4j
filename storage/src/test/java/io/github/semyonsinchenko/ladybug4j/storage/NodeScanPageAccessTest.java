@@ -51,6 +51,7 @@ class NodeScanPageAccessTest {
                   projection,
                   Map.of(),
                   null,
+                  null,
                   governor,
                   scope,
                   pages.size());

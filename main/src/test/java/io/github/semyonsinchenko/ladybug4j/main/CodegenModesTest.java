@@ -56,7 +56,7 @@ class CodegenModesTest {
         midScale(),
         DatabaseOptions.defaults()
             // One morsel per worker, so the mid-scale scans fan out to every thread.
-            .withExecution(ExecutionOptions.withThreads(threads).withMinMorselsPerWorker(1))
+            .withExecution(ExecutionOptions.withThreads(threads).withRowsPerWorker(1))
             .withCodegen(codegen));
   }
 
@@ -463,7 +463,10 @@ class CodegenModesTest {
   @Test
   @Timeout(180)
   void cancellingTheOnlyWaiterDropsTheQueuedCompile() throws Exception {
-    String containsQuery = "MATCH (p:Person) WHERE p.firstName CONTAINS \"a\" RETURN p.ID";
+    // `p.ID + 1` may overflow, so the conjunct stays a filter (no scan predicate, change 126) and
+    // every batch reaches its region.
+    String containsQuery =
+        "MATCH (p:Person) WHERE p.firstName CONTAINS \"a\" OR p.ID + 1 < 0 RETURN p.ID";
     CodegenOptions options = adaptive(1).withCompileThreads(1).withCompileQueueCapacity(2);
     try (Database database = openMidScale(options, 1);
         Connection first = database.connect();

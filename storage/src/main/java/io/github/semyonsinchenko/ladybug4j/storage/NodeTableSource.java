@@ -108,20 +108,39 @@ public interface NodeTableSource {
   long lookupPrimaryKey(ValueVector keys, int position, IndexReadContext context);
 
   /**
+   * Looks up every visible row offset of the secondary key at {@code keys[position]} in the index
+   * {@code indexName}, in ascending offset order, into {@code out} and returns the filled count, at
+   * most {@code maxResults}; {@link IndexReadContext#truncated()} reports a cut-off. A source that
+   * declares no secondary index refuses deterministically (change 129.3).
+   */
+  default int lookupSecondary(
+      String indexName,
+      ValueVector keys,
+      int position,
+      long[] out,
+      int maxResults,
+      IndexReadContext context) {
+    throw new UnsupportedOperationException(tableName() + " has no secondary index " + indexName);
+  }
+
+  /**
    * Opens a scan over {@code columnIds} in output order inside {@code snapshot}. A column id is
    * either a stored column ({@code 0..columnCount-1}), {@link #INTERNAL_ID_COLUMN_ID}, {@link
    * #UNREAD_ID_COLUMN_ID}, or {@link #ABSENT_COLUMN_ID}; duplicates other than absent slots and
    * unknown ids fail before any read. {@code predicates} attaches an optional {@link
    * ColumnPredicateSet} to an output slot (keyed by slot, not column id) as a pruning hint that a
    * source may ignore: a filter above the scan always re-applies it. {@code semiMask} may be {@code
-   * null}. Scratch is allocated through {@code governor} and registered in {@code scope}; the
-   * caller closes the returned scan.
+   * null}. {@code rowFilter} holds scan predicates the source may evaluate before decoding the rest
+   * of the projection ({@link ScanRowFilter}); it may be {@code null} or ignored, as the filters
+   * above re-apply it. Scratch is allocated through {@code governor} and registered in {@code
+   * scope}; the caller closes the returned scan.
    */
   NodeTableScan scan(
       ReadSnapshot snapshot,
       List<Integer> columnIds,
       Map<Integer, ColumnPredicateSet> predicates,
       SemiMask semiMask,
+      ScanRowFilter rowFilter,
       MemoryGovernor governor,
       MemoryScope scope);
 }

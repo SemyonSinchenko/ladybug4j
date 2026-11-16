@@ -1,5 +1,11 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
+import java.lang.foreign.MemorySegment;
+
 /**
  * The node-offset semi mask a scan intersects with, mirroring the native {@code SemiMask} contract
  * of {@code src/include/common/mask.h}: the build side masks node offsets, enables the mask, and
@@ -14,28 +20,49 @@ package io.github.semyonsinchenko.ladybug4j.storage;
  * single-masker/single-scanner pipeline contract. Every read method, {@link #getNumMaskedNodes()}
  * included, writes no field, so scan workers may share an enabled mask.
  *
- * <p>Lifetime: one execution ({@code EXECUTION_GLOBAL}); the scan borrows it read-only.
+ * <p>The words are governed off-heap scratch (change 130, design D2), zeroed at allocation and
+ * registered in the creator's scope, so no heap array is sized by the table.
+ *
+ * <p>Lifetime: one execution ({@code EXECUTION_GLOBAL}); the scan borrows it read-only, and the
+ * creator closes it once, after every reader is done.
  */
-public final class SemiMask {
+public final class SemiMask implements AutoCloseable {
 
-  private final long[] words;
+  private final ScratchBuffers.Allocation allocation;
+  private final MemorySegment words;
+  private final int wordCount;
   private final long maxOffset;
+  private boolean closed;
   private long maskedCount;
   private boolean countCurrent = true;
   private boolean enabled;
 
-  /** A mask over offsets {@code [0, maxOffset]}. */
-  public static SemiMask create(long maxOffset) {
+  /**
+   * A mask over offsets {@code [0, maxOffset]}, its words allocated from {@code governor} in {@code
+   * scope}. On failure nothing stays allocated or reserved.
+   */
+  public static SemiMask create(long maxOffset, MemoryGovernor governor, MemoryScope scope) {
     if (maxOffset < 0) {
       throw new IllegalArgumentException("negative maximum offset: " + maxOffset);
     }
-    int words = (int) ((maxOffset >>> 6) + 1);
-    return new SemiMask(new long[words], maxOffset);
+    int words = Math.toIntExact((maxOffset >>> 6) + 1);
+    return new SemiMask(
+        ScratchBuffers.allocate((long) words * Long.BYTES, governor, scope), words, maxOffset);
   }
 
-  private SemiMask(long[] words, long maxOffset) {
-    this.words = words;
+  private SemiMask(ScratchBuffers.Allocation allocation, int wordCount, long maxOffset) {
+    this.allocation = allocation;
+    this.words = allocation.segment();
+    this.wordCount = wordCount;
     this.maxOffset = maxOffset;
+  }
+
+  private long word(int index) {
+    return words.getAtIndex(NativeLayouts.LE_LONG, index);
+  }
+
+  private void setWord(int index, long value) {
+    words.setAtIndex(NativeLayouts.LE_LONG, index, value);
   }
 
   /** The highest maskable offset. */
@@ -66,7 +93,8 @@ public final class SemiMask {
       throw new IndexOutOfBoundsException(
           "offset " + offset + " outside the mask range [0, " + maxOffset + "]");
     }
-    words[(int) (offset >>> 6)] |= 1L << (offset & 63);
+    int index = (int) (offset >>> 6);
+    setWord(index, word(index) | 1L << (offset & 63));
     countCurrent = false;
   }
 
@@ -88,17 +116,18 @@ public final class SemiMask {
           "mask ranges differ: [0, " + maxOffset + "] and [0, " + other.maxOffset + "]");
     }
     long count = 0;
-    for (int word = 0; word < words.length; word++) {
-      words[word] |= other.words[word];
-      count += Long.bitCount(words[word]);
+    for (int word = 0; word < wordCount; word++) {
+      long merged = word(word) | other.word(word);
+      setWord(word, merged);
+      count += Long.bitCount(merged);
     }
     maskedCount = count;
     countCurrent = true;
   }
 
-  /** The heap bytes of the bitmap words. */
+  /** The off-heap bytes of the bitmap words. */
   public long byteSize() {
-    return (long) words.length * Long.BYTES;
+    return (long) wordCount * Long.BYTES;
   }
 
   /** Whether one offset is masked; an offset above the maximum is not. */
@@ -106,7 +135,7 @@ public final class SemiMask {
     if (offset < 0) {
       throw new IndexOutOfBoundsException("negative offset " + offset);
     }
-    return offset <= maxOffset && (words[(int) (offset >>> 6)] & (1L << (offset & 63))) != 0;
+    return offset <= maxOffset && (word((int) (offset >>> 6)) & (1L << (offset & 63))) != 0;
   }
 
   /**
@@ -119,8 +148,8 @@ public final class SemiMask {
 
   private long countMasked() {
     long count = 0;
-    for (long word : words) {
-      count += Long.bitCount(word);
+    for (int word = 0; word < wordCount; word++) {
+      count += Long.bitCount(word(word));
     }
     return count;
   }
@@ -138,7 +167,7 @@ public final class SemiMask {
     int firstWord = (int) (from >>> 6);
     int lastWord = (int) ((to - 1) >>> 6);
     for (int word = firstWord; word <= lastWord; word++) {
-      long bits = words[word];
+      long bits = word(word);
       if (word == firstWord) {
         bits &= -1L << (from & 63);
       }
@@ -150,5 +179,19 @@ public final class SemiMask {
       }
     }
     return false;
+  }
+
+  /** Releases the words exactly once; later reads fail on the closed segment. */
+  @Override
+  public void close() {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    try {
+      allocation.lease().close();
+    } finally {
+      allocation.owner().close();
+    }
   }
 }

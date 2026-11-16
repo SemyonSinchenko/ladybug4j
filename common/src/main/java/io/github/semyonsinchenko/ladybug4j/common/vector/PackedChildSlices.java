@@ -53,6 +53,16 @@ public final class PackedChildSlices implements AutoCloseable {
   private MemoryOwner offsetsOwner;
   private BufferLease offsetsLease;
   private MemorySegment prefixOffsets;
+
+  /** The read-only view of {@link #prefixOffsets} that readers get; made once per allocation. */
+  private MemorySegment readOnlyOffsets;
+
+  /**
+   * Whether the published content passed {@link #invariantViolation} and no writer call changed it
+   * since, so {@link #validateConsistency} need not check it again (change 129, design D5).
+   */
+  private boolean validated;
+
   private int parentCount;
   private long childCount;
   private int parentDomain;
@@ -176,6 +186,7 @@ public final class PackedChildSlices implements AutoCloseable {
     slices.parentCount = parentCount;
     slices.childCount = childCount;
     slices.parentDomain = parentDomain;
+    slices.validated = true;
     return slices;
   }
 
@@ -211,12 +222,12 @@ public final class PackedChildSlices implements AutoCloseable {
 
   /**
    * The off-heap int64 prefix-offset buffer: entries {@code [0, parentCount + 1)} are the published
-   * little-endian offsets; a reusable buffer may be longer. Reading it after {@link #close()}
-   * fails.
+   * little-endian offsets; a reusable buffer may be longer. The view is read-only: only the writer
+   * changes published slices. Reading it after {@link #close()} fails.
    */
   public MemorySegment prefixOffsets() {
     ensureOpen();
-    return prefixOffsets;
+    return readOnlyOffsets;
   }
 
   /**
@@ -270,9 +281,12 @@ public final class PackedChildSlices implements AutoCloseable {
    */
   void validateConsistency(long publishedChildCount) {
     ensureOpen();
-    String violation = invariantViolation(parentCount, childCount, parentDomain);
-    if (violation != null) {
-      throw new IllegalStateException(violation);
+    if (!validated) {
+      String violation = invariantViolation(parentCount, childCount, parentDomain);
+      if (violation != null) {
+        throw new IllegalStateException(violation);
+      }
+      validated = true;
     }
     if (publishedChildCount != childCount) {
       throw new IllegalStateException(
@@ -286,6 +300,7 @@ public final class PackedChildSlices implements AutoCloseable {
   /** Writer support: grows the reusable buffers to hold {@code parents} served parents. */
   void ensureCapacity(int parents) {
     ensureOpen();
+    validated = false;
     long neededOffsets = MemorySizes.checkedMultiply(parents + 1L, 8L);
     long neededPositions = MemorySizes.checkedMultiply(parents, 4L);
     if (prefixOffsets != null
@@ -309,11 +324,13 @@ public final class PackedChildSlices implements AutoCloseable {
 
   /** Writer support: stores served parent {@code index}'s bound-domain position. */
   void writePosition(int index, int position) {
+    validated = false;
     parentPositions.setAtIndex(NativeLayouts.LE_INT, index, position);
   }
 
   /** Writer support: stores prefix entry {@code index}. */
   void writeOffset(int index, long offset) {
+    validated = false;
     prefixOffsets.setAtIndex(NativeLayouts.LE_LONG, index, offset);
   }
 
@@ -331,6 +348,7 @@ public final class PackedChildSlices implements AutoCloseable {
     parentCount = writtenParents;
     childCount = writtenChildren;
     parentDomain = domain;
+    validated = true;
   }
 
   /**
@@ -426,6 +444,7 @@ public final class PackedChildSlices implements AutoCloseable {
     offsetsOwner = newOffsetsOwner;
     offsetsLease = newOffsetsLease;
     prefixOffsets = newOffsetsLease.segment();
+    readOnlyOffsets = prefixOffsets.asReadOnly();
   }
 
   private void releaseBuffers() {
@@ -437,6 +456,8 @@ public final class PackedChildSlices implements AutoCloseable {
     offsetsLease = null;
     offsetsOwner = null;
     prefixOffsets = null;
+    readOnlyOffsets = null;
+    validated = false;
   }
 
   private static void closeQuietly(BufferLease lease, MemoryOwner owner) {

@@ -161,9 +161,42 @@ final class InMemoryNodeTableScan implements NodeTableScan {
         }
       }
       decode(output, visible);
+      metrics.recordMorselEmitted();
       return true;
     }
     return false;
+  }
+
+  /** The offset check and visibility of {@link NodeTableScanState#lookup}. */
+  @Override
+  public boolean lookup(long offset, DataChunk output) {
+    if (closed) {
+      throw new IllegalStateException(table.tableName() + ": node scan state is closed");
+    }
+    if (offset < 0 || offset >= table.cardinality()) {
+      throw new IllegalArgumentException(
+          table.tableName()
+              + ": node offset "
+              + offset
+              + " outside the table's "
+              + table.cardinality()
+              + " rows");
+    }
+    if (output.capacity() < Limits.DEFAULT_VECTOR_CAPACITY) {
+      throw new IllegalArgumentException(
+          "morsel capacity "
+              + output.capacity()
+              + " below the vector capacity "
+              + Limits.DEFAULT_VECTOR_CAPACITY);
+    }
+    output.reset(0);
+    if (!table.isVisible(offset)) {
+      metrics.recordRowsDroppedByVisibility(1);
+      return false;
+    }
+    positions[0] = (int) offset;
+    decode(output, 1);
+    return true;
   }
 
   private void decode(DataChunk output, int count) {
@@ -187,7 +220,6 @@ final class InMemoryNodeTableScan implements NodeTableScan {
       output.vector(slot).setBaseAndCount(0, count);
     }
     output.validateForPublication();
-    metrics.recordMorselEmitted();
   }
 
   @Override

@@ -421,8 +421,13 @@ class HashJoinPipelineTest {
   /** The rows a targeted scan emits or the edges a targeted extension expands. */
   private static long targetWork(PhysicalOperator target, QueryProfile profile) {
     return switch (target.type()) {
-      case SCAN_NODE_TABLE -> profile.get(QueryProfile.Metric.OUTPUT_ROWS, target.id());
-      case SCAN_REL_TABLE -> profile.get(QueryProfile.Metric.EXPANSIONS, target.id());
+      // A scan's work includes the rows its scan predicates evaluated and dropped (change 126).
+      case SCAN_NODE_TABLE ->
+          profile.get(QueryProfile.Metric.OUTPUT_ROWS, target.id())
+              + profile.get(QueryProfile.Metric.PREDICATE_ROWS_DROPPED, target.id());
+      case SCAN_REL_TABLE ->
+          profile.get(QueryProfile.Metric.EXPANSIONS, target.id())
+              + profile.get(QueryProfile.Metric.PREDICATE_ROWS_DROPPED, target.id());
       default -> throw new AssertionError("not a mask target: " + target.type());
     };
   }

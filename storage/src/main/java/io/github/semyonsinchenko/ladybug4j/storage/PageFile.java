@@ -32,7 +32,7 @@ import java.util.List;
  * of the header page, read through the descriptor. {@link #requireUnchanged} compares the current
  * fingerprint with that baseline; the first mismatch marks the file stale for good, and every later
  * check and snapshot acquisition fails with {@code LBJ-storage-database-changed}. Nothing is ever
- * locked, written, or created.
+ * written or created, and the file is locked only by query snapshots under exclusive reads.
  *
  * <p>Lifetime: the source owns the descriptor ({@code DURABLE} file, {@code EXECUTION_GLOBAL}
  * handle). Parse leases live inside one parse ({@code BATCH_LOCAL}); the whole-file lease of the
@@ -42,6 +42,10 @@ import java.util.List;
 public final class PageFile implements AutoCloseable {
 
   private final Path path;
+  private final PendingWalArtifacts.Siblings siblings;
+  private boolean exclusiveReads;
+  private int lockHolders;
+  private long lockFallbacks;
   private final NativeFile file;
   private final long fileSizeBytes;
   private final long filePageCount;
@@ -61,6 +65,7 @@ public final class PageFile implements AutoCloseable {
       CheckpointFingerprint baseline,
       byte[] baselineHeader) {
     this.path = path;
+    this.siblings = PendingWalArtifacts.siblings(path);
     this.file = file;
     this.fileSizeBytes = fileSizeBytes;
     this.filePageCount = fileSizeBytes / NativeFormat.PAGE_SIZE;
@@ -158,17 +163,103 @@ public final class PageFile implements AutoCloseable {
    * @throws PendingWalArtifacts.PendingArtifactException with the same diagnostic as {@link #open}
    */
   public ReadSnapshot acquireReadSnapshot() {
+    return acquire(false);
+  }
+
+  /**
+   * {@link #acquireReadSnapshot()} for one query: under {@link #useExclusiveReads exclusive reads}
+   * the snapshot also joins the file's shared record lock, which the query releases through {@link
+   * ReadSnapshot#release()} when it ends. Without the option, or when the lock cannot be taken, it
+   * is a lock-free snapshot.
+   */
+  public ReadSnapshot acquireQuerySnapshot() {
+    return acquire(true);
+  }
+
+  private ReadSnapshot acquire(boolean query) {
     synchronized (this) {
       if (closed) {
         throw new FormatException("page source is closed; no new read snapshots");
       }
     }
-    requireUnchanged(new byte[NativeFormat.PAGE_SIZE]);
-    PendingWalArtifacts.requireClean(path);
-    synchronized (this) {
-      snapshotChecks++;
-      return new ReadSnapshot(this, snapshotChecks);
+    boolean locked = query && acquireReadLock();
+    try {
+      requireUnchanged();
+      PendingWalArtifacts.requireClean(siblings);
+      synchronized (this) {
+        snapshotChecks++;
+        return new ReadSnapshot(this, snapshotChecks, locked);
+      }
+    } catch (RuntimeException | Error failure) {
+      if (locked) {
+        releaseReadLock();
+      }
+      throw failure;
     }
+  }
+
+  /**
+   * Turns on exclusive reads (change 131.1, design D1): while any read snapshot of this file is
+   * held, the file holds one shared whole-file record lock, so no native writer can hold its
+   * exclusive lock and checkpoint the file underneath the reads. Call once, before the first
+   * snapshot. Off by default: a native writer that opens while the lock is held fails at once.
+   */
+  public synchronized void useExclusiveReads() {
+    exclusiveReads = true;
+  }
+
+  /** Whether exclusive reads are on. */
+  public synchronized boolean exclusiveReads() {
+    return exclusiveReads;
+  }
+
+  /** Whether this file currently holds its shared record lock; for tests and diagnostics. */
+  public synchronized boolean holdsReadLock() {
+    return lockHolders > 0;
+  }
+
+  /**
+   * Joins the shared record lock under exclusive reads: the first holder takes it with a
+   * non-blocking {@code fcntl}, later holders share it. Returns {@code false}, and the snapshot
+   * keeps the lock-free checks, when the option is off or the lock cannot be taken.
+   */
+  private synchronized boolean acquireReadLock() {
+    if (!exclusiveReads) {
+      return false;
+    }
+    if (lockHolders == 0) {
+      try {
+        if (!file.tryLockShared()) {
+          lockFallbacks++;
+          return false;
+        }
+      } catch (IOException failure) {
+        lockFallbacks++;
+        return false;
+      }
+    }
+    lockHolders++;
+    return true;
+  }
+
+  /** Leaves the shared record lock; the last holder releases it. */
+  synchronized void releaseReadLock() {
+    if (lockHolders <= 0) {
+      throw new IllegalStateException("no read lock to release");
+    }
+    lockHolders--;
+    if (lockHolders == 0 && !closed) {
+      try {
+        file.unlock();
+      } catch (IOException failure) {
+        throw new FormatException("releasing the read lock of " + path + " failed: " + failure);
+      }
+    }
+  }
+
+  /** The snapshots that ran with the lock-free checks because the shared lock was unavailable. */
+  public synchronized long lockFallbacks() {
+    return lockFallbacks;
   }
 
   /** The number of pending-artifact checks run by {@link #acquireReadSnapshot()}. */
@@ -191,6 +282,31 @@ public final class PageFile implements AutoCloseable {
   /** Whether a validation found the file changed since open; never cleared. */
   public boolean isStale() {
     return stale != null;
+  }
+
+  /**
+   * Header scratch pages lent to {@link #requireUnchanged()} (change 130): a check borrows one and
+   * returns it, so a check allocates no page per call; at most {@value #HEADER_SCRATCH_POOL} are
+   * kept, and a concurrent check beyond them allocates its own.
+   */
+  private static final int HEADER_SCRATCH_POOL = 16;
+
+  private final java.util.concurrent.ConcurrentLinkedQueue<byte[]> headerScratch =
+      new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+  /** {@link #requireUnchanged(byte[])} with a header page lent from this file's pool. */
+  public void requireUnchanged() {
+    byte[] scratch = headerScratch.poll();
+    if (scratch == null) {
+      scratch = new byte[NativeFormat.PAGE_SIZE];
+    }
+    try {
+      requireUnchanged(scratch);
+    } finally {
+      if (headerScratch.size() < HEADER_SCRATCH_POOL) {
+        headerScratch.offer(scratch);
+      }
+    }
   }
 
   /**

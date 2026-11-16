@@ -23,8 +23,10 @@ order table) did together, and must fill what change
 
 ## What Changes
 
-- **Profiles `checkpoint4-a` and `checkpoint4-b`** on the 124.15 profiles, with the cells above
-  added and the 125 kit (process-group steps, datasets per profile, equal windows).
+- **Profiles `checkpoint4-a`, `checkpoint4-b` and `checkpoint4-c`** on three instances, each
+  session within 12 hours: the 124.15 profiles with B's phases split over B and C (design D1),
+  the cells above added, and the 125 kit (process-group steps, datasets per profile, equal
+  windows).
 - **Same-session baselines:** every family the decision needs runs the 124.15 tree (the archived
   124.15 working tree, packed) and HEAD interleaved in the same session, so its ratio does not
   depend on another session's host; the cross-session comparison stays as context.

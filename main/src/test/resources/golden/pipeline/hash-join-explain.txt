@@ -6,7 +6,7 @@ PIPELINE 0 source=#3 sink=#8 dependsOn=[]
   #6 SCAN_REL_TABLE rel= direction=BWD scans=[personIsLocatedIn:bwd[0]] bound=0:0 out=chunk 1
   #5 FLATTEN chunk 0
   #4 FILTER predicate=EQUALS(pl.name,Place_7)
-  #3 SCAN_NODE_TABLE tables=[Place] alias=pl columns=[-1, 1] pushedPredicates=1 out=chunk 0
+  #3 SCAN_NODE_TABLE tables=[Place] alias=pl columns=[-1, 1] pushedPredicates=1 scanPredicates=[EQUALS(pl.name,Place_7)] out=chunk 0
   chunk 0 flat [_2_pl._ID, _2_pl.name]
   chunk 1 unflat [_0_p._ID]
   expression stage [4] in=[0:1] out=[]
@@ -16,7 +16,7 @@ PIPELINE 1 source=#0 sink=#11 dependsOn=[0]
   #9 HASH_JOIN_PROBE keys=[p._ID] at [0:0] key=flat build=#8 payloads->[1:0, 1:1] lists->[] flatGroup=chunk 1 sip=BUILD_TO_PROBE
   #2 FLATTEN chunk 0
   #1 FILTER predicate=GREATER_THAN(p.ID,0)
-  #0 SCAN_NODE_TABLE tables=[Person] alias=p columns=[-1, 0, 1] pushedPredicates=1 out=chunk 0 maskedBy=[7]
+  #0 SCAN_NODE_TABLE tables=[Person] alias=p columns=[-1, 0, 1] pushedPredicates=1 scanPredicates=[GREATER_THAN(p.ID,0)] out=chunk 0 maskedBy=[7]
   chunk 0 flat [_0_p._ID, _0_p.ID, _0_p.firstName]
   chunk 1 unflat [_2_pl._ID, _2_pl.name]
   expression stage [1] in=[0:1] out=[]
@@ -64,7 +64,7 @@ PIPELINE 0 source=#6 sink=#14 dependsOn=[]
   #9 SCAN_REL_TABLE rel= direction=BWD scans=[personIsLocatedIn:bwd[0]] bound=0:0 out=chunk 1
   #8 FLATTEN chunk 0
   #7 FILTER predicate=EQUALS(pl.name,Place_7)
-  #6 SCAN_NODE_TABLE tables=[Place] alias=pl columns=[-1, 1] pushedPredicates=1 out=chunk 0
+  #6 SCAN_NODE_TABLE tables=[Place] alias=pl columns=[-1, 1] pushedPredicates=1 scanPredicates=[EQUALS(pl.name,Place_7)] out=chunk 0
   chunk 0 flat [_6_pl._ID, _6_pl.name]
   chunk 1 flat [_2_p._ID]
   chunk 2 unflat [_0_c._ID]
@@ -76,7 +76,7 @@ PIPELINE 1 source=#3 sink=#17 dependsOn=[0]
   #15 HASH_JOIN_PROBE keys=[c._ID] at [0:0] key=flat build=#14 payloads->[1:0, 1:1] lists->[] flatGroup=chunk 1 sip=BUILD_TO_PROBE
   #5 FLATTEN chunk 0
   #4 FILTER predicate=GREATER_THAN(c.ID,0)
-  #3 SCAN_NODE_TABLE tables=[Comment] alias=c columns=[-1, 0] pushedPredicates=1 out=chunk 0 maskedBy=[13]
+  #3 SCAN_NODE_TABLE tables=[Comment] alias=c columns=[-1, 0] pushedPredicates=1 scanPredicates=[GREATER_THAN(c.ID,0)] out=chunk 0 maskedBy=[13]
   chunk 0 flat [_0_c._ID, _0_c.ID]
   chunk 1 unflat [_6_pl._ID, _2_p._ID]
   expression stage [4] in=[0:1] out=[]
@@ -86,7 +86,7 @@ PIPELINE 2 source=#0 sink=#20 dependsOn=[1]
   #18 HASH_JOIN_PROBE keys=[p._ID] at [0:0] key=flat build=#17 payloads->[1:0, 1:1, 0:2] lists->[] flatGroup=chunk 1 sip=BUILD_TO_PROBE
   #2 FLATTEN chunk 0
   #1 FILTER predicate=GREATER_THAN(p.ID,0)
-  #0 SCAN_NODE_TABLE tables=[Person] alias=p columns=[-1, 0] pushedPredicates=1 out=chunk 0 maskedBy=[16]
+  #0 SCAN_NODE_TABLE tables=[Person] alias=p columns=[-1, 0] pushedPredicates=1 scanPredicates=[GREATER_THAN(p.ID,0)] out=chunk 0 maskedBy=[16]
   chunk 0 flat [_2_p._ID, _2_p.ID, _6_pl._ID]
   chunk 1 unflat [_0_c._ID, _0_c.ID]
   expression stage [1] in=[0:1] out=[]
@@ -100,14 +100,14 @@ PIPELINE 0 source=#2 sink=#8 dependsOn=[]
   #5 SCAN_REL_TABLE rel= direction=FWD scans=[personIsLocatedIn:fwd[0]] bound=0:0 out=chunk 1
   #4 FLATTEN chunk 0
   #3 FILTER predicate=EQUALS(p.firstName,First001)
-  #2 SCAN_NODE_TABLE tables=[Person] alias=p columns=[-1, 1, 0] pushedPredicates=1 out=chunk 0
+  #2 SCAN_NODE_TABLE tables=[Person] alias=p columns=[-1, 1, 0] pushedPredicates=1 scanPredicates=[EQUALS(p.firstName,First001)] out=chunk 0
   chunk 0 flat [_0_p._ID, _0_p.firstName, _0_p.ID]
   chunk 1 flat [_2_pl._ID]
   expression stage [3] in=[0:1] out=[]
 PIPELINE 1 source=#0 sink=#11 dependsOn=[0]
   #11 HASH_JOIN_BUILD keys=[pl._ID] at [0:0] payloads=[pl.name] at [0:1] lists=[] probe=#12
   #1 FILTER predicate=EQUALS(pl.name,Place_7)
-  #0 SCAN_NODE_TABLE tables=[Place] alias=pl columns=[-1, 1] pushedPredicates=1 out=chunk 0 maskedBy=[7]
+  #0 SCAN_NODE_TABLE tables=[Place] alias=pl columns=[-1, 1] pushedPredicates=1 scanPredicates=[EQUALS(pl.name,Place_7)] out=chunk 0 maskedBy=[7]
   chunk 0 unflat [_2_pl._ID, _2_pl.name]
   expression stage [1] in=[0:1] out=[]
 PIPELINE 2 source=#9 sink=#13 dependsOn=[1, 0]

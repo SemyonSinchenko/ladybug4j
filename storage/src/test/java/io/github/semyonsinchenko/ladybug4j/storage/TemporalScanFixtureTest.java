@@ -163,8 +163,8 @@ class TemporalScanFixtureTest {
               int count = Math.toIntExact(timestamp.numValues());
               MemorySegment left = arena.allocate((long) count * 8, 8);
               MemorySegment right = arena.allocate((long) count * 8, 8);
-              timestamp.decodeValues(0, count, left, 0, 8, true);
-              int64.decodeValues(0, count, right, 0, 8, true);
+              timestamp.decodeValues(pins, metrics, 0, count, left, 0, 8, true);
+              int64.decodeValues(pins, metrics, 0, count, right, 0, 8, true);
               assertEquals(-1, left.mismatch(right), where + " segment " + s);
               assertSegmentValues(tableName, c, timestamp.startValue(), left, count, where);
             }
@@ -197,6 +197,7 @@ class TemporalScanFixtureTest {
               List.of(column),
               Map.of(0, atLeast),
               null,
+              null,
               governor,
               scope)) {
         DataChunk chunk = chunkFor(scan.vectorLayouts());
@@ -216,6 +217,7 @@ class TemporalScanFixtureTest {
               opened.file().acquireReadSnapshot(),
               List.of(column),
               Map.of(0, fromMax),
+              null,
               null,
               governor,
               scope)) {

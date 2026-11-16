@@ -848,6 +848,9 @@ def merge(name: str, forks: list[dict]) -> dict:
             entry[field] = None
     if status == "ok":
         entry["warm"] = summarize([time for fork in forks for time in fork["measuredNanos"]])
+        # Change 132.2: each process's own median beside the pooled statistics.
+        entry["warm"]["forkMedianNanos"] = [summarize(fork["measuredNanos"])["medianNanos"]
+                                            for fork in forks]
     return entry
 
 

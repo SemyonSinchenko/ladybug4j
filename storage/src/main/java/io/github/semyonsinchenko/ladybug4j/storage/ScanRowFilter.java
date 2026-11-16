@@ -1,0 +1,41 @@
+package io.github.semyonsinchenko.ladybug4j.storage;
+
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+
+/**
+ * Row predicates a node or relationship scan evaluates inside the scan before it decodes the rest
+ * of its projection (late materialization). The predicates run in stages, cheapest first: the scan
+ * decodes the slots of one stage at the rows that passed the stages before it, evaluates the stage,
+ * and keeps the passing rows. The predicates are an optimization, not semantics: the filters above
+ * the scan re-apply every one, so a source may ignore them.
+ *
+ * <p>Lifetime: worker-local, one per scan; it borrows the scan's output chunk only during {@link
+ * #filter}.
+ */
+public interface ScanRowFilter {
+
+  /**
+   * Whether the scan applies the predicates to its next batch; called once per batch. A filter
+   * whose predicates keep most rows saves no decoding, so it may decline: the scan then decodes the
+   * whole projection and the filters above do the filtering.
+   */
+  boolean active();
+
+  /** The number of stages, at least one. */
+  int stages();
+
+  /** Whether stage {@code stage} reads output slot {@code slot}. */
+  boolean reads(int stage, int slot);
+
+  /** Whether any stage reads output slot {@code slot}. */
+  boolean reads(int slot);
+
+  /**
+   * Evaluates stage {@code stage} over output rows {@code [0, count)} of {@code output}, whose
+   * slots read by the stage hold the rows' values (base 0, count {@code count}) under an {@code
+   * ALL} selection, and writes the ascending indices of the rows that pass into {@code kept[0,
+   * result)}. The predicates never raise. The output's selection is unspecified afterwards; the
+   * scan republishes it.
+   */
+  int filter(int stage, DataChunk output, int count, int[] kept);
+}

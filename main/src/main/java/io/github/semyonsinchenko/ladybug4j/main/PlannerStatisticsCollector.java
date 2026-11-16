@@ -14,7 +14,6 @@ import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
-import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
@@ -23,6 +22,7 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DistinctV
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTableStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.PrimaryKeyIndex;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.RelGroupStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.SecondaryIndex;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.StatisticsSource;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.ValueRange;
 import io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode;
@@ -38,7 +38,9 @@ import io.github.semyonsinchenko.ladybug4j.storage.RelGroup;
 import io.github.semyonsinchenko.ladybug4j.storage.RelTable;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -281,7 +283,7 @@ public final class PlannerStatisticsCollector {
       }
       if (!newNodes.isEmpty() || !newGroups.isEmpty()) {
         afterCollectionReads.run();
-        file.requireUnchanged(new byte[NativeFormat.PAGE_SIZE]);
+        file.requireUnchanged();
       }
       PlannerStatistics statistics = new PlannerStatistics(snapshotId, nodes, groups);
       nodeCache.putAll(newNodes);
@@ -385,9 +387,39 @@ public final class PlannerStatisticsCollector {
           case REBUILT -> PrimaryKeyIndex.of(IndexAccessMode.REBUILT);
           case SCAN -> PrimaryKeyIndex.scan(availability.reason());
         };
+    List<SecondaryIndex> secondary = new ArrayList<>();
+    for (PlannerTableStatistics.SecondaryIndexAvailability index :
+        PlannerTableStatistics.secondaryIndexes(table)) {
+      int propertyId = -1;
+      for (CatalogEntry.PropertyDefinition definition : payload.properties().definitions()) {
+        if (payload.properties().columnIdOf(definition.propertyId()) == index.columnId()) {
+          propertyId = definition.propertyId();
+        }
+      }
+      if (propertyId < 0) {
+        continue;
+      }
+      secondary.add(
+          switch (index.mode()) {
+            case NATIVE ->
+                new SecondaryIndex(
+                    propertyId, index.name(), Optional.of(IndexAccessMode.NATIVE), "");
+            case REBUILT ->
+                new SecondaryIndex(
+                    propertyId, index.name(), Optional.of(IndexAccessMode.REBUILT), "");
+            case SCAN ->
+                new SecondaryIndex(propertyId, index.name(), Optional.empty(), index.reason());
+          });
+    }
     nodePasses++;
     return new NodeTableStatistics(
-        tableId, stats.cardinality(), distinct, ranges, primaryKey, StatisticsSource.NATIVE);
+        tableId,
+        stats.cardinality(),
+        distinct,
+        ranges,
+        primaryKey,
+        secondary,
+        StatisticsSource.NATIVE);
   }
 
   private RelGroupStatistics relGroup(long groupId) {

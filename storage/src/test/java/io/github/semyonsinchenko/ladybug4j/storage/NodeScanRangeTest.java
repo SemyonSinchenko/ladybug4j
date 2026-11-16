@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
@@ -123,6 +124,68 @@ class NodeScanRangeTest {
     }
   }
 
+  /**
+   * A one-row lookup ({@link NodeTableScanState#lookup}) returns the sequential scan's row of its
+   * offset, and nothing for a deleted row, in any order across windows and node groups; it reads
+   * fewer pages than the window holding the row, and leaves an opened range where it was.
+   */
+  @ParameterizedTest
+  @CsvSource({"scan-db, person", "scan-multi-group-db, big", "scan-deletes-db, dl"})
+  void lookupsReturnTheSequentialScanRowOfTheirOffset(String database, String tableName) {
+    MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    try (MemoryScope scope = MemoryScope.create("lookup", ScopeRole.QUERY);
+        NodeScanFixtures.Opened opened = NodeScanFixtures.open(database, tableName)) {
+      NodeTable table = opened.table();
+      List<Integer> projection = fullProjection(table);
+      java.util.Map<Long, String> byOffset = new java.util.HashMap<>();
+      try (NodeTableScanState scan =
+              table.scan(opened.file().acquireReadSnapshot(), projection, governor, scope);
+          DataChunk chunk = chunkFor(scan, governor, scope)) {
+        for (String row : drain(scan, chunk)) {
+          byOffset.put(Long.parseLong(row.split("\\|")[0].split(":")[1]), row);
+        }
+      }
+      long rows = table.cardinality();
+      try (NodeTableScanState scan =
+              table.scan(opened.file().acquireReadSnapshot(), projection, governor, scope);
+          DataChunk chunk = chunkFor(scan, governor, scope)) {
+        // Descending with a stride crosses windows and node groups backwards.
+        for (long offset = rows - 1; offset >= 0; offset -= Math.max(1, rows / 97)) {
+          boolean found = scan.lookup(offset, chunk);
+          String expected = byOffset.get(offset);
+          assertEquals(expected != null, found, tableName + " visibility of " + offset);
+          assertEquals(
+              expected == null ? List.of() : List.of(expected),
+              rendered(chunk),
+              tableName + " row " + offset);
+        }
+        long before = scan.metrics().pagesRead();
+        scan.lookup(0, chunk);
+        long lookupPages = scan.metrics().pagesRead() - before;
+        scan.openRange(0, Math.min(rows, ALIGNMENT));
+        before = scan.metrics().pagesRead();
+        drain(scan, chunk);
+        long windowPages = scan.metrics().pagesRead() - before;
+        assertTrue(lookupPages <= windowPages, lookupPages + " lookup pages, " + windowPages);
+        scan.openRange(0, Math.min(rows, ALIGNMENT));
+        scan.lookup(rows - 1, chunk);
+        assertEquals(
+            byOffset.values().stream()
+                .filter(row -> Long.parseLong(row.split("\\|")[0].split(":")[1]) < ALIGNMENT)
+                .sorted(
+                    java.util.Comparator.comparingLong(
+                        row -> Long.parseLong(row.split("\\|")[0].split(":")[1])))
+                .toList(),
+            drain(scan, chunk),
+            "a lookup leaves the opened range");
+        assertThrows(IllegalArgumentException.class, () -> scan.lookup(rows, chunk));
+        assertThrows(IllegalArgumentException.class, () -> scan.lookup(-1, chunk));
+        scan.close();
+        assertThrows(IllegalStateException.class, () -> scan.lookup(0, chunk));
+      }
+    }
+  }
+
   static List<Integer> fullProjection(NodeTable table) {
     List<Integer> projection = new ArrayList<>();
     projection.add(NodeTable.INTERNAL_ID_COLUMN_ID);
@@ -148,18 +211,25 @@ class NodeScanRangeTest {
   static List<String> drain(NodeTableScanState scan, DataChunk chunk) {
     List<String> rows = new ArrayList<>();
     while (scan.next(chunk)) {
-      List<VectorView> views = new ArrayList<>();
-      for (int slot = 0; slot < chunk.vectorSlots(); slot++) {
-        views.add(chunk.vector(slot).view());
+      rows.addAll(rendered(chunk));
+    }
+    return rows;
+  }
+
+  /** The chunk's rows rendered as one line per row. */
+  static List<String> rendered(DataChunk chunk) {
+    List<String> rows = new ArrayList<>();
+    List<VectorView> views = new ArrayList<>();
+    for (int slot = 0; slot < chunk.vectorSlots(); slot++) {
+      views.add(chunk.vector(slot).view());
+    }
+    for (int row = 0; row < chunk.rowCount(); row++) {
+      StringBuilder line = new StringBuilder();
+      for (int slot = 0; slot < views.size(); slot++) {
+        line.append(slot == 0 ? "id=" : "|")
+            .append(render(chunk.vector(slot), views.get(slot), row));
       }
-      for (int row = 0; row < chunk.rowCount(); row++) {
-        StringBuilder line = new StringBuilder();
-        for (int slot = 0; slot < views.size(); slot++) {
-          line.append(slot == 0 ? "id=" : "|")
-              .append(render(chunk.vector(slot), views.get(slot), row));
-        }
-        rows.add(line.toString());
-      }
+      rows.add(line.toString());
     }
     return rows;
   }

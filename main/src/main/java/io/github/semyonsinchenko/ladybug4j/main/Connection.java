@@ -275,6 +275,16 @@ public final class Connection implements AutoCloseable {
    * @throws IllegalStateException if this connection is already executing a statement
    */
   public QueryResult execute(PreparedStatement statement, QueryParameters values) {
+    return execute(statement, values, false);
+  }
+
+  /**
+   * Executes {@code statement} with {@code values}, as {@link #execute(PreparedStatement,
+   * QueryParameters)}; with {@code profile} the execution also records every operator's time in its
+   * {@link QueryResult#profile() profile}, as native does under {@code PROFILE}. Without it the
+   * profile's operator times are zero and no operator reads a clock per batch.
+   */
+  public QueryResult execute(PreparedStatement statement, QueryParameters values, boolean profile) {
     requireOpen();
     database.requireOpen();
     ParameterValues merged = statement.defaults().overriddenBy(values).toParameterValues();
@@ -319,7 +329,8 @@ public final class Connection implements AutoCloseable {
                 callerTiming,
                 bindings,
                 executionId,
-                governor);
+                governor,
+                profile);
       } catch (RuntimeException | Error openFailure) {
         governor.close();
         database.governorClosed();
@@ -397,7 +408,8 @@ public final class Connection implements AutoCloseable {
       StreamingExecution.CallerTiming callerTiming,
       StageBindings bindings,
       long executionId,
-      MemoryGovernor governor) {
+      MemoryGovernor governor,
+      boolean profile) {
     ReadOnlyTransaction transaction = ReadOnlyTransaction.open(database.file());
     try {
       MemoryScope queryScope = MemoryScope.create("query", ScopeRole.QUERY);
@@ -413,6 +425,9 @@ public final class Connection implements AutoCloseable {
       planned.stages().attachExecutor(context);
       if (callerTiming != null) {
         context.timeResultWaits();
+      }
+      if (profile) {
+        context.timeOperators();
       }
       return new StreamingExecution(
           database,

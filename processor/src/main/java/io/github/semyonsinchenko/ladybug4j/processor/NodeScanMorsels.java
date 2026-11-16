@@ -103,6 +103,15 @@ final class NodeScanMorsels implements OperatorSharedState {
     return starts.length;
   }
 
+  /** The rows every morsel covers together, before visibility and masks. */
+  long rows() {
+    long rows = 0;
+    for (int m = 0; m < starts.length; m++) {
+      rows += ends[m] - starts[m];
+    }
+    return rows;
+  }
+
   int tableIndex(int morsel) {
     return tableIndexes[morsel];
   }

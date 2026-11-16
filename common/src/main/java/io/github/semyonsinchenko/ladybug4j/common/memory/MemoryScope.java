@@ -37,7 +37,9 @@ public final class MemoryScope implements AutoCloseable {
   private final ResidentSlots<MemoryOwner> owners = new ResidentSlots<>();
   private final ResidentSlots<BufferLease> leases = new ResidentSlots<>();
   private final List<WorkerMemoryCredit> credits = new ArrayList<>();
-  private boolean closed;
+  // Written under this scope's lock; volatile so that isClosed, called per scan batch, reads it
+  // without taking the lock (change 129, design D5).
+  private volatile boolean closed;
 
   private MemoryScope(String name, ScopeRole role, MemoryScope parent) {
     this.name = name;
@@ -69,7 +71,7 @@ public final class MemoryScope implements AutoCloseable {
   }
 
   /** Whether {@link #close()} has won. */
-  public synchronized boolean isClosed() {
+  public boolean isClosed() {
     return closed;
   }
 

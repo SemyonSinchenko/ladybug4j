@@ -1,4 +1,4 @@
-"""A stream that fails after its first batch raises a package error, not a pyarrow error."""
+"""A stream failure, and a database change caught by the next query, raise package errors, not pyarrow errors."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def rewrite_page(path) -> None:
         file.write(page)
 
 
-def test_a_database_change_mid_stream_is_a_database_error(jvm, tmp_path):
+def test_a_database_change_mid_stream_fails_the_next_query_with_a_database_error(jvm, tmp_path):
     path = tmp_path / "bulk-db"
     shutil.copyfile(BULK_DB, path)
     an_hour_ago = time.time() - 3600 - 0.007
@@ -35,17 +35,18 @@ def test_a_database_change_mid_stream_is_a_database_error(jvm, tmp_path):
     # One worker publishes into a one-batch hand-off, so production cannot finish before the rewrite.
     opened = BlockedDatabase(path, workers=1)
     try:
-        result = ladybug4j.Connection(opened.database).execute("MATCH (b:bulk) RETURN b.id")
+        connection = ladybug4j.Connection(opened.database)
+        result = connection.execute("MATCH (b:bulk) RETURN b.id")
         first = result._state._read_next()
-        first_values = first.column(0).to_pylist()
         rewrite_page(path)
+        # A query checks the file only when it starts, so the running one ends normally.
+        assert first.num_rows + result.get_as_arrow().num_rows == 131_080
         with pytest.raises(ladybug4j.DatabaseError) as raised:
-            result.get_as_arrow()
+            connection.execute("MATCH (b:bulk) RETURN b.id")
         error = raised.value
         assert error.code == "LBJ-storage-database-changed"
         assert not isinstance(error, (pa.ArrowException, OSError))
         assert error.__cause__ is None
-        assert first.column(0).to_pylist() == first_values
     finally:
         opened.close()
 

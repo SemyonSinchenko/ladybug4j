@@ -14,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
+import io.github.semyonsinchenko.ladybug4j.storage.TestSemiMasks;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -267,8 +268,8 @@ class PathElementsTest {
             env.runtime(
                 topology(tables, nodes), policy(Activation.WALK, false, true, 4, 1000), 1, null)) {
       runtime.run(source, executor, () -> false, (level, view) -> true);
-      SemiMask pathMask = SemiMask.create(nodes);
-      SemiMask outputMask = SemiMask.create(nodes);
+      SemiMask pathMask = TestSemiMasks.create(nodes);
+      SemiMask outputMask = TestSemiMasks.create(nodes);
       for (int n = 0; n < nodes; n++) {
         if (n != 3) pathMask.mask(n);
         if (n % 2 == 0) outputMask.mask(n);

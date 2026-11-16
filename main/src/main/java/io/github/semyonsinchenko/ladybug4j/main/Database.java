@@ -6,7 +6,6 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenBackend;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
-import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryBudgetLeakException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
@@ -52,13 +51,14 @@ import java.util.concurrent.locks.LockSupport;
  * baseline. The header and platform are validated, then the catalog, storage metadata, tables, and
  * index store are opened, the fingerprint is validated once more, so a file rewritten while open
  * read it is refused with {@code LBJ-storage-database-changed}, and the scheduler starts. Nothing
- * is ever opened for writing, and the data file is never locked.
+ * is ever opened for writing, and the data file is locked only under {@code exclusiveReads}.
  *
- * <p>Checkpoint detection: every query's snapshot acquisition, every published result batch and
- * end-of-stream, and every lazily built index or statistics collection validates the fingerprint.
- * The first mismatch marks the database stale; every later query fails with {@code
- * LBJ-storage-database-changed}, and only a reopen reads the changed file. Closing a stale database
- * releases everything as usual.
+ * <p>Checkpoint detection: every query's snapshot acquisition, and every lazily built index or
+ * statistics collection, validates the fingerprint; nothing validates while a query reads. Under
+ * {@link DatabaseOptions#exclusiveReads()} running queries hold a shared record lock on the data
+ * file, so a native writer cannot open it while they run. The first mismatch marks the database
+ * stale; every later query fails with {@code LBJ-storage-database-changed}, and only a reopen reads
+ * the changed file. Closing a stale database releases everything as usual.
  *
  * <p>Lifetime: shared by its connections ({@code EXECUTION_GLOBAL}) over the durable native files
  * ({@code DURABLE}); {@link #close()} joins the workers within the join timeout and releases the
@@ -172,6 +172,9 @@ public final class Database implements AutoCloseable {
     IndexStore indexes = null;
     try {
       file = PageFile.open(path);
+      if (options.exclusiveReads()) {
+        file.useExclusiveReads();
+      }
       pageCache = new BufferManager(file, memory);
       memory.registerEvictor(MemoryPool.PAGE_CACHE, pageCache);
       byte[] pageZero;
@@ -213,7 +216,7 @@ public final class Database implements AutoCloseable {
               scope);
       StorageView storage = StorageView.of(catalog, nodeTables, relGroups);
       afterOpenReads.run();
-      file.requireUnchanged(new byte[NativeFormat.PAGE_SIZE]);
+      file.requireUnchanged();
       TaskScheduler scheduler = TaskScheduler.create(options.execution().maxThreads());
       return new Database(
           options,

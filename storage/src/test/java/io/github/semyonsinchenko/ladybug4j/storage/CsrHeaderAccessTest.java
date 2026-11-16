@@ -130,6 +130,7 @@ class CsrHeaderAccessTest {
                     RelDirection.FWD,
                     List.of(0),
                     mask,
+                    null,
                     governor,
                     scope);
         DataChunk boundChunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
@@ -182,7 +183,7 @@ class CsrHeaderAccessTest {
     assertEquals(2047, headerLengths[node]);
     long[] neighbors = ReferenceDecoder.values(opened.file(), group.chunks().get(0), 8, false);
     long excluded = neighbors[(int) listStart(node)];
-    SemiMask mask = SemiMask.create(3100);
+    SemiMask mask = TestSemiMasks.create(3100);
     mask.enable();
     mask.maskRange(0, excluded);
     mask.maskRange(excluded + 1, 3100);

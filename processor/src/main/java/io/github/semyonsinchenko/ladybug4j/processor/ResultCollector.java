@@ -1,7 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
-import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
@@ -16,8 +15,6 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
-import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException;
-import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReferenceArray;
@@ -380,24 +377,6 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
   }
 
   /**
-   * Validates the checkpoint fingerprint of {@code snapshot}'s file into the reused {@code
-   * headerScratch} and counts the validation, and a mismatch that this validation detected, under
-   * {@code collectorId}.
-   */
-  static void validateFingerprint(
-      ReadSnapshot snapshot, byte[] headerScratch, OperatorProfile profile, int collectorId) {
-    profile.add(QueryProfile.Metric.FINGERPRINT_VALIDATIONS, collectorId, 1);
-    try {
-      snapshot.requireUnchanged(headerScratch);
-    } catch (DatabaseChangedException changed) {
-      if (changed.firstDetection()) {
-        profile.add(QueryProfile.Metric.FINGERPRINT_MISMATCHES, collectorId, 1);
-      }
-      throw changed;
-    }
-  }
-
-  /**
    * The resumable expansion of one input batch into flat rows: the selected positions of every
    * expanded group, the cross-product odometer, the copy of the multiplicity being appended, and
    * the rows left in that copy. It appends at most a given number of rows at a time, so the root
@@ -631,8 +610,6 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
     private final ResultHolder results;
     private final ResultHandOff<?> handOff;
     private final Expansion expansion;
-    private final ReadSnapshot snapshot;
-    private final byte[] headerScratch = new byte[NativeFormat.PAGE_SIZE];
     private ResultBatch batch;
     private ResultBatch held;
     private long nextRows = RowBuffer.INITIAL_ROWS;
@@ -649,7 +626,6 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
       this.results = shared.results;
       this.handOff = shared.handOff;
       this.expansion = new Expansion(worker);
-      this.snapshot = worker.execution().snapshot();
       this.nested = new NestedValues[layouts.size()];
       for (int c = 0; c < nested.length; c++) {
         if (layouts.get(c).isNested()) {
@@ -736,7 +712,6 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
      * leaves the batch in place, so the worker's close releases it.
      */
     private boolean publish(boolean more) {
-      validateFingerprint(snapshot, headerScratch, profile, id);
       RowBuffer rows = batch.rows();
       nextRows = Math.max(RowBuffer.INITIAL_ROWS, rows.capacity());
       nextStringBytes = Math.max(RowBuffer.INITIAL_STRING_BYTES, rows.stringCapacity());

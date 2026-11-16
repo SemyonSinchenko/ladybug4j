@@ -10,6 +10,13 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException.Component;
 import java.io.IOException;
+import java.lang.foreign.Arena;
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.Linker;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.SymbolLookup;
+import java.lang.foreign.ValueLayout;
+import java.lang.invoke.MethodHandle;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
@@ -101,6 +108,32 @@ class PageFileCheckpointTest {
       assertFalse(file.isStale());
       assertEquals(200, file.fingerprintHeaderReads());
       assertEquals(0, file.outstandingLeases());
+    }
+  }
+
+  /**
+   * Change 130: a check without caller scratch borrows the header page from the file's pool, so
+   * repeated checks allocate no page each once the pool holds one.
+   */
+  @Test
+  void pooledChecksAllocateNoPagePerCheck() throws Exception {
+    Path db = oldCopy();
+    com.sun.management.ThreadMXBean threads =
+        (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean();
+    try (PageFile file = PageFile.open(db)) {
+      for (int i = 0; i < 50; i++) {
+        file.requireUnchanged();
+      }
+      long thread = Thread.currentThread().threadId();
+      long before = threads.getThreadAllocatedBytes(thread);
+      int checks = 200;
+      for (int i = 0; i < checks; i++) {
+        file.requireUnchanged();
+      }
+      long perCheck = (threads.getThreadAllocatedBytes(thread) - before) / checks;
+      assertTrue(perCheck < PAGE, perCheck + " heap bytes per pooled check");
+      assertFalse(file.isStale());
+      assertEquals(250, file.fingerprintHeaderReads());
     }
   }
 
@@ -317,6 +350,117 @@ class PageFileCheckpointTest {
         boolean ours = fields[4 + shift].equals(Long.toString(pid));
         boolean thisFile = fields[5 + shift].endsWith(":" + inode);
         assertFalse(ours && thisFile, "lock on the data file: " + line);
+      }
+    }
+  }
+
+  /** The record locks this process holds on {@code db} in the system lock table, by type. */
+  private static List<String> ourLocks(Path db) throws IOException {
+    Object inode = Files.getAttribute(db, "unix:ino");
+    long pid = ProcessHandle.current().pid();
+    List<String> types = new java.util.ArrayList<>();
+    for (String line : Files.readAllLines(Path.of("/proc/locks"))) {
+      String[] fields = line.trim().split("\\s+");
+      int shift = fields.length > 1 && fields[1].equals("->") ? 1 : 0;
+      if (fields.length < 6 + shift) {
+        continue;
+      }
+      if (fields[4 + shift].equals(Long.toString(pid)) && fields[5 + shift].endsWith(":" + inode)) {
+        types.add(fields[3 + shift]);
+      }
+    }
+    return types;
+  }
+
+  /**
+   * Change 131.1: under exclusive reads, query snapshots share one read lock on the data file,
+   * validate the fingerprint once at acquisition and no more, and the last release drops the lock;
+   * other snapshots take no lock.
+   */
+  @Test
+  void exclusiveReadsShareOneReadLockWhileQuerySnapshotsLive() throws Exception {
+    Path db = oldCopy();
+    try (PageFile file = PageFile.open(db)) {
+      file.useExclusiveReads();
+      ReadSnapshot plain = file.acquireReadSnapshot();
+      assertFalse(plain.exclusive());
+      assertEquals(List.of(), ourLocks(db), "a non-query snapshot takes no lock");
+      ReadSnapshot first = file.acquireQuerySnapshot();
+      ReadSnapshot second = file.acquireQuerySnapshot();
+      assertTrue(first.exclusive() && second.exclusive());
+      assertEquals(List.of("READ"), ourLocks(db), "one shared lock for both");
+      long reads = file.fingerprintHeaderReads();
+      for (int i = 0; i < 10; i++) {
+        first.requireUnchanged();
+      }
+      assertEquals(reads, file.fingerprintHeaderReads(), "no header read under the lock");
+      first.release();
+      first.release();
+      assertEquals(List.of("READ"), ourLocks(db), "the second snapshot still holds it");
+      second.release();
+      assertEquals(List.of(), ourLocks(db), "the last release drops the lock");
+      assertFalse(file.holdsReadLock());
+    }
+  }
+
+  /**
+   * Change 131.1: when a writer holds a write lock, as a native read-write process does, a query
+   * snapshot falls back to the lock-free check instead of failing. POSIX record locks never
+   * conflict within one process, so the writer here is an open file description lock ({@code
+   * F_OFD_SETLK}), which conflicts with POSIX locks of the same process. Its descriptor closes only
+   * after the page file released everything, because closing any descriptor of a file drops the
+   * process's POSIX locks on it.
+   */
+  @Test
+  void exclusiveReadsFallBackWhileAWriterHoldsItsLock() throws Throwable {
+    Path db = oldCopy();
+    Linker linker = Linker.nativeLinker();
+    SymbolLookup libc = linker.defaultLookup();
+    MethodHandle open =
+        linker.downcallHandle(
+            libc.find("open").orElseThrow(),
+            FunctionDescriptor.of(
+                ValueLayout.JAVA_INT,
+                ValueLayout.ADDRESS,
+                ValueLayout.JAVA_INT,
+                ValueLayout.JAVA_INT),
+            Linker.Option.firstVariadicArg(2));
+    MethodHandle fcntl =
+        linker.downcallHandle(
+            libc.find("fcntl").orElseThrow(),
+            FunctionDescriptor.of(
+                ValueLayout.JAVA_INT,
+                ValueLayout.JAVA_INT,
+                ValueLayout.JAVA_INT,
+                ValueLayout.ADDRESS),
+            Linker.Option.firstVariadicArg(2));
+    MethodHandle close =
+        linker.downcallHandle(
+            libc.find("close").orElseThrow(),
+            FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
+    try (Arena arena = Arena.ofConfined()) {
+      // O_RDWR (2) | O_CLOEXEC (02000000); the writer stand-in never writes.
+      int fd = (int) open.invokeExact(arena.allocateFrom(db.toString()), 2 | 0x80000, 0);
+      assertTrue(fd >= 0, "the writer stand-in opened the file");
+      try {
+        // struct flock: l_type F_WRLCK (1), l_whence SEEK_SET, l_start and l_len 0 (whole file),
+        // l_pid 0 as F_OFD_SETLK (37) requires.
+        MemorySegment flock = arena.allocate(32, 8);
+        flock.set(ValueLayout.JAVA_SHORT, 0, (short) 1);
+        assertEquals(0, (int) fcntl.invokeExact(fd, 37, flock), "the writer took its lock");
+        try (PageFile file = PageFile.open(db)) {
+          file.useExclusiveReads();
+          ReadSnapshot snapshot = file.acquireQuerySnapshot();
+          assertFalse(snapshot.exclusive(), "a writer's lock leaves the lock-free check");
+          assertEquals(1, file.lockFallbacks());
+          long reads = file.fingerprintHeaderReads();
+          snapshot.requireUnchanged();
+          assertEquals(reads + 1, file.fingerprintHeaderReads(), "the full check runs");
+          snapshot.release();
+          assertFalse(file.holdsReadLock());
+        }
+      } finally {
+        assertEquals(0, (int) close.invokeExact(fd));
       }
     }
   }

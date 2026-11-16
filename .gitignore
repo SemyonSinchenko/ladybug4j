@@ -44,3 +44,5 @@ python/src/ladybug4j/jars/*.jar
 agent-key.pem
 .codex-container
 .dsh
+# Scoped AWS credentials for starting and stopping the benchmark hosts (never committed)
+.aws-bench/

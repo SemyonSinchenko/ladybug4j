@@ -22,6 +22,7 @@ import io.github.semyonsinchenko.ladybug4j.storage.IndexReadContext;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
+import io.github.semyonsinchenko.ladybug4j.storage.ScanRowFilter;
 import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
 import java.time.Duration;
 import java.util.List;
@@ -38,8 +39,8 @@ import org.junit.jupiter.api.Timeout;
 /**
  * Change 124.13: a one-worker dependency pipeline runs on its coordinator (design D1) with the
  * results, first error, cancellation, deadline, interrupt, and cleanup of a scheduler job; worker
- * counts follow the source's exact morsel count (D2). The spin before park (D3) lost its gate and
- * was removed.
+ * counts follow the source's exact work (change 128 D1). The spin before park (D3) lost its gate
+ * and was removed.
  */
 @Timeout(60)
 class SchedulerHandOffsTest {
@@ -94,11 +95,11 @@ class SchedulerHandOffsTest {
     }
   }
 
-  /** A source of {@code batches} batches of 64 rows that reports {@code morsels} morsels. */
-  private static TestPlans.NumberSource source(int batches, long pauseNanos, int morsels) {
+  /** A source of {@code batches} batches of 64 rows that reports {@code work} rows of work. */
+  private static TestPlans.NumberSource source(int batches, long pauseNanos, long work) {
     TestPlans.NumberSource source =
         new TestPlans.NumberSource(0, batches, 64, SelectionForm.ALL, 0, 1, pauseNanos, null);
-    source.reportedMorsels = morsels;
+    source.reportedWork = work;
     return source;
   }
 
@@ -126,8 +127,8 @@ class SchedulerHandOffsTest {
   }
 
   /** Counts the tuples of a source, probe, and counting-sink plan; returns the probe's threads. */
-  private Set<Thread> countOnce(ExecutionOptions options, int morsels, long[] tuples) {
-    TestPlans.NumberSource source = source(40, 0, morsels);
+  private Set<Thread> countOnce(ExecutionOptions options, long work, long[] tuples) {
+    TestPlans.NumberSource source = source(40, 0, work);
     ThreadProbe probe = new ThreadProbe(1, source);
     TestPlans.CountingSink sink = new TestPlans.CountingSink(2, probe, new int[] {0}, false, null);
     PhysicalPlan plan = TestPlans.plan(TestPlans.descriptor(1), source, probe, sink);
@@ -147,13 +148,13 @@ class SchedulerHandOffsTest {
   @Test
   void aOneWorkerDependencyPipelineRunsOnItsCoordinatorWithTheSameResult() {
     long[] inline = new long[1];
-    // Two morsels under the default minimum of four per worker: one worker, on this thread.
+    // Two rows of work under the default rows per worker: one worker, on this thread.
     Set<Thread> threads = countOnce(ExecutionOptions.withThreads(4), 2, inline);
     assertEquals(Set.of(Thread.currentThread()), threads, "the worker ran on the coordinator");
     long[] submitted = new long[1];
     Set<Thread> workers =
-        countOnce(ExecutionOptions.withThreads(4).withMinMorselsPerWorker(1), 2, submitted);
-    assertEquals(2, workers.size(), "one morsel per worker: two scheduler jobs");
+        countOnce(ExecutionOptions.withThreads(4).withRowsPerWorker(1), 2, submitted);
+    assertEquals(2, workers.size(), "one row per worker: two scheduler jobs");
     assertFalse(workers.contains(Thread.currentThread()));
     assertEquals(40L * 64, inline[0]);
     assertEquals(submitted[0], inline[0], "the inline run counts what the jobs count");
@@ -297,23 +298,23 @@ class SchedulerHandOffsTest {
     assertBalanced(governor);
   }
 
-  // ---- D2: worker count from the exact morsel count ----
+  // ---- Change 128 D1: worker count from the source's exact work ----
 
   private static Pipeline pipelineOf(PhysicalOperator source) {
     return new Pipeline(0, List.of(source), List.of(), TestPlans.descriptor(1), List.of());
   }
 
   @Test
-  void theWorkerCountFollowsTheExactMorselCount() {
+  void theWorkerCountFollowsTheExactWork() {
     Pipeline pipeline = pipelineOf(source(1, 0, -1));
-    ExecutionOptions four = ExecutionOptions.withThreads(4).withMinMorselsPerWorker(4);
+    ExecutionOptions four = ExecutionOptions.withThreads(4).withRowsPerWorker(4);
     assertEquals(4, pipeline.workerCount(four, -1), "a count-less source keeps the threads");
     assertEquals(1, pipeline.workerCount(four, 0), "at least one worker");
-    assertEquals(1, pipeline.workerCount(four, 3), "small: fewer morsels than the minimum");
+    assertEquals(1, pipeline.workerCount(four, 3), "small: fewer rows than one worker's");
     assertEquals(1, pipeline.workerCount(four, 4));
     assertEquals(2, pipeline.workerCount(four, 5));
     assertEquals(4, pipeline.workerCount(four, 1_000), "large: capped by the threads");
-    assertEquals(4, pipeline.workerCount(four, Integer.MAX_VALUE), "no overflow");
+    assertEquals(4, pipeline.workerCount(four, Long.MAX_VALUE), "no overflow");
     assertEquals(1, pipeline.workerCount(four.withSingleWorkerPipelines(true), 1_000));
     PhysicalOperator single = new DummyScan(0, 0, true);
     assertEquals(1, pipelineOf(single).workerCount(four, 1_000), "the source's parallelism caps");
@@ -398,28 +399,33 @@ class SchedulerHandOffsTest {
         List<Integer> columnIds,
         Map<Integer, ColumnPredicateSet> predicates,
         SemiMask semiMask,
+        ScanRowFilter rowFilter,
         MemoryGovernor governor,
         MemoryScope scope) {
       throw new UnsupportedOperationException();
     }
   }
 
+  /**
+   * Both morsel regimes: a small table split into 2048-row morsels and a table of eight node groups
+   * with one morsel each get the workers their rows need, not their morsel count's.
+   */
   @Test
-  void aNodeScanOfFewerThanTheMinimumMorselsRunsOneWorker() {
+  void aNodeScanRunsTheWorkersItsRowsNeedInBothMorselRegimes() {
     ExecutionOptions options = ExecutionOptions.withThreads(4);
-    int minimum = options.minMorselsPerWorker();
+    int perWorker = options.rowsPerWorker();
     Pipeline pipeline = pipelineOf(source(1, 0, -1));
-    // A small table is split into 2048-row morsels: fewer than the minimum gives one worker.
-    long smallRows = (long) (minimum - 1) * NodeScanMorsels.ALIGNMENT;
-    int small = NodeScanMorsels.plan(List.of(new SizedTable(smallRows)), 4).morselCount();
-    assertTrue(small < minimum, small + " morsels");
-    assertEquals(1, pipeline.workerCount(options, small));
-    // A table of eight node groups has eight morsels: two workers per four, capped at four.
-    int large =
-        NodeScanMorsels.plan(List.of(new SizedTable(8L * NativeFormat.NODE_GROUP_SIZE)), 4)
-            .morselCount();
-    assertEquals(8, large);
-    assertEquals(Math.min(4, (8 + minimum - 1) / minimum), pipeline.workerCount(options, large));
+    NodeScanMorsels small = NodeScanMorsels.plan(List.of(new SizedTable(perWorker - 1)), 4);
+    assertEquals(perWorker - 1, small.rows());
+    assertEquals(1, pipeline.workerCount(options, small.rows()), "fewer rows than one worker's");
+    NodeScanMorsels two = NodeScanMorsels.plan(List.of(new SizedTable(2L * perWorker)), 4);
+    assertTrue(two.morselCount() > 2, two.morselCount() + " morsels");
+    assertEquals(2, pipeline.workerCount(options, two.rows()));
+    NodeScanMorsels large =
+        NodeScanMorsels.plan(List.of(new SizedTable(8L * NativeFormat.NODE_GROUP_SIZE)), 4);
+    assertEquals(8, large.morselCount(), "one morsel per node group");
+    assertEquals(8L * NativeFormat.NODE_GROUP_SIZE, large.rows());
+    assertEquals(4, pipeline.workerCount(options, large.rows()), "every thread");
   }
 
   @Test

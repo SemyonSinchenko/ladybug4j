@@ -254,6 +254,7 @@ public final class NodeTable implements NodeTableSource {
    * Looks up every visible row offset for a secondary key, returning the filled count; {@link
    * IndexReadContext#truncated()} reports a cap cut-off.
    */
+  @Override
   public int lookupSecondary(
       String indexName,
       ValueVector keys,
@@ -347,29 +348,32 @@ public final class NodeTable implements NodeTableSource {
    * been acquired on this table's file. A column id is either a stored column ({@code
    * 0..columnCount-1}), {@link #INTERNAL_ID_COLUMN_ID}, or {@link #UNREAD_ID_COLUMN_ID}; duplicates
    * and unknown ids fail before any page read. {@code predicates} attaches an optional {@link
-   * ColumnPredicateSet} to an output slot (keyed by slot, not column id); {@code semiMask} may be
-   * {@code null}. The scan state's staging page and decode scratch are allocated through {@code
-   * governor} and registered in {@code scope}; the caller closes the returned state.
+   * ColumnPredicateSet} to an output slot (keyed by slot, not column id); {@code semiMask} and
+   * {@code rowFilter} (scan predicates, {@link ScanRowFilter}) may be {@code null}. The scan
+   * state's staging page and decode scratch are allocated through {@code governor} and registered
+   * in {@code scope}; the caller closes the returned state.
    */
   public NodeTableScanState scan(
       ReadSnapshot snapshot,
       List<Integer> columnIds,
       Map<Integer, ColumnPredicateSet> predicates,
       SemiMask semiMask,
+      ScanRowFilter rowFilter,
       MemoryGovernor governor,
       MemoryScope scope) {
-    return scan(snapshot, columnIds, predicates, semiMask, governor, scope, 0);
+    return scan(snapshot, columnIds, predicates, semiMask, rowFilter, governor, scope, 0);
   }
 
   /**
-   * {@link #scan(ReadSnapshot, List, Map, SemiMask, MemoryGovernor, MemoryScope)} with an explicit
-   * page pin capacity; {@code 0} selects the default sizing from the projection.
+   * {@link #scan(ReadSnapshot, List, Map, SemiMask, ScanRowFilter, MemoryGovernor, MemoryScope)}
+   * with an explicit page pin capacity; {@code 0} selects the default sizing from the projection.
    */
   NodeTableScanState scan(
       ReadSnapshot snapshot,
       List<Integer> columnIds,
       Map<Integer, ColumnPredicateSet> predicates,
       SemiMask semiMask,
+      ScanRowFilter rowFilter,
       MemoryGovernor governor,
       MemoryScope scope,
       int pinCapacity) {
@@ -420,13 +424,13 @@ public final class NodeTable implements NodeTableSource {
     }
     NodeGroupScanState groupState =
         new NodeGroupScanState(
-            tableName, tableId, columnNames, columnTypes, ids, predicateSets, semiMask);
+            tableName, tableId, columnNames, columnTypes, ids, predicateSets, semiMask, rowFilter);
     return new NodeTableScanState(this, groupState, cache, governor, scope, pinCapacity);
   }
 
   /** Convenience overload: a full-table scan of the given columns without predicates or mask. */
   public NodeTableScanState scan(
       ReadSnapshot snapshot, List<Integer> columnIds, MemoryGovernor governor, MemoryScope scope) {
-    return scan(snapshot, columnIds, Map.of(), null, governor, scope);
+    return scan(snapshot, columnIds, Map.of(), null, null, governor, scope);
   }
 }

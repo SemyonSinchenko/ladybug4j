@@ -35,6 +35,7 @@ import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.RelTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.RelTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.ScanMetrics;
+import io.github.semyonsinchenko.ladybug4j.storage.ScanRowFilter;
 import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -230,9 +231,10 @@ class AbsentPropertyScanTest {
         List<Integer> columnIds,
         Map<Integer, ColumnPredicateSet> predicates,
         SemiMask semiMask,
+        ScanRowFilter rowFilter,
         MemoryGovernor governor,
         MemoryScope scope) {
-      return table.scan(snapshot, columnIds, predicates, semiMask, governor, scope);
+      return table.scan(snapshot, columnIds, predicates, semiMask, rowFilter, governor, scope);
     }
   }
 
@@ -424,9 +426,10 @@ class AbsentPropertyScanTest {
         List<Integer> columnIds,
         Map<Integer, ColumnPredicateSet> predicates,
         SemiMask semiMask,
+        ScanRowFilter rowFilter,
         MemoryGovernor governor,
         MemoryScope scope) {
-      return table.scan(snapshot, columnIds, predicates, semiMask, governor, scope);
+      return table.scan(snapshot, columnIds, predicates, semiMask, rowFilter, governor, scope);
     }
   }
 
@@ -554,9 +557,11 @@ class AbsentPropertyScanTest {
         RelDirection direction,
         List<Integer> columnIds,
         SemiMask mask,
+        ScanRowFilter rowFilter,
         MemoryGovernor governor,
         MemoryScope scope) {
-      RelTableScan scan = table.scan(snapshot, direction, columnIds, mask, governor, scope);
+      RelTableScan scan =
+          table.scan(snapshot, direction, columnIds, mask, rowFilter, governor, scope);
       List<VectorLayout> layouts = new ArrayList<>(scan.vectorLayouts());
       for (int slot = 0; slot < columnIds.size(); slot++) {
         if (columnIds.get(slot) == column) {
@@ -564,6 +569,17 @@ class AbsentPropertyScanTest {
         }
       }
       return new ConflictingRelScan(scan, layouts);
+    }
+
+    @Override
+    public List<VectorLayout> scanVectorLayouts(int[] columnIds) {
+      List<VectorLayout> layouts = new ArrayList<>(table.scanVectorLayouts(columnIds));
+      for (int slot = 0; slot < columnIds.length; slot++) {
+        if (columnIds[slot] == column) {
+          layouts.set(slot, layout);
+        }
+      }
+      return layouts;
     }
 
     @Override

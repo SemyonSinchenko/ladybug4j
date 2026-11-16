@@ -6,11 +6,11 @@
 
 ## 2. Kit
 
-- [ ] 2.1 Add `checkpoint4-a` and `checkpoint4-b` (the 124.15 cells plus the missing ones, base and HEAD interleaved per decision family); dry-run both.
+- [ ] 2.1 Add `checkpoint4-a`, `checkpoint4-b` and `checkpoint4-c` (design D1 split; the 124.15 cells plus the missing ones, base and HEAD interleaved per decision family); dry-run all three.
 
 ## 3. Sessions
 
-- [ ] 3.1 Pack the base tree; start both profiles; fetch the results into `.agents-memory/136/`; confirm the idle states were restored.
+- [ ] 3.1 Pack the base tree; start the three profiles; fetch the results into `.agents-memory/136/`; confirm the idle states were restored.
 - [ ] 3.2 Run the report; write design.md "Session report".
 
 ## 4. Decision and archive

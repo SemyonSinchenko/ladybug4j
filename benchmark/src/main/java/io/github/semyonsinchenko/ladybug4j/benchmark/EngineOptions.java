@@ -29,7 +29,8 @@ final class EngineOptions {
           "aggregate.directorySlots",
           "codegen.tieredThreshold",
           "codegen.adaptiveBatchThreshold",
-          "scheduler.minMorselsPerWorker");
+          "scheduler.rowsPerWorker",
+          "database.exclusiveReads");
 
   private EngineOptions() {}
 
@@ -98,12 +99,22 @@ final class EngineOptions {
         case "codegen.tieredThreshold" -> codegen = withTieredThreshold(codegen, intValue(value));
         case "codegen.adaptiveBatchThreshold" ->
             codegen = codegen.withAdaptiveBatchThreshold(intValue(value));
-        case "scheduler.minMorselsPerWorker" ->
-            execution = execution.withMinMorselsPerWorker(intValue(value));
+        case "scheduler.rowsPerWorker" -> execution = execution.withRowsPerWorker(intValue(value));
+        // Applied after the loop: it is a database option, not an execution option.
+        case "database.exclusiveReads" -> booleanValue(value);
         default -> throw new IllegalArgumentException("unknown engine option " + entry.getKey());
       }
     }
-    return options.withExecution(execution).withCodegen(codegen);
+    return options
+        .withExecution(execution)
+        .withCodegen(codegen)
+        .withExclusiveReads(exclusiveReads(set));
+  }
+
+  /** The {@code database.exclusiveReads} value of {@code values}, false when absent. */
+  private static boolean exclusiveReads(Map<String, String> values) {
+    String value = values.get("database.exclusiveReads");
+    return value != null && booleanValue(value);
   }
 
   private static ExecutionOptions withDirectJoinDensity(ExecutionOptions execution, int density) {
@@ -120,7 +131,7 @@ final class EngineOptions {
         execution.singleWorkerPipelines(),
         execution.executionRegion(),
         execution.regionSettings(),
-        execution.minMorselsPerWorker());
+        execution.rowsPerWorker());
   }
 
   private static CodegenOptions withTieredThreshold(CodegenOptions codegen, int threshold) {

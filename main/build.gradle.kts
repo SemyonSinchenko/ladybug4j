@@ -79,7 +79,8 @@ val scannedSourceRoots = provider {
 }
 
 tasks.named<Test>("test") {
-    timeout = Duration.ofMinutes(10)
+    // About 10.2 minutes alone on the AWS c7i measurement host at change 132 (the 131.1 tree too).
+    timeout = Duration.ofMinutes(15)
     // Arrow C Data export wraps C structs as direct buffers; native access comes from the JVM plugin.
     jvmArgs("--add-opens=java.base/java.nio=ALL-UNNAMED")
     dependsOn(provider {

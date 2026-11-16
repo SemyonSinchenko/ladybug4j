@@ -64,6 +64,7 @@ final class GeneratedRegionState implements OperatorLocalState {
   private final CompiledStage stage;
   private final StageIR ir;
   private final WorkerContext worker;
+  private final boolean timed;
   private final OperatorLocalState input;
   private final OperatorProfile profile;
   private final ResultSet resultSet;
@@ -138,6 +139,7 @@ final class GeneratedRegionState implements OperatorLocalState {
     List<Object> slotValues = plan.slotValues(worker.parameters());
     this.stage = plan.stageFor(slotValues);
     this.worker = worker;
+    this.timed = worker.execution().timesOperators();
     this.input = input;
     this.profile = worker.profile();
     this.resultSet = worker.resultSet();
@@ -401,7 +403,7 @@ final class GeneratedRegionState implements OperatorLocalState {
   @Override
   public boolean getNextTuple() {
     worker.checkCancelled(firstOperator);
-    long start = System.nanoTime();
+    long start = timed ? System.nanoTime() : 0;
     boolean produced;
     try {
       produced = next();
@@ -410,9 +412,11 @@ final class GeneratedRegionState implements OperatorLocalState {
     } catch (RuntimeException failure) {
       throw QueryExecutionException.failed(failure, firstOperator, pipeline);
     } finally {
-      long elapsed = System.nanoTime() - start;
-      for (int operator : operatorIds) {
-        profile.add(QueryProfile.Metric.TIME_NANOS, operator, elapsed);
+      if (timed) {
+        long elapsed = System.nanoTime() - start;
+        for (int operator : operatorIds) {
+          profile.add(QueryProfile.Metric.TIME_NANOS, operator, elapsed);
+        }
       }
     }
     return produced;

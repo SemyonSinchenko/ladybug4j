@@ -20,6 +20,8 @@ rule, the session stops before any measured phase and records why.
 
     --dry-run   phases 0-2 only, against temporal `tiny`, with every bound and run shortened
     --phases    a subset such as 0-2 or 3,4 (the order stays 0-8)
+    --self-test the step runner against a fake runner that forks (it starts processes, so it runs
+                outside `./gradlew check`; run it before a session)
 
 Phases 9-12 run only when --phases names them; phase 12 is the wall-time attribution of change
 104.6 (attribution.py).
@@ -31,6 +33,7 @@ import argparse
 import json
 import os
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -99,6 +102,10 @@ COLD_PATH_REPEATS = 5
 UNLOAD_CLASSES = 2000
 STABLE_MEDIAN_DRIFT = 0.03
 STABLE_SPREAD = 0.05
+# A cut step's process group gets SIGTERM, then SIGKILL after the grace period (a fork JVM's
+# shutdown hooks write nothing the session reads).
+GROUP_GRACE_SECONDS = 10.0
+GROUP_KILL_WAIT_SECONDS = 30.0
 
 
 class SessionStop(Exception):
@@ -180,15 +187,34 @@ class Session:
         with log_path.open("w") as log, (stdout.open("w") if stdout else log) as out:
             log.write(" ".join(full) + "\n")
             log.flush()
+            # Its own process group, so a cut, a timeout or a stop ends the runner's fork JVMs
+            # with it (perf-harness "Cut steps leave no process behind").
+            process = subprocess.Popen(
+                full, cwd=REPO, stdin=subprocess.DEVNULL, stdout=out, stderr=log,
+                env={**os.environ, "JAVA_HOME": str(self.jdk), **(env or {})},
+                start_new_session=True,
+                preexec_fn=(lambda: os.sched_setaffinity(0, affinity)) if affinity else None)
             try:
-                process = subprocess.run(
-                    full, cwd=REPO, stdin=subprocess.DEVNULL, stdout=out, stderr=log, timeout=bound,
-                    env={**os.environ, "JAVA_HOME": str(self.jdk), **(env or {})},
-                    preexec_fn=(lambda: os.sched_setaffinity(0, affinity)) if affinity else None)
-                code = process.returncode
+                code = process.wait(timeout=bound)
             except subprocess.TimeoutExpired:
                 code = None
+            except BaseException:
+                # A stop (the session's SIGTERM or SIGHUP handler) while the step runs.
+                end_group(process)
+                raise
+            leftover = end_group(process)
         seconds = round(time.time() - started, 1)
+        if leftover["remaining"]:
+            write_json(marker, {"ok": False, "status": "leftover", "seconds": seconds,
+                                **leftover})
+            self.log(f"step {name}: processes {leftover['remaining']} of the step did not end")
+            if code is None and bound < timeout:
+                raise PhaseOverrun(name)
+            if required:
+                raise SessionStop(f"required step {name} left processes behind")
+            return False
+        if leftover["ended"]:
+            self.log(f"step {name}: ended leftover processes {leftover['ended']}")
         if code is None:
             self.log(f"step {name}: cut at {seconds} s")
             if bound < timeout:
@@ -198,7 +224,8 @@ class Session:
                 raise SessionStop(f"required step {name} timed out")
             return False
         ok = code == 0
-        write_json(marker, {"ok": ok, "status": "ok" if ok else f"exit {code}", "seconds": seconds})
+        write_json(marker, {"ok": ok, "status": "ok" if ok else f"exit {code}", "seconds": seconds,
+                            **({"leftoverEnded": leftover["ended"]} if leftover["ended"] else {})})
         self.log(f"step {name}: {'ok' if ok else f'exit {code}'} in {seconds} s")
         if not ok and required:
             raise SessionStop(f"required step {name} failed with exit {code}; see logs/{name}.log")
@@ -632,6 +659,62 @@ class Session:
 # ---- facts, placement, steal ----
 
 
+def group_members(group: int) -> list[int]:
+    """The live (not zombie) processes of process group `group`, from /proc."""
+    members = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            stat = (entry / "stat").read_text()
+        except OSError:
+            continue
+        # The command name in parentheses may hold spaces; the fields after it are
+        # state, ppid, pgrp.
+        fields = stat[stat.rindex(")") + 2:].split()
+        if int(fields[2]) == group and fields[0] not in ("Z", "X"):
+            members.append(int(entry.name))
+    return sorted(members)
+
+
+def signal_group(group: int, signum: int) -> None:
+    try:
+        os.killpg(group, signum)
+    except ProcessLookupError:
+        pass
+
+
+def wait_group(process: subprocess.Popen, seconds: float) -> list[int]:
+    """Reaps the step's leader and waits up to `seconds` for its group to empty; returns the
+    members still alive."""
+    until = time.time() + seconds
+    while True:
+        process.poll()
+        members = group_members(process.pid)
+        if not members or time.time() >= until:
+            return members
+        time.sleep(0.05)
+
+
+def end_group(process: subprocess.Popen) -> dict:
+    """Ends every process of a step's group (the leader's pid is the group id): SIGTERM, then
+    SIGKILL after GROUP_GRACE_SECONDS, then waits up to GROUP_KILL_WAIT_SECONDS. Returns the pids
+    found alive (`ended`) and those still alive at the end (`remaining`)."""
+    found = group_members(process.pid)
+    if found:
+        signal_group(process.pid, signal.SIGTERM)
+        if wait_group(process, GROUP_GRACE_SECONDS):
+            signal_group(process.pid, signal.SIGKILL)
+        remaining = wait_group(process, GROUP_KILL_WAIT_SECONDS)
+    else:
+        remaining = []
+    try:
+        process.wait(timeout=GROUP_KILL_WAIT_SECONDS)
+    except subprocess.TimeoutExpired:
+        remaining = sorted(set(remaining) | {process.pid})
+    return {"ended": [pid for pid in found if pid not in remaining], "remaining": remaining}
+
+
 def temporal_db(scale: str) -> Path:
     return DATASETS / f"temporal-{scale}" / "db"
 
@@ -805,6 +888,99 @@ def stability_verdict(results: Path) -> dict:
             "rule": {"medianDrift": STABLE_MEDIAN_DRIFT, "spread": STABLE_SPREAD}}
 
 
+# The fake runner of the step self-test: forks a child that ignores SIGTERM, as a fork JVM busy
+# in a measurement may, records its pid, then exits (`exit`) or keeps running (`run`).
+FAKE_RUNNER = """
+import signal, subprocess, sys, time
+child = subprocess.Popen([sys.executable, "-c", "import signal, time; "
+                          "signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(600)"])
+with open(sys.argv[2], "w") as pid_file:
+    pid_file.write(str(child.pid))
+if sys.argv[1] == "run":
+    time.sleep(600)
+"""
+
+
+def alive(pid: int) -> bool:
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return False
+    return stat[stat.rindex(")") + 2:].split()[0] not in ("Z", "X")
+
+
+def step_self_test() -> list[str]:
+    """Session.step against a fake runner that forks a child: a phase-bound cut, a timeout, a stop
+    and a normal exit each leave no process of the step behind, and a group that does not end is
+    recorded as a failed step."""
+    global GROUP_GRACE_SECONDS, GROUP_KILL_WAIT_SECONDS, signal_group
+    problems = []
+    saved = (GROUP_GRACE_SECONDS, GROUP_KILL_WAIT_SECONDS, signal_group)
+    GROUP_GRACE_SECONDS, GROUP_KILL_WAIT_SECONDS = 0.3, 5.0
+
+    def expect(condition, message):
+        if not condition:
+            problems.append(f"session step: {message}")
+
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="step-self-test-") as directory:
+        session = Session(Path(directory), Path(directory) / "no-jdk", False, set())
+        session.log = lambda message: None
+
+        def run(name: str, mode: str, timeout: float, left: float):
+            pid_file = Path(directory) / f"{name}.pid"
+            session.deadline = time.time() + left
+            try:
+                outcome = session.step(name, [sys.executable, "-c", FAKE_RUNNER, mode,
+                                              str(pid_file)], timeout)
+            except (PhaseOverrun, SessionStop) as raised:
+                outcome = type(raised).__name__
+            child = int(pid_file.read_text()) if pid_file.is_file() else None
+            marker = read_json(Path(directory) / "steps" / f"{name}.done")
+            return outcome, child, marker
+
+        try:
+            outcome, child, _ = run("cut", "run", 600, 1.5)
+            expect(outcome == "PhaseOverrun", f"a phase-bound cut gives {outcome}")
+            expect(child is not None and not alive(child), "a cut leaves the forked child running")
+            outcome, child, marker = run("timeout", "run", 1.5, 600)
+            expect(outcome is False and (marker or {}).get("status") == "timeout",
+                   f"a timeout gives {outcome}, {marker}")
+            expect(child is not None and not alive(child),
+                   "a timeout leaves the forked child running")
+            outcome, child, marker = run("exit", "exit", 600, 600)
+            expect(outcome is True and child in (marker or {}).get("leftoverEnded", []),
+                   f"a normal exit with a forked child gives {outcome}, {marker}")
+            expect(child is not None and not alive(child),
+                   "a normal exit leaves the forked child running")
+
+            def stop(_signum, _frame):
+                raise SessionStop("stopped by the self-test")
+
+            previous = signal.signal(signal.SIGALRM, stop)
+            signal.setitimer(signal.ITIMER_REAL, 1.5)
+            try:
+                outcome, child, _ = run("stop", "run", 600, 600)
+            finally:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+                signal.signal(signal.SIGALRM, previous)
+            expect(outcome == "SessionStop", f"a stop gives {outcome}")
+            expect(child is not None and not alive(child), "a stop leaves the forked child running")
+            # A group that ignores the kill: the step is recorded as failed with its survivors.
+            GROUP_KILL_WAIT_SECONDS = 0.5
+            signal_group = lambda group, signum: None  # noqa: E731
+            outcome, child, marker = run("survivor", "exit", 600, 600)
+            signal_group = saved[2]
+            expect(outcome is False and (marker or {}).get("status") == "leftover"
+                   and child in marker.get("remaining", []),
+                   f"surviving processes give {outcome}, {marker}")
+            if child is not None and alive(child):
+                os.kill(child, signal.SIGKILL)
+        finally:
+            GROUP_GRACE_SECONDS, GROUP_KILL_WAIT_SECONDS, signal_group = saved
+    return problems
+
+
 def parse_phases(text: str) -> set[int]:
     chosen = set()
     for part in text.split(","):
@@ -818,14 +994,24 @@ def parse_phases(text: str) -> set[int]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--results", required=True, type=Path,
-                        help="results directory; reuse it to resume")
+    parser.add_argument("--results", type=Path, help="results directory; reuse it to resume")
     parser.add_argument("--jdk", type=Path, default=Path(os.environ.get("JDK_HOME", DEFAULT_JDK)),
                         help=f"JDK 25 home (default {DEFAULT_JDK})")
     parser.add_argument("--dry-run", action="store_true",
                         help="phases 0-2 against temporal tiny with shortened bounds")
     parser.add_argument("--phases", default=None, help="phase subset, such as 0-2 or 3,4")
+    parser.add_argument("--self-test", action="store_true",
+                        help="check that a stopped step leaves no process running, then exit")
     args = parser.parse_args()
+    if args.self_test:
+        # Outside `check`: the offline guard forbids the process starts this test needs.
+        problems = step_self_test()
+        for problem in problems:
+            print(f"FAIL {problem}")
+        print("step self-test OK" if not problems else "step self-test failed")
+        return 1 if problems else 0
+    if args.results is None:
+        parser.error("--results is required")
     if not (args.jdk / "bin/java").is_file():
         print(f"no JDK at {args.jdk}; run provision.sh or pass --jdk", file=sys.stderr)
         return 2

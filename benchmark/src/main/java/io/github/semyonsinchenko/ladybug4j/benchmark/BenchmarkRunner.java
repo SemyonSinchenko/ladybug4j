@@ -485,12 +485,20 @@ public final class BenchmarkRunner {
       entry.put("jit", perFork(forks, "jit"));
       if (status.equals("ok")) {
         List<Long> times = new ArrayList<>();
+        // Change 132.2: each process's own median beside the pooled statistics, so a query whose
+        // JVMs settle into different steady states is visible.
+        List<Object> forkMedians = new ArrayList<>();
         for (Map<String, Object> fork : forks) {
+          List<Long> forkTimes = new ArrayList<>();
           for (Object time : (List<Object>) fork.get("measuredNanos")) {
             times.add(((Number) time).longValue());
+            forkTimes.add(((Number) time).longValue());
           }
+          forkMedians.add(Statistics.summarize(forkTimes).get("medianNanos"));
         }
-        entry.put("warm", Statistics.summarize(times));
+        Map<String, Object> warm = Statistics.summarize(times);
+        warm.put("forkMedianNanos", forkMedians);
+        entry.put("warm", warm);
       }
       return entry;
     }

@@ -35,6 +35,10 @@ public final class ChunkedNodeGroup {
   private final long startRowIdx;
   private final long numRows;
   private final List<ColumnChunk> chunks;
+
+  /** The shared decoded segments of this group's flat column chunks (change 130.1). */
+  private final SegmentCache segments;
+
   private final CommittedVisibility visibility;
 
   private ChunkedNodeGroup(
@@ -42,6 +46,7 @@ public final class ChunkedNodeGroup {
     this.startRowIdx = startRowIdx;
     this.numRows = numRows;
     this.chunks = chunks;
+    this.segments = new SegmentCache(chunks.size());
     this.visibility = visibility;
   }
 
@@ -400,8 +405,105 @@ public final class ChunkedNodeGroup {
         return 0;
       }
     }
-    decode(state, positions, visible, startNodeOffset, output);
-    return visible;
+    ScanRowFilter rowFilter = state.rowFilter;
+    if (rowFilter == null || !rowFilter.active()) {
+      for (int slot = 0; slot < state.columns.length; slot++) {
+        if (rowFilter != null && rowFilter.reads(slot)) {
+          // A fully dropped batch earlier in this call may have written the slot; a UTF-8 vector
+          // appends only from its cursor.
+          output.vector(slot).resetForBatch(0);
+        }
+        decodeSlot(state, slot, positions, visible, startNodeOffset, output);
+      }
+      return visible;
+    }
+    return decodeFiltered(state, rowFilter, positions, visible, startNodeOffset, output);
+  }
+
+  /**
+   * Decodes the single row {@code rowIdxInChunk} of this chunked group into row 0 of {@code
+   * output}, as native {@code ChunkedNodeGroup::lookup} does: committed visibility only, no zone
+   * map, mask, or row filter, and one position per projected column. Returns 1, or 0 for a row that
+   * is not visible. The columns of {@code state} must be open for this chunked group.
+   */
+  /** The shared decoded segments of this group's column chunks, one slot per column. */
+  SegmentCache segmentCache() {
+    return segments;
+  }
+
+  int lookup(NodeGroupScanState state, int rowIdxInChunk, long startNodeOffset, DataChunk output) {
+    int[] positions = state.positionScratch(1);
+    if (visibility.visiblePositions(rowIdxInChunk, 1, positions) == 0) {
+      state.metrics.recordRowsDroppedByVisibility(1);
+      return 0;
+    }
+    for (int slot = 0; slot < state.columns.length; slot++) {
+      decodeSlot(state, slot, positions, 1, startNodeOffset, output);
+    }
+    return 1;
+  }
+
+  /**
+   * Late materialization in stages (ScanRowFilter): each stage decodes the slots it reads at the
+   * rows that passed the earlier stages, evaluates, and keeps the passing positions in place; the
+   * remaining slots then decode only at the survivors. When some rows failed, the read slots are
+   * decoded again at the survivors, so every vector stays dense and aligned. Returns the surviving
+   * row count; zero reads no page of the remaining slots.
+   */
+  private int decodeFiltered(
+      NodeGroupScanState state,
+      ScanRowFilter rowFilter,
+      int[] positions,
+      int visible,
+      long startNodeOffset,
+      DataChunk output) {
+    int[] kept = state.keptScratch(visible);
+    boolean[] current = state.currentSlots();
+    java.util.Arrays.fill(current, false);
+    int count = visible;
+    for (int stage = 0; stage < rowFilter.stages(); stage++) {
+      for (int slot = 0; slot < state.columns.length; slot++) {
+        if (rowFilter.reads(stage, slot) && !current[slot]) {
+          // A UTF-8 vector appends only from its cursor, so a re-decoded slot restarts empty.
+          output.vector(slot).resetForBatch(0);
+          decodeSlot(state, slot, positions, count, startNodeOffset, output);
+          current[slot] = true;
+        }
+      }
+      output.selectAll(count);
+      for (int slot = 0; slot < state.columns.length; slot++) {
+        if (current[slot]) {
+          output.vector(slot).setBaseAndCount(0, count);
+        }
+      }
+      int passing = rowFilter.filter(stage, output, count, kept);
+      if (passing < 0 || passing > count) {
+        throw new IllegalStateException(
+            "scan predicates kept " + passing + " of " + count + " rows");
+      }
+      if (passing == 0) {
+        state.metrics.recordRowsDroppedByPredicates(visible);
+        return 0;
+      }
+      if (passing < count) {
+        // kept is ascending and kept[i] >= i, so compacting in place never overwrites a later read.
+        for (int i = 0; i < passing; i++) {
+          positions[i] = positions[kept[i]];
+        }
+        count = passing;
+        java.util.Arrays.fill(current, false);
+      }
+    }
+    state.metrics.recordRowsDroppedByPredicates(visible - count);
+    for (int slot = 0; slot < state.columns.length; slot++) {
+      if (!current[slot]) {
+        if (rowFilter.reads(slot)) {
+          output.vector(slot).resetForBatch(0);
+        }
+        decodeSlot(state, slot, positions, count, startNodeOffset, output);
+      }
+    }
+    return count;
   }
 
   /**
@@ -464,47 +566,46 @@ public final class ChunkedNodeGroup {
    * loop when the positions are one contiguous run, the common case of a scan without deletions or
    * filters. An unread internal-ID slot is not written.
    */
-  private void decode(
+  private void decodeSlot(
       NodeGroupScanState state,
+      int slot,
       int[] positions,
       int count,
       long startNodeOffset,
       DataChunk output) {
-    for (int slot = 0; slot < state.columns.length; slot++) {
-      ValueVector vector = output.vector(slot);
-      if (state.columnIds[slot] == NodeTable.UNREAD_ID_COLUMN_ID) {
-        continue;
-      }
-      if (state.columnIds[slot] == NodeTable.INTERNAL_ID_COLUMN_ID) {
-        VectorView ids = vector.openWriteView(0, count);
-        MemorySegment tableIds = ids.tableIds();
-        MemorySegment offsets = ids.idOffsets();
-        long base = (long) ids.base() << 3;
-        long tableId = state.tableId;
-        for (int i = 0; i < count; i++) {
-          tableIds.set(NativeLayouts.LE_LONG, base + ((long) i << 3), tableId);
-        }
-        // Positions are ascending and unique, so a first-to-last span of count - 1 is a run.
-        if (positions[count - 1] - positions[0] == count - 1) {
-          long first = startNodeOffset + positions[0];
-          for (int i = 0; i < count; i++) {
-            offsets.set(NativeLayouts.LE_LONG, base + ((long) i << 3), first + i);
-          }
-        } else {
-          for (int i = 0; i < count; i++) {
-            offsets.set(
-                NativeLayouts.LE_LONG, base + ((long) i << 3), startNodeOffset + positions[i]);
-          }
-        }
-        continue;
-      }
-      if (state.columnIds[slot] == NodeTable.ABSENT_COLUMN_ID) {
-        // A property this table does not store reads as null in every row (native
-        // INVALID_COLUMN_ID); the caller installed the vector in the shared output layout.
-        StructColumn.nullRows(vector, 0, count);
-        continue;
-      }
-      state.columns[slot].scan(positions, count, vector);
+    ValueVector vector = output.vector(slot);
+    if (state.columnIds[slot] == NodeTable.UNREAD_ID_COLUMN_ID) {
+      return;
     }
+    if (state.columnIds[slot] == NodeTable.INTERNAL_ID_COLUMN_ID) {
+      VectorView ids = vector.openWriteView(0, count);
+      MemorySegment tableIds = ids.tableIds();
+      MemorySegment offsets = ids.idOffsets();
+      long base = (long) ids.base() << 3;
+      long tableId = state.tableId;
+      for (int i = 0; i < count; i++) {
+        tableIds.set(NativeLayouts.LE_LONG, base + ((long) i << 3), tableId);
+      }
+      // Positions are ascending and unique, so a first-to-last span of count - 1 is a run.
+      if (positions[count - 1] - positions[0] == count - 1) {
+        long first = startNodeOffset + positions[0];
+        for (int i = 0; i < count; i++) {
+          offsets.set(NativeLayouts.LE_LONG, base + ((long) i << 3), first + i);
+        }
+      } else {
+        for (int i = 0; i < count; i++) {
+          offsets.set(
+              NativeLayouts.LE_LONG, base + ((long) i << 3), startNodeOffset + positions[i]);
+        }
+      }
+      return;
+    }
+    if (state.columnIds[slot] == NodeTable.ABSENT_COLUMN_ID) {
+      // A property this table does not store reads as null in every row (native
+      // INVALID_COLUMN_ID); the caller installed the vector in the shared output layout.
+      StructColumn.nullRows(vector, 0, count);
+      return;
+    }
+    state.columns[slot].scan(positions, count, vector);
   }
 }

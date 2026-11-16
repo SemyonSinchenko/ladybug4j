@@ -487,6 +487,14 @@ public final class ClientSession implements AutoCloseable {
    *     when the run failed, leaving the handle failed and holding no result bytes
    */
   public void run(long resultHandle) {
+    run(resultHandle, false);
+  }
+
+  /**
+   * {@link #run(long)}; with {@code profile} the execution also records every operator's time for
+   * {@link #profile}, as native does under {@code PROFILE}.
+   */
+  public void run(long resultHandle, boolean profile) {
     Entry entry = resolve(resultHandle);
     if (!entry.state.compareAndSet(State.PREPARED, State.RUNNING)) {
       State state = entry.state.get();
@@ -500,17 +508,17 @@ public final class ClientSession implements AutoCloseable {
       };
     }
     try {
-      runClaimed(entry);
+      runClaimed(entry, profile);
     } finally {
       entry.finished.countDown();
     }
   }
 
   /** {@link #run} after this thread moved the entry from prepared to running. */
-  private void runClaimed(Entry entry) {
+  private void runClaimed(Entry entry, boolean profile) {
     QueryResult result;
     try {
-      result = entry.connection.execute(entry.statement);
+      result = entry.connection.execute(entry.statement, QueryParameters.empty(), profile);
     } catch (Throwable failure) {
       // A cancel closes the connection, so any failure after a cancel request is the cancellation.
       boolean cancelRequested = entry.cancelRequested;

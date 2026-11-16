@@ -12,9 +12,9 @@ import org.apache.arrow.memory.BufferAllocator;
 /**
  * The memory of one execution in {@link SegmentLifetimeMode#EXECUTION_REGION} mode: one shared
  * arena per execution, and buffers that are bounded slices of region chunks. A chunk is one Arrow
- * buffer reserved through the governor (or the allocating worker's credit) and zeroed once when it
- * is drawn; no slice is handed out twice, so every slice reads as a zeroed buffer. Each allocating
- * thread bumps its own cursor, so a slice costs no lock and no atomic.
+ * buffer reserved through the governor (or the allocating worker's credit); each slice is zeroed
+ * when it is handed out, and no slice is handed out twice, so every slice reads as a zeroed buffer.
+ * Each allocating thread bumps its own cursor, so a slice costs no lock and no atomic.
  *
  * <p>Region members keep a {@link MemoryOwner} as their logical authority. Closing a member's last
  * authority only adds its bytes to the closed-but-unreleased gauge: the bytes stay reserved and
@@ -161,6 +161,10 @@ public final class ExecutionRegion {
       cursor.next = MemorySizes.checkedAdd(offset, target + SLICE_ALIGNMENT - 1) & -SLICE_ALIGNMENT;
     }
     cursor.memberBytes += target;
+    // Each member is zeroed when handed out, not the whole chunk when drawn: an execution uses a
+    // fraction of its 256 KiB chunks, and zero-filling them was 7-10 % of a short query's CPU
+    // (change 131, design D4). Slices never overlap, so every member is still zeroed exactly once.
+    slice.fill((byte) 0);
     return slice;
   }
 
@@ -241,7 +245,7 @@ public final class ExecutionRegion {
     return cursor;
   }
 
-  /** Reserves, allocates, zeroes, and records one chunk of {@code bytes}; returns its segment. */
+  /** Reserves, allocates, and records one chunk of {@code bytes}; returns its segment. */
   private MemorySegment drawChunk(
       BufferAllocator allocator, long bytes, WorkerMemoryCredit credit) {
     long target = allocator.getRoundingPolicy().getRoundedSize(bytes);
@@ -289,7 +293,6 @@ public final class ExecutionRegion {
       chunks.add(chunk);
       chunkBytesReserved += target;
     }
-    segment.fill((byte) 0);
     metrics.recordRegionChunk(target);
     return segment;
   }
