@@ -5,11 +5,15 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.memory.ExecutionRegion;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPurpose;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.RegionFallback;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import io.github.semyonsinchenko.ladybug4j.common.testing.ExecutionEnd;
@@ -228,5 +232,64 @@ class GroupedVectorBuffersTest {
       }
       vector.close();
     }
+  }
+
+  @Test
+  void theFirstUtf8BytesOfAnEmptyDataRegionAreNoGrowth() {
+    MemoryMetrics metrics = new MemoryMetrics();
+    MemoryGovernor region =
+        new MemoryGovernor(Long.MAX_VALUE, metrics, SegmentLifetimeMode.EXECUTION_REGION);
+    try (MemoryScope scope = MemoryScope.create("vector", ScopeRole.WORKER)) {
+      DataChunkState state = DataChunkState.create(4, region, scope);
+      ValueVector vector = ValueVector.allocate(VectorLayout.utf8(true), 4, state, region, scope);
+      vector.appendUtf8(0, "ok".getBytes(StandardCharsets.UTF_8));
+      assertTrue(vector.valueBufferForPublication().owner().isRegionMember());
+      assertEquals(0, metrics.regionSnapshot().fallbacks(RegionFallback.GROWTH));
+      long threshold = region.region().growthThresholdBytes();
+      vector.appendUtf8(1, new byte[(int) threshold]);
+      assertFalse(vector.valueBufferForPublication().owner().isRegionMember());
+      assertEquals(1, metrics.regionSnapshot().fallbacks(RegionFallback.GROWTH));
+      vector.close();
+    }
+    ExecutionEnd.release(region);
+    assertEquals(0L, metrics.snapshot().currentBytes());
+    assertEquals(2, metrics.snapshot().arenasClosed(), "the region's and the grown buffer's");
+  }
+
+  @Test
+  void deniedSmallGrowthInARegionLeavesTheOldDataUsable() {
+    MemoryMetrics metrics = new MemoryMetrics();
+    long chunk = ExecutionRegion.Settings.DEFAULT_CHUNK_BYTES;
+    MemoryGovernor region =
+        new MemoryGovernor(chunk + 4096, metrics, SegmentLifetimeMode.EXECUTION_REGION);
+    try (MemoryScope scope = MemoryScope.create("vector", ScopeRole.WORKER)) {
+      DataChunkState state = DataChunkState.create(4, region, scope);
+      ValueVector vector = ValueVector.allocate(VectorLayout.utf8(true), 4, state, region, scope);
+      vector.appendUtf8(0, "ok".getBytes(StandardCharsets.UTF_8));
+      // Fill the first chunk, so the next slice needs a chunk the limit does not admit.
+      MemoryOwner filler =
+          MemoryOwner.allocate(
+              VectorAllocators.allocator(), chunk / 2, MemoryPurpose.DATA, region, scope);
+      MemoryOwner rest =
+          MemoryOwner.allocate(
+              VectorAllocators.allocator(), chunk / 4, MemoryPurpose.DATA, region, scope);
+      // Below the growth threshold after rounding, so the growth asks the region, which needs a
+      // chunk over the limit; the limit fallback is then denied as well.
+      long grownTo = region.region().growthThresholdBytes() / 2 - 64;
+      assertThrows(
+          IllegalStateException.class, () -> vector.appendUtf8(1, new byte[(int) grownTo]));
+      assertEquals(0, metrics.regionSnapshot().fallbacks(RegionFallback.GROWTH));
+      assertEquals(1, metrics.regionSnapshot().fallbacks(RegionFallback.LIMIT));
+      assertEquals(2, vector.utf8Length(0));
+      assertEquals('o', vector.utf8Bytes(0).get(ValueLayout.JAVA_BYTE, 0));
+      vector.appendUtf8(1, "k".getBytes(StandardCharsets.UTF_8));
+      assertEquals(1, vector.utf8Length(1));
+      vector.close();
+      filler.close();
+      rest.close();
+    }
+    ExecutionEnd.release(region);
+    assertEquals(0L, metrics.snapshot().currentBytes());
+    assertEquals(metrics.snapshot().arenasCreated(), metrics.snapshot().arenasClosed());
   }
 }

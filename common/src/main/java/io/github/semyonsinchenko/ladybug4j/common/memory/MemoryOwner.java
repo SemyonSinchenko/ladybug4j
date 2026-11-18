@@ -244,8 +244,9 @@ public final class MemoryOwner implements AutoCloseable {
   /**
    * Allocates like {@link #allocate(BufferAllocator, long, MemoryPurpose, MemoryGovernor,
    * MemoryScope)} the replacement of a buffer that grew. Under an {@code EXECUTION_REGION} governor
-   * the replacement always gets an owner arena of its own ({@link RegionFallback#GROWTH}), so
-   * geometric growth never pins replaced buffers until the execution ends.
+   * a replacement of at least {@link ExecutionRegion#growthThresholdBytes()} gets an owner arena of
+   * its own ({@link RegionFallback#GROWTH}), so geometric growth of a large buffer never pins its
+   * replaced buffers until the execution ends; a smaller replacement is a region member.
    */
   public static MemoryOwner allocateGrown(
       BufferAllocator allocator,

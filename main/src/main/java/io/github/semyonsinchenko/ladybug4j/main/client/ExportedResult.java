@@ -96,7 +96,7 @@ final class ExportedResult {
     leases.add(lease);
     PublicationRetain retain = owner.retainForPublication();
     retains.add(retain);
-    return new PublishedBuffer(retain, lease.segment());
+    return new PublishedBuffer(retain, lease.segment(), 0);
   }
 
   /**
@@ -273,7 +273,7 @@ final class ExportedResult {
       batchLeases.add(lease);
       PublicationRetain retain = owner.retainForPublication();
       batchRetains.add(retain);
-      return new PublishedBuffer(retain, lease.segment());
+      return new PublishedBuffer(retain, lease.segment(), 0);
     }
 
     /**

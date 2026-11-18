@@ -117,12 +117,21 @@ public final class ExecutionRegion {
     return settings;
   }
 
+  /** Grown buffers of at least this many bytes use an owner arena: half a region chunk. */
+  public long growthThresholdBytes() {
+    return settings.chunkBytes() / 2;
+  }
+
   /**
    * Why an allocation of {@code target} bytes must use an owner arena, or {@code null} when it
-   * becomes a region slice. {@code grown} marks an allocation that replaces a buffer that grew.
+   * becomes a region slice. {@code grown} marks an allocation that replaces a buffer that grew; it
+   * uses an owner arena only from {@link #growthThresholdBytes()} on. A smaller grown buffer pins
+   * less than the threshold per growing buffer until the execution ends, bounded by the cap, while
+   * an owner arena of its own costs a handshake with every JVM thread when it closes (change
+   * 135.4).
    */
   RegionFallback fallbackFor(long target, boolean grown) {
-    if (grown) {
+    if (grown && target >= growthThresholdBytes()) {
       return RegionFallback.GROWTH;
     }
     if (target >= settings.sizeThresholdBytes()) {

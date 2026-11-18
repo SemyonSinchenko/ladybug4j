@@ -256,7 +256,10 @@ class DataChunkPoolReuseStressTest {
       for (int round = 0; round < 20; round++) {
         PooledBatch batch = pool.acquire();
         long before = governor.metrics().snapshot().currentBytes();
-        if (round % 4 == 3) {
+        if (mode == SegmentLifetimeMode.EXECUTION_REGION) {
+          // Region bytes are reserved per chunk, so they cannot show one slot's storage; the
+          // discarded storage is checked as closed-but-unreleased below instead.
+        } else if (round % 4 == 3) {
           // This acquisition rebuilt the slot discarded by the previous oversized round at the
           // normal size: the exceptional storage was never retained.
           if (rebuildBytes < 0) {
@@ -287,6 +290,13 @@ class DataChunkPoolReuseStressTest {
       assertEquals(5, snapshot.poolDiscards());
       assertEquals(6, snapshot.poolAllocations());
       assertEquals(21 - 6, snapshot.poolReuses());
+      if (mode == SegmentLifetimeMode.EXECUTION_REGION) {
+        // Every discarded slot closed its oversized data region (a small grown buffer is a
+        // region member) while the pool was still open.
+        assertTrue(
+            governor.metrics().regionSnapshot().closedUnreleasedBytes() >= 5L * 200,
+            governor.metrics().regionSnapshot().toString());
+      }
       pool.close();
       ExecutionEnd.release(governor);
       assertEquals(0L, governor.metrics().snapshot().currentBytes());

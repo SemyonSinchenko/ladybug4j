@@ -179,25 +179,25 @@ final class ResultStreamReader extends ArrowReader {
     }
     long bitmapBytes = (n + 7L) >>> 3;
     nodes.add(new ArrowFieldNode(n, n - validCount(column.validity().segment(), n)));
-    buffers.add(batch.view(column.validity().retain(), 0, bitmapBytes));
+    buffers.add(view(column.validity(), batch, bitmapBytes));
     switch (column.layout()) {
-      case FIXED_16 -> buffers.add(batch.view(column.values().retain(), 0, (long) n << 4));
-      case FIXED_8 -> buffers.add(batch.view(column.values().retain(), 0, (long) n << 3));
-      case FIXED_4 -> buffers.add(batch.view(column.values().retain(), 0, (long) n << 2));
-      case FIXED_2 -> buffers.add(batch.view(column.values().retain(), 0, (long) n << 1));
-      case FIXED_1 -> buffers.add(batch.view(column.values().retain(), 0, n));
-      case BITS -> buffers.add(batch.view(column.values().retain(), 0, bitmapBytes));
+      case FIXED_16 -> buffers.add(view(column.values(), batch, (long) n << 4));
+      case FIXED_8 -> buffers.add(view(column.values(), batch, (long) n << 3));
+      case FIXED_4 -> buffers.add(view(column.values(), batch, (long) n << 2));
+      case FIXED_2 -> buffers.add(view(column.values(), batch, (long) n << 1));
+      case FIXED_1 -> buffers.add(view(column.values(), batch, n));
+      case BITS -> buffers.add(view(column.values(), batch, bitmapBytes));
       case LARGE_UTF8 -> {
-        buffers.add(batch.view(column.offsets().retain(), 0, (n + 1L) << 3));
-        buffers.add(batch.view(column.values().retain(), 0, column.bytes()));
+        buffers.add(view(column.offsets(), batch, (n + 1L) << 3));
+        buffers.add(view(column.values(), batch, column.bytes()));
       }
       case ID_STRUCT -> {
         nodes.add(new ArrowFieldNode(n, 0));
-        buffers.add(batch.view(column.childValidity().retain(), 0, bitmapBytes));
-        buffers.add(batch.view(column.values().retain(), 0, (long) n << 3));
+        buffers.add(view(column.childValidity(), batch, bitmapBytes));
+        buffers.add(view(column.values(), batch, (long) n << 3));
         nodes.add(new ArrowFieldNode(n, 0));
-        buffers.add(batch.view(column.childValidity().retain(), 0, bitmapBytes));
-        buffers.add(batch.view(column.tableIds().retain(), 0, (long) n << 3));
+        buffers.add(view(column.childValidity(), batch, bitmapBytes));
+        buffers.add(view(column.tableIds(), batch, (long) n << 3));
       }
       case NESTED -> throw new AssertionError("nested columns are added by addNested");
     }
@@ -219,10 +219,10 @@ final class ResultStreamReader extends ArrowReader {
           long bitmapBytes = (length + 7) >>> 3;
           buffers.add(view(parts.get(0), batch));
           nodes.add(new ArrowFieldNode(length, 0));
-          buffers.add(batch.view(column.childValidity().retain(), 0, bitmapBytes));
+          buffers.add(view(column.childValidity(), batch, bitmapBytes));
           buffers.add(view(parts.get(2), batch));
           nodes.add(new ArrowFieldNode(length, 0));
-          buffers.add(batch.view(column.childValidity().retain(), 0, bitmapBytes));
+          buffers.add(view(column.childValidity(), batch, bitmapBytes));
           buffers.add(view(parts.get(1), batch));
         }
         case FIXED_WIDTH, BOOLEAN, UTF8, LIST, FIXED_LIST, STRUCT, DENSE_UNION -> {
@@ -233,6 +233,11 @@ final class ResultStreamReader extends ArrowReader {
         case UNSUPPORTED -> throw new AssertionError("unsupported layouts are never published");
       }
     }
+  }
+
+  /** A view of the first {@code length} bytes of {@code buffer}, at its offset in its retain. */
+  private static ArrowBuf view(PublishedBuffer buffer, ExportedResult.Batch batch, long length) {
+    return batch.view(buffer.retain(), buffer.offset(), length);
   }
 
   private ArrowBuf view(NestedPublication.Buffer part, ExportedResult.Batch batch) {

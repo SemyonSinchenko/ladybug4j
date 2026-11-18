@@ -1,7 +1,7 @@
 # Proposal
 
 Depends on: 135-run-fourth-performance-checkpoint (bimodal forks, OSR test); 132-2-name-per-fork-slow-modes
-(per-fork medians, the C1 failure fix).
+(per-fork medians, the C1 failure fix); 135-5-1-measure-jit-compile-tail (the measurement its gate uses).
 
 ## Why
 
@@ -22,7 +22,10 @@ to fix this in the code rather than by JVM flags (2026-11-17).
 - **Attribute the remaining cause:** compare fast and slow forks' compilation logs (inlining
   trees, OSR entries, tier transitions of the hot methods) for q11, q12, q17 and q19 with OSR off
   (design D1).
-- **Restructure the code C2 handles badly:** long-running loops inside large methods that C2 OSR-
+- **Result of the attribution (design D1, decided 2026-11-18):** the remaining cause is the C2
+  compile tail sharing the 1-worker cell's only CPU, not code C2 handles badly. It is measured by
+  change 135.5.1. This change keeps only the OSR part below.
+- **Restructure the code C2 handles badly (narrowed to the OSR evidence):** long-running loops inside large methods that C2 OSR-
   compiles with profile-dependent inlining (for example the per-entry loop of
   `HashTable$WorkerPartitions.appendEntries` and `Column.resolveDenseRanges`) become small loop
   methods with cold paths moved out, so their compiled size does not depend on the early profile

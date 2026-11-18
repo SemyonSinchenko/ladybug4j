@@ -8,7 +8,8 @@ public enum RegionFallback {
   /** The allocation is at or above the region's size threshold. */
   SIZE,
   /**
-   * The allocation replaces a buffer that grew; geometric growth would pin up to twice the bytes.
+   * The allocation replaces a buffer that grew and is at least the region's growth threshold;
+   * geometric growth would pin up to twice the bytes.
    */
   GROWTH,
   /** The execution's closed-but-unreleased bytes reached the region's cap. */

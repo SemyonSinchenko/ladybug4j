@@ -167,6 +167,8 @@ class PerTypeDispatchSitesTest {
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/ResultBatch.java:publishColumn"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:allocateFirstGroup"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:append"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:appendRows"
@@ -235,6 +237,9 @@ class PerTypeDispatchSitesTest {
           PROCESSOR
               + "HashTable.java:loadProbeWords"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          PROCESSOR
+              + "RowBuffer.java:allocateFirstGroup"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           PROCESSOR
               + "RowBuffer.java:append"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",

@@ -328,9 +328,11 @@ class OrderByMemoryTest {
   @Test
   void liveHeapObjectsOfARunDoNotGrowWithItsRows() {
     // Every column is one buffer that doubles, so a run has no chunk list: the object graph has
-    // the same size for one thousand and for one hundred thousand rows.
-    long small = runObjects(1_000);
+    // the same size for ten thousand and for one hundred thousand rows. Both runs grew past the
+    // first allocation; a run that never grows keeps its first buffers in one group, a smaller
+    // graph of a different shape.
+    long small = runObjects(10_000);
     long large = runObjects(100_000);
-    assertEquals(small, large, "objects of a 1 000-row and a 100 000-row run");
+    assertEquals(small, large, "objects of a 10 000-row and a 100 000-row run");
   }
 }

@@ -108,6 +108,8 @@ final class BenchmarkWorker {
     long memoryExecutions;
     long owners;
     long arenasClosed;
+    // Morsels the plan's sources handed out, summed over the phase's executions (change 135.5).
+    long morsels;
     boolean region;
     long regionChunks;
     long closedUnreleasedHighWaterBytes;
@@ -385,6 +387,19 @@ final class BenchmarkWorker {
     memory.put("ownersPerExecution", executed == 0 ? null : measuredFacts.owners / executed);
     memory.put(
         "arenaClosesPerExecution", executed == 0 ? null : measuredFacts.arenasClosed / executed);
+    memory.put(
+        "morselsPerExecution", executed == 0 ? null : (double) measuredFacts.morsels / executed);
+    ProcessFacts.Counters measuredCounters = measuredEnd.since(measuredStart);
+    memory.put(
+        "contextSwitchesPerExecution",
+        times.isEmpty()
+                || measuredCounters.voluntaryContextSwitches() == null
+                || measuredCounters.involuntaryContextSwitches() == null
+            ? null
+            : (double)
+                    (measuredCounters.voluntaryContextSwitches()
+                        + measuredCounters.involuntaryContextSwitches())
+                / times.size());
     if (measuredFacts.region && executed > 0) {
       Map<String, Object> region = new LinkedHashMap<>();
       region.put("chunksPerExecution", measuredFacts.regionChunks / executed);
@@ -584,6 +599,7 @@ final class BenchmarkWorker {
       phase.memoryExecutions++;
       phase.owners += memory.ownersAllocated();
       phase.arenasClosed += memory.arenasClosed();
+      phase.morsels += profile.total(QueryProfile.Metric.MORSELS);
       if (memory.region() != null) {
         phase.region = true;
         phase.regionChunks += memory.region().chunks();

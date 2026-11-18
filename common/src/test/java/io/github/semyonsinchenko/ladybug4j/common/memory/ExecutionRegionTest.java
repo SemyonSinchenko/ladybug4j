@@ -217,7 +217,12 @@ class ExecutionRegionTest {
           MemoryOwner.allocate(
               allocator, SMALL.sizeThresholdBytes(), MemoryPurpose.DATA, governor, scope);
       MemoryOwner grown =
-          MemoryOwner.allocateGrown(allocator, 128, MemoryPurpose.DATA, governor, scope);
+          MemoryOwner.allocateGrown(
+              allocator,
+              governor.region().growthThresholdBytes(),
+              MemoryPurpose.DATA,
+              governor,
+              scope);
       assertFalse(large.isRegionMember());
       assertFalse(grown.isRegionMember());
       assertEquals(2, metrics.snapshot().arenasCreated());
@@ -230,6 +235,33 @@ class ExecutionRegionTest {
       scope.close();
       governor.close();
       assertEquals(2, metrics.snapshot().arenasClosed());
+    }
+  }
+
+  @Test
+  void grownBuffersBelowTheGrowthThresholdAreRegionMembers() {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+      MemoryMetrics metrics = new MemoryMetrics();
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, SMALL);
+      MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
+      long threshold = governor.region().growthThresholdBytes();
+      MemoryOwner small =
+          MemoryOwner.allocateGrown(allocator, 128, MemoryPurpose.DATA, governor, scope);
+      MemoryOwner justBelow =
+          MemoryOwner.allocateGrown(allocator, threshold / 2, MemoryPurpose.DATA, governor, scope);
+      assertTrue(small.isRegionMember());
+      assertTrue(justBelow.isRegionMember());
+      assertEquals(0, metrics.regionSnapshot().fallbacks(RegionFallback.GROWTH));
+      small.close();
+      justBelow.close();
+      assertEquals(
+          128 + threshold / 2,
+          metrics.regionSnapshot().closedUnreleasedBytes(),
+          "small grown buffers stay reserved until the execution ends");
+      scope.close();
+      governor.close();
+      assertEquals(1, metrics.snapshot().arenasClosed(), "only the region arena closes");
+      assertEquals(0, allocator.getAllocatedMemory());
     }
   }
 

@@ -463,9 +463,10 @@ public final class ResultBatch implements AutoCloseable {
     if (segment == null) {
       return null;
     }
-    // A result batch owns every buffer, so each starts at offset 0 of its retained allocation.
-    return new PublishedBuffer(
-        rows.retainForPublication(column, part).retain(), segment.asReadOnly());
+    // The first buffers of a row buffer are slices of one group (change 135.5), so a buffer
+    // starts at its slice offset in the retained allocation; a grown buffer starts at 0.
+    RowBuffer.Published published = rows.retainForPublication(column, part);
+    return new PublishedBuffer(published.retain(), segment.asReadOnly(), published.offset());
   }
 
   private static void closeAfter(PublicationRetain retain, Throwable failure) {
@@ -496,8 +497,11 @@ public final class ResultBatch implements AutoCloseable {
     NESTED
   }
 
-  /** One published buffer: its publication retain and a read-only view of its bytes. */
-  public record PublishedBuffer(PublicationRetain retain, MemorySegment segment) {}
+  /**
+   * One published buffer: its publication retain, a read-only view of its bytes, and the offset at
+   * which they start in the retained allocation; an export view starts there.
+   */
+  public record PublishedBuffer(PublicationRetain retain, MemorySegment segment, long offset) {}
 
   /**
    * One published column. Every scalar column has validity, an Arrow-polarity bitmap whose bits

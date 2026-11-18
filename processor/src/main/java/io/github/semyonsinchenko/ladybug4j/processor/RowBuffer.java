@@ -126,6 +126,13 @@ final class RowBuffer implements AutoCloseable {
   private long capacity;
   private long copiedBytes;
   private boolean closed;
+  // The buffer group of the first allocation (change 135.5): one owner whose slices are the first
+  // buffers of every non-nested column; null until the first rows, with fewer than two such
+  // buffers, or when the group would cost more bytes. A column buffer that grows leaves it; it
+  // closes when its last member left it, or with this buffer.
+  private MemoryOwner firstOwner;
+  private BufferLease firstLease;
+  private int firstMembers;
 
   RowBuffer(List<VectorLayout> layouts, MemoryGovernor governor, MemoryScope scope) {
     this(
@@ -862,7 +869,7 @@ final class RowBuffer implements AutoCloseable {
    * traversal scratch; borrowed slices count with their lender.
    */
   long allocatedBytes() {
-    long total = 0;
+    long total = firstLease == null ? 0 : firstLease.segment().byteSize();
     for (Column column : columns) {
       total += size(column.values) + size(column.offsets) + size(column.bytes);
       total += size(column.validity);
@@ -952,6 +959,9 @@ final class RowBuffer implements AutoCloseable {
         MemorySizes.checkedMultiply(MemorySizes.checkedAdd(next, 63) / 64, Long.BYTES);
     long eightByteValues = MemorySizes.checkedMultiply(next, Long.BYTES);
     long stringOffsets = MemorySizes.checkedMultiply(MemorySizes.checkedAdd(next, 1), Long.BYTES);
+    if (capacity == 0) {
+      allocateFirstGroup(next, validityBytes, eightByteValues, stringOffsets);
+    }
     for (Column column : columns) {
       grow(column.validity, validityBytes, (capacity + 63) / 64 * 8);
       switch (column.form) {
@@ -1025,6 +1035,10 @@ final class RowBuffer implements AutoCloseable {
    * reserves anyway, so the buffer uses the whole reservation.
    */
   private void grow(Buffer buffer, long bytes, long used) {
+    if (buffer.borrowed && buffer.segment != null && buffer.segment.byteSize() >= bytes) {
+      // A slice of the first group that already holds the request.
+      return;
+    }
     long rounded = MemorySizes.roundedAllocationBytes(bytes);
     ScratchBuffers.Allocation allocation =
         buffer.segment == null
@@ -1037,10 +1051,88 @@ final class RowBuffer implements AutoCloseable {
       MemorySegment.copy(buffer.segment, 0, segment, 0, used);
       metrics.recordCopy(CopyReason.GROW, used);
     }
+    boolean leftFirstGroup = buffer.borrowed && buffer.lease == firstLease;
     release(buffer);
     buffer.owner = owner;
     buffer.lease = lease;
     buffer.segment = segment;
+    buffer.offset = 0;
+    buffer.borrowed = false;
+    if (leftFirstGroup && --firstMembers == 0) {
+      closeFirstGroup();
+    }
+  }
+
+  private void closeFirstGroup() {
+    if (firstLease != null) {
+      firstLease.close();
+      firstOwner.close();
+      firstLease = null;
+      firstOwner = null;
+    }
+  }
+
+  /**
+   * Allocates the first buffers of every non-nested column, for {@code rows} rows, as one buffer
+   * group, so a buffer that never grows costs no owner of its own; a result batch then publishes
+   * one owner arena instead of one per column buffer. Keeps separate buffers when the group's
+   * rounding would cost more bytes than the separate buffers' ({@link MemorySizes#groupFits}): a
+   * group rounds up once where separate buffers round up each, so string columns, whose 2049
+   * offsets alone round 16 KiB up to 32 KiB, group; a fixed-width column of 2048 rows, whose values
+   * fill a power of two exactly, does not.
+   */
+  private void allocateFirstGroup(
+      long rows, long validityBytes, long eightByteValues, long stringOffsets) {
+    long[] sizes = new long[4 * columns.length];
+    Buffer[] buffers = new Buffer[sizes.length];
+    int n = 0;
+    for (Column column : columns) {
+      if (column.form.nested()) {
+        continue;
+      }
+      buffers[n] = column.validity;
+      sizes[n++] = validityBytes;
+      switch (column.form) {
+        case FIXED_1, FIXED_2, FIXED_4, FIXED_8, FIXED_16 -> {
+          buffers[n] = column.values;
+          sizes[n++] = MemorySizes.checkedMultiply(rows, column.form.byteWidth());
+        }
+        case BOOLEAN -> {
+          buffers[n] = column.values;
+          sizes[n++] = packedBooleans ? validityBytes : rows;
+        }
+        case INTERNAL_ID -> {
+          buffers[n] = column.values;
+          sizes[n++] = eightByteValues;
+          buffers[n] = column.offsets;
+          sizes[n++] = eightByteValues;
+        }
+        case UTF8 -> {
+          buffers[n] = column.offsets;
+          sizes[n++] = stringOffsets;
+          buffers[n] = column.bytes;
+          sizes[n++] = Math.max(initialStringBytes, 64);
+        }
+        case LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
+            throw new AssertionError("nested columns are skipped above");
+      }
+    }
+    if (n < 2) {
+      return;
+    }
+    long[] members = Arrays.copyOf(sizes, n);
+    if (!MemorySizes.groupFits(members)) {
+      return;
+    }
+    long[] offsets = MemorySizes.groupOffsets(members);
+    ScratchBuffers.Allocation allocation =
+        ScratchBuffers.allocate(MemorySizes.roundedAllocationBytes(offsets[n]), governor, scope);
+    firstOwner = allocation.owner();
+    firstLease = allocation.lease();
+    for (int i = 0; i < n; i++) {
+      borrow(buffers[i], firstLease, offsets[i], members[i]);
+    }
+    firstMembers = n;
   }
 
   private static void release(Buffer buffer) {
@@ -1080,5 +1172,6 @@ final class RowBuffer implements AutoCloseable {
         column.nested.close();
       }
     }
+    closeFirstGroup();
   }
 }

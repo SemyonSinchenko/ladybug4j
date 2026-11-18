@@ -202,9 +202,9 @@ record RunnerOptions(
       median of each process. memory lists one entry per
       process: peakRssBytes, heapAllocatedBytesPerExecution, gcCount,
       gcTimeMillis, nativeReservedBytes, ownersPerExecution,
-      arenaClosesPerExecution and region over the measured runs (peakRssBytes
-      over the whole process; no region with --no-execution-region). Facts
-      that are not known are null.
+      arenaClosesPerExecution, morselsPerExecution, contextSwitchesPerExecution
+      and region over the measured runs (peakRssBytes over the whole process; no
+      region with --no-execution-region). Facts that are not known are null.
 
       series lists one entry per process: the time of every warm-up and measured
       run in order. executions counts them all, and the runs before

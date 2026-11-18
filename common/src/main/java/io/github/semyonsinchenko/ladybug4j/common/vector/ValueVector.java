@@ -2232,9 +2232,13 @@ public final class ValueVector implements AutoCloseable {
     BufferLease newLease = null;
     MemorySegment newSegment;
     try {
+      // The data region starts empty, so its first allocation replaces nothing and is no growth.
       newOwner =
-          MemoryOwner.allocateGrown(
-              VectorAllocators.allocator(), grown, MemoryPurpose.AUXILIARY, governor, scope);
+          value.byteSize() == 0
+              ? MemoryOwner.allocate(
+                  VectorAllocators.allocator(), grown, MemoryPurpose.AUXILIARY, governor, scope)
+              : MemoryOwner.allocateGrown(
+                  VectorAllocators.allocator(), grown, MemoryPurpose.AUXILIARY, governor, scope);
       newLease = newOwner.lease();
       newSegment = newLease.segment();
       MemorySegment.copy(value, 0, newSegment, 0, utf8Cursor);
