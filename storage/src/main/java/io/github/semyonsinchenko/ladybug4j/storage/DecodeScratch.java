@@ -10,10 +10,10 @@ import java.lang.foreign.MemorySegment;
 
 /**
  * Reusable governed native decode scratch of one scan state: a few named slots (CSR header windows,
- * dictionary indexes and offsets, masked-count neighbor offsets, string preflight validity, and
- * list sizes, end offsets, and preflight validity per nesting depth) that grow geometrically under
- * the governor and are reused across batches, so steady-state decode allocates nothing. Slot
- * contents are not preserved across growth.
+ * dictionary indexes and offsets, masked-count neighbor offsets, string preflight validity, dense
+ * span values and validity, and list sizes, end offsets, and preflight validity per nesting depth)
+ * that grow geometrically under the governor and are reused across batches, so steady-state decode
+ * allocates nothing. Slot contents are not preserved across growth.
  *
  * <p>Lifetime: one scan state ({@code WORKER_LOCAL}); not thread-safe.
  */
@@ -40,11 +40,17 @@ final class DecodeScratch implements AutoCloseable {
   /** The validity of one string element batch checked by a list preflight. */
   static final int STRING_VALIDITY = 6;
 
+  /** The decoded values of one dense span of selected fixed-width positions. */
+  static final int SPAN_VALUES = 7;
+
+  /** The validity of one dense span of selected fixed-width positions. */
+  static final int SPAN_VALIDITY = 8;
+
   /**
    * The first slot of the list size, end-offset, and preflight validity slots, three per list
    * nesting depth.
    */
-  private static final int LIST_SLOTS = 7;
+  private static final int LIST_SLOTS = 9;
 
   private static final int UNION_SLOTS = LIST_SLOTS + 3 * (Limits.MAX_NESTING_DEPTH + 1);
 

@@ -15,14 +15,15 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.PackedChildSlices;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
  * One-parent expansion over synthetic CSR groups: contiguous list ranges, zero-child omission,
- * cursor resume inside a list, and a data region larger than the {@code NODE_GROUP_SIZE} header
- * cap.
+ * cursor resume inside a list, a data region larger than the {@code NODE_GROUP_SIZE} header cap,
+ * and windows of adjacent short lists served through one neighbor run.
  */
 class CsrSyntheticExpansionTest {
 
@@ -156,6 +157,102 @@ class CsrSyntheticExpansionTest {
         }
       } finally {
         bound.close();
+        out.close();
+      }
+    }
+  }
+
+  @Test
+  void adjacentShortListsServeEachParentThroughOneNeighborRun(@TempDir Path tempDir) {
+    int nodes = 3000;
+    int dst = 97;
+    long[][] fwd = new long[nodes][];
+    long children = 0;
+    for (int node = 0; node < nodes; node++) {
+      fwd[node] = new long[node % 5];
+      for (int j = 0; j < fwd[node].length; j++) {
+        fwd[node][j] = (node * 7L + j) % dst;
+      }
+      children += fwd[node].length;
+    }
+    // Ascending bound nodes with two duplicated parents, one with and one without children.
+    List<Integer> bound = new ArrayList<>();
+    for (int node = 0; node < 2000; node++) {
+      bound.add(node);
+      if (node == 3 || node == 10) {
+        bound.add(node);
+      }
+    }
+    List<String> expected = new ArrayList<>();
+    for (int position = 0; position < bound.size(); position++) {
+      for (long neighbor : fwd[bound.get(position)]) {
+        expected.add(position + " " + neighbor);
+      }
+    }
+    try (MemoryScope scope = MemoryScope.create("csr-adjacent", ScopeRole.QUERY);
+        SyntheticCsrTable.Built built =
+            SyntheticCsrTable.relationship("adjacent", 202, 2, 3)
+                .rows(nodes, dst)
+                .direction(RelDirection.FWD, fwd)
+                .nextRelOffset(children)
+                .build(tempDir)) {
+      MemoryGovernor governor = new MemoryGovernor(128L * 1024 * 1024, new MemoryMetrics());
+      RelTable table = built.open().tables().get(0);
+      DataChunk out = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      DataChunk boundChunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      try {
+        ValueVector ids =
+            ValueVector.allocate(
+                VectorLayout.internalId(),
+                boundChunk.capacity(),
+                boundChunk.state(),
+                governor,
+                scope);
+        boundChunk.setVector(0, ids);
+        boundChunk.reset(bound.size());
+        for (int i = 0; i < bound.size(); i++) {
+          ids.setId(i, new InternalId(2, bound.get(i)));
+        }
+        for (int slot = 0; slot < 2; slot++) {
+          out.setVector(
+              slot,
+              ValueVector.allocate(
+                  VectorLayout.internalId(), out.capacity(), out.state(), governor, scope));
+        }
+        try (RelTableScanState scan =
+            table.scan(
+                TestReads.snapshot(table), RelDirection.FWD, List.of(0, 1), governor, scope)) {
+          scan.init(ids);
+          List<String> actual = new ArrayList<>();
+          int batches = 0;
+          int served = 0;
+          while (true) {
+            int count = scan.next(out);
+            if (count < 0) {
+              break;
+            }
+            batches++;
+            PackedChildSlices packed = out.state().packedSlices();
+            assertEquals(count, packed.childCount());
+            for (int parent = 0; parent < packed.parentCount(); parent++) {
+              assertTrue(packed.parentChildCount(parent) > 0, "a served parent has rows");
+              int start = (int) packed.parentChildStart(parent);
+              for (int child = start; child < start + packed.parentChildCount(parent); child++) {
+                actual.add(
+                    packed.parentPosition(parent) + " " + out.vector(0).getId(child).offset());
+              }
+            }
+            served += packed.parentCount();
+          }
+          assertEquals(expected, actual);
+          assertTrue(batches > 1, "the lists span several batches");
+          // One pin per neighbor run and page: far fewer than one run per served list.
+          assertTrue(
+              scan.metrics().pagePins() < served / 4,
+              scan.metrics().pagePins() + " pins for " + served + " served lists");
+        }
+      } finally {
+        boundChunk.close();
         out.close();
       }
     }

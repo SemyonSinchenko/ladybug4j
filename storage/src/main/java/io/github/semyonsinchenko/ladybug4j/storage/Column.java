@@ -100,6 +100,16 @@ final class Column {
    */
   private static final int STRING_DENSE_SPAN_FACTOR = 4;
 
+  /**
+   * Ascending CSR positions whose gaps are at most this many values decode as one span through
+   * decode scratch and a gather, rather than as one run per gap: a run's setup (segment, page pin,
+   * codec bounds, validity) costs about as much as decoding a few dozen values.
+   */
+  private static final int DENSE_SPAN_GAP = 16;
+
+  /** The most values one dense span covers, which bounds its decode scratch. */
+  private static final int DENSE_SPAN_VALUES = 4096;
+
   private Column(
       String tableName,
       int columnId,
@@ -1004,14 +1014,104 @@ final class Column {
       throw new IllegalStateException("struct columns are not read through CSR positions");
     }
     VectorView out = openOutput(output, 0, count);
+    boolean spans =
+        form == ValueForm.INTEGER || form == ValueForm.FLOATING || form == ValueForm.WIDE;
     int i = 0;
     while (i < count) {
+      long first = positions[i];
       int runEnd = i + 1;
       while (runEnd < count && positions[runEnd] == positions[runEnd - 1] + 1) {
         runEnd++;
       }
-      decodeRun(out, i, positions[i], runEnd - i);
-      i = runEnd;
+      int spanEnd = runEnd;
+      if (spans) {
+        while (spanEnd < count) {
+          long gap = positions[spanEnd] - positions[spanEnd - 1];
+          if (gap <= 0 || gap > DENSE_SPAN_GAP || positions[spanEnd] - first >= DENSE_SPAN_VALUES) {
+            break;
+          }
+          spanEnd++;
+        }
+      }
+      if (spanEnd == runEnd) {
+        decodeRun(out, i, first, runEnd - i);
+      } else {
+        decodeSpan(out, i, positions, i, spanEnd);
+      }
+      i = spanEnd;
+    }
+  }
+
+  /**
+   * Decodes the fixed-width values of the ascending positions {@code positions[from, to)}, which
+   * lie within {@link #DENSE_SPAN_VALUES} of each other, into output rows from {@code outRow}: the
+   * whole span from the first to the last position decodes once into decode scratch, one segment
+   * and page run at a time, and the selected values and their validity are then gathered.
+   */
+  private void decodeSpan(VectorView out, int outRow, long[] positions, int from, int to) {
+    long first = positions[from];
+    int span = (int) (positions[to - 1] - first + 1);
+    MemorySegment values = scratch.segment(DecodeScratch.SPAN_VALUES, (long) span * valueWidth);
+    boolean nullable = out.layout().nullable();
+    MemorySegment nulls =
+        nullable ? scratch.segment(DecodeScratch.SPAN_VALIDITY, Validity.paddedBytes(span)) : null;
+    boolean anyNull = false;
+    long position = first;
+    int done = 0;
+    while (done < span) {
+      Segment segment = requireSegment(position);
+      long inSegment = position - segment.startValue;
+      int step = (int) Math.min(span - done, segment.endValue - position);
+      segment.decodeValues(
+          frames, metrics, inSegment, step, values, (long) done * valueWidth, valueWidth, true);
+      if (nullable && segment.nullCodec != null) {
+        anyNull |= segment.decodeNulls(frames, metrics, inSegment, step, nulls, done);
+      } else if (nullable) {
+        Validity.fillRange(nulls, done, done + step, true);
+      }
+      position += step;
+      done += step;
+    }
+    int count = to - from;
+    long row = (long) out.base() + outRow;
+    MemorySegment data = out.data();
+    switch (valueWidth) {
+      case 8 -> {
+        for (int k = 0; k < count; k++) {
+          long at = (positions[from + k] - first) << 3;
+          data.set(NativeLayouts.LE_LONG, (row + k) << 3, values.get(NativeLayouts.LE_LONG, at));
+        }
+      }
+      case 4 -> {
+        for (int k = 0; k < count; k++) {
+          long at = (positions[from + k] - first) << 2;
+          data.set(NativeLayouts.LE_INT, (row + k) << 2, values.get(NativeLayouts.LE_INT, at));
+        }
+      }
+      default -> {
+        for (int k = 0; k < count; k++) {
+          long at = (positions[from + k] - first) * valueWidth;
+          MemorySegment.copy(values, at, data, (row + k) * valueWidth, valueWidth);
+        }
+      }
+    }
+    metrics.recordBytesCopied(CopyReason.DECODE, (long) count * valueWidth);
+    if (!nullable) {
+      return;
+    }
+    // Written in full: an earlier run's null copy clears the bits after it up to a word boundary.
+    MemorySegment validity = out.validity();
+    if (anyNull) {
+      for (int k = 0; k < count; k++) {
+        if (Validity.isValid(nulls, positions[from + k] - first)) {
+          Validity.setValid(validity, row + k);
+        } else {
+          Validity.setNull(validity, row + k);
+        }
+      }
+      out.declareMayHaveNulls();
+    } else {
+      Validity.fillRange(validity, row, row + count, true);
     }
   }
 

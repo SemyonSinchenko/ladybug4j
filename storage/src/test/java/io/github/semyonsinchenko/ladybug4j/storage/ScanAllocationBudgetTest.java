@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -628,6 +629,98 @@ class ScanAllocationBudgetTest {
                   }
                 });
         assertTrue(counted <= 16, "repeated range count allocated " + counted + " bytes per call");
+      }
+    }
+  }
+
+  /** Keeps every other row of each batch without reading a slot (change 135.2.1). */
+  private static final class EveryOtherRow implements ScanRowFilter {
+
+    @Override
+    public boolean active() {
+      return true;
+    }
+
+    @Override
+    public int stages() {
+      return 1;
+    }
+
+    @Override
+    public boolean reads(int stage, int slot) {
+      return false;
+    }
+
+    @Override
+    public boolean reads(int slot) {
+      return false;
+    }
+
+    @Override
+    public int filter(int stage, DataChunk output, int count, int[] kept) {
+      int passing = 0;
+      for (int row = 0; row < count; row += 2) {
+        kept[passing++] = row;
+      }
+      return passing;
+    }
+  }
+
+  /**
+   * Change 135.2.1: survivors of a scan predicate that sit a row apart decode the projected
+   * property through dense spans in decode scratch and a gather, over windows whose short adjacent
+   * lists expand as one neighbor run, with no native allocation and no heap array per batch.
+   */
+  @Test
+  @Timeout(300)
+  void csrDenseSpanBatchesStayWithinTheBudget() {
+    long[] lowDegree = new long[Limits.DEFAULT_VECTOR_CAPACITY];
+    for (int i = 0; i < lowDegree.length; i++) {
+      lowDegree[i] = 20_000 + i;
+    }
+    MemoryMetrics metrics = new MemoryMetrics();
+    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+    try (MidScaleFixtures.Opened opened = MidScaleFixtures.open();
+        MemoryScope scope = MemoryScope.create("csr-span-budget", ScopeRole.WORKER)) {
+      RelTable knows = opened.relTable("KNOWS");
+      List<Integer> projection = List.of(0, 1, 2);
+      List<VectorLayout> layouts = new ArrayList<>();
+      layouts.add(VectorLayout.internalId());
+      layouts.add(VectorLayout.internalId());
+      layouts.add(Column.layoutOf(knows.columnType(2), "KNOWS", 2, knows.columnName(2)));
+      try (RelTableScanState lowScan =
+              knows.scan(
+                  opened.file().acquireReadSnapshot(),
+                  RelDirection.FWD,
+                  projection,
+                  null,
+                  new EveryOtherRow(),
+                  governor,
+                  scope);
+          DataChunk lowBound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+          DataChunkPool pool =
+              DataChunkPool.create(
+                  "csr-span", 1, Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+        pool.defineShape(layouts);
+        ValueVector lowIds = boundBatch(lowBound, knows.srcTableId(), lowDegree, governor, scope);
+        lowScan.init(lowIds);
+        CsrBatch lowBatch = new CsrBatch(lowScan, lowIds, pool);
+        for (int i = 0; i < AllocationBudget.DEFAULT_WARMUP; i++) {
+          lowBatch.run();
+        }
+        MemoryMetrics.Snapshot before = metrics.snapshot();
+        long lowBytes = AllocationBudget.bytesPerIteration(lowBatch);
+        MemoryMetrics.Snapshot after = metrics.snapshot();
+        assertEquals(before.ownersAllocated(), after.ownersAllocated(), "native allocation");
+        assertEquals(before.arenasCreated(), after.arenasCreated(), "arena creation");
+        long budget =
+            DataChunkPool.borrowShellBudgetBytes(projection.size())
+                + NodeTableScanState.SCAN_STATE_BUDGET_BYTES;
+        assertTrue(lowBytes <= budget, "span batch allocated " + lowBytes + "; budget " + budget);
+        assertTrue(lowBatch.children > 0);
+        assertTrue(
+            lowScan.metrics().bytesCopied(CopyReason.DECODE) > 0,
+            "the survivors decode through spans");
       }
     }
   }

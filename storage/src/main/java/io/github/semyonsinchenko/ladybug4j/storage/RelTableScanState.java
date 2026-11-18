@@ -602,6 +602,13 @@ public final class RelTableScanState implements RelTableScan {
       }
       int before = childCount;
       long listEnd = start + length;
+      if (resumeRow == start && keepsEveryRow(group)) {
+        int last = adjacentParents(start, listEnd);
+        if (last > parentCursor) {
+          expandAdjacent(group, neighbors, start, last);
+          continue;
+        }
+      }
       while (resumeRow < listEnd && childCount < BATCH_CAPACITY) {
         int take = (int) Math.min(listEnd - resumeRow, BATCH_CAPACITY - childCount);
         expandRun(group, neighbors, resumeRow, take);
@@ -618,6 +625,58 @@ public final class RelTableScanState implements RelTableScan {
       parentCursor++;
       resumeRow = -1;
     }
+  }
+
+  /**
+   * Whether every decoded row of {@code group} is emitted: no row versions and no neighbor mask.
+   */
+  private boolean keepsEveryRow(CsrGroup group) {
+    return !group.visibility().tracksAnyRow() && (mask == null || !mask.isEnabled());
+  }
+
+  /**
+   * The last parent from the cursor, whose list is {@code [start, listEnd)}, up to which the
+   * following parents of the header window have lists that each start where the previous one ends
+   * and that fit the batch together; the cursor itself when none does.
+   */
+  private int adjacentParents(long start, long listEnd) {
+    long room = BATCH_CAPACITY - childCount;
+    long end = listEnd;
+    int last = parentCursor;
+    while (last + 1 < headerTo) {
+      int next = last + 1 - headerFrom;
+      if (parentStart[next] != end || end + parentLength[next] - start > room) {
+        break;
+      }
+      end += parentLength[next];
+      last++;
+    }
+    return end - start > room ? parentCursor : last;
+  }
+
+  /**
+   * Serves the parents from the cursor through {@code last}, whose lists are adjacent from data row
+   * {@code start} and all fit the batch, with one neighbor run: in CSR groups built by a bulk copy
+   * consecutive lists have no gap, so a window of short lists decodes as one codec run instead of
+   * one per list (change 135.2.1). Every row is kept, so each parent's prefix offset follows from
+   * its length.
+   */
+  private void expandAdjacent(CsrGroup group, VectorView neighbors, long start, int last) {
+    long end = parentStart[last - headerFrom] + parentLength[last - headerFrom];
+    int first = childCount;
+    expandRun(group, neighbors, start, (int) (end - start));
+    long child = first;
+    for (int parent = parentCursor; parent <= last; parent++) {
+      long length = parentLength[parent - headerFrom];
+      if (length > 0) {
+        child += length;
+        metrics.recordParentsServed(1);
+        servedParents[servedCount++] = boundPositions[parent];
+        prefixOffsets[servedCount] = child;
+      }
+    }
+    parentCursor = last + 1;
+    resumeRow = -1;
   }
 
   /**
@@ -1023,22 +1082,47 @@ public final class RelTableScanState implements RelTableScan {
       VectorView view = output.vector(slot).openWriteView(0, count);
       MemorySegment data = view.data();
       long base = (long) view.base() * width;
-      boolean nulls = view.mayHaveNulls();
-      for (int i = 0; i < passing; i++) {
-        int from = keptScratch[i];
-        if (from != i) {
-          MemorySegment.copy(
-              data, base + (long) from * width, data, base + (long) i * width, width);
-          if (nulls) {
-            if (view.isValid(from)) {
-              view.setValid(i);
-            } else {
-              view.setNull(i);
-            }
+      int[] kept = keptScratch;
+      switch (width) {
+        case 8 -> {
+          for (int i = 0; i < passing; i++) {
+            long from = base + ((long) kept[i] << 3);
+            data.set(
+                NativeLayouts.LE_LONG,
+                base + ((long) i << 3),
+                data.get(NativeLayouts.LE_LONG, from));
+          }
+        }
+        case 4 -> {
+          for (int i = 0; i < passing; i++) {
+            long from = base + ((long) kept[i] << 2);
+            data.set(
+                NativeLayouts.LE_INT, base + ((long) i << 2), data.get(NativeLayouts.LE_INT, from));
+          }
+        }
+        case 16 -> {
+          for (int i = 0; i < passing; i++) {
+            long from = base + ((long) kept[i] << 4);
+            long to = base + ((long) i << 4);
+            data.set(NativeLayouts.LE_LONG, to, data.get(NativeLayouts.LE_LONG, from));
+            data.set(NativeLayouts.LE_LONG, to + 8, data.get(NativeLayouts.LE_LONG, from + 8));
+          }
+        }
+        default -> {
+          for (int i = 0; i < passing; i++) {
+            MemorySegment.copy(
+                data, base + (long) kept[i] * width, data, base + (long) i * width, width);
           }
         }
       }
-      if (nulls) {
+      if (view.mayHaveNulls()) {
+        for (int i = 0; i < passing; i++) {
+          if (view.isValid(kept[i])) {
+            view.setValid(i);
+          } else {
+            view.setNull(i);
+          }
+        }
         for (int i = passing; i < count; i++) {
           view.setNull(i);
         }
