@@ -342,7 +342,7 @@ public final class AggregateFunction {
     }
     writeSum(entries, index, sum);
     if (kind == AggregateKind.SUM) {
-      setBit(entries, index, second);
+      markSeen(entries, index, second);
     } else {
       addCount(entries, index, second, multiplicity);
     }
@@ -352,7 +352,7 @@ public final class AggregateFunction {
   private void addWeighted(AggregateEntries entries, int index, long value, long multiplicity) {
     addSum(entries, index, value * multiplicity, Math.multiplyHigh(value, multiplicity));
     if (kind == AggregateKind.SUM) {
-      setBit(entries, index, second);
+      markSeen(entries, index, second);
     } else {
       addCount(entries, index, second, multiplicity);
     }
@@ -401,7 +401,7 @@ public final class AggregateFunction {
   /** Marks a {@code SUM} seen, or counts {@code multiplicity} rows of an {@code AVG}. */
   private void seen(AggregateEntries entries, int index, long multiplicity) {
     if (kind == AggregateKind.SUM) {
-      setBit(entries, index, second);
+      markSeen(entries, index, second);
     } else {
       addCount(entries, index, second, multiplicity);
     }
@@ -877,19 +877,19 @@ public final class AggregateFunction {
 
   /** The byte length of entry {@code index}'s non-null {@code STRING} result. */
   public int stringLength(AggregateEntries entries, int index) {
-    return entries.regions[index].get(NativeLayouts.LE_INT, viewAt(entries, index));
+    return entries.region(index).get(NativeLayouts.LE_INT, viewAt(entries, index));
   }
 
   /** Copies entry {@code index}'s non-null {@code STRING} result to {@code out} at {@code at}. */
   public void copyString(AggregateEntries entries, int index, MemorySegment out, long at) {
-    MemorySegment region = entries.regions[index];
+    MemorySegment region = entries.region(index);
     long view = viewAt(entries, index);
     int length = region.get(NativeLayouts.LE_INT, view);
     if (length <= INLINE) {
       MemorySegment.copy(region, view + 4, out, at, length);
     } else {
       MemorySegment buffer =
-          entries.stores[index].buffer(region.get(NativeLayouts.LE_INT, view + 8));
+          entries.store(index).buffer(region.get(NativeLayouts.LE_INT, view + 8));
       MemorySegment.copy(
           buffer,
           Integer.toUnsignedLong(region.get(NativeLayouts.LE_INT, view + 12)),
@@ -1132,40 +1132,52 @@ public final class AggregateFunction {
   }
 
   private void offerBool(AggregateEntries entries, int index, boolean value) {
-    if (!bit(entries, index, second) || winsBool(value, bit(entries, index, first))) {
+    boolean seen = bit(entries, index, second);
+    if (!seen || winsBool(value, bit(entries, index, first))) {
       assignBit(entries, index, first, value);
     }
-    setBit(entries, index, second);
+    if (!seen) {
+      setBit(entries, index, second);
+    }
   }
 
   private void offerInt8(AggregateEntries entries, int index, byte value) {
-    if (!bit(entries, index, second)
+    boolean seen = bit(entries, index, second);
+    if (!seen
         || (kind == AggregateKind.MIN
             ? ComparisonDefinitions.lessThanInt8(value, readByte(entries, index, first))
             : ComparisonDefinitions.greaterThanInt8(value, readByte(entries, index, first)))) {
       writeByte(entries, index, first, value);
     }
-    setBit(entries, index, second);
+    if (!seen) {
+      setBit(entries, index, second);
+    }
   }
 
   private void offerInt16(AggregateEntries entries, int index, short value) {
-    if (!bit(entries, index, second)
+    boolean seen = bit(entries, index, second);
+    if (!seen
         || (kind == AggregateKind.MIN
             ? ComparisonDefinitions.lessThanInt16(value, readShort(entries, index, first))
             : ComparisonDefinitions.greaterThanInt16(value, readShort(entries, index, first)))) {
       writeShort(entries, index, first, value);
     }
-    setBit(entries, index, second);
+    if (!seen) {
+      setBit(entries, index, second);
+    }
   }
 
   private void offerInt32(AggregateEntries entries, int index, int value) {
-    if (!bit(entries, index, second)
+    boolean seen = bit(entries, index, second);
+    if (!seen
         || (kind == AggregateKind.MIN
             ? ComparisonDefinitions.lessThanInt32(value, readInt(entries, index, first))
             : ComparisonDefinitions.greaterThanInt32(value, readInt(entries, index, first)))) {
       writeInt(entries, index, first, value);
     }
-    setBit(entries, index, second);
+    if (!seen) {
+      setBit(entries, index, second);
+    }
   }
 
   /** Change 123: the comparison definitions of the value's signedness, high word first. */
@@ -1186,7 +1198,7 @@ public final class AggregateFunction {
         return;
       }
     }
-    MemorySegment region = entries.regions[index];
+    MemorySegment region = entries.region(index);
     long at = column(entries, index, first) + (entries.rows[index] << 4);
     region.set(NativeLayouts.LE_LONG, at, low);
     region.set(NativeLayouts.LE_LONG, at + 8, high);
@@ -1194,13 +1206,16 @@ public final class AggregateFunction {
   }
 
   private void offerInt64(AggregateEntries entries, int index, long value) {
-    if (!bit(entries, index, second)
+    boolean seen = bit(entries, index, second);
+    if (!seen
         || (kind == AggregateKind.MIN
             ? ComparisonDefinitions.lessThanInt64(value, readLong(entries, index, first))
             : ComparisonDefinitions.greaterThanInt64(value, readLong(entries, index, first)))) {
       writeLong(entries, index, first, value);
     }
-    setBit(entries, index, second);
+    if (!seen) {
+      setBit(entries, index, second);
+    }
   }
 
   /**
@@ -1209,7 +1224,8 @@ public final class AggregateFunction {
    * NaN loses to the next {@code MIN} candidate, and the result follows processing order.
    */
   private void offerDouble(AggregateEntries entries, int index, double value) {
-    if (!bit(entries, index, second)
+    boolean seen = bit(entries, index, second);
+    if (!seen
         || (kind == AggregateKind.MIN
             ? ComparisonDefinitions.lessThanDouble(
                 value, Double.longBitsToDouble(readLong(entries, index, first)))
@@ -1217,12 +1233,15 @@ public final class AggregateFunction {
                 value, Double.longBitsToDouble(readLong(entries, index, first))))) {
       writeLong(entries, index, first, Double.doubleToRawLongBits(value));
     }
-    setBit(entries, index, second);
+    if (!seen) {
+      setBit(entries, index, second);
+    }
   }
 
   /** {@link #offerDouble} for {@code FLOAT}. */
   private void offerFloat(AggregateEntries entries, int index, float value) {
-    if (!bit(entries, index, second)
+    boolean seen = bit(entries, index, second);
+    if (!seen
         || (kind == AggregateKind.MIN
             ? ComparisonDefinitions.lessThanFloat(
                 value, Float.intBitsToFloat(readInt(entries, index, first)))
@@ -1230,47 +1249,61 @@ public final class AggregateFunction {
                 value, Float.intBitsToFloat(readInt(entries, index, first))))) {
       writeInt(entries, index, first, Float.floatToRawIntBits(value));
     }
-    setBit(entries, index, second);
+    if (!seen) {
+      setBit(entries, index, second);
+    }
   }
 
   private void offerUInt8(AggregateEntries entries, int index, byte value) {
-    if (!bit(entries, index, second)
+    boolean seen = bit(entries, index, second);
+    if (!seen
         || (kind == AggregateKind.MIN
             ? ComparisonDefinitions.lessThanUInt8(value, readByte(entries, index, first))
             : ComparisonDefinitions.greaterThanUInt8(value, readByte(entries, index, first)))) {
       writeByte(entries, index, first, value);
     }
-    setBit(entries, index, second);
+    if (!seen) {
+      setBit(entries, index, second);
+    }
   }
 
   private void offerUInt16(AggregateEntries entries, int index, short value) {
-    if (!bit(entries, index, second)
+    boolean seen = bit(entries, index, second);
+    if (!seen
         || (kind == AggregateKind.MIN
             ? ComparisonDefinitions.lessThanUInt16(value, readShort(entries, index, first))
             : ComparisonDefinitions.greaterThanUInt16(value, readShort(entries, index, first)))) {
       writeShort(entries, index, first, value);
     }
-    setBit(entries, index, second);
+    if (!seen) {
+      setBit(entries, index, second);
+    }
   }
 
   private void offerUInt32(AggregateEntries entries, int index, int value) {
-    if (!bit(entries, index, second)
+    boolean seen = bit(entries, index, second);
+    if (!seen
         || (kind == AggregateKind.MIN
             ? ComparisonDefinitions.lessThanUInt32(value, readInt(entries, index, first))
             : ComparisonDefinitions.greaterThanUInt32(value, readInt(entries, index, first)))) {
       writeInt(entries, index, first, value);
     }
-    setBit(entries, index, second);
+    if (!seen) {
+      setBit(entries, index, second);
+    }
   }
 
   private void offerUInt64(AggregateEntries entries, int index, long value) {
-    if (!bit(entries, index, second)
+    boolean seen = bit(entries, index, second);
+    if (!seen
         || (kind == AggregateKind.MIN
             ? ComparisonDefinitions.lessThanUInt64(value, readLong(entries, index, first))
             : ComparisonDefinitions.greaterThanUInt64(value, readLong(entries, index, first)))) {
       writeLong(entries, index, first, value);
     }
-    setBit(entries, index, second);
+    if (!seen) {
+      setBit(entries, index, second);
+    }
   }
 
   private void offerString(AggregateEntries entries, int index, VectorView argument, int position) {
@@ -1308,7 +1341,7 @@ public final class AggregateFunction {
       case DOUBLE ->
           offerDouble(target, to, Double.longBitsToDouble(readLong(source, from, first)));
       case STRING -> {
-        MemorySegment region = source.regions[from];
+        MemorySegment region = source.region(from);
         long view = viewAt(source, from);
         int length = region.get(NativeLayouts.LE_INT, view);
         MemorySegment data;
@@ -1317,7 +1350,7 @@ public final class AggregateFunction {
           data = region;
           start = view + 4;
         } else {
-          data = source.stores[from].buffer(region.get(NativeLayouts.LE_INT, view + 8));
+          data = source.store(from).buffer(region.get(NativeLayouts.LE_INT, view + 8));
           start = Integer.toUnsignedLong(region.get(NativeLayouts.LE_INT, view + 12));
         }
         offerBytes(target, to, data, start, length);
@@ -1343,7 +1376,7 @@ public final class AggregateFunction {
    */
   private int compareToStored(
       MemorySegment data, long start, int length, AggregateEntries entries, int index) {
-    MemorySegment region = entries.regions[index];
+    MemorySegment region = entries.region(index);
     long view = viewAt(entries, index);
     int storedLength = region.get(NativeLayouts.LE_INT, view);
     MemorySegment stored;
@@ -1352,7 +1385,7 @@ public final class AggregateFunction {
       stored = region;
       storedStart = view + 4;
     } else {
-      stored = entries.stores[index].buffer(region.get(NativeLayouts.LE_INT, view + 8));
+      stored = entries.store(index).buffer(region.get(NativeLayouts.LE_INT, view + 8));
       storedStart = Integer.toUnsignedLong(region.get(NativeLayouts.LE_INT, view + 12));
     }
     return ScalarFunctions.compareBytes(data, start, length, stored, storedStart, storedLength);
@@ -1365,11 +1398,11 @@ public final class AggregateFunction {
    */
   private void storeString(
       AggregateEntries entries, int index, MemorySegment data, long start, int length) {
-    MemorySegment region = entries.regions[index];
+    MemorySegment region = entries.region(index);
     long view = viewAt(entries, index);
     int previous = region.get(NativeLayouts.LE_INT, view);
     if (previous > INLINE) {
-      entries.stores[index].addGarbage(previous);
+      entries.store(index).addGarbage(previous);
     }
     region.set(NativeLayouts.LE_INT, view, length);
     if (length <= INLINE) {
@@ -1377,31 +1410,36 @@ public final class AggregateFunction {
       MemorySegment.copy(data, start, region, view + 4, length);
       return;
     }
-    long location = entries.stores[index].append(data, start, length);
+    long location = entries.store(index).append(data, start, length);
     MemorySegment.copy(data, start, region, view + 4, 4);
     region.set(NativeLayouts.LE_INT, view + 8, (int) (location >>> 32));
     region.set(NativeLayouts.LE_INT, view + 12, (int) location);
   }
 
   private long viewAt(AggregateEntries entries, int index) {
-    return entries.bases[index] + entries.capacities[index] * first + (entries.rows[index] << 4);
+    return entries.column(index, first) + (entries.rows[index] << 4);
   }
 
   // ---------------------------------------------------------------------------------------------
   // State access: the column start plus the entry's row times the column width.
 
   private static long column(AggregateEntries entries, int index, int prefix) {
-    return entries.bases[index] + entries.capacities[index] * prefix;
+    return entries.column(index, prefix);
   }
 
   private static long readLong(AggregateEntries entries, int index, int prefix) {
-    return entries.regions[index].get(
-        NativeLayouts.LE_LONG, column(entries, index, prefix) + (entries.rows[index] << 3));
+    return entries
+        .region(index)
+        .get(NativeLayouts.LE_LONG, column(entries, index, prefix) + (entries.rows[index] << 3));
   }
 
   private static void writeLong(AggregateEntries entries, int index, int prefix, long value) {
-    entries.regions[index].set(
-        NativeLayouts.LE_LONG, column(entries, index, prefix) + (entries.rows[index] << 3), value);
+    entries
+        .region(index)
+        .set(
+            NativeLayouts.LE_LONG,
+            column(entries, index, prefix) + (entries.rows[index] << 3),
+            value);
   }
 
   /** The entry's {@code double} sum: the first eight bytes of its 128-bit sum slot. */
@@ -1410,53 +1448,71 @@ public final class AggregateFunction {
   }
 
   private void writeSum(AggregateEntries entries, int index, double sum) {
-    entries.regions[index].set(
-        NativeLayouts.LE_LONG,
-        column(entries, index, first) + (entries.rows[index] << 4),
-        Double.doubleToRawLongBits(sum));
+    entries
+        .region(index)
+        .set(
+            NativeLayouts.LE_LONG,
+            column(entries, index, first) + (entries.rows[index] << 4),
+            Double.doubleToRawLongBits(sum));
   }
 
   /** Word {@code word} (0 low, 8 high) of the entry's value in an {@code int128} column. */
   private static long readInt128(AggregateEntries entries, int index, int prefix, int word) {
-    return entries.regions[index].get(
-        NativeLayouts.LE_LONG, column(entries, index, prefix) + (entries.rows[index] << 4) + word);
+    return entries
+        .region(index)
+        .get(
+            NativeLayouts.LE_LONG,
+            column(entries, index, prefix) + (entries.rows[index] << 4) + word);
   }
 
   private static byte readByte(AggregateEntries entries, int index, int prefix) {
-    return entries.regions[index].get(
-        ValueLayout.JAVA_BYTE, column(entries, index, prefix) + entries.rows[index]);
+    return entries
+        .region(index)
+        .get(ValueLayout.JAVA_BYTE, column(entries, index, prefix) + entries.rows[index]);
   }
 
   private static void writeByte(AggregateEntries entries, int index, int prefix, byte value) {
-    entries.regions[index].set(
-        ValueLayout.JAVA_BYTE, column(entries, index, prefix) + entries.rows[index], value);
+    entries
+        .region(index)
+        .set(ValueLayout.JAVA_BYTE, column(entries, index, prefix) + entries.rows[index], value);
   }
 
   private static short readShort(AggregateEntries entries, int index, int prefix) {
-    return entries.regions[index].get(
-        NativeLayouts.LE_SHORT, column(entries, index, prefix) + (entries.rows[index] << 1));
+    return entries
+        .region(index)
+        .get(NativeLayouts.LE_SHORT, column(entries, index, prefix) + (entries.rows[index] << 1));
   }
 
   private static void writeShort(AggregateEntries entries, int index, int prefix, short value) {
-    entries.regions[index].set(
-        NativeLayouts.LE_SHORT, column(entries, index, prefix) + (entries.rows[index] << 1), value);
+    entries
+        .region(index)
+        .set(
+            NativeLayouts.LE_SHORT,
+            column(entries, index, prefix) + (entries.rows[index] << 1),
+            value);
   }
 
   private static int readInt(AggregateEntries entries, int index, int prefix) {
-    return entries.regions[index].get(
-        NativeLayouts.LE_INT, column(entries, index, prefix) + (entries.rows[index] << 2));
+    return entries
+        .region(index)
+        .get(NativeLayouts.LE_INT, column(entries, index, prefix) + (entries.rows[index] << 2));
   }
 
   private static void writeInt(AggregateEntries entries, int index, int prefix, int value) {
-    entries.regions[index].set(
-        NativeLayouts.LE_INT, column(entries, index, prefix) + (entries.rows[index] << 2), value);
+    entries
+        .region(index)
+        .set(
+            NativeLayouts.LE_INT,
+            column(entries, index, prefix) + (entries.rows[index] << 2),
+            value);
   }
 
   private static boolean bit(AggregateEntries entries, int index, int prefix) {
     long row = entries.rows[index];
     byte bits =
-        entries.regions[index].get(
-            ValueLayout.JAVA_BYTE, column(entries, index, prefix) + (row >>> 3));
+        entries
+            .region(index)
+            .get(ValueLayout.JAVA_BYTE, column(entries, index, prefix) + (row >>> 3));
     return ((bits >>> (row & 7)) & 1) != 0;
   }
 
@@ -1464,10 +1520,22 @@ public final class AggregateFunction {
     assignBit(entries, index, prefix, true);
   }
 
+  /** Sets the entry's bit in the bitmap column at {@code prefix} unless it is already set. */
+  private static void markSeen(AggregateEntries entries, int index, int prefix) {
+    long row = entries.rows[index];
+    long at = entries.column(index, prefix) + (row >>> 3);
+    MemorySegment region = entries.region(index);
+    int mask = 1 << (row & 7);
+    int bits = region.get(ValueLayout.JAVA_BYTE, at);
+    if ((bits & mask) == 0) {
+      region.set(ValueLayout.JAVA_BYTE, at, (byte) (bits | mask));
+    }
+  }
+
   private static void assignBit(AggregateEntries entries, int index, int prefix, boolean value) {
     long row = entries.rows[index];
     long at = column(entries, index, prefix) + (row >>> 3);
-    MemorySegment region = entries.regions[index];
+    MemorySegment region = entries.region(index);
     int mask = 1 << (row & 7);
     int bits = region.get(ValueLayout.JAVA_BYTE, at);
     region.set(ValueLayout.JAVA_BYTE, at, (byte) (value ? bits | mask : bits & ~mask));
@@ -1495,7 +1563,7 @@ public final class AggregateFunction {
    * @throws AggregateOverflowException with native's message when the sum passes 2^128 - 1
    */
   private void addUnsignedSum(AggregateEntries entries, int index, long low, long high) {
-    MemorySegment region = entries.regions[index];
+    MemorySegment region = entries.region(index);
     long at = column(entries, index, first) + (entries.rows[index] << 4);
     long sumLow = region.get(NativeLayouts.LE_LONG, at);
     long sumHigh = region.get(NativeLayouts.LE_LONG, at + 8);
@@ -1513,7 +1581,7 @@ public final class AggregateFunction {
    * @throws AggregateOverflowException with native's message when the sum leaves the range
    */
   private void addSum(AggregateEntries entries, int index, long low, long high) {
-    MemorySegment region = entries.regions[index];
+    MemorySegment region = entries.region(index);
     long at = column(entries, index, first) + (entries.rows[index] << 4);
     long sumLow = region.get(NativeLayouts.LE_LONG, at);
     long sumHigh = region.get(NativeLayouts.LE_LONG, at + 8);

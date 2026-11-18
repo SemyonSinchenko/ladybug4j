@@ -432,9 +432,7 @@ final class HashAggregate implements PhysicalOperator {
           aggregate.tuples,
           count,
           handles);
-      for (int t = 0; t < count; t++) {
-        partitions.locate(handles[t], aggregate.entries, t);
-      }
+      partitions.locateAll(handles, count, aggregate.entries);
       aggregate.update(count);
       aggregate.insertDistinct(count);
     }

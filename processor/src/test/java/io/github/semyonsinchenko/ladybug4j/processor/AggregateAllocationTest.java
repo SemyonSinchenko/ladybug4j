@@ -315,8 +315,8 @@ class AggregateAllocationTest {
       long[] handles = fixture.findOrAppend(worker, keyRows, 0);
       AggregateEntries entries = new AggregateEntries(keyRows.length);
       int[] positions = new int[keyRows.length];
+      worker.locateAll(handles, keyRows.length, entries);
       for (int i = 0; i < keyRows.length; i++) {
-        worker.locate(handles[i], entries, i);
         positions[i] = i;
       }
       sum.updateEach(entries, keyRows.length, valueVector.view(), positions, 1);

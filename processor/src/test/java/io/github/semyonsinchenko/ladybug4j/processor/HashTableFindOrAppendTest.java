@@ -134,6 +134,118 @@ class HashTableFindOrAppendTest {
     }
   }
 
+  /**
+   * Change 135.3: integer-like keys of at most two words are compared through the directory's key
+   * words in calls whose key views hold no null. Calls with and without nulls alternate, so
+   * null-free calls meet entries (null keys included) that calls with nulls inserted, through
+   * directory growth and, with a constant hash, through long probe runs; a key of three words keeps
+   * the stored compare.
+   */
+  @Test
+  void keyWordsAgreeWithTheStoredCompareAcrossCallsWithAndWithoutNulls() {
+    int batch = TestPlans.capacity();
+    List<PhysicalTypeId[]> keySets =
+        List.of(
+            new PhysicalTypeId[] {PhysicalTypeId.INT8},
+            new PhysicalTypeId[] {PhysicalTypeId.BOOL},
+            new PhysicalTypeId[] {PhysicalTypeId.UINT64},
+            new PhysicalTypeId[] {PhysicalTypeId.INT128},
+            new PhysicalTypeId[] {PhysicalTypeId.INTERNAL_ID},
+            new PhysicalTypeId[] {PhysicalTypeId.INT32, PhysicalTypeId.INT16},
+            new PhysicalTypeId[] {PhysicalTypeId.INT64, PhysicalTypeId.INTERNAL_ID});
+    for (PhysicalTypeId[] types : keySets) {
+      for (boolean constantHash : new boolean[] {false, true}) {
+        try (HashTableFixture fixture = fixture(options(2), types)) {
+          if (constantHash) {
+            fixture.forcedHash = 0x3C3C_0000_0000_0005L;
+          }
+          HashTable.WorkerPartitions worker =
+              fixture.table.openPartitions(governor, 0, 0, TestPlans.capacity());
+          worker.openDirectory(16, 1 << 12);
+          int distinct = constantHash ? 60 : 700;
+          // Odd batches carry nulls, even batches none.
+          Object[][] rows =
+              rows(
+                  6 * batch,
+                  i -> {
+                    boolean nulls = (i / batch) % 2 == 1;
+                    Object[] row = new Object[types.length];
+                    for (int k = 0; k < types.length; k++) {
+                      row[k] =
+                          nulls && (i + k) % 5 == 0
+                              ? null
+                              : keyValue(types[k], (int) ((i * 31L + k * 7L) % distinct));
+                    }
+                    return row;
+                  });
+          long[] handles = fixture.findOrAppend(worker, rows, 0);
+          String where = Arrays.toString(types) + (constantHash ? " constant hash" : "");
+          assertEquals(assertHandlesFollowKeys(rows, handles), worker.appendedEntries(), where);
+          assertEquals(0, worker.resets(), where);
+          worker.close();
+        }
+      }
+    }
+  }
+
+  /**
+   * A null key's value bytes are whatever its vector held before. An entry inserted for a null key
+   * ahead of a key with those bytes in one probe run must not match that key in a call without
+   * nulls: here the run starts at a reset, then a null whose row still holds 5 (or 0), then 5 and 0
+   * without nulls, all under one hash.
+   */
+  @Test
+  void anEntryWithANullKeyNeverMatchesThroughItsKeyWords() {
+    try (HashTableFixture fixture = fixture(options(0), PhysicalTypeId.INT64)) {
+      fixture.forcedHash = 0x7E7E_0000_0000_0001L;
+      HashTable.WorkerPartitions worker =
+          fixture.table.openPartitions(governor, 0, 0, TestPlans.capacity());
+      worker.openDirectory(16, 16);
+      // Eight entries fill the run; 18 resets it and opens the next one.
+      Object[][] first = rows(9, i -> new Object[] {i == 0 ? 5L : 10L + i});
+      Object[][] withNull = {{null}};
+      Object[][] after = {{5L}, {0L}};
+      long[] a = fixture.findOrAppend(worker, first, 0);
+      long[] b = fixture.findOrAppend(worker, withNull, 100);
+      long[] c = fixture.findOrAppend(worker, after, 200);
+      assertEquals(1, worker.resets());
+      Object[][] lastRun = {first[8], withNull[0], after[0], after[1]};
+      long[] handles = {a[8], b[0], c[0], c[1]};
+      assertEquals(4, assertHandlesFollowKeys(lastRun, handles));
+      worker.close();
+    }
+    // The mark survives growth: a fresh vector holds zeros under the null.
+    try (HashTableFixture fixture = fixture(options(0), PhysicalTypeId.INT64)) {
+      fixture.forcedHash = 0x7E7E_0000_0000_0001L;
+      HashTable.WorkerPartitions worker =
+          fixture.table.openPartitions(governor, 0, 0, TestPlans.capacity());
+      worker.openDirectory(2, 16);
+      Object[][] withNull = {{null}, {31L}};
+      Object[][] after = {{0L}};
+      long[] a = fixture.findOrAppend(worker, withNull, 0);
+      long[] b = fixture.findOrAppend(worker, after, 100);
+      assertEquals(0, worker.resets());
+      assertEquals(
+          3,
+          assertHandlesFollowKeys(
+              new Object[][] {withNull[0], withNull[1], after[0]}, new long[] {a[0], a[1], b[0]}));
+      worker.close();
+    }
+  }
+
+  /** A value of key type {@code type} that differs for each {@code n} the type can tell apart. */
+  private static Object keyValue(PhysicalTypeId type, int n) {
+    return switch (type) {
+      case BOOL -> n % 2 == 0;
+      case INT8 -> (long) (byte) (n - 64);
+      case INT16, INT32 -> (long) n - 300;
+      case INT64, UINT64 -> n * 0x1_0000_0001L;
+      case INT128 -> new long[] {n % 13, n / 13 - 20};
+      case INTERNAL_ID -> new long[] {n % 3, n / 3};
+      default -> throw new AssertionError(type);
+    };
+  }
+
   @Test
   void aConstantHashStillSeparatesKeys() {
     try (HashTableFixture fixture = fixture(options(4), PhysicalTypeId.INT64)) {
@@ -209,9 +321,12 @@ class HashTableFindOrAppendTest {
     }
   }
 
-  /** The rounded allocation of a directory of {@code slots} slots and half as many handles. */
+  /**
+   * The rounded allocation of a directory of {@code slots} slots and half as many handles, each
+   * with the one key word of an {@code INT64} key.
+   */
   private static long directoryAllocation(int slots) {
-    return MemorySizes.roundedAllocationBytes((slots + slots / 2L) * Long.BYTES);
+    return MemorySizes.roundedAllocationBytes((slots + slots / 2L * 2) * Long.BYTES);
   }
 
   @Test

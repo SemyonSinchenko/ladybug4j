@@ -126,6 +126,15 @@ public final class HashTable implements OperatorSharedState {
   /** The hash bits a worker directory word keeps to filter slots before comparing keys. */
   private static final long DIRECTORY_TAG = ~REFERENCE_MASK;
 
+  /** Bit 47 of a worker directory word: the entry has a null key (see the key words). */
+  private static final long NULL_KEY_MARK = 1L << (REFERENCE_BITS - 1);
+
+  /** The handle index plus one in a worker directory word. */
+  private static final long DIRECTORY_INDEX_MASK = NULL_KEY_MARK - 1;
+
+  /** The most key words a worker directory keeps per entry. */
+  private static final int KEY_WORDS = 2;
+
   private final int operatorId;
   private final ExecutionContext context;
   private final KeyShape[] keyShapes;
@@ -1524,6 +1533,9 @@ public final class HashTable implements OperatorSharedState {
     final RowBuffer[] lists;
     final PartitionStrings strings;
     long rows;
+    // Per chunk, the call of WorkerPartitions.locateAll that last gave it a slot, and that slot.
+    long[] slotCalls = HeapScratch.emptyLongs();
+    int[] slots = HeapScratch.emptyInts();
 
     long minOffset = Long.MAX_VALUE;
     long maxOffset = Long.MIN_VALUE;
@@ -1612,6 +1624,16 @@ public final class HashTable implements OperatorSharedState {
     private int[] pendingIndexes = HeapScratch.emptyInts();
     private long[] pendingHandles = HeapScratch.emptyLongs();
 
+    // Key words (change 135.3): when every key is integer-like and the keys fit KEY_WORDS words,
+    // the directory also keeps each entry's keys as `keyWords` words per handle index, written when
+    // the entry is inserted. A call whose key views hold no null compares those words with the
+    // tuple's words instead of reading the stored entry; a directory word with NULL_KEY_MARK set
+    // belongs to an entry with a null key and never matches such a call.
+    private final int keyWords;
+    private MemorySegment storedWords;
+    private long[] probeWords = HeapScratch.emptyLongs();
+    private long locateCalls;
+
     private WorkerPartitions(
         HashTable table, MemoryGovernor governor, MemoryScope scope, int batchCapacity) {
       if (batchCapacity < 1) {
@@ -1639,6 +1661,29 @@ public final class HashTable implements OperatorSharedState {
       for (int g = 0; g < groups; g++) {
         listChunkOf[g] = new int[table.listLayouts.get(g).size()];
       }
+      this.keyWords = keyWordsOf(table.keyTypes);
+    }
+
+    /** The key words of keys of {@code types}, or 0 when they do not qualify (see the fields). */
+    private static int keyWordsOf(KeyType[] types) {
+      int words = 0;
+      for (KeyType type : types) {
+        if (type == null) {
+          return 0;
+        }
+        words += wordsOf(type);
+      }
+      return words <= KEY_WORDS ? words : 0;
+    }
+
+    /** The key words of one key of {@code type}; more than {@link #KEY_WORDS} when it has none. */
+    private static int wordsOf(KeyType type) {
+      return switch (type) {
+        case BOOL, INT8, INT16, INT32, INT64, UINT8, UINT16, UINT32, UINT64 -> 1;
+        case INT128, UINT128, INTERNAL_ID -> 2;
+        // Floating keys compare by value (0.0 equals -0.0), not by bits.
+        case FLOAT, DOUBLE, STRING -> KEY_WORDS + 1;
+      };
     }
 
     /** Grows the per-call heap scratch to {@code count} tuples, once per call. */
@@ -1734,7 +1779,7 @@ public final class HashTable implements OperatorSharedState {
      */
     private void leaseDirectory(int slots, boolean grown) {
       int handleCount = slots / 2;
-      long bytes = ((long) slots + handleCount) * Long.BYTES;
+      long bytes = ((long) slots + (long) handleCount * (1 + keyWords)) * Long.BYTES;
       ScratchBuffers.Allocation scratch =
           grown
               ? ScratchBuffers.allocateGrown(bytes, governor, scope)
@@ -1744,6 +1789,10 @@ public final class HashTable implements OperatorSharedState {
       MemorySegment region = directoryLease.segment();
       directory = region.asSlice(0, (long) slots * Long.BYTES);
       handles = region.asSlice((long) slots * Long.BYTES, (long) handleCount * Long.BYTES);
+      storedWords =
+          region.asSlice(
+              ((long) slots + handleCount) * Long.BYTES,
+              (long) handleCount * keyWords * Long.BYTES);
       this.slots = slots;
       slotMask = slots - 1;
       resetLimit = handleCount;
@@ -1759,17 +1808,22 @@ public final class HashTable implements OperatorSharedState {
       MemoryOwner oldOwner = directoryOwner;
       BufferLease oldLease = directoryLease;
       MemorySegment oldHandles = handles;
+      MemorySegment oldWords = storedWords;
       leaseDirectory(slots * 2, true);
       MemorySegment.copy(oldHandles, 0, handles, 0, (long) inserted * Long.BYTES);
+      MemorySegment.copy(oldWords, 0, storedWords, 0, (long) inserted * keyWords * Long.BYTES);
       for (int index = 0; index < inserted; index++) {
         long handle = handles.getAtIndex(NativeLayouts.LE_LONG, index);
         Chunk chunk = chunkOf(handle);
-        long hash = chunk.hashes.getAtIndex(NativeLayouts.LE_LONG, handle & table.chunkMask);
+        long local = handle & table.chunkMask;
+        long hash = chunk.hashes.getAtIndex(NativeLayouts.LE_LONG, local);
         long slot = hash & slotMask;
         while (directory.getAtIndex(NativeLayouts.LE_LONG, slot) != 0) {
           slot = (slot + 1) & slotMask;
         }
-        directory.setAtIndex(NativeLayouts.LE_LONG, slot, (hash & DIRECTORY_TAG) | (index + 1L));
+        long mark = keyWords > 0 && anyStoredNull(chunk.keys, local) ? NULL_KEY_MARK : 0;
+        directory.setAtIndex(
+            NativeLayouts.LE_LONG, slot, (hash & DIRECTORY_TAG) | mark | (index + 1L));
       }
       RuntimeException failure = Cleanup.close(oldLease, null);
       failure = Cleanup.close(oldOwner, failure);
@@ -1791,6 +1845,7 @@ public final class HashTable implements OperatorSharedState {
       directoryOwner = null;
       directory = null;
       handles = null;
+      storedWords = null;
       if (failure != null) {
         throw failure;
       }
@@ -1845,6 +1900,14 @@ public final class HashTable implements OperatorSharedState {
       pendingTuples = HeapScratch.ensure(pendingTuples, count, batchCapacity);
       pendingIndexes = HeapScratch.ensure(pendingIndexes, count, batchCapacity);
       pendingHandles = HeapScratch.ensure(pendingHandles, count, batchCapacity);
+      boolean nullable = false;
+      for (VectorView key : keys) {
+        nullable |= key.mayHaveNulls();
+      }
+      if (keyWords > 0) {
+        loadProbeWords(keys, keyFlat, tuples, count);
+      }
+      boolean compareWords = keyWords > 0 && !nullable;
       int done = 0;
       while (done < count) {
         int pending = 0;
@@ -1865,7 +1928,14 @@ public final class HashTable implements OperatorSharedState {
               }
               int index = inserted++;
               handles.setAtIndex(NativeLayouts.LE_LONG, index, ~(long) end);
-              directory.setAtIndex(NativeLayouts.LE_LONG, slot, tag | (index + 1L));
+              long mark = 0;
+              if (keyWords > 0) {
+                storeWords(index, end);
+                if (nullable && anyProbeNull(keys, keyFlat, tuple)) {
+                  mark = NULL_KEY_MARK;
+                }
+              }
+              directory.setAtIndex(NativeLayouts.LE_LONG, slot, tag | mark | (index + 1L));
               pendingTuples[pending] = tuple;
               pendingIndexes[pending] = index;
               pending++;
@@ -1873,12 +1943,19 @@ public final class HashTable implements OperatorSharedState {
               break;
             }
             if ((word & DIRECTORY_TAG) == tag) {
-              int index = (int) ((word & REFERENCE_MASK) - 1);
-              long handle = handles.getAtIndex(NativeLayouts.LE_LONG, index);
-              boolean equal =
-                  handle < 0
-                      ? probeKeysEqual(keys, keyFlat, tuples[(int) ~handle], tuple)
-                      : storedKeysEqual(handle, keys, keyFlat, tuple);
+              int index = (int) ((word & DIRECTORY_INDEX_MASK) - 1);
+              boolean equal;
+              long handle;
+              if (compareWords) {
+                equal = (word & NULL_KEY_MARK) == 0 && wordsEqual(index, end);
+                handle = equal ? handles.getAtIndex(NativeLayouts.LE_LONG, index) : 0;
+              } else {
+                handle = handles.getAtIndex(NativeLayouts.LE_LONG, index);
+                equal =
+                    handle < 0
+                        ? probeKeysEqual(keys, keyFlat, tuples[(int) ~handle], tuple)
+                        : storedKeysEqual(handle, keys, keyFlat, tuple);
+              }
               if (equal) {
                 entriesOut[end] = handle < 0 ? ~(long) index : handle;
                 break;
@@ -1964,6 +2041,102 @@ public final class HashTable implements OperatorSharedState {
       resets++;
     }
 
+    /**
+     * Writes the key words of tuple {@code tuples[t]} to {@code probeWords[t * keyWords..]} for
+     * every {@code t < count}, one key type dispatch per key; a null key's words are not read.
+     */
+    private void loadProbeWords(VectorView[] keys, int[] keyFlat, int[] tuples, int count) {
+      int stride = keyWords;
+      probeWords = HeapScratch.ensure(probeWords, count * stride, batchCapacity * stride);
+      long[] words = probeWords;
+      int word = 0;
+      for (int k = 0; k < keys.length; k++) {
+        VectorView key = keys[k];
+        int flat = keyFlat[k];
+        switch (table.keyTypes[k]) {
+          case BOOL -> {
+            for (int t = 0; t < count; t++) {
+              words[t * stride + word] = key.getBoolean(flat >= 0 ? flat : tuples[t]) ? 1 : 0;
+            }
+          }
+          case INT8, UINT8 -> {
+            for (int t = 0; t < count; t++) {
+              words[t * stride + word] = key.getByte(flat >= 0 ? flat : tuples[t]);
+            }
+          }
+          case INT16, UINT16 -> {
+            for (int t = 0; t < count; t++) {
+              words[t * stride + word] = key.getShort(flat >= 0 ? flat : tuples[t]);
+            }
+          }
+          case INT32, UINT32 -> {
+            for (int t = 0; t < count; t++) {
+              words[t * stride + word] = key.getInt(flat >= 0 ? flat : tuples[t]);
+            }
+          }
+          case INT64, UINT64 -> {
+            for (int t = 0; t < count; t++) {
+              words[t * stride + word] = key.getLong(flat >= 0 ? flat : tuples[t]);
+            }
+          }
+          case INT128, UINT128 -> {
+            for (int t = 0; t < count; t++) {
+              int position = flat >= 0 ? flat : tuples[t];
+              words[t * stride + word] = key.int128Low(position);
+              words[t * stride + word + 1] = key.int128High(position);
+            }
+          }
+          case INTERNAL_ID -> {
+            for (int t = 0; t < count; t++) {
+              int position = flat >= 0 ? flat : tuples[t];
+              words[t * stride + word] = key.tableIdAt(position);
+              words[t * stride + word + 1] = key.offsetAt(position);
+            }
+          }
+          case FLOAT, DOUBLE, STRING ->
+              throw new IllegalStateException(table.keyTypes[k] + " keys have no key words");
+        }
+        word += wordsOf(table.keyTypes[k]);
+      }
+    }
+
+    /** Stores the key words of call position {@code t} as those of handle index {@code index}. */
+    private void storeWords(int index, int t) {
+      long at = (long) index * keyWords;
+      for (int w = 0; w < keyWords; w++) {
+        storedWords.setAtIndex(NativeLayouts.LE_LONG, at + w, probeWords[t * keyWords + w]);
+      }
+    }
+
+    /** Whether handle index {@code index} has the key words of call position {@code t}. */
+    private boolean wordsEqual(int index, int t) {
+      long at = (long) index * keyWords;
+      int from = t * keyWords;
+      if (storedWords.getAtIndex(NativeLayouts.LE_LONG, at) != probeWords[from]) {
+        return false;
+      }
+      return keyWords == 1
+          || storedWords.getAtIndex(NativeLayouts.LE_LONG, at + 1) == probeWords[from + 1];
+    }
+
+    private static boolean anyProbeNull(VectorView[] keys, int[] keyFlat, int tuple) {
+      for (int k = 0; k < keys.length; k++) {
+        if (!keys[k].isValid(keyFlat[k] >= 0 ? keyFlat[k] : tuple)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    private boolean anyStoredNull(RowBuffer keys, long local) {
+      for (int k = 0; k < table.keyTypes.length; k++) {
+        if (keys.isNull(local, k)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     private boolean probeKeysEqual(VectorView[] keys, int[] keyFlat, int left, int right) {
       for (int k = 0; k < keys.length; k++) {
         // The inserting operator's keys are the table's own admitted schemas.
@@ -1994,16 +2167,36 @@ public final class HashTable implements OperatorSharedState {
           (int) (reference >>> table.chunkShift));
     }
 
-    /** Points {@code entries[index]} at the state of worker handle {@code handle}'s entry. */
-    void locate(long handle, AggregateEntries entries, int index) {
-      Chunk chunk = chunkOf(handle);
-      entries.set(
-          index,
-          chunk.region,
-          chunk.stateBase,
-          chunk.capacity,
-          handle & table.chunkMask,
-          chunk.strings);
+    /**
+     * Points entry {@code t} of {@code entries} at the state of worker handle {@code handles[t]}'s
+     * entry for every {@code t < count}. The entries of one chunk share one slot, defined when the
+     * call first meets the chunk.
+     */
+    void locateAll(long[] handles, int count, AggregateEntries entries) {
+      long call = ++locateCalls;
+      int slotCount = 0;
+      for (int t = 0; t < count; t++) {
+        long handle = handles[t];
+        long reference = handle & REFERENCE_MASK;
+        WorkerPartition part = partitions[(int) (handle >>> REFERENCE_BITS)];
+        int c = (int) (reference >>> table.chunkShift);
+        if (c >= part.slotCalls.length) {
+          int length = part.chunks.size();
+          part.slotCalls = Arrays.copyOf(part.slotCalls, length);
+          part.slots = Arrays.copyOf(part.slots, length);
+        }
+        int slot;
+        if (part.slotCalls[c] == call) {
+          slot = part.slots[c];
+        } else {
+          Chunk chunk = part.chunks.get(c);
+          slot = slotCount++;
+          entries.defineSlot(slot, chunk.region, chunk.stateBase, chunk.capacity, chunk.strings);
+          part.slotCalls[c] = call;
+          part.slots[c] = slot;
+        }
+        entries.point(t, slot, reference & table.chunkMask);
+      }
     }
 
     /** The entry region of worker handle {@code handle}'s chunk. */

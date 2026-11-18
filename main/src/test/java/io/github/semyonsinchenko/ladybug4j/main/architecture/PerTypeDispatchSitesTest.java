@@ -149,9 +149,13 @@ class PerTypeDispatchSitesTest {
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/HashTable.java:keysEqual"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/HashTable.java:loadProbeWords"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/HashTable.java:probeKeyEquals"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/HashTable.java:storedKeyEquals"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/HashTable.java:wordsOf"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/OrderKeys.java:encode"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
@@ -208,9 +212,11 @@ class PerTypeDispatchSitesTest {
   /**
    * The only row-format dispatches allowed inside a loop body, each in a loop over plan- or
    * schema-sized items, never over rows, values, or pairs: the hash-chain key comparison walks the
-   * key columns of one candidate entry; the row buffer and the DISTINCT merge dispatch once per
-   * column or per chunk; the structural owner dispatches once per schema node and batch. A switch
-   * placed in any other loop, such as a per-row or per-pair batch loop, fails this test.
+   * key columns of one candidate entry; the directory's key words load once per key column and
+   * call, each in its own per-row loop below the switch; the row buffer and the DISTINCT merge
+   * dispatch once per column or per chunk; the structural owner dispatches once per schema node and
+   * batch. A switch placed in any other loop, such as a per-row or per-pair batch loop, fails this
+   * test.
    */
   private static final List<String> LOOP_ALLOWED =
       List.of(
@@ -225,6 +231,9 @@ class PerTypeDispatchSitesTest {
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           PROCESSOR
               + "HashTable.java:keysEqual"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          PROCESSOR
+              + "HashTable.java:loadProbeWords"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           PROCESSOR
               + "RowBuffer.java:append"

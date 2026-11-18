@@ -32,3 +32,24 @@ Each record states:
   and 50 % pass: 353-357 ns against 721-2 021 ns for the scalar loop (2.0-5.7x). Not decisive.
 - **Decision**: pending; the change 124.9 gate stopped after its typed phase (maintainer decision
   2026-11-13), and the AWS measurement moves to change 124.10.
+
+## Key words in the aggregate directory (change 135.3)
+
+- **Kernel**: `HashTable.WorkerPartitions.findOrAppend`, the insert-or-find of the hash aggregate
+  and DISTINCT. Two flavors, chosen once per call from exact batch facts: when the keys are
+  integer-like and fit two words (a plan fact) and no key vector of the call may hold a null, a
+  probe compares the key words kept in the directory; otherwise it compares against the stored
+  entry. Both flavors are plain Java; no Vector API.
+- **Baseline**: the stored compare alone (the base tree, `HEAD` 6bd8b34b).
+- **Machine**: AWS `c7i.4xlarge` (three hosts), shallow idle states only, JDK 25.0.4.1.
+- **JMH configuration**: none; the evidence is the end-to-end gate of change 135.3 (design D5):
+  the benchmark runner, one fork per tree, 30-45 s warm-up, 30 measured executions or 15 s,
+  interleaved trees, two rounds.
+- **Grid**: typed `medium` and `large`, ten group shapes (integer, 128-bit, floating, nullable
+  argument and string keys as the stored-compare control), one and seven workers; batches of
+  2,048 rows without null keys.
+- **Result**: the word flavor alone (step 1) took the medians to 0.59-0.75 of base on the
+  integer-key shapes and 0.78-0.85 on string keys, which keep the stored compare (geomean 0.685 /
+  0.671 on `medium`, 0.641 on `large`).
+- **Decision**: keep (2026-11-18); the stored flavor stays for null keys, floating, string and
+  nested keys.

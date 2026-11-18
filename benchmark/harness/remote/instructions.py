@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Retired instructions of the measured executions per query, Ladybug4j or native (change 135.1).
+"""Retired instructions of the measured executions per query, Ladybug4j or native (changes 135.1, 135.3).
 
     instructions.py --engine java|native --db <db> --queries <file> --out <result.json>
                     [--jar <bench jar>] [--java <java>] [--threads N] [--cpus LIST]
@@ -11,7 +11,8 @@ system property ladybug4j.bench.perfControl; native: LADYBUG4J_PERF_CONTROL). Th
 query, instructions and cycles per measured execution and, where the dataset fixes them, per edge
 and per bound node: the fan-out ladder (bucket d holds 2^20 edges and 2^20 / d sources; two-hop
 queries get no per-edge figure) and the typed `-extend` shape (every edge of the typed graph,
-its bound nodes the typed nodes). Without perf or the counters the result records the reason.
+its bound nodes the typed nodes); and per input row for the typed `-group` shape (every typed
+node). Without perf or the counters the result records the reason.
 """
 
 from __future__ import annotations
@@ -45,20 +46,22 @@ def counters_absent() -> str | None:
     return None
 
 
-def units(dataset: str | None, name: str) -> tuple[float | None, float | None]:
-    """(edges, bound nodes) one execution of `name` traverses, where the dataset fixes them."""
+def units(dataset: str | None, name: str) -> tuple[float | None, float | None, float | None]:
+    """(edges, bound nodes, input rows) one execution of `name` reads, where the dataset fixes them."""
     if dataset == "fanout":
         match = re.match(r"d(\d+)-(count|sum|filter-10)$", name)
         if match:
             degree = int(match.group(1))
-            return float(FANOUT_EDGES), FANOUT_EDGES / degree
-        return None, None
-    if dataset and dataset.startswith("types-") and name.endswith("-extend"):
+            return float(FANOUT_EDGES), FANOUT_EDGES / degree, None
+        return None, None, None
+    if dataset and dataset.startswith("types-"):
         scales = json.loads(DATASET_MANIFEST.read_text())["types"]["scales"]
         scale = scales.get(dataset.removeprefix("types-"))
-        if scale:
-            return float(scale["edges"]), float(scale["nodes"])
-    return None, None
+        if scale and name.endswith("-extend"):
+            return float(scale["edges"]), float(scale["nodes"]), None
+        if scale and name.endswith("-group"):
+            return None, None, float(scale["nodes"])
+    return None, None, None
 
 
 def one_query(args, entry: dict, work: Path) -> dict:
@@ -106,9 +109,10 @@ def one_query(args, entry: dict, work: Path) -> dict:
         per = counts["instructions"] / runs
         record["instructionsPerExecution"] = per
         record["cyclesPerExecution"] = counts.get("cycles", 0) / runs
-        edges, nodes = units(args.dataset, entry["name"])
+        edges, nodes, rows = units(args.dataset, entry["name"])
         record["instructionsPerEdge"] = per / edges if edges else None
         record["instructionsPerBoundNode"] = per / nodes if nodes else None
+        record["instructionsPerInputRow"] = per / rows if rows else None
     else:
         record["error"] = (run.stderr or "")[-400:]
     return record

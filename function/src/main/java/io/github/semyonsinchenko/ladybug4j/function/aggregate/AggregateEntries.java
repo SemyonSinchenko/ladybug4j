@@ -6,11 +6,14 @@ import java.util.Arrays;
 
 /**
  * Where the state of each entry of one batch lives, filled by the caller once per batch and read by
- * the {@link AggregateFunction} kernels. Entry {@code i}'s state area starts at byte {@code
- * bases[i]} of {@code regions[i]}, which holds the state of {@code capacities[i]} rows as one
- * little-endian array per state column: a column whose entries start {@code prefix} state bytes
- * into an entry starts at {@code bases[i] + capacities[i] * prefix}, and the entry is row {@code
- * rows[i]} of it. {@code stores[i]} holds the entry's out-of-line string state.
+ * the {@link AggregateFunction} kernels. Entry {@code i} is row {@code rows[i]} of the state area
+ * of slot {@code s = slots[i]}. That area starts at byte {@code bases[s]} of {@code regions[s]} and
+ * holds the state of {@code capacities[s]} rows as one little-endian array per state column: a
+ * column whose entries start {@code prefix} state bytes into an entry starts at {@code bases[s] +
+ * capacities[s] * prefix}. {@code stores[s]} holds the area's out-of-line string state. {@link
+ * #set} gives entry {@code i} slot {@code i}; {@link #defineSlot} and {@link #point} let the
+ * entries of one batch share the slots of the few state areas they live in (change 135.3), so
+ * pointing an entry stores no reference.
  *
  * <p>{@link #growable(int)} entries start small and grow through {@link #ensure(int)}, which the
  * caller invokes once at each batch boundary; {@link #AggregateEntries(int)} sizes them up front.
@@ -24,8 +27,9 @@ public final class AggregateEntries {
   MemorySegment[] regions;
   long[] bases;
   long[] capacities;
-  long[] rows;
   ByteStore[] stores;
+  int[] slots;
+  long[] rows;
 
   /** Entries for {@code capacity} rows per batch, allocated up front. */
   public AggregateEntries(int capacity) {
@@ -45,8 +49,9 @@ public final class AggregateEntries {
     this.regions = new MemorySegment[initial];
     this.bases = new long[initial];
     this.capacities = new long[initial];
-    this.rows = new long[initial];
     this.stores = new ByteStore[initial];
+    this.slots = new int[initial];
+    this.rows = new long[initial];
   }
 
   /** Grows the entry arrays to hold {@code count} entries, at most the capacity; once per batch. */
@@ -58,8 +63,9 @@ public final class AggregateEntries {
     regions = Arrays.copyOf(regions, length);
     bases = Arrays.copyOf(bases, length);
     capacities = Arrays.copyOf(capacities, length);
-    rows = Arrays.copyOf(rows, length);
     stores = Arrays.copyOf(stores, length);
+    slots = Arrays.copyOf(slots, length);
+    rows = Arrays.copyOf(rows, length);
   }
 
   /** The most entries one batch can address. */
@@ -70,20 +76,40 @@ public final class AggregateEntries {
   /** Points entry {@code index} at row {@code row} of a state area of {@code capacity} rows. */
   public void set(
       int index, MemorySegment region, long base, long capacity, long row, ByteStore store) {
-    regions[index] = region;
-    bases[index] = base;
-    capacities[index] = capacity;
-    rows[index] = row;
-    stores[index] = store;
+    defineSlot(index, region, base, capacity, store);
+    point(index, index, row);
   }
 
-  /** Copies entry {@code from}'s location to entry {@code index}. */
-  public void copy(int index, int from) {
-    regions[index] = regions[from];
-    bases[index] = bases[from];
-    capacities[index] = capacities[from];
-    rows[index] = rows[from];
-    stores[index] = stores[from];
+  /**
+   * Makes slot {@code slot}, below the batch's entry count, a state area of {@code capacity} rows
+   * at byte {@code base} of {@code region}.
+   */
+  public void defineSlot(
+      int slot, MemorySegment region, long base, long capacity, ByteStore store) {
+    regions[slot] = region;
+    bases[slot] = base;
+    capacities[slot] = capacity;
+    stores[slot] = store;
+  }
+
+  /** Points entry {@code index} at row {@code row} of slot {@code slot}'s state area. */
+  public void point(int index, int slot, long row) {
+    slots[index] = slot;
+    rows[index] = row;
+  }
+
+  MemorySegment region(int index) {
+    return regions[slots[index]];
+  }
+
+  ByteStore store(int index) {
+    return stores[slots[index]];
+  }
+
+  /** The start of entry {@code index}'s state column {@code prefix} state bytes into an entry. */
+  long column(int index, long prefix) {
+    int slot = slots[index];
+    return bases[slot] + capacities[slot] * prefix;
   }
 
   /** Drops every reference, so the entries no longer keep released buffers reachable. */
