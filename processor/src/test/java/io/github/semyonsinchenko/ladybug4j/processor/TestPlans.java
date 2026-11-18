@@ -129,6 +129,21 @@ final class TestPlans {
    * secondRows} values under ALL; every batch carries {@code multiplicity}.
    */
   static final class NumberSource implements PhysicalOperator {
+    /**
+     * Change 135.1 conformance switch: with {@code LADYBUG4J_TEST_RANGE_SHIFT} set, every {@code
+     * ALL} batch that fits is emitted as the range {@code ALL(shift, rows)} over vectors whose rows
+     * before {@code shift} hold {@link #GARBAGE}, so the whole processor suite checks that every
+     * operator honours a selection start. Zero (off) by default.
+     */
+    static final int RANGE_SHIFT = rangeShift();
+
+    static final long GARBAGE = 0x7EADBEEFL;
+
+    private static int rangeShift() {
+      String value = System.getenv("LADYBUG4J_TEST_RANGE_SHIFT");
+      return value == null || value.isBlank() ? 0 : Integer.parseInt(value.trim());
+    }
+
     final int id;
     final int batches;
     final int rows;
@@ -259,17 +274,31 @@ final class TestPlans {
             }
           }
           profile.add(QueryProfile.Metric.MORSELS, id, 1);
-          chunk.reset(rows);
-          VectorView view = values.openWriteView(0, rows);
+          int shift =
+              form == SelectionForm.ALL && rows + RANGE_SHIFT <= chunk.capacity() ? RANGE_SHIFT : 0;
+          chunk.reset(rows + shift);
+          VectorView view = values.openWriteView(0, rows + shift);
+          for (int i = 0; i < shift; i++) {
+            // Rows before the range: no consumer of ALL(shift, rows) may read them.
+            if (ids) {
+              view.setId(i, 0, GARBAGE);
+            } else {
+              view.setLong(i, GARBAGE);
+            }
+          }
           for (int i = 0; i < rows; i++) {
             long value = (long) batch * rows + i;
             if (ids) {
-              view.setId(i, value % 3, value);
+              view.setId(shift + i, value % 3, value);
             } else {
-              view.setLong(i, value);
+              view.setLong(shift + i, value);
             }
           }
-          select(chunk);
+          if (shift > 0) {
+            chunk.selectRange(shift, rows);
+          } else {
+            select(chunk);
+          }
           if (second != null) {
             second.reset(secondRows);
             VectorView secondView = others.openWriteView(0, secondRows);

@@ -97,13 +97,7 @@ public final class SavedSelection {
   /** Reinstalls the saved selection on {@code chunk} in its original form. */
   public void restore(DataChunk chunk) {
     switch (form) {
-      case ALL -> {
-        if (start == 0) {
-          chunk.selectAll(selected);
-          return;
-        }
-        writeIndexed(chunk);
-      }
+      case ALL -> chunk.selectRange(start, selected);
       case INDEXED -> writeIndexed(chunk);
       case BITMASK -> {
         SelectionWriter writer = chunk.selectionWriter();
@@ -117,18 +111,12 @@ public final class SavedSelection {
     }
   }
 
-  /** Writes an {@code INDEXED} selection: the saved positions, or an {@code ALL(start, count)}. */
+  /** Writes the saved positions as an {@code INDEXED} selection. */
   private void writeIndexed(DataChunk chunk) {
     SelectionWriter writer = chunk.selectionWriter();
     MemorySegment out = writer.beginIndexed(domain, selected);
-    if (form == SelectionForm.ALL) {
-      for (int i = 0; i < selected; i++) {
-        out.set(NativeLayouts.LE_INT, (long) i << 2, start + i);
-      }
-    } else {
-      for (int i = 0; i < selected; i++) {
-        out.set(NativeLayouts.LE_INT, (long) i << 2, positions[i]);
-      }
+    for (int i = 0; i < selected; i++) {
+      out.set(NativeLayouts.LE_INT, (long) i << 2, positions[i]);
     }
     writer.publishIndexed(selected);
   }

@@ -6,8 +6,9 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
  * Row predicates a node or relationship scan evaluates inside the scan before it decodes the rest
  * of its projection (late materialization). The predicates run in stages, cheapest first: the scan
  * decodes the slots of one stage at the rows that passed the stages before it, evaluates the stage,
- * and keeps the passing rows. The predicates are an optimization, not semantics: the filters above
- * the scan re-apply every one, so a source may ignore them.
+ * and keeps the passing rows. Over a node scan the predicates are an optimization, not semantics:
+ * the filters above re-apply every one, so a node source may ignore them. An extend owns its
+ * predicates (change 135.2): a relationship source must apply them whenever {@link #active()}.
  *
  * <p>Lifetime: worker-local, one per scan; it borrows the scan's output chunk only during {@link
  * #filter}.

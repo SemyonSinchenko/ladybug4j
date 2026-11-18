@@ -194,7 +194,7 @@ record RunnerOptions(
       Each entry of queries, one per query and mode:
         name, mode, status, diagnosticId, message, rows, columnTypes, checksum,
         unorderedChecksum, orderStable, consistentAcrossModes, cold, warmup, warm,
-        codegen, c2, memory, series, phaseSplit, process, jit
+        codegen, c2, memory, series, phaseSplit, process, jit, measuredWindow
 
       status is ok, unsupported, failed, timeout or mismatch. cold and warmup list
       one entry per process. warm holds runs, medianNanos, p95Nanos, meanNanos and
@@ -231,6 +231,10 @@ record RunnerOptions(
       failures (method, message); and recompilationStorm, every method the
       optimizing compiler compiled more than 10 times. A storm means that
       method's speed in this process is not reliable.
+
+      measuredWindow lists one entry per process: the wall-clock time when the
+      measured runs started and ended (startEpochMillis, endEpochMillis), so a
+      profile of the whole process can be cut to them.
 
       Load mode (--clients):
         One process per mode opens the database once. Each connection runs the

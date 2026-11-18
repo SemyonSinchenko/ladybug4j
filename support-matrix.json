@@ -3275,6 +3275,14 @@
     },
     {
       "area": "storage",
+      "contract": "BoundCapture",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-bound-capture",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "STRICT rejects null bound IDs and IDs of other node tables; MATCHING_NON_NULL skips them, so an extend captures a whole bound batch once"
+    },
+    {
+      "area": "storage",
       "contract": "BufferManager",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-buffer-manager",

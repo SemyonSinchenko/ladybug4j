@@ -138,6 +138,10 @@ class BenchmarkWorkerTest {
     assertEquals(warmupRuns, number(series.get("warmupExecutions")));
     List<?> nanos = (List<?>) series.get("nanos");
     assertEquals(measured, nanos.subList((int) warmupRuns, nanos.size()), "measured times last");
+    Map<String, Object> window = map(outcome.get("measuredWindow"));
+    long windowStart = number(window.get("startEpochMillis"));
+    assertTrue(windowStart > 0, "the measured window has a wall-clock start");
+    assertTrue(number(window.get("endEpochMillis")) >= windowStart, "and ends after it");
   }
 
   @Test

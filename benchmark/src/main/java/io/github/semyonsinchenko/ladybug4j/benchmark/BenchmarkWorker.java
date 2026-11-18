@@ -141,6 +141,7 @@ final class BenchmarkWorker {
     outcome.put("cold", null);
     outcome.put("warmup", null);
     outcome.put("measuredNanos", null);
+    outcome.put("measuredWindow", null);
     outcome.put("memory", null);
     outcome.put("series", null);
     outcome.put("phaseSplit", null);
@@ -337,6 +338,13 @@ final class BenchmarkWorker {
     long gcCountBefore = gcCount();
     long gcMillisBefore = gcMillis();
     measuredStart = ProcessFacts.read();
+    // Wall clock of the measured window, so a profiler recording of the whole fork can be cut to
+    // the measured executions offline.
+    long startEpochMillis = System.currentTimeMillis();
+    PerfControl perf = PerfControl.fromSystemProperty();
+    if (perf != null) {
+      perf.enable();
+    }
     long start = System.nanoTime();
     while (mismatch == null && times.size() < spec.runs()) {
       times.add(execute(phases.get(MEASURED), true));
@@ -344,8 +352,17 @@ final class BenchmarkWorker {
         break;
       }
     }
+    if (perf != null) {
+      perf.disable();
+      perf.close();
+    }
     long allocatedAfter = threads.getTotalThreadAllocatedBytes();
+    long endEpochMillis = System.currentTimeMillis();
     measuredEnd = ProcessFacts.read();
+    Map<String, Object> window = new LinkedHashMap<>();
+    window.put("startEpochMillis", startEpochMillis);
+    window.put("endEpochMillis", endEpochMillis);
+    outcome.put("measuredWindow", window);
     memory = new LinkedHashMap<>();
     memory.put("peakRssBytes", null);
     memory.put(

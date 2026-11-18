@@ -33,19 +33,7 @@ final class SelectionEdits {
     SelectionVector selection = chunk.state().selection();
     int domain = selection.domainCount();
     switch (selection.form()) {
-      case ALL -> {
-        int start = selection.start();
-        if (start == 0) {
-          chunk.selectAll(keep);
-          return;
-        }
-        SelectionWriter writer = chunk.selectionWriter();
-        MemorySegment out = writer.beginIndexed(domain, keep);
-        for (int i = 0; i < keep; i++) {
-          out.set(NativeLayouts.LE_INT, (long) i << 2, start + i);
-        }
-        writer.publishIndexed(keep);
-      }
+      case ALL -> chunk.selectRange(selection.start(), keep);
       case INDEXED -> {
         MemorySegment in = selection.positionsSegment();
         SelectionWriter writer = chunk.selectionWriter();
@@ -83,15 +71,7 @@ final class SelectionEdits {
     int selected = (int) selection.selectedCount();
     int keep = selected - skip;
     switch (selection.form()) {
-      case ALL -> {
-        int start = selection.start();
-        SelectionWriter writer = chunk.selectionWriter();
-        MemorySegment out = writer.beginIndexed(domain, keep);
-        for (int i = 0; i < keep; i++) {
-          out.set(NativeLayouts.LE_INT, (long) i << 2, start + skip + i);
-        }
-        writer.publishIndexed(keep);
-      }
+      case ALL -> chunk.selectRange(selection.start() + skip, keep);
       case INDEXED -> {
         MemorySegment in = selection.positionsSegment();
         SelectionWriter writer = chunk.selectionWriter();

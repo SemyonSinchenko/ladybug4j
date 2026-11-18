@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -66,6 +67,44 @@ class RelScanRowFilterTest {
     }
   }
 
+  /** Two stages over the int64 property in slot 2; a null value fails both. */
+  private record TwoStageFilter(LongPredicate first, LongPredicate second)
+      implements ScanRowFilter {
+
+    @Override
+    public boolean active() {
+      return true;
+    }
+
+    @Override
+    public int stages() {
+      return 2;
+    }
+
+    @Override
+    public boolean reads(int stage, int slot) {
+      return reads(slot);
+    }
+
+    @Override
+    public boolean reads(int slot) {
+      return slot == 2;
+    }
+
+    @Override
+    public int filter(int stage, DataChunk output, int count, int[] kept) {
+      VectorView view = output.vector(2).view();
+      LongPredicate keep = stage == 0 ? first : second;
+      int passing = 0;
+      for (int row = 0; row < count; row++) {
+        if (view.isValid(row) && keep.test(view.getLong(row))) {
+          kept[passing++] = row;
+        }
+      }
+      return passing;
+    }
+  }
+
   /** Node 1 has 3000 neighbors (two batches), nodes 2-4 have 1, 4 and 2, node 0 has none. */
   private static long[][] lists() {
     long[] many = new long[3000];
@@ -78,6 +117,16 @@ class RelScanRowFilterTest {
   /** Every emitted row as "parent neighbor property", with the packed slices checked per batch. */
   private static List<String> scan(
       RelTable table, MemoryGovernor governor, MemoryScope scope, ScanRowFilter filter) {
+    return scan(table, governor, scope, filter, new long[1]);
+  }
+
+  /** As above; {@code compacted[0]} receives the bytes the scan compacted instead of decoding. */
+  private static List<String> scan(
+      RelTable table,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      ScanRowFilter filter,
+      long[] compacted) {
     List<String> rows = new ArrayList<>();
     DataChunk bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
     DataChunk out = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
@@ -125,10 +174,11 @@ class RelScanRowFilterTest {
                     + " "
                     + neighbors.offsetAt(child)
                     + " "
-                    + property.getLong(child));
+                    + (property.isValid(child) ? property.getLong(child) : "null"));
           }
         }
       }
+      compacted[0] = scan.metrics().bytesCopied(CopyReason.COMPACT);
       return rows;
     } finally {
       bound.close();
@@ -162,6 +212,89 @@ class RelScanRowFilterTest {
       }
       assertTrue(scan(table, governor, scope, new PropertyFilter(value -> false)).isEmpty());
       assertEquals(all, scan(table, governor, scope, new PropertyFilter(value -> true)));
+    }
+  }
+
+  @Test
+  void decodedPropertyValuesAreCompactedAcrossStagesWithTheirNulls(@TempDir Path tempDir) {
+    SyntheticCsrTable.Builder builder =
+        SyntheticCsrTable.relationship("rowfilter2", 18, 2, 3)
+            .direction(RelDirection.FWD, lists())
+            .rows(5, DST_ROWS)
+            .property("w", SyntheticScanTable.INT64_TYPE)
+            .nextRelOffset(3007);
+    for (int row = 0; row < 3007; row += 7) {
+      builder.propertyNull(row);
+    }
+    try (MemoryScope scope = MemoryScope.create("rel-row-filter-stages", ScopeRole.QUERY);
+        SyntheticCsrTable.Built built = builder.build(tempDir)) {
+      MemoryGovernor governor = new MemoryGovernor(256L * 1024 * 1024, new MemoryMetrics());
+      RelTable table = built.open().tables().get(0);
+      List<String> all = scan(table, governor, scope, null);
+      assertEquals(3007, all.size());
+      assertTrue(all.stream().anyMatch(row -> row.endsWith(" null")), "the fixture has nulls");
+      LongPredicate first = value -> value % 2 == 1;
+      LongPredicate second = value -> value % 3 == 1;
+      List<String> expected = new ArrayList<>();
+      for (String row : all) {
+        String value = row.substring(row.lastIndexOf(' ') + 1);
+        if (!value.equals("null")
+            && first.test(Long.parseLong(value))
+            && second.test(Long.parseLong(value))) {
+          expected.add(row);
+        }
+      }
+      long[] compacted = new long[1];
+      assertEquals(
+          expected, scan(table, governor, scope, new TwoStageFilter(first, second), compacted));
+      assertTrue(compacted[0] > 0, "survivor values are compacted, not decoded again");
+      // A null-keeping stage after a dropping one: the compacted validity must follow its rows.
+      List<String> nullsKept =
+          scan(table, governor, scope, new NullKeepingFilter(value -> value % 5 == 0));
+      List<String> expectedNulls = new ArrayList<>();
+      for (String row : all) {
+        String value = row.substring(row.lastIndexOf(' ') + 1);
+        if (value.equals("null") || Long.parseLong(value) % 5 == 0) {
+          expectedNulls.add(row);
+        }
+      }
+      assertEquals(expectedNulls, nullsKept);
+    }
+  }
+
+  /** Stage 0 keeps nulls and values passing {@code keep}; stage 1 keeps every row. */
+  private record NullKeepingFilter(LongPredicate keep) implements ScanRowFilter {
+
+    @Override
+    public boolean active() {
+      return true;
+    }
+
+    @Override
+    public int stages() {
+      return 2;
+    }
+
+    @Override
+    public boolean reads(int stage, int slot) {
+      return reads(slot);
+    }
+
+    @Override
+    public boolean reads(int slot) {
+      return slot == 2;
+    }
+
+    @Override
+    public int filter(int stage, DataChunk output, int count, int[] kept) {
+      VectorView view = output.vector(2).view();
+      int passing = 0;
+      for (int row = 0; row < count; row++) {
+        if (stage == 1 || !view.isValid(row) || keep.test(view.getLong(row))) {
+          kept[passing++] = row;
+        }
+      }
+      return passing;
     }
   }
 }

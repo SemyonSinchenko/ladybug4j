@@ -676,7 +676,8 @@ def empty_entry(name: str) -> dict:
             "message": None, "rows": None, "columnTypes": None, "checksum": None,
             "unorderedChecksum": None, "orderStable": None, "consistentAcrossModes": None,
             "cold": None, "warmup": None, "warm": None, "codegen": None, "c2": None,
-            "memory": None, "series": None, "phaseSplit": None, "process": None, "jit": None}
+            "memory": None, "series": None, "phaseSplit": None, "process": None, "jit": None,
+            "measuredWindow": None}
 
 
 def peak_rss_bytes() -> int | None:
@@ -1278,6 +1279,25 @@ class Native:
             self.lib.lbug_database_destroy(ref(self.database))
 
 
+def perf_control():
+    """The perf stat control and ack FIFOs of LADYBUG4J_PERF_CONTROL (`<control>,<ack>`), opened, or
+    None: the worker enables counting only around its measured executions (change 135.1)."""
+    value = os.environ.get("LADYBUG4J_PERF_CONTROL", "").strip()
+    if not value:
+        return None
+    control, ack = value.split(",", 1)
+    return open(control, "w", encoding="ascii"), open(ack, "r", encoding="ascii")
+
+
+def perf_command(perf, command: str) -> None:
+    perf[0].write(command + "\n")
+    perf[0].flush()
+    # perf terminates each acknowledgement with a NUL after the newline.
+    reply = perf[1].readline().replace("\x00", "")
+    if not reply.startswith("ack"):
+        raise RuntimeError(f"perf did not acknowledge {command}: {reply!r}")
+
+
 def worker(spec_file: str, outcome_file: str) -> int:
     spec = json.loads(Path(spec_file).read_text())
     out = Path(outcome_file)
@@ -1351,11 +1371,18 @@ def worker(spec_file: str, outcome_file: str) -> int:
 
         measured = []
         measured_start = process_counters()
+        perf = perf_control()
+        if perf:
+            perf_command(perf, "enable")
         began = time.perf_counter_ns()
         while mismatch is None and len(measured) < spec["runs"]:
             measured.append(run())
             if time.perf_counter_ns() - began >= spec["measureMaxNanos"]:
                 break
+        if perf:
+            perf_command(perf, "disable")
+            perf[0].close()
+            perf[1].close()
         measured_end = process_counters()
         outcome["measuredNanos"] = measured
     except (RuntimeError, ValueError) as failure:

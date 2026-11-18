@@ -17,7 +17,8 @@
 #
 # Profiles checkpoint2-* (change 124.10) run checkpoint2.py into ~/session-124-10-<profile>, and
 # gate-124-11 to gate-124-19 run it into ~/session-<profile>; checkpoint3-* (change 124.15) run
-# checkpoint3.py into ~/session-124-15-<profile>; the others run checkpoint.py into
+# checkpoint3.py into ~/session-124-15-<profile>; checkpoint4-* (change 135) run checkpoint4.py into
+# ~/session-135-<profile>; the others run checkpoint.py into
 # ~/session-124-1-<profile>.
 #
 # The session keeps running when the connection drops; `start` again resumes it.
@@ -37,6 +38,7 @@ known_hosts="${TMPDIR:-/tmp}/known_hosts_session_104"
 # The kit script and results directory of a checkpoint profile.
 checkpoint_script() {
   case "$1" in
+    checkpoint4-*) echo checkpoint4.py ;;
     checkpoint3-*) echo checkpoint3.py ;;
     checkpoint2-*|gate-124-1[1-9]|gate-1[2-9][0-9]|gate-1[2-9][0-9]-[0-9]*) echo checkpoint2.py ;;
     *) echo checkpoint.py ;;
@@ -44,6 +46,7 @@ checkpoint_script() {
 }
 checkpoint_results() {
   case "$1" in
+    checkpoint4-*) echo "session-135-$1" ;;
     checkpoint3-*) echo "session-124-15-$1" ;;
     checkpoint2-*) echo "session-124-10-$1" ;;
     gate-124-1[1-9]|gate-1[2-9][0-9]|gate-1[2-9][0-9]-[0-9]*) echo "session-$1" ;;

@@ -220,6 +220,16 @@ public final class StorageContracts {
           "native RelDataDirection codes FWD/BWD, bound and neighbor table resolution, and the "
               + "catalog-declared stored direction set");
 
+  /** How an extend scan treats bound IDs it cannot serve (change 135.1). */
+  public static final SupportEntry BOUND_CAPTURE =
+      implemented(
+          "storage",
+          "BoundCapture",
+          "LBJ-storage-bound-capture",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "STRICT rejects null bound IDs and IDs of other node tables; MATCHING_NON_NULL skips "
+              + "them, so an extend captures a whole bound batch once");
+
   /** The reusable packed relationship-expansion state. */
   public static final SupportEntry REL_TABLE_SCAN_STATE = RelTableScanState.SUPPORT;
 
@@ -770,6 +780,7 @@ public final class StorageContracts {
         REL_GROUP,
         REL_TABLE,
         REL_DIRECTION,
+        BOUND_CAPTURE,
         REL_TABLE_SCAN_STATE,
         CSR_PLACEHOLDERS,
         CODEC,

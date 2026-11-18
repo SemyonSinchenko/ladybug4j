@@ -159,6 +159,30 @@ public final class SelectionVector implements AutoCloseable {
   }
 
   /**
+   * Package-private scratch operation: returns the selection to {@code ALL(start, count)} over its
+   * existing domain, parking any owned metadata buffer instead of releasing it. Serves one range of
+   * a decoded batch without writing positions.
+   */
+  void declareRange(int rangeStart, int rangeCount) {
+    ensureOpen();
+    restoreReusableDomain();
+    if (rangeStart < 0 || rangeCount < 0 || (long) rangeStart + rangeCount > domainCount) {
+      throw new IllegalArgumentException(
+          "range ["
+              + rangeStart
+              + ", "
+              + ((long) rangeStart + rangeCount)
+              + ") outside the domain [0, "
+              + domainCount
+              + "]");
+    }
+    form = SelectionForm.ALL;
+    start = rangeStart;
+    count = rangeCount;
+    selectedCount = rangeCount;
+  }
+
+  /**
    * Package-private scratch operation: morphs the selection into a single-position {@code INDEXED}
    * selection, allocating its metadata buffer once and reusing it on every later call.
    */

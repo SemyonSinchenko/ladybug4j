@@ -1,10 +1,12 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.PackedSliceWriter;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.storage.BoundCapture;
 import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.RelTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.RelTableSource;
@@ -52,6 +54,7 @@ public final class ScanRelTable implements PhysicalOperator {
   private final int chunkPosition;
   private final int[] outputScope;
   private final ScanPredicates scanPredicates;
+  private final boolean flattensBound;
   private final int hash;
 
   ScanRelTable(
@@ -80,6 +83,37 @@ public final class ScanRelTable implements PhysicalOperator {
       int chunkPosition,
       int[] outputScope,
       List<ScanPredicates.Candidate> scanPredicates) {
+    this(
+        id,
+        child,
+        relName,
+        direction,
+        scans,
+        bound,
+        chunkPosition,
+        outputScope,
+        scanPredicates,
+        false);
+  }
+
+  /**
+   * An extend that flattens its bound group in place (change 135.1): the child delivers the bound
+   * group unflat, and this operator exposes one bound node at a time as a flat single position, as
+   * native {@code ScanRelTable} does with {@code setNodeIDVectorToFlat}, instead of a separate
+   * {@code Flatten} below it. A single-table single-direction extend then captures the whole bound
+   * batch once and serves each bound node as a range of one decoded batch.
+   */
+  ScanRelTable(
+      int id,
+      PhysicalOperator child,
+      String relName,
+      String direction,
+      List<RelScan> scans,
+      DataPos bound,
+      int chunkPosition,
+      int[] outputScope,
+      List<ScanPredicates.Candidate> scanPredicates,
+      boolean flattensBound) {
     this.id = id;
     this.child = child;
     this.relName = relName;
@@ -92,6 +126,7 @@ public final class ScanRelTable implements PhysicalOperator {
         scanPredicates.isEmpty()
             ? ScanPredicates.NONE
             : ScanPredicates.of(scanPredicates, planLayouts(this.scans));
+    this.flattensBound = flattensBound;
     this.hash = 31 * id + PhysicalOperatorType.SCAN_REL_TABLE.stableCode();
   }
 
@@ -142,12 +177,18 @@ public final class ScanRelTable implements PhysicalOperator {
         + bound.chunkPosition()
         + ":"
         + bound.vectorPosition()
-        + scanPredicates.describe()
+        + scanPredicates.describe("predicates")
+        + (flattensBound ? " flatBound" : "")
         + " out=chunk "
         + chunkPosition;
   }
 
-  /** The scan predicates in evaluation order, for tests. */
+  /** Whether this extend flattens its bound group in place, for tests. */
+  boolean flattensBound() {
+    return flattensBound;
+  }
+
+  /** The owned predicates in evaluation order; the mapper drops the filters they came from. */
   ScanPredicates scanPredicates() {
     return scanPredicates;
   }
@@ -192,6 +233,20 @@ public final class ScanRelTable implements PhysicalOperator {
     private final ScanPredicateFilter predicateFilter;
     private int current;
 
+    // In-place flatten of the bound group (flattensBound): the bound batch's saved selection and
+    // the next position to expose.
+    private final SavedSelection savedBound;
+    private int boundSize;
+    private int boundIndex;
+    private boolean holdingBound;
+
+    // Window serving (flattensBound with one scan): the parents of the last decoded batch and the
+    // next one to serve; batchOpen while the captured bound batch has batches left.
+    private final boolean windowed;
+    private int windowParents;
+    private int windowIndex;
+    private boolean batchOpen;
+
     LocalState(WorkerContext worker, OperatorLocalState input) {
       super(id, worker);
       this.input = input;
@@ -202,8 +257,15 @@ public final class ScanRelTable implements PhysicalOperator {
       this.states = new RelTableScan[scans.size()];
       this.active = new boolean[scans.size()];
       this.current = scans.size();
+      this.windowed = flattensBound && scans.size() == 1;
+      this.savedBound = flattensBound ? new SavedSelection(boundChunk.capacity()) : null;
+      if (flattensBound) {
+        // Operators above are created after this point and bind the bound group as flat.
+        boundChunk.setFlatSingleValue(0);
+        boundChunk.setCount(1);
+      }
       MaskBindings masks = (MaskBindings) worker.execution().sharedState(id);
-      this.predicateFilter = scanPredicates.newFilter();
+      this.predicateFilter = scanPredicates.newFilter(true);
       try {
         for (int i = 0; i < states.length; i++) {
           RelScan scan = scans.get(i);
@@ -260,6 +322,94 @@ public final class ScanRelTable implements PhysicalOperator {
 
     @Override
     boolean next() {
+      return windowed ? nextWindowed() : nextPerBoundNode();
+    }
+
+    /**
+     * Single-scan in-place flatten: one storage capture per bound batch, one storage batch per
+     * window of up to {@code BATCH_CAPACITY} children, and each served parent exposed as the flat
+     * bound position plus the range {@code ALL(start, count)} of its children in that batch: no
+     * per-node capture, reset, decode or copy.
+     */
+    private boolean nextWindowed() {
+      RelTableScan scan = states[0];
+      while (true) {
+        if (windowIndex < windowParents) {
+          serveParent(scan, windowIndex++);
+          return true;
+        }
+        if (batchOpen) {
+          int children = scan.next(output);
+          if (children > 0) {
+            profile.add(QueryProfile.Metric.EXPANSIONS, operatorId, children);
+            windowParents = scan.servedParentCount();
+            windowIndex = 0;
+          } else if (children < 0) {
+            batchOpen = false;
+          }
+          continue;
+        }
+        if (!pullBoundBatch()) {
+          return false;
+        }
+        profile.add(QueryProfile.Metric.FLATTENED_ROWS, operatorId, boundSize);
+        scan.init(boundIds, BoundCapture.MATCHING_NON_NULL);
+        batchOpen = true;
+        windowParents = 0;
+        windowIndex = 0;
+      }
+    }
+
+    private void serveParent(RelTableScan scan, int parent) {
+      int position = scan.servedParentAt(parent);
+      int start = (int) scan.prefixOffsetAt(parent);
+      int children = (int) scan.prefixOffsetAt(parent + 1) - start;
+      boundChunk.setFlatSingleValue(position);
+      boundChunk.setCount(1);
+      output.selectRange(start, children);
+      PackedSliceWriter packed = output.packedSliceWriter();
+      packed.begin(1, boundChunk.state().selection().domainCount());
+      packed.setParentPosition(0, position);
+      packed.setPrefixOffset(0, 0);
+      packed.setPrefixOffset(1, children);
+      packed.publish(children);
+      profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, children);
+      profile.add(
+          QueryProfile.Metric.OUTPUT_ROWS,
+          operatorId,
+          SelectionEdits.tupleCount(chunks, outputScope, worker.resultSet().multiplicity()));
+    }
+
+    /**
+     * Restores the bound group's selection if it is held flat, pulls the next bound batch and saves
+     * its selection; false when the child is exhausted. The bound group stays unflat until the
+     * first position is exposed.
+     */
+    private boolean pullBoundBatch() {
+      while (true) {
+        if (holdingBound) {
+          boundChunk.setUnflat();
+          savedBound.restore(boundChunk);
+          holdingBound = false;
+        }
+        if (!input.getNextTuple()) {
+          return false;
+        }
+        savedBound.save(boundChunk);
+        boundSize = savedBound.selected();
+        boundIndex = 0;
+        holdingBound = true;
+        if (boundSize > 0) {
+          return true;
+        }
+      }
+    }
+
+    /**
+     * The per-bound-node protocol: each bound tuple (from a flat child, or exposed in place from an
+     * unflat bound batch) captures every applicable scan and drains it.
+     */
+    private boolean nextPerBoundNode() {
       while (true) {
         while (current < states.length) {
           if (!active[current]) {
@@ -280,7 +430,14 @@ public final class ScanRelTable implements PhysicalOperator {
             current++;
           }
         }
-        if (!input.getNextTuple()) {
+        if (flattensBound) {
+          if (boundIndex == boundSize && !pullBoundBatch()) {
+            return false;
+          }
+          boundChunk.setFlatSingleValue(savedBound.position(boundIndex++));
+          boundChunk.setCount(1);
+          profile.add(QueryProfile.Metric.FLATTENED_ROWS, operatorId, 1);
+        } else if (!input.getNextTuple()) {
           return false;
         }
         int boundPosition = firstSelected(boundChunk.state().selection());

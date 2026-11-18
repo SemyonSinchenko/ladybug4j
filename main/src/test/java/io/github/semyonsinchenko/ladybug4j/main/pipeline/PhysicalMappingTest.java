@@ -829,7 +829,9 @@ class PhysicalMappingTest {
     PhysicalPlan plan =
         fixture.map(
             "MATCH (a:Person)-[s:studyAt]->(o:Organisation) "
-                + "WHERE a.firstName = 'First002' AND s.classYear > 2000 RETURN a.ID, s.classYear");
+                // Integer addition may overflow, so the extend does not own this conjunct.
+                + "WHERE a.firstName = 'First002' AND s.classYear + 1 > 2001 "
+                + "RETURN a.ID, s.classYear");
     assertEquals(1, plan.pipelines().size(), plan.explain());
     Pipeline pipeline = plan.pipelines().getFirst();
     List<PhysicalOperatorType> types = new ArrayList<>();
@@ -840,7 +842,7 @@ class PhysicalMappingTest {
         List.of(
             PhysicalOperatorType.SCAN_NODE_TABLE,
             PhysicalOperatorType.FILTER,
-            PhysicalOperatorType.FLATTEN,
+            // The extend flattens its bound group in place (change 135.1): no FLATTEN below it.
             PhysicalOperatorType.SCAN_REL_TABLE,
             PhysicalOperatorType.FILTER,
             PhysicalOperatorType.PROJECTION,
@@ -849,15 +851,43 @@ class PhysicalMappingTest {
         plan.explain());
     List<ExpressionStageRegion> regions = pipeline.expressionStages();
     assertEquals(2, regions.size(), plan.explain());
-    int extend = pipeline.operators().get(3).id();
+    int extend = pipeline.operators().get(2).id();
     assertEquals(List.of(pipeline.operators().get(1).id()), regions.get(0).operatorIds());
     assertEquals(
-        List.of(pipeline.operators().get(4).id(), pipeline.operators().get(5).id()),
+        List.of(pipeline.operators().get(3).id(), pipeline.operators().get(4).id()),
         regions.get(1).operatorIds());
     assertTrue(regions.get(0).operatorIds().getLast() < extend);
     assertTrue(regions.get(1).operatorIds().getFirst() > extend);
     assertFalse(
         regions.get(1).inputs().isEmpty(), "the rel-property filter reads the extend output");
+  }
+
+  @Test
+  void anExtendOwnsItsErrorFreeRelationshipPredicates() {
+    PhysicalPlan plan =
+        fixture.map(
+            "MATCH (a:Person)-[s:studyAt]->(o:Organisation) "
+                + "WHERE s.classYear > 2000 RETURN a.ID, s.classYear");
+    for (PhysicalOperator operator : plan.pipelines().getFirst().operators()) {
+      assertTrue(operator.type() != PhysicalOperatorType.FILTER, plan.explain());
+    }
+    assertTrue(
+        plan.explain().contains("predicates=[GREATER_THAN(s.classYear,2000)]"), plan.explain());
+  }
+
+  @Test
+  void conjunctsAboveOneThatMayRaiseStayInTheirFilters() {
+    PhysicalPlan plan =
+        fixture.map(
+            "MATCH (a:Person)-[s:studyAt]->(o:Organisation) "
+                + "WHERE s.classYear > 2000 AND s.classYear / 0 > 1 RETURN a.ID");
+    String explain = plan.explain();
+    int division = explain.indexOf("FILTER predicate=GREATER_THAN(/(s.classYear,0),1)");
+    int comparison = explain.indexOf("FILTER predicate=GREATER_THAN(s.classYear,2000)");
+    assertTrue(division >= 0, explain);
+    // The division applies nearest the extend; the comparison above it may not move below it.
+    assertTrue(comparison >= 0 && comparison < division, explain);
+    assertFalse(explain.contains(" predicates=["), explain);
   }
 
   /**

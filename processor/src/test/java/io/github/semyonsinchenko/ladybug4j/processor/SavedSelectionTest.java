@@ -58,9 +58,9 @@ class SavedSelectionTest {
         try {
           chunk.setSelection(caller);
           chunk.setCount(count);
-          // A nonzero ALL start cannot be reinstalled as ALL without an allocation, so the saved
-          // selection restores the same positions as INDEXED over the saved domain.
-          roundTrip(chunk, SelectionForm.INDEXED, start + count, ascending(start, count), caller);
+          // The restore keeps the ALL form (pipeline-runtime: "The restore keeps the input's
+          // selection form"): the state's scratch takes the range over its own domain, in O(1).
+          roundTrip(chunk, SelectionForm.ALL, CAPACITY, ascending(start, count), caller);
         } finally {
           chunk.close();
           caller.close();

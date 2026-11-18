@@ -136,7 +136,7 @@ Code should be understandable from its names, types, and structure.
 ## Architecture invariants
 
 - Keep the flow: parser → binder → logical planner → optimizer → physical mapper → pipeline DAG → scalar or generated stage.
-- Code generation is an execution backend. It must not replace binding, graph planning, CSR, indexes, storage decoding, or blocking operators. It may run inside them only as a borrowed kernel behind a visible operator: extend-step kernels (change 148), recursive step kernels (change 150), and hash and aggregate stages (change 136).
+- Code generation is an execution backend. It must not replace binding, graph planning, CSR, indexes, storage decoding, or blocking operators. It may run inside them only as a borrowed kernel behind a visible operator: extend-step kernels (change 135.2), recursive step kernels (change 150), and hash and aggregate stages (change 136).
 - Graph-native CSR, dense IDs, selection vectors, multiplicity, packed expansion, factorization, SIP, and specialized count/existence operators remain first-class.
 - Do not flatten factorized data or compact a selection merely to simplify an implementation. Such materialization must be explicit, justified by the consumer/cost model, and measured.
 - Distinguish generated-block boundaries, physical-operator boundaries, and pipeline/task boundaries.

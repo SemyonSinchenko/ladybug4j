@@ -70,8 +70,11 @@ final class ScanPredicates {
     return ordered;
   }
 
-  /** The EXPLAIN suffix: empty without predicates. */
-  String describe() {
+  /**
+   * The EXPLAIN suffix: empty without predicates; {@code label} names them ({@code scanPredicates}
+   * on node scans, whose filters still apply them, {@code predicates} on extends, which own them).
+   */
+  String describe(String label) {
     if (ordered.isEmpty()) {
       return "";
     }
@@ -79,14 +82,15 @@ final class ScanPredicates {
     for (Candidate candidate : ordered) {
       rendered.add(candidate.expression().source().renderedText());
     }
-    return " scanPredicates=" + rendered;
+    return " " + label + "=" + rendered;
   }
 
   /**
    * The worker's filter, or {@code null} without predicates; {@link ScanPredicateFilter#open} binds
-   * its evaluators once the worker's scan chunk carries its vectors.
+   * its evaluators once the worker's scan chunk carries its vectors. An {@code owned} filter
+   * applies its predicates to every batch: no filter above applies them again.
    */
-  ScanPredicateFilter newFilter() {
+  ScanPredicateFilter newFilter(boolean owned) {
     if (ordered.isEmpty()) {
       return null;
     }
@@ -98,7 +102,7 @@ final class ScanPredicates {
         stageSlots[stage][slot] = true;
       }
     }
-    return new ScanPredicateFilter(readSlots, stageSlots, expressions);
+    return new ScanPredicateFilter(readSlots, stageSlots, expressions, owned);
   }
 
   private static boolean fixedWidth(Candidate candidate, List<VectorLayout> layouts) {

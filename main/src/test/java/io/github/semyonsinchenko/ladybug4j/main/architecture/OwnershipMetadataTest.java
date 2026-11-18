@@ -222,6 +222,7 @@ class OwnershipMetadataTest {
           owns("LBJ-storage-codec", IMMUTABLE_PLAN),
           owns("LBJ-storage-csr-group", DURABLE),
           owns("LBJ-storage-rel-direction", IMMUTABLE_PLAN),
+          owns("LBJ-storage-bound-capture", IMMUTABLE_PLAN),
           owns("LBJ-storage-rel-group", EXECUTION_GLOBAL, WORKER_LOCAL),
           owns("LBJ-storage-rel-table", EXECUTION_GLOBAL, WORKER_LOCAL),
           owns("LBJ-storage-rel-table-scan-state", WORKER_LOCAL),

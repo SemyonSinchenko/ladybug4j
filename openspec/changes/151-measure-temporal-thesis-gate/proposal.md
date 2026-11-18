@@ -23,7 +23,7 @@ query classes, and which mechanism earns it.
   - the change 47 regression queries as control.
 - **Ablation** per query class, each mechanism switched on alone and together:
   - interpreted vs generated (`INTERPRETED`, `ADAPTIVE`);
-  - extend-step kernels off and on (change 148);
+  - extend-step kernels off and on (change 135.2);
   - temporal adjacency off and on (change 149);
   - path-predicate rewrite off and on (change 150).
 

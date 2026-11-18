@@ -200,6 +200,13 @@ public final class DataChunkState {
    * vectors, packed slices, or flatness; the per-batch alternative to installing a new {@code ALL}
    * selection object.
    */
+  void selectRange(int start, int rowCount) {
+    ensureAcquired();
+    scratch.declareRange(start, rowCount);
+    this.selection = scratch;
+    this.count = rowCount;
+  }
+
   void selectAll(int rowCount) {
     ensureAcquired();
     if (rowCount < 0 || rowCount > capacity) {

@@ -133,7 +133,7 @@ public final class ScanNodeTable implements PhysicalOperator {
         + tables.getFirst().columnIds()
         + " pushedPredicates="
         + predicates
-        + scanPredicates.describe()
+        + scanPredicates.describe("scanPredicates")
         + " out=chunk "
         + chunkPosition;
   }
@@ -169,7 +169,7 @@ public final class ScanNodeTable implements PhysicalOperator {
       this.scans = new NodeTableScan[tables.size()];
       this.layouts = ScanNodeTable.this.layouts;
       VectorLayouts.install(chunk, layouts, worker.governor(), worker.scope());
-      this.predicateFilter = scanPredicates.newFilter();
+      this.predicateFilter = scanPredicates.newFilter(false);
       if (predicateFilter != null) {
         predicateFilter.open(worker);
       }

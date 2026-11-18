@@ -1,7 +1,7 @@
 CODEGEN mode=eager verify=false
 PIPELINE 0
   REGION #4 FILTER
-    barriers #3 SCAN_NODE_TABLE before, #5 FLATTEN after
+    barriers #3 SCAN_NODE_TABLE before, #5 SCAN_REL_TABLE after
     status GENERATED
     domains d0=chunk 0
     run 0 rows d0 nodes 1
@@ -9,8 +9,8 @@ PIPELINE 0
       refine n2 step 0 #4
     materialized none
     class Stage_HASH cache MISS source 5429 chars class form HIDDEN
-  REGION #7 PROJECTION
-    barriers #6 SCAN_REL_TABLE before, #8 SEMI_MASKER after
+  REGION #6 PROJECTION
+    barriers #5 SCAN_REL_TABLE before, #7 SEMI_MASKER after
     status EMPTY: no expression is evaluated; the operators pass batches through
     domains flat only
 PIPELINE 1
@@ -23,7 +23,7 @@ PIPELINE 1
       refine n2 step 0 #1
     materialized none
     class Stage_HASH cache MISS source 4196 chars class form HIDDEN
-  REGION #11 PROJECTION
-    barriers #10 HASH_JOIN_PROBE before, #12 RESULT_COLLECTOR after
+  REGION #10 PROJECTION
+    barriers #9 HASH_JOIN_PROBE before, #11 RESULT_COLLECTOR after
     status EMPTY: no expression is evaluated; the operators pass batches through
     domains flat only

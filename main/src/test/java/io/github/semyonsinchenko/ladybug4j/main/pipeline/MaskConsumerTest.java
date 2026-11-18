@@ -435,8 +435,8 @@ class MaskConsumerTest {
     PhysicalPlan many = fixture.mapFragment(extendJoin("bulk", "bulkrel", 5, true));
     PipelineFixture.Measured small = fixture.measure(few, 3, options);
     PipelineFixture.Measured large = fixture.measure(many, 3, options);
-    int flattenFew = PipelineExecutionTest.first(few, PhysicalOperatorType.FLATTEN).id();
-    int flattenMany = PipelineExecutionTest.first(many, PhysicalOperatorType.FLATTEN).id();
+    int flattenFew = PipelineExecutionTest.first(few, PhysicalOperatorType.SCAN_REL_TABLE).id();
+    int flattenMany = PipelineExecutionTest.first(many, PhysicalOperatorType.SCAN_REL_TABLE).id();
     long bound =
         large.run().profile().get(QueryProfile.Metric.FLATTENED_ROWS, flattenMany)
             - small.run().profile().get(QueryProfile.Metric.FLATTENED_ROWS, flattenFew);
@@ -493,7 +493,8 @@ class MaskConsumerTest {
   void bothMaskConsumersStayWithinTheShellBudgetPerBatch() {
     // Probe pipeline: masked scan, probe, skip, collector.
     assertScanBudget(4);
-    // Probe pipeline: scan, filter, flatten, masked extension, probe, skip, collector.
-    assertExtendBudget(7);
+    // Probe pipeline: scan, filter, masked extension flattening its bound group in place (change
+    // 135.1), probe, skip, collector.
+    assertExtendBudget(6);
   }
 }

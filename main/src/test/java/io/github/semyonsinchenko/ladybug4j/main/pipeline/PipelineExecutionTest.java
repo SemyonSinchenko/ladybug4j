@@ -287,10 +287,11 @@ class PipelineExecutionTest {
         creators.add(row.getFirst());
       }
       assertTrue(creators.size() < 250, "some persons have no comments: " + creators.size());
-      int flatten = first(plan, PhysicalOperatorType.FLATTEN).id();
-      // The bound group is flattened: one extend input per person, every person's comments fit
-      // one batch, so an extend batch per input with neighbours and none for the others.
-      assertEquals(250, profile.get(QueryProfile.Metric.BATCHES, flatten), "one input per person");
+      // The extend flattens the bound group in place (change 135.1): every person is exposed once,
+      // every person's comments fit one batch, so an extend batch per person with neighbours and
+      // none for the others.
+      assertEquals(
+          250, profile.get(QueryProfile.Metric.FLATTENED_ROWS, extend), "one input per person");
       assertEquals(
           creators.size(),
           profile.get(QueryProfile.Metric.BATCHES, extend),
@@ -737,7 +738,8 @@ class PipelineExecutionTest {
    * Extend steady state: every flattened bound row re-initializes the CSR scan and pulls one
    * neighbor batch; differenced between {@code person}/{@code knows} (3,100 bound rows) and {@code
    * bulk}/{@code bulkrel} (131,080 bound rows), the heap allocated per bound batch stays within the
-   * flatten, extend, projection, reducer, and skip shell constants, with no native allocation.
+   * extend (which flattens the bound group in place, change 135.1), projection, reducer, and skip
+   * shell constants, with no native allocation.
    */
   @Test
   void extendBatchesStayWithinTheShellBudget() {
@@ -747,14 +749,14 @@ class PipelineExecutionTest {
       PhysicalPlan large = fixture.map(shape.formatted("bulk", "bulkrel"));
       PipelineFixture.Measured few = fixture.measure(small, 3);
       PipelineFixture.Measured many = fixture.measure(large, 3);
-      int flattenSmall = first(small, PhysicalOperatorType.FLATTEN).id();
-      int flattenLarge = first(large, PhysicalOperatorType.FLATTEN).id();
+      int flattenSmall = first(small, PhysicalOperatorType.SCAN_REL_TABLE).id();
+      int flattenLarge = first(large, PhysicalOperatorType.SCAN_REL_TABLE).id();
       long bound =
           many.run().profile().get(QueryProfile.Metric.FLATTENED_ROWS, flattenLarge)
               - few.run().profile().get(QueryProfile.Metric.FLATTENED_ROWS, flattenSmall);
       assertTrue(bound > 100_000, "bound rows " + bound);
       long perBound = Math.max(0, (many.workerBytes() - few.workerBytes()) / bound);
-      long budget = 5 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
+      long budget = 4 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
       assertTrue(perBound <= budget, perBound + " heap bytes per bound batch, budget " + budget);
       assertEquals(few.ownersAllocated(), many.ownersAllocated(), "no native allocation per batch");
     }

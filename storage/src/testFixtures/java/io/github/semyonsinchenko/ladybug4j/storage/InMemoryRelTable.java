@@ -210,7 +210,12 @@ final class InMemoryRelTable implements RelTableSource {
       throw new IllegalArgumentException("governor and scope");
     }
     return new InMemoryRelTableScan(
-        this, adjacency, ids, java.util.Collections.unmodifiableList(scanVectorLayouts(ids)), mask);
+        this,
+        adjacency,
+        ids,
+        java.util.Collections.unmodifiableList(scanVectorLayouts(ids)),
+        mask,
+        rowFilter);
   }
 
   @Override

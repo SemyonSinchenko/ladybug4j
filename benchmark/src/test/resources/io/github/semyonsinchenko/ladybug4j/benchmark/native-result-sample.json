@@ -2,7 +2,7 @@
   "schema": "ladybug4j.benchmark-result/1",
   "engine": "native",
   "engineVersion": "0.22.1",
-  "startedAt": "2026-11-14T11:26:09.699502Z",
+  "startedAt": "2026-11-16T22:12:33.942345Z",
   "settings": {
     "queries": "/var/home/sem/github/ladybug4j/benchmark/src/test/resources/io/github/semyonsinchenko/ladybug4j/benchmark/native-sample.queries.json",
     "modes": [
@@ -20,7 +20,7 @@
     "recordings": null
   },
   "engineOptions": {
-    "threads": 1,
+    "threads": 12,
     "bufferPoolBytes": null
   },
   "jvm": null,
@@ -34,18 +34,18 @@
     "logicalCpus": 12,
     "cpus": null,
     "frequenciesKHz": {
-      "0": 1550139,
-      "1": 400000,
-      "2": 400000,
-      "3": 400000,
-      "4": 596748,
-      "5": 1158836,
-      "6": 400000,
-      "7": 2743171,
-      "8": 399775,
-      "9": 2477321,
-      "10": 2746737,
-      "11": 3089416
+      "0": 2653641,
+      "1": 653015,
+      "2": 694326,
+      "3": 401408,
+      "4": 3204952,
+      "5": 1509833,
+      "6": 3199992,
+      "7": 3360909,
+      "8": 3200187,
+      "9": 3200658,
+      "10": 3199751,
+      "11": 3200001
     },
     "governors": {
       "0": "performance",
@@ -85,46 +85,46 @@
       "consistentAcrossModes": null,
       "cold": [
         {
-          "openNanos": 28668395,
-          "prepareNanos": 5284072,
-          "firstExecutionNanos": 330839,
-          "totalNanos": 34283306
+          "openNanos": 30647611,
+          "prepareNanos": 5299901,
+          "firstExecutionNanos": 694892,
+          "totalNanos": 36642404
         },
         {
-          "openNanos": 30332004,
-          "prepareNanos": 5576032,
-          "firstExecutionNanos": 321661,
-          "totalNanos": 36229697
+          "openNanos": 30563674,
+          "prepareNanos": 5471318,
+          "firstExecutionNanos": 1280788,
+          "totalNanos": 37315780
         }
       ],
       "warmup": [
         {
-          "runs": 6,
-          "nanos": 335063,
+          "runs": 5,
+          "nanos": 1528993,
           "stable": true
         },
         {
-          "runs": 6,
-          "nanos": 207417,
+          "runs": 5,
+          "nanos": 1189638,
           "stable": true
         }
       ],
       "warm": {
         "runs": 10,
-        "medianNanos": 12483.0,
-        "p95Nanos": 39778,
-        "meanNanos": 16328.9,
-        "minNanos": 11007,
+        "medianNanos": 200387.5,
+        "p95Nanos": 265012,
+        "meanNanos": 200482.5,
+        "minNanos": 139087,
         "forkMedianNanos": [
-          12338,
-          12628
+          201447.0,
+          167263.0
         ]
       },
       "codegen": null,
       "c2": null,
       "memory": [
         {
-          "peakRssBytes": 146460672,
+          "peakRssBytes": 149237760,
           "heapAllocatedBytesPerExecution": null,
           "gcCount": null,
           "gcTimeMillis": null,
@@ -132,7 +132,7 @@
           "poolHighWaterBytes": null
         },
         {
-          "peakRssBytes": 146264064,
+          "peakRssBytes": 149635072,
           "heapAllocatedBytesPerExecution": null,
           "gcCount": null,
           "gcTimeMillis": null,
@@ -142,86 +142,85 @@
       ],
       "series": [
         {
-          "executions": 11,
-          "warmupExecutions": 6,
+          "executions": 10,
+          "warmupExecutions": 5,
           "sampled": false,
           "index": null,
           "nanos": [
-            136905,
-            21957,
-            12780,
-            12257,
-            11824,
-            11588,
-            39778,
-            15227,
-            12338,
-            11841,
-            11354
+            330443,
+            280063,
+            255974,
+            252142,
+            185438,
+            265012,
+            197832,
+            200053,
+            201447,
+            238529
           ]
         },
         {
-          "executions": 11,
-          "warmupExecutions": 6,
+          "executions": 10,
+          "warmupExecutions": 5,
           "sampled": false,
           "index": null,
           "nanos": [
-            58009,
-            15602,
-            11977,
-            11250,
-            10717,
-            11040,
-            20827,
-            12628,
-            11007,
-            17252,
-            11037
+            323341,
+            162382,
+            197770,
+            189635,
+            137792,
+            240633,
+            167263,
+            154247,
+            200722,
+            139087
           ]
         }
       ],
       "phaseSplit": null,
       "process": [
         {
-          "voluntaryContextSwitches": 1,
-          "involuntaryContextSwitches": 1,
-          "minorPageFaults": 28905,
+          "voluntaryContextSwitches": 986,
+          "involuntaryContextSwitches": 40,
+          "minorPageFaults": 29186,
           "majorPageFaults": 0,
-          "threadsRead": 2,
+          "threadsRead": 13,
           "peakThreads": null,
           "safepoints": null,
           "safepointNanos": null,
           "measured": {
-            "voluntaryContextSwitches": 0,
-            "involuntaryContextSwitches": 0,
-            "minorPageFaults": 1,
+            "voluntaryContextSwitches": 439,
+            "involuntaryContextSwitches": 15,
+            "minorPageFaults": 8,
             "majorPageFaults": 0,
-            "threadsRead": 2,
+            "threadsRead": 13,
             "safepoints": null,
             "safepointNanos": null
           }
         },
         {
-          "voluntaryContextSwitches": 1,
-          "involuntaryContextSwitches": 4,
-          "minorPageFaults": 28907,
+          "voluntaryContextSwitches": 914,
+          "involuntaryContextSwitches": 44,
+          "minorPageFaults": 29191,
           "majorPageFaults": 0,
-          "threadsRead": 2,
+          "threadsRead": 13,
           "peakThreads": null,
           "safepoints": null,
           "safepointNanos": null,
           "measured": {
-            "voluntaryContextSwitches": 0,
-            "involuntaryContextSwitches": 0,
-            "minorPageFaults": 1,
+            "voluntaryContextSwitches": 425,
+            "involuntaryContextSwitches": 16,
+            "minorPageFaults": 8,
             "majorPageFaults": 0,
-            "threadsRead": 2,
+            "threadsRead": 13,
             "safepoints": null,
             "safepointNanos": null
           }
         }
       ],
-      "jit": null
+      "jit": null,
+      "measuredWindow": null
     },
     {
       "name": "person-rows",
@@ -242,46 +241,46 @@
       "consistentAcrossModes": null,
       "cold": [
         {
-          "openNanos": 34087126,
-          "prepareNanos": 7306927,
-          "firstExecutionNanos": 586652,
-          "totalNanos": 41980705
+          "openNanos": 30472370,
+          "prepareNanos": 7113682,
+          "firstExecutionNanos": 1581191,
+          "totalNanos": 39167243
         },
         {
-          "openNanos": 28314718,
-          "prepareNanos": 6808036,
-          "firstExecutionNanos": 594997,
-          "totalNanos": 35717751
+          "openNanos": 28498551,
+          "prepareNanos": 7130320,
+          "firstExecutionNanos": 1290536,
+          "totalNanos": 36919407
         }
       ],
       "warmup": [
         {
-          "runs": 6,
-          "nanos": 17238228,
+          "runs": 5,
+          "nanos": 23823176,
           "stable": true
         },
         {
           "runs": 5,
-          "nanos": 14544248,
+          "nanos": 15814228,
           "stable": true
         }
       ],
       "warm": {
         "runs": 10,
-        "medianNanos": 82388.5,
-        "p95Nanos": 164662,
-        "meanNanos": 85248.6,
-        "minNanos": 63249,
+        "medianNanos": 413425.0,
+        "p95Nanos": 570942,
+        "meanNanos": 410111.0,
+        "minNanos": 258425,
         "forkMedianNanos": [
-          80653,
-          84124
+          521258.0,
+          316305.0
         ]
       },
       "codegen": null,
       "c2": null,
       "memory": [
         {
-          "peakRssBytes": 147386368,
+          "peakRssBytes": 156934144,
           "heapAllocatedBytesPerExecution": null,
           "gcCount": null,
           "gcTimeMillis": null,
@@ -289,7 +288,7 @@
           "poolHighWaterBytes": null
         },
         {
-          "peakRssBytes": 147800064,
+          "peakRssBytes": 159584256,
           "heapAllocatedBytesPerExecution": null,
           "gcCount": null,
           "gcTimeMillis": null,
@@ -299,22 +298,21 @@
       ],
       "series": [
         {
-          "executions": 11,
-          "warmupExecutions": 6,
+          "executions": 10,
+          "warmupExecutions": 5,
           "sampled": false,
           "index": null,
           "nanos": [
-            216788,
-            120218,
-            119762,
-            85820,
-            69927,
-            73235,
-            85083,
-            84597,
-            80653,
-            66117,
-            63249
+            505051,
+            440785,
+            625022,
+            320387,
+            480609,
+            570942,
+            521258,
+            407784,
+            533660,
+            431882
           ]
         },
         {
@@ -323,61 +321,62 @@
           "sampled": false,
           "index": null,
           "nanos": [
-            182777,
-            80243,
-            71584,
-            186522,
-            223928,
-            164662,
-            84124,
-            66429,
-            93387,
-            64185
+            403281,
+            335491,
+            382039,
+            236815,
+            340362,
+            333401,
+            419066,
+            308387,
+            258425,
+            316305
           ]
         }
       ],
       "phaseSplit": null,
       "process": [
         {
-          "voluntaryContextSwitches": 1,
-          "involuntaryContextSwitches": 5,
-          "minorPageFaults": 29200,
+          "voluntaryContextSwitches": 681,
+          "involuntaryContextSwitches": 28,
+          "minorPageFaults": 31057,
           "majorPageFaults": 0,
-          "threadsRead": 2,
+          "threadsRead": 13,
           "peakThreads": null,
           "safepoints": null,
           "safepointNanos": null,
           "measured": {
-            "voluntaryContextSwitches": 0,
-            "involuntaryContextSwitches": 0,
-            "minorPageFaults": 5,
+            "voluntaryContextSwitches": 308,
+            "involuntaryContextSwitches": 7,
+            "minorPageFaults": 13,
             "majorPageFaults": 0,
-            "threadsRead": 2,
+            "threadsRead": 13,
             "safepoints": null,
             "safepointNanos": null
           }
         },
         {
-          "voluntaryContextSwitches": 1,
-          "involuntaryContextSwitches": 2,
-          "minorPageFaults": 29198,
+          "voluntaryContextSwitches": 693,
+          "involuntaryContextSwitches": 28,
+          "minorPageFaults": 31700,
           "majorPageFaults": 0,
-          "threadsRead": 2,
+          "threadsRead": 13,
           "peakThreads": null,
           "safepoints": null,
           "safepointNanos": null,
           "measured": {
-            "voluntaryContextSwitches": 0,
-            "involuntaryContextSwitches": 1,
-            "minorPageFaults": 6,
+            "voluntaryContextSwitches": 305,
+            "involuntaryContextSwitches": 12,
+            "minorPageFaults": 1,
             "majorPageFaults": 0,
-            "threadsRead": 2,
+            "threadsRead": 13,
             "safepoints": null,
             "safepointNanos": null
           }
         }
       ],
-      "jit": null
+      "jit": null,
+      "measuredWindow": null
     }
   ]
 }

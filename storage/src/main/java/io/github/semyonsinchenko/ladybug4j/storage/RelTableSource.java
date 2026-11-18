@@ -66,11 +66,11 @@ public interface RelTableSource {
   /**
    * Opens a reusable worker-local extend scan over {@code columnIds} (relationship column ids in
    * output order) inside {@code snapshot}. The projection must include the neighbor-ID column 0.
-   * {@code mask} filters neighbors and may be {@code null}. {@code rowFilter} holds scan predicates
-   * over projected properties that the source may evaluate before decoding the rest ({@link
-   * ScanRowFilter}); it may be {@code null} or ignored, as the filters above re-apply it. Scratch
-   * is allocated through {@code governor} and registered in {@code scope}; the caller closes the
-   * returned scan.
+   * {@code mask} filters neighbors and may be {@code null}. {@code rowFilter} holds the extend's
+   * predicates over projected properties ({@link ScanRowFilter}); it may be {@code null}, and a
+   * source must apply it to every batch it is active for, as the extend owns its predicates and no
+   * filter above applies them again (change 135.2). Scratch is allocated through {@code governor}
+   * and registered in {@code scope}; the caller closes the returned scan.
    */
   RelTableScan scan(
       ReadSnapshot snapshot,

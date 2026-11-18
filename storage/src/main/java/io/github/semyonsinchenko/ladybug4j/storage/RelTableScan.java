@@ -39,6 +39,19 @@ public interface RelTableScan extends AutoCloseable {
   void init(ValueVector bound);
 
   /**
+   * Captures one bound batch as {@link #init(ValueVector)} does, treating null bound IDs and IDs of
+   * other node tables as {@code capture} says.
+   */
+  default void init(ValueVector bound, BoundCapture capture) {
+    switch (capture) {
+      case STRICT -> init(bound);
+      case MATCHING_NON_NULL ->
+          throw new UnsupportedOperationException(
+              getClass().getSimpleName() + " does not capture matching non-null bound IDs");
+    }
+  }
+
+  /**
    * Expands the next batch into {@code output} and returns its child count, or {@code -1} when the
    * bound batch is exhausted. Output vectors are dense {@code [0, childCount)} child rows.
    */
@@ -52,6 +65,19 @@ public interface RelTableScan extends AutoCloseable {
 
   /** A copy of the monotonic prefix offsets of the last batch, terminal entry included. */
   long[] prefixOffsets();
+
+  /**
+   * The bound-domain position of the {@code index}-th parent served by the last batch, without a
+   * copy.
+   */
+  default int servedParentAt(int index) {
+    return servedParentPositions()[index];
+  }
+
+  /** The {@code index}-th prefix offset of the last batch (terminal entry included), no copy. */
+  default long prefixOffsetAt(int index) {
+    return prefixOffsets()[index];
+  }
 
   /** Idempotently releases the scan's scratch; later batches are never published. */
   @Override

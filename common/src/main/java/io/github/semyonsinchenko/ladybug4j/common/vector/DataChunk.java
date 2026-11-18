@@ -199,6 +199,18 @@ public final class DataChunk implements AutoCloseable {
   }
 
   /**
+   * Installs the chunk's own {@code ALL(start, rowCount)} selection and the row count without
+   * touching vector data or allocating: serves one contiguous range of rows already in the chunk's
+   * vectors, such as one bound node's children inside a decoded relationship batch.
+   *
+   * @throws IllegalArgumentException if {@code [start, start + rowCount)} is outside the capacity
+   */
+  public void selectRange(int start, int rowCount) {
+    ensureOpen();
+    state.selectRange(start, rowCount);
+  }
+
+  /**
    * Selects every row of {@code [0, rowCount)} with the state-owned {@code ALL} selection and sets
    * the row count, without resetting vectors; a producer's per-batch dense declaration.
    *

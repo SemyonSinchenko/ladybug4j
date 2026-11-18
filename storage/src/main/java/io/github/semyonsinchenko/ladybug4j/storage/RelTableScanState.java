@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
@@ -121,7 +122,6 @@ public final class RelTableScanState implements RelTableScan {
   private final int[] stageOrigins;
   private final boolean[] currentSlots;
   // Whether the read slots already hold the batch's final rows (every row passed).
-  private boolean readSlotsCurrent;
 
   // Decoded list windows of the bound parents [headerFrom, headerTo) of headerGroup.
   private long[] parentStart = HeapScratch.emptyLongs();
@@ -260,6 +260,22 @@ public final class RelTableScanState implements RelTableScan {
     return copy;
   }
 
+  @Override
+  public int servedParentAt(int index) {
+    if (index < 0 || index >= servedCount) {
+      throw new IndexOutOfBoundsException("parent " + index + " outside [0, " + servedCount + ")");
+    }
+    return servedParents[index];
+  }
+
+  @Override
+  public long prefixOffsetAt(int index) {
+    if (index < 0 || index > servedCount) {
+      throw new IndexOutOfBoundsException("prefix " + index + " outside [0, " + servedCount + "]");
+    }
+    return prefixOffsets[index];
+  }
+
   /** The monotonic prefix offsets of the last batch, terminal entry included. */
   public long[] prefixOffsets() {
     long[] copy = new long[servedCount + 1];
@@ -318,6 +334,20 @@ public final class RelTableScanState implements RelTableScan {
    * positions are preserved.
    */
   public void init(ValueVector bound) {
+    init(bound, BoundCapture.STRICT);
+  }
+
+  /**
+   * Captures one bound batch; with {@link BoundCapture#MATCHING_NON_NULL}, null bound IDs and IDs
+   * of other node tables are skipped instead of rejected.
+   */
+  @Override
+  public void init(ValueVector bound, BoundCapture capture) {
+    boolean skipUnmatched =
+        switch (capture) {
+          case STRICT -> false;
+          case MATCHING_NON_NULL -> true;
+        };
     requireOpen();
     try {
       if (bound.layout().form()
@@ -350,8 +380,14 @@ public final class RelTableScanState implements RelTableScan {
                   + positionLimit
                   + " rows");
         }
+        if (skipUnmatched && bound.mayHaveNulls() && bound.isNull(position)) {
+          continue;
+        }
         long tableId = ids.tableIdAt(position);
         long offset = ids.offsetAt(position);
+        if (skipUnmatched && tableId != boundTableId) {
+          continue;
+        }
         if (tableId != boundTableId) {
           throw new FormatException(
               table.tableName()
@@ -472,7 +508,7 @@ public final class RelTableScanState implements RelTableScan {
     servedCount = 0;
     prefixOffsets[0] = 0;
     output.reset(0);
-    readSlotsCurrent = false;
+    java.util.Arrays.fill(currentSlots, false);
     try {
       expand(output);
       // Scan predicates may drop every row of a batch while parents remain; expand again then.
@@ -597,16 +633,34 @@ public final class RelTableScanState implements RelTableScan {
     long base = neighbors.base();
     long runStart = (base + childCount) << 3;
     neighbor.decodeValuesInto(row0, take, offsets, runStart, 8);
+    CommittedVisibility visibility = group.visibility();
+    boolean tracksRows = visibility.tracksAnyRow();
+    boolean masked = mask != null && mask.isEnabled();
+    long neighborTableId = data.neighborTableId();
+    if (!tracksRows && !masked) {
+      // Every row is kept, so the decoded offsets already sit where they are published: one pass
+      // validates them, writes the table IDs and records the rows (change 135.1, E5).
+      final long rowLimit = neighborRowCount;
+      final long[] rows = rowScratch;
+      final int first = childCount;
+      for (int i = 0; i < take; i++) {
+        long at = runStart + ((long) i << 3);
+        long neighborOffset = offsets.get(NativeLayouts.LE_LONG, at);
+        if (neighborOffset < 0 || neighborOffset >= rowLimit) {
+          throw neighborOutOfRange(group, row0 + i, neighborOffset);
+        }
+        tableIds.set(NativeLayouts.LE_LONG, at, neighborTableId);
+        rows[first + i] = row0 + i;
+      }
+      childCount = first + take;
+      return;
+    }
     for (int i = 0; i < take; i++) {
       long neighborOffset = offsets.get(NativeLayouts.LE_LONG, runStart + ((long) i << 3));
       if (neighborOffset < 0 || neighborOffset >= neighborRowCount) {
         throw neighborOutOfRange(group, row0 + i, neighborOffset);
       }
     }
-    CommittedVisibility visibility = group.visibility();
-    boolean tracksRows = visibility.tracksAnyRow();
-    boolean masked = mask != null && mask.isEnabled();
-    long neighborTableId = data.neighborTableId();
     int kept = childCount;
     for (int i = 0; i < take; i++) {
       long row = row0 + i;
@@ -874,8 +928,10 @@ public final class RelTableScanState implements RelTableScan {
    * the slots it reads at the rows that passed the earlier stages and evaluates; the survivors'
    * batch row indices then compact the row scratch, the written neighbor IDs, and the served
    * parents' prefix offsets in place (the packed-children semantics the visibility and
-   * neighbor-mask drops already use). A parent left with no row is no longer served. The remaining
-   * slots then decode at the survivors in {@link #decodeBatch}.
+   * neighbor-mask drops already use). A parent left with no row is no longer served. Fixed-width
+   * slots a stage already decoded are compacted to the survivors with the rows rather than decoded
+   * again (counted as {@link CopyReason#COMPACT}); the remaining slots then decode at the survivors
+   * in {@link #decodeBatch}.
    */
   private void applyRowFilter(DataChunk output) {
     int count = childCount;
@@ -907,14 +963,13 @@ public final class RelTableScanState implements RelTableScan {
           stageRows[i] = stageRows[keptScratch[i]];
           stageOrigins[i] = stageOrigins[keptScratch[i]];
         }
+        compactDecodedSlots(output, count, passing);
         count = passing;
-        java.util.Arrays.fill(currentSlots, false);
       }
     }
     int passing = count;
     metrics.recordRowsDroppedByPredicates(childCount - passing);
-    readSlotsCurrent = passing == childCount;
-    if (readSlotsCurrent) {
+    if (passing == childCount) {
       return;
     }
     System.arraycopy(stageOrigins, 0, keptScratch, 0, passing);
@@ -948,10 +1003,54 @@ public final class RelTableScanState implements RelTableScan {
     childCount = written;
   }
 
+  /**
+   * Moves the values of every decoded fixed-width slot from rows {@code keptScratch[0, passing)} of
+   * the stage's {@code count} rows to rows {@code [0, passing)}, in place (the kept indices ascend
+   * and never fall behind the write position), and clears the validity of the freed tail. Other
+   * decoded slots are marked stale and decode again at the survivors.
+   */
+  private void compactDecodedSlots(DataChunk output, int count, int passing) {
+    for (int slot = 0; slot < projection.length; slot++) {
+      if (!currentSlots[slot]) {
+        continue;
+      }
+      VectorLayout layout = output.vector(slot).layout();
+      if (layout.form() != VectorLayout.Form.FIXED_WIDTH) {
+        currentSlots[slot] = false;
+        continue;
+      }
+      int width = layout.byteWidth();
+      VectorView view = output.vector(slot).openWriteView(0, count);
+      MemorySegment data = view.data();
+      long base = (long) view.base() * width;
+      boolean nulls = view.mayHaveNulls();
+      for (int i = 0; i < passing; i++) {
+        int from = keptScratch[i];
+        if (from != i) {
+          MemorySegment.copy(
+              data, base + (long) from * width, data, base + (long) i * width, width);
+          if (nulls) {
+            if (view.isValid(from)) {
+              view.setValid(i);
+            } else {
+              view.setNull(i);
+            }
+          }
+        }
+      }
+      if (nulls) {
+        for (int i = passing; i < count; i++) {
+          view.setNull(i);
+        }
+      }
+      metrics.recordBytesCopied(CopyReason.COMPACT, (long) passing * width);
+    }
+  }
+
   /** Decodes every projected column except the already written neighbor IDs from rowScratch. */
   private void decodeBatch(DataChunk output) {
     for (int slot = 0; slot < projection.length; slot++) {
-      if (slot == neighborSlot || (readSlotsCurrent && rowFilter.reads(slot))) {
+      if (slot == neighborSlot || currentSlots[slot]) {
         continue;
       }
       decodeSlot(output, slot, rowScratch, childCount);

@@ -483,6 +483,7 @@ public final class BenchmarkRunner {
       entry.put("phaseSplit", perFork(forks, "phaseSplit"));
       entry.put("process", perFork(forks, "process"));
       entry.put("jit", perFork(forks, "jit"));
+      entry.put("measuredWindow", perFork(forks, "measuredWindow"));
       if (status.equals("ok")) {
         List<Long> times = new ArrayList<>();
         // Change 132.2: each process's own median beside the pooled statistics, so a query whose
@@ -550,6 +551,7 @@ public final class BenchmarkRunner {
       entry.put("phaseSplit", null);
       entry.put("process", null);
       entry.put("jit", null);
+      entry.put("measuredWindow", null);
       return entry;
     }
 

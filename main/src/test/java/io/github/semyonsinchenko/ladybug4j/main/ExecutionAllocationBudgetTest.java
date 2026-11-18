@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
-import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
@@ -143,11 +142,11 @@ class ExecutionAllocationBudgetTest {
         PipelineFixture.open(PipelineFixture.fixture("csr-scan/csr-deletes-db/csr-deletes-db"))) {
       PhysicalPlan plan = fixture.map(query);
       PipelineFixture.Measured measured = fixture.measure(plan, 5);
+      // A FLATTEN, or an extend that flattens its bound group in place (change 135.1), counts the
+      // rows it exposed one at a time.
       long flattened = 0;
       for (int operator = 0; operator < plan.operatorCount(); operator++) {
-        if (plan.operator(operator).type() == PhysicalOperatorType.FLATTEN) {
-          flattened += measured.run().profile().get(QueryProfile.Metric.FLATTENED_ROWS, operator);
-        }
+        flattened += measured.run().profile().get(QueryProfile.Metric.FLATTENED_ROWS, operator);
       }
       assertTrue(flattened >= 17, "flattened rows " + flattened);
       long perBatch = Math.max(0, measured.workerBytes()) / flattened;
@@ -155,6 +154,37 @@ class ExecutionAllocationBudgetTest {
       assertTrue(
           perBatch <= budget,
           perBatch + " heap bytes per flattened batch, budget " + budget + "\n" + plan.explain());
+      assertEquals(
+          measured.ownersAllocated(),
+          fixture.measure(plan, 1).ownersAllocated(),
+          "no native allocation per batch");
+    }
+  }
+
+  /**
+   * An extend that owns its predicates (change 135.2) filters and compacts each window inside the
+   * scan: the heap allocated per execution divided by the bound nodes it served stays within the
+   * per-operator batch shell budget, and no native buffer is allocated per batch.
+   */
+  @Test
+  @Timeout(300)
+  void anExtendWithOwnedPredicatesAllocatesNoHeapPerBatch() {
+    String query =
+        "MATCH (a:Person)-[s:studyAt]->(o:Organisation) WHERE s.classYear > 2005 RETURN count(*)";
+    try (PipelineFixture fixture = PipelineFixture.benchmark()) {
+      PhysicalPlan plan = fixture.map(query);
+      assertTrue(plan.explain().contains(" predicates=["), plan.explain());
+      PipelineFixture.Measured measured = fixture.measure(plan, 5);
+      long served = 0;
+      for (int operator = 0; operator < plan.operatorCount(); operator++) {
+        served += measured.run().profile().get(QueryProfile.Metric.FLATTENED_ROWS, operator);
+      }
+      assertTrue(served >= 17, "bound nodes served " + served);
+      long perBatch = Math.max(0, measured.workerBytes()) / served;
+      long budget = operatorCount(plan) * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
+      assertTrue(
+          perBatch <= budget,
+          perBatch + " heap bytes per served bound node, budget " + budget + "\n" + plan.explain());
       assertEquals(
           measured.ownersAllocated(),
           fixture.measure(plan, 1).ownersAllocated(),

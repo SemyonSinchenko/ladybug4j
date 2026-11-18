@@ -19,7 +19,9 @@ import java.util.List;
  * mixing bound nodes of two non-empty node groups, a list longer than the remaining batch room
  * resumed in the next batch, and the packed-child-slice descriptor installed on every published
  * batch. The serving loop mirrors {@code RelTableScanState.expand}; the storage conformance test
- * compares the two batch by batch.
+ * compares the two batch by batch. A row filter (scan predicates) is applied as the native scan
+ * applies it: stage by stage over the batch, dropping failing rows with their neighbor IDs and
+ * parents left without rows, expanding again while a batch empties and parents remain.
  *
  * <p>Lifetime: one worker; cursors and scratch arrays are sized at construction, so steady-state
  * batches allocate nothing per row or edge.
@@ -33,6 +35,8 @@ final class InMemoryRelTableScan implements RelTableScan {
   private final int[] projection;
   private final List<VectorLayout> layouts;
   private final SemiMask mask;
+  private final ScanRowFilter rowFilter;
+  private final int[] keptScratch = new int[BATCH_CAPACITY];
   private final int neighborSlot;
   private final ScanMetrics metrics = new ScanMetrics();
 
@@ -57,8 +61,10 @@ final class InMemoryRelTableScan implements RelTableScan {
       InMemoryRelTable.Adjacency adjacency,
       int[] projection,
       List<VectorLayout> layouts,
-      SemiMask mask) {
+      SemiMask mask,
+      ScanRowFilter rowFilter) {
     this.table = table;
+    this.rowFilter = rowFilter;
     this.adjacency = adjacency;
     this.projection = projection;
     this.layouts = layouts;
@@ -101,9 +107,35 @@ final class InMemoryRelTableScan implements RelTableScan {
     return copy;
   }
 
+  @Override
+  public int servedParentAt(int index) {
+    if (index < 0 || index >= servedCount) {
+      throw new IndexOutOfBoundsException("parent " + index + " outside [0, " + servedCount + ")");
+    }
+    return servedParents[index];
+  }
+
+  @Override
+  public long prefixOffsetAt(int index) {
+    if (index < 0 || index > servedCount) {
+      throw new IndexOutOfBoundsException("prefix " + index + " outside [0, " + servedCount + "]");
+    }
+    return prefixOffsets[index];
+  }
+
   /** The bound-batch checks and messages of {@link RelTableScanState#init}. */
   @Override
   public void init(ValueVector bound) {
+    init(bound, BoundCapture.STRICT);
+  }
+
+  @Override
+  public void init(ValueVector bound, BoundCapture capture) {
+    boolean skipUnmatched =
+        switch (capture) {
+          case STRICT -> false;
+          case MATCHING_NON_NULL -> true;
+        };
     requireOpen();
     if (bound.layout().form() != VectorLayout.Form.INTERNAL_ID) {
       throw new FormatException(table.tableName() + ": bound vector is not an internal-ID column");
@@ -129,8 +161,14 @@ final class InMemoryRelTableScan implements RelTableScan {
                 + positionLimit
                 + " rows");
       }
+      if (skipUnmatched && bound.mayHaveNulls() && bound.isNull(position)) {
+        continue;
+      }
       long tableId = ids.tableIdAt(position);
       long offset = ids.offsetAt(position);
+      if (skipUnmatched && tableId != adjacency.boundTableId) {
+        continue;
+      }
       if (tableId != adjacency.boundTableId) {
         throw new FormatException(
             table.tableName()
@@ -195,6 +233,16 @@ final class InMemoryRelTableScan implements RelTableScan {
     prefixOffsets[0] = 0;
     output.reset(0);
     expand(output);
+    while (rowFilter != null && childCount > 0 && rowFilter.active()) {
+      applyRowFilter(output);
+      if (childCount > 0 || parentCursor >= boundCount) {
+        break;
+      }
+      servedCount = 0;
+      prefixOffsets[0] = 0;
+      output.reset(0);
+      expand(output);
+    }
     if (childCount == 0 && parentCursor >= boundCount) {
       return -1;
     }
@@ -287,23 +335,81 @@ final class InMemoryRelTableScan implements RelTableScan {
     childCount = kept;
   }
 
+  /**
+   * The row filter's stages over the batch's children: each stage writes the slots it reads at the
+   * current children, evaluates, and keeps the passing children with their neighbor IDs; parents
+   * left without children are no longer served. {@link #decodeBatch} then writes every slot at the
+   * survivors.
+   */
+  private void applyRowFilter(DataChunk output) {
+    int count = childCount;
+    for (int stage = 0; stage < rowFilter.stages() && count > 0; stage++) {
+      for (int slot = 0; slot < projection.length; slot++) {
+        if (slot != neighborSlot && rowFilter.reads(stage, slot)) {
+          output.vector(slot).resetForBatch(0);
+          writeSlot(output, slot, count);
+          output.vector(slot).setBaseAndCount(0, count);
+        }
+      }
+      output.selectAll(count);
+      int passing = rowFilter.filter(stage, output, count, keptScratch);
+      if (passing < 0 || passing > count) {
+        throw new IllegalStateException(
+            "scan predicates kept " + passing + " of " + count + " rows");
+      }
+      if (passing == count) {
+        continue;
+      }
+      VectorView neighbors = output.vector(neighborSlot).openWriteView(0, count);
+      int next = 0;
+      int served = 0;
+      for (int parent = 0; parent < servedCount; parent++) {
+        long end = prefixOffsets[parent + 1];
+        int first = next;
+        while (next < passing && keptScratch[next] < end) {
+          int row = keptScratch[next];
+          edgeScratch[next] = edgeScratch[row];
+          neighbors.setId(next, neighbors.tableIdAt(row), neighbors.offsetAt(row));
+          next++;
+        }
+        if (next > first) {
+          servedParents[served] = servedParents[parent];
+          prefixOffsets[served + 1] = next;
+          served++;
+        }
+      }
+      servedCount = served;
+      count = passing;
+    }
+    metrics.recordRowsDroppedByPredicates(childCount - count);
+    childCount = count;
+  }
+
   private void decodeBatch(DataChunk output) {
     for (int slot = 0; slot < projection.length; slot++) {
       if (slot == neighborSlot) {
         continue;
       }
-      ValueVector vector = output.vector(slot);
-      if (projection[slot] == 1) {
-        VectorView ids = vector.openWriteView(0, childCount);
-        long relTableId = table.relTableId();
-        for (int i = 0; i < childCount; i++) {
-          ids.setId(i, relTableId, edgeScratch[i]);
-        }
-      } else if (projection[slot] == RelTableSource.ABSENT_COLUMN_ID) {
-        StructColumn.nullRows(vector, 0, childCount);
-      } else {
-        table.column(projection[slot]).write(vector, edgeScratch, childCount);
+      if (rowFilter != null && rowFilter.reads(slot)) {
+        output.vector(slot).resetForBatch(0);
       }
+      writeSlot(output, slot, childCount);
+    }
+  }
+
+  /** Writes slot {@code slot} of children {@code [0, count)} from their edges. */
+  private void writeSlot(DataChunk output, int slot, int count) {
+    ValueVector vector = output.vector(slot);
+    if (projection[slot] == 1) {
+      VectorView ids = vector.openWriteView(0, count);
+      long relTableId = table.relTableId();
+      for (int i = 0; i < count; i++) {
+        ids.setId(i, relTableId, edgeScratch[i]);
+      }
+    } else if (projection[slot] == RelTableSource.ABSENT_COLUMN_ID) {
+      StructColumn.nullRows(vector, 0, count);
+    } else {
+      table.column(projection[slot]).write(vector, edgeScratch, count);
     }
   }
 

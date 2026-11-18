@@ -139,6 +139,8 @@ class JmhRunSettings private constructor(
     val params: List<String>,
     /** Extra benchmark JVM options from `-PjvmArgsAppend=...`, passed as `-jvmArgsAppend`. */
     val jvmArgsAppend: String?,
+    /** An extra JMH profiler from `-Pprof=name:options` (for example `perfasm`), passed as `-prof`. */
+    val profiler: String?,
 ) {
     val startTime: Instant = Instant.now()
     private val includePattern: Pattern? = include?.let { Pattern.compile(it) }
@@ -189,6 +191,9 @@ class JmhRunSettings private constructor(
         if (jvmArgsAppend != null) {
             args += listOf("-jvmArgsAppend", jvmArgsAppend)
         }
+        if (profiler != null) {
+            args += listOf("-prof", profiler)
+        }
         if (include != null) {
             args += include
         }
@@ -225,7 +230,8 @@ class JmhRunSettings private constructor(
                 }
             }
             val jvmArgsAppend = root.findProperty("jvmArgsAppend")?.toString()?.takeIf { it.isNotBlank() }
-            val settings = JmhRunSettings(root, preset, include, jfr, params, jvmArgsAppend)
+            val profiler = root.findProperty("prof")?.toString()?.takeIf { it.isNotBlank() }
+            val settings = JmhRunSettings(root, preset, include, jfr, params, jvmArgsAppend, profiler)
             if (jfr) {
                 if (!settings.jfrSettings.isFile) {
                     throw GradleException("missing JFR settings file ${settings.jfrSettings}")

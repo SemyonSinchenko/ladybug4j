@@ -1,6 +1,8 @@
 # Proposal
 
-Depends on: 148-add-generated-extend-kernels.
+Depends on: 135-2-add-extend-step-kernels (formerly change 148). It adds window-bounded decode to
+those kernels: when a time-ordered adjacency exists for a predicate's property, the kernel is told
+the qualifying neighbor range and is never run on edges outside it.
 
 ## Why
 
@@ -42,7 +44,7 @@ this change is closed with that reference.
   It reuses the rebuilt-index machinery of change 10 and the change 33 accounting.
   There is no Java object per edge.
 - **Use:**
-  - an extend whose change 148 kernel contains a range predicate on the property
+  - an extend whose change 135.2 kernel contains a range predicate on the property
     narrows each node's neighbor range by binary search, then runs the remaining
     kernel only inside the range;
   - `ORDER BY t.ts LIMIT k` per bound node reads in order;

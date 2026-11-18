@@ -88,6 +88,11 @@ public final class PhysicalMapper {
   // The scan predicates of each sequential node scan under a filter chain (change 126 D1).
   private final Map<LogicalOperator, List<ScanPredicates.Candidate>> scanPredicates =
       new IdentityHashMap<>();
+  // The filter each scan-predicate candidate came from, and the filters an extend owns (135.2).
+  private final Map<ScanPredicates.Candidate, LogicalOperator.Filter> candidateFilters =
+      new IdentityHashMap<>();
+  private final Set<LogicalOperator.Filter> ownedFilters =
+      java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 
   /** Node scans whose internal IDs no consumer reads: the only consumer counts their rows. */
   private final Set<LogicalOperator> unreadIdScans =
@@ -947,6 +952,10 @@ public final class PhysicalMapper {
       case LogicalOperator.Filter filter -> {
         collectScanPredicates(filter, layout);
         PhysicalOperator child = build(filter.child(), layout);
+        if (ownedFilters.contains(filter)) {
+          // The extend below applies this conjunct to every batch (change 135.2).
+          yield child;
+        }
         ExpressionDescription predicate =
             ExpressionMapper.map(filter.predicate(), layout.inputs(filter.child().schema()));
         Filter mapped =
@@ -1125,7 +1134,17 @@ public final class PhysicalMapper {
   }
 
   private PhysicalOperator extend(LogicalOperator.Extend extend, PipelineLayout layout) {
-    PhysicalOperator child = build(extend.child(), layout);
+    DataPos boundPos = layout.position(extend.boundNode().internalId());
+    // Change 135.1: a logical Flatten of the bound group directly below the extend is fused into
+    // the extend, which flattens the group in place as native ScanRelTable does; its native
+    // counterpart is that in-place flatten. The logical plan keeps the Flatten.
+    boolean flattensBound =
+        extend.child() instanceof LogicalOperator.Flatten flatten
+            && flatten.groupPos() == boundPos.chunkPosition();
+    PhysicalOperator child =
+        flattensBound
+            ? build(((LogicalOperator.Flatten) extend.child()).child(), layout)
+            : build(extend.child(), layout);
     int chunk = producedChunk(layout, extend.nbrNode().internalId(), extend.properties());
     List<ScanRelTable.RelScan> scans = new ArrayList<>();
     for (RelScanCandidate candidate : relScans(extend)) {
@@ -1147,10 +1166,14 @@ public final class PhysicalMapper {
                 extend.rel().variableName(),
                 extend.direction().name(),
                 scans,
-                layout.position(extend.boundNode().internalId()),
+                boundPos,
                 chunk,
                 PipelineLayout.groupsInScope(extend.schema()),
-                scanPredicates.getOrDefault(extend, List.of())));
+                scanPredicates.getOrDefault(extend, List.of()),
+                flattensBound));
+    for (ScanPredicates.Candidate owned : physical.scanPredicates().ordered()) {
+      ownedFilters.add(candidateFilters.get(owned));
+    }
     mappedTargets.put(extend, physical);
     return physical;
   }
@@ -2635,10 +2658,11 @@ public final class PhysicalMapper {
 
   /**
    * Native has no counterpart (change 126 D1): when {@code top} heads a chain of filters over a
-   * sequential node scan, the conjuncts that read only the scan's projection and cannot raise
-   * become the scan's predicates, taken in application order (nearest the scan first) up to the
-   * first conjunct that may raise, as moving a predicate below it could change which error is
-   * reported. Every filter stays and still applies its conjunct.
+   * sequential node scan or an extend, the conjuncts that read only the scan's projection and
+   * cannot raise become the scan's predicates, taken in application order (nearest the scan first)
+   * up to the first conjunct that may raise, as moving a predicate below it could change which
+   * error is reported. Over a node scan every filter stays and still applies its conjunct; an
+   * extend owns the conjuncts its scan takes, and their filters are not mapped (change 135.2).
    */
   private void collectScanPredicates(LogicalOperator.Filter top, PipelineLayout layout) {
     List<LogicalOperator.Filter> chain = new ArrayList<>();
@@ -2670,10 +2694,11 @@ public final class PhysicalMapper {
       }
       java.util.TreeSet<Integer> slots = new java.util.TreeSet<>();
       if (readsOnly(predicate, projected, slots) && !slots.isEmpty()) {
-        found.add(
+        ScanPredicates.Candidate candidate =
             new ScanPredicates.Candidate(
-                ExpressionMapper.map(predicate, layout.inputs(scanSchema)),
-                new ArrayList<>(slots)));
+                ExpressionMapper.map(predicate, layout.inputs(scanSchema)), new ArrayList<>(slots));
+        found.add(candidate);
+        candidateFilters.put(candidate, chain.get(i));
       }
     }
     scanPredicates.put(current, found);

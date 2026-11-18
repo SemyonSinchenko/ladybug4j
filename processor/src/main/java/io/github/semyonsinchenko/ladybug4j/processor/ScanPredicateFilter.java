@@ -17,7 +17,9 @@ import java.util.List;
  * <p>Predicates that keep most rows save no decoding while the scan decodes their slots twice and
  * the filters above evaluate them again, so the filter declines batches once its sampled rows kept
  * more than {@link #KEEP_LIMIT} of their input, and samples every {@link #SAMPLE_INTERVAL}th
- * declined batch to follow a change of selectivity. The counts are worker-local primitives.
+ * declined batch to follow a change of selectivity. The counts are worker-local primitives. An
+ * extend owns its predicates (change 135.2): no filter above re-applies them, so an owned filter
+ * never declines.
  *
  * <p>Lifetime: worker-local; {@link #open} creates the evaluators once the worker's scan chunk
  * carries its vectors, and {@link #close()} releases them.
@@ -29,6 +31,7 @@ final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   private final List<ExpressionDescription> expressions;
   private final ExpressionEvaluator[] evaluators;
   private final SelectionCursor cursor = new SelectionCursor();
+  private final boolean owned;
 
   /** The kept share of sampled rows above which the scan stops applying the predicates. */
   static final double KEEP_LIMIT = 0.5;
@@ -44,7 +47,11 @@ final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   private long batches;
 
   ScanPredicateFilter(
-      boolean[] reads, boolean[][] stageReads, List<ExpressionDescription> expressions) {
+      boolean[] reads,
+      boolean[][] stageReads,
+      List<ExpressionDescription> expressions,
+      boolean owned) {
+    this.owned = owned;
     this.reads = reads;
     this.stageReads = stageReads;
     this.expressions = List.copyOf(expressions);
@@ -71,7 +78,7 @@ final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
 
   @Override
   public boolean active() {
-    return applies(rowsIn, rowsKept, ++batches);
+    return owned || applies(rowsIn, rowsKept, ++batches);
   }
 
   /** Whether batch {@code batch} (counted from one) is filtered after these sampled counts. */
