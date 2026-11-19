@@ -15,6 +15,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 import jdk.jfr.consumer.RecordedEvent;
 import jdk.jfr.consumer.RecordingFile;
 import org.junit.jupiter.api.Test;
@@ -68,6 +70,7 @@ class BenchmarkWorkerTest {
         3,
         spread,
         runs,
+        Duration.ZERO,
         measureMax,
         null,
         Map.of());
@@ -215,6 +218,7 @@ class BenchmarkWorkerTest {
             quick.window(),
             quick.spread(),
             quick.runs(),
+            quick.measureMin(),
             quick.measureMax(),
             null,
             Map.of());
@@ -301,6 +305,7 @@ class BenchmarkWorkerTest {
         spec.window(),
         spec.spread(),
         spec.runs(),
+        spec.measureMin(),
         spec.measureMax(),
         spec.recording(),
         options);
@@ -348,6 +353,7 @@ class BenchmarkWorkerTest {
             quick.window(),
             quick.spread(),
             quick.runs(),
+            quick.measureMin(),
             quick.measureMax(),
             file,
             Map.of());
@@ -358,6 +364,15 @@ class BenchmarkWorkerTest {
       queryEvent |= event.getEventType().getName().equals("ladybug4j.Query");
     }
     assertTrue(queryEvent, "the recording holds the project's query events");
+  }
+
+  /** A JIT compilation clock that never advances. */
+  private static final LongSupplier NO_COMPILATION = () -> 0;
+
+  /** A JIT compilation clock that advances 20 ms with every reading. */
+  private static LongSupplier compilingClock() {
+    AtomicLong millis = new AtomicLong();
+    return () -> millis.addAndGet(20);
   }
 
   @Test
@@ -372,11 +387,16 @@ class BenchmarkWorkerTest {
                 1000,
                 2,
                 Duration.ofSeconds(10)),
-            null);
+            null,
+            (execution, rows) -> rows,
+            NO_COMPILATION);
     Map<String, Object> warmup = map(outcome.get("warmup"));
     assertEquals(Boolean.TRUE, warmup.get("stable"));
+    assertNull(warmup.get("unstableBecause"));
+    assertEquals(0L, number(warmup.get("compilationMillis")));
     assertTrue(number(warmup.get("runs")) >= 3, warmup.toString());
-    assertTrue(number(warmup.get("nanos")) >= Duration.ofMillis(50).toNanos(), warmup.toString());
+    // A quiet compilation span takes at least a second.
+    assertTrue(number(warmup.get("nanos")) >= BenchmarkWorker.QUIET_SPAN_NANOS, warmup.toString());
     assertTrue(number(warmup.get("nanos")) < Duration.ofSeconds(30).toNanos(), warmup.toString());
   }
 
@@ -400,6 +420,114 @@ class BenchmarkWorkerTest {
     assertEquals("ok", outcome.get("status"));
     assertEquals(2, ((List<?>) outcome.get("measuredNanos")).size(), "measurement still runs");
     assertNotNull(outcome.get("cold"));
+  }
+
+  @Test
+  void warmupContinuesWhileCodeIsCompiled() {
+    Duration max = Duration.ofMillis(1500);
+    Map<String, Object> outcome =
+        BenchmarkWorker.run(
+            spec(
+                FILTER,
+                CodegenOptions.Mode.INTERPRETED,
+                Duration.ZERO,
+                max,
+                1000,
+                2,
+                Duration.ofSeconds(10)),
+            null,
+            (execution, rows) -> rows,
+            compilingClock());
+    Map<String, Object> warmup = map(outcome.get("warmup"));
+    assertEquals(Boolean.FALSE, warmup.get("stable"));
+    assertEquals("compilation", warmup.get("unstableBecause"));
+    assertTrue(number(warmup.get("nanos")) >= max.toNanos(), warmup.toString());
+    assertTrue(number(warmup.get("compilationMillis")) > 0, warmup.toString());
+    Map<String, Object> compilation = map(outcome.get("compilation"));
+    assertTrue(number(compilation.get("measuredMillis")) > 0, compilation.toString());
+  }
+
+  @Test
+  void warmupNamesBothFailedConditions() {
+    Map<String, Object> outcome =
+        BenchmarkWorker.run(
+            spec(
+                FILTER,
+                CodegenOptions.Mode.INTERPRETED,
+                Duration.ZERO,
+                Duration.ofMillis(300),
+                0,
+                2,
+                Duration.ofSeconds(10)),
+            null,
+            (execution, rows) -> rows,
+            compilingClock());
+    assertEquals("both", map(outcome.get("warmup")).get("unstableBecause"));
+  }
+
+  @Test
+  void aSpreadFailureIsNamedWhenNothingCompiles() {
+    Map<String, Object> outcome =
+        BenchmarkWorker.run(
+            spec(
+                FILTER,
+                CodegenOptions.Mode.INTERPRETED,
+                Duration.ZERO,
+                Duration.ofMillis(3500),
+                0,
+                2,
+                Duration.ofSeconds(10)),
+            null,
+            (execution, rows) -> rows,
+            NO_COMPILATION);
+    Map<String, Object> warmup = map(outcome.get("warmup"));
+    assertEquals("spread", warmup.get("unstableBecause"));
+    Map<String, Object> compilation = map(outcome.get("compilation"));
+    assertEquals(0L, number(compilation.get("measuredMillis")));
+    assertNotNull(compilation.get("measuredC2Compilations"));
+  }
+
+  @Test
+  void aJvmWithoutACompilationClockWarmsUpOnTheSpreadAlone() {
+    Map<String, Object> outcome =
+        BenchmarkWorker.run(
+            spec(
+                FILTER,
+                CodegenOptions.Mode.INTERPRETED,
+                Duration.ZERO,
+                Duration.ofSeconds(30),
+                1000,
+                2,
+                Duration.ofSeconds(10)),
+            null,
+            (execution, rows) -> rows,
+            () -> -1);
+    Map<String, Object> warmup = map(outcome.get("warmup"));
+    assertEquals(Boolean.TRUE, warmup.get("stable"));
+    assertTrue(number(warmup.get("nanos")) < BenchmarkWorker.QUIET_SPAN_NANOS, warmup.toString());
+    assertNull(warmup.get("compilationMillis"), "absent, never zero");
+    assertNull(map(outcome.get("compilation")).get("measuredMillis"), "absent, never zero");
+  }
+
+  @Test
+  void theMeasuredWindowRecordsTheJvmCompilationClock() {
+    Map<String, Object> outcome =
+        BenchmarkWorker.run(
+            spec(
+                FILTER,
+                CodegenOptions.Mode.INTERPRETED,
+                Duration.ZERO,
+                Duration.ZERO,
+                1000,
+                200,
+                Duration.ofSeconds(20)),
+            null);
+    assertEquals("ok", outcome.get("status"), String.valueOf(outcome.get("message")));
+    // The test JVM is shared and already warm, so the amounts may be zero; they are present
+    // because this JVM exposes its compilation time.
+    Map<String, Object> compilation = map(outcome.get("compilation"));
+    assertTrue(number(compilation.get("measuredMillis")) >= 0, compilation.toString());
+    assertTrue(number(compilation.get("measuredC2Compilations")) >= 0, compilation.toString());
   }
 
   @Test
@@ -429,6 +557,86 @@ class BenchmarkWorkerTest {
             null);
     List<?> times = (List<?>) byTime.get("measuredNanos");
     assertTrue(times.size() >= 1 && times.size() < 1_000_000, "runs: " + times.size());
+  }
+
+  @Test
+  void measuringContinuesUntilTheMinimumTimeAfterTheRuns() {
+    WorkerSpec quick =
+        spec(
+            FILTER,
+            CodegenOptions.Mode.INTERPRETED,
+            Duration.ZERO,
+            Duration.ofMillis(100),
+            1000,
+            2,
+            Duration.ofSeconds(30));
+    Duration minimum = Duration.ofMillis(500);
+    WorkerSpec timed =
+        new WorkerSpec(
+            quick.queryIndex(),
+            quick.name(),
+            quick.cypher(),
+            quick.parameters(),
+            quick.mode(),
+            quick.fork(),
+            quick.database(),
+            quick.threads(),
+            quick.memoryBudgetBytes(),
+            quick.queryMemoryLimitBytes(),
+            quick.oneWorkerPerPipeline(),
+            quick.executionRegion(),
+            quick.warmupMin(),
+            quick.warmupMax(),
+            quick.window(),
+            quick.spread(),
+            quick.runs(),
+            minimum,
+            quick.measureMax(),
+            null,
+            Map.of());
+    Map<String, Object> outcome = BenchmarkWorker.run(timed, null);
+    assertEquals("ok", outcome.get("status"), String.valueOf(outcome.get("message")));
+    List<?> times = (List<?>) outcome.get("measuredNanos");
+    long total = 0;
+    for (Object time : times) {
+      total += ((Number) time).longValue();
+    }
+    assertTrue(times.size() > 2, "more than the runs: " + times.size());
+    assertTrue(total >= minimum.toNanos() * 9 / 10, "measured nanos " + total);
+    Map<String, Object> window = map(outcome.get("measuredWindow"));
+    assertNotNull(window.get("slowShare"));
+    assertNotNull(window.get("longestSlowStreak"));
+  }
+
+  @Test
+  void generatedStageClassesAreRecognizedAsHiddenClasses() {
+    for (String name :
+        List.of(
+            "io.github.semyonsinchenko.ladybug4j.codegen.generated.Stage_aaa79de1a9aae111",
+            "io.github.semyonsinchenko.ladybug4j.codegen.generated.Stage_aaa79de1a9aae111"
+                + "/0x00000000913a4000",
+            "io/github/semyonsinchenko/ladybug4j/codegen/generated/Stage_aaa79de1a9aae111"
+                + "/0x00000000913a4000")) {
+      assertTrue(BenchmarkWorker.STAGE_CLASS.matcher(name).find(), name);
+    }
+    assertFalse(
+        BenchmarkWorker.STAGE_CLASS
+            .matcher("io.github.semyonsinchenko.ladybug4j.StageFrame")
+            .find());
+    assertFalse(
+        BenchmarkWorker.STAGE_CLASS
+            .matcher(
+                "io.github.semyonsinchenko.ladybug4j.codegen.generated.Stage_aaa79de1a9aae111x")
+            .find());
+  }
+
+  @Test
+  void slowStreaksCountRunsAboveOneAndAHalfMedians() {
+    List<Object> times = List.of(10L, 10L, 31L, 32L, 33L, 10L, 10L, 40L, 10L, 10L);
+    long[] slow = BenchmarkWorker.slowStreaks(times);
+    assertEquals(4, slow[0], "slow runs");
+    assertEquals(3, slow[1], "longest streak");
+    assertEquals(0, BenchmarkWorker.slowStreaks(List.of())[1]);
   }
 
   @Test

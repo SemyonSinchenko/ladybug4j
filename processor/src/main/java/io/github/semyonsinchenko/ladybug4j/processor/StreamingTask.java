@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
@@ -342,6 +343,8 @@ final class StreamingTask {
     private final List<OperatorLocalState> instances = new ArrayList<>();
     private ResultCollector.RootSink sink;
     private WorkerContext workerContext;
+    // Change 135.9: the worker's statement-retained chunk set, or null.
+    private RetainedChunks.WorkerChunks retained;
     private long cpuNanos;
     private boolean closed;
 
@@ -405,6 +408,32 @@ final class StreamingTask {
       }
     }
 
+    /**
+     * The worker's chunk set from the statement's cache (change 135.9), or null when the execution
+     * allocates per execution.
+     */
+    private RetainedChunks.WorkerChunks retainedSet() {
+      RetainedChunks cache = context.retainedChunks();
+      if (cache == null) {
+        return null;
+      }
+      int resultChunks = 0;
+      for (ResultSetDescriptor.ChunkDescriptor descriptor : pipeline.descriptor().chunks()) {
+        resultChunks += descriptor.operatorOwned() ? 0 : 1;
+      }
+      return cache.take(pipeline.id(), index, resultChunks);
+    }
+
+    /** A new result-set chunk of the retained set, or one of the execution after a denial. */
+    private DataChunk retainedResultChunk() {
+      try {
+        return DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, retained.governor, retained.scope);
+      } catch (MemoryLimitExceededException denied) {
+        // The set then holds execution memory and is not retained.
+        return DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, context.governor(), scope);
+      }
+    }
+
     /** Builds the worker's scope, result set, and operator instances; returns the last ID built. */
     private int create() {
       profile = new OperatorProfile(plan.operatorCount());
@@ -413,13 +442,23 @@ final class StreamingTask {
               .queryScope()
               .createChild("pipeline-" + pipeline.id() + "-worker-" + index, ScopeRole.WORKER);
       resultSet = ResultSet.create();
+      retained = retainedSet();
       List<DataChunk> chunks = new ArrayList<>();
+      int resultChunk = 0;
       for (ResultSetDescriptor.ChunkDescriptor descriptor : pipeline.descriptor().chunks()) {
         if (descriptor.operatorOwned()) {
           continue;
         }
-        DataChunk chunk =
-            DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, context.governor(), scope);
+        DataChunk chunk;
+        if (retained != null && retained.reused) {
+          chunk = retained.resultChunks.get(resultChunk);
+        } else if (retained != null) {
+          chunk = retainedResultChunk();
+          retained.resultChunks.add(chunk);
+        } else {
+          chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, context.governor(), scope);
+        }
+        resultChunk++;
         resultSet.addChunk(chunk);
         chunks.add(chunk);
         if (descriptor.singleState()) {
@@ -429,6 +468,7 @@ final class StreamingTask {
       }
       WorkerContext worker =
           new WorkerContext(context, pipeline, index, scope, resultSet, chunks, profile);
+      worker.retainChunks(retained);
       OperatorLocalState instance = null;
       StageBindings bindings = context.stageBindings();
       int boundUntil = -1;
@@ -506,7 +546,21 @@ final class StreamingTask {
       for (int i = instances.size() - 1; i >= 0; i--) {
         cleanup = Cleanup.close(instances.get(i), cleanup);
       }
-      cleanup = Cleanup.close(resultSet, cleanup);
+      if (retained != null) {
+        // The retained set's chunks stay open: the execution keeps them for the cache after a
+        // normal end and closes them otherwise.
+        if (resultSet != null) {
+          resultSet.closeExcept(retained.resultChunks);
+        }
+        try {
+          context.workerChunksEnded(retained);
+        } catch (RuntimeException failure) {
+          cleanup = cleanup == null ? failure : cleanup;
+        }
+        retained = null;
+      } else {
+        cleanup = Cleanup.close(resultSet, cleanup);
+      }
       cleanup = Cleanup.close(scope, cleanup);
       return cleanup;
     }

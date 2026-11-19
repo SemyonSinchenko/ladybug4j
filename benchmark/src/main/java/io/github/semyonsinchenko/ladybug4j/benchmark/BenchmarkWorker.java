@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.management.CompilationMXBean;
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
@@ -25,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
 import javax.management.ObjectName;
 import jdk.jfr.Configuration;
@@ -44,13 +46,29 @@ import jdk.jfr.consumer.RecordingFile;
  */
 final class BenchmarkWorker {
 
-  /** Generated stage classes, as {@code StageCacheKey.className} names them. */
-  private static final Pattern STAGE_CLASS = Pattern.compile("(^|[.$])Stage_[0-9a-f]{16}$");
+  /**
+   * Generated stage classes, as {@code StageCacheKey.className} names them. They are hidden
+   * classes, whose names in compilation events carry a {@code /0x...} suffix (change 135.6.2: the
+   * pattern without it counted no C2 compilation of a generated stage).
+   */
+  static final Pattern STAGE_CLASS = Pattern.compile("(^|[.$/])Stage_[0-9a-f]{16}(/0x[0-9a-f]+)?$");
 
   private static final String COLD = "cold";
   private static final String WARMUP = "warmup";
   private static final String MEASURED = "measured";
   private static final List<String> PHASES = List.of(COLD, WARMUP, MEASURED);
+
+  /**
+   * Warm-up ends only after a span at least this long accrued at most {@link
+   * #QUIET_COMPILATION_MILLIS} of JIT compilation (change 135.5.1, design D1; three seconds since
+   * change 135.8.1). The JVM counts a compilation when it completes, so on one CPU several
+   * overlapping C2 compilations of half a second each leave whole seconds that look quiet; with a
+   * one-second span, change 135.9's gate ended warm-up there and measured 6-11 s of compilation.
+   */
+  static final long QUIET_SPAN_NANOS = Duration.ofSeconds(3).toNanos();
+
+  /** 1 % of {@link #QUIET_SPAN_NANOS}: a stray C1 compilation does not keep warm-up running. */
+  static final long QUIET_COMPILATION_MILLIS = 30;
 
   /** Changes the row count an execution reports; tests inject a differing execution with it. */
   interface RowCountFilter {
@@ -60,6 +78,8 @@ final class BenchmarkWorker {
   private final WorkerSpec spec;
   private final RowCountFilter rowCountFilter;
   private final Path progress;
+  // The JVM's total JIT compilation milliseconds, or -1 when it does not expose them.
+  private final LongSupplier compilationMillis;
 
   private Database database;
   private Connection connection;
@@ -84,11 +104,18 @@ final class BenchmarkWorker {
   private ProcessFacts.Counters measuredStart;
   private ProcessFacts.Counters measuredEnd;
   private ProcessFacts.Counters forkCounters;
+  private Long measuredCompilationMillis;
+  private Instant measuredEndedAt;
 
-  private BenchmarkWorker(WorkerSpec spec, RowCountFilter rowCountFilter, Path progress) {
+  private BenchmarkWorker(
+      WorkerSpec spec,
+      RowCountFilter rowCountFilter,
+      Path progress,
+      LongSupplier compilationMillis) {
     this.spec = spec;
     this.rowCountFilter = rowCountFilter;
     this.progress = progress;
+    this.compilationMillis = compilationMillis;
     this.series = new ExecutionSeries(spec.fork());
     for (String phase : PHASES) {
       phases.put(phase, new PhaseFacts());
@@ -104,6 +131,8 @@ final class BenchmarkWorker {
     long cacheMisses;
     long cacheTimeouts;
     long c2Compilations;
+    // Every top-tier compilation, of engine, runner and JDK code alike (change 135.5.1).
+    long allC2Compilations;
     // Execution memory facts summed over the phase's executions (change 124.8).
     long memoryExecutions;
     long owners;
@@ -126,7 +155,24 @@ final class BenchmarkWorker {
   }
 
   static Map<String, Object> run(WorkerSpec spec, Path progress, RowCountFilter rowCountFilter) {
-    return new BenchmarkWorker(spec, rowCountFilter, progress).measure();
+    return run(spec, progress, rowCountFilter, BenchmarkWorker::jvmCompilationMillis);
+  }
+
+  /** {@link #run} with {@code compilationMillis} as the JIT compilation clock; for tests. */
+  static Map<String, Object> run(
+      WorkerSpec spec,
+      Path progress,
+      RowCountFilter rowCountFilter,
+      LongSupplier compilationMillis) {
+    return new BenchmarkWorker(spec, rowCountFilter, progress, compilationMillis).measure();
+  }
+
+  /** The JVM's total JIT compilation time in milliseconds, or -1 when it does not expose it. */
+  static long jvmCompilationMillis() {
+    CompilationMXBean compiler = ManagementFactory.getCompilationMXBean();
+    return compiler == null || !compiler.isCompilationTimeMonitoringSupported()
+        ? -1
+        : compiler.getTotalCompilationTime();
   }
 
   private Map<String, Object> measure() {
@@ -149,6 +195,7 @@ final class BenchmarkWorker {
     outcome.put("phaseSplit", null);
     outcome.put("process", null);
     outcome.put("jit", null);
+    outcome.put("compilation", null);
     Instant[] boundaries = new Instant[PHASES.size() + 1];
     Path dump;
     try {
@@ -301,13 +348,29 @@ final class BenchmarkWorker {
     long[] recent = new long[window];
     long[] sorted = new long[window];
     int runs = 0;
-    boolean stable = false;
+    boolean spreadStable = false;
+    boolean quiescent = false;
     long start = System.nanoTime();
     long elapsed = 0;
+    long compilationAtStart = compilationMillis.getAsLong();
+    // The quiet span restarts whenever compilation since its start exceeds the allowance.
+    long quietSince = start;
+    long compilationAtQuietStart = compilationAtStart;
     while (mismatch == null && elapsed < maxNanos) {
       recent[runs % window] = execute(phases.get(WARMUP), false);
       runs++;
-      elapsed = System.nanoTime() - start;
+      long now = System.nanoTime();
+      elapsed = now - start;
+      long compiled = compilationMillis.getAsLong();
+      if (compiled < 0) {
+        quiescent = true;
+      } else if (compiled - compilationAtQuietStart > QUIET_COMPILATION_MILLIS) {
+        quietSince = now;
+        compilationAtQuietStart = compiled;
+        quiescent = false;
+      } else {
+        quiescent = now - quietSince >= QUIET_SPAN_NANOS;
+      }
       if (elapsed >= minNanos && runs >= window) {
         System.arraycopy(recent, 0, sorted, 0, window);
         Arrays.sort(sorted);
@@ -315,16 +378,25 @@ final class BenchmarkWorker {
             (window & 1) == 1
                 ? sorted[window / 2]
                 : (sorted[window / 2 - 1] + sorted[window / 2]) / 2.0;
-        if (median > 0 && (sorted[window - 1] - sorted[0]) / median <= spec.spread()) {
-          stable = true;
+        spreadStable = median > 0 && (sorted[window - 1] - sorted[0]) / median <= spec.spread();
+        if (spreadStable && quiescent) {
           break;
         }
       }
     }
+    long compilationAtEnd = compilationMillis.getAsLong();
+    boolean stable = spreadStable && quiescent;
     Map<String, Object> warmup = new LinkedHashMap<>();
     warmup.put("runs", runs);
     warmup.put("nanos", elapsed);
     warmup.put("stable", stable);
+    warmup.put(
+        "unstableBecause",
+        stable
+            ? null
+            : !spreadStable && !quiescent ? "both" : spreadStable ? "compilation" : "spread");
+    warmup.put(
+        "compilationMillis", compilationAtStart < 0 ? null : compilationAtEnd - compilationAtStart);
     outcome.put("warmup", warmup);
     series.endWarmup();
   }
@@ -347,10 +419,13 @@ final class BenchmarkWorker {
     if (perf != null) {
       perf.enable();
     }
+    long compilationBefore = compilationMillis.getAsLong();
+    long minNanos = spec.measureMin().toNanos();
     long start = System.nanoTime();
-    while (mismatch == null && times.size() < spec.runs()) {
+    while (mismatch == null) {
       times.add(execute(phases.get(MEASURED), true));
-      if (System.nanoTime() - start >= maxNanos) {
+      long elapsed = System.nanoTime() - start;
+      if (elapsed >= maxNanos || (times.size() >= spec.runs() && elapsed >= minNanos)) {
         break;
       }
     }
@@ -359,11 +434,17 @@ final class BenchmarkWorker {
       perf.close();
     }
     long allocatedAfter = threads.getTotalThreadAllocatedBytes();
+    long compilationAfter = compilationMillis.getAsLong();
+    measuredEndedAt = Instant.now();
+    measuredCompilationMillis = compilationBefore < 0 ? null : compilationAfter - compilationBefore;
     long endEpochMillis = System.currentTimeMillis();
     measuredEnd = ProcessFacts.read();
     Map<String, Object> window = new LinkedHashMap<>();
     window.put("startEpochMillis", startEpochMillis);
     window.put("endEpochMillis", endEpochMillis);
+    long[] slow = slowStreaks(times);
+    window.put("slowShare", times.isEmpty() ? null : (double) slow[0] / times.size());
+    window.put("longestSlowStreak", times.isEmpty() ? null : slow[1]);
     outcome.put("measuredWindow", window);
     memory = new LinkedHashMap<>();
     memory.put("peakRssBytes", null);
@@ -718,6 +799,37 @@ final class BenchmarkWorker {
     return method.getType().getName() + "::" + method.getName();
   }
 
+  /**
+   * The count of {@code times} slower than 1.5 times their median, and the longest run of such
+   * times in a row (change 135.6.1): a fork whose executions alternate between two speeds in
+   * streaks shows it here even when its median lands on one of them.
+   */
+  static long[] slowStreaks(List<Object> times) {
+    if (times.isEmpty()) {
+      return new long[2];
+    }
+    long[] sorted = new long[times.size()];
+    for (int i = 0; i < sorted.length; i++) {
+      sorted[i] = ((Number) times.get(i)).longValue();
+    }
+    Arrays.sort(sorted);
+    int n = sorted.length;
+    double median = (n & 1) == 1 ? sorted[n / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0;
+    long slow = 0;
+    long streak = 0;
+    long longest = 0;
+    for (Object time : times) {
+      if (((Number) time).longValue() > 1.5 * median) {
+        slow++;
+        streak++;
+        longest = Math.max(longest, streak);
+      } else {
+        streak = 0;
+      }
+    }
+    return new long[] {slow, longest};
+  }
+
   /** Splits the recorded compilation events into the phases {@code boundaries} delimit. */
   private void classify(List<RecordedEvent> events, Instant[] boundaries, Map<String, Object> out) {
     Instant forkStart = Instant.ofEpochMilli(ManagementFactory.getRuntimeMXBean().getStartTime());
@@ -794,6 +906,9 @@ final class BenchmarkWorker {
         case "jdk.Compilation" -> {
           RecordedMethod method = event.getValue("method");
           int level = ((Number) event.getValue("compileLevel")).intValue();
+          if (level == 4 && measuredEndedAt != null && at.isBefore(measuredEndedAt)) {
+            phase.allC2Compilations++;
+          }
           if (method != null
               && level == 4
               && STAGE_CLASS.matcher(method.getType().getName()).find()) {
@@ -825,5 +940,11 @@ final class BenchmarkWorker {
         firstC2 == null ? null : Duration.between(forkStart, firstC2).toNanos());
     out.put("codegen", codegen);
     out.put("c2", c2);
+    if (out.get("measuredWindow") != null) {
+      Map<String, Object> compilation = new LinkedHashMap<>();
+      compilation.put("measuredMillis", measuredCompilationMillis);
+      compilation.put("measuredC2Compilations", phases.get(MEASURED).allC2Compilations);
+      out.put("compilation", compilation);
+    }
   }
 }

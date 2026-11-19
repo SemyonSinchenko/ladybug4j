@@ -41,8 +41,8 @@ TEMPORAL_QUERIES = WORKLOAD / "temporal/temporal.queries.json"
 TEMPORAL_SUPPORTED = ["a02_window_count_10pct_ctl", "a05_velocity_7d_ctl"]
 LSQB_SHORT = ["q2", "q4"]
 LSQB_LONG = ["q1", "q3", "q5", "q6", "q7", "q8", "q9"]
-MEASURE = ["--forks", "1", "--warmup-min", "10s", "--warmup-max", "30s", "--runs", "30",
-           "--measure-max", "60s", "--fork-timeout", "900s"]
+MEASURE = ["--forks", "1", "--warmup-min", "20s", "--warmup-max", "60s", "--runs", "30",
+           "--measure-min", "5s", "--measure-max", "60s", "--fork-timeout", "900s"]
 LONG = ["--forks", "1", "--warmup-min", "0s", "--warmup-max", "1ms", "--window", "1",
         "--runs", "3", "--measure-max", "30m", "--fork-timeout", "1800s"]
 CLIENTS = [1, 2, 4, 8, 16]

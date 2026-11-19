@@ -78,6 +78,7 @@ public final class Database implements AutoCloseable {
 
   private final DatabaseOptions options;
   private final MemoryManager memory;
+  private final RetainedChunkRegistry retainedChunks;
   private final MemoryGovernor indexGovernor;
   private final MemoryGovernor statisticsGovernor;
   private final MemoryScope scope;
@@ -121,6 +122,13 @@ public final class Database implements AutoCloseable {
     this.storage = storage;
     this.scheduler = scheduler;
     this.codegen = new CodegenBackend(options.codegen());
+    this.retainedChunks = new RetainedChunkRegistry(memory);
+    memory.registerEvictor(MemoryPool.DERIVED, retainedChunks);
+  }
+
+  /** The retained-chunk caches of this database's prepared statements (change 135.9). */
+  RetainedChunkRegistry retainedChunks() {
+    return retainedChunks;
   }
 
   /** Opens {@code path} read-only with the default options. */
@@ -437,6 +445,11 @@ public final class Database implements AutoCloseable {
     boolean stopped = scheduler.close(options.execution().joinTimeout());
     boolean compileStopped = codegen.close(options.execution().joinTimeout());
     RuntimeException failure = null;
+    try {
+      retainedChunks.close();
+    } catch (RuntimeException retainFailure) {
+      failure = retainFailure;
+    }
     failure = closeRecording(indexes, failure);
     failure = closeRecording(pageCache, failure);
     failure = closeRecording(file, failure);

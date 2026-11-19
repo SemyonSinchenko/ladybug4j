@@ -14,6 +14,7 @@
     "window": 5,
     "spread": 1.0,
     "runs": 5,
+    "measureMinNanos": 0,
     "measureMaxNanos": 60000000000,
     "forkTimeoutNanos": 600000000000,
     "cpus": null,
@@ -101,12 +102,16 @@
         {
           "runs": 5,
           "nanos": 1528993,
-          "stable": true
+          "stable": true,
+          "unstableBecause": null,
+          "compilationMillis": null
         },
         {
           "runs": 5,
           "nanos": 1189638,
-          "stable": true
+          "stable": true,
+          "unstableBecause": null,
+          "compilationMillis": null
         }
       ],
       "warm": {
@@ -220,6 +225,7 @@
         }
       ],
       "jit": null,
+      "compilation": null,
       "measuredWindow": null
     },
     {
@@ -257,12 +263,16 @@
         {
           "runs": 5,
           "nanos": 23823176,
-          "stable": true
+          "stable": true,
+          "unstableBecause": null,
+          "compilationMillis": null
         },
         {
           "runs": 5,
           "nanos": 15814228,
-          "stable": true
+          "stable": true,
+          "unstableBecause": null,
+          "compilationMillis": null
         }
       ],
       "warm": {
@@ -376,6 +386,7 @@
         }
       ],
       "jit": null,
+      "compilation": null,
       "measuredWindow": null
     }
   ]

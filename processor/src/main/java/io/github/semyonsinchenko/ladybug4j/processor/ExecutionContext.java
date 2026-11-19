@@ -5,6 +5,8 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
 import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongConsumer;
@@ -53,6 +55,10 @@ public final class ExecutionContext {
   private long deadlineNanos;
   private boolean started;
   private boolean liveApplied;
+  // Change 135.9: the statement's retained-chunk cache, or null, and the sets workers gave back,
+  // kept for the cache only once the whole execution ended normally.
+  private RetainedChunks retainedChunks;
+  private final List<RetainedChunks.WorkerChunks> givenBack = new ArrayList<>();
 
   private ExecutionContext(
       Transaction transaction,
@@ -333,6 +339,55 @@ public final class ExecutionContext {
     }
   }
 
+  /**
+   * Lets this execution's workers take their chunks from, and give them back to, the prepared
+   * statement's {@code cache} (change 135.9); call before the execution starts.
+   */
+  public void retainChunksIn(RetainedChunks cache) {
+    if (started) {
+      throw new IllegalStateException("chunk retention is set before the execution starts");
+    }
+    this.retainedChunks = cache;
+  }
+
+  /** The statement's retained-chunk cache, or null when this execution allocates per execution. */
+  RetainedChunks retainedChunks() {
+    return retainedChunks;
+  }
+
+  /**
+   * A worker's set after the worker closed its operators: kept until production ends when every
+   * buffer is still the cache's, closed otherwise. Any worker thread may call it.
+   */
+  void workerChunksEnded(RetainedChunks.WorkerChunks set) {
+    if (set.endExecution()) {
+      synchronized (givenBack) {
+        givenBack.add(set);
+      }
+    } else {
+      set.cache.refuse(set);
+    }
+  }
+
+  /**
+   * Once production ended: gives the workers' sets back to the cache after a normal end ({@code
+   * succeeded}) and closes them otherwise; idempotent. Runs on the thread that ends production.
+   */
+  public void endRetainedChunks(boolean succeeded) {
+    List<RetainedChunks.WorkerChunks> sets;
+    synchronized (givenBack) {
+      sets = new ArrayList<>(givenBack);
+      givenBack.clear();
+    }
+    for (RetainedChunks.WorkerChunks set : sets) {
+      if (succeeded && firstError.get() == null && !cancelled) {
+        set.cache.giveBack(set, plan, stageBindings);
+      } else {
+        set.cache.discard(set);
+      }
+    }
+  }
+
   /** Starts an execution whose root is not streamed, such as a test plan rooted at a test sink. */
   void start(PhysicalPlan plan) {
     start(plan, null);
@@ -345,6 +400,9 @@ public final class ExecutionContext {
     started = true;
     this.plan = plan;
     this.results = results;
+    if (retainedChunks != null) {
+      retainedChunks.beginExecution(plan, stageBindings);
+    }
     sharedStates = new OperatorSharedState[plan.operatorCount()];
     completions = new PipelineCompletion[plan.pipelines().size()];
     for (int i = 0; i < completions.length; i++) {

@@ -907,6 +907,14 @@ ESTIMATE_QUERIES = [
     ("range-primary-key", "MATCH (p:Person) WHERE p.ID > 1000100 RETURN p.firstName;"),
     ("range-under-join", "MATCH (c:Comment)-[:commentHasCreator]->(p:Person)"
                          " WHERE c.length > 1000 RETURN p.firstName;"),
+    # Timestamp ranges (change 135.8, design D4): native converts the literal to its stored count.
+    ("range-timestamp-greater", "MATCH (c:Comment) WHERE c.creationDate >"
+                                " timestamp('2012-06-01 00:00:00') RETURN c.browserUsed;"),
+    ("range-timestamp-two-sided", "MATCH (p:Person) WHERE p.creationDate >="
+                                  " timestamp('2011-01-01 00:00:00') AND p.creationDate <"
+                                  " timestamp('2011-07-01 00:00:00') RETURN p.firstName;"),
+    ("range-date-timestamp-literal", "MATCH (p:Person) WHERE p.birthday >"
+                                     " timestamp('1990-01-01 00:00:00') RETURN p.firstName;"),
     # Small outer sides joined to a bare node scan with properties to fetch: primary-key
     # lookup-join candidates (one and two extends, a skewed extend, no properties to fetch).
     ("lookup-one-extend", "MATCH (c:Comment)-[:commentHasCreator]->(p:Person)"

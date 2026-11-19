@@ -30,6 +30,7 @@ import java.util.Map;
  * @param window the warm-up runs whose spread decides stability
  * @param spread the largest relative spread of a stable window
  * @param runs the measured executions
+ * @param measureMin the minimum measurement time, besides the runs
  * @param measureMax the maximum measurement time
  * @param recording the flight recording file of this fork; null records nothing beyond the
  *     compilation facts
@@ -53,6 +54,7 @@ record WorkerSpec(
     int window,
     double spread,
     int runs,
+    Duration measureMin,
     Duration measureMax,
     Path recording,
     Map<String, String> engineOptions) {
@@ -81,6 +83,7 @@ record WorkerSpec(
     json.put("window", window);
     json.put("spread", spread);
     json.put("runs", runs);
+    json.put("measureMinNanos", measureMin.toNanos());
     json.put("measureMaxNanos", measureMax.toNanos());
     json.put("recording", recording == null ? null : recording.toString());
     json.put("engineOptions", new LinkedHashMap<String, Object>(engineOptions));
@@ -107,6 +110,7 @@ record WorkerSpec(
         ((Number) json.get("window")).intValue(),
         ((Number) json.get("spread")).doubleValue(),
         ((Number) json.get("runs")).intValue(),
+        Duration.ofNanos(((Number) json.get("measureMinNanos")).longValue()),
         Duration.ofNanos(((Number) json.get("measureMaxNanos")).longValue()),
         json.get("recording") == null ? null : Path.of((String) json.get("recording")),
         (Map<String, String>) json.get("engineOptions"));

@@ -80,6 +80,9 @@ public final class PhysicalMapper {
   private static final String PRIMARY_KEY_INDEX = "_PK";
 
   private final StorageView storage;
+  // The optimized plan whose pass estimates order scan predicate stages (change 135.8); null when
+  // a subtree is mapped without one, which keeps application order.
+  private LogicalPlan plan;
   private final List<PhysicalOperator> operators = new ArrayList<>();
   private final Map<PhysicalOperator, PipelineLayout> sinkLayouts = new IdentityHashMap<>();
   private final Map<LogicalOperator, List<LogicalOperator>> maskerTargets = new IdentityHashMap<>();
@@ -131,7 +134,7 @@ public final class PhysicalMapper {
       names.add(column.name());
       outputs.add(column.expression());
     }
-    return map(plan.root(), names, outputs, storage);
+    return map(plan.root(), names, outputs, storage, plan);
   }
 
   /**
@@ -143,10 +146,20 @@ public final class PhysicalMapper {
       List<String> names,
       List<BoundExpression> outputs,
       StorageView storage) {
+    return map(root, names, outputs, storage, null);
+  }
+
+  private static PhysicalPlan map(
+      LogicalOperator root,
+      List<String> names,
+      List<BoundExpression> outputs,
+      StorageView storage,
+      LogicalPlan plan) {
     if (names.size() != outputs.size()) {
       throw new IllegalArgumentException("one name per output expression");
     }
     PhysicalMapper mapper = new PhysicalMapper(storage);
+    mapper.plan = plan;
     mapper.rejectDeferred(root);
     mapper.expressionsScanLinks = CorrelatedScans.link(root);
     mapper.resolveMaskers(root);
@@ -2694,9 +2707,14 @@ public final class PhysicalMapper {
       }
       java.util.TreeSet<Integer> slots = new java.util.TreeSet<>();
       if (readsOnly(predicate, projected, slots) && !slots.isEmpty()) {
+        LogicalPlan.PassEstimate estimate =
+            plan == null ? null : plan.passEstimate(chain.get(i)).orElse(null);
         ScanPredicates.Candidate candidate =
             new ScanPredicates.Candidate(
-                ExpressionMapper.map(predicate, layout.inputs(scanSchema)), new ArrayList<>(slots));
+                ExpressionMapper.map(predicate, layout.inputs(scanSchema)),
+                new ArrayList<>(slots),
+                estimate == null ? Double.NaN : estimate.passFraction(),
+                estimate == null ? -1 : estimate.rangeGroup());
         found.add(candidate);
         candidateFilters.put(candidate, chain.get(i));
       }

@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.ParameterSignature;
 import io.github.semyonsinchenko.ladybug4j.codegen.StatementStages;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
+import io.github.semyonsinchenko.ladybug4j.processor.RetainedChunks;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -46,6 +47,9 @@ public final class PreparedStatement {
   private final QueryParameters defaults;
   private final AtomicReference<Planned> newest;
   private final AtomicInteger plannings = new AtomicInteger();
+  // Change 135.9: executions so far, and the retained-chunk cache opened at the second one.
+  private final AtomicInteger executions = new AtomicInteger();
+  private volatile RetainedChunks retained;
 
   PreparedStatement(
       long statementId,
@@ -60,6 +64,30 @@ public final class PreparedStatement {
     this.newest = new AtomicReference<>(planned);
     if (planned != null) {
       plannings.incrementAndGet();
+    }
+  }
+
+  /**
+   * The cache this statement's next execution keeps its worker chunks in (change 135.9): null for
+   * the first execution, so a statement run once retains nothing; opened from {@code registry} at
+   * the second, and again if the registry released it.
+   */
+  RetainedChunks retainedChunks(RetainedChunkRegistry registry) {
+    if (executions.incrementAndGet() < 2) {
+      return null;
+    }
+    RetainedChunks cache = retained;
+    if (cache != null && !cache.isReleased()) {
+      registry.touch(cache);
+      return cache;
+    }
+    synchronized (this) {
+      cache = retained;
+      if (cache == null || cache.isReleased()) {
+        cache = registry.open(statementId);
+        retained = cache;
+      }
+      return cache;
     }
   }
 

@@ -14,14 +14,20 @@ import java.util.TreeMap;
  * cardinalities, distinct-value counts per property, primary-key index availability, and
  * relationship degree facts per stored direction, keyed by catalog table ID. The snapshot is tagged
  * with the database snapshot it was collected for; {@link Optimizer} treats a snapshot with another
- * tag like absent statistics. Min/max values are not part of this stage.
+ * tag like absent statistics.
+ *
+ * <p>{@code relationshipPropertyRanges} (change 135.8, design D1): per relationship table ID and
+ * catalog property ID, the value range of a relationship property column, the union of its column
+ * chunks' compression minimums and maximums, since native persists no relationship column
+ * statistics. Only the scan stage order reads them; logical estimates stay native's (design D3).
  *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}); safe to share between threads.
  */
 public record PlannerStatistics(
     long snapshotId,
     Map<Long, NodeTableStatistics> nodeTables,
-    Map<Long, RelGroupStatistics> relGroups) {
+    Map<Long, RelGroupStatistics> relGroups,
+    Map<Long, Map<Integer, ValueRange>> relationshipPropertyRanges) {
 
   /** Whether a value came from native data or from a disclosed heuristic. */
   public enum StatisticsSource {
@@ -29,9 +35,22 @@ public record PlannerStatistics(
     HEURISTIC
   }
 
+  /** Statistics without relationship property ranges. */
+  public PlannerStatistics(
+      long snapshotId,
+      Map<Long, NodeTableStatistics> nodeTables,
+      Map<Long, RelGroupStatistics> relGroups) {
+    this(snapshotId, nodeTables, relGroups, Map.of());
+  }
+
   public PlannerStatistics {
     nodeTables = Collections.unmodifiableMap(new TreeMap<>(nodeTables));
     relGroups = Collections.unmodifiableMap(new TreeMap<>(relGroups));
+    Map<Long, Map<Integer, ValueRange>> ranges = new TreeMap<>();
+    for (Map.Entry<Long, Map<Integer, ValueRange>> entry : relationshipPropertyRanges.entrySet()) {
+      ranges.put(entry.getKey(), Collections.unmodifiableMap(new TreeMap<>(entry.getValue())));
+    }
+    relationshipPropertyRanges = Collections.unmodifiableMap(ranges);
     for (Map.Entry<Long, NodeTableStatistics> entry : nodeTables.entrySet()) {
       if (entry.getKey() != entry.getValue().tableId()) {
         throw new IllegalArgumentException("node statistics keyed by another table ID");

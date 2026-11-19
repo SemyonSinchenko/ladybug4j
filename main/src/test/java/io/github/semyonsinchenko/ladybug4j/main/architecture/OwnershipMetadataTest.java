@@ -206,6 +206,7 @@ class OwnershipMetadataTest {
           owns("LBJ-processor-result-set", WORKER_LOCAL, BATCH_LOCAL),
           owns("LBJ-processor-result-set-descriptor", IMMUTABLE_PLAN),
           owns("LBJ-processor-result-set-pool", EXECUTION_GLOBAL),
+          owns("LBJ-processor-retained-chunks", EXECUTION_GLOBAL, WORKER_LOCAL),
           owns("LBJ-processor-scan-node-table", IMMUTABLE_PLAN),
           owns("LBJ-processor-scan-rel-table", IMMUTABLE_PLAN),
           owns("LBJ-processor-semi-masker", IMMUTABLE_PLAN, EXECUTION_GLOBAL, WORKER_LOCAL),

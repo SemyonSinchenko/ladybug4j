@@ -15,8 +15,10 @@ import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * A stored inner relationship table: one directional CSR collection per persisted direction, over
@@ -246,6 +248,63 @@ public final class RelTable implements RelTableSource {
    */
   public LogicalTypeFrame columnType(int columnId) {
     return columnTypes[columnId];
+  }
+
+  /** Column types whose chunk statistics are signed integers in the physical domain. */
+  private static final Set<LogicalTypeId> SIGNED_RANGE_TYPES =
+      EnumSet.of(
+          LogicalTypeId.INT8,
+          LogicalTypeId.INT16,
+          LogicalTypeId.INT32,
+          LogicalTypeId.INT64,
+          LogicalTypeId.DATE,
+          LogicalTypeId.TIMESTAMP,
+          LogicalTypeId.TIMESTAMP_TZ,
+          LogicalTypeId.TIMESTAMP_MS,
+          LogicalTypeId.TIMESTAMP_NS,
+          LogicalTypeId.TIMESTAMP_SEC);
+
+  /** Column types whose chunk statistics are unsigned integers. */
+  private static final Set<LogicalTypeId> UNSIGNED_RANGE_TYPES =
+      EnumSet.of(
+          LogicalTypeId.UINT8, LogicalTypeId.UINT16, LogicalTypeId.UINT32, LogicalTypeId.UINT64);
+
+  /**
+   * The value range of column {@code columnId} as {@code {min, max}} doubles in the physical domain
+   * (integers widened, {@code DATE} as days, timestamps as their raw count), the union of every
+   * stored direction's column chunk statistics; null for any other type or when the table holds no
+   * chunk of the column. Native persists no relationship column statistics (change 135.8, design
+   * D1), so this is the only range source; it reads metadata only, never a page. Rows that were
+   * deleted can make the range wider than the live values, which only weakens an estimate.
+   */
+  public double[] valueRange(int columnId) {
+    LogicalTypeId type = columnTypes[columnId].type().id();
+    boolean signed = SIGNED_RANGE_TYPES.contains(type);
+    if (!signed && !UNSIGNED_RANGE_TYPES.contains(type)) {
+      return null;
+    }
+    double min = Double.POSITIVE_INFINITY;
+    double max = Double.NEGATIVE_INFINITY;
+    for (RelTableData data : directions.values()) {
+      for (CsrGroup group : data.groups()) {
+        if (group.isEmpty()) {
+          continue;
+        }
+        for (StorageMetadata.ColumnChunkData segment : group.chunks().get(columnId).segments()) {
+          if (segment.metadata().numValues() == 0) {
+            continue;
+          }
+          StorageMetadata.CompressionMetadata statistics = segment.metadata().compression();
+          min = Math.min(min, physical(Codecs.narrow(statistics.min(), signed), signed));
+          max = Math.max(max, physical(Codecs.narrow(statistics.max(), signed), signed));
+        }
+      }
+    }
+    return min > max ? null : new double[] {min, max};
+  }
+
+  private static double physical(long value, boolean signed) {
+    return signed || value >= 0 ? value : Double.parseDouble(Long.toUnsignedString(value));
   }
 
   /** Whether the catalog stores {@code direction}. */

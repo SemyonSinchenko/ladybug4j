@@ -2403,77 +2403,111 @@ public final class HashTable implements OperatorSharedState {
         int[] listCounts,
         long[] handlesOut) {
       boolean trackIds = table.keyTypes[0] == KeyType.INTERNAL_ID;
+      // Change 135.6: each per-entry loop is its own small method, so this method runs one
+      // iteration per chunk and C2 never compiles it on stack replacement, whose size depended on
+      // the early profile (70-94 KB of code against 11-13 KB in a normal compilation).
       int done = 0;
       while (done < count) {
         Chunk chunk = writableChunk(partition);
         int base = chunk.rows;
+        int segment = Math.min(count - done, chunk.capacity - base);
+        int first = from + done;
         if (handlesOut != null) {
           // Worker handles exist before finalize checks the reference space, so check here.
           long chunkIndex = partition.chunks.size() - 1L;
           if (chunkIndex > (REFERENCE_MASK >>> table.chunkShift)) {
-            throw QueryExecutionException.rejected(
-                QueryExecutionException.JOIN_ROW_LIMIT,
-                "partition "
-                    + p
-                    + " holds "
-                    + (chunkIndex + 1)
-                    + " chunks; the reference space is 2^"
-                    + REFERENCE_BITS
-                    + " references of 2^"
-                    + table.chunkShift
-                    + " rows per chunk",
-                table.operatorId,
-                table.pipelineId);
+            throw referenceSpaceExhausted(p, chunkIndex);
           }
           long chunkBits = chunkIndex << table.chunkShift;
           long partitionBits = (long) p << REFERENCE_BITS;
-          int segmentRows = Math.min(count - done, chunk.capacity - base);
-          for (int t = 0; t < segmentRows; t++) {
-            handlesOut[from + done + t] = partitionBits | chunkBits | (base + t);
-          }
+          writeHandles(handlesOut, first, segment, partitionBits | chunkBits | base);
         }
-        int segment = Math.min(count - done, chunk.capacity - base);
         for (int k = 0; k < keys.length; k++) {
-          int[] positions = keyPositions[k];
-          int flat = keyFlat[k];
-          for (int t = 0; t < segment; t++) {
-            positions[t] = flat >= 0 ? flat : source[from + done + t];
-          }
+          fillPositions(keyPositions[k], keyFlat[k], source, first, segment);
         }
         for (int c = 0; c < payloads.length; c++) {
-          int[] positions = payloadPositions[c];
-          int flat = payloadFlat[c];
-          for (int t = 0; t < segment; t++) {
-            positions[t] = flat >= 0 ? flat : source[from + done + t];
-          }
+          fillPositions(payloadPositions[c], payloadFlat[c], source, first, segment);
         }
         chunk.keys.append(keys, keyIdentity, keyPositions, segment);
         chunk.payloads.append(payloads, payloadIdentity, payloadPositions, segment);
-        MemorySegment region = chunk.region;
-        MemorySegment hashOut = chunk.hashes;
-        for (int t = 0; t < segment; t++) {
-          long local = base + t;
-          hashOut.set(NativeLayouts.LE_LONG, local << 3, hashes.getLong(source[from + done + t]));
-          for (int g = 0; g < listStarts.length; g++) {
-            long at = (long) g * chunk.capacity + local;
-            region.set(NativeLayouts.LE_LONG, chunk.listStartBase + (at << 3), listStarts[g]);
-            region.set(NativeLayouts.LE_INT, chunk.listCountBase + (at << 2), listCounts[g]);
-          }
+        writeHashes(chunk.hashes, base, hashes, source, first, segment);
+        if (listStarts.length > 0) {
+          writeListHeads(chunk, base, segment, listStarts, listCounts);
         }
         if (trackIds) {
-          VectorView ids = keys[0];
-          int[] positions = keyPositions[0];
-          boolean nullable = ids.mayHaveNulls();
-          for (int t = 0; t < segment; t++) {
-            int position = positions[t];
-            if (!nullable || ids.isValid(position)) {
-              track(partition, ids.tableIdAt(position), ids.offsetAt(position));
-            }
-          }
+          trackIds(partition, keys[0], keyPositions[0], segment);
         }
         chunk.rows += segment;
         partition.rows += segment;
         done += segment;
+      }
+    }
+
+    private QueryExecutionException referenceSpaceExhausted(int p, long chunkIndex) {
+      return QueryExecutionException.rejected(
+          QueryExecutionException.JOIN_ROW_LIMIT,
+          "partition "
+              + p
+              + " holds "
+              + (chunkIndex + 1)
+              + " chunks; the reference space is 2^"
+              + REFERENCE_BITS
+              + " references of 2^"
+              + table.chunkShift
+              + " rows per chunk",
+          table.operatorId,
+          table.pipelineId);
+    }
+
+    /** Writes the handles {@code first + t} of consecutive rows from {@code firstHandle}. */
+    private static void writeHandles(long[] handlesOut, int first, int count, long firstHandle) {
+      for (int t = 0; t < count; t++) {
+        handlesOut[first + t] = firstHandle + t;
+      }
+    }
+
+    /** The positions of one column: its flat position, or each source row. */
+    private static void fillPositions(
+        int[] positions, int flat, int[] source, int first, int count) {
+      if (flat >= 0) {
+        Arrays.fill(positions, 0, count, flat);
+      } else {
+        System.arraycopy(source, first, positions, 0, count);
+      }
+    }
+
+    private static void writeHashes(
+        MemorySegment hashOut, int base, VectorView hashes, int[] source, int first, int count) {
+      for (int t = 0; t < count; t++) {
+        hashOut.set(
+            NativeLayouts.LE_LONG, (long) (base + t) << 3, hashes.getLong(source[first + t]));
+      }
+    }
+
+    /** Every new entry's list start and count of each list group. */
+    private static void writeListHeads(
+        Chunk chunk, int base, int count, long[] listStarts, int[] listCounts) {
+      MemorySegment region = chunk.region;
+      for (int g = 0; g < listStarts.length; g++) {
+        long start = listStarts[g];
+        int listCount = listCounts[g];
+        long groupBase = (long) g * chunk.capacity + base;
+        for (int t = 0; t < count; t++) {
+          long at = groupBase + t;
+          region.set(NativeLayouts.LE_LONG, chunk.listStartBase + (at << 3), start);
+          region.set(NativeLayouts.LE_INT, chunk.listCountBase + (at << 2), listCount);
+        }
+      }
+    }
+
+    private static void trackIds(
+        WorkerPartition partition, VectorView ids, int[] positions, int count) {
+      boolean nullable = ids.mayHaveNulls();
+      for (int t = 0; t < count; t++) {
+        int position = positions[t];
+        if (!nullable || ids.isValid(position)) {
+          track(partition, ids.tableIdAt(position), ids.offsetAt(position));
+        }
       }
     }
 

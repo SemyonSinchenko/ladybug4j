@@ -4,25 +4,39 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The scan predicates of one node or relationship scan (change 126): error-free conjuncts of the
  * filters directly above the scan, in evaluation order. Predicates over fixed-width slots only run
- * first; the sort is stable, so ties keep application order. A predicate that reads a slot of a
- * nested or ID layout is not taken, as the storage scan decodes read slots twice when some rows
- * fail.
+ * first. Within that class they run in ascending estimated pass fraction (change 135.8), with the
+ * members of one range group adjacent at the group's position; ties, and candidates without an
+ * estimate, keep application order. Every order gives the same rows and errors, since the conjuncts
+ * are error-free. A predicate that reads a slot of a nested or ID layout is not taken, as the
+ * storage scan decodes read slots twice when some rows fail.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); {@link #newFilter} creates the
  * worker-local filter.
  */
 final class ScanPredicates {
 
-  /** One candidate: the conjunct over the scan's chunk and the output slots it reads. */
-  record Candidate(ExpressionDescription expression, List<Integer> slots) {
+  /**
+   * One candidate: the conjunct over the scan's chunk, the output slots it reads, its estimated
+   * pass fraction (NaN without one) and its range group (-1 for none).
+   */
+  record Candidate(
+      ExpressionDescription expression, List<Integer> slots, double passFraction, int rangeGroup) {
 
     Candidate {
       slots = List.copyOf(slots);
+    }
+
+    /** A candidate without an estimate, which keeps application order. */
+    Candidate(ExpressionDescription expression, List<Integer> slots) {
+      this(expression, slots, Double.NaN, -1);
     }
   }
 
@@ -42,7 +56,13 @@ final class ScanPredicates {
       return NONE;
     }
     List<Candidate> taken = new ArrayList<>();
+    Map<Candidate, Integer> application = new IdentityHashMap<>();
+    Map<Integer, Integer> groupPosition = new HashMap<>();
     for (Candidate candidate : candidates) {
+      application.put(candidate, application.size());
+      if (candidate.rangeGroup() >= 0) {
+        groupPosition.putIfAbsent(candidate.rangeGroup(), application.get(candidate));
+      }
       boolean scalar = true;
       for (int slot : candidate.slots()) {
         scalar &= layouts.get(slot) != null && scalar(layouts.get(slot));
@@ -51,7 +71,17 @@ final class ScanPredicates {
         taken.add(candidate);
       }
     }
-    taken.sort(Comparator.comparing(candidate -> !fixedWidth(candidate, layouts)));
+    taken.sort(
+        Comparator.<Candidate, Boolean>comparing(candidate -> !fixedWidth(candidate, layouts))
+            .thenComparingDouble(
+                candidate ->
+                    Double.isNaN(candidate.passFraction()) ? 1.0 : candidate.passFraction())
+            .thenComparingInt(
+                candidate ->
+                    candidate.rangeGroup() >= 0
+                        ? groupPosition.get(candidate.rangeGroup())
+                        : application.get(candidate))
+            .thenComparingInt(application::get));
     boolean[] reads = new boolean[layouts.size()];
     for (Candidate candidate : taken) {
       for (int slot : candidate.slots()) {

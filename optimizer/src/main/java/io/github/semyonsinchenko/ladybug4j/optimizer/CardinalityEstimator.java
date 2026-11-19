@@ -327,7 +327,7 @@ public final class CardinalityEstimator {
       return atLeastOne(truncate(input * EQUALITY_SELECTIVITY));
     }
     // An ordered comparison against a folded literal uses the column's persisted [min, max].
-    double selectivity = rangeSelectivity(predicate);
+    double selectivity = rangeSelectivity(predicate, false);
     if (!Double.isNaN(selectivity)) {
       return atLeastOne(truncate(input * selectivity));
     }
@@ -341,10 +341,49 @@ public final class CardinalityEstimator {
    * 1]}; a single-valued column decides the predicate as 1 or 0. NaN when the rule does not apply.
    * Strict and non-strict comparisons share one formula, as natively.
    */
-  private double rangeSelectivity(BoundExpression predicate) {
+  private double rangeSelectivity(BoundExpression predicate, boolean withRelationships) {
+    RangeBound bound = rangeBound(predicate);
+    if (bound == null) {
+      return Double.NaN;
+    }
+    ValueRange range = range(bound.property(), withRelationships);
+    if (Double.isNaN(bound.constant()) || range == null) {
+      return Double.NaN;
+    }
+    double min = range.min();
+    double max = range.max();
+    double selectivity;
+    if (min >= max) {
+      boolean keeps =
+          switch (bound.effective()) {
+            case GREATER_THAN -> min > bound.constant();
+            case GREATER_THAN_EQUALS -> min >= bound.constant();
+            case LESS_THAN -> min < bound.constant();
+            case LESS_THAN_EQUALS -> min <= bound.constant();
+          };
+      selectivity = keeps ? 1.0 : 0.0;
+    } else if (bound.effective() == OrderedComparison.GREATER_THAN
+        || bound.effective() == OrderedComparison.GREATER_THAN_EQUALS) {
+      selectivity = (max - bound.constant()) / (max - min);
+    } else {
+      selectivity = (bound.constant() - min) / (max - min);
+    }
+    return cppMin(1.0, cppMax(0.0, selectivity));
+  }
+
+  /**
+   * An ordered comparison of a single-label property with a literal ({@code property OP constant},
+   * mirrored when the literal is on the left, CAST wrappers stripped); the constant is NaN for a
+   * literal without a physical value.
+   */
+  private record RangeBound(
+      PropertyExpression property, OrderedComparison effective, double constant) {}
+
+  /** {@code predicate} as a {@link RangeBound}, or null when it is not one. */
+  private static RangeBound rangeBound(BoundExpression predicate) {
     OrderedComparison op = PredicateForms.orderedComparison(predicate);
     if (op == null) {
-      return Double.NaN;
+      return null;
     }
     BoundExpression left = unwrapCast(predicate.children().get(0));
     BoundExpression right = unwrapCast(predicate.children().get(1));
@@ -359,32 +398,9 @@ public final class CardinalityEstimator {
       literal = leftLiteral;
       effective = op.mirrored();
     } else {
-      return Double.NaN;
+      return null;
     }
-    double constant = literalToDouble(literal);
-    ValueRange range = range(property);
-    if (Double.isNaN(constant) || range == null) {
-      return Double.NaN;
-    }
-    double min = range.min();
-    double max = range.max();
-    double selectivity;
-    if (min >= max) {
-      boolean keeps =
-          switch (effective) {
-            case GREATER_THAN -> min > constant;
-            case GREATER_THAN_EQUALS -> min >= constant;
-            case LESS_THAN -> min < constant;
-            case LESS_THAN_EQUALS -> min <= constant;
-          };
-      selectivity = keeps ? 1.0 : 0.0;
-    } else if (effective == OrderedComparison.GREATER_THAN
-        || effective == OrderedComparison.GREATER_THAN_EQUALS) {
-      selectivity = (max - constant) / (max - min);
-    } else {
-      selectivity = (constant - min) / (max - min);
-    }
-    return cppMin(1.0, cppMax(0.0, selectivity));
+    return new RangeBound(property, effective, literalToDouble(literal));
   }
 
   /** Integer literal types an {@code int64} value holds exactly, widened like native. */
@@ -426,9 +442,10 @@ public final class CardinalityEstimator {
 
   /**
    * Native {@code literalToDouble} over the literal types Ladybug4j binds: integers widened, {@code
-   * FLOAT} and {@code DOUBLE} values, and {@code DATE} as days. NaN for a null literal, a
-   * timestamp, or any other type, which keeps the fixed selectivity, as native does for a type
-   * without a tracked range.
+   * FLOAT} and {@code DOUBLE} values, {@code DATE} as days, and every timestamp type as its stored
+   * count in its own unit (change 135.8, design D4), as native's persisted column ranges are. NaN
+   * for a null literal or any other type, which keeps the fixed selectivity, as native does for a
+   * type without a tracked range.
    */
   private static double literalToDouble(LiteralExpression literal) {
     return switch (literal.value()) {
@@ -442,8 +459,8 @@ public final class CardinalityEstimator {
           literal.type().id() == LogicalTypeId.DATE ? value.days() : Double.NaN;
       case BoundValue.DoubleValue value -> value.value();
       case BoundValue.FloatValue value -> value.value();
-      // Timestamp predicates keep the default selectivity (change 124, design D9).
-      case BoundValue.TimestampValue _ -> Double.NaN;
+      // Native compares the raw stored count even when the column's unit differs.
+      case BoundValue.TimestampValue value -> (double) value.value();
       case BoundValue.NullValue _,
           BoundValue.BooleanValue _,
           BoundValue.Int128Value _,
@@ -459,16 +476,88 @@ public final class CardinalityEstimator {
    * Native {@code getPropertyMinMax}: the persisted range of a single-label property of a node
    * table with statistics, or {@code null}.
    */
-  private ValueRange range(PropertyExpression property) {
+  private ValueRange range(PropertyExpression property, boolean withRelationships) {
     if (property.isInternalId()) {
       return null;
     }
     PropertyInfo info = property.infos().getFirst();
-    NodeTableStatistics table = statistics.nodeTables().get(info.tableId());
-    if (table == null || !info.exists()) {
+    if (!info.exists()) {
       return null;
     }
-    return table.ranges().get(info.propertyId());
+    NodeTableStatistics table = statistics.nodeTables().get(info.tableId());
+    if (table != null) {
+      return table.ranges().get(info.propertyId());
+    }
+    if (!withRelationships) {
+      return null;
+    }
+    Map<Integer, ValueRange> relationship =
+        statistics.relationshipPropertyRanges().get(info.tableId());
+    return relationship == null ? null : relationship.get(info.propertyId());
+  }
+
+  /**
+   * The fraction of rows {@code predicate} keeps by native's formulas, for ordering a scan's
+   * predicate stages (change 135.8, design D2): {@code 1 / distinct values} or {@code 0.01} for an
+   * equality, the range fraction for an ordered comparison of a property with a literal, and {@code
+   * 0.1} otherwise. Relationship properties read their column ranges, which logical estimates never
+   * use (design D3). Records no heuristic.
+   */
+  public double passFraction(BoundExpression predicate) {
+    if (PredicateForms.isEquality(predicate)) {
+      for (BoundExpression side : predicate.children()) {
+        if (side instanceof PropertyExpression property && property.infos().size() == 1) {
+          PropertyInfo info = property.infos().getFirst();
+          NodeTableStatistics table = statistics.nodeTables().get(info.tableId());
+          PlannerStatistics.DistinctValues entry =
+              table == null || !info.exists()
+                  ? null
+                  : table.distinctValues().get(info.propertyId());
+          if (entry != null) {
+            return 1.0 / atLeastOne(entry.estimate().orElse(1));
+          }
+        }
+      }
+      return EQUALITY_SELECTIVITY;
+    }
+    double selectivity = rangeSelectivity(predicate, true);
+    return Double.isNaN(selectivity) ? NON_EQUALITY_SELECTIVITY : selectivity;
+  }
+
+  /**
+   * The unique name of the property {@code predicate} bounds when it is an ordered comparison of a
+   * single-label property with a literal of known physical value, or null: the key of its range
+   * group (change 135.8, design D2).
+   */
+  public static String rangeGroupKey(BoundExpression predicate) {
+    RangeBound bound = rangeBound(predicate);
+    return bound == null || Double.isNaN(bound.constant()) ? null : bound.property().uniqueName();
+  }
+
+  /**
+   * The fraction of the column range inside the intersection of {@code predicates}, ordered
+   * comparisons of one property ({@link #rangeGroupKey}), or NaN without a range for it.
+   */
+  public double rangeGroupPassFraction(List<BoundExpression> predicates) {
+    double low = Double.NEGATIVE_INFINITY;
+    double high = Double.POSITIVE_INFINITY;
+    ValueRange range = null;
+    for (BoundExpression predicate : predicates) {
+      RangeBound bound = rangeBound(predicate);
+      range = range(bound.property(), true);
+      switch (bound.effective()) {
+        case GREATER_THAN, GREATER_THAN_EQUALS -> low = Math.max(low, bound.constant());
+        case LESS_THAN, LESS_THAN_EQUALS -> high = Math.min(high, bound.constant());
+      }
+    }
+    if (range == null) {
+      return Double.NaN;
+    }
+    if (range.min() >= range.max()) {
+      return range.min() >= low && range.min() <= high ? 1.0 : 0.0;
+    }
+    double kept = Math.min(high, range.max()) - Math.max(low, range.min());
+    return cppMin(1.0, cppMax(0.0, kept / (range.max() - range.min())));
   }
 
   /**

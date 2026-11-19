@@ -1644,6 +1644,24 @@ final class Column {
       offsetColumn.decodeTo(maxIndex + 1, 1, offsets, (long) (span - 1) * 8, 8);
     }
     validateOffsets(dictionary, offsets, span, dataBytes);
+    // Change 135.6: the per-row loop is its own small method, so C2 never compiles this method,
+    // with the offset decode inlined, on stack replacement (62-88 KB of code in a slow fork).
+    writeDenseRanges(indexes, validity, validityBase, from, to, minIndex, offsets, ranges);
+  }
+
+  /**
+   * Writes each non-null row's byte range in {@code [from, to)} from the validated offset window
+   * that starts at dictionary index {@code minIndex}.
+   */
+  private static void writeDenseRanges(
+      MemorySegment indexes,
+      MemorySegment validity,
+      long validityBase,
+      int from,
+      int to,
+      long minIndex,
+      MemorySegment offsets,
+      MemorySegment ranges) {
     for (int row = from; row < to; row++) {
       if (Validity.isValid(validity, validityBase + row)) {
         long slot = (indexes.get(NativeLayouts.LE_LONG, (long) row * 8) - minIndex) * 8;

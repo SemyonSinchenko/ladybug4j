@@ -368,6 +368,11 @@ public final class MemoryOwner implements AutoCloseable {
     return purpose;
   }
 
+  /** The governor this owner's bytes are reserved under. */
+  public MemoryGovernor governor() {
+    return governor;
+  }
+
   /** The allocation size in bytes; zero for empty allocations. */
   public long size() {
     return size;

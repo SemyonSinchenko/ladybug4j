@@ -36,6 +36,17 @@ public final class ProcessorContracts {
               + "generations, alternating result-state shapes, published-slot discard, and leak "
               + "diagnostics at close");
 
+  /** A prepared statement's worker data chunks kept between its executions (change 135.9). */
+  public static final SupportEntry RETAINED_CHUNKS =
+      implemented(
+          "processor",
+          "RetainedChunks",
+          "LBJ-processor-retained-chunks",
+          Set.of(StateOwnership.EXECUTION_GLOBAL, StateOwnership.WORKER_LOCAL),
+          "per-statement cache of worker result-set and operator chunks in the DERIVED pool: taken"
+              + " exclusively and reset per execution, given back only after a normal end with"
+              + " every buffer still statement-owned, evictable while idle");
+
   /** Worker- and batch-local borrow handle of one pooled result generation. */
   public static final SupportEntry POOLED_RESULT =
       implemented(
@@ -772,6 +783,7 @@ public final class ProcessorContracts {
         CONSTANT_EXPRESSION_EVALUATOR,
         RESULT_SET,
         RESULT_SET_POOL,
+        RETAINED_CHUNKS,
         POOLED_RESULT,
         PHYSICAL_OPERATOR,
         PHYSICAL_OPERATOR_TYPE,

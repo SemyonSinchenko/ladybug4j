@@ -68,8 +68,8 @@ SESSION_BOUND_SECONDS = 9 * 3600 + 30 * 60
 GATE_TREES = {"base": "30d5479"}
 # Report section 2: with one CPU per worker, a 5-10 s warm-up does not settle C2. A 1-worker gate
 # cell therefore runs on the "four" CPUs so the JIT has cores of its own, with the 104.7 setting.
-GATE_MEASURE = ["--warmup-min", "10s", "--warmup-max", "30s", "--runs", "30", "--measure-max",
-                "60s", "--fork-timeout", "900s"]
+GATE_MEASURE = ["--warmup-min", "20s", "--warmup-max", "60s", "--runs", "30", "--measure-min",
+                "5s", "--measure-max", "60s", "--fork-timeout", "900s"]
 GATE_JMH_QUERIES = ["q01", "q03", "q08", "q09", "q17", "q20", "q26"]
 # Change 124.9: HEAD before the change, built as the gate's base tree, and the Phase 1 JMH cases the
 # gate runs from both trees (their sources are copied into the base tree before it builds).
@@ -83,8 +83,13 @@ GATE_124_9_JMH_SOURCES = [
     "storage/src/jmh/java/io/github/semyonsinchenko/ladybug4j/storage/IdFillBenchmark.java",
 ]
 
-# Runner settings (design D8). MEASURE is the change 104.7 setting.
-MEASURE = ["--warmup-min", "10s", "--warmup-max", "30s", "--runs", "30", "--measure-max", "60s",
+# Runner settings (design D8). MEASURE is the change 104.7 setting; change 135.5.1 raised the
+# warm-up maximum to 60 s because compile-quiescent warm-up of a one-worker cell on one CPU ends
+# after 30-48 s.
+# Change 135.6.1: a fork measures at least 5 s, so its median spans many of the intermittent slow
+# streaks instead of landing in one.
+MEASURE = ["--warmup-min", "20s", "--warmup-max", "60s", "--runs", "30", "--measure-min", "5s",
+           "--measure-max", "60s",
            "--fork-timeout", "900s"]
 TYPED = ["--forks", "1", "--warmup-min", "2s", "--warmup-max", "5s", "--runs", "10",
          "--measure-max", "20s", "--fork-timeout", "300s"]
@@ -405,7 +410,11 @@ class Checkpoint(kit.Session):
                    "--db", str(db), "--queries", str(queries), "--modes", mode, "--threads",
                    str(threads), "--cpus", ",".join(map(str, cpus or self.cpus(threads))),
                    *options, "--out", str(out)]
-        return self.step(name, (wrap or []) + command, timeout, controller=True)
+        ok = self.step(name, (wrap or []) + command, timeout, controller=True)
+        if not ok:
+            # A cut cell keeps the queries it finished (change 135.7).
+            kit.salvage_cut_cell(out)
+        return ok
 
     def native_cell(self, name: str, db: Path, queries: Path, threads: int, options: list[str],
                     out: Path, cpus: list[int] | None = None, timeout: float = 3600,
@@ -420,7 +429,11 @@ class Checkpoint(kit.Session):
                    str(queries), "--threads", str(threads),
                    "--cpus", ",".join(map(str, cpus or self.cpus(threads))), *options,
                    "--out", str(out)]
-        return self.step(name, (wrap or []) + command, timeout, controller=True)
+        ok = self.step(name, (wrap or []) + command, timeout, controller=True)
+        if not ok:
+            # A cut cell keeps the queries it finished (change 135.7).
+            kit.salvage_cut_cell(out)
+        return ok
 
     def fits(self, name: str, queries: Path, modes: int, options: list[str], out: Path) -> bool:
         """Whether cell `name` can end within its phase (longest_seconds); a cell that cannot is

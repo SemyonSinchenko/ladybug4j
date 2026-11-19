@@ -86,6 +86,8 @@ Options:
   --spread <fraction>      Warm-up is stable when (max - min) / median of
                            the recent runs is at most this. Default: 0.05.
   --runs <n>               Measured runs per process. Default: 10.
+  --measure-min <time>     Keep measuring at least this long, even after
+                           --runs runs. Default: 0s.
   --measure-max <time>     Longest measurement per process. Default: 60s.
   --fork-timeout <time>    Stop a process that takes longer. Default: 600s.
   --threads <n>            Worker threads per query; 0 uses every
@@ -121,8 +123,8 @@ failed, timed out or returned different results between runs; 2 for invalid
 arguments or a library that differs from the pinned release.
 """
 OPTIONS = ("--db", "--queries", "--forks", "--warmup-min", "--warmup-max", "--window", "--spread",
-           "--runs", "--measure-max", "--fork-timeout", "--threads", "--buffer-pool", "--clients",
-           "--seed", "--load-warmup", "--load-measure", "--threads-per-query", "--cpus", "--out",
+           "--runs", "--measure-min", "--measure-max", "--fork-timeout", "--threads", "--buffer-pool",
+           "--clients", "--seed", "--load-warmup", "--load-measure", "--threads-per-query", "--cpus", "--out",
            "--help")
 
 
@@ -385,7 +387,7 @@ def parse(args: list[str], working: Path, stamp: str) -> dict | None:
     """The validated options, or None when only the help was asked for."""
     options = {"db": None, "queries": None, "forks": 1, "warmupMin": 1_000_000_000,
                "warmupMax": 20_000_000_000, "window": 5, "spread": 0.05, "runs": 10,
-               "measureMax": 60_000_000_000, "forkTimeout": 600_000_000_000, "threads": 0,
+               "measureMin": 0, "measureMax": 60_000_000_000, "forkTimeout": 600_000_000_000, "threads": 0,
                "bufferPool": 0, "clients": 0, "seed": 1, "loadWarmup": 30_000_000_000,
                "loadMeasure": 60_000_000_000, "threadsPerQuery": 0, "cpus": None, "out": None}
     i = 0
@@ -415,6 +417,8 @@ def parse(args: list[str], working: Path, stamp: str) -> dict | None:
             options["spread"] = fraction(name, value)
         elif name == "--runs":
             options["runs"] = integer(name, value, 1)
+        elif name == "--measure-min":
+            options["measureMin"] = duration_nanos(name, value, True)
         elif name == "--measure-max":
             options["measureMax"] = duration_nanos(name, value, False)
         elif name == "--fork-timeout":
@@ -446,6 +450,8 @@ def parse(args: list[str], working: Path, stamp: str) -> dict | None:
         raise Invalid("missing --queries: the query file")
     if options["warmupMax"] < options["warmupMin"]:
         raise Invalid("--warmup-max is shorter than --warmup-min")
+    if options["measureMax"] < options["measureMin"]:
+        raise Invalid("--measure-max is shorter than --measure-min")
     if options["seed"] > (1 << 63) - 1:
         raise Invalid(f"--seed is out of range: {options['seed']}")
     if options["threadsPerQuery"] and not options["clients"]:
@@ -659,6 +665,25 @@ def write_atomically(target: Path, document) -> None:
             os.unlink(temporary)
 
 
+def slow_streaks(times: list[int]) -> tuple[int, int]:
+    """The count of `times` slower than 1.5 times their median and the longest run of such times in
+    a row (change 135.6.1), as the Java runner's `BenchmarkWorker.slowStreaks`."""
+    if not times:
+        return 0, 0
+    ordered = sorted(times)
+    n = len(ordered)
+    median = ordered[n // 2] if n % 2 else (ordered[n // 2 - 1] + ordered[n // 2]) / 2
+    slow = streak = longest = 0
+    for time_ in times:
+        if time_ > 1.5 * median:
+            slow += 1
+            streak += 1
+            longest = max(longest, streak)
+        else:
+            streak = 0
+    return slow, longest
+
+
 def summarize(times: list[int]) -> dict:
     """Statistics.summarize of the Java runner: median, nearest-rank p95, mean and minimum."""
     ordered = sorted(times)
@@ -677,7 +702,7 @@ def empty_entry(name: str) -> dict:
             "unorderedChecksum": None, "orderStable": None, "consistentAcrossModes": None,
             "cold": None, "warmup": None, "warm": None, "codegen": None, "c2": None,
             "memory": None, "series": None, "phaseSplit": None, "process": None, "jit": None,
-            "measuredWindow": None}
+            "compilation": None, "measuredWindow": None}
 
 
 def peak_rss_bytes() -> int | None:
@@ -843,7 +868,7 @@ def merge(name: str, forks: list[dict]) -> dict:
         entry["warmup"] = None
     # phaseSplit stays null: natively only the execute call is timed, and it returns after the
     # plan ran with the result materialized.
-    for field in ("memory", "series", "phaseSplit", "process"):
+    for field in ("memory", "series", "phaseSplit", "process", "measuredWindow"):
         entry[field] = [fork.get(field) for fork in forks]
         if all(value is None for value in entry[field]):
             entry[field] = None
@@ -867,7 +892,7 @@ def run_fork(options: dict, library: Path, workers: Path, index: int, query: dic
             "threads": options["threads"], "bufferPoolBytes": options["bufferPool"],
             "warmupMinNanos": options["warmupMin"], "warmupMaxNanos": options["warmupMax"],
             "window": options["window"], "spread": options["spread"], "runs": options["runs"],
-            "measureMaxNanos": options["measureMax"]}
+            "measureMinNanos": options["measureMin"], "measureMaxNanos": options["measureMax"]}
     write_atomically(spec_file, spec)
     command = [sys.executable, "-I", str(Path(__file__).resolve()), "--worker", str(spec_file),
                str(outcome_file)]
@@ -934,7 +959,9 @@ def controller(args: list[str]) -> int:
             print(f"native_runner: load mode cannot run query {parameterized[0]}, which has "
                   f"parameter values", file=sys.stderr)
             return 2
-    workers = options["out"].parent / "workers"
+    # One directory per result file (change 135.7), as the Java runner: cells writing results side
+    # by side must not overwrite each other's fork outcomes.
+    workers = options["out"].parent / "workers" / options["out"].stem
     workers.mkdir(parents=True, exist_ok=True)
     if options["clients"]:
         return load_controller(options, queries, library, version, workers, database, started)
@@ -961,7 +988,8 @@ def controller(args: list[str]) -> int:
             "queries": str(options["queries"]), "modes": ["native"], "forks": options["forks"],
             "warmupMinNanos": options["warmupMin"], "warmupMaxNanos": options["warmupMax"],
             "window": options["window"], "spread": options["spread"], "runs": options["runs"],
-            "measureMaxNanos": options["measureMax"], "forkTimeoutNanos": options["forkTimeout"],
+            "measureMinNanos": options["measureMin"], "measureMaxNanos": options["measureMax"],
+            "forkTimeoutNanos": options["forkTimeout"],
             "cpus": options["cpus"], "recordings": None,
         },
         "engineOptions": {"threads": options["threads"],
@@ -1366,7 +1394,10 @@ def worker(spec_file: str, outcome_file: str) -> int:
                 if median > 0 and (ordered[-1] - ordered[0]) / median <= spec["spread"]:
                     stable = True
                     break
-        outcome["warmup"] = {"runs": runs, "nanos": elapsed, "stable": stable}
+        # No JIT here: only the spread can fail, and there is no compilation time.
+        outcome["warmup"] = {"runs": runs, "nanos": elapsed, "stable": stable,
+                             "unstableBecause": None if stable else "spread",
+                             "compilationMillis": None}
         series.warmup_executions = series.executions
 
         measured = []
@@ -1374,10 +1405,13 @@ def worker(spec_file: str, outcome_file: str) -> int:
         perf = perf_control()
         if perf:
             perf_command(perf, "enable")
+        start_epoch_millis = time.time_ns() // 1_000_000
         began = time.perf_counter_ns()
-        while mismatch is None and len(measured) < spec["runs"]:
+        while mismatch is None:
             measured.append(run())
-            if time.perf_counter_ns() - began >= spec["measureMaxNanos"]:
+            elapsed = time.perf_counter_ns() - began
+            if elapsed >= spec["measureMaxNanos"] or (
+                    len(measured) >= spec["runs"] and elapsed >= spec["measureMinNanos"]):
                 break
         if perf:
             perf_command(perf, "disable")
@@ -1385,6 +1419,11 @@ def worker(spec_file: str, outcome_file: str) -> int:
             perf[1].close()
         measured_end = process_counters()
         outcome["measuredNanos"] = measured
+        slow, longest = slow_streaks(measured)
+        outcome["measuredWindow"] = {
+            "startEpochMillis": start_epoch_millis, "endEpochMillis": time.time_ns() // 1_000_000,
+            "slowShare": slow / len(measured) if measured else None,
+            "longestSlowStreak": longest if measured else None}
     except (RuntimeError, ValueError) as failure:
         outcome.update(status="failed", message=str(failure), measuredNanos=None)
     finally:

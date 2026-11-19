@@ -428,13 +428,16 @@ public final class DataChunkState {
     this.poolGuard = guard;
   }
 
-  /** The governor the owning chunk allocates growth under; used by the chunk stage. */
-  MemoryGovernor governor() {
+  /**
+   * The governor the owning chunk allocates growth under; used by the chunk stage, and by vector
+   * installation, which allocates a chunk's vectors under the chunk's own governor (change 135.9).
+   */
+  public MemoryGovernor governor() {
     return governor;
   }
 
   /** The scope responsible for the owning chunk's buffers; used by the chunk stage. */
-  MemoryScope scope() {
+  public MemoryScope scope() {
     return scope;
   }
 }

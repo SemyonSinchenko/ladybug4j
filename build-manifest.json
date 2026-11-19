@@ -3709,6 +3709,17 @@
       },
       {
         "area": "processor",
+        "contract": "RetainedChunks",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-processor-retained-chunks",
+        "ownership": [
+          "EXECUTION_GLOBAL",
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "per-statement cache of worker result-set and operator chunks in the DERIVED pool: taken exclusively and reset per execution, given back only after a normal end with every buffer still statement-owned, evictable while idle"
+      },
+      {
+        "area": "processor",
         "contract": "SavedSelection",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-processor-saved-selection",

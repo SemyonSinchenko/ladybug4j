@@ -73,6 +73,10 @@ public final class ValueVector implements AutoCloseable {
   private final MemoryGovernor governor;
   private final MemoryMetrics metrics;
   private final MemoryScope scope;
+  // Change 135.9: while a statement-retained vector serves an execution, every buffer it grows
+  // comes from that execution's governor, so statement-owned memory never waits; the chunk's
+  // ownership check at the end of the execution then refuses to retain it. Null otherwise.
+  private MemoryGovernor growthGovernor;
   private final boolean slice;
 
   // Each buffer is a member of an owner's allocation: the whole allocation of an owner of its own,
@@ -2236,9 +2240,17 @@ public final class ValueVector implements AutoCloseable {
       newOwner =
           value.byteSize() == 0
               ? MemoryOwner.allocate(
-                  VectorAllocators.allocator(), grown, MemoryPurpose.AUXILIARY, governor, scope)
+                  VectorAllocators.allocator(),
+                  grown,
+                  MemoryPurpose.AUXILIARY,
+                  growthGovernor(),
+                  scope)
               : MemoryOwner.allocateGrown(
-                  VectorAllocators.allocator(), grown, MemoryPurpose.AUXILIARY, governor, scope);
+                  VectorAllocators.allocator(),
+                  grown,
+                  MemoryPurpose.AUXILIARY,
+                  growthGovernor(),
+                  scope);
       newLease = newOwner.lease();
       newSegment = newLease.segment();
       MemorySegment.copy(value, 0, newSegment, 0, utf8Cursor);
@@ -2301,7 +2313,7 @@ public final class ValueVector implements AutoCloseable {
     try {
       members =
           all.length > 1 && MemorySizes.groupFits(all)
-              ? group(all, mainPurpose(layout), governor, scope, created, true)
+              ? group(all, mainPurpose(layout), growthGovernor(), scope, created, true)
               : separateWithValidity(main, newValidityBytes, created);
       for (int i = 0; i < members.length; i++) {
         BufferLease lease = null;
@@ -2399,15 +2411,20 @@ public final class ValueVector implements AutoCloseable {
       long[] main, long validityBytes, List<MemoryOwner> created) {
     MemoryOwner.Member[] mainMembers =
         main.length > 1 && MemorySizes.groupFits(main)
-            ? group(main, mainPurpose(layout), governor, scope, created, true)
-            : separate(main, mainPurpose(layout), governor, scope, created, true);
+            ? group(main, mainPurpose(layout), growthGovernor(), scope, created, true)
+            : separate(main, mainPurpose(layout), growthGovernor(), scope, created, true);
     if (validityBytes < 0) {
       return mainMembers;
     }
     MemoryOwner.Member[] members = Arrays.copyOf(mainMembers, main.length + 1);
     members[main.length] =
         separate(
-            new long[] {validityBytes}, MemoryPurpose.VALIDITY, governor, scope, created, true)[0];
+            new long[] {validityBytes},
+            MemoryPurpose.VALIDITY,
+            growthGovernor(),
+            scope,
+            created,
+            true)[0];
     return members;
   }
 
@@ -2784,6 +2801,56 @@ public final class ValueVector implements AutoCloseable {
     return member.offset() == 0 && member.bytes() == member.owner().size()
         ? lease.segment()
         : member.segment(lease);
+  }
+
+  private MemoryGovernor growthGovernor() {
+    return growthGovernor != null ? growthGovernor : governor;
+  }
+
+  /**
+   * Makes this vector and its children allocate every buffer they grow from {@code
+   * executionGovernor} until the next call (change 135.9); {@code null} returns growth to the
+   * vector's own governor. Used for vectors of statement-retained chunks only.
+   */
+  public void growThrough(MemoryGovernor executionGovernor) {
+    growthGovernor = executionGovernor;
+    for (ValueVector child : children) {
+      child.growThrough(executionGovernor);
+    }
+  }
+
+  /**
+   * Whether every buffer of this vector and its children is reserved under {@code owner}: false
+   * once a buffer grew through another governor, or when it was allocated under one.
+   */
+  public boolean ownedBy(MemoryGovernor owner) {
+    MemoryOwner.Member[] buffers = {
+      valueBuffer, validityBuffer, offsetBuffer, tableIdBuffer, idOffsetBuffer
+    };
+    for (MemoryOwner.Member buffer : buffers) {
+      if (buffer != null && buffer.owner().governor() != owner) {
+        return false;
+      }
+    }
+    for (ValueVector child : children) {
+      if (!child.ownedBy(owner)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Allocates {@code bytes} of UTF-8 data under the vector's own governor while its data region is
+   * still empty, so a statement-retained vector serves small strings without growing (change
+   * 135.9). Does nothing for other layouts or a data region that is already allocated.
+   */
+  public void presizeUtf8Data(long bytes) {
+    ensureOpen();
+    if (layout.form() != VectorLayout.Form.UTF8 || value.byteSize() != 0 || slice) {
+      return;
+    }
+    ensureDataCapacity(bytes);
   }
 
   private static MemoryOwner.Member whole(MemoryOwner owner) {

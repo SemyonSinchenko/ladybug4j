@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.benchmark;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
@@ -91,6 +92,7 @@ class RunnerArgumentsTest {
     assertEquals(5, options.window());
     assertEquals(0.05, options.spread());
     assertEquals(10, options.runs());
+    assertEquals(Duration.ZERO, options.measureMin());
     assertEquals(Duration.ofSeconds(60), options.measureMax());
     assertEquals(Duration.ofSeconds(600), options.forkTimeout());
     assertEquals(0, options.threads());
@@ -325,6 +327,35 @@ class RunnerArgumentsTest {
   }
 
   @Test
+  void aMeasureMaximumShorterThanTheMinimumIsRejected() throws IOException {
+    String queries = validQueries().toString();
+    RunnerOptions options =
+        RunnerOptions.parse(
+            new String[] {"--db", db(), "--queries", queries, "--measure-min", "5s"},
+            directory,
+            "stamp");
+    assertEquals(Duration.ofSeconds(5), options.measureMin());
+    IllegalArgumentException failure =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                RunnerOptions.parse(
+                    new String[] {
+                      "--db",
+                      db(),
+                      "--queries",
+                      queries,
+                      "--measure-min",
+                      "5s",
+                      "--measure-max",
+                      "1s"
+                    },
+                    directory,
+                    "stamp"));
+    assertTrue(failure.getMessage().contains("--measure-min"), failure.getMessage());
+  }
+
+  @Test
   void anInvalidEngineOptionValueIsRejectedBeforeAnyWorker() throws IOException {
     String queries = validQueries().toString();
     for (String name : EngineOptions.NAMES) {
@@ -423,6 +454,7 @@ class RunnerArgumentsTest {
       case "--modes" -> "interpreted,eager,tiered,adaptive";
       case "--warmup-min",
           "--warmup-max",
+          "--measure-min",
           "--measure-max",
           "--fork-timeout",
           "--load-warmup",

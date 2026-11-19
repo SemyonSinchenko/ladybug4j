@@ -26,6 +26,7 @@ import java.util.Map;
  * @param window the warm-up runs whose spread decides stability
  * @param spread the largest relative spread {@code (max - min) / median} of a stable window
  * @param runs the measured executions of a fork
+ * @param measureMin the minimum measurement time of a fork, besides the runs
  * @param measureMax the maximum measurement time of a fork
  * @param forkTimeout the time after which a fork is stopped
  * @param threads the engine's workers per query; 0 for the engine default
@@ -59,6 +60,7 @@ record RunnerOptions(
     int window,
     double spread,
     int runs,
+    Duration measureMin,
     Duration measureMax,
     Duration forkTimeout,
     int threads,
@@ -89,6 +91,7 @@ record RunnerOptions(
           "--window",
           "--spread",
           "--runs",
+          "--measure-min",
           "--measure-max",
           "--fork-timeout",
           "--threads",
@@ -126,8 +129,12 @@ record RunnerOptions(
         --window <n>             Recent warm-up runs checked for stability.
                                  Default: 5.
         --spread <fraction>      Warm-up is stable when (max - min) / median of
-                                 the recent runs is at most this. Default: 0.05.
+                                 the recent runs is at most this, and Java
+                                 compiled code for at most 30 ms in the last
+                                 3 seconds. Default: 0.05.
         --runs <n>               Measured runs per process. Default: 10.
+        --measure-min <time>     Keep measuring at least this long, even after
+                                 --runs runs. Default: 0s.
         --measure-max <time>     Longest measurement per process. Default: 60s.
         --fork-timeout <time>    Stop a process that takes longer. Default: 600s.
         --threads <n>            Worker threads per query; 0 uses every
@@ -194,10 +201,14 @@ record RunnerOptions(
       Each entry of queries, one per query and mode:
         name, mode, status, diagnosticId, message, rows, columnTypes, checksum,
         unorderedChecksum, orderStable, consistentAcrossModes, cold, warmup, warm,
-        codegen, c2, memory, series, phaseSplit, process, jit, measuredWindow
+        codegen, c2, memory, series, phaseSplit, process, jit, compilation,
+        measuredWindow
 
       status is ok, unsupported, failed, timeout or mismatch. cold and warmup list
-      one entry per process. warm holds runs, medianNanos, p95Nanos, meanNanos and
+      one entry per process. warmup gives runs, nanos, stable, unstableBecause
+      (spread, compilation or both, when warm-up hit --warmup-max) and
+      compilationMillis, the time Java spent compiling code during warm-up.
+      warm holds runs, medianNanos, p95Nanos, meanNanos and
       minNanos over the measured runs of all processes, and forkMedianNanos, the
       median of each process. memory lists one entry per
       process: peakRssBytes, heapAllocatedBytesPerExecution, gcCount,
@@ -232,16 +243,23 @@ record RunnerOptions(
       optimizing compiler compiled more than 10 times. A storm means that
       method's speed in this process is not reliable.
 
+      compilation lists one entry per process: measuredMillis, the time Java
+      spent compiling code during the measured runs, and measuredC2Compilations,
+      the methods the optimizing compiler compiled then. Above zero, the
+      compiler may have shared the CPU with the measured runs.
+
       measuredWindow lists one entry per process: the wall-clock time when the
       measured runs started and ended (startEpochMillis, endEpochMillis), so a
-      profile of the whole process can be cut to them.
+      profile of the whole process can be cut to them; slowShare, the share of
+      measured runs slower than 1.5 times that process's median; and
+      longestSlowStreak, the most such runs in a row.
 
       Load mode (--clients):
         One process per mode opens the database once. Each connection runs the
         queries over and over in its own shuffled order until the warm-up and
         measurement times are over; every result is read to the end and checked.
-        --forks, --runs, --warmup-min, --warmup-max, --window, --spread and
-        --measure-max do not apply.
+        --forks, --runs, --warmup-min, --warmup-max, --window, --spread,
+        --measure-min and --measure-max do not apply.
 
       Load result file fields:
         schema, engine, engineVersion, startedAt, settings, engineOptions, jvm, os,
@@ -291,6 +309,7 @@ record RunnerOptions(
     int window = 5;
     double spread = 0.05;
     int runs = 10;
+    Duration measureMin = Duration.ZERO;
     Duration measureMax = Duration.ofSeconds(60);
     Duration forkTimeout = Duration.ofSeconds(600);
     int threads = 0;
@@ -337,6 +356,7 @@ record RunnerOptions(
         case "--window" -> window = positive(name, value);
         case "--spread" -> spread = fraction(name, value);
         case "--runs" -> runs = positive(name, value);
+        case "--measure-min" -> measureMin = duration(name, value, true);
         case "--measure-max" -> measureMax = duration(name, value, false);
         case "--fork-timeout" -> forkTimeout = duration(name, value, false);
         case "--threads" -> threads = nonNegative(name, value);
@@ -368,6 +388,10 @@ record RunnerOptions(
       throw new IllegalArgumentException(
           "--warmup-max " + warmupMax + " is shorter than --warmup-min " + warmupMin);
     }
+    if (measureMax.compareTo(measureMin) < 0) {
+      throw new IllegalArgumentException(
+          "--measure-max " + measureMax + " is shorter than --measure-min " + measureMin);
+    }
     if (recordings != null) {
       recordings = workingDirectory.resolve(recordings).normalize();
       try {
@@ -395,6 +419,7 @@ record RunnerOptions(
         window,
         spread,
         runs,
+        measureMin,
         measureMax,
         forkTimeout,
         threads,
@@ -425,6 +450,7 @@ record RunnerOptions(
         0,
         0,
         0,
+        Duration.ZERO,
         Duration.ZERO,
         Duration.ZERO,
         0,

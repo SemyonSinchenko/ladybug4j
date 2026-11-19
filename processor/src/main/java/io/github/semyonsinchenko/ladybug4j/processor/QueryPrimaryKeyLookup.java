@@ -169,30 +169,17 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
                 worker.governor(),
                 worker.scope());
         List<VectorLayout> layouts = rows.vectorLayouts();
-        window =
-            DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, worker.governor(), worker.scope());
-        windowVectors = VectorLayouts.install(window, layouts, worker.governor(), worker.scope());
-        // One allocation call, so the output vectors' validity bitmaps can share one owner.
-        ValueVector[] allocated =
-            ValueVector.allocateAll(
-                layouts.subList(1, 1 + outputs.size()),
-                keyChunk.capacity(),
-                keyChunk.state(),
-                worker.governor(),
-                worker.scope());
-        outputVectors = new ValueVector[outputs.size()];
-        for (int c = 0; c < outputVectors.length; c++) {
-          try {
-            keyChunk.setVector(outputs.get(c).vectorPosition(), allocated[c]);
-          } catch (RuntimeException | Error failure) {
-            for (int rest = c; rest < allocated.length; rest++) {
-              allocated[rest].close();
-            }
-            throw failure;
-          }
-          // The key chunk, and so the worker's result set, closes the accepted vector.
-          outputVectors[c] = allocated[c];
+        window = worker.ownedChunk(id, 0, Limits.DEFAULT_VECTOR_CAPACITY);
+        windowVectors = VectorLayouts.install(window, layouts, worker);
+        // One allocation call, so the output vectors' validity bitmaps can share one owner. The
+        // key chunk, and so the worker's result set, closes the accepted vectors.
+        int[] slots = new int[outputs.size()];
+        for (int c = 0; c < slots.length; c++) {
+          slots[c] = outputs.get(c).vectorPosition();
         }
+        outputVectors =
+            VectorLayouts.installAt(
+                keyChunk, slots, layouts.subList(1, 1 + outputs.size()), worker);
       } catch (RuntimeException | Error failure) {
         close();
         throw failure;
@@ -267,7 +254,11 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
         failure = Cleanup.close(rows, failure);
         rows = null;
       }
-      failure = Cleanup.close(window, failure);
+      try {
+        worker.releaseOwnedChunk(window);
+      } catch (RuntimeException closeFailure) {
+        failure = failure == null ? closeFailure : failure;
+      }
       window = null;
       if (failure != null) {
         throw failure;

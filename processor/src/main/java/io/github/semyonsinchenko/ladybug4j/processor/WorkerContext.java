@@ -30,6 +30,8 @@ public final class WorkerContext {
   private final OperatorProfile profile;
   private final MorselTracker morsels;
   private final PipelineCompletion completion;
+  // Change 135.9: the worker's statement-retained chunk set, or null.
+  private RetainedChunks.WorkerChunks retained;
   private BoundedJobJoin coordinator;
 
   WorkerContext(
@@ -96,6 +98,50 @@ public final class WorkerContext {
   }
 
   /** The execution this worker belongs to. */
+  /** Attaches the worker's retained chunk set; the worker's build calls it once. */
+  void retainChunks(RetainedChunks.WorkerChunks set) {
+    this.retained = set;
+  }
+
+  /**
+   * Chunk {@code ordinal} of operator {@code operatorId}, owned by that operator (change 135.9):
+   * the worker's retained chunk for that key, reset, when its set came back from an earlier
+   * execution; otherwise a new chunk, reserved under the retained set's governor when the worker
+   * has a set, or per execution. The operator releases it with {@link #releaseOwnedChunk}.
+   */
+  DataChunk ownedChunk(int operatorId, int ordinal, int capacity) {
+    if (retained == null) {
+      return DataChunk.create(capacity, governor(), scope());
+    }
+    long key = RetainedChunks.WorkerChunks.ownedKey(operatorId, ordinal);
+    DataChunk chunk = retained.owned.get(key);
+    if (chunk != null && retained.reused && chunk.capacity() == capacity && !chunk.isClosed()) {
+      return chunk;
+    }
+    if (chunk != null) {
+      chunk.close();
+    }
+    try {
+      chunk = DataChunk.create(capacity, retained.governor, retained.scope);
+    } catch (
+        io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException denied) {
+      // The set holds a chunk of the execution's memory now, so it is not retained.
+      chunk = DataChunk.create(capacity, governor(), scope());
+    }
+    retained.owned.put(key, chunk);
+    return chunk;
+  }
+
+  /** Releases a chunk of {@link #ownedChunk}: the retained set keeps it, or it closes. */
+  void releaseOwnedChunk(DataChunk chunk) {
+    if (chunk == null) {
+      return;
+    }
+    if (retained == null || !retained.owned.containsValue(chunk)) {
+      chunk.close();
+    }
+  }
+
   public ExecutionContext execution() {
     return execution;
   }

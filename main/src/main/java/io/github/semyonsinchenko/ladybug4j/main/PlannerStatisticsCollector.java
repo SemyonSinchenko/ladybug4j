@@ -88,6 +88,7 @@ public final class PlannerStatisticsCollector {
   private final MemoryScope scope;
   private final Map<Long, NodeTableStatistics> nodeCache = new HashMap<>();
   private final Map<Long, RelGroupStatistics> relCache = new HashMap<>();
+  private final Map<Long, Map<Integer, ValueRange>> relRangeCache = new HashMap<>();
   private final ReentrantLock lock = new ReentrantLock();
   private final Duration lockWait;
   private final Runnable afterCollectionReads;
@@ -285,7 +286,12 @@ public final class PlannerStatisticsCollector {
         afterCollectionReads.run();
         file.requireUnchanged();
       }
-      PlannerStatistics statistics = new PlannerStatistics(snapshotId, nodes, groups);
+      Map<Long, Map<Integer, ValueRange>> relationshipRanges = new TreeMap<>();
+      for (long id : groups.keySet()) {
+        relationshipRanges.put(id, relRangeCache.computeIfAbsent(id, this::relationshipRanges));
+      }
+      PlannerStatistics statistics =
+          new PlannerStatistics(snapshotId, nodes, groups, relationshipRanges);
       nodeCache.putAll(newNodes);
       relCache.putAll(newGroups);
       return statistics;
@@ -420,6 +426,41 @@ public final class PlannerStatisticsCollector {
         primaryKey,
         secondary,
         StatisticsSource.NATIVE);
+  }
+
+  /**
+   * Per catalog property ID, the value range of a relationship group's property over its inner
+   * tables (change 135.8, design D1): the union of {@link RelTable#valueRange}; a property without
+   * a range in some inner table that stores it has none. Reads metadata only.
+   */
+  private Map<Integer, ValueRange> relationshipRanges(long groupId) {
+    Map<Integer, ValueRange> ranges = new TreeMap<>();
+    CatalogEntry entry = catalog.tableEntriesById().get(groupId);
+    if (entry == null) {
+      return ranges;
+    }
+    for (CatalogEntry.PropertyDefinition definition : entry.payload().properties().definitions()) {
+      double min = Double.POSITIVE_INFINITY;
+      double max = Double.NEGATIVE_INFINITY;
+      boolean complete = true;
+      for (RelTable table : relGroups.get(groupId).tables()) {
+        for (int column = 1; column < table.columnCount(); column++) {
+          if (table.columnName(column).equalsIgnoreCase(definition.name())) {
+            double[] range = table.valueRange(column);
+            if (range == null) {
+              complete = false;
+            } else {
+              min = Math.min(min, range[0]);
+              max = Math.max(max, range[1]);
+            }
+          }
+        }
+      }
+      if (complete && min <= max) {
+        ranges.put(definition.propertyId(), new ValueRange(min, max));
+      }
+    }
+    return ranges;
   }
 
   private RelGroupStatistics relGroup(long groupId) {

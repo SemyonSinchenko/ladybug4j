@@ -27,12 +27,27 @@ public final class LogicalPlan {
   private final List<LogicalOperator> operators;
   private final Map<LogicalOperator, int[]> positions;
   private final PlanEstimates estimates;
+  // Change 135.8: the estimated pass fraction of each filter directly above a scan, by identity,
+  // which orders the scan's predicate stages. Empty when the plan was not optimized with
+  // statistics.
+  private final Map<LogicalOperator, PassEstimate> passEstimates;
+
+  /**
+   * The estimated fraction of rows a filter's conjunct keeps, by native's selectivity formulas
+   * (design D2 of change 135.8). Ordered comparisons of one column against literals form one range
+   * group: they share {@code rangeGroup} (-1 for none) and the fraction of their intersection.
+   */
+  public record PassEstimate(double passFraction, int rangeGroup) {}
 
   public LogicalPlan(LogicalOperator root, BoundStatementResult result) {
-    this(root, result, null);
+    this(root, result, null, Map.of());
   }
 
-  private LogicalPlan(LogicalOperator root, BoundStatementResult result, PlanEstimates estimates) {
+  private LogicalPlan(
+      LogicalOperator root,
+      BoundStatementResult result,
+      PlanEstimates estimates,
+      Map<LogicalOperator, PassEstimate> passEstimates) {
     this.root = Objects.requireNonNull(root, "root");
     this.result = Objects.requireNonNull(result, "result");
     List<LogicalOperator> preOrder = new ArrayList<>();
@@ -47,6 +62,7 @@ public final class LogicalPlan {
     }
     this.positions = byObject;
     this.estimates = estimates;
+    this.passEstimates = passEstimates;
   }
 
   private static void collect(LogicalOperator operator, List<LogicalOperator> out) {
@@ -111,7 +127,24 @@ public final class LogicalPlan {
       throw new PlannerInvariantException(
           "estimates for " + estimates.size() + " operators on a plan of " + operators.size());
     }
-    return new LogicalPlan(root, result, estimates);
+    return new LogicalPlan(root, result, estimates, passEstimates);
+  }
+
+  /** The pass estimate of {@code filter}, a filter of this plan, if the optimizer attached one. */
+  public Optional<PassEstimate> passEstimate(LogicalOperator.Filter filter) {
+    return Optional.ofNullable(passEstimates.get(filter));
+  }
+
+  /** This plan with the pass estimates of its filters, keyed by operator identity, attached. */
+  public LogicalPlan withPassEstimates(Map<LogicalOperator.Filter, PassEstimate> estimates) {
+    Map<LogicalOperator, PassEstimate> byIdentity = new IdentityHashMap<>();
+    for (Map.Entry<LogicalOperator.Filter, PassEstimate> entry : estimates.entrySet()) {
+      if (!positions.containsKey(entry.getKey())) {
+        throw new PlannerInvariantException("a pass estimate for a filter outside the plan");
+      }
+      byIdentity.put(entry.getKey(), entry.getValue());
+    }
+    return new LogicalPlan(root, result, this.estimates, byIdentity);
   }
 
   /**

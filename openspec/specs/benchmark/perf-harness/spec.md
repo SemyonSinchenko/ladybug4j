@@ -376,22 +376,34 @@ Each fork SHALL time, before anything else runs in it, the database open, the pr
 - **THEN** its result holds two cold entries, each with nonnegative open, prepare and first-execution times and a total equal to their sum
 
 ### Requirement: Warm-up until stable
-After the cold execution, a fork SHALL warm up by repeating the prepared execution for at least the minimum warm-up time, then until the relative spread `(max − min) / median` of the last window of runs is at most the configured bound, or the maximum warm-up time is reached. The result SHALL record the warm-up runs, time, and whether it ended stable.
+After the cold execution, a fork SHALL warm up by repeating the prepared execution for at least the minimum warm-up time, then until the last window of runs has a relative spread `(max − min) / median` at most the configured bound and the JIT compiled for at most 30 ms during the last three seconds or more of warm-up, or the maximum warm-up time is reached. The native runner, which has no JIT, and a JVM that does not expose its compilation time SHALL warm up on the spread alone. The result SHALL record the warm-up runs, time, whether it ended stable, and, when it did not, whether the spread, the compilation or both failed.
 
 #### Scenario: Stable warm-up
-- **WHEN** a query's last window of warm-up runs has a relative spread within the bound after the minimum time
+- **WHEN** a query's last window of warm-up runs has a relative spread within the bound after the minimum time and the JIT compiled for at most 30 ms during the last three seconds
 - **THEN** warm-up ends, and the result records the warm-up as stable with its run count and time
 
+#### Scenario: Compilation still running
+- **WHEN** a query's last window is within the spread bound but the JIT compiled for more than 30 ms since the quiet span began less than three seconds ago
+- **THEN** warm-up continues
+
 #### Scenario: Warm-up never stabilizes
-- **WHEN** a query's spread stays above the bound until the maximum warm-up time
-- **THEN** warm-up ends at the maximum, measurement still runs, and the result records the warm-up as not stable
+- **WHEN** a query's spread stays above the bound, or compilation keeps running, until the maximum warm-up time
+- **THEN** warm-up ends at the maximum, measurement still runs, and the result records the warm-up as not stable with the condition that failed
+
+#### Scenario: Overlapping compilations
+- **WHEN** compilations of about half a second each overlap on one CPU, so that a whole second passes without one completing, while more are queued
+- **THEN** warm-up continues until three seconds pass with at most 30 ms of completed compilation
 
 ### Requirement: Measured executions and statistics
-After warm-up, a fork SHALL run the configured number of measured executions, stopping early only when the maximum measurement time is reached after at least one execution. Each measured time SHALL span from the start of execution until the result is fully drained and released. The result SHALL report run count, median, p95, mean and minimum over the measured runs of all forks.
+After warm-up, a fork SHALL run measured executions until it has both the configured number of runs and the configured minimum measurement time, stopping early only when the maximum measurement time is reached after at least one execution. Each measured time SHALL span from the start of execution until the result is fully drained and released. The result SHALL report run count, median, p95, mean and minimum over the measured runs of all forks.
 
 #### Scenario: Statistics over measured runs
 - **WHEN** a query is measured with 10 runs in each of 2 forks
 - **THEN** its result reports 20 runs, and its median, p95, mean and minimum are computed over exactly those 20 times
+
+#### Scenario: Minimum measurement time
+- **WHEN** a query whose execution takes about 3 ms is measured with 30 runs and a minimum measurement time of 5 s
+- **THEN** the fork measures until 5 s have passed, and reports all executions of that time
 
 #### Scenario: Prepare is not measured warm
 - **WHEN** measured executions run
@@ -508,6 +520,10 @@ Per query and mode, the result SHALL record the regions that ran generated, the 
 #### Scenario: Interpreted mode compiles nothing
 - **WHEN** a query runs in mode `interpreted`
 - **THEN** its result records no generated region, zero compile time, no cache event, and no C2 compilation of a generated class
+
+#### Scenario: Generated stages are hidden classes
+- **WHEN** C2 compiles a generated stage class, whose name in the compilation event carries the hidden-class suffix `/0x...`
+- **THEN** the C2 count of generated classes for that phase includes the compilation
 
 ### Requirement: Runner help describes its formats
 The runner's `--help` SHALL describe the options with their defaults, the query file format with an example, and the fields of the result document. Tests SHALL pin that every documented option is accepted and that a result document has exactly the documented top-level fields.
@@ -942,3 +958,31 @@ For a cell of the typed `group` shape, the kit SHALL record the retired instruct
 #### Scenario: Counter available
 - **WHEN** a `group` cell runs on a host whose `perf` exposes `instructions`
 - **THEN** its result lists instructions per input row for both engines
+
+### Requirement: JIT compilation facts per fork
+The Java runner SHALL record per fork the JIT compilation time accrued during warm-up and during the measured window, and the number of C2 compilations in the measured window when the JVM exposes it; a fact the JVM does not expose SHALL be recorded as absent, never as zero.
+
+#### Scenario: Compilation in the measured window
+- **WHEN** a method is compiled while measured executions run
+- **THEN** that fork's measured-window compilation time is above zero
+
+### Requirement: Slow-streak facts per fork
+The runner SHALL record per fork the share of measured executions slower than 1.5 times that fork's median and the longest run of consecutive such executions.
+
+#### Scenario: Intermittent slow executions
+- **WHEN** a fork's measured executions alternate between a fast time and a time three times as long, in streaks
+- **THEN** the fork's slow share is above zero and its longest slow streak is the longest such streak
+
+### Requirement: Fork outcomes per result file
+The Java and native runners SHALL keep each fork's spec, outcome and log in a directory named after the result file (`workers/<result file name without .json>/` beside the result), so that cells writing their results into the same directory never overwrite each other's fork outcomes.
+
+#### Scenario: Two cells side by side
+- **WHEN** a one-worker cell writes `native-t1.json` and then a seven-worker cell writes `native-t7.json` into the same directory
+- **THEN** the one-worker cell's fork outcomes stay in `workers/native-t1/`, unchanged by the seven-worker cell
+
+### Requirement: Cut cells keep finished queries
+When a benchmark cell is cut at its step limit, the kit SHALL write a result document holding the queries whose forks finished, marked as a partial cell, so that a long cell does not lose the queries it completed.
+
+#### Scenario: Cell cut after some queries
+- **WHEN** a cell over 20 queries is cut after 11 finished
+- **THEN** its result lists the 11 queries with their timings and marks the cell partial

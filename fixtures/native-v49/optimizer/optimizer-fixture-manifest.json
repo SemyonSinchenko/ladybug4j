@@ -1992,6 +1992,105 @@
         ]
       },
       {
+        "name": "range-timestamp-greater",
+        "query": "MATCH (c:Comment) WHERE c.creationDate > timestamp('2012-06-01 00:00:00') RETURN c.browserUsed;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 77,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "GREATER_THAN(c.creationDate)"
+            ],
+            "cardinality": 77,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: c._ID",
+              "Properties :c.browserUsed",
+              "c.creationDate"
+            ],
+            "cardinality": 400,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "range-timestamp-two-sided",
+        "query": "MATCH (p:Person) WHERE p.creationDate >= timestamp('2011-01-01 00:00:00') AND p.creationDate < timestamp('2011-07-01 00:00:00') RETURN p.firstName;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 83,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "GREATER_THAN_EQUALS(p.creationDate)"
+            ],
+            "cardinality": 83,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "LESS_THAN(p.creationDate)"
+            ],
+            "cardinality": 125,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.firstName",
+              "p.creationDate"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "range-date-timestamp-literal",
+        "query": "MATCH (p:Person) WHERE p.birthday > timestamp('1990-01-01 00:00:00') RETURN p.firstName;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "GREATER_THAN(CAST(p.birthday)",
+              "TIMESTAMP(1990-01-01 00:00:00))"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.firstName",
+              "p.birthday"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      },
+      {
         "name": "lookup-one-extend",
         "query": "MATCH (c:Comment)-[:commentHasCreator]->(p:Person) WHERE c.ID = 2000005 RETURN p.firstName, p.lastName;",
         "operators": [

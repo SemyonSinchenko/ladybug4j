@@ -195,6 +195,22 @@ public final class ResultSet implements AutoCloseable {
     }
   }
 
+  /**
+   * Closes the result set and every chunk but those of {@code kept}, which stay open for their
+   * owner, a statement's retained chunk set (change 135.9). Idempotent.
+   */
+  void closeExcept(java.util.Collection<DataChunk> kept) {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    for (DataChunk chunk : chunks) {
+      if (!kept.contains(chunk)) {
+        chunk.close();
+      }
+    }
+  }
+
   private void ensureOpen() {
     if (closed) {
       throw new IllegalStateException("result set is closed");

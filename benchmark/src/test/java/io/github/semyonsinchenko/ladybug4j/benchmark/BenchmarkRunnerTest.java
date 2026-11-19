@@ -238,7 +238,8 @@ class BenchmarkRunnerTest {
     assertNull(entries.get(0).get("warm"));
     assertEquals("ok", entries.get(1).get("status"));
     assertEquals(List.of("fast/interpreted"), inProcess.order);
-    assertTrue(Files.isRegularFile(directory.resolve("out/workers/q1-interpreted-fork1.log")));
+    assertTrue(
+        Files.isRegularFile(directory.resolve("out/workers/result/q1-interpreted-fork1.log")));
   }
 
   /** A worker stand-in that never ends on its own. */

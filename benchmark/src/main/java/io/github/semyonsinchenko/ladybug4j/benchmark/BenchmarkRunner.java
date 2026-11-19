@@ -177,7 +177,16 @@ public final class BenchmarkRunner {
       this.queries = queries;
       this.launcher = launcher;
       this.out = out;
-      this.workDirectory = options.out().getParent().resolve("workers");
+      // One directory per result file (change 135.7): two cells writing results side by side,
+      // such as one-worker and seven-worker cells, used to overwrite each other's fork outcomes.
+      String outName = options.out().getFileName().toString();
+      this.workDirectory =
+          options
+              .out()
+              .getParent()
+              .resolve("workers")
+              .resolve(
+                  outName.endsWith(".json") ? outName.substring(0, outName.length() - 5) : outName);
     }
 
     int run(Instant startedAt, Map<String, Object> database) throws IOException {
@@ -247,6 +256,7 @@ public final class BenchmarkRunner {
               options.window(),
               options.spread(),
               options.runs(),
+              options.measureMin(),
               options.measureMax(),
               options.recordings() == null
                   ? null
@@ -483,6 +493,7 @@ public final class BenchmarkRunner {
       entry.put("phaseSplit", perFork(forks, "phaseSplit"));
       entry.put("process", perFork(forks, "process"));
       entry.put("jit", perFork(forks, "jit"));
+      entry.put("compilation", perFork(forks, "compilation"));
       entry.put("measuredWindow", perFork(forks, "measuredWindow"));
       if (status.equals("ok")) {
         List<Long> times = new ArrayList<>();
@@ -551,6 +562,7 @@ public final class BenchmarkRunner {
       entry.put("phaseSplit", null);
       entry.put("process", null);
       entry.put("jit", null);
+      entry.put("compilation", null);
       entry.put("measuredWindow", null);
       return entry;
     }
@@ -655,6 +667,7 @@ public final class BenchmarkRunner {
       settings.put("window", options.window());
       settings.put("spread", options.spread());
       settings.put("runs", options.runs());
+      settings.put("measureMinNanos", options.measureMin().toNanos());
       settings.put("measureMaxNanos", options.measureMax().toNanos());
       settings.put("forkTimeoutNanos", options.forkTimeout().toNanos());
       settings.put("cpus", options.cpus());

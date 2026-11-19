@@ -106,6 +106,10 @@ public final class Optimizer {
               + lastChanged
               + ": changed the plan after estimate attach, so its estimates would be lost");
     }
+    if (context.planningEstimator().isPresent()) {
+      // Change 135.8: the order of each scan's predicate stages, from native's selectivities.
+      plan = ScanPredicateEstimates.attach(plan, context.planningEstimator().get());
+    }
     validate(plan, statement, PlanValidator.Checkpoint.PHYSICAL_MAPPING, lastChanged);
     return new OptimizedPlan(plan, new OptimizerTrace(context.statisticsState(), entries));
   }

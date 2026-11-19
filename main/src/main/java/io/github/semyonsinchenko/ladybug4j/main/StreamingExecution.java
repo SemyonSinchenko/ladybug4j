@@ -91,7 +91,14 @@ final class StreamingExecution implements QueryProcessor.ProductionEnd {
    */
   @Override
   public RuntimeException productionEnded(RuntimeException failure) {
-    RuntimeException result = closeQueryScope(queryScope, failure);
+    RuntimeException result = failure;
+    try {
+      // The workers' retained chunks go back to the statement only after a normal end.
+      context.endRetainedChunks(failure == null);
+    } catch (RuntimeException retainFailure) {
+      result = attach(result, retainFailure);
+    }
+    result = closeQueryScope(queryScope, result);
     try {
       transaction.close();
     } catch (RuntimeException | Error closeFailure) {

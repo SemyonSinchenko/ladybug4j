@@ -280,7 +280,7 @@ public final class ScanRelTable implements PhysicalOperator {
                       worker.governor(),
                       worker.scope());
         }
-        VectorLayouts.install(output, sharedLayouts(), worker.governor(), worker.scope());
+        VectorLayouts.install(output, sharedLayouts(), worker);
         if (predicateFilter != null) {
           predicateFilter.open(worker);
         }

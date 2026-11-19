@@ -34,6 +34,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProcessor;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultHolder;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultStream;
+import io.github.semyonsinchenko.ladybug4j.processor.RetainedChunks;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
 import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
 import java.util.List;
@@ -423,6 +424,10 @@ public final class Connection implements AutoCloseable {
               executionId,
               parameters);
       planned.stages().attachExecutor(context);
+      RetainedChunks retained = statement.retainedChunks(database.retainedChunks());
+      if (retained != null) {
+        context.retainChunksIn(retained);
+      }
       if (callerTiming != null) {
         context.timeResultWaits();
       }

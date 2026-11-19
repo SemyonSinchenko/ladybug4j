@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import shutil
 import signal
@@ -125,6 +126,48 @@ def write_json(path: Path, value) -> None:
     temporary = path.with_suffix(path.suffix + ".part")
     temporary.write_text(json.dumps(value, indent=2) + "\n")
     temporary.replace(path)
+
+
+def salvage_cut_cell(out: Path) -> bool:
+    """After a runner cell was cut, writes `out` from the forks that finished (change 135.7): the
+    runners keep each fork's spec and outcome in `workers/<out stem>/`, so the queries completed
+    before the cut survive, marked `partial`. Does nothing when `out` exists or no fork finished;
+    returns whether it wrote `out`."""
+    workers = out.parent / "workers" / out.stem
+    if out.is_file() or not workers.is_dir():
+        return False
+    forks: dict[tuple, list] = {}
+    for outcome_file in sorted(workers.glob("*-outcome.json")):
+        spec = read_json(Path(str(outcome_file)[:-len("-outcome.json")] + "-spec.json"))
+        outcome = read_json(outcome_file)
+        if not isinstance(spec, dict) or not isinstance(outcome, dict) \
+                or outcome.get("status") in (None, "running"):
+            continue
+        key = (spec.get("queryIndex", 0), spec.get("name"), str(spec.get("mode", "native")).lower())
+        forks.setdefault(key, []).append(outcome)
+    queries = []
+    for (_, name, mode), outcomes in sorted(forks.items(), key=lambda item: item[0]):
+        times = [t for o in outcomes for t in (o.get("measuredNanos") or [])]
+        status = "ok" if times and all(o.get("status") == "ok" for o in outcomes) else \
+            next((o["status"] for o in outcomes if o.get("status") != "ok"), "failed")
+        warm = None
+        if times:
+            ordered = sorted(times)
+            n = len(ordered)
+            warm = {"runs": n, "medianNanos": statistics.median(ordered),
+                    "p95Nanos": ordered[math.ceil(0.95 * n) - 1],
+                    "meanNanos": sum(ordered) / n, "minNanos": ordered[0],
+                    "forkMedianNanos": [statistics.median(o["measuredNanos"])
+                                        for o in outcomes if o.get("measuredNanos")]}
+        queries.append({"name": name, "mode": mode, "status": status,
+                        "message": next((o.get("message") for o in outcomes if o.get("message")),
+                                        None),
+                        "rows": outcomes[0].get("rows"), "warm": warm, "forks": len(outcomes)})
+    if not queries:
+        return False
+    write_json(out, {"schema": "ladybug4j.benchmark-result/1", "partial": True,
+                     "queries": queries})
+    return True
 
 
 def read_json(path: Path, default=None):
@@ -502,11 +545,14 @@ class Session:
         cpus = self.placement["single"] if threads == 1 else self.placement["four"]
         out = self.results / "native" / f"{name}.json"
         out.parent.mkdir(parents=True, exist_ok=True)
-        return self.step(f"native-{name}",
-                         [sys.executable, str(NATIVE_RUNNER), "--db", str(db), "--queries",
-                          str(queries), "--threads", str(threads),
-                          "--cpus", ",".join(map(str, cpus)), *RUNNER_FORKS, *(extra or []),
-                          "--out", str(out)], timeout, controller=True)
+        ok = self.step(f"native-{name}",
+                       [sys.executable, str(NATIVE_RUNNER), "--db", str(db), "--queries",
+                        str(queries), "--threads", str(threads),
+                        "--cpus", ",".join(map(str, cpus)), *RUNNER_FORKS, *(extra or []),
+                        "--out", str(out)], timeout, controller=True)
+        if not ok:
+            salvage_cut_cell(out)
+        return ok
 
     def phase_3(self) -> None:
         temporal = TEMPORAL_WORKLOAD / "temporal.queries.json"
@@ -608,11 +654,14 @@ class Session:
         jars = sorted((REPO / "benchmark/build/libs").glob("ladybug4j-*-bench.jar"))
         if len(jars) != 1:
             raise SessionStop(f"expected one benchmark jar, found {[jar.name for jar in jars]}")
-        return self.step(f"ladybug4j-{name}",
-                         [self.java, "--add-modules", "jdk.incubator.vector", "-jar", str(jars[0]),
-                          "--db", str(db), "--queries", str(queries), "--modes", modes,
-                          "--threads", str(threads), "--cpus", ",".join(map(str, cpus)),
-                          *RUNNER_FORKS, *(extra or []), "--out", str(out)], timeout, controller=True)
+        ok = self.step(f"ladybug4j-{name}",
+                       [self.java, "--add-modules", "jdk.incubator.vector", "-jar", str(jars[0]),
+                        "--db", str(db), "--queries", str(queries), "--modes", modes,
+                        "--threads", str(threads), "--cpus", ",".join(map(str, cpus)),
+                        *RUNNER_FORKS, *(extra or []), "--out", str(out)], timeout, controller=True)
+        if not ok:
+            salvage_cut_cell(out)
+        return ok
 
     def phase_6(self) -> None:
         ldbc = DATASETS / "ldbc-snb-sf0.1/db"
