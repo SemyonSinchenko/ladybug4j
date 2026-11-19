@@ -331,9 +331,15 @@ final class TableColumnGather {
       ValueVector out,
       int window) {
     long total = 0;
+    RowBuffer last = null;
+    MemorySegment ends = null;
     for (int i = 0; i < count; i++) {
       RowBuffer chunk = chunk(table, part, refs[i]);
-      total += Utf8Values.length(chunk.offsets(column), table.localRow(refs[i]));
+      if (chunk != last) {
+        last = chunk;
+        ends = chunk.offsets(column);
+      }
+      total += Utf8Values.length(ends, table.localRow(refs[i]));
     }
     long cursor = out.reserveUtf8(0, total);
     // The owner walks the window; every ref's chunk supplies its own bytes and validity.
@@ -356,22 +362,41 @@ final class TableColumnGather {
     MemorySegment endOffsets = view.offsets();
     long base = view.base();
     boolean nullable = view.layout().nullable();
-    int next = 0;
-    for (int row = 0; row < window; row++) {
-      if (next < count && positions[next] == row) {
-        RowBuffer chunk = chunk(table, part, refs[next]);
-        long local = table.localRow(refs[next]);
-        MemorySegment ends = chunk.offsets(column);
-        long start = Utf8Values.start(ends, local);
-        long length = Utf8Values.length(ends, local);
-        MemorySegment.copy(chunk.bytes(column), start, data, cursor, length);
-        cursor += length;
-        if (nullable && !Validity.isValid(chunk.validity(column), local)) {
-          view.setNull(row);
-        }
-        next++;
+    // Consecutive refs mostly share a chunk: its segments are looked up once per run of refs.
+    RowBuffer last = null;
+    MemorySegment ends = null;
+    MemorySegment bytes = null;
+    MemorySegment validity = null;
+    int row = 0;
+    for (int next = 0; next < count; next++) {
+      int position = positions[next];
+      // The rows before the match hold empty values; a loop without calls lets the JIT check the
+      // offsets segment once instead of per row.
+      int empty = (int) cursor;
+      for (; row < position; row++) {
+        endOffsets.set(NativeLayouts.LE_INT, (base + row + 1) << 2, empty);
       }
-      endOffsets.set(NativeLayouts.LE_INT, (base + row + 1) << 2, (int) cursor);
+      RowBuffer chunk = chunk(table, part, refs[next]);
+      if (chunk != last) {
+        last = chunk;
+        ends = chunk.offsets(column);
+        bytes = chunk.bytes(column);
+        validity = nullable ? chunk.validity(column) : null;
+      }
+      long local = table.localRow(refs[next]);
+      long start = Utf8Values.start(ends, local);
+      long length = Utf8Values.length(ends, local);
+      MemorySegment.copy(bytes, start, data, cursor, length);
+      cursor += length;
+      if (nullable && !Validity.isValid(validity, local)) {
+        view.setNull(position);
+      }
+      endOffsets.set(NativeLayouts.LE_INT, (base + position + 1) << 2, (int) cursor);
+      row = position + 1;
+    }
+    int end = (int) cursor;
+    for (; row < window; row++) {
+      endOffsets.set(NativeLayouts.LE_INT, (base + row + 1) << 2, end);
     }
     out.commitUtf8(0, window);
   }

@@ -19,6 +19,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
+import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -180,6 +181,140 @@ class TableColumnGatherTest {
    * a selected factorized group leaves them, and a flat write; values, nulls, placeholder rows and
    * copy counts are exact.
    */
+  /**
+   * Change 135.11: a string payload gathered from rows spread over several chunks, refs alternating
+   * between chunks, at sparse positions of a wider window with unmatched rows before the first,
+   * between and after the last match. Matched rows carry their value or null, every other row an
+   * empty value, the offsets ascend, and a steady-state write allocates no per-row object.
+   */
+  @Test
+  @Timeout(300)
+  void stringPayloadsGatherAcrossChunksWithEmptyRowsBetweenMatches() {
+    int rows = 700;
+    HashTable table = table(List.of(VectorLayout.utf8(true)));
+    DataChunk chunk = DataChunk.create(TestPlans.capacity(), governor, scope);
+    ValueVector key = install(chunk, 0, VectorLayout.internalId(true));
+    ValueVector hashes = install(chunk, 1, VectorLayout.fixedWidth(8, false));
+    ValueVector source = install(chunk, 2, VectorLayout.utf8(true));
+    String[] values = new String[rows];
+    try {
+      chunk.reset(rows);
+      VectorView keyView = key.openWriteView(0, rows);
+      VectorView hashView = hashes.openWriteView(0, rows);
+      int[] tuples = new int[rows];
+      for (int i = 0; i < rows; i++) {
+        keyView.setId(i, 5, i);
+        hashView.setLong(i, 0);
+        tuples[i] = i;
+        values[i] =
+            i % 5 == 0 ? null : i % 7 == 0 ? "" : i % 2 == 0 ? "v" + i : "a longer value " + i;
+        source.appendUtf8(i, (values[i] == null ? "" : values[i]).getBytes(StandardCharsets.UTF_8));
+        if (values[i] == null) {
+          source.setNull(i);
+        }
+      }
+      source.setBaseAndCount(0, rows);
+      HashTable.WorkerPartitions partitions =
+          table.openPartitions(governor, 0, 0, TestPlans.capacity());
+      partitions.append(
+          new VectorView[] {key.view()},
+          new int[] {-1},
+          hashes.view(),
+          new VectorView[] {source.view()},
+          new int[] {-1},
+          tuples,
+          rows,
+          new VectorView[0][],
+          new int[0][],
+          new int[0],
+          1);
+      table.publish(0, partitions);
+      table.finalizeState();
+      assertTrue(table.chunkCount(0) >= 2, "the payloads span several chunks");
+      int count = 80;
+      long[] refs = new long[count];
+      int[] sourceRows = new int[count];
+      for (int i = 0; i < count; i++) {
+        // Runs of four refs in one chunk, then four in another.
+        sourceRows[i] = (i / 4) % 2 == 0 ? i : rows - 1 - i;
+        refs[i] = handleOf(table, sourceRows[i]);
+      }
+      // Gaps before the first match, between runs of matches, and after the last one.
+      int window = 4 * count;
+      int[] positions = new int[count];
+      for (int i = 0; i < count; i++) {
+        positions[i] = 3 + i + (i / 10) * 7;
+      }
+      try (ValueVector out =
+          ValueVector.allocate(
+              VectorLayout.utf8(true), TestPlans.capacity(), chunk.state(), governor, scope)) {
+        TableColumnGather.write(
+            table,
+            TableColumnGather.Part.PAYLOAD,
+            ValueForm.UTF8,
+            0,
+            refs,
+            positions,
+            count,
+            out,
+            window,
+            null,
+            governor.metrics());
+        VectorView view = out.view();
+        assertEquals(window, view.count());
+        int next = 0;
+        long previousEnd = view.utf8Start(0);
+        for (int row = 0; row < window; row++) {
+          long start = view.utf8Start(row);
+          long end = view.utf8End(row);
+          assertEquals(previousEnd, start, "row " + row + " starts where the previous ends");
+          assertTrue(end >= start, "row " + row + " offsets ascend");
+          previousEnd = end;
+          String text =
+              new String(
+                  view.data().asSlice(start, end - start).toArray(ValueLayout.JAVA_BYTE),
+                  StandardCharsets.UTF_8);
+          if (next < count && positions[next] == row) {
+            String expected = values[sourceRows[next]];
+            assertEquals(expected != null, view.isValid(row), "validity of row " + row);
+            if (expected != null) {
+              assertEquals(expected, text, "value of row " + row);
+            }
+            next++;
+          } else {
+            assertTrue(view.isValid(row), "unmatched row " + row + " is valid");
+            assertEquals("", text, "unmatched row " + row + " is empty");
+          }
+        }
+      }
+      try (ValueVector out =
+          ValueVector.allocate(
+              VectorLayout.utf8(true), TestPlans.capacity(), chunk.state(), governor, scope)) {
+        AllocationBudget.assertAtMost(
+            "string gather",
+            256,
+            () ->
+                TableColumnGather.write(
+                    table,
+                    TableColumnGather.Part.PAYLOAD,
+                    ValueForm.UTF8,
+                    0,
+                    refs,
+                    positions,
+                    count,
+                    out,
+                    window,
+                    null,
+                    governor.metrics()));
+      }
+    } finally {
+      table.close();
+      chunk.close();
+      scope.close();
+    }
+    assertEquals(0, governor.outstandingBytes());
+  }
+
   @Test
   @Timeout(300)
   void nestedPayloadsGatherAcrossChunksAtSelectedPositions() {

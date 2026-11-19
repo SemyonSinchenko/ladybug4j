@@ -485,6 +485,8 @@ class AggregateFunctionTest {
                       area.entries, 0, argument, selection, positions, count, 1);
                 }
                 stringMin.function.updateEach(stringMin.entries, count, text.view(), positions, 1);
+                stringMin.function.updateAll(
+                    stringMin.entries, 0, text, selection, positions, count, 1);
               });
     }
     // Per-row allocation would make the long batches allocate more; JIT noise can make the short
@@ -497,6 +499,119 @@ class AggregateFunctionTest {
             + measured[1]
             + " for "
             + CAPACITY);
+  }
+
+  /**
+   * Change 135.11: {@code updateAll} keeps the entry's state in locals for a whole batch. Over
+   * several batches into one entry, it must leave exactly the state that offering the same rows one
+   * by one leaves: NaN and signed zeros (whose {@code MIN}/{@code MAX} rule is not transitive),
+   * nulls, ties, inline and out-of-line strings, sparse positions, and floating sums with a
+   * multiplicity above one.
+   */
+  @Test
+  void batchUpdatesLeaveTheStateOfRowByRowOffers() {
+    SplittableRandom random = new SplittableRandom(1311);
+    int rows = 64;
+    double[] specials = {Double.NaN, 0.0, -0.0, 1.5, -1.5, Double.POSITIVE_INFINITY};
+    Long[] doubleBits = new Long[rows];
+    Long[] plainDoubleBits = new Long[rows];
+    Long[] floatBits = new Long[rows];
+    Long[] int32s = new Long[rows];
+    Long[] uint8s = new Long[rows];
+    String[] strings = new String[rows];
+    for (int i = 0; i < rows; i++) {
+      boolean isNull = i % 7 == 3;
+      double value =
+          random.nextInt(3) == 0
+              ? specials[random.nextInt(specials.length)]
+              : random.nextInt(-20, 20) / 4.0;
+      doubleBits[i] = isNull ? null : Double.doubleToRawLongBits(value);
+      // Without NaN, after which the MIN/MAX state no longer depends on the state before it.
+      plainDoubleBits[i] =
+          isNull ? null : Double.doubleToRawLongBits(Double.isNaN(value) ? -0.0 : value);
+      floatBits[i] = isNull ? null : (long) Float.floatToRawIntBits((float) value);
+      int32s[i] = isNull ? null : (long) random.nextInt(-5, 5);
+      uint8s[i] = isNull ? null : (long) random.nextInt(256);
+      strings[i] =
+          isNull
+              ? null
+              : switch (random.nextInt(8)) {
+                case 0 -> "";
+                case 1, 2, 3 -> "short" + random.nextInt(100);
+                case 4, 5, 6 -> "a much longer string than twelve bytes " + random.nextInt(100);
+                default -> "short1";
+              };
+    }
+    List<ValueVector> arguments =
+        List.of(
+            keep(TestVectors.integers(state, governor, scope, 8, doubleBits)),
+            keep(TestVectors.integers(state, governor, scope, 4, floatBits)),
+            keep(TestVectors.integers(state, governor, scope, 4, int32s)),
+            keep(TestVectors.integers(state, governor, scope, 1, uint8s)),
+            keep(TestVectors.strings(state, governor, scope, strings)),
+            keep(TestVectors.bools(state, governor, scope, randomBools(random, rows))),
+            keep(TestVectors.integers(state, governor, scope, 8, plainDoubleBits)));
+    List<PhysicalTypeId> types =
+        List.of(
+            PhysicalTypeId.DOUBLE,
+            PhysicalTypeId.FLOAT,
+            PhysicalTypeId.INT32,
+            PhysicalTypeId.UINT8,
+            PhysicalTypeId.STRING,
+            PhysicalTypeId.BOOL,
+            PhysicalTypeId.DOUBLE);
+    List<VectorLayout> layouts =
+        List.of(
+            INT64,
+            VectorLayout.fixedWidth(4, true),
+            VectorLayout.fixedWidth(4, true),
+            VectorLayout.fixedWidth(1, true),
+            VectorLayout.utf8(true),
+            VectorLayout.booleanLayout(true),
+            INT64);
+    // Sparse, ordered, unique positions in three batches of different sizes.
+    int[][] batches = new int[3][];
+    int[] sizes = {20, 7, 30};
+    for (int b = 0; b < batches.length; b++) {
+      batches[b] = random.ints(0, rows).distinct().limit(sizes[b]).sorted().toArray();
+    }
+    for (int t = 0; t < types.size(); t++) {
+      for (AggregateKind kind : List.of(AggregateKind.MIN, AggregateKind.MAX)) {
+        assertBatchesMatchRows(kind, types.get(t), arguments.get(t), layouts.get(t), batches, 1);
+      }
+    }
+    for (AggregateKind kind : List.of(AggregateKind.SUM, AggregateKind.AVG)) {
+      assertBatchesMatchRows(kind, PhysicalTypeId.DOUBLE, arguments.get(0), INT64, batches, 3);
+      assertBatchesMatchRows(kind, PhysicalTypeId.FLOAT, arguments.get(1), INT64, batches, 3);
+    }
+  }
+
+  private void assertBatchesMatchRows(
+      AggregateKind kind,
+      PhysicalTypeId type,
+      ValueVector argument,
+      VectorLayout layout,
+      int[][] batches,
+      long multiplicity) {
+    Area batched = new Area(kind, type, 1).at(0, 0);
+    Area perRow = new Area(kind, type, 1).at(0, 0);
+    int[] one = new int[1];
+    for (int[] batch : batches) {
+      int[] positions = batch;
+      batched.function.updateAll(
+          batched.entries,
+          0,
+          argument,
+          SelectionVector.all(0, argument.view().count()),
+          positions,
+          positions.length,
+          multiplicity);
+      for (int position : positions) {
+        one[0] = position;
+        perRow.function.updateEach(perRow.entries, 1, argument.view(), one, multiplicity);
+      }
+      assertEquals(result(perRow, 0, layout), result(batched, 0, layout), kind + " " + type);
+    }
   }
 
   @Test

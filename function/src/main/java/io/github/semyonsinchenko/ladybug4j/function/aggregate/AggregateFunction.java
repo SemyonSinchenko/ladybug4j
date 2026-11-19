@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
@@ -445,73 +446,65 @@ public final class AggregateFunction {
       long multiplicity) {
     boolean nullable = view.mayHaveNulls();
     if (valueType == KeyType.FLOAT || valueType == KeyType.DOUBLE) {
-      // Native adds row by row; a batch total would round differently.
-      boolean isFloat = valueType == KeyType.FLOAT;
-      for (int i = 0; i < count; i++) {
-        int position = positions[i];
-        if (!nullable || view.isValid(position)) {
-          addFloating(
-              entries,
-              index,
-              isFloat ? view.getFloat(position) : view.getDouble(position),
-              multiplicity);
-        }
-      }
+      sumFloating(entries, index, view, positions, count, multiplicity);
       return;
     }
+    MemorySegment validity = nullable ? view.validity() : null;
+    MemorySegment data = view.data();
+    long base = view.base();
     long total = 0;
     long valid = 0;
     switch (valueType) {
       case INT8 -> {
         for (int i = 0; i < count; i++) {
-          int position = positions[i];
-          if (!nullable || view.isValid(position)) {
-            total += view.getByte(position);
+          long row = base + positions[i];
+          if (!nullable || Validity.isValid(validity, row)) {
+            total += data.get(ValueLayout.JAVA_BYTE, row);
             valid++;
           }
         }
       }
       case INT16 -> {
         for (int i = 0; i < count; i++) {
-          int position = positions[i];
-          if (!nullable || view.isValid(position)) {
-            total += view.getShort(position);
+          long row = base + positions[i];
+          if (!nullable || Validity.isValid(validity, row)) {
+            total += data.get(NativeLayouts.LE_SHORT, row << 1);
             valid++;
           }
         }
       }
       case INT32 -> {
         for (int i = 0; i < count; i++) {
-          int position = positions[i];
-          if (!nullable || view.isValid(position)) {
-            total += view.getInt(position);
+          long row = base + positions[i];
+          if (!nullable || Validity.isValid(validity, row)) {
+            total += data.get(NativeLayouts.LE_INT, row << 2);
             valid++;
           }
         }
       }
       case UINT8 -> {
         for (int i = 0; i < count; i++) {
-          int position = positions[i];
-          if (!nullable || view.isValid(position)) {
-            total += Byte.toUnsignedLong(view.getByte(position));
+          long row = base + positions[i];
+          if (!nullable || Validity.isValid(validity, row)) {
+            total += Byte.toUnsignedLong(data.get(ValueLayout.JAVA_BYTE, row));
             valid++;
           }
         }
       }
       case UINT16 -> {
         for (int i = 0; i < count; i++) {
-          int position = positions[i];
-          if (!nullable || view.isValid(position)) {
-            total += Short.toUnsignedLong(view.getShort(position));
+          long row = base + positions[i];
+          if (!nullable || Validity.isValid(validity, row)) {
+            total += Short.toUnsignedLong(data.get(NativeLayouts.LE_SHORT, row << 1));
             valid++;
           }
         }
       }
       case UINT32 -> {
         for (int i = 0; i < count; i++) {
-          int position = positions[i];
-          if (!nullable || view.isValid(position)) {
-            total += Integer.toUnsignedLong(view.getInt(position));
+          long row = base + positions[i];
+          if (!nullable || Validity.isValid(validity, row)) {
+            total += Integer.toUnsignedLong(data.get(NativeLayouts.LE_INT, row << 2));
             valid++;
           }
         }
@@ -536,9 +529,9 @@ public final class AggregateFunction {
       case INT64 -> {
         long high = 0;
         for (int i = 0; i < count; i++) {
-          int position = positions[i];
-          if (!nullable || view.isValid(position)) {
-            long value = view.getLong(position);
+          long row = base + positions[i];
+          if (!nullable || Validity.isValid(validity, row)) {
+            long value = data.get(NativeLayouts.LE_LONG, row << 3);
             long next = total + value;
             high += (value >> 63) + (Long.compareUnsigned(next, total) < 0 ? 1 : 0);
             total = next;
@@ -551,9 +544,9 @@ public final class AggregateFunction {
       case UINT64 -> {
         long high = 0;
         for (int i = 0; i < count; i++) {
-          int position = positions[i];
-          if (!nullable || view.isValid(position)) {
-            long next = total + view.getLong(position);
+          long row = base + positions[i];
+          if (!nullable || Validity.isValid(validity, row)) {
+            long next = total + data.get(NativeLayouts.LE_LONG, row << 3);
             high += Long.compareUnsigned(next, total) < 0 ? 1 : 0;
             total = next;
             valid++;
@@ -570,6 +563,53 @@ public final class AggregateFunction {
       addBatchUnsigned(entries, index, total, 0, valid, multiplicity);
     } else {
       addBatch(entries, index, total, total >> 63, valid, multiplicity);
+    }
+  }
+
+  /**
+   * Native adds floating values row by row, and a batch total would round differently, so the
+   * entry's sum is read once into a local, every row is added to it in row order exactly as {@link
+   * #addFloating} adds it, and the sum and the count are written once.
+   */
+  private void sumFloating(
+      AggregateEntries entries,
+      int index,
+      VectorView view,
+      int[] positions,
+      int count,
+      long multiplicity) {
+    if (multiplicity == 0) {
+      return;
+    }
+    boolean nullable = view.mayHaveNulls();
+    MemorySegment validity = nullable ? view.validity() : null;
+    MemorySegment data = view.data();
+    long base = view.base();
+    boolean isFloat = valueType == KeyType.FLOAT;
+    double sum = readSum(entries, index);
+    long valid = 0;
+    for (int i = 0; i < count; i++) {
+      long row = base + positions[i];
+      if (nullable && !Validity.isValid(validity, row)) {
+        continue;
+      }
+      double value =
+          isFloat
+              ? data.get(NativeLayouts.LE_FLOAT, row << 2)
+              : data.get(NativeLayouts.LE_DOUBLE, row << 3);
+      for (long m = 0; m < multiplicity; m++) {
+        sum += value;
+      }
+      valid++;
+    }
+    if (valid == 0) {
+      return;
+    }
+    writeSum(entries, index, sum);
+    if (kind == AggregateKind.SUM) {
+      markSeen(entries, index, second);
+    } else {
+      addCount(entries, index, second, timesValid(valid, multiplicity));
     }
   }
 
@@ -1018,105 +1058,283 @@ public final class AggregateFunction {
     }
   }
 
-  /** Offers every selected argument row to one entry; one value-type dispatch per call. */
+  /**
+   * Offers every selected argument row to one entry. The entry's stored value and seen bit are read
+   * once into locals, every row runs the same replace-if-better step as a single offer would, in
+   * row order, and the entry is written once: the result equals offering the rows one by one, also
+   * for floating {@code MIN}/{@code MAX}, whose NaN rule is not transitive. The argument is read
+   * through local copies of its segments, so the per-row loop touches no field and no entry state.
+   */
   private void offerAll(
       AggregateEntries entries, int index, VectorView view, int[] positions, int count) {
     boolean nullable = view.mayHaveNulls();
+    MemorySegment validity = nullable ? view.validity() : null;
+    MemorySegment data = view.data();
+    long base = view.base();
+    boolean min = kind == AggregateKind.MIN;
     switch (valueType) {
-      case BOOL -> {
+      case INT8 -> {
+        boolean seen = bit(entries, index, second);
+        byte best = seen ? readByte(entries, index, first) : 0;
+        boolean changed = false;
         for (int i = 0; i < count; i++) {
-          int position = positions[i];
-          if (!nullable || view.isValid(position)) {
-            offerBool(entries, index, view.getBoolean(position));
+          long row = base + positions[i];
+          if (nullable && !Validity.isValid(validity, row)) {
+            continue;
+          }
+          byte value = data.get(ValueLayout.JAVA_BYTE, row);
+          if (!seen
+              || (min
+                  ? ComparisonDefinitions.lessThanInt8(value, best)
+                  : ComparisonDefinitions.greaterThanInt8(value, best))) {
+            best = value;
+            seen = true;
+            changed = true;
           }
         }
-      }
-      case INT8 -> {
-        for (int i = 0; i < count; i++) {
-          int position = positions[i];
-          if (!nullable || view.isValid(position)) {
-            offerInt8(entries, index, view.getByte(position));
-          }
+        if (changed) {
+          writeByte(entries, index, first, best);
+          setBit(entries, index, second);
         }
       }
       case INT16 -> {
+        boolean seen = bit(entries, index, second);
+        short best = seen ? readShort(entries, index, first) : 0;
+        boolean changed = false;
         for (int i = 0; i < count; i++) {
-          int position = positions[i];
-          if (!nullable || view.isValid(position)) {
-            offerInt16(entries, index, view.getShort(position));
+          long row = base + positions[i];
+          if (nullable && !Validity.isValid(validity, row)) {
+            continue;
           }
+          short value = data.get(NativeLayouts.LE_SHORT, row << 1);
+          if (!seen
+              || (min
+                  ? ComparisonDefinitions.lessThanInt16(value, best)
+                  : ComparisonDefinitions.greaterThanInt16(value, best))) {
+            best = value;
+            seen = true;
+            changed = true;
+          }
+        }
+        if (changed) {
+          writeShort(entries, index, first, best);
+          setBit(entries, index, second);
         }
       }
       case INT32 -> {
+        boolean seen = bit(entries, index, second);
+        int best = seen ? readInt(entries, index, first) : 0;
+        boolean changed = false;
         for (int i = 0; i < count; i++) {
-          int position = positions[i];
-          if (!nullable || view.isValid(position)) {
-            offerInt32(entries, index, view.getInt(position));
+          long row = base + positions[i];
+          if (nullable && !Validity.isValid(validity, row)) {
+            continue;
           }
+          int value = data.get(NativeLayouts.LE_INT, row << 2);
+          if (!seen
+              || (min
+                  ? ComparisonDefinitions.lessThanInt32(value, best)
+                  : ComparisonDefinitions.greaterThanInt32(value, best))) {
+            best = value;
+            seen = true;
+            changed = true;
+          }
+        }
+        if (changed) {
+          writeInt(entries, index, first, best);
+          setBit(entries, index, second);
         }
       }
       case INT64 -> {
+        boolean seen = bit(entries, index, second);
+        long best = seen ? readLong(entries, index, first) : 0;
+        boolean changed = false;
         for (int i = 0; i < count; i++) {
-          int position = positions[i];
-          if (!nullable || view.isValid(position)) {
-            offerInt64(entries, index, view.getLong(position));
+          long row = base + positions[i];
+          if (nullable && !Validity.isValid(validity, row)) {
+            continue;
           }
+          long value = data.get(NativeLayouts.LE_LONG, row << 3);
+          if (!seen
+              || (min
+                  ? ComparisonDefinitions.lessThanInt64(value, best)
+                  : ComparisonDefinitions.greaterThanInt64(value, best))) {
+            best = value;
+            seen = true;
+            changed = true;
+          }
+        }
+        if (changed) {
+          writeLong(entries, index, first, best);
+          setBit(entries, index, second);
         }
       }
       case UINT8 -> {
+        boolean seen = bit(entries, index, second);
+        byte best = seen ? readByte(entries, index, first) : 0;
+        boolean changed = false;
         for (int i = 0; i < count; i++) {
-          int position = positions[i];
-          if (!nullable || view.isValid(position)) {
-            offerUInt8(entries, index, view.getByte(position));
+          long row = base + positions[i];
+          if (nullable && !Validity.isValid(validity, row)) {
+            continue;
           }
+          byte value = data.get(ValueLayout.JAVA_BYTE, row);
+          if (!seen
+              || (min
+                  ? ComparisonDefinitions.lessThanUInt8(value, best)
+                  : ComparisonDefinitions.greaterThanUInt8(value, best))) {
+            best = value;
+            seen = true;
+            changed = true;
+          }
+        }
+        if (changed) {
+          writeByte(entries, index, first, best);
+          setBit(entries, index, second);
         }
       }
       case UINT16 -> {
+        boolean seen = bit(entries, index, second);
+        short best = seen ? readShort(entries, index, first) : 0;
+        boolean changed = false;
         for (int i = 0; i < count; i++) {
-          int position = positions[i];
-          if (!nullable || view.isValid(position)) {
-            offerUInt16(entries, index, view.getShort(position));
+          long row = base + positions[i];
+          if (nullable && !Validity.isValid(validity, row)) {
+            continue;
           }
+          short value = data.get(NativeLayouts.LE_SHORT, row << 1);
+          if (!seen
+              || (min
+                  ? ComparisonDefinitions.lessThanUInt16(value, best)
+                  : ComparisonDefinitions.greaterThanUInt16(value, best))) {
+            best = value;
+            seen = true;
+            changed = true;
+          }
+        }
+        if (changed) {
+          writeShort(entries, index, first, best);
+          setBit(entries, index, second);
         }
       }
       case UINT32 -> {
+        boolean seen = bit(entries, index, second);
+        int best = seen ? readInt(entries, index, first) : 0;
+        boolean changed = false;
         for (int i = 0; i < count; i++) {
-          int position = positions[i];
-          if (!nullable || view.isValid(position)) {
-            offerUInt32(entries, index, view.getInt(position));
+          long row = base + positions[i];
+          if (nullable && !Validity.isValid(validity, row)) {
+            continue;
           }
+          int value = data.get(NativeLayouts.LE_INT, row << 2);
+          if (!seen
+              || (min
+                  ? ComparisonDefinitions.lessThanUInt32(value, best)
+                  : ComparisonDefinitions.greaterThanUInt32(value, best))) {
+            best = value;
+            seen = true;
+            changed = true;
+          }
+        }
+        if (changed) {
+          writeInt(entries, index, first, best);
+          setBit(entries, index, second);
         }
       }
       case UINT64 -> {
+        boolean seen = bit(entries, index, second);
+        long best = seen ? readLong(entries, index, first) : 0;
+        boolean changed = false;
         for (int i = 0; i < count; i++) {
-          int position = positions[i];
-          if (!nullable || view.isValid(position)) {
-            offerUInt64(entries, index, view.getLong(position));
+          long row = base + positions[i];
+          if (nullable && !Validity.isValid(validity, row)) {
+            continue;
+          }
+          long value = data.get(NativeLayouts.LE_LONG, row << 3);
+          if (!seen
+              || (min
+                  ? ComparisonDefinitions.lessThanUInt64(value, best)
+                  : ComparisonDefinitions.greaterThanUInt64(value, best))) {
+            best = value;
+            seen = true;
+            changed = true;
           }
         }
-      }
-      case STRING -> {
-        for (int i = 0; i < count; i++) {
-          int position = positions[i];
-          if (!nullable || view.isValid(position)) {
-            offerString(entries, index, view, position);
-          }
+        if (changed) {
+          writeLong(entries, index, first, best);
+          setBit(entries, index, second);
         }
       }
       case FLOAT -> {
+        boolean seen = bit(entries, index, second);
+        float best = seen ? Float.intBitsToFloat(readInt(entries, index, first)) : 0;
+        boolean changed = false;
         for (int i = 0; i < count; i++) {
-          int position = positions[i];
-          if (!nullable || view.isValid(position)) {
-            offerFloat(entries, index, view.getFloat(position));
+          long row = base + positions[i];
+          if (nullable && !Validity.isValid(validity, row)) {
+            continue;
           }
+          float value = data.get(NativeLayouts.LE_FLOAT, row << 2);
+          if (!seen
+              || (min
+                  ? ComparisonDefinitions.lessThanFloat(value, best)
+                  : ComparisonDefinitions.greaterThanFloat(value, best))) {
+            best = value;
+            seen = true;
+            changed = true;
+          }
+        }
+        if (changed) {
+          writeInt(entries, index, first, Float.floatToRawIntBits(best));
+          setBit(entries, index, second);
         }
       }
       case DOUBLE -> {
+        boolean seen = bit(entries, index, second);
+        double best = seen ? Double.longBitsToDouble(readLong(entries, index, first)) : 0;
+        boolean changed = false;
         for (int i = 0; i < count; i++) {
-          int position = positions[i];
-          if (!nullable || view.isValid(position)) {
-            offerDouble(entries, index, view.getDouble(position));
+          long row = base + positions[i];
+          if (nullable && !Validity.isValid(validity, row)) {
+            continue;
           }
+          double value = data.get(NativeLayouts.LE_DOUBLE, row << 3);
+          if (!seen
+              || (min
+                  ? ComparisonDefinitions.lessThanDouble(value, best)
+                  : ComparisonDefinitions.greaterThanDouble(value, best))) {
+            best = value;
+            seen = true;
+            changed = true;
+          }
+        }
+        if (changed) {
+          writeLong(entries, index, first, Double.doubleToRawLongBits(best));
+          setBit(entries, index, second);
+        }
+      }
+      case BOOL -> {
+        boolean seen = bit(entries, index, second);
+        boolean best = seen && bit(entries, index, first);
+        boolean changed = false;
+        for (int i = 0; i < count; i++) {
+          long row = base + positions[i];
+          if (nullable && !Validity.isValid(validity, row)) {
+            continue;
+          }
+          boolean value = Validity.isValid(data, row);
+          if (!seen
+              || (min
+                  ? ComparisonDefinitions.lessThanBool(value, best)
+                  : ComparisonDefinitions.greaterThanBool(value, best))) {
+            best = value;
+            seen = true;
+            changed = true;
+          }
+        }
+        if (changed) {
+          assignBit(entries, index, first, best);
+          setBit(entries, index, second);
         }
       }
       case INT128, UINT128 -> {
@@ -1127,7 +1345,49 @@ public final class AggregateFunction {
           }
         }
       }
+      case STRING -> offerStrings(entries, index, view, positions, count);
       case INTERNAL_ID -> throw new IllegalStateException(kind + " over " + valueType);
+    }
+  }
+
+  /**
+   * {@link #offerAll} for strings: the best row so far is tracked as a position of the argument,
+   * compared with the next row directly, and stored once; until a row beats the stored string, rows
+   * are compared with the stored one.
+   */
+  private void offerStrings(
+      AggregateEntries entries, int index, VectorView view, int[] positions, int count) {
+    boolean nullable = view.mayHaveNulls();
+    MemorySegment validity = nullable ? view.validity() : null;
+    MemorySegment data = view.data();
+    long base = view.base();
+    boolean seen = bit(entries, index, second);
+    int best = -1;
+    long bestStart = 0;
+    int bestLength = 0;
+    for (int i = 0; i < count; i++) {
+      int position = positions[i];
+      if (nullable && !Validity.isValid(validity, base + position)) {
+        continue;
+      }
+      long start = view.utf8Start(position);
+      int length = (int) (view.utf8End(position) - start);
+      boolean wins;
+      if (best >= 0) {
+        wins =
+            better(ScalarFunctions.compareBytes(data, start, length, data, bestStart, bestLength));
+      } else {
+        wins = !seen || better(compareToStored(data, start, length, entries, index));
+      }
+      if (wins) {
+        best = position;
+        bestStart = start;
+        bestLength = length;
+      }
+    }
+    if (best >= 0) {
+      storeString(entries, index, data, bestStart, bestLength);
+      setBit(entries, index, second);
     }
   }
 

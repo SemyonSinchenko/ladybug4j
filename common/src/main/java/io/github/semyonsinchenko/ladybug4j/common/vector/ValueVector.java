@@ -2168,10 +2168,14 @@ public final class ValueVector implements AutoCloseable {
               + ") outside "
               + capacity);
     }
+    // index + rows <= capacity was checked above, so every offset entry read or written below is
+    // inside the offsets segment; the loops use a local copy of it, and the JIT checks it once.
+    MemorySegment ends = offsets;
+    long reservedEnd = utf8ReservedEnd;
     long previous = utf8Cursor;
     for (int row = 1; row <= rows; row++) {
-      long end = readOffset((long) index + row);
-      if (end < previous || end > utf8ReservedEnd) {
+      long end = ends.get(NativeLayouts.LE_INT, ((long) index + row) << 2) & 0xFFFFFFFFL;
+      if (end < previous || end > reservedEnd) {
         throw new IllegalStateException(
             "UTF-8 end offset "
                 + end
@@ -2187,8 +2191,9 @@ public final class ValueVector implements AutoCloseable {
     }
     utf8Cursor = previous;
     utf8ReservedEnd = -1;
+    int cursor = (int) previous;
     for (long row = (long) index + rows + 1; row <= capacity; row++) {
-      writeOffset(row, (int) utf8Cursor);
+      ends.set(NativeLayouts.LE_INT, row << 2, cursor);
     }
   }
 
