@@ -118,7 +118,7 @@ Mirror responsibilities, not boilerplate. A support registry plus one meaningful
 Changes 28–29 create the contract files (`contract` package: `Types.java`, `NativeFormat.java`, `Limits.java`, and any file listed in `contract/HUMAN_OWNED`). They are owned by the maintainer:
 - They contain only enums, records, and `static final` constants. An architecture test checks this.
 - Do not change them unless the user explicitly asks for that contract change. A test checks the committed `contract.sha256`; never update it on your own initiative. If a task seems to need a contract change, stop and propose it.
-- Every behavioral `switch` over a contract enum or a sealed type is a switch expression or pattern switch with no `default`, so the compiler reports every place a contract change affects. `default` is allowed only for open domains, such as raw native codes read from bytes, and must then fail deterministically.
+- Every behavioral `switch` over a contract enum or a sealed type is a switch expression or pattern switch with no `default`, so the compiler reports every place a contract change affects. `default` is allowed only for open domains, such as raw native codes read from bytes, and must then fail deterministically or return a value that only means "unknown" (never a member of the closed domain).
 - Structure-specific binary offsets stay next to their decoder and its fixture tests. They do not belong in the contract surface.
 
 ## Comments and documentation
@@ -136,7 +136,7 @@ Code should be understandable from its names, types, and structure.
 ## Architecture invariants
 
 - Keep the flow: parser → binder → logical planner → optimizer → physical mapper → pipeline DAG → scalar or generated stage.
-- Code generation is an execution backend. It must not replace binding, graph planning, CSR, indexes, storage decoding, or blocking operators. It may run inside them only as a borrowed kernel behind a visible operator: extend-step kernels (change 135.2), recursive step kernels (change 150), and hash and aggregate stages (change 136).
+- Code generation is an execution backend. It must not replace binding, graph planning, CSR, indexes, storage decoding, or blocking operators. It may run inside them only as a borrowed kernel behind a visible operator, and only once a change with its own requirement, tests and gate introduces that kernel: extend kernels (change 135.2's kernel was reverted; changes 135.16 and 135.21 measure it again), recursive step kernels (change 150), and hash and aggregate stages (change 136).
 - Graph-native CSR, dense IDs, selection vectors, multiplicity, packed expansion, factorization, SIP, and specialized count/existence operators remain first-class.
 - Do not flatten factorized data or compact a selection merely to simplify an implementation. Such materialization must be explicit, justified by the consumer/cost model, and measured.
 - Distinguish generated-block boundaries, physical-operator boundaries, and pipeline/task boundaries.
