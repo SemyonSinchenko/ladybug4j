@@ -6,7 +6,7 @@ import pytest
 
 import ladybug4j
 from conftest import BENCHMARK_DB, BULK_DB, SESSION_MAX_MEMORY, memory_budget, profile
-from ladybug4j import _jvm, _memory
+from ladybug4j import _bridge, _jvm, _memory
 
 # Compilable filter regions on the benchmark fixture, as in CodegenModesTest.
 FILTERS = "MATCH (c:Comment) WHERE c.content CONTAINS 'a' AND c.length > 100 RETURN c.ID, c.length"
@@ -37,6 +37,8 @@ def test_options_reach_the_engine(jvm):
 
 
 def test_default_codegen_mode_compiles_nothing(jvm):
+    # Without the option the database follows the engine default, today interpreted.
+    assert _bridge.default_codegen_mode() == "INTERPRETED"
     with ladybug4j.Database(BENCHMARK_DB) as database:
         report = ladybug4j.Connection(database).explain(FILTERS, codegen=True)
         assert report.startswith("CODEGEN mode=interpreted ")

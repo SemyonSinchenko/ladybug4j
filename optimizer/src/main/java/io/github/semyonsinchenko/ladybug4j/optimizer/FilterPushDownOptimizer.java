@@ -47,7 +47,8 @@ import java.util.Optional;
  * to the lowest operator whose scope evaluates them; any other operator starts a new pushdown in
  * each child. Collected filters are re-applied above the operator where they stop, the one with the
  * lowest estimate first, ties in native order: equalities, then the others, each top-down. Without
- * statistics they are applied in that order, the first lowest.
+ * statistics they are applied in that order, the first lowest. Only error-free conjuncts move ahead
+ * of the conjuncts the plan applied before them (change 135.15).
  *
  * <p>At a single-table node scan a primary-key equality with a constant (the planner's lookup
  * candidate) becomes a primary-key scan when the statistics report its index as {@code NATIVE} or
@@ -408,47 +409,88 @@ final class FilterPushDownOptimizer extends NativePass {
   }
 
   /**
-   * Native {@code appendFiltersStatsAware}: repeatedly applies the predicate with the lowest
-   * estimate over the current root, ties to the first in {@link #nativeOrder}; without statistics
-   * native {@code appendFilters} applies them in that order, the first lowest.
+   * Native {@code appendFiltersStatsAware} restricted by requirement "Only error-free conjuncts
+   * move" (change 135.15): one filter at a time, the next being, among the conjuncts that may apply
+   * next, the one with the lowest estimate over the current root, ties to the first in {@link
+   * #nativeOrder}; without statistics the first such conjunct in that order. An error-free conjunct
+   * may always apply next; a conjunct that may raise only once every conjunct applied before it in
+   * the reference order has been applied. The reference order is the order the plan applied the
+   * collected filters in, lowest first: the reverse of {@code collected}, which is top-down.
    */
   private static LogicalOperator reapply(
       LogicalOperator operator, List<BoundExpression> collected, PassContext context) {
     if (collected.isEmpty()) {
       return operator;
     }
-    List<BoundExpression> predicates = nativeOrder(collected);
-    if (context.planningEstimator().isEmpty()) {
-      LogicalOperator result = operator;
-      for (BoundExpression predicate : predicates) {
-        result = new Filter(predicate, result);
+    int count = collected.size();
+    // Reference rank of each collected conjunct: 0 is applied first.
+    List<BoundExpression> ordered = nativeOrder(collected);
+    int[] rank = new int[count];
+    boolean[] taken = new boolean[count];
+    for (int i = 0; i < count; i++) {
+      int position = -1;
+      for (int j = 0; j < count; j++) {
+        if (!taken[j] && collected.get(j) == ordered.get(i)) {
+          position = j;
+          break;
+        }
       }
-      return result;
+      taken[position] = true;
+      rank[i] = count - 1 - position;
     }
-    CardinalityEstimator estimator = context.planningEstimator().get();
-    List<BoundExpression> pending = new ArrayList<>(predicates);
+    boolean[] errorFree = new boolean[count];
+    for (int i = 0; i < count; i++) {
+      errorFree[i] = PredicateForms.errorFree(ordered.get(i));
+    }
+    boolean[] applied = new boolean[count];
+    CardinalityEstimator estimator = context.planningEstimator().orElse(null);
     LogicalOperator result = operator;
-    long cardinality = estimator.planningCardinality(operator);
+    long cardinality = estimator == null ? 0 : estimator.planningCardinality(operator);
     List<String> order = new ArrayList<>();
-    while (!pending.isEmpty()) {
-      int best = 0;
-      long bestCardinality = estimator.filterCardinality(cardinality, pending.getFirst());
-      for (int i = 1; i < pending.size(); i++) {
-        long estimate = estimator.filterCardinality(cardinality, pending.get(i));
-        if (estimate < bestCardinality) {
+    for (int step = 0; step < count; step++) {
+      int best = -1;
+      long bestCardinality = 0;
+      for (int i = 0; i < count; i++) {
+        if (applied[i] || !mayApplyNext(i, rank, errorFree, applied)) {
+          continue;
+        }
+        if (estimator == null) {
+          best = i;
+          break;
+        }
+        long estimate = estimator.filterCardinality(cardinality, ordered.get(i));
+        if (best < 0 || estimate < bestCardinality) {
           best = i;
           bestCardinality = estimate;
         }
       }
-      BoundExpression applied = pending.remove(best);
-      result = new Filter(applied, result);
-      cardinality = bestCardinality;
-      order.add(applied.render() + " -> " + bestCardinality);
+      applied[best] = true;
+      result = new Filter(ordered.get(best), result);
+      if (estimator != null) {
+        cardinality = bestCardinality;
+        order.add(ordered.get(best).render() + " -> " + bestCardinality);
+      }
     }
     if (order.size() > 1) {
       context.reason(
           "filters above " + Describe.operator(operator) + " by ascending estimate: " + order);
     }
     return result;
+  }
+
+  /**
+   * Whether conjunct {@code i} may apply next: it is error-free, or no unapplied conjunct precedes
+   * it in the reference order.
+   */
+  private static boolean mayApplyNext(int i, int[] rank, boolean[] errorFree, boolean[] applied) {
+    if (errorFree[i]) {
+      return true;
+    }
+    for (int j = 0; j < rank.length; j++) {
+      if (!applied[j] && rank[j] < rank[i]) {
+        return false;
+      }
+    }
+    return true;
   }
 }

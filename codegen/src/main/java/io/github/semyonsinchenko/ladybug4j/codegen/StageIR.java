@@ -444,8 +444,8 @@ public final class StageIR {
     }
     int previous = -1;
     for (int branch = 0; branch < inputs; branch++) {
+      List<Integer> members = branchMembers(node, branch, nodes);
       int root = node.inputs().get(branch);
-      List<Integer> members = branchMembers(node, root, nodes);
       for (int member : members) {
         if (member <= previous || member > root) {
           throw invariant(
@@ -461,10 +461,12 @@ public final class StageIR {
   /**
    * The non-leaf nodes of branch {@code branch} of CASE node {@code node}, ascending: the branch
    * root and its descendants of the same step. Earlier steps' projections and leaves are read, not
-   * evaluated, by the branch.
+   * evaluated, by the branch. The first WHEN runs over every row of the CASE, so a later branch may
+   * read its nodes, which then stay members of the first WHEN only (a short-circuit {@code AND} or
+   * {@code OR} reads its left operand so, change 135.15).
    */
   public List<Integer> caseBranch(Node node, int branch) {
-    return branchMembers(node, node.inputs().get(branch), nodes);
+    return branchMembers(node, branch, nodes);
   }
 
   /** Whether some node of a CASE's branches can fail, so the branches must run guarded. */
@@ -479,13 +481,18 @@ public final class StageIR {
     return false;
   }
 
-  private static List<Integer> branchMembers(Node owner, int root, List<Node> nodes) {
+  private static List<Integer> branchMembers(Node owner, int branch, List<Node> nodes) {
+    java.util.Set<Integer> firstWhen =
+        branch == 0 ? java.util.Set.of() : new java.util.HashSet<>(branchMembers(owner, 0, nodes));
     java.util.TreeSet<Integer> members = new java.util.TreeSet<>();
     java.util.ArrayDeque<Integer> pending = new java.util.ArrayDeque<>();
-    pending.push(root);
+    pending.push(owner.inputs().get(branch));
     while (!pending.isEmpty()) {
       Node member = nodes.get(pending.pop());
-      if (member.leaf() || member.step() != owner.step() || !members.add(member.id())) {
+      if (member.leaf()
+          || member.step() != owner.step()
+          || firstWhen.contains(member.id())
+          || !members.add(member.id())) {
         continue;
       }
       for (int input : member.inputs()) {

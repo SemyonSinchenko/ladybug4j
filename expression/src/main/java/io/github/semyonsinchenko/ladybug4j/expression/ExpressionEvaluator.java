@@ -13,9 +13,11 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
  * inputs), or a vector it owns that shares the row domain of its first unflat input. Owned result
  * buffers are allocated once, reused for every batch, and released by {@link #close()}.
  *
- * <p>Evaluation follows native order: children left to right, each over the parent's whole
- * selection, without short-circuit, so the first error is a pure function of the tree and the
- * selection. Scalar evaluation is the semantic oracle and complete fallback of generated stages.
+ * <p>Evaluation evaluates children left to right, each over the rows where it is needed (design D2
+ * of change 135.15): a {@code CASE} branch over its own rows, the right operand of {@code AND} and
+ * {@code OR} that may raise over the rows the left leaves undecided, every other child over the
+ * parent's whole selection. The first error is a pure function of the tree and the selection and
+ * equals the row reference evaluator's.
  */
 public sealed interface ExpressionEvaluator extends AutoCloseable
     permits LiteralExpressionEvaluator,
@@ -23,7 +25,8 @@ public sealed interface ExpressionEvaluator extends AutoCloseable
         FunctionExpressionEvaluator,
         LambdaParamEvaluator,
         ListLambdaEvaluator,
-        CaseExpressionEvaluator {
+        CaseExpressionEvaluator,
+        ShortCircuitEvaluator {
 
   /**
    * The result vector of the latest evaluation. Valid at the selected positions of the result row

@@ -252,6 +252,89 @@ class BooleanArithmeticCaseQueriesTest {
             row(2L, null)));
   }
 
+  /**
+   * Change 135.15, D2: a right operand that may raise runs only where the left leaves the result
+   * undecided, so a zero divisor guarded by the left operand fails no query in any mode.
+   */
+  @Test
+  void aGuardedDivisionInAndOrOrNeverDividesByZero() {
+    long positive = 0;
+    long nonPositive = 0;
+    long nulls = 0;
+    for (int i = 0; i < N; i++) {
+      Long value = x(i);
+      if (value == null) {
+        nulls++;
+      } else if (value > 0) {
+        positive++;
+      } else {
+        nonPositive++;
+      }
+    }
+    assertRows(
+        "MATCH (p:P) RETURN p.x <> 0 AND 12 / p.x > 0 AS k, count(*)",
+        List.of(row(true, positive), row(false, nonPositive), row(null, nulls)));
+    assertRows(
+        "MATCH (p:P) RETURN p.x = 0 OR 12 / p.x < 0 AS k, count(*)",
+        List.of(row(true, N - nulls - positive), row(false, positive), row(null, nulls)));
+    assertRows(
+        "MATCH (p:P) WHERE p.x = 0 OR 12 / p.x > 0 RETURN count(*)",
+        List.of(row(positive + countX(0))));
+    // Two conjuncts of one WHERE: the division is an equality, which native and the old
+    // equality-first order applied before its guard, so x = 0 divided by zero.
+    long twos = 0;
+    for (int i = 0; i < N; i++) {
+      Long value = x(i);
+      twos += value != null && value != 0 && 12 / value == 6 ? 1 : 0;
+    }
+    assertRows("MATCH (p:P) WHERE p.x <> 0 AND 12 / p.x = 6 RETURN count(*)", List.of(row(twos)));
+  }
+
+  /**
+   * The query pair of upstream issue LadybugDB/ladybug#1660: native answers the AND form only
+   * because it applies each conjunct as a separate filter, and fails the OR form; both succeed
+   * here.
+   */
+  @Test
+  void bothFormsOfTheGuardedDivisionOfIssue1660Succeed() {
+    List<String> andRows = new ArrayList<>();
+    List<String> orRows = new ArrayList<>();
+    for (int i = 0; i < N; i++) {
+      Long value = x(i);
+      if (value != null && value != 0 && 10 / value > 1) {
+        andRows.add(row((long) i));
+      }
+      if (value != null && (value == 0 || 10 / value > 1)) {
+        orRows.add(row((long) i));
+      }
+    }
+    assertRows("MATCH (p:P) WHERE p.x <> 0 AND 10 / p.x > 1 RETURN p.id", andRows);
+    assertRows("MATCH (p:P) WHERE p.x = 0 OR 10 / p.x > 1 RETURN p.id", orRows);
+  }
+
+  private static long countX(long wanted) {
+    long count = 0;
+    for (int i = 0; i < N; i++) {
+      count += Long.valueOf(wanted).equals(x(i)) ? 1 : 0;
+    }
+    return count;
+  }
+
+  /** Change 135.15, N1: a null WHEN value of a simple CASE matches no row (native matches all). */
+  @Test
+  void aNullWhenValueOfASimpleCaseMatchesNothing() {
+    assertRows(
+        "MATCH (p:P) RETURN CASE p.x WHEN NULL THEN 'n' ELSE 'e' END AS k, count(*)",
+        List.of(row("e", (long) N)));
+    long ones = 0;
+    for (int i = 0; i < N; i++) {
+      ones += Long.valueOf(1).equals(x(i)) ? 1 : 0;
+    }
+    assertRows(
+        "MATCH (p:P) RETURN CASE p.x WHEN NULL THEN 'n' WHEN 1 THEN 'one' END AS k, count(*)",
+        List.of(row("one", ones), row(null, N - ones)));
+  }
+
   private static long positiveX() {
     long count = 0;
     for (int i = 0; i < N; i++) {

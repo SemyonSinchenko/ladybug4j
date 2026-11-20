@@ -658,9 +658,10 @@ class PipelineExecutionTest {
    */
   @ParameterizedTest
   @CsvSource({
-    // `n.id + 1` may overflow, so these conjuncts stay filters and never become scan predicates.
-    "'MATCH (n:%s) WHERE n.id + 1 < n.id RETURN n.id', 4",
-    "'MATCH (n:%s) WHERE n.id + 1 >= n.id AND n.id + 1 < n.id RETURN n.id', 4",
+    // `n.id + 1` may overflow; the conjuncts keep every row, so a node scan that also takes them
+    // (change 135.15) stops sampling them and every batch reaches the fallible filters.
+    "'MATCH (n:%s) WHERE n.id + 1 > n.id RETURN n.id', 4",
+    "'MATCH (n:%s) WHERE n.id + 1 >= n.id AND n.id + 1 > n.id RETURN n.id', 4",
     "'MATCH (n:%s) RETURN n.id SKIP 1000000 LIMIT 1', 6"
   })
   void steadyStateBatchesStayWithinTheShellBudget(String shape, int operators) {

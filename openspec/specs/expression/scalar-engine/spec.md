@@ -105,33 +105,6 @@ A function with a propagating null rule SHALL produce null exactly when any argu
 - **WHEN** `x / 0`, `x + 9223372036854775807` and `-x` are evaluated at a selected row where `x` is null
 - **THEN** each result is null and no error is raised, as in native
 
-### Requirement: Three-valued Boolean logic
-`AND` SHALL follow the native truth table: false when any operand is a valid false, otherwise null when any operand is null, otherwise true. `OR` SHALL follow the native truth table: true when any operand is a valid true, otherwise null when any operand is null, otherwise false. `NOT` SHALL follow native `Not`: null for a null operand, otherwise the negation. Validity SHALL use Arrow polarity, where a set bit means valid.
-
-#### Scenario: Truth table
-- **WHEN** `AND` evaluates all nine combinations of true, false, and null
-- **THEN** each result equals the native truth table
-
-#### Scenario: OR truth table
-- **WHEN** `OR` evaluates all nine combinations of true, false, and null
-- **THEN** true with anything gives true, false with false gives false, and every other combination gives null
-
-#### Scenario: OR evaluates both operands
-- **WHEN** `OR` has a true left operand and a right operand that fails on the same row
-- **THEN** evaluation fails with the right operand's error, as native evaluates both operands
-
-#### Scenario: NOT truth table
-- **WHEN** `NOT` evaluates true, false, and null
-- **THEN** the results are false, true, and null
-
-#### Scenario: NOT as a filter
-- **WHEN** a filter evaluates `NOT` over a column holding true, false, and null on different rows
-- **THEN** only the false rows remain selected, in their original order
-
-#### Scenario: NOT on every tier
-- **WHEN** an expression containing `NOT` runs in interpreted, eager and adaptive execution over all, indexed and bitmask selections, flat and unflat inputs, and sliced buffers
-- **THEN** every value, null and selection equals the row reference evaluator's
-
 ### Requirement: Filter selection
 Evaluating an expression as a filter SHALL keep only rows whose result is valid and true. It SHALL refine the batch's selection in place in the input row domain, preserving ascending positions, and SHALL NOT copy or compact vector data.
 
@@ -180,17 +153,6 @@ A flat input SHALL be read once at its single selected position and applied to e
 #### Scenario: Two unflat domains
 - **WHEN** an expression references unflat vectors of two different factorization domains
 - **THEN** evaluator creation fails with a planner invariant error naming the expression
-
-### Requirement: Eager native evaluation order and first error
-Children SHALL be evaluated left to right before their parent, over the parent's selected rows, without short-circuit, as native does. The reported error SHALL be the first one in that order: the first failing child, then the first failing selected row in ascending position order.
-
-#### Scenario: No short-circuit
-- **WHEN** `AND` has a false left operand and a right operand that fails to convert a date on the same row
-- **THEN** evaluation fails with the conversion error
-
-#### Scenario: Deterministic first error
-- **WHEN** a batch has invalid date strings at several selected rows
-- **THEN** the error reports the value at the lowest selected position, and the same error is reported for every selection form
 
 ### Requirement: Error messages and context
 An evaluation error SHALL carry the native `v0.22.1` message text, unchanged. It SHALL also expose the failing expression's source span and rendered text, and the failing row position, as structured fields. Building the message and context MUST happen only on the failure path.
@@ -241,7 +203,7 @@ Count inputs SHALL be computed over a batch's selected rows times a caller-suppl
 - **THEN** the computation fails with a deterministic overflow error
 
 ### Requirement: Aggregate inputs: key hashing
-Key hashes SHALL use the native `v0.22.1` hash functions for `BOOL`, every integer type from `INT8` to `UINT64`, `SERIAL`, `INT128`, `UINT128`, `DECIMAL`, `DOUBLE`, `FLOAT`, `DATE`, each timestamp type, `STRING`, and `INTERNAL_ID`, selected by the key's logical type: an integer key SHALL hash as native's `murmurhash64` of its value converted to 64 bits, sign-extended for signed types and zero-extended for unsigned types; a 128-bit key as `murmurhash64` of its low word XOR `murmurhash64` of its high word; a decimal key as its physical integer type; a timestamp key as `murmurhash64` of its stored `INT64` value; and a floating key as `murmurhash64` of zero when it equals zero and otherwise of its bit pattern zero-extended to 64 bits. A key of any other type MUST be rejected, even when its layout has the same width as a supported type. A null key hashes to the native null hash. Hashes of several keys SHALL combine left to right with the native combine function.
+Each key type SHALL have exactly one per-value hash definition, and the aggregate input path, the vector hash kernels and the hash table (processor/hash-table, requirement "One key hash definition per key type") SHALL all use it. Keys that compare equal under the requirement "Aggregate inputs: key equality" SHALL hash alike. Native `v0.22.1` `Hash` and `CombineHash` are the default definitions, and a definition MAY depart from native only under the rules of the hash-table requirement "One key hash definition per key type"; while the defaults hold, the scenarios below pin them. The default definitions cover `BOOL`, every integer type from `INT8` to `UINT64`, `SERIAL`, `INT128`, `UINT128`, `DECIMAL`, `DOUBLE`, `FLOAT`, `DATE`, each timestamp type, `STRING`, and `INTERNAL_ID`, selected by the key's logical type: an integer key SHALL hash as native's `murmurhash64` of its value converted to 64 bits, sign-extended for signed types and zero-extended for unsigned types; a 128-bit key as `murmurhash64` of its low word XOR `murmurhash64` of its high word; a decimal key as its physical integer type; a timestamp key as `murmurhash64` of its stored `INT64` value; and a floating key as `murmurhash64` of zero when it equals zero and otherwise of its bit pattern zero-extended to 64 bits. A key of any other type MUST be rejected, even when its layout has the same width as a supported type. A null key hashes to the native null hash. Hashes of several keys SHALL combine left to right with the native combine function.
 
 #### Scenario: Native hash values
 - **WHEN** keys of each supported type, including null, negative integers, and strings of one to 25 bytes, are hashed
@@ -343,7 +305,7 @@ LIST_TRANSFORM and LIST_FILTER SHALL traverse selected parents and their element
 
 #### Scenario: First child error
 - **WHEN** several parent lists contain failing lambda conversions
-- **THEN** eager left-to-right expression evaluation reports the first failing expression and then its first selected parent and element in traversal order, with source and row context, and publishes no partial batch
+- **THEN** every backend reports the row reference evaluator's error: within the first child batch that holds a failure, the first failing body node at its lowest failing element, failing at that element's parent row, with source and row context, and no partial batch is published
 
 ### Requirement: List execution allocation and lifetime
 List execution SHALL reuse governed output and traversal capacity, with no object per parent or element and no heap array or native allocation per warmed stable-capacity batch. Output size arithmetic SHALL be checked before allocation or writes. Child traversal SHALL observe cancellation between bounded child batches. Failure SHALL discard untransferred output and close all borrowed authority.
@@ -580,17 +542,6 @@ A `CASE` SHALL evaluate each WHEN over the selected rows no earlier WHEN matched
 - **WHEN** a filter evaluates `CASE WHEN x > 0 THEN true WHEN x < 0 THEN NULL ELSE false END`
 - **THEN** only the rows with `x > 0` remain selected, in their original order
 
-### Requirement: CASE error order
-The first error of a `CASE` SHALL follow its evaluation order: each alternative's WHEN, then its THEN, in alternative order, then the ELSE; within one of them, the lowest failing selected row. Nested expressions SHALL see only the rows of the branch that contains them.
-
-#### Scenario: Earlier branch wins over earlier row
-- **WHEN** a THEN of the first alternative fails at row 9 and the ELSE fails at row 2
-- **THEN** the error is the first alternative's, at row 9
-
-#### Scenario: Unselected branch rows
-- **WHEN** a THEN would fail only at rows its WHEN does not match
-- **THEN** no error is raised
-
 ### Requirement: CASE flatness, types and allocation
 A `CASE` over only flat inputs SHALL give a flat result; otherwise its result SHALL share the row domain of its unflat inputs, and inputs from two unflat domains MUST be rejected when the evaluator is created. Every supported result type SHALL be copied from its branch without converting values. A steady-state batch SHALL allocate no Java object per row and no heap array or native buffer per batch; branch selections and result buffers are reused.
 
@@ -642,7 +593,7 @@ A runtime cast between integer types SHALL produce the source value in the targe
 
 #### Scenario: Cast error order
 - **WHEN** a cast over a batch fails at rows 4 and 9
-- **THEN** the reported error is row 4's, as for every other fallible scalar function
+- **THEN** every backend reports row 4's error, the row reference evaluator's, as for every other fallible scalar function
 
 ### Requirement: Floating comparisons follow native NaN rules
 `FLOAT` and `DOUBLE` comparisons SHALL compute as native `v0.22.1` does: `=` is IEEE equality, `<>` its negation, `>` IEEE greater-than, `>=` greater-than or equal, `<` the negation of `>=`, and `<=` the negation of `>`. A comparison with a NaN operand is therefore false for `=`, `>` and `>=`, and true for `<>`, `<` and `<=`; -0.0 equals 0.0.
@@ -791,3 +742,66 @@ The value text of a `TIMESTAMP_SEC` or `TIMESTAMP_MS` value whose microsecond va
 #### Scenario: Wrapped value text
 - **WHEN** the value text of the `TIMESTAMP_MS` and the `TIMESTAMP_SEC` value `Long.MAX_VALUE` is produced
 - **THEN** it is `1969-12-31 23:59:59.999` and `1969-12-31 23:59:59`, equal to native's text, and nothing fails
+
+### Requirement: Short-circuit evaluation and first error
+Every backend (the row reference evaluator, the interpreted build-time kernels and the fused generated stages) SHALL evaluate the planned expression with three-valued short-circuit. The root of an expression is needed at every selected row. A node needed at a set of rows needs its children at the same rows, except that:
+- the right operand of `AND` is needed only at the rows where its left operand is true or null;
+- the right operand of `OR` is needed only at the rows where its left operand is false or null;
+- each WHEN, THEN and ELSE of a `CASE` is needed only at the rows the requirement "CASE evaluates each branch over its own rows" gives it.
+- an operand of a function that returns one of its operands chosen by the values of earlier ones (such as `COALESCE`, `IFNULL` and `NULLIF`, when supported) is needed only at the rows the earlier operands leave undecided.
+
+A fallible operation SHALL raise only at rows where it is needed. A backend MAY compute any operation at other selected rows too, speculatively, provided its results there are discarded and a failure there raises nothing, publishes nothing and has no other effect; this keeps dense generated loops legal (design D2.1 of change 135.15). For one plan and one input, every backend SHALL fail exactly when the row reference evaluator fails, with the same error, failing node and failing row. The row reference evaluator defines the reported error: it evaluates the nodes in post order, children before parents and left to right, each over the rows where it is needed, and the first node that fails reports its lowest failing row. Native `v0.22.1` evaluates the children of a function and both operands of `AND` and `OR` over every selected row; which of several failing nodes or rows is reported is not a native contract, and a query that native fails only at rows its result does not depend on succeeds here (design D2 of change 135.15).
+
+#### Scenario: False AND skips a failing right operand
+- **WHEN** `AND` has a false left operand and a right operand that fails to convert a date on the same row
+- **THEN** the result at that row is false and no error is raised, on every backend, although native `v0.22.1` fails with the conversion error
+
+#### Scenario: AND evaluates its right operand on true and null rows
+- **WHEN** `AND` has a left operand that is false at rows 1 and 2, null at row 3 and true at row 5, and a right operand that fails to convert a date at rows 1, 3 and 5
+- **THEN** every backend fails with the conversion error at row 3
+
+#### Scenario: Error-free operand evaluated densely
+- **WHEN** the right operand of an `AND` is an `INT64` comparison, whose definition cannot fail, and a backend evaluates it at every selected row, including rows where the left operand is false
+- **THEN** the values, validity and filter selection equal the row reference evaluator's
+
+#### Scenario: Deterministic first error
+- **WHEN** a batch has invalid date strings at several selected rows
+- **THEN** the error reports the value at the lowest selected position, and the same error is reported for every selection form and by every backend
+
+### Requirement: Three-valued Boolean operators
+`AND` SHALL follow the native truth table: false when any operand is a valid false, otherwise null when any operand is null, otherwise true. `OR` SHALL follow the native truth table: true when any operand is a valid true, otherwise null when any operand is null, otherwise false. `NOT` SHALL follow native `Not`: null for a null operand, otherwise the negation. Validity SHALL use Arrow polarity, where a set bit means valid. Which rows evaluate the right operand of `AND` and `OR` is fixed by the requirement "Short-circuit evaluation and first error".
+
+#### Scenario: Truth table
+- **WHEN** `AND` evaluates all nine combinations of true, false, and null
+- **THEN** each result equals the native truth table
+
+#### Scenario: OR truth table
+- **WHEN** `OR` evaluates all nine combinations of true, false, and null
+- **THEN** true with anything gives true, false with false gives false, and every other combination gives null
+
+#### Scenario: True OR skips a failing right operand
+- **WHEN** `OR` has a true left operand and a right operand that fails on the same row
+- **THEN** the result at that row is true and no error is raised, on every backend, although native `v0.22.1` evaluates both operands and fails
+
+#### Scenario: NOT truth table
+- **WHEN** `NOT` evaluates true, false, and null
+- **THEN** the results are false, true, and null
+
+#### Scenario: NOT as a filter
+- **WHEN** a filter evaluates `NOT` over a column holding true, false, and null on different rows
+- **THEN** only the false rows remain selected, in their original order
+
+#### Scenario: NOT on every tier
+- **WHEN** an expression containing `NOT` runs in interpreted, eager and adaptive execution over all, indexed and bitmask selections, flat and unflat inputs, and sliced buffers
+- **THEN** every value, null and selection equals the row reference evaluator's
+
+### Requirement: CASE errors follow the row reference
+The error a `CASE` reports SHALL be the row reference evaluator's, as the requirement "Short-circuit evaluation and first error" defines it: each alternative's WHEN over the rows no earlier WHEN matched, then its THEN over its matches, in alternative order, then the ELSE over the remaining rows; within one of them, the lowest failing row. Nested expressions SHALL see only the rows of the branch that contains them. Every backend SHALL report the same error, failing node and failing row.
+
+#### Scenario: Backends agree on the CASE error
+- **WHEN** a THEN of the first alternative fails at row 9 and the ELSE fails at row 2, and the `CASE` is evaluated by the row reference evaluator, the interpreted kernels and a fused stage
+- **THEN** all three report the same error, the first alternative's at row 9
+
+#### Scenario: Unselected branch rows
+- **WHEN** a THEN would fail only at rows its WHEN does not match
+- **THEN** no error is raised

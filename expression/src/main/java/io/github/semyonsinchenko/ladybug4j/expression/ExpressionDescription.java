@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.expression;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.function.ErrorBehavior;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
@@ -41,6 +42,43 @@ public sealed interface ExpressionDescription {
 
   /** The source span and rendering of the expression. */
   SourceRef source();
+
+  /**
+   * Whether {@code function} is evaluated with short-circuit (design D2 of change 135.15): a
+   * two-operand {@code AND} or {@code OR} whose right operand may raise. Its right operand runs
+   * only at the rows the left leaves undecided; with an error-free right operand every backend may
+   * evaluate both operands densely.
+   */
+  static boolean shortCircuits(Function function) {
+    ScalarImplementation implementation = function.kernel().implementation();
+    return (implementation == ScalarImplementation.AND || implementation == ScalarImplementation.OR)
+        && function.children().size() == 2
+        && mayRaise(function.children().get(1));
+  }
+
+  /** Whether evaluating {@code description} may raise an error for some input. */
+  static boolean mayRaise(ExpressionDescription description) {
+    return switch (description) {
+      case Literal _, Parameter _, Reference _, LambdaVariable _ -> false;
+      case Function function ->
+          function.kernel().errorBehavior() != ErrorBehavior.NEVER
+              || anyMayRaise(function.children());
+      case Case caseExpression -> anyMayRaise(caseExpression.children());
+      case ListLambda lambda ->
+          lambda.kernel().errorBehavior() != ErrorBehavior.NEVER
+              || mayRaise(lambda.list())
+              || mayRaise(lambda.body());
+    };
+  }
+
+  private static boolean anyMayRaise(List<ExpressionDescription> descriptions) {
+    for (ExpressionDescription description : descriptions) {
+      if (mayRaise(description)) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   /**
    * A constant: a {@code Boolean} ({@code BOOL}), {@code Long} ({@code INT64}), {@link Int128}

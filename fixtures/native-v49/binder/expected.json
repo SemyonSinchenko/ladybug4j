@@ -10834,9 +10834,9 @@
     },
     {
       "id": "case-null-when-simple",
-      "intent": "unsupported",
+      "intent": "beyond-native",
       "query": "MATCH (p:Person) RETURN CASE p.ID WHEN NULL THEN 'n' ELSE 'e' END",
-      "feature": "LBJ-binder-unsupported-expressions",
+      "nativeFailure": "defect",
       "oracle": {
         "outcome": "bound",
         "phase": null,

@@ -73,7 +73,7 @@ For each query graph, the optimizer SHALL enumerate join orders with cost-aware 
 - **THEN** no lookup-join candidate is offered and the plan choice is the same as without the candidate
 
 ### Requirement: Filters stay above a WITH projection
-By default, filter pushdown MUST NOT move a filter from above a projection to below it; a projection starts a new pushdown, as native `FilterPushDownOptimizer` does. A pass MAY move a conjunct from above a projection to below it by substituting, for each alias the conjunct reads, the projected expression it names, when every substituted expression is deterministic: its functions are deterministic, have no side effects and call no random function. A moved conjunct MUST NOT pass a skip, a limit, an order-by with a limit, a distinct, or an aggregate, whether or not they belong to the same `WITH`; a `WITH … WHERE` conjunct reaches operators below an aggregate only through the group-key predicate pushdown. A moved conjunct that may raise an error SHALL follow the placement safety rule of change 135.15: it SHALL NOT be evaluated at a row where native's plan for the same query evaluates it at no row, which holds when it stays behind every predicate that native applies before it in a separate operator; it MAY be ordered freely among the conjuncts native evaluates over the same rows. Moving a conjunct SHALL preserve results under "Optimization preserves results", and the trace SHALL record each moved conjunct.
+By default, filter pushdown MUST NOT move a filter from above a projection to below it; a projection starts a new pushdown, as native `FilterPushDownOptimizer` does. A pass MAY move a conjunct from above a projection to below it by substituting, for each alias the conjunct reads, the projected expression it names, when every substituted expression is deterministic: its functions are deterministic, have no side effects and call no random function. A moved conjunct MUST NOT pass a skip, a limit, an order-by with a limit, a distinct, or an aggregate, whether or not they belong to the same `WITH`; a `WITH … WHERE` conjunct reaches operators below an aggregate only through the group-key predicate pushdown. A moved conjunct that may raise an error SHALL follow the requirement "Only error-free conjuncts move". Moving a conjunct SHALL preserve results under "Optimization preserves results", and the trace SHALL record each moved conjunct.
 
 #### Scenario: Predicate over a plain carried value
 - **WHEN** `MATCH (a:Person) WITH a.ID AS id WHERE id = 1 RETURN id` is optimized with the default passes
@@ -132,3 +132,35 @@ By default, cost-based join-order enumeration SHALL offer exactly the transition
 #### Scenario: An added transition is guarded
 - **WHEN** a change offers a transition that native does not offer
 - **THEN** its design records measurements of the plans the transition changes, and every recorded workload shape's chosen plan still costs no more than native's recorded plan and is no slower in measured time
+
+### Requirement: Filter pushdown
+The optimizer SHALL push each filter down through filters, cross products, and extensions to the lowest operator whose output scope evaluates it. Filters re-applied above one operator SHALL be applied one at a time: each next filter is, among the conjuncts that the requirement "Only error-free conjuncts move" lets apply next, the one with the lowest estimated output cardinality. Ties, and every choice when statistics are missing, SHALL keep native order: equalities first, then the others, each in top-down plan order, with the first applied lowest.
+
+#### Scenario: Filter reaches its scan
+- **WHEN** a plan applies a filter on `pl.name` above an extension
+- **THEN** after pushdown the filter sits directly above the scan of `pl`
+
+#### Scenario: Tied filters keep native order
+- **WHEN** benchmark query 20's two non-equality filters on `c` are re-applied, with statistics or without them
+- **THEN** `c.length > 1000`, the upper filter of the planner's chain, is applied first, below the `CONTAINS` filter, and results are unchanged
+
+#### Scenario: Filter order by selectivity
+- **WHEN** benchmark query 21's two filters on `p2` are re-applied with statistics where `lastName` has more distinct values than `firstName`
+- **THEN** the `lastName` filter is applied first, and results are unchanged
+
+## ADDED Requirements
+
+### Requirement: Only error-free conjuncts move
+Every chain of filters SHALL have a reference order: the order in which the plan, before optimization, applies its conjuncts, lowest first; for the conjuncts of one `WHERE` placed at one operator it is their bound order. A conjunct whose definition cannot fail, because every function it calls is declared error-free, MAY be reordered, pushed into scans and extends, fused into generated stages and pushed through deterministic projections without regard to the reference order. A conjunct that may raise an error SHALL raise only at rows where every conjunct that precedes it in the reference order and is evaluable in its operator's output scope holds (a backend MAY compute it elsewhere when a failure there is discarded); under that condition it MAY be pushed down, owned by a scan or an extend, and fused with those predecessors into one stage. Estimates, costs and tie-breaks SHALL order only the conjuncts this requirement leaves free. Native `v0.22.1` is not an oracle here: it answers `WHERE t.x <> 0 AND 10 / t.x > 1` only because it applies each `AND` conjunct as a separate filter, and fails `WHERE t.x = 0 OR 10 / t.x > 1` (upstream issue LadybugDB/ladybug#1660); both succeed under this requirement and short-circuit `OR` (design D2.3 of change 135.15).
+
+#### Scenario: A guard written first applies first
+- **WHEN** `MATCH (a:F) WHERE a.y <> 0 AND a.x / a.y = 2 RETURN a.x` is optimized with statistics or without them, over rows that include `a.y = 0`
+- **THEN** the division applies after `a.y <> 0`, although it is an equality, and the query returns its rows without an error
+
+#### Scenario: An error-free conjunct moves ahead of one that may raise
+- **WHEN** `MATCH (a:F) WHERE a.x / a.y = 2 AND a.id = 7 RETURN a.x` is optimized with statistics that estimate `a.id = 7` to keep fewer rows
+- **THEN** `a.id = 7` applies first, the division is evaluated only at the rows it keeps, and the rows returned equal those of the reference order
+
+#### Scenario: Conjuncts that may raise keep their written order
+- **WHEN** `MATCH (a:F) WHERE 10 / a.x > 1 AND 10 / a.y > 1 RETURN a.x` is optimized with statistics that estimate the second conjunct to keep fewer rows
+- **THEN** `10 / a.x > 1` applies first and `10 / a.y > 1` is evaluated only at the rows it keeps

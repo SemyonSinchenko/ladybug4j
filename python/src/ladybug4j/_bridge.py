@@ -158,6 +158,11 @@ def _client_exception():
     return jpype.JClass("io.github.semyonsinchenko.ladybug4j.main.client.ClientException")
 
 
+def default_codegen_mode() -> str:
+    """The Java name of the engine's default codegen mode, such as ``INTERPRETED``."""
+    return str(call(lambda: _client_session().defaultCodegenMode()))
+
+
 def open_session(path: str, memory_budget: int, threads: int, codegen: str) -> Session:
     """Opens ``path`` with the data budget in bytes, a worker count (0 for the engine
     default), and a Java codegen mode name such as ``EAGER``."""

@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.testing.TestVectors;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
@@ -85,14 +86,16 @@ class BooleanKernelsTest {
   }
 
   @Test
-  void orEvaluatesBothOperands() {
-    // true OR (1 / 0 = 1): native evaluates both children, so the division fails.
+  void trueOrSkipsAFailingRightOperand() {
+    // true OR (1 / 0 = 1): the true left decides the row, so the division is not evaluated there;
+    // native evaluates both children and fails (change 135.15, D2).
     try (Batch batch = new Batch()) {
-      int chunk = batch.addChunk(1);
+      int chunk = batch.addChunk(2);
       var state = batch.chunk(chunk).state();
-      batch.add(chunk, TestVectors.bools(state, batch.governor, batch.scope, new Boolean[] {true}));
-      batch.add(chunk, TestVectors.int64(state, batch.governor, batch.scope, new Long[] {0L}));
-      batch.chunk(chunk).selectAll(1);
+      batch.add(
+          chunk, TestVectors.bools(state, batch.governor, batch.scope, new Boolean[] {true, null}));
+      batch.add(chunk, TestVectors.int64(state, batch.governor, batch.scope, new Long[] {0L, 1L}));
+      batch.chunk(chunk).selectAll(2);
       ExpressionEvaluator or =
           batch.evaluator(
               call(
@@ -105,9 +108,106 @@ class BooleanKernelsTest {
                           literal(LogicalTypeId.INT64, 1L),
                           ref(LogicalTypeId.INT64, chunk, 1)),
                       literal(LogicalTypeId.INT64, 1L))));
-      assertEquals(
-          "Runtime exception: Divide by zero.",
-          assertThrows(ExpressionEvaluationException.class, or::evaluate).nativeMessage());
+      or.evaluate();
+      assertEquals(true, FixtureVectors.truth(or.resultVector(), 0));
+      assertEquals(true, FixtureVectors.truth(or.resultVector(), 1));
+    }
+  }
+
+  @Test
+  void andEvaluatesItsFallibleRightOperandOnTrueAndNullRowsInEverySelectionForm() {
+    // Left false at rows 1 and 2, null at row 3, true at rows 0, 4 and 5; the right fails to
+    // convert a date at rows 1, 3 and 5, so the first needed failure is row 3.
+    Boolean[] left = {true, false, false, null, true, true};
+    String[] dates = {"2020-01-01", "bad-1", "2020-01-02", "bad-3", "2020-01-03", "bad-5"};
+    for (SelectionForm form : SelectionForm.values()) {
+      try (Batch batch = new Batch()) {
+        int chunk = batch.addChunk(left.length);
+        var state = batch.chunk(chunk).state();
+        batch.add(chunk, TestVectors.bools(state, batch.governor, batch.scope, left));
+        batch.add(chunk, TestVectors.strings(state, batch.governor, batch.scope, dates));
+        batch.select(chunk, form, new int[] {0, 1, 2, 3, 4, 5}, left.length);
+        ExpressionEvaluator and =
+            batch.evaluator(
+                call(
+                    "AND",
+                    ref(LogicalTypeId.BOOL, chunk, 0),
+                    call(
+                        "EQUALS",
+                        call("TO_DATE", ref(LogicalTypeId.STRING, chunk, 1)),
+                        literal(LogicalTypeId.DATE, 0))));
+        ExpressionEvaluationException failure =
+            assertThrows(ExpressionEvaluationException.class, and::evaluate, form.name());
+        assertEquals(3, failure.row(), form.name());
+        assertTrue(failure.nativeMessage().contains("\"bad-3\""), failure.nativeMessage());
+        assertEquals(0, and.resultVector().count());
+        assertEquals(left.length, batch.chunk(chunk).state().selection().selectedCount());
+      }
+    }
+  }
+
+  @Test
+  void aFalseOrNullLeftLeavesTheFallibleRightOperandUnevaluatedInEverySelectionForm() {
+    // The right fails only at the rows where the left is false (AND) or true (OR).
+    Boolean[] left = {false, true, null, false, true};
+    String[] dates = {"bad-0", "2020-01-01", "1970-01-01", "bad-3", "1970-01-01"};
+    Boolean[] andExpected = {false, false, null, false, true};
+    for (SelectionForm form : SelectionForm.values()) {
+      for (String name : List.of("AND", "OR")) {
+        String[] input = dates.clone();
+        if (name.equals("OR")) {
+          input = new String[] {"1970-01-01", "bad-1", "2020-01-01", "1970-01-01", "bad-4"};
+        }
+        try (Batch batch = new Batch()) {
+          int chunk = batch.addChunk(left.length);
+          var state = batch.chunk(chunk).state();
+          batch.add(chunk, TestVectors.bools(state, batch.governor, batch.scope, left));
+          batch.add(chunk, TestVectors.strings(state, batch.governor, batch.scope, input));
+          int[] positions = {0, 1, 2, 3, 4};
+          batch.select(chunk, form, positions, left.length);
+          ExpressionEvaluator evaluator =
+              batch.evaluator(
+                  call(
+                      name,
+                      ref(LogicalTypeId.BOOL, chunk, 0),
+                      call(
+                          "EQUALS",
+                          call("TO_DATE", ref(LogicalTypeId.STRING, chunk, 1)),
+                          literal(LogicalTypeId.DATE, 0))));
+          evaluator.evaluate();
+          Boolean[] actual = new Boolean[left.length];
+          for (int row = 0; row < left.length; row++) {
+            actual[row] = FixtureVectors.truth(evaluator.resultVector(), row);
+          }
+          Boolean[] expected =
+              name.equals("AND") ? andExpected : new Boolean[] {true, true, null, true, true};
+          assertArrayEquals(expected, actual, form + " " + name);
+          // Filtering keeps exactly the true rows, and the selection is restored before that.
+          ExpressionEvaluator filter =
+              batch.evaluator(
+                  call(
+                      name,
+                      ref(LogicalTypeId.BOOL, chunk, 0),
+                      call(
+                          "EQUALS",
+                          call("TO_DATE", ref(LogicalTypeId.STRING, chunk, 1)),
+                          literal(LogicalTypeId.DATE, 0))));
+          filter.select(batch.chunk(chunk));
+          Set<Integer> kept = new HashSet<>();
+          SelectionCursor cursor = new SelectionCursor();
+          cursor.reset(batch.chunk(chunk).state().selection());
+          for (int position = cursor.next(); position >= 0; position = cursor.next()) {
+            kept.add(position);
+          }
+          Set<Integer> wanted = new HashSet<>();
+          for (int row = 0; row < expected.length; row++) {
+            if (Boolean.TRUE.equals(expected[row])) {
+              wanted.add(row);
+            }
+          }
+          assertEquals(wanted, kept, form + " " + name);
+        }
+      }
     }
   }
 
@@ -220,7 +320,7 @@ class BooleanKernelsTest {
   }
 
   @Test
-  void aRightSideErrorSurfacesEvenWhenTheLeftSideIsFalse() {
+  void aFalseLeftSideSkipsAFailingRightSide() {
     try (Batch batch = new Batch()) {
       int chunk = batch.addChunk(4);
       batch.add(
@@ -234,6 +334,31 @@ class BooleanKernelsTest {
                   "AND",
                   call(
                       "EQUALS", literal(LogicalTypeId.INT64, 1L), literal(LogicalTypeId.INT64, 2L)),
+                  call(
+                      "EQUALS",
+                      call("TO_DATE", ref(LogicalTypeId.STRING, chunk, 0)),
+                      literal(LogicalTypeId.DATE, 0))));
+      and.evaluate();
+      assertEquals(false, FixtureVectors.truth(and.resultVector(), 0));
+      assertEquals(false, FixtureVectors.truth(and.resultVector(), 1));
+    }
+  }
+
+  @Test
+  void aTrueLeftSideStillSurfacesTheRightSideErrorWithItsSource() {
+    try (Batch batch = new Batch()) {
+      int chunk = batch.addChunk(4);
+      batch.add(
+          chunk,
+          TestVectors.strings(
+              batch.chunk(chunk).state(), batch.governor, batch.scope, "2020-01-01", "1990-13-01"));
+      batch.chunk(chunk).selectAll(2);
+      ExpressionEvaluator and =
+          batch.evaluator(
+              call(
+                  "AND",
+                  call(
+                      "EQUALS", literal(LogicalTypeId.INT64, 1L), literal(LogicalTypeId.INT64, 1L)),
                   call(
                       "EQUALS",
                       call("TO_DATE", ref(LogicalTypeId.STRING, chunk, 0)),

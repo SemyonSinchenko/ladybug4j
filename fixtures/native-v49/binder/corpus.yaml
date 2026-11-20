@@ -2042,9 +2042,10 @@
   intent: bound
   query: "MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN 1 ELSE 0 END, 5, 'x'"
 - id: case-null-when-simple
-  intent: unsupported
+  intent: beyond-native
+  native-failure: defect
   query: "MATCH (p:Person) RETURN CASE p.ID WHEN NULL THEN 'n' ELSE 'e' END"
-  feature: LBJ-binder-unsupported-expressions
+  note: "native rewrites the null WHEN as IS_NULL(NULL), true on every row (upstream PR #1554); Ladybug4j matches nothing (change 135.15, N1)"
 - id: case-null-when-searched
   intent: bound
   query: "MATCH (p:Person) RETURN CASE WHEN NULL THEN 'n' ELSE 'e' END, CASE WHEN NULL THEN 1 WHEN p.ID > 1 THEN 2 END"

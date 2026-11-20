@@ -213,7 +213,7 @@ The package SHALL offer `Database(path, *, threads=None, codegen=None)` with `me
 - **THEN** the result holds the row for `ID` 42, while `None` and an empty mapping run a query without parameters as before
 
 ### Requirement: Database engine options
-`Database` SHALL accept the keyword options `threads` and `codegen`. `threads` SHALL be a positive worker count, by default the engine default. `codegen` SHALL be one of `interpreted`, `eager`, `tiered`, and `verify`, by default `interpreted`, where `verify` is eager compilation with scalar verification. Invalid values SHALL fail with `LBJ-python-invalid-argument` before anything is opened.
+`Database` SHALL accept the keyword options `threads` and `codegen`. `threads` SHALL be a positive worker count, by default the engine default. `codegen` SHALL be one of `interpreted`, `eager`, `tiered`, `adaptive`, and `verify`, by default the engine's default mode (today `interpreted`), where `adaptive` compiles a query part in the background once it has run, and `verify` is eager compilation with scalar verification. Invalid values SHALL fail with `LBJ-python-invalid-argument` before anything is opened.
 
 #### Scenario: Options reach the engine
 - **WHEN** a database is opened with `threads=2` and `codegen="interpreted"`
@@ -221,7 +221,11 @@ The package SHALL offer `Database(path, *, threads=None, codegen=None)` with `me
 
 #### Scenario: Default codegen mode
 - **WHEN** a database is opened without the `codegen` option
-- **THEN** its queries run without compiled stages, as with `codegen="interpreted"`
+- **THEN** its queries run in the engine's default mode, today without compiled stages, as with `codegen="interpreted"`
+
+#### Scenario: Adaptive codegen mode
+- **WHEN** a database is opened with `codegen="adaptive"`
+- **THEN** opening succeeds and its queries run in the engine's adaptive mode
 
 #### Scenario: Invalid codegen mode
 - **WHEN** a database is opened with `codegen="fast"`

@@ -17,9 +17,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Scan predicates (change 126): error-free conjuncts of the filters directly above a node scan run
- * inside the scan, fixed-width ones first, and the results equal the same filters applied over the
- * unfiltered scan in every codegen mode.
+ * Scan predicates (change 126): conjuncts of the filters directly above a node scan run inside the
+ * scan, fixed-width ones first, a conjunct that may raise behind the conjuncts applied before it
+ * (change 135.15), and the results equal the same filters applied over the unfiltered scan in every
+ * codegen mode.
  */
 class ScanPredicatesTest {
 
@@ -99,43 +100,42 @@ class ScanPredicatesTest {
 
   @Test
   @Timeout(120)
-  void aFilterThatMayRaiseBlocksTheLaterPredicates() {
-    // The division raises (divide by zero) for every comment with a length; `c.length < 0`
-    // drops every row. Below the division, the length test would hide its error, so it may become
-    // a scan predicate only when the planner applies it first, and then no row reaches the
-    // division.
+  void aConjunctThatMayRaiseRunsBehindItsGuardInTheScan() {
+    // Change 135.15: the division divides by zero for every comment with a length, but the guard
+    // written before it, `c.length < 0`, keeps no row. The scan may take both conjuncts; the
+    // division then runs only behind the guard, so no row raises, in every mode.
     String query =
-        "MATCH (c:Comment) WHERE 100 / (c.length - c.length) > 1 AND c.length < 0"
+        "MATCH (c:Comment) WHERE c.length < 0 AND 100 / (c.length - c.length) > 1"
             + " RETURN count(*)";
+    for (CodegenOptions.Mode mode : CodegenOptions.Mode.values()) {
+      try (Database database =
+              Database.open(
+                  database(),
+                  DatabaseOptions.defaults()
+                      .withCodegen(CodegenOptions.defaults().withMode(mode)));
+          Connection connection = database.connect()) {
+        PreparedStatement statement = connection.prepare(query);
+        String scan = scanLine(statement);
+        assertTrue(scan.contains("scanPredicates=["), scan);
+        try (QueryResults.Rows rows = QueryResults.materialize(connection.execute(statement))) {
+          assertEquals(0, rows.getLong(0, 0), query + " in " + mode);
+        }
+      }
+    }
+  }
+
+  @Test
+  @Timeout(120)
+  void aConjunctThatMayRaiseWithoutAGuardStillFails() {
+    // Alone, the division is needed at every row: the query fails whether or not the scan takes
+    // it. (With an error-free conjunct after it, the planner may apply that one first and succeed.)
+    String query = "MATCH (c:Comment) WHERE 100 / (c.length - c.length) > 1 RETURN count(*)";
     try (Database database = Database.open(database(), DatabaseOptions.defaults());
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(query);
-      String explain = statement.explain();
-      // EXPLAIN lists a pipeline from its sink to its source: the filter applied first is last.
-      int castLine = -1;
-      int lengthLine = -1;
-      String[] lines = explain.split("\n");
-      for (int i = 0; i < lines.length; i++) {
-        if (lines[i].contains(" FILTER ")) {
-          castLine = lines[i].contains("DIVIDE") || lines[i].contains("/") ? i : castLine;
-          lengthLine = lines[i].contains("LESS_THAN") ? i : lengthLine;
-        }
-      }
-      assertTrue(castLine >= 0 && lengthLine >= 0, explain);
-      boolean castFirst = castLine > lengthLine;
-      String scan = scanLine(statement);
-      assertFalse(scan.contains("DIVIDE"), "a division is no scan predicate: " + scan);
-      if (castFirst) {
-        assertFalse(
-            scan.contains("scanPredicates"), "the division blocks the length test: " + scan);
-        assertThrows(
-            RuntimeException.class,
-            () -> QueryResults.materialize(connection.execute(statement)).close());
-      } else {
-        try (QueryResults.Rows rows = QueryResults.materialize(connection.execute(statement))) {
-          assertEquals(0, rows.getLong(0, 0));
-        }
-      }
+      assertThrows(
+          RuntimeException.class,
+          () -> QueryResults.materialize(connection.execute(statement)).close());
     }
   }
 }

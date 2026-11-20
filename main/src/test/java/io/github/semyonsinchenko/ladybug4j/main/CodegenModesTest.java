@@ -463,10 +463,11 @@ class CodegenModesTest {
   @Test
   @Timeout(180)
   void cancellingTheOnlyWaiterDropsTheQueuedCompile() throws Exception {
-    // `p.ID + 1` may overflow, so the conjunct stays a filter (no scan predicate, change 126) and
-    // every batch reaches its region.
+    // A scan predicate never reads a CASE, so the conjunct stays a filter (change 126) and every
+    // batch reaches its region.
     String containsQuery =
-        "MATCH (p:Person) WHERE p.firstName CONTAINS \"a\" OR p.ID + 1 < 0 RETURN p.ID";
+        "MATCH (p:Person) WHERE CASE WHEN p.firstName CONTAINS \"a\" THEN true"
+            + " ELSE p.ID + 1 < 0 END RETURN p.ID";
     CodegenOptions options = adaptive(1).withCompileThreads(1).withCompileQueueCapacity(2);
     try (Database database = openMidScale(options, 1);
         Connection first = database.connect();

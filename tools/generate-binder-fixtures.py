@@ -69,9 +69,9 @@ PREFIXES = {
 }
 # A native exception without a class prefix (plain `common::Exception`).
 PLAIN_ERROR = "plain-error"
-# A query native fails on (native-failure) that Ladybug4j binds on purpose: an internal native
-# failure, or a binder error for a deliberate extension such as COUNT over DECIMAL (change 123, I3);
-# unit tests pin its result.
+# A query on which Ladybug4j departs from native on purpose (native-failure): an internal native
+# failure, a binder error for a deliberate extension such as COUNT over DECIMAL (change 123, I3), or
+# a native defect, a query native answers wrongly (change 135.15, N1); unit tests pin its result.
 BEYOND_NATIVE = "beyond-native"
 INTENTS = {"bound", "unsupported", BEYOND_NATIVE, PLAIN_ERROR, *PREFIXES.values()}
 FIELDS = {
@@ -152,6 +152,8 @@ NATIVE_FAILURES = {
     "internal-error": "runtime-error",
     "assertion": PLAIN_ERROR,
     "binder-error": "binder-error",
+    # Native binds and answers the query, with a result that is a native defect.
+    "defect": "bound",
 }
 # The message prefix of a failed native assertion (UNREACHABLE_CODE, DASSERT).
 ASSERTION_PREFIX = "Assertion failed in file "

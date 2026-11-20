@@ -272,13 +272,15 @@ class BooleanArithmeticCaseBindingTest {
   }
 
   @Test
-  void nullWhenValueIsRejected() {
-    UnsupportedFeatureException failure =
-        assertThrows(
-            UnsupportedFeatureException.class,
-            () -> bind("MATCH (p:Person) RETURN CASE p.ID WHEN NULL THEN 'n' ELSE 'e' END"));
-    assertEquals("LBJ-binder-unsupported-expressions", failure.diagnosticId());
-    assertTrue(failure.getMessage().contains("null WHEN value NULL"), failure.getMessage());
+  void nullWhenValueMatchesNothing() {
+    BoundRegularQuery query =
+        bind("MATCH (p:Person) RETURN CASE p.ID WHEN NULL THEN 'n' ELSE 'e' END");
+    // Native names the column after its IS_NULL(NULL) rewrite; this one renders the EQUALS.
+    assertEquals(List.of("CASE WHEN EQUALS(p.ID,) THEN n ELSE e:STRING"), columns(query));
+    CaseExpression caseExpression = assertInstanceOf(CaseExpression.class, items(query).get(0));
+    BoundExpression when = caseExpression.alternatives().getFirst().when();
+    assertEquals(ExpressionType.EQUALS, when.expressionType());
+    assertEquals(LogicalTypeId.INT64, when.children().get(1).type().id());
   }
 
   @Test

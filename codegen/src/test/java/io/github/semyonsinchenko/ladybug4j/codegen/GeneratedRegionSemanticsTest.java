@@ -239,31 +239,119 @@ class GeneratedRegionSemanticsTest {
     }
   }
 
+  /** {@code DATE(a) < DATE(flat)}: the unflat conversion is numbered before the flat prelude. */
+  private static ExpressionStageRegion unflatThenFlatDates() {
+    return region(
+        Set.of(1),
+        filter(
+            1,
+            call(
+                "LESS_THAN",
+                call("DATE", ref(LogicalTypeId.STRING, 0, 0)),
+                call("DATE", ref(LogicalTypeId.STRING, 1, 0))),
+            0));
+  }
+
   @Test
   void aFlatFalliblePreludeDoesNotWinOverALowerUnflatNode() {
-    ExpressionStageRegion region =
-        region(
-            Set.of(1),
-            filter(
-                1,
-                call(
-                    "AND",
-                    call(
-                        "LESS_THAN",
-                        call("DATE", ref(LogicalTypeId.STRING, 0, 0)),
-                        ref(LogicalTypeId.DATE, 0, 2)),
-                    call(
-                        "LESS_THAN",
-                        call("DATE", ref(LogicalTypeId.STRING, 1, 0)),
-                        ref(LogicalTypeId.DATE, 0, 2))),
-                0));
     for (SelectionForm form : SelectionForm.values()) {
-      assertSameFirstError(region, twoDateBatch(300, new int[] {9}, new int[0], form, true));
+      assertSameFirstError(
+          unflatThenFlatDates(), twoDateBatch(300, new int[] {9}, new int[0], form, true));
     }
   }
 
   @Test
   void aFlatFalliblePreludeFailsAtItsOwnRowWhenItIsTheOnlyFailure() {
+    for (SelectionForm form : SelectionForm.values()) {
+      assertSameFirstError(
+          unflatThenFlatDates(), twoDateBatch(300, new int[0], new int[0], form, true));
+    }
+  }
+
+  /** {@code name(DATE(a) <op> d, DATE(b) < d)} as one filter over chunk 0. */
+  private static ExpressionStageRegion shortCircuit(String name, String leftComparison) {
+    return region(
+        Set.of(1),
+        filter(
+            1,
+            call(
+                name,
+                call(
+                    leftComparison,
+                    call("DATE", ref(LogicalTypeId.STRING, 0, 0)),
+                    ref(LogicalTypeId.DATE, 0, 2)),
+                call(
+                    "LESS_THAN",
+                    call("DATE", ref(LogicalTypeId.STRING, 0, 1)),
+                    ref(LogicalTypeId.DATE, 0, 2))),
+            0));
+  }
+
+  @Test
+  void aDecidingLeftOperandShieldsTheFallibleRightOperandOfAFusedAndOrOr() {
+    // Every valid date lies after the DATE column, so DATE(a) < d is false and DATE(a) > d true:
+    // AND and OR decide every row by the left operand, and the bad right dates are never parsed.
+    for (SelectionForm form : SelectionForm.values()) {
+      for (String[] shape : new String[][] {{"AND", "LESS_THAN"}, {"OR", "GREATER_THAN"}}) {
+        ExpressionStageRegion region = shortCircuit(shape[0], shape[1]);
+        RegionHarness.Spec spec =
+            new RegionHarness.Spec(
+                region,
+                DATE_CHUNKS,
+                List.of(twoDateBatch(300, new int[0], new int[] {2, 9}, form, false)),
+                List.of());
+        RegionCompilation compiled = TestStages.compile(region);
+        for (int threads : new int[] {1, 4}) {
+          RegionHarness.Run scalar = RegionHarness.run(spec, StageBindings.NONE, threads);
+          RegionHarness.Run generated = RegionHarness.run(spec, TestStages.bind(compiled), threads);
+          assertNull(scalar.failure(), () -> shape[0] + " " + form + ": " + scalar.failure());
+          assertNull(generated.failure(), () -> shape[0] + " " + form + ": " + generated.failure());
+          assertEquals(scalar.snapshots(), generated.snapshots(), shape[0] + " " + form);
+        }
+      }
+    }
+  }
+
+  @Test
+  void anUndecidingLeftOperandLetsTheFusedRightOperandFailAtItsLowestNeededRow() {
+    // DATE(a) > d is true wherever a parses, so AND needs its right operand at every row; the
+    // left fails at row 9, the right at rows 2 and 5, and the right's row 2 is the first error.
+    for (SelectionForm form : SelectionForm.values()) {
+      assertSameFirstError(
+          shortCircuit("AND", "GREATER_THAN"),
+          twoDateBatch(300, new int[] {9}, new int[] {2, 5}, form, false));
+    }
+  }
+
+  @Test
+  void aFallibleFlatLeftOperandIsGeneratedAndFailsAtItsOwnRow() {
+    ExpressionStageRegion region =
+        region(
+            Set.of(1),
+            filter(
+                1,
+                call(
+                    "AND",
+                    call(
+                        "LESS_THAN",
+                        call("DATE", ref(LogicalTypeId.STRING, 1, 0)),
+                        ref(LogicalTypeId.DATE, 0, 2)),
+                    call(
+                        "LESS_THAN",
+                        call("DATE", ref(LogicalTypeId.STRING, 0, 0)),
+                        ref(LogicalTypeId.DATE, 0, 2))),
+                0));
+    for (SelectionForm form : SelectionForm.values()) {
+      // The flat conversion fails, and the left operand runs over every row of the AND.
+      assertSameFirstError(region, twoDateBatch(300, new int[] {9}, new int[0], form, true));
+      // A null flat date leaves every row undecided, so the right operand fails at row 9.
+      assertSameFirstError(region, twoDateBatch(300, new int[] {9}, new int[0], form, false));
+    }
+  }
+
+  @Test
+  void aFallibleFlatRightOperandStaysScalarAndIsSkippedWhereTheLeftDecides() {
+    // A flat node runs once per batch in a generated stage, outside the rows that need it.
     ExpressionStageRegion region =
         region(
             Set.of(1),
@@ -280,8 +368,20 @@ class GeneratedRegionSemanticsTest {
                         call("DATE", ref(LogicalTypeId.STRING, 1, 0)),
                         ref(LogicalTypeId.DATE, 0, 2))),
                 0));
+    AssertionError notGenerated =
+        org.junit.jupiter.api.Assertions.assertThrows(
+            AssertionError.class, () -> TestStages.compile(region));
+    org.junit.jupiter.api.Assertions.assertTrue(
+        notGenerated.getMessage().contains("CASE branch can fail outside the rows it produces"),
+        notGenerated.getMessage());
     for (SelectionForm form : SelectionForm.values()) {
-      assertSameFirstError(region, twoDateBatch(300, new int[0], new int[0], form, true));
+      RegionHarness.Spec decided =
+          new RegionHarness.Spec(
+              region,
+              DATE_CHUNKS,
+              List.of(twoDateBatch(300, new int[0], new int[0], form, true)),
+              List.of());
+      assertNull(RegionHarness.run(decided, StageBindings.NONE, 1).failure(), form.name());
     }
   }
 

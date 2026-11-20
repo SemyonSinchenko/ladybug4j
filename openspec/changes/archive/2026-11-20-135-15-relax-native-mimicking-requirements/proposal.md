@@ -57,8 +57,14 @@ the corpus intent `beyond-native`.
   - all backends report the same error, and which of several failing rows is reported is not a
     native contract;
   - native message text stays;
-  - the planner may reorder conjuncts and give scans and extends predicates that may raise, as long
-    as no query that native answers fails.
+  - only error-free conjuncts move: the planner may reorder them by estimate and push them anywhere;
+    a conjunct that may raise stays behind the conjuncts written before it, and may then be owned by
+    scans and extends and fused into their kernels. Native is inconsistent here and not an oracle:
+    `WHERE t.x <> 0 AND 10 / t.x > 1` works, `WHERE t.x = 0 OR 10 / t.x > 1` fails (upstream issue
+    LadybugDB/ladybug#1660);
+  - the rules constrain only which errors are raised, not where a backend computes: a fallible
+    operation may run speculatively at unneeded rows when a failure there is discarded, so fused
+    stages can stay dense.
 - **Native defects:**
   - a null `WHEN` in a simple `CASE` matches nothing;
   - floating `MIN`/`MAX` use the order-by total order and no longer depend on input order;

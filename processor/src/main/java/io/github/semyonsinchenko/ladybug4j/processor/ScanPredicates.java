@@ -10,13 +10,15 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The scan predicates of one node or relationship scan (change 126): error-free conjuncts of the
- * filters directly above the scan, in evaluation order. Predicates over fixed-width slots only run
- * first. Within that class they run in ascending estimated pass fraction (change 135.8), with the
- * members of one range group adjacent at the group's position; ties, and candidates without an
- * estimate, keep application order. Every order gives the same rows and errors, since the conjuncts
- * are error-free. A predicate that reads a slot of a nested or ID layout is not taken, as the
- * storage scan decodes read slots twice when some rows fail.
+ * The scan predicates of one node or relationship scan (change 126): conjuncts of the filters
+ * directly above the scan, in evaluation order. Predicates over fixed-width slots only run first.
+ * Within that class they run in ascending estimated pass fraction (change 135.8), with the members
+ * of one range group adjacent at the group's position; ties, and candidates without an estimate,
+ * keep application order. A conjunct that may raise is taken only when every candidate before it in
+ * application order is taken, and runs after all of them (requirement "Scan predicates keep
+ * conjuncts that may raise behind their guards", change 135.15), so every order gives the rows and
+ * errors of the filters alone. A predicate that reads a slot of a nested or ID layout is not taken,
+ * as the storage scan decodes read slots twice when some rows fail.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); {@link #newFilter} creates the
  * worker-local filter.
@@ -58,6 +60,7 @@ final class ScanPredicates {
     List<Candidate> taken = new ArrayList<>();
     Map<Candidate, Integer> application = new IdentityHashMap<>();
     Map<Integer, Integer> groupPosition = new HashMap<>();
+    boolean allTaken = true;
     for (Candidate candidate : candidates) {
       application.put(candidate, application.size());
       if (candidate.rangeGroup() >= 0) {
@@ -67,8 +70,11 @@ final class ScanPredicates {
       for (int slot : candidate.slots()) {
         scalar &= layouts.get(slot) != null && scalar(layouts.get(slot));
       }
-      if (scalar) {
+      boolean guarded = allTaken || !ExpressionDescription.mayRaise(candidate.expression());
+      if (scalar && guarded) {
         taken.add(candidate);
+      } else {
+        allTaken = false;
       }
     }
     taken.sort(
@@ -82,6 +88,7 @@ final class ScanPredicates {
                         ? groupPosition.get(candidate.rangeGroup())
                         : application.get(candidate))
             .thenComparingInt(application::get));
+    taken = behindGuards(taken, application);
     boolean[] reads = new boolean[layouts.size()];
     for (Candidate candidate : taken) {
       for (int slot : candidate.slots()) {
@@ -89,6 +96,47 @@ final class ScanPredicates {
       }
     }
     return taken.isEmpty() ? NONE : new ScanPredicates(taken, reads);
+  }
+
+  /**
+   * {@code preferred} with every conjunct that may raise moved behind the candidates before it in
+   * application order: the next predicate is always the first preferred one that is error-free or
+   * whose application-order predecessors all run already.
+   */
+  private static List<Candidate> behindGuards(
+      List<Candidate> preferred, Map<Candidate, Integer> application) {
+    List<Candidate> pending = new ArrayList<>(preferred);
+    List<Candidate> ordered = new ArrayList<>(preferred.size());
+    while (!pending.isEmpty()) {
+      int next = 0;
+      while (!mayRunNext(pending.get(next), pending, application)) {
+        next++;
+      }
+      ordered.add(pending.remove(next));
+    }
+    return ordered;
+  }
+
+  private static boolean mayRunNext(
+      Candidate candidate, List<Candidate> pending, Map<Candidate, Integer> application) {
+    if (!ExpressionDescription.mayRaise(candidate.expression())) {
+      return true;
+    }
+    for (Candidate other : pending) {
+      if (application.get(other) < application.get(candidate)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** The product of the predicates' estimated pass fractions, or NaN when one has none. */
+  double passFraction() {
+    double fraction = 1.0;
+    for (Candidate candidate : ordered) {
+      fraction *= candidate.passFraction();
+    }
+    return fraction;
   }
 
   boolean isEmpty() {
@@ -102,7 +150,7 @@ final class ScanPredicates {
 
   /**
    * The EXPLAIN suffix: empty without predicates; {@code label} names them ({@code scanPredicates}
-   * on node scans, whose filters still apply them, {@code predicates} on extends, which own them).
+   * on node scans whose filters still apply them, {@code predicates} on scans that own them).
    */
   String describe(String label) {
     if (ordered.isEmpty()) {

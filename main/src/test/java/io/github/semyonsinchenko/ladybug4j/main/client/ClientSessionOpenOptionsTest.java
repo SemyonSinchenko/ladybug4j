@@ -107,6 +107,15 @@ class ClientSessionOpenOptionsTest {
   }
 
   @Test
+  void theDefaultModeNameIsTheEngineDefaultAndOpens() {
+    String mode = ClientSession.defaultCodegenMode();
+    assertEquals(CodegenOptions.defaults().mode().name(), mode);
+    try (ClientSession session = ClientSession.open(benchmark(), 256 * MIB, 1, mode)) {
+      assertEquals(CodegenOptions.defaults().mode(), session.database().options().codegen().mode());
+    }
+  }
+
+  @Test
   void eagerAndTieredKeepVerificationOff() {
     for (String mode : List.of("EAGER", "TIERED")) {
       try (ClientSession session = ClientSession.open(benchmark(), 256 * MIB, 1, mode)) {

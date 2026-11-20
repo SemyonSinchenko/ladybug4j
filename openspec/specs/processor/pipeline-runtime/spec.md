@@ -7,7 +7,7 @@ Executes optimized read-only logical plans as native-shaped physical operators g
 ## Requirements
 
 ### Requirement: Physical mapping of optimized plans
-The physical mapper SHALL translate every operator of an optimized logical plan to a native `v0.22.1` physical operator counterpart, rooted at a result collector sink. Mapping SHALL be deterministic and SHALL allocate no native memory. A mapped plan is immutable and SHALL be executable more than once.
+The physical mapper SHALL translate every operator of an optimized logical plan to physical operators, rooted at a result collector sink. The physical operators SHALL return the same rows, values, nulls and multiplicities as the logical operators they implement. Where native `v0.22.1` has a physical counterpart, the physical operator SHOULD name it in its explanation; a one-to-one mapping to native physical operators is the default, and a change MAY map an operator to another physical form, recording why in its design. Mapping SHALL be deterministic and SHALL allocate no native memory. A mapped plan is immutable and SHALL be executable more than once.
 
 #### Scenario: Root sink added
 - **WHEN** an optimized plan whose root is not a sink is mapped
@@ -420,7 +420,7 @@ Building result batches SHALL allocate native buffers only when a worker starts 
 - **THEN** the native allocations equal the number of result batches times the buffers per batch, and per-thread heap bytes per pipeline batch stay within the documented shell constant
 
 ### Requirement: Aggregate pipeline cut
-An aggregate SHALL end a child pipeline in its sink. The parent pipeline's source SHALL be the aggregate's result scan, which depends on that child pipeline. A grouped aggregate SHALL map to the native hash-aggregate operators and an ungrouped aggregate to the native simple-aggregate operators, and the explanation SHALL name them.
+An aggregate SHALL end a child pipeline in its sink. The parent pipeline's source SHALL be the aggregate's result scan, which depends on that child pipeline. By default, a grouped aggregate SHALL map to the hash-aggregate operators and an ungrouped aggregate to the simple-aggregate operators, the native `v0.22.1` counterparts; another physical form MAY replace them under the requirement "Physical mapping of optimized plans" when it keeps this pipeline cut. The explanation SHALL name the operators used.
 
 #### Scenario: Grouped aggregate pipelines
 - **WHEN** `MATCH (p:Person) RETURN p.gender, COUNT(*)` is mapped
@@ -468,7 +468,7 @@ A fixed set of distinct queries SHALL have results captured from native `v0.22.1
 - **THEN** none fails, and each result equals its captured native result under the rules above
 
 ### Requirement: Order-by pipeline cut
-An order-by SHALL end a child pipeline in its sink, and the parent pipeline's source SHALL be its result scan, which depends on that child pipeline and runs with one worker. An order-by with a limit SHALL map to the native top-k operators, and one without to the native order-by operators. The explanation SHALL name them and show the native keys, payloads, skip, and limit.
+An order-by SHALL end a child pipeline in its sink, and the parent pipeline's source SHALL be its result scan, which depends on that child pipeline and runs with one worker. By default, an order-by with a limit SHALL map to the top-k operators, and one without to the order-by operators, the native `v0.22.1` counterparts; another physical form MAY replace them under the requirement "Physical mapping of optimized plans" when it keeps this pipeline cut. The explanation SHALL name the operators used and show their keys, payloads, skip, and limit.
 
 #### Scenario: Full-sort pipelines
 - **WHEN** `MATCH (p:Person) RETURN p.ID, p.firstName ORDER BY p.firstName` is mapped
@@ -1057,13 +1057,6 @@ The engine SHALL have exactly one scheduler implementation, a `ThreadPoolExecuto
 #### Scenario: Blocked threads
 - **WHEN** every worker thread of a three-thread scheduler is blocked and more jobs are queued
 - **THEN** no further thread starts, the queued jobs run in submission order once threads free up, and closing the scheduler cancels jobs still queued on the closing thread
-
-### Requirement: Bounded per-bound-node cost of extend
-The work a one-direction extend and the operators above it do per bound node SHALL stay within 8 times native `v0.22.1`'s per-bound-node time on the fan-out ladder, at one worker, for every query kind and degree of the ladder (change 129 measured at most 7.6 times).
-
-#### Scenario: Degree-1 bucket
-- **WHEN** the fan-out ladder's degree-1 count query runs at one worker
-- **THEN** its time per bound node is within 8 times native's
 
 ### Requirement: Operator times only for a profiled execution
 An execution SHALL record every operator's time only when it was started with its profile requested or the JFR operator-morsel event is enabled, as native `v0.22.1` times operators only under `PROFILE`. Without either, no operator SHALL read a clock per batch, its profile time SHALL be zero, and every other profile metric SHALL be recorded as before.

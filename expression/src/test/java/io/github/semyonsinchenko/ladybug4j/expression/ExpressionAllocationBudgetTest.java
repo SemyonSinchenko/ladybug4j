@@ -151,6 +151,19 @@ class ExpressionAllocationBudgetTest {
                   call("GREATER_THAN", INT64, literal(LogicalTypeId.INT64, 3L)),
                   call("CONTAINS", STRING, string("-1"))),
               10,
+              true),
+          // Change 135.15: a right operand that may raise runs over the narrowed selection of the
+          // rows the left leaves undecided; per batch, the operand and result views of TO_DATE and
+          // LESS_THAN, the two operand views read by the short-circuit, and its output view.
+          new Case(
+              "BOOL AND TO_DATE < DATE",
+              call("AND", BOOL, call("LESS_THAN", call("TO_DATE", STRING), DATE)),
+              8,
+              false),
+          new Case(
+              "filter BOOL OR TO_DATE < DATE",
+              call("OR", BOOL, call("LESS_THAN", call("TO_DATE", STRING), DATE)),
+              8,
               true));
 
   @Test

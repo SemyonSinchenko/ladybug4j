@@ -528,6 +528,54 @@ class RewritePassesTest {
     }
   }
 
+  /** The filters of {@code query} applied lowest first, as their rendered predicates. */
+  private static List<String> appliedFilters(String query, Optional<PlannerStatistics> statistics) {
+    BoundStatement statement = PlannerFixtures.bind(query);
+    LogicalPlan plan = Optimizer.optimize(statement, statistics, TestStatistics.SNAPSHOT).plan();
+    List<String> applied = new ArrayList<>();
+    for (Filter filter : all(plan.root(), Filter.class)) {
+      applied.addFirst(filter.predicate().render());
+    }
+    return applied;
+  }
+
+  /** Change 135.15, "Only error-free conjuncts move": a guard written first applies first. */
+  @Test
+  void aGuardWrittenFirstAppliesBeforeTheEqualityItGuards() {
+    PlannerStatistics persons = new StatisticsBuilder().node("Person", 1000).build();
+    for (Optional<PlannerStatistics> statistics :
+        List.of(Optional.of(persons), Optional.<PlannerStatistics>empty())) {
+      List<String> applied =
+          appliedFilters(
+              "MATCH (p:Person) WHERE p.ID <> 0 AND 10 / p.ID = 2 RETURN p.ID", statistics);
+      assertEquals(List.of("NOT_EQUALS(p.ID,0)", "EQUALS(/(10,p.ID),2)"), applied);
+    }
+  }
+
+  @Test
+  void anErrorFreeConjunctMovesAheadOfOneThatMayRaise() {
+    PlannerStatistics persons =
+        new StatisticsBuilder().node("Person", 1000, "firstName", 1000).build();
+    List<String> applied =
+        appliedFilters(
+            "MATCH (p:Person) WHERE 10 / p.ID > 2 AND p.firstName = \"A\" RETURN p.ID",
+            Optional.of(persons));
+    assertEquals(List.of("EQUALS(p.firstName,A)", "GREATER_THAN(/(10,p.ID),2)"), applied);
+  }
+
+  @Test
+  void conjunctsThatMayRaiseKeepTheirWrittenOrder() {
+    PlannerStatistics persons = new StatisticsBuilder().node("Person", 1000).build();
+    for (Optional<PlannerStatistics> statistics :
+        List.of(Optional.of(persons), Optional.<PlannerStatistics>empty())) {
+      // The equality estimates fewer rows and comes first in native order, but was written last.
+      List<String> applied =
+          appliedFilters(
+              "MATCH (p:Person) WHERE 10 / p.ID > 1 AND 100 / p.ID = 3 RETURN p.ID", statistics);
+      assertEquals(List.of("GREATER_THAN(/(10,p.ID),1)", "EQUALS(/(100,p.ID),3)"), applied);
+    }
+  }
+
   @Test
   void anExtensionPropertyComparisonIsHinted() {
     BoundStatement statement =

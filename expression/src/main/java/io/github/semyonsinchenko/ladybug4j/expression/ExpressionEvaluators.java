@@ -90,8 +90,11 @@ public final class ExpressionEvaluators {
             case PATH ->
                 PathExpressionEvaluator.create(function, List.copyOf(children), governor, scope);
             case FUNCTION ->
-                FunctionExpressionEvaluator.create(
-                    function, List.copyOf(children), governor, scope);
+                ExpressionDescription.shortCircuits(function)
+                    ? ShortCircuitEvaluator.create(
+                        function, children.get(0), children.get(1), inputChunks, governor, scope)
+                    : FunctionExpressionEvaluator.create(
+                        function, List.copyOf(children), governor, scope);
             case LITERAL, REFERENCE, CASE_ELSE, LAMBDA_PARAM, LIST_LAMBDA ->
                 throw new IllegalStateException(
                     "a function description has family " + function.family());

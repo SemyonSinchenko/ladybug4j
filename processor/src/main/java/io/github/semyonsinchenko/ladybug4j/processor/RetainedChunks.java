@@ -24,9 +24,12 @@ import java.util.concurrent.locks.ReentrantLock;
  * retained chunk points at execution memory. Idle sets are released by {@link #evict} when the
  * budget needs memory.
  *
- * <p>Lifetime: owned by one prepared statement and released by its owner ({@link #release}); the
- * scope and governor close once no execution holds a set any more. Thread safety: every method
- * takes the cache's lock; {@link #evict}, which may run on any thread, only tries it.
+ * <p>Lifetime: statement-retained ({@code STATEMENT_RETAINED}): owned by one prepared statement and
+ * released by its owner ({@link #release}) when the statement or the database closes, or earlier by
+ * {@link #evict}; the scope and governor close once no execution holds a set any more. A set an
+ * execution takes is execution-global while the execution runs, and each worker's chunks in it are
+ * worker-local. Thread safety: every method takes the cache's lock; {@link #evict}, which may run
+ * on any thread, only tries it.
  */
 public final class RetainedChunks {
 

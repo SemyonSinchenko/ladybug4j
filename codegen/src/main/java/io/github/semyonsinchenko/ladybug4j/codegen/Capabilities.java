@@ -27,8 +27,9 @@ final class Capabilities {
 
   /**
    * A CASE with a fixed-width result is fused: as a branch-free select when no branch node can
-   * fail, else as guarded per-row branches. A fallible flat node in a branch would run once per
-   * batch, outside the rows of its branch, so such a CASE stays scalar.
+   * fail, else as guarded per-row branches. A fallible flat node in a branch after the first WHEN
+   * would run once per batch, outside the rows of its branch, so such a CASE stays scalar; the
+   * first WHEN runs over every row of the CASE, so its flat nodes may fail.
    */
   private static Classification caseClass(StageIR ir, StageIR.Node node) {
     PhysicalTypeId type = node.physicalType();
@@ -48,7 +49,7 @@ final class Capabilities {
     for (int branch = 0; branch < node.inputs().size(); branch++) {
       for (int member : ir.caseBranch(node, branch)) {
         StageIR.Node inner = ir.nodes().get(member);
-        if (inner.fallible() && inner.domain() == StageIR.FLAT) {
+        if (branch > 0 && inner.fallible() && inner.domain() == StageIR.FLAT) {
           return new Classification(
               NodeClass.UNSUPPORTED, "CASE branch can fail outside the rows it produces");
         }

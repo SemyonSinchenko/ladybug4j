@@ -42,7 +42,10 @@ public final class ProcessorContracts {
           "processor",
           "RetainedChunks",
           "LBJ-processor-retained-chunks",
-          Set.of(StateOwnership.EXECUTION_GLOBAL, StateOwnership.WORKER_LOCAL),
+          Set.of(
+              StateOwnership.STATEMENT_RETAINED,
+              StateOwnership.EXECUTION_GLOBAL,
+              StateOwnership.WORKER_LOCAL),
           "per-statement cache of worker result-set and operator chunks in the DERIVED pool: taken"
               + " exclusively and reset per execution, given back only after a normal end with"
               + " every buffer still statement-owned, evictable while idle");

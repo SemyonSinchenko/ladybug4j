@@ -103,13 +103,6 @@ The system SHALL count page-access activity per scan: pins, page hits, page miss
 - **WHEN** a scan window touches one page twice
 - **THEN** the counters show one miss and one hit for that page
 
-### Requirement: Page-access mechanism is chosen by measurement
-The page-access mechanism SHALL be selected by a recorded measurement comparing a bounded off-heap frame pool with read-only mapped file views on the mid-scale fixture. The record MUST report file reads or mapping calls, wall time, and resident memory split into anonymous and file-backed bytes, and MUST state its scope.
-
-#### Scenario: Measurement is recorded with scope
-- **WHEN** the page-access mechanism is selected
-- **THEN** the change design records both candidates' syscall counts, wall time, and anonymous versus file-backed resident memory on the mid-scale fixture, labeled with the exact measurement scope
-
 ### Requirement: Read-only page access
 The page-access layer SHALL open database files read-only and MUST NOT write, truncate, extend, lock for writing, or synchronize them. Database file hashes MUST be unchanged after any read through it, including failing reads.
 

@@ -876,18 +876,17 @@ class PhysicalMappingTest {
   }
 
   @Test
-  void conjunctsAboveOneThatMayRaiseStayInTheirFilters() {
+  void aGuardWrittenFirstIsOwnedAndTheConjunctThatMayRaiseStaysAFilter() {
     PhysicalPlan plan =
         fixture.map(
             "MATCH (a:Person)-[s:studyAt]->(o:Organisation) "
                 + "WHERE s.classYear > 2000 AND s.classYear / 0 > 1 RETURN a.ID");
     String explain = plan.explain();
-    int division = explain.indexOf("FILTER predicate=GREATER_THAN(/(s.classYear,0),1)");
-    int comparison = explain.indexOf("FILTER predicate=GREATER_THAN(s.classYear,2000)");
-    assertTrue(division >= 0, explain);
-    // The division applies nearest the extend; the comparison above it may not move below it.
-    assertTrue(comparison >= 0 && comparison < division, explain);
-    assertFalse(explain.contains(" predicates=["), explain);
+    // Change 135.15: the guard written first applies first, so the extend owns it; the division
+    // may raise and stays a filter above the extend until change 135.16.
+    assertTrue(explain.contains("FILTER predicate=GREATER_THAN(/(s.classYear,0),1)"), explain);
+    assertFalse(explain.contains("FILTER predicate=GREATER_THAN(s.classYear,2000)"), explain);
+    assertTrue(explain.contains(" predicates=["), explain);
   }
 
   /**

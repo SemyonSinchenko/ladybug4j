@@ -17,7 +17,6 @@ import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
-import io.github.semyonsinchenko.ladybug4j.function.ErrorBehavior;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
@@ -32,6 +31,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
+import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms;
 import io.github.semyonsinchenko.ladybug4j.planner.PrimaryKeyScan;
 import io.github.semyonsinchenko.ladybug4j.planner.PushedPredicate;
 import io.github.semyonsinchenko.ladybug4j.planner.ScanNodeTableType;
@@ -1065,7 +1065,8 @@ public final class PhysicalMapper {
                 scan.node().variableName(),
                 tables,
                 chunk,
-                scanPredicates.getOrDefault(scan, List.of())));
+                scanPredicates.getOrDefault(scan, List.of()),
+                false));
     mappedTargets.put(scan, physical);
     return physical;
   }
@@ -2671,11 +2672,14 @@ public final class PhysicalMapper {
 
   /**
    * Native has no counterpart (change 126 D1): when {@code top} heads a chain of filters over a
-   * sequential node scan or an extend, the conjuncts that read only the scan's projection and
-   * cannot raise become the scan's predicates, taken in application order (nearest the scan first)
-   * up to the first conjunct that may raise, as moving a predicate below it could change which
-   * error is reported. Over a node scan every filter stays and still applies its conjunct; an
-   * extend owns the conjuncts its scan takes, and their filters are not mapped (change 135.2).
+   * sequential node scan or an extend, conjuncts that read only the scan's projection become the
+   * scan's predicates, in application order (nearest the scan first). Over a node scan every
+   * error-free such conjunct is taken, and a conjunct that may raise only when every conjunct
+   * applied before it is taken too, so it stays behind its guards (change 135.15, D2.3). An extend
+   * takes error-free conjuncts up to the first conjunct that may raise (change 135.16 widens it).
+   * An extend owns the conjuncts its scan takes, and their filters are not mapped (change 135.2). A
+   * node scan does not: its filters stay, so they remain fusable into generated stages, and the
+   * scan samples (change 135.15 keeps that default; {@link ScanNodeTable} can own them).
    */
   private void collectScanPredicates(LogicalOperator.Filter top, PipelineLayout layout) {
     List<LogicalOperator.Filter> chain = new ArrayList<>();
@@ -2699,54 +2703,33 @@ public final class PhysicalMapper {
     if (scanPredicates.containsKey(current)) {
       return;
     }
+    boolean extend = current instanceof LogicalOperator.Extend;
     List<ScanPredicates.Candidate> found = new ArrayList<>();
+    boolean guardsTaken = true;
     for (int i = chain.size() - 1; i >= 0; i--) {
       BoundExpression predicate = chain.get(i).predicate();
-      if (!errorFree(predicate)) {
+      boolean errorFree = PredicateForms.errorFree(predicate);
+      if (!errorFree && extend) {
         break;
       }
       java.util.TreeSet<Integer> slots = new java.util.TreeSet<>();
-      if (readsOnly(predicate, projected, slots) && !slots.isEmpty()) {
-        LogicalPlan.PassEstimate estimate =
-            plan == null ? null : plan.passEstimate(chain.get(i)).orElse(null);
-        ScanPredicates.Candidate candidate =
-            new ScanPredicates.Candidate(
-                ExpressionMapper.map(predicate, layout.inputs(scanSchema)),
-                new ArrayList<>(slots),
-                estimate == null ? Double.NaN : estimate.passFraction(),
-                estimate == null ? -1 : estimate.rangeGroup());
-        found.add(candidate);
-        candidateFilters.put(candidate, chain.get(i));
+      boolean readable = readsOnly(predicate, projected, slots) && !slots.isEmpty();
+      if (!readable || (!errorFree && !guardsTaken)) {
+        guardsTaken = false;
+        continue;
       }
+      LogicalPlan.PassEstimate estimate =
+          plan == null ? null : plan.passEstimate(chain.get(i)).orElse(null);
+      ScanPredicates.Candidate candidate =
+          new ScanPredicates.Candidate(
+              ExpressionMapper.map(predicate, layout.inputs(scanSchema)),
+              new ArrayList<>(slots),
+              estimate == null ? Double.NaN : estimate.passFraction(),
+              estimate == null ? -1 : estimate.rangeGroup());
+      found.add(candidate);
+      candidateFilters.put(candidate, chain.get(i));
     }
     scanPredicates.put(current, found);
-  }
-
-  /** Whether evaluating {@code expression} can never raise: every function is declared so. */
-  private static boolean errorFree(BoundExpression expression) {
-    return switch (expression) {
-      case PropertyExpression _, LiteralExpression _, BoundExpression.ParameterExpression _ -> true;
-      case ScalarFunctionExpression function -> {
-        if (function.overload().errorBehavior() != ErrorBehavior.NEVER) {
-          yield false;
-        }
-        for (BoundExpression child : function.children()) {
-          if (!errorFree(child)) {
-            yield false;
-          }
-        }
-        yield true;
-      }
-      case BoundExpression.NodeExpression _,
-          BoundExpression.RelExpression _,
-          BoundExpression.PathExpression _,
-          AggregateFunctionExpression _,
-          BoundExpression.VariableExpression _,
-          BoundExpression.LambdaExpression _,
-          BoundExpression.SubqueryExpression _,
-          BoundExpression.CaseExpression _ ->
-          false;
-    };
   }
 
   /**

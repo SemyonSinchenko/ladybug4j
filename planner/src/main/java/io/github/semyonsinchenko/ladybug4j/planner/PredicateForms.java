@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.planner;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.function.ErrorBehavior;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import java.util.EnumSet;
 import java.util.List;
@@ -70,12 +71,45 @@ public final class PredicateForms {
     return expression.expressionType() == ExpressionType.FUNCTION;
   }
 
-  /** An {@code EQUALS} comparison of two operands. */
   /** Native {@code splitOnAND}: the conjuncts of a predicate in native order. */
   public static List<BoundExpression> conjuncts(BoundExpression predicate) {
     return PropertyCollector.splitOnAnd(predicate);
   }
 
+  /**
+   * Whether evaluating {@code expression} can never raise: every function it calls is declared
+   * error-free, and a {@code CASE} only over such children. Only error-free conjuncts may move
+   * ahead of the conjuncts applied before them (optimizer requirement "Only error-free conjuncts
+   * move", change 135.15).
+   */
+  public static boolean errorFree(BoundExpression expression) {
+    return switch (expression) {
+      case PropertyExpression _, LiteralExpression _, BoundExpression.ParameterExpression _ -> true;
+      case BoundExpression.ScalarFunctionExpression function ->
+          function.overload().errorBehavior() == ErrorBehavior.NEVER
+              && allErrorFree(function.children());
+      case BoundExpression.CaseExpression caseExpression -> allErrorFree(caseExpression.children());
+      case BoundExpression.NodeExpression _,
+          BoundExpression.RelExpression _,
+          BoundExpression.PathExpression _,
+          BoundExpression.AggregateFunctionExpression _,
+          BoundExpression.VariableExpression _,
+          BoundExpression.LambdaExpression _,
+          BoundExpression.SubqueryExpression _ ->
+          false;
+    };
+  }
+
+  private static boolean allErrorFree(List<BoundExpression> expressions) {
+    for (BoundExpression expression : expressions) {
+      if (!errorFree(expression)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** An {@code EQUALS} comparison of two operands. */
   public static boolean isEquality(BoundExpression predicate) {
     return predicate.expressionType() == ExpressionType.EQUALS && predicate.children().size() == 2;
   }

@@ -23,7 +23,9 @@ public final class ExpressionContracts {
           "literal, reference, function, CASE, lambda parameter, and list lambda evaluators for"
               + " the implemented overloads (the six comparisons over BOOL, every integer width,"
               + " DATE, STRING, INTERNAL_ID, and query-admitted LIST, ARRAY, STRUCT, MAP and UNION"
-              + " values, three-valued AND, OR and NOT, IS NULL, IS NOT NULL, CONTAINS, checked +,"
+              + " values, three-valued AND, OR and NOT with short-circuit (a right operand that"
+              + " may raise runs only on the rows the left leaves undecided, a recorded divergence"
+              + " from native, which evaluates both), IS NULL, IS NOT NULL, CONTAINS, checked +,"
               + " -, *, /, % and negation and the casts of every integer width, INT128, UINT128"
               + " and DECIMAL(p, s) comparisons, arithmetic and casts, string-to-date"
               + " conversion, the"
@@ -31,8 +33,8 @@ public final class ExpressionContracts {
               + " 112, where map keys and values keep fixed-width nulls, extracting an inactive"
               + " union member is null, and a null map key never matches MAP_EXTRACT, three"
               + " recorded divergences from native's lost information) over all, indexed, and"
-              + " bitmask selections with v0.22.1 results, nulls, filter selections, and first"
-              + " errors");
+              + " bitmask selections with v0.22.1 results, nulls, filter selections, and error"
+              + " messages");
 
   /** Builds worker-local evaluator trees from shared descriptions. */
   public static final SupportEntry EXPRESSION_EVALUATORS =

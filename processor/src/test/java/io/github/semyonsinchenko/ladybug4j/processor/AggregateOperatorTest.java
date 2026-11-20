@@ -721,4 +721,101 @@ class AggregateOperatorTest {
       }
     }
   }
+
+  /**
+   * Change 135.15, N2: grouped floating {@code MIN}/{@code MAX} over NaNs of both signs, signed
+   * zeros and infinities are the {@link Double#compare} and {@link Float#compare} extremes with 1
+   * and 4 workers, 1 and 16 partitions, and with directory resets.
+   */
+  @Test
+  void floatingMinAndMaxWithNanAreIndependentOfWorkersAndPartitions() {
+    double[] specials = {
+      Double.NaN,
+      Double.longBitsToDouble(0xfff8000000000001L),
+      0.0,
+      -0.0,
+      Double.POSITIVE_INFINITY,
+      Double.NEGATIVE_INFINITY
+    };
+    int groups = 23;
+    double[] minimum = new double[groups];
+    double[] maximum = new double[groups];
+    float[] floatMinimum = new float[groups];
+    float[] floatMaximum = new float[groups];
+    java.util.Arrays.fill(minimum, Double.NaN);
+    java.util.Arrays.fill(maximum, Double.NEGATIVE_INFINITY);
+    java.util.Arrays.fill(floatMinimum, Float.NaN);
+    java.util.Arrays.fill(floatMaximum, Float.NEGATIVE_INFINITY);
+    List<Batch> batches = new ArrayList<>();
+    java.util.SplittableRandom random = new java.util.SplittableRandom(13515);
+    for (int b = 0; b < 10; b++) {
+      Object[][] rows = new Object[300][];
+      for (int i = 0; i < rows.length; i++) {
+        int n = b * 300 + i;
+        int group = n % groups;
+        double value =
+            random.nextInt(4) == 0
+                ? specials[random.nextInt(specials.length)]
+                : random.nextInt(-50, 50) / 4.0;
+        float single = (float) value;
+        rows[i] = row((long) group, value, single);
+        if (Double.compare(value, minimum[group]) < 0) {
+          minimum[group] = value;
+        }
+        if (Double.compare(value, maximum[group]) > 0) {
+          maximum[group] = value;
+        }
+        if (Float.compare(single, floatMinimum[group]) < 0) {
+          floatMinimum[group] = single;
+        }
+        if (Float.compare(single, floatMaximum[group]) > 0) {
+          floatMaximum[group] = single;
+        }
+      }
+      batches.add(Batch.of(rows));
+    }
+    Source source =
+        new Source(
+            0,
+            List.of(ChunkSpec.unflat(INT64, LogicalTypeId.DOUBLE, LogicalTypeId.FLOAT)),
+            batches);
+    PhysicalPlan plan =
+        AggregateTestPlans.plan(
+            source,
+            List.of(at(0, 0)),
+            List.of(
+                Agg.of(AggregateKind.MIN, 0, 1, LogicalTypeId.DOUBLE),
+                Agg.of(AggregateKind.MAX, 0, 1, LogicalTypeId.DOUBLE),
+                Agg.of(AggregateKind.MIN, 0, 2, LogicalTypeId.FLOAT),
+                Agg.of(AggregateKind.MAX, 0, 2, LogicalTypeId.FLOAT)));
+    List<String> expected = null;
+    for (int threads : new int[] {1, 4}) {
+      for (int bits : new int[] {0, 4}) {
+        for (int slots : new int[] {ExecutionOptions.DEFAULT_AGGREGATE_DIRECTORY_SLOTS, 16}) {
+          ExecutionOptions options =
+              options(threads).withHashPartitionBits(bits).withAggregateDirectorySlots(slots);
+          Outcome outcome = AggregateTestPlans.run(plan, options, governor);
+          String label = threads + " workers, " + (1 << bits) + " partitions, " + slots + " slots";
+          assertEquals(groups, outcome.rows().size(), label);
+          if (expected == null) {
+            expected = outcome.rows();
+            for (int group = 0; group < groups; group++) {
+              String wanted =
+                  group
+                      + "|"
+                      + minimum[group]
+                      + "|"
+                      + maximum[group]
+                      + "|"
+                      + (double) floatMinimum[group]
+                      + "|"
+                      + (double) floatMaximum[group];
+              assertTrue(expected.contains(wanted), wanted + " in " + expected);
+            }
+          }
+          assertEquals(expected, outcome.rows(), label);
+        }
+      }
+    }
+  }
 }

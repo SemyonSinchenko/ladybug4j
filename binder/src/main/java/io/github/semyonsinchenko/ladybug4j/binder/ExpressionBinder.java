@@ -208,8 +208,10 @@ final class ExpressionBinder {
    * result type is the combined type of the results, or, when they do not combine or one cannot be
    * cast to it, the last typed THEN's, else the ELSE's.
    *
-   * <p>A simple CASE compares the operand with each WHEN value through {@code EQUALS}. A null WHEN
-   * value is unsupported: native rewrites it as {@code IS_NULL(NULL)}, which selects every row.
+   * <p>A simple CASE compares the operand with each WHEN value through {@code EQUALS}, a null WHEN
+   * value too, so its alternative matches no row. Native rewrites a null WHEN value as {@code
+   * IS_NULL(NULL)}, which selects every row: a native defect, fixed upstream after the tag (change
+   * 135.15, N1).
    */
   private BoundExpression bindCase(ParsedCaseExpression parsed) {
     List<BoundExpression> results = new ArrayList<>();
@@ -230,24 +232,16 @@ final class ExpressionBinder {
                 parsed.span());
     elseExpression = implicitCast(elseExpression, resultType);
     List<CaseExpression.Alternative> alternatives = new ArrayList<>();
-    String nullWhen = null;
     if (parsed.caseOperand().isPresent()) {
       BoundExpression operand = bind(parsed.caseOperand().get());
       for (ParsedCaseExpression.Alternative alternative : parsed.alternatives()) {
         // Native order: WHEN, its cast and comparison, then the THEN.
         BoundExpression value = implicitCast(bind(alternative.when()), operand.type());
-        BoundExpression when = null;
-        if (isNullLiteral(value)) {
-          nullWhen = nullWhen == null ? alternative.when().rawName() : nullWhen;
-        } else {
-          when =
-              bindComparison(
-                  ExpressionType.EQUALS, List.of(operand, value), alternative.when().span());
-        }
+        BoundExpression when =
+            bindComparison(
+                ExpressionType.EQUALS, List.of(operand, value), alternative.when().span());
         BoundExpression then = implicitCast(bind(alternative.then()), resultType);
-        if (when != null) {
-          alternatives.add(new CaseExpression.Alternative(when, then));
-        }
+        alternatives.add(new CaseExpression.Alternative(when, then));
       }
     } else {
       for (ParsedCaseExpression.Alternative alternative : parsed.alternatives()) {
@@ -255,10 +249,6 @@ final class ExpressionBinder {
         BoundExpression then = implicitCast(bind(alternative.then()), resultType);
         alternatives.add(new CaseExpression.Alternative(when, then));
       }
-    }
-    if (nullWhen != null) {
-      UnsupportedExpressions.reject(
-          "simple CASE with the null WHEN value " + nullWhen + ": " + parsed.rawName());
     }
     return new CaseExpression(name, alternatives, elseExpression, resultType, null, parsed.span());
   }

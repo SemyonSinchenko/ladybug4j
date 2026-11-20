@@ -81,11 +81,11 @@ class PerTypeDispatchSitesTest {
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:offerAll"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:offerBatchExtreme"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:offerEach"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:offerEachInArea"
-              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
-          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:offerIntegerExtreme"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:offerStored"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",

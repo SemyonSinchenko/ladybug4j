@@ -38,8 +38,8 @@ public final class MainContracts {
           "LBJ-main-database-options",
           Set.of(),
           "execution limits with finite timeouts, a per-query native memory limit, and the code"
-              + " generation options: interpreted, eager, or tiered mode, cache capacity, source"
-              + " budget, compile timeout, dense threshold, and verification");
+              + " generation options: interpreted, eager, tiered, or adaptive mode, cache capacity,"
+              + " source budget, compile timeout, dense threshold, and verification");
 
   /** The per-session connection contract. */
   public static final SupportEntry CONNECTION =

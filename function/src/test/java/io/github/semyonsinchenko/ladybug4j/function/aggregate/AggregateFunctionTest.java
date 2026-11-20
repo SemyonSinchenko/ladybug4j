@@ -504,9 +504,8 @@ class AggregateFunctionTest {
   /**
    * Change 135.11: {@code updateAll} keeps the entry's state in locals for a whole batch. Over
    * several batches into one entry, it must leave exactly the state that offering the same rows one
-   * by one leaves: NaN and signed zeros (whose {@code MIN}/{@code MAX} rule is not transitive),
-   * nulls, ties, inline and out-of-line strings, sparse positions, and floating sums with a
-   * multiplicity above one.
+   * by one leaves: NaN and signed zeros, nulls, ties, inline and out-of-line strings, sparse
+   * positions, and floating sums with a multiplicity above one.
    */
   @Test
   void batchUpdatesLeaveTheStateOfRowByRowOffers() {
@@ -1276,21 +1275,167 @@ class AggregateFunctionTest {
     assertEquals(Double.doubleToRawLongBits(expected), floatingResult(avg, 8));
   }
 
-  /** {@code MIN} replaces on native {@code <}, so a NaN's effect follows processing order. */
+  /**
+   * Change 135.15, N2: {@code MIN} and {@code MAX} order by {@link Double#compare}, so a NaN orders
+   * after +inf whatever its position, and the result is the canonical NaN. Native gives {@code MIN}
+   * 2.0 and {@code MAX} 2.0 for 1.0, NaN, 2.0.
+   */
   @Test
-  void nanFollowsProcessingOrder() {
-    double nan = Double.longBitsToDouble(0x7ff8000000000000L);
-    ValueVector values = doubles(1.0, nan, 2.0);
-    Area min = new Area(AggregateKind.MIN, PhysicalTypeId.DOUBLE, 1).at(0, 0);
-    min.function.updateEach(min.entries, 1, values.view(), new int[] {0}, 1);
-    min.function.updateEach(min.entries, 1, values.view(), new int[] {1}, 1);
-    assertEquals(0x7ff8000000000000L, floatingResult(min, 8), "NaN after 1.0 wins MIN");
-    min.function.updateEach(min.entries, 1, values.view(), new int[] {2}, 1);
-    assertEquals(Double.doubleToRawLongBits(2.0), floatingResult(min, 8), "2.0 < NaN holds");
-    Area max = new Area(AggregateKind.MAX, PhysicalTypeId.DOUBLE, 1).at(0, 0);
-    max.function.updateEach(max.entries, 1, values.view(), new int[] {0}, 1);
-    max.function.updateEach(max.entries, 1, values.view(), new int[] {1}, 1);
-    assertEquals(Double.doubleToRawLongBits(1.0), floatingResult(max, 8), "NaN never wins MAX");
+  void nanOrdersAfterInfinityWhateverItsPosition() {
+    double negativeNan = Double.longBitsToDouble(0xfff0000000000123L);
+    double[][] orders = {{1.0, Double.NaN, 2.0}, {Double.NaN, 1.0}, {2.0, negativeNan, 1.0}};
+    double[] minimums = {1.0, 1.0, 1.0};
+    for (int o = 0; o < orders.length; o++) {
+      ValueVector values = doubles(orders[o]);
+      assertEquals(
+          Double.doubleToRawLongBits(minimums[o]),
+          offeredOneByOne(AggregateKind.MIN, values, orders[o].length),
+          "MIN " + o);
+      assertEquals(
+          0x7ff8000000000000L,
+          offeredOneByOne(AggregateKind.MAX, values, orders[o].length),
+          "MAX " + o);
+    }
+  }
+
+  @Test
+  void signedZerosFollowTheTotalOrder() {
+    for (double[] order : new double[][] {{0.0, -0.0}, {-0.0, 0.0}}) {
+      ValueVector values = doubles(order);
+      assertEquals(Double.doubleToRawLongBits(-0.0), offeredOneByOne(AggregateKind.MIN, values, 2));
+      assertEquals(Double.doubleToRawLongBits(0.0), offeredOneByOne(AggregateKind.MAX, values, 2));
+    }
+    // Negative values and a negative zero give native's results.
+    ValueVector values = doubles(-1.0, -0.0);
+    assertEquals(Double.doubleToRawLongBits(-1.0), offeredOneByOne(AggregateKind.MIN, values, 2));
+    assertEquals(Double.doubleToRawLongBits(-0.0), offeredOneByOne(AggregateKind.MAX, values, 2));
+  }
+
+  /** The {@code DOUBLE} result bits of offering rows {@code 0..count-1} one at a time. */
+  private Long offeredOneByOne(AggregateKind kind, ValueVector values, int count) {
+    Area area = new Area(kind, PhysicalTypeId.DOUBLE, 1).at(0, 0);
+    for (int row = 0; row < count; row++) {
+      area.function.updateEach(area.entries, 1, values.view(), new int[] {row}, 1);
+    }
+    return floatingResult(area, 8);
+  }
+
+  /**
+   * Seeded {@code FLOAT} and {@code DOUBLE} values with NaNs of both signs and several payloads,
+   * signed zeros and infinities: in several input orders, offered one by one, as whole batches and
+   * split in two areas combined in both directions, {@code MIN} and {@code MAX} give the first and
+   * last value under {@link Float#compare} and {@link Double#compare}, a NaN as the canonical NaN.
+   */
+  @Test
+  void floatingMinAndMaxAreTheTotalOrderExtremesInEveryOrder() {
+    SplittableRandom random = new SplittableRandom(13515);
+    double[] specials = {
+      Double.NaN,
+      Double.longBitsToDouble(0xfff8000000000000L),
+      Double.longBitsToDouble(0x7ff0000000000001L),
+      0.0,
+      -0.0,
+      Double.POSITIVE_INFINITY,
+      Double.NEGATIVE_INFINITY
+    };
+    for (int round = 0; round < 40; round++) {
+      int rows = 1 + random.nextInt(24);
+      boolean withNan = round % 2 == 0;
+      double[] doubles = new double[rows];
+      float[] floats = new float[rows];
+      for (int i = 0; i < rows; i++) {
+        double value =
+            random.nextInt(3) == 0
+                ? specials[random.nextInt(specials.length)]
+                : random.nextInt(-8, 8) / 2.0;
+        if (!withNan && Double.isNaN(value)) {
+          value = -0.0;
+        }
+        doubles[i] = value;
+        floats[i] =
+            Double.isNaN(value)
+                ? Float.intBitsToFloat(
+                    (int) (Double.doubleToRawLongBits(value) >>> 32) | 0x7f800001)
+                : (float) value;
+      }
+      double[] sortedDoubles = doubles.clone();
+      java.util.Arrays.sort(sortedDoubles);
+      float[] sortedFloats = floats.clone();
+      java.util.Arrays.sort(sortedFloats);
+      long[] doubleExpected = {
+        Double.doubleToLongBits(sortedDoubles[0]), Double.doubleToLongBits(sortedDoubles[rows - 1])
+      };
+      long[] floatExpected = {
+        Float.floatToIntBits(sortedFloats[0]), Float.floatToIntBits(sortedFloats[rows - 1])
+      };
+      for (int shuffle = 0; shuffle < 3; shuffle++) {
+        int[] order = shuffled(random, rows);
+        double[] doubleInput = new double[rows];
+        float[] floatInput = new float[rows];
+        for (int i = 0; i < rows; i++) {
+          doubleInput[i] = doubles[order[i]];
+          floatInput[i] = floats[order[i]];
+        }
+        List<AggregateKind> kinds = List.of(AggregateKind.MIN, AggregateKind.MAX);
+        for (int k = 0; k < 2; k++) {
+          String context = "round " + round + " shuffle " + shuffle + " " + kinds.get(k);
+          for (Long bits :
+              floatingExtremes(kinds.get(k), PhysicalTypeId.DOUBLE, doubles(doubleInput), 8)) {
+            assertEquals(doubleExpected[k], bits, context + " DOUBLE");
+          }
+          for (Long bits :
+              floatingExtremes(kinds.get(k), PhysicalTypeId.FLOAT, floats(floatInput), 4)) {
+            assertEquals(floatExpected[k], bits, context + " FLOAT");
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * The result bits of {@code kind} over every row of {@code values}: offered one by one, as one
+   * batch, and split in two halves combined into the first and into the second.
+   */
+  private List<Long> floatingExtremes(
+      AggregateKind kind, PhysicalTypeId type, ValueVector values, int width) {
+    int rows = values.count();
+    Area oneByOne = new Area(kind, type, 1).at(0, 0);
+    for (int row = 0; row < rows; row++) {
+      oneByOne.function.updateEach(oneByOne.entries, 1, values.view(), new int[] {row}, 1);
+    }
+    Area batch = new Area(kind, type, 1).at(0, 0);
+    batch.function.updateAll(
+        batch.entries, 0, values, SelectionVector.all(0, rows), range(rows), rows, 1);
+    List<Long> results = new ArrayList<>();
+    results.add(floatingResult(oneByOne, width));
+    results.add(floatingResult(batch, width));
+    for (boolean intoFirst : new boolean[] {true, false}) {
+      Area left = new Area(kind, type, 1).at(0, 0);
+      Area right = new Area(kind, type, 1).at(0, 0);
+      for (int row = 0; row < rows; row++) {
+        Area half = row < rows / 2 ? left : right;
+        half.function.updateEach(half.entries, 1, values.view(), new int[] {row}, 1);
+      }
+      if (intoFirst) {
+        left.function.combine(left.entries, 0, right.entries, 0);
+        results.add(floatingResult(left, width));
+      } else {
+        right.function.combine(right.entries, 0, left.entries, 0);
+        results.add(floatingResult(right, width));
+      }
+    }
+    return results;
+  }
+
+  private static int[] shuffled(SplittableRandom random, int rows) {
+    int[] order = range(rows);
+    for (int i = rows - 1; i > 0; i--) {
+      int j = random.nextInt(i + 1);
+      int swap = order[i];
+      order[i] = order[j];
+      order[j] = swap;
+    }
+    return order;
   }
 
   /** {@code DISTINCT} inputs arrive as raw bits; a combine adds partial {@code double} sums. */

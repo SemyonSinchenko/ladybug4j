@@ -68,7 +68,7 @@ class CostBasedRetentionTest {
   }
 
   @Test
-  void keyCapRejectsEveryFurtherCandidate() {
+  void keyCapRejectsNewKeysButNotACheaperPlanForAKeptKey() {
     TableCostModel model = new TableCostModel();
     CostBasedRetention retention = new CostBasedRetention(model);
     RetainedPlans retained = new RetainedPlans();
@@ -83,10 +83,16 @@ class CostBasedRetentionTest {
     assertFalse(retention.offer(retained, candidate(newKey, 100)), "a new key is truncation");
     LogicalOperator cheaperKnownKey = plan(101);
     model.costs.put(cheaperKnownKey, 1L);
-    assertFalse(
-        retention.offer(retained, candidate(cheaperKnownKey, 0)),
-        "native rejects every offer once more than 16 plans are kept");
+    // Native rejects this offer too once more than 16 plans are kept (change 135.15, N3).
+    assertTrue(retention.offer(retained, candidate(cheaperKnownKey, 0)));
     assertEquals(17, retained.size());
-    assertEquals(19, model.calls.size());
+    assertSame(cheaperKnownKey, retained.plans().get(retained.indexOfKey(0)));
+    assertEquals(1, retained.cost(retained.indexOfKey(0)));
+    LogicalOperator dearerKnownKey = plan(102);
+    model.costs.put(dearerKnownKey, 9L);
+    assertTrue(
+        retention.offer(retained, candidate(dearerKnownKey, 1)), "a kept key is no truncation");
+    assertEquals(17, retained.size());
+    assertEquals(20, model.calls.size());
   }
 }

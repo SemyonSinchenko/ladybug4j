@@ -130,6 +130,30 @@ public final class ComparisonDefinitions {
     return left != right;
   }
 
+  /**
+   * The total order of {@link Float#compare} (numeric, -0.0 before 0.0, every NaN after +inf and
+   * equal to every other NaN), which {@code MIN} and {@code MAX} use (change 135.15, N2); native's
+   * IEEE {@code <} makes a NaN's effect depend on the processing order.
+   */
+  public static boolean totalLessThanFloat(float left, float right) {
+    return Float.compare(left, right) < 0;
+  }
+
+  /** {@link #totalLessThanFloat} with the operands swapped. */
+  public static boolean totalGreaterThanFloat(float left, float right) {
+    return Float.compare(left, right) > 0;
+  }
+
+  /** The total order of {@link Double#compare}, as {@link #totalLessThanFloat}. */
+  public static boolean totalLessThanDouble(double left, double right) {
+    return Double.compare(left, right) < 0;
+  }
+
+  /** {@link #totalLessThanDouble} with the operands swapped. */
+  public static boolean totalGreaterThanDouble(double left, double right) {
+    return Double.compare(left, right) > 0;
+  }
+
   /** Native's {@code !(left >= right)}: a NaN operand makes it true. */
   public static boolean lessThanDouble(double left, double right) {
     return !(left >= right);

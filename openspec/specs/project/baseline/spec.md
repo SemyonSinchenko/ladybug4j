@@ -198,47 +198,6 @@ APIs, and attribution-file presence.
 - **WHEN** CI runs on a push to a clean environment
 - **THEN** all six smoke checks execute and must pass for the pipeline to succeed
 
-### Requirement: Test tier inventory
-Every JUnit test class in the repository SHALL be classified as exactly one tier:
-`unit` (self-contained data, hand-checked expectations), `golden` (Java-produced
-snapshot), or `compatibility` (native-captured expectations). For each class the
-inventory SHALL record the native fixture files it reads, or none, and why it needs
-them.
-
-#### Scenario: Every test class is classified once
-- **WHEN** the inventory is checked against the test sources of every Gradle subproject
-- **THEN** each test class appears exactly once with one tier and its fixture dependencies, and no listed class is missing from the sources
-
-#### Scenario: Fixture dependency is explained
-- **WHEN** an inventory row names a native fixture file
-- **THEN** the row states what the test takes from that fixture: native-captured expected values, or only a native-built database to run against
-
-### Requirement: Permanent compatibility suite
-The compatibility tier SHALL be bounded to a named permanent suite: format and
-primitive serialization, WAL inspection, codecs, node columns, CSR, indexes,
-catalog, a bounded end-to-end query set, and a semantic oracle area. Tests outside
-these areas that depend on native fixtures only for a database to run against SHALL be
-marked for migration to in-memory test sources.
-
-#### Scenario: Suite membership is explicit
-- **WHEN** the inventory lists the compatibility tier
-- **THEN** every compatibility test class belongs to one named area of the permanent suite, and the end-to-end query set lists its queries
-
-#### Scenario: Migration targets are marked
-- **WHEN** a unit or golden test class reads a native-built database only to obtain input data
-- **THEN** the inventory marks it as a migration target for the in-memory test sources and names the fixture it would stop reading
-
-### Requirement: Semantic oracle area
-The semantic oracle area of the compatibility suite SHALL hold the test classes that
-assert native-captured parser, binder, function, expression, planner, or optimizer
-facts. Every class in it SHALL be marked for review by the semantic-test migration,
-which keeps native-captured assertions only where native behavior is the open question,
-such as error text, null ordering, and overflow.
-
-#### Scenario: Semantic oracle classes are marked for review
-- **WHEN** a compatibility test class asserts native-captured parser, binder, function, expression, planner, or optimizer facts
-- **THEN** the inventory places it in the semantic oracle area and marks it for review by the semantic-test migration
-
 ### Requirement: No native process or foreign library from check tests
 No code compiled into a Gradle subproject's main or test output SHALL start an
 operating-system process or load a native library outside the running JDK, with two
@@ -609,3 +568,21 @@ Classes in the test and test-fixture sources of the binder, planner, optimizer, 
 #### Scenario: Exception list is explicit
 - **WHEN** the check runs on the committed tree
 - **THEN** it reports each excepted class with its stated reason, and fails if an excepted class no longer references a native fixture
+
+### Requirement: Permanent compatibility suite areas
+The compatibility tier SHALL be bounded to a named permanent suite: format and
+primitive serialization, WAL inspection, codecs, node columns, CSR, indexes,
+catalog, a bounded end-to-end query set, and a semantic oracle area. The semantic
+oracle area holds the tests that assert native-captured parser, binder, function,
+expression, planner, or optimizer facts; a new native-captured assertion there SHALL
+cover only a case where native behavior is the open question, such as error text,
+null ordering, and overflow. A new test outside these areas that needs a database only
+for input data SHALL use the in-memory test sources and read no native fixture.
+
+#### Scenario: Suite membership is explicit
+- **WHEN** a test class asserts native-captured expected values
+- **THEN** it belongs to one named area of the permanent suite, and the end-to-end query set lists its queries
+
+#### Scenario: Input-only data comes from in-memory sources
+- **WHEN** a new unit or golden test class needs a database only to obtain input data
+- **THEN** it builds that database from the in-memory test sources and reads no native fixture

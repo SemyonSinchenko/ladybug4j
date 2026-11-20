@@ -149,7 +149,7 @@ The binder SHALL type expressions with `INTERNAL_ID`, `INT64`, `INT32`, `INT16`,
 - **THEN** it no longer fails as unsupported: the literal binds as a `UINT128` constant, and the expression binds or fails as native's overload and common-type rules decide, as the binder corpus records
 
 ### Requirement: Immutable typed constants
-String literals SHALL bind to validated immutable UTF-8 constants interned by one binding-scoped constant pool; integer literals to `INT64` constants, to `INT128` constants when the value is outside the `INT64` range, or to `UINT128` constants when it is also outside the `INT128` range, as native `transformIntegerLiteral` does; decimal and exponent literals to `DOUBLE` constants holding the parser's value, as native `transformDoubleLiteral` does; `DATE` constants to their day count; timestamp constants to their count in the type's unit; boolean and null literals to typed constants. An integer literal SHALL never take a narrower or unsigned type from its context, and a `DOUBLE` literal SHALL never become `FLOAT` or `DECIMAL` from its context; a constant cast to an integer, 128-bit, decimal, floating, `DATE` or timestamp type SHALL fold to a typed constant of that type. Literal unique names SHALL follow the native `_<id>_<value>` form, with native's value text.
+String literals SHALL bind to validated immutable UTF-8 constants interned by one binding-scoped constant pool; integer literals to `INT64` constants, to `INT128` constants when the value is outside the `INT64` range, or to `UINT128` constants when it is also outside the `INT128` range, as native `transformIntegerLiteral` does; decimal and exponent literals to `DOUBLE` constants holding the parser's value, as native `transformDoubleLiteral` does; `DATE` constants to their day count; timestamp constants to their count in the type's unit; boolean and null literals to typed constants. An integer literal SHALL never take a narrower or unsigned type from its context, and a `DOUBLE` literal SHALL never become `FLOAT` or `DECIMAL` from its context; a constant cast to an integer, 128-bit, decimal, floating, `DATE` or timestamp type SHALL fold to a typed constant of that type. Literal unique names SHALL have the native `_<id>_<value>` form, with native's value text; the `<id>` follows "Expression identity and unique names" and need not equal the number native allocates.
 
 #### Scenario: Unicode string constant
 - **WHEN** a `WHERE` compares a property with a multibyte string literal
@@ -161,11 +161,11 @@ String literals SHALL bind to validated immutable UTF-8 constants interned by on
 
 #### Scenario: Integer literal beyond INT64
 - **WHEN** `RETURN 9223372036854775808` and `RETURN -170141183460469231731687303715884105728` are bound
-- **THEN** each item is an `INT128` constant holding the exact value, named by the native rule
+- **THEN** each item is an `INT128` constant holding the exact value, with the column name the binder corpus records and a unique name of the `_<id>_<value>` form with native's value text
 
 #### Scenario: Integer literal beyond INT128
 - **WHEN** `RETURN 170141183460469231731687303715884105728` and `RETURN 340282366920938463463374607431768211455` are bound
-- **THEN** each item is a `UINT128` constant holding the exact value, with the column and unique names the binder corpus records
+- **THEN** each item is a `UINT128` constant holding the exact value, with the column name the binder corpus records and a unique name of the `_<id>_<value>` form with native's value text
 
 #### Scenario: Folded integer cast constant
 - **WHEN** `RETURN CAST(200 AS UINT8) AS u` is bound
@@ -173,7 +173,7 @@ String literals SHALL bind to validated immutable UTF-8 constants interned by on
 
 #### Scenario: Double literals
 - **WHEN** `RETURN 1.5, .5, 1e3, -2.5E-3, 1e400` is bound
-- **THEN** each item is a `DOUBLE` constant holding the parser's value, the last one +inf, and the column names and unique names equal the binder corpus captures
+- **THEN** each item is a `DOUBLE` constant holding the parser's value, the last one +inf, the column names equal the binder corpus captures, and each unique name has the `_<id>_<value>` form with native's value text
 
 #### Scenario: Folded floating cast constant
 - **WHEN** `RETURN CAST(1.5 AS FLOAT) AS f, CAST(2.5 AS INT8) AS i` is bound
@@ -296,7 +296,7 @@ Projection binding SHALL identify aggregate expressions, `DISTINCT` aggregate in
 
 #### Scenario: Primary-key count counts the internal ID
 - **WHEN** a query binds `COUNT(p.ID)` or `COUNT(DISTINCT p.ID)` where `ID` is the primary key of the single table of `p`
-- **THEN** the aggregate's argument is `p`'s internal ID, its unique name is the one native `v0.22.1` derives, the result column is still named `COUNT(p.ID)` or `COUNT(DISTINCT p.ID)`, and the plan scans no `p.ID` column for it
+- **THEN** the aggregate's argument is `p`'s internal ID, its unique name has the structural form native derives over the internal ID's unique name, the result column is still named `COUNT(p.ID)` or `COUNT(DISTINCT p.ID)`, and the plan scans no `p.ID` column for it
 
 #### Scenario: Non-key count is unchanged
 - **WHEN** a query binds `COUNT(p.firstName)`, or `COUNT(n.ID)` for an unlabeled `n` over several tables
@@ -358,17 +358,6 @@ The bound statement result SHALL list output columns in projection order with th
 #### Scenario: Unaliased count star
 - **WHEN** `MATCH (p:Person) RETURN COUNT(*)` is bound
 - **THEN** the column name is `COUNT_STAR()` of type `INT64`
-
-### Requirement: Expression identity and metadata
-Every bound expression SHALL carry its native unique name, logical type, nullability, and source span; expression equality SHALL follow unique names. Function expressions SHALL expose their resolved overload's determinism and side-effect metadata to later stages.
-
-#### Scenario: Unique names follow native counters
-- **WHEN** benchmark query 30 is bound
-- **THEN** node, relationship, literal, and function unique names use the native `_<id>_<name>` and `NAME(children)` forms in the allocation order of the `v0.22.1` binder source, pinned by reviewed goldens
-
-#### Scenario: Equality by unique name
-- **WHEN** two references to `c.ID` are bound in one statement
-- **THEN** they compare equal and hash equally
 
 ### Requirement: Source-located binder errors
 Binder failures SHALL be raised as a binder exception whose message is the exact native text including its `Binder exception: ` or `Catalog exception: ` prefix, carrying the source span of the offending parsed construct. Otherwise-valid features outside the supported subset MUST fail with `UnsupportedFeatureException` naming a stable feature.
@@ -449,7 +438,7 @@ Nullability SHALL never change native typing. Properties and null literals are n
 - **THEN** the first two columns are non-nullable and the third is nullable
 
 ### Requirement: Bind-time constant folding
-Constant expressions SHALL fold at bind time through the scalar functions, consuming one unique-name ID for the folded literal, which keeps the original rendering as its alias. Before folding, the binder SHALL simplify as native `simplifyExpression` does: `AND`, `OR` and `NOT` with non-null Boolean literal operands, `CASE` alternatives with literal WHENs, and the arithmetic identities `x+0`, `0+x`, `x-0`, `x*1`, `1*x` and `x/1` when the result type equals the survivor's. A simplified-away operand SHALL NOT be evaluated. A folding error SHALL fail binding with the native message.
+Constant expressions SHALL fold at bind time through the scalar functions, giving the folded literal a fresh unique name under "Expression identity and unique names" and keeping the original rendering as its alias. Before folding, the binder SHALL simplify as native `simplifyExpression` does: `AND`, `OR` and `NOT` with non-null Boolean literal operands, `CASE` alternatives with literal WHENs, and the arithmetic identities `x+0`, `0+x`, `x-0`, `x*1`, `1*x` and `x/1` when the result type equals the survivor's. A simplified-away operand SHALL NOT be evaluated. A folding error SHALL fail binding with the native message.
 
 #### Scenario: Folded columns
 - **WHEN** `RETURN "abc" CONTAINS "b" AS found, 1 < 2, true AND NULL` is bound
@@ -875,7 +864,7 @@ A node or relationship variable used as a value SHALL bind with a complete NODE 
 - **THEN** it binds two columns named `n.name` and `m`, and the plan scans every property of `P` once
 
 ### Requirement: Value label field binding
-The `_LABEL` field SHALL bind as native's label rewrite: a STRING literal of the table name for a single-table variable, and native `LABEL(_ID, labels)` over the variable's internal ID and a STRING list literal indexed by table ID for several tables, with the expression IDs and unique names native allocates. A relationship's label SHALL be its relationship group name. The user functions `label` and `labels` SHALL keep the unsupported-builtin diagnostic.
+The `_LABEL` field SHALL bind as native's label rewrite: a STRING literal of the table name for a single-table variable, and native `LABEL(_ID, labels)` over the variable's internal ID and a STRING list literal indexed by table ID for several tables, with unique names of native's forms under "Expression identity and unique names". A relationship's label SHALL be its relationship group name. The user functions `label` and `labels` SHALL keep the unsupported-builtin diagnostic.
 
 #### Scenario: Labels of several tables
 - **WHEN** `MATCH (a:P)-[r]->(b) RETURN r` is evaluated over relationships of two groups
@@ -1216,7 +1205,7 @@ Variables in scope before a subquery SHALL be reused inside it, which makes them
 - **THEN** the inner subquery's graph reuses `b` of the outer subquery, and its predicate reads `a` of the query
 
 ### Requirement: Subquery names
-A subquery expression's unique name SHALL be native's, built from its raw name, and its projection expression SHALL carry the same unique name. Unique-name counters SHALL be consumed in native order: the subquery, its `COUNT_STAR` aggregate, then, for `EXISTS`, the literal `0`. An unaliased projected subquery SHALL be named by its raw text, as native does.
+A subquery expression's unique name SHALL have native's form, built from its raw name, and its projection expression SHALL carry the same unique name. The subquery's `COUNT_STAR` aggregate and, for `EXISTS`, the literal `0` SHALL get their own unique names under "Expression identity and unique names"; their numbers need not follow native's counter order. An unaliased projected subquery SHALL be named by its raw text, as native does.
 
 #### Scenario: Native column name
 - **WHEN** `MATCH (a:Person) RETURN EXISTS { MATCH (a)-[:knows]->(b:Person) }` is bound
@@ -1272,7 +1261,7 @@ A subquery SHALL fail while binding, after its children bind so that a native er
 - **THEN** the first fails with native's `Function - did not receive correct arguments:` message and the second with native's `Cannot match a built-in function for given function +(BOOL,INT64).` message, each listing native's signatures
 
 ### Requirement: CASE binds as native does
-`CASE` SHALL bind as native `bindCaseExpression` does: the result type from native data-type combination over the THENs and the ELSE, falling back to the last THEN's type; a missing ELSE as a null of the result type; each searched WHEN cast to `BOOL`; each simple WHEN value cast to the operand's type and compared with `EQUALS`; and unique names consumed in native order.
+`CASE` SHALL bind as native `bindCaseExpression` does: the result type from native data-type combination over the THENs and the ELSE, falling back to the last THEN's type; a missing ELSE as a null of the result type; each searched WHEN cast to `BOOL`; each simple WHEN value cast to the operand's type and compared with `EQUALS`, a null-literal WHEN value included under "A null WHEN value in a simple CASE matches nothing"; and unique names under "Expression identity and unique names".
 
 #### Scenario: Result type with a null branch
 - **WHEN** `MATCH (p:Person) RETURN CASE WHEN p.ID > 1 THEN 1 ELSE NULL END` is bound
@@ -1287,19 +1276,8 @@ A subquery SHALL fail while binding, after its children bind so that a native er
 - **THEN** each alternative's condition is `EQUALS(p.ID, <value>)`, the type is `STRING`, and the column name equals native's
 
 #### Scenario: Unique names
-- **WHEN** a statement with a `CASE` followed by a literal is bound
-- **THEN** every unique name, including the literal's, equals the one native assigns
-
-### Requirement: A null WHEN value in a simple CASE is rejected
-A simple `CASE` whose WHEN value is a null literal SHALL fail with `LBJ-binder-unsupported-expressions` after its children bind. This is a recorded divergence from native `v0.22.1`, which rewrites that WHEN as `IS_NULL(NULL)` and so selects it for every row.
-
-#### Scenario: Null WHEN value
-- **WHEN** `MATCH (p:Person) RETURN CASE p.ID WHEN NULL THEN 'n' ELSE 'e' END` is bound
-- **THEN** binding fails with `LBJ-binder-unsupported-expressions` naming the null WHEN value
-
-#### Scenario: Searched null WHEN is not rejected
-- **WHEN** `MATCH (p:Person) RETURN CASE WHEN NULL THEN 'n' ELSE 'e' END` is bound
-- **THEN** it binds, and native simplification drops the null alternative
+- **WHEN** a statement with a `CASE` followed by a literal is bound twice
+- **THEN** every unique name, including the literal's, is the same in both bindings and distinct from the unique name of every other non-equal expression of the statement, and every column name equals native's
 
 ### Requirement: Parameter binding
 A parameter expression SHALL bind to a bound parameter whose type is the type of its supplied value: `BOOL`, `INT64`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `DOUBLE`, `FLOAT`, `DATE`, `TIMESTAMP`, `TIMESTAMP_SEC`, `TIMESTAMP_MS`, `TIMESTAMP_NS`, `TIMESTAMP_TZ` or `STRING`, or `ANY` for an untyped null. Its unique name and its unaliased column name SHALL be native's `$<name>`. Every occurrence of one name in a statement SHALL denote the same parameter, also inside `WITH` parts and subqueries.
@@ -1378,11 +1356,15 @@ The binder compatibility corpus SHALL hold entries that bind with parameter valu
 - **THEN** every column name, column type and error message equals the `v0.22.1` capture
 
 ### Requirement: Beyond-native corpus entries
-A `beyond-native` corpus entry SHALL record a query on which native fails internally (a crash, an internal error or an assertion) while Ladybug4j binds it on purpose. The corpus test SHALL require it to bind, and unit tests SHALL pin its result.
+A `beyond-native` corpus entry SHALL record a query on which Ladybug4j departs from native `v0.22.1` on purpose, of one of these kinds: native fails internally (a crash, an internal error or an assertion); native rejects a query that Ladybug4j binds as a deliberate extension that its owning requirement records; or native answers with a native defect, a result that native itself accepts as a bug or that depends on batch composition or input order, which the owning requirement records as a divergence. The entry SHALL record native's outcome, which is `bound` for a native defect. The corpus test SHALL require Ladybug4j to bind the query, and unit tests SHALL pin its result.
 
 #### Scenario: Beyond native
 - **WHEN** the corpus test runs the entry for a parameter in a lambda body
 - **THEN** the recorded native outcome is the internal assertion, and Ladybug4j binds the query
+
+#### Scenario: Native defect
+- **WHEN** the corpus test runs the entry `case-null-when-simple`
+- **THEN** the recorded native outcome is `bound`, Ladybug4j binds the query, and the owning requirement "A null WHEN value in a simple CASE matches nothing" records the divergence
 
 ### Requirement: Integer implicit casts follow the native cost table
 Implicit casts between integer types SHALL follow native `v0.22.1` `getCastCost`, which only widens, and the common type of two integer types SHALL be native's `tryGetMaxLogicalType` result, including its argument-order dependence for `SERIAL` and `INT64`. Each operand whose type differs from the chosen type SHALL be wrapped in a runtime cast, rendered as native renders it.
@@ -1620,3 +1602,33 @@ The binder corpus SHALL contain a schema with properties of `DATE` and of each t
 #### Scenario: Corpus covers the timestamp types
 - **WHEN** the binder corpus check runs
 - **THEN** it fails if any listed category has no entry, and every entry's binding matches its native capture
+
+### Requirement: A null WHEN value in a simple CASE matches nothing
+A simple `CASE` whose WHEN value is a null literal SHALL bind that alternative's condition as `EQUALS(operand, NULL)`, with the null retyped to the operand's type. The condition is null on every row, so the alternative is never selected: each row takes a later alternative whose condition is `TRUE`, or the ELSE, or the null result when no ELSE is given. Simplification MAY drop that alternative, as it drops a searched alternative whose WHEN is a null literal; a dropped alternative's THEN SHALL NOT be evaluated. Type and the binding of the other alternatives SHALL be those of "CASE binds as native does", and the column name SHALL be native's rendering of the bound CASE, so it shows the `EQUALS` condition where native's shows its `IS_NULL()` rewrite. This is a recorded divergence from native `v0.22.1`, which rewrites that WHEN as `IS_NULL(NULL)` and so selects it for every row, a native defect that upstream fixed after the tag (LadybugDB/ladybug PR #1554). The binder corpus entry `case-null-when-simple` SHALL carry the intent `beyond-native` under "Beyond-native corpus entries".
+
+#### Scenario: Null WHEN value
+- **WHEN** `MATCH (p:Person) RETURN CASE p.ID WHEN NULL THEN 'n' ELSE 'e' END` is bound and executed
+- **THEN** it binds with the type `STRING` and the column name `CASE WHEN EQUALS(p.ID,) THEN n ELSE e`, where native names it `CASE WHEN IS_NULL() THEN n ELSE e`, and every row's value is `'e'`, where native `v0.22.1` returns `'n'` for every row
+
+#### Scenario: Later alternative and missing ELSE
+- **WHEN** `MATCH (p:Person) RETURN CASE p.ID WHEN NULL THEN 'n' WHEN 1 THEN 'one' END` is executed
+- **THEN** the row with `p.ID = 1` returns `'one'` and every other row returns null
+
+#### Scenario: Searched null WHEN is not rejected
+- **WHEN** `MATCH (p:Person) RETURN CASE WHEN NULL THEN 'n' ELSE 'e' END` is bound
+- **THEN** it binds, and native simplification drops the null alternative
+
+#### Scenario: Corpus intent
+- **WHEN** the binder corpus test runs the entry `case-null-when-simple`
+- **THEN** the entry's intent is `beyond-native`, its recorded native outcome is `bound`, Ladybug4j binds the query, and a unit test pins the result above
+
+### Requirement: Expression identity and unique names
+Every bound expression SHALL carry its unique name, logical type, nullability, and source span; expression equality SHALL follow unique names. Unique names SHALL be deterministic per statement: binding the same statement text against the same catalog snapshot with the same parameter types SHALL give the same unique name to every expression. Two expressions that are not equal SHALL have different unique names within one statement. Node, relationship, literal, parameter and other leaf expressions SHALL keep native's name forms, such as `_<id>_<name>`, `_<id>_<value>` and `$<name>`; function, operator and aggregate expressions SHALL keep native's structural `NAME(children)` form built from their children's unique names, because expression equality, aggregate resolution and carried-column matching depend on it. The numeric `<id>` SHALL be unique within the statement and need not follow the allocation order of the `v0.22.1` binder source. Column names are user-visible and stay native's under "Native column names and result schema". Function expressions SHALL expose their resolved overload's determinism and side-effect metadata to later stages.
+
+#### Scenario: Unique names are deterministic and structural
+- **WHEN** benchmark query 30 is bound twice, once alone and once while other statements bind concurrently
+- **THEN** both bindings give every expression the same unique name; node, relationship and literal unique names use the `_<id>_<name>` and `_<id>_<value>` forms with distinct `<id>` numbers, function unique names use the `NAME(children)` form over their children's unique names, pinned by reviewed goldens, and the column names equal native's
+
+#### Scenario: Equality by unique name
+- **WHEN** two references to `c.ID` are bound in one statement
+- **THEN** they compare equal and hash equally

@@ -214,10 +214,13 @@ public final class RowReferenceEvaluator {
   }
 
   /**
-   * Evaluates {@code expression} over {@code rows} in native order (design D6 of stage 18): each
-   * expression node, children before parents and left to right, over every row in order. The first
-   * node that fails on any row reports its lowest failing row; otherwise every row's value is
-   * returned. All rows must hold the same unique names.
+   * Evaluates {@code expression} over {@code rows} in post order (design D2 of change 135.15): each
+   * expression node, children before parents and left to right, over the rows where it is needed.
+   * The first node that fails on any of its rows reports its lowest failing row; otherwise every
+   * row's value is returned. All rows must hold the same unique names. A {@code CASE}, an {@code
+   * AND} and an {@code OR} are one node each whose children run inside it over their own rows: the
+   * later children of {@code AND} only where the earlier ones left the result true or null, those
+   * of {@code OR} only where they left it false or null.
    *
    * <p>A list lambda is one node whose body follows the same protocol per bounded child batch: the
    * selected parents' elements, in parent and element order, are cut into batches of {@link
@@ -240,6 +243,13 @@ public final class RowReferenceEvaluator {
         }
         if (node instanceof BoundExpression.CaseExpression caseExpression) {
           BatchOutcome failed = caseBatch(caseExpression, rows);
+          if (failed != null) {
+            return failed;
+          }
+          continue;
+        }
+        if (isShortCircuit(node)) {
+          BatchOutcome failed = shortCircuitBatch((ScalarFunctionExpression) node, rows);
           if (failed != null) {
             return failed;
           }
@@ -290,6 +300,41 @@ public final class RowReferenceEvaluator {
     }
     BatchOutcome otherwise = subBatch(caseExpression.elseExpression(), rows, remaining);
     return otherwise.failed() ? otherwise : null;
+  }
+
+  /**
+   * The first failure of an {@code AND} or an {@code OR} over {@code rows}, or {@code null}: each
+   * child in order, by the batch protocol, over the rows the earlier children left undecided (not
+   * false for {@code AND}, not true for {@code OR}).
+   */
+  private static BatchOutcome shortCircuitBatch(
+      ScalarFunctionExpression function, List<Map<String, Object>> rows) {
+    boolean and = function.overload().scalarImplementation() == ScalarImplementation.AND;
+    List<Integer> undecided = new ArrayList<>();
+    for (int i = 0; i < rows.size(); i++) {
+      undecided.add(i);
+    }
+    for (BoundExpression child : function.children()) {
+      BatchOutcome outcome = subBatch(child, rows, undecided);
+      if (outcome.failed()) {
+        return outcome;
+      }
+      List<Integer> rest = new ArrayList<>();
+      for (int j = 0; j < undecided.size(); j++) {
+        Object value = outcome.values().get(j);
+        if (value == null || (Boolean) value == and) {
+          rest.add(undecided.get(j));
+        }
+      }
+      undecided = rest;
+    }
+    return null;
+  }
+
+  private static boolean isShortCircuit(BoundExpression expression) {
+    return expression instanceof ScalarFunctionExpression function
+        && (function.overload().scalarImplementation() == ScalarImplementation.AND
+            || function.overload().scalarImplementation() == ScalarImplementation.OR);
   }
 
   /** {@link #evaluateBatch} over the rows at {@code indexes}, failures mapped back to them. */
@@ -354,11 +399,12 @@ public final class RowReferenceEvaluator {
       return;
     }
     // A list lambda is one node: its body runs per element inside it, over the element's bindings.
-    // A CASE is one node too: its branches run inside it over their own rows.
+    // A CASE, an AND and an OR are one node too: their children run inside them over their own
+    // rows.
     List<BoundExpression> children =
         isListLambda(expression)
             ? expression.children().subList(0, 1)
-            : expression instanceof BoundExpression.CaseExpression
+            : expression instanceof BoundExpression.CaseExpression || isShortCircuit(expression)
                 ? List.of()
                 : expression.children();
     for (BoundExpression child : children) {
@@ -447,18 +493,24 @@ public final class RowReferenceEvaluator {
         return labels.get((int) id.tableId());
       }
       case AND -> {
-        // Every child is evaluated, as native does: no short-circuit.
+        // Three-valued short-circuit: a later child is needed only while no child was false.
         byte result = ScalarFunctions.TRUE;
         for (BoundExpression child : function.children()) {
           result = ScalarFunctions.and(result, truth(evaluate(child, row)));
+          if (result == ScalarFunctions.FALSE) {
+            break;
+          }
         }
         return result == ScalarFunctions.NULL ? null : result == ScalarFunctions.TRUE;
       }
       case OR -> {
-        // Both children are evaluated, as native does: no short-circuit.
+        // Three-valued short-circuit: a later child is needed only while no child was true.
         byte result = ScalarFunctions.FALSE;
         for (BoundExpression child : function.children()) {
           result = ScalarFunctions.or(result, truth(evaluate(child, row)));
+          if (result == ScalarFunctions.TRUE) {
+            break;
+          }
         }
         return result == ScalarFunctions.NULL ? null : result == ScalarFunctions.TRUE;
       }

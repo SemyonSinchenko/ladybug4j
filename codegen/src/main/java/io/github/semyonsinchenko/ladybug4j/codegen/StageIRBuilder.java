@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
@@ -7,7 +8,9 @@ import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
 import io.github.semyonsinchenko.ladybug4j.function.ErrorBehavior;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
+import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
 import io.github.semyonsinchenko.ladybug4j.function.NullRule;
+import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.SideEffect;
 import io.github.semyonsinchenko.ladybug4j.function.VectorCapability;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
@@ -122,7 +125,9 @@ final class StageIRBuilder {
       case ExpressionDescription.Function function ->
           function.kernel().capability() == VectorCapability.STRUCTURAL
               ? structural(function.kernel(), function.logicalType(), function.source())
-              : call(function);
+              : ExpressionDescription.shortCircuits(function)
+                  ? shortCircuit(function)
+                  : call(function);
       case ExpressionDescription.ListLambda lambda ->
           structural(lambda.kernel(), lambda.logicalType(), lambda.source());
       case ExpressionDescription.LambdaVariable variable ->
@@ -250,9 +255,14 @@ final class StageIRBuilder {
     for (ExpressionDescription child : function.children()) {
       inputs.add(lower(child));
     }
-    KernelDescriptor kernel = function.kernel();
+    return callOf(function.kernel(), inputs, function.logicalType(), function.source());
+  }
+
+  /** A {@link StageIR.Op#CALL} of {@code kernel} over already lowered {@code inputs}. */
+  private int callOf(
+      KernelDescriptor kernel, List<Integer> inputs, LogicalType type, SourceRef source) {
     // A decimal kernel's constants come from the result type, so the type is part of the key.
-    List<Object> key = List.of(kernel, inputs, function.logicalType());
+    List<Object> key = List.of(kernel, inputs, type);
     Integer existing = stepCalls.get(key);
     if (existing != null) {
       return existing;
@@ -262,7 +272,7 @@ final class StageIRBuilder {
     for (int input : inputs) {
       StageIR.Node node = nodes.get(input);
       if (node.op() == StageIR.Op.UNSUPPORTED) {
-        return unsupported(function.logicalType(), function.source());
+        return unsupported(type, source);
       }
       if (node.domain() != StageIR.FLAT && domain == StageIR.FLAT) {
         domain = node.domain();
@@ -275,7 +285,7 @@ final class StageIRBuilder {
     int slot = -1;
     if (kernel.errorBehavior() != ErrorBehavior.NEVER) {
       slot = slots.size();
-      slots.add(new StageIR.Slot(StageIR.SlotType.SOURCE_REF, function.source()));
+      slots.add(new StageIR.Slot(StageIR.SlotType.SOURCE_REF, source));
     }
     int id =
         node(
@@ -284,14 +294,14 @@ final class StageIRBuilder {
             kernel,
             slot,
             -1,
-            function.logicalType(),
+            type,
             kernel.outputType(),
             nullable,
             domain == StageIR.FLAT ? StageIR.Encoding.FLAT : StageIR.Encoding.PLAIN,
             domain,
             kernel.errorBehavior(),
             kernel.sideEffect(),
-            function.source());
+            source);
     stepCalls.put(key, id);
     return id;
   }
@@ -309,13 +319,45 @@ final class StageIRBuilder {
       inputs.add(lower(child));
     }
     stepCalls = outer;
-    PhysicalTypeId physical = description.logicalType().physicalType();
+    return caseOf(inputs, description.logicalType(), description.source());
+  }
+
+  /**
+   * An {@code AND} or {@code OR} whose right operand may raise, lowered as the guarded {@link
+   * StageIR.Op#CASE} {@code CASE WHEN NOT l THEN false ELSE l AND r END} ({@code CASE WHEN l THEN
+   * true ELSE l OR r END}), so the right operand's nodes run only at the rows the left leaves
+   * undecided (design D2 of change 135.15). The left operand is lowered once, in the first WHEN,
+   * which runs over every row of the CASE, and the ELSE reads it from there.
+   */
+  private int shortCircuit(ExpressionDescription.Function function) {
+    boolean and = function.kernel().implementation() == ScalarImplementation.AND;
+    SourceRef source = function.source();
+    Map<List<Object>, Integer> outer = stepCalls;
+    List<Integer> inputs = new ArrayList<>();
+    stepCalls = new HashMap<>();
+    int left = lower(function.children().get(0));
+    inputs.add(and ? callOf(NOT, List.of(left), LogicalType.BOOL, source) : left);
+    stepCalls = new HashMap<>();
+    inputs.add(lower(new ExpressionDescription.Literal(LogicalTypeId.BOOL, !and, source)));
+    stepCalls = new HashMap<>();
+    int right = lower(function.children().get(1));
+    inputs.add(callOf(function.kernel(), List.of(left, right), function.logicalType(), source));
+    stepCalls = outer;
+    return caseOf(inputs, function.logicalType(), source);
+  }
+
+  private static final KernelDescriptor NOT =
+      KernelDescriptors.lookup(ScalarImplementation.NOT, List.of(PhysicalTypeId.BOOL))
+          .orElseThrow();
+
+  private int caseOf(List<Integer> inputs, LogicalType type, SourceRef source) {
+    PhysicalTypeId physical = type.physicalType();
     int domain = StageIR.FLAT;
     boolean nullable = false;
     for (int i = 0; i < inputs.size(); i++) {
       StageIR.Node node = nodes.get(inputs.get(i));
       if (node.op() == StageIR.Op.UNSUPPORTED || physical == null) {
-        return unsupported(description.logicalType(), description.source());
+        return unsupported(type, source);
       }
       if (node.domain() != StageIR.FLAT && domain == StageIR.FLAT) {
         domain = node.domain();
@@ -329,14 +371,14 @@ final class StageIRBuilder {
         null,
         -1,
         -1,
-        description.logicalType(),
+        type,
         physical,
         nullable,
         domain == StageIR.FLAT ? StageIR.Encoding.FLAT : StageIR.Encoding.PLAIN,
         domain,
         ErrorBehavior.NEVER,
         SideEffect.NONE,
-        description.source());
+        source);
   }
 
   private int unsupported(LogicalType type, SourceRef source) {

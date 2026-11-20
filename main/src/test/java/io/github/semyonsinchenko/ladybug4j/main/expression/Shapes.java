@@ -48,6 +48,11 @@ final class Shapes {
         SPAN);
   }
 
+  static LiteralExpression literalBool(boolean value) {
+    return new LiteralExpression(
+        "_lit_" + value, new BoundValue.BooleanValue(value), LogicalType.BOOL, null, SPAN);
+  }
+
   static LiteralExpression date(int days) {
     return new LiteralExpression(
         "_date_" + days,

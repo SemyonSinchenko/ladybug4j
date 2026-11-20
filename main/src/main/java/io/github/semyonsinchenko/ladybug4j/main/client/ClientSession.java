@@ -92,6 +92,14 @@ public final class ClientSession implements AutoCloseable {
   }
 
   /**
+   * The name of the engine's default codegen mode, one of the mode names {@link #open} accepts, so
+   * a client without an explicit mode follows the engine default.
+   */
+  public static String defaultCodegenMode() {
+    return CodegenOptions.defaults().mode().name();
+  }
+
+  /**
    * Opens the database at {@code databasePath} read-only with the given engine options and the
    * defaults for every other option; the session owns it. Every argument is checked before any
    * database file is opened.

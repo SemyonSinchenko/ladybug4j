@@ -578,15 +578,19 @@ A session SHALL run a fixed noise calibration at its start, middle, and end: one
 - **THEN** the session records why, marks itself not stable so every number it records is labelled noisy, and continues with the next phase
 
 ### Requirement: Noise rule for recorded numbers
-A recorded performance number SHALL carry its run-to-run spread, and SHALL be labelled a fact only when its session is stable (every calibration median within 3 % of the first and each calibration's spread at most 5 %) and its own spread is at most 5 %. Any other number SHALL be labelled noisy, and no decision SHALL rest on a noisy number.
+A recorded performance number SHALL carry its run-to-run spread and its session's stability verdict. A session SHALL be stable when every calibration median is within 3 % of the first and each calibration's spread is at most 5 %; this is the noise rule that session calibration applies. Each gate SHALL state its own acceptance rule in its change's design, such as the per-fork medians it compares and the threshold a ratio must meet. A number that falls outside its gate's acceptance rule, or that a session which is not stable recorded, SHALL be labelled noisy. A number that no gate covers SHALL be labelled noisy when its own spread exceeds 5 %. No decision SHALL rest on a noisy number.
 
 #### Scenario: Noisy number
-- **WHEN** a query's `(p95 - median) / median` is 8 % in a stable session
-- **THEN** the report lists the number with its spread and the label noisy, and no kill criterion is evaluated on it
+- **WHEN** a query's `(p95 - median) / median` is 8 % in a stable session and no gate covers the number
+- **THEN** the report lists the number with its spread and the label noisy, and no decision rests on it
 
 #### Scenario: Drifting session
 - **WHEN** the last calibration's median is 6 % above the first's
 - **THEN** every number of the session is labelled noisy
+
+#### Scenario: Gate states its own rule
+- **WHEN** a gate's design accepts a ratio from per-fork medians when every fork stays within the gate's stated threshold, and one fork exceeds it
+- **THEN** the report lists the gate's numbers with their spread and the session's stability verdict, and labels that ratio noisy
 
 ### Requirement: LSQB query set
 A vendored LSQB query set SHALL hold the LSQB pattern-counting queries adapted to the schema of the pinned LSQB database, each with its upstream source, license, and the adaptation made, and the manifest SHALL pin each query file's SHA-256.

@@ -52,10 +52,18 @@ public final class ScanNodeTable implements PhysicalOperator {
   private final List<VectorLayout> layouts;
   private final int chunkPosition;
   private final ScanPredicates scanPredicates;
+
+  /**
+   * Whether the scan owns its predicates: no filter above applies them again, so it applies them to
+   * every batch; otherwise the filters stay and the scan samples (requirement "Scan predicates that
+   * keep most rows are sampled").
+   */
+  private final boolean owned;
+
   private final int hash;
 
   ScanNodeTable(int id, String alias, List<TableScan> tables, int chunkPosition) {
-    this(id, alias, tables, chunkPosition, List.of());
+    this(id, alias, tables, chunkPosition, List.of(), false);
   }
 
   /** A scan with the scan predicates its layouts take ({@link ScanPredicates#of}). */
@@ -64,12 +72,14 @@ public final class ScanNodeTable implements PhysicalOperator {
       String alias,
       List<TableScan> tables,
       int chunkPosition,
-      List<ScanPredicates.Candidate> scanPredicates) {
+      List<ScanPredicates.Candidate> scanPredicates,
+      boolean owned) {
     this.id = id;
     this.alias = alias;
     this.tables = List.copyOf(tables);
     this.layouts = sharedLayouts(this.tables);
     this.scanPredicates = ScanPredicates.of(scanPredicates, layouts);
+    this.owned = owned && !this.scanPredicates.isEmpty();
     this.chunkPosition = chunkPosition;
     this.hash = 31 * id + PhysicalOperatorType.SCAN_NODE_TABLE.stableCode();
   }
@@ -133,7 +143,7 @@ public final class ScanNodeTable implements PhysicalOperator {
         + tables.getFirst().columnIds()
         + " pushedPredicates="
         + predicates
-        + scanPredicates.describe("scanPredicates")
+        + scanPredicates.describe(owned ? "predicates" : "scanPredicates")
         + " out=chunk "
         + chunkPosition;
   }
@@ -141,6 +151,11 @@ public final class ScanNodeTable implements PhysicalOperator {
   /** The scan predicates in evaluation order, for tests. */
   ScanPredicates scanPredicates() {
     return scanPredicates;
+  }
+
+  /** Whether the scan owns its predicates, whose filters are then not mapped. */
+  boolean ownsPredicates() {
+    return owned;
   }
 
   @Override
@@ -169,7 +184,7 @@ public final class ScanNodeTable implements PhysicalOperator {
       this.scans = new NodeTableScan[tables.size()];
       this.layouts = ScanNodeTable.this.layouts;
       VectorLayouts.install(chunk, layouts, worker.governor(), worker.scope());
-      this.predicateFilter = scanPredicates.newFilter(false);
+      this.predicateFilter = scanPredicates.newFilter(owned);
       if (predicateFilter != null) {
         predicateFilter.open(worker);
       }

@@ -4,6 +4,7 @@ import static io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership.
 import static io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership.DURABLE;
 import static io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership.EXECUTION_GLOBAL;
 import static io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership.IMMUTABLE_PLAN;
+import static io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership.STATEMENT_RETAINED;
 import static io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership.WORKER_LOCAL;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -206,7 +207,7 @@ class OwnershipMetadataTest {
           owns("LBJ-processor-result-set", WORKER_LOCAL, BATCH_LOCAL),
           owns("LBJ-processor-result-set-descriptor", IMMUTABLE_PLAN),
           owns("LBJ-processor-result-set-pool", EXECUTION_GLOBAL),
-          owns("LBJ-processor-retained-chunks", EXECUTION_GLOBAL, WORKER_LOCAL),
+          owns("LBJ-processor-retained-chunks", STATEMENT_RETAINED, EXECUTION_GLOBAL, WORKER_LOCAL),
           owns("LBJ-processor-scan-node-table", IMMUTABLE_PLAN),
           owns("LBJ-processor-scan-rel-table", IMMUTABLE_PLAN),
           owns("LBJ-processor-semi-masker", IMMUTABLE_PLAN, EXECUTION_GLOBAL, WORKER_LOCAL),

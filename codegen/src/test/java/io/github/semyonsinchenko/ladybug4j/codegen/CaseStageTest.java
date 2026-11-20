@@ -117,9 +117,13 @@ class CaseStageTest {
     }
   }
 
-  /** The first alternative's THEN fails at row 9 (10 / 0); the ELSE overflows at row 2. */
+  /**
+   * The first alternative's THEN fails at row 9 (10 / 0); the ELSE overflows at row 2. The row
+   * reference evaluates the THEN's rows before the ELSE's, so row 9 is the error of every backend
+   * (change 135.15, design D2).
+   */
   @Test
-  void fusedCaseErrorsFollowTheScalarCaseOrder() {
+  void fusedCaseErrorsFollowTheRowReference() {
     Long[] values = new Long[12];
     for (int i = 0; i < values.length; i++) {
       values[i] = (long) i + 1;

@@ -1415,14 +1415,14 @@ public final class AggregateFunction {
       int bits = region.get(ValueLayout.JAVA_BYTE, bitAt);
       int mask = 1 << (entry & 7);
       if ((bits & mask) == 0) {
-        region.set(NativeLayouts.LE_INT, valueAt, Float.floatToRawIntBits(value));
+        region.set(NativeLayouts.LE_INT, valueAt, Float.floatToIntBits(value));
         region.set(ValueLayout.JAVA_BYTE, bitAt, (byte) (bits | mask));
       } else if (min
-          ? ComparisonDefinitions.lessThanFloat(
+          ? ComparisonDefinitions.totalLessThanFloat(
               value, Float.intBitsToFloat(region.get(NativeLayouts.LE_INT, valueAt)))
-          : ComparisonDefinitions.greaterThanFloat(
+          : ComparisonDefinitions.totalGreaterThanFloat(
               value, Float.intBitsToFloat(region.get(NativeLayouts.LE_INT, valueAt)))) {
-        region.set(NativeLayouts.LE_INT, valueAt, Float.floatToRawIntBits(value));
+        region.set(NativeLayouts.LE_INT, valueAt, Float.floatToIntBits(value));
       }
     }
   }
@@ -1452,27 +1452,28 @@ public final class AggregateFunction {
       int bits = region.get(ValueLayout.JAVA_BYTE, bitAt);
       int mask = 1 << (entry & 7);
       if ((bits & mask) == 0) {
-        region.set(NativeLayouts.LE_LONG, valueAt, Double.doubleToRawLongBits(value));
+        region.set(NativeLayouts.LE_LONG, valueAt, Double.doubleToLongBits(value));
         region.set(ValueLayout.JAVA_BYTE, bitAt, (byte) (bits | mask));
       } else if (min
-          ? ComparisonDefinitions.lessThanDouble(
+          ? ComparisonDefinitions.totalLessThanDouble(
               value, Double.longBitsToDouble(region.get(NativeLayouts.LE_LONG, valueAt)))
-          : ComparisonDefinitions.greaterThanDouble(
+          : ComparisonDefinitions.totalGreaterThanDouble(
               value, Double.longBitsToDouble(region.get(NativeLayouts.LE_LONG, valueAt)))) {
-        region.set(NativeLayouts.LE_LONG, valueAt, Double.doubleToRawLongBits(value));
+        region.set(NativeLayouts.LE_LONG, valueAt, Double.doubleToLongBits(value));
       }
     }
   }
 
   /**
    * {@link #offerAll} over a null-free batch of an integer type ({@code INT8} to {@code UINT64},
-   * the temporal types included; change 135.14): their order is total, so the batch's extreme is
-   * the same in any row order, and offering it once with the single-row step leaves the state that
-   * offering every row would. The extreme is a branch-free loop, over the row range without reading
-   * the positions when they are contiguous (ascending and unique, so the span equals the count).
-   * Returns {@code false}, touching nothing, for the other types.
+   * the temporal types included; change 135.14) or of {@code FLOAT} or {@code DOUBLE} under their
+   * total order (change 135.15): their order is total, so the batch's extreme is the same in any
+   * row order, and offering it once with the single-row step leaves the state that offering every
+   * row would. The extreme is a branch-free loop, over the row range without reading the positions
+   * when they are contiguous (ascending and unique, so the span equals the count). Returns {@code
+   * false}, touching nothing, for the other types.
    */
-  private boolean offerIntegerExtreme(
+  private boolean offerBatchExtreme(
       AggregateEntries entries,
       int index,
       MemorySegment data,
@@ -1518,11 +1519,71 @@ public final class AggregateFunction {
       case UINT64 ->
           offerUInt64(
               entries, index, longExtreme(data, base, positions, count, contiguous, true, min));
-      case BOOL, STRING, FLOAT, DOUBLE, INT128, UINT128, INTERNAL_ID -> {
+      case FLOAT ->
+          offerFloat(
+              entries,
+              index,
+              Float.intBitsToFloat(floatExtreme(data, base, positions, count, contiguous, min)));
+      case DOUBLE ->
+          offerDouble(
+              entries,
+              index,
+              Double.longBitsToDouble(
+                  doubleExtreme(data, base, positions, count, contiguous, min)));
+      case BOOL, STRING, INT128, UINT128, INTERNAL_ID -> {
         return false;
       }
     }
     return true;
+  }
+
+  /**
+   * The canonical bits of a batch's {@code DOUBLE} extreme under the {@link Double#compare} total
+   * order (change 135.15, N2): each value's canonical bits map to a signed key whose order is that
+   * total order ({@code bits ^ ((bits >> 63) >>> 1)} flips every bit but the sign of a negative
+   * value), and the map is its own inverse.
+   */
+  private static long doubleExtreme(
+      MemorySegment data, long base, int[] positions, int count, boolean contiguous, boolean min) {
+    long extreme = min ? Long.MAX_VALUE : Long.MIN_VALUE;
+    if (contiguous) {
+      long from = base + positions[0];
+      for (int i = 0; i < count; i++) {
+        long bits = Double.doubleToLongBits(data.get(NativeLayouts.LE_DOUBLE, (from + i) << 3));
+        long key = bits ^ ((bits >> 63) >>> 1);
+        extreme = min ? Math.min(extreme, key) : Math.max(extreme, key);
+      }
+    } else {
+      for (int i = 0; i < count; i++) {
+        long bits =
+            Double.doubleToLongBits(data.get(NativeLayouts.LE_DOUBLE, (base + positions[i]) << 3));
+        long key = bits ^ ((bits >> 63) >>> 1);
+        extreme = min ? Math.min(extreme, key) : Math.max(extreme, key);
+      }
+    }
+    return extreme ^ ((extreme >> 63) >>> 1);
+  }
+
+  /** {@link #doubleExtreme} for {@code FLOAT}, under {@link Float#compare}. */
+  private static int floatExtreme(
+      MemorySegment data, long base, int[] positions, int count, boolean contiguous, boolean min) {
+    int extreme = min ? Integer.MAX_VALUE : Integer.MIN_VALUE;
+    if (contiguous) {
+      long from = base + positions[0];
+      for (int i = 0; i < count; i++) {
+        int bits = Float.floatToIntBits(data.get(NativeLayouts.LE_FLOAT, (from + i) << 2));
+        int key = bits ^ ((bits >> 31) >>> 1);
+        extreme = min ? Math.min(extreme, key) : Math.max(extreme, key);
+      }
+    } else {
+      for (int i = 0; i < count; i++) {
+        int bits =
+            Float.floatToIntBits(data.get(NativeLayouts.LE_FLOAT, (base + positions[i]) << 2));
+        int key = bits ^ ((bits >> 31) >>> 1);
+        extreme = min ? Math.min(extreme, key) : Math.max(extreme, key);
+      }
+    }
+    return extreme ^ ((extreme >> 31) >>> 1);
   }
 
   // The extreme of a batch's values, widened to long so that unsigned values order correctly.
@@ -1633,12 +1694,12 @@ public final class AggregateFunction {
   }
 
   /**
-   * Offers every selected argument row to one entry. A null-free integer batch offers its extreme
-   * once ({@link #offerIntegerExtreme}). Otherwise the entry's stored value and seen bit are read
-   * once into locals, every row runs the same replace-if-better step as a single offer would, in
-   * row order, and the entry is written once: the result equals offering the rows one by one, also
-   * for floating {@code MIN}/{@code MAX}, whose NaN rule is not transitive. The argument is read
-   * through local copies of its segments, so the per-row loop touches no field and no entry state.
+   * Offers every selected argument row to one entry. A null-free integer or floating batch offers
+   * its extreme once ({@link #offerBatchExtreme}). Otherwise the entry's stored value and seen bit
+   * are read once into locals, every row runs the same replace-if-better step as a single offer
+   * would, in row order, and the entry is written once: the result equals offering the rows one by
+   * one. The argument is read through local copies of its segments, so the per-row loop touches no
+   * field and no entry state.
    */
   private void offerAll(
       AggregateEntries entries, int index, VectorView view, int[] positions, int count) {
@@ -1647,9 +1708,7 @@ public final class AggregateFunction {
     MemorySegment data = view.data();
     long base = view.base();
     boolean min = kind == AggregateKind.MIN;
-    if (!nullable
-        && count > 0
-        && offerIntegerExtreme(entries, index, data, base, positions, count)) {
+    if (!nullable && count > 0 && offerBatchExtreme(entries, index, data, base, positions, count)) {
       return;
     }
     switch (valueType) {
@@ -1857,15 +1916,15 @@ public final class AggregateFunction {
           float value = data.get(NativeLayouts.LE_FLOAT, row << 2);
           if (!seen
               || (min
-                  ? ComparisonDefinitions.lessThanFloat(value, best)
-                  : ComparisonDefinitions.greaterThanFloat(value, best))) {
+                  ? ComparisonDefinitions.totalLessThanFloat(value, best)
+                  : ComparisonDefinitions.totalGreaterThanFloat(value, best))) {
             best = value;
             seen = true;
             changed = true;
           }
         }
         if (changed) {
-          writeInt(entries, index, first, Float.floatToRawIntBits(best));
+          writeInt(entries, index, first, Float.floatToIntBits(best));
           setBit(entries, index, second);
         }
       }
@@ -1881,15 +1940,15 @@ public final class AggregateFunction {
           double value = data.get(NativeLayouts.LE_DOUBLE, row << 3);
           if (!seen
               || (min
-                  ? ComparisonDefinitions.lessThanDouble(value, best)
-                  : ComparisonDefinitions.greaterThanDouble(value, best))) {
+                  ? ComparisonDefinitions.totalLessThanDouble(value, best)
+                  : ComparisonDefinitions.totalGreaterThanDouble(value, best))) {
             best = value;
             seen = true;
             changed = true;
           }
         }
         if (changed) {
-          writeLong(entries, index, first, Double.doubleToRawLongBits(best));
+          writeLong(entries, index, first, Double.doubleToLongBits(best));
           setBit(entries, index, second);
         }
       }
@@ -2059,19 +2118,20 @@ public final class AggregateFunction {
   }
 
   /**
-   * Native's {@code MinMaxFunction}: the candidate replaces the stored value when {@code <} ({@code
-   * MIN}) or {@code >} ({@code MAX}) holds, so a NaN candidate wins every {@code MIN} and a stored
-   * NaN loses to the next {@code MIN} candidate, and the result follows processing order.
+   * Native's {@code MinMaxFunction} under the {@link Double#compare} total order (change 135.15,
+   * N2): the candidate replaces the stored value when it orders first ({@code MIN}) or last ({@code
+   * MAX}); a NaN orders after +inf and is stored as the canonical NaN, so the result does not
+   * depend on the processing order. Native uses IEEE {@code <} and {@code >}, under which it does.
    */
   private void offerDouble(AggregateEntries entries, int index, double value) {
     boolean seen = bit(entries, index, second);
     if (!seen
         || (kind == AggregateKind.MIN
-            ? ComparisonDefinitions.lessThanDouble(
+            ? ComparisonDefinitions.totalLessThanDouble(
                 value, Double.longBitsToDouble(readLong(entries, index, first)))
-            : ComparisonDefinitions.greaterThanDouble(
+            : ComparisonDefinitions.totalGreaterThanDouble(
                 value, Double.longBitsToDouble(readLong(entries, index, first))))) {
-      writeLong(entries, index, first, Double.doubleToRawLongBits(value));
+      writeLong(entries, index, first, Double.doubleToLongBits(value));
     }
     if (!seen) {
       setBit(entries, index, second);
@@ -2083,11 +2143,11 @@ public final class AggregateFunction {
     boolean seen = bit(entries, index, second);
     if (!seen
         || (kind == AggregateKind.MIN
-            ? ComparisonDefinitions.lessThanFloat(
+            ? ComparisonDefinitions.totalLessThanFloat(
                 value, Float.intBitsToFloat(readInt(entries, index, first)))
-            : ComparisonDefinitions.greaterThanFloat(
+            : ComparisonDefinitions.totalGreaterThanFloat(
                 value, Float.intBitsToFloat(readInt(entries, index, first))))) {
-      writeInt(entries, index, first, Float.floatToRawIntBits(value));
+      writeInt(entries, index, first, Float.floatToIntBits(value));
     }
     if (!seen) {
       setBit(entries, index, second);
