@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.function.row;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.OrderKeyDefinitions;
@@ -556,6 +557,240 @@ public final class FixedWidthValues {
           DENSE_UNION ->
           throw new IllegalArgumentException("no floating order key for " + form);
     }
+  }
+
+  /**
+   * The top-k boundary pre-filter over the first order key: compacts {@code positions[0, count)} in
+   * place to the rows whose key, encoded as {@link #encodeOrderKeys} or {@link
+   * #encodeFloatingOrderKeys} would encode it, orders at or before the encoded key at {@code
+   * boundaryAt} of {@code records}, and returns how many it kept. A row it drops orders strictly
+   * after the boundary on this key, so the full record comparison would reject it too; a tie is
+   * kept for that comparison. The key is never written: each row's key is normalized by the same
+   * {@code OrderKeyDefinitions} function as the encoder and compared with the boundary's bytes as
+   * one unsigned word, behind the null byte. The view is read raw once its segments are taken.
+   *
+   * @throws IllegalArgumentException for a form other than the 8-, 4-, 2- and 1-byte forms
+   */
+  public static int keepOrderKeysAtMost(
+      ValueForm form,
+      boolean unsigned,
+      boolean floating,
+      VectorView view,
+      int[] positions,
+      int count,
+      MemorySegment records,
+      long boundaryAt,
+      boolean desc) {
+    int boundaryNull = Byte.toUnsignedInt(records.get(ValueLayout.JAVA_BYTE, boundaryAt));
+    // One small method per width, as for the encoders (change 132.2).
+    return switch (form) {
+      case FIXED_8 ->
+          keepLongKeysAtMost(
+              unsigned,
+              floating,
+              view,
+              positions,
+              count,
+              boundaryNull,
+              records.get(BE_LONG, boundaryAt + 1),
+              desc);
+      case FIXED_4 ->
+          keepIntKeysAtMost(
+              unsigned,
+              floating,
+              view,
+              positions,
+              count,
+              boundaryNull,
+              Integer.toUnsignedLong(records.get(BE_INT, boundaryAt + 1)),
+              desc);
+      case FIXED_2 ->
+          keepShortKeysAtMost(
+              unsigned,
+              view,
+              positions,
+              count,
+              boundaryNull,
+              Short.toUnsignedInt(records.get(BE_SHORT, boundaryAt + 1)),
+              desc);
+      case FIXED_1 ->
+          keepByteKeysAtMost(
+              unsigned,
+              view,
+              positions,
+              count,
+              boundaryNull,
+              Byte.toUnsignedInt(records.get(ValueLayout.JAVA_BYTE, boundaryAt + 1)),
+              desc);
+      case FIXED_16, BOOLEAN, UTF8, INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
+          throw new IllegalArgumentException("no boundary pre-filter for " + form);
+    };
+  }
+
+  private static int keepLongKeysAtMost(
+      boolean unsigned,
+      boolean floating,
+      VectorView view,
+      int[] positions,
+      int count,
+      int boundaryNull,
+      long boundaryWord,
+      boolean desc) {
+    MemorySegment data = view.data();
+    long base = view.base();
+    boolean nulls = view.mayHaveNulls();
+    MemorySegment validity = nulls ? view.validity() : MemorySegment.NULL;
+    int flag = desc ? 0xFF : 0;
+    long mask = desc ? -1L : 0L;
+    int kept = 0;
+    for (int i = 0; i < count; i++) {
+      int position = positions[i];
+      long row = base + position;
+      int nullByte;
+      long word;
+      if (nulls && !Validity.isValid(validity, row)) {
+        nullByte = flag ^ 0xFF;
+        word = ~mask;
+      } else {
+        nullByte = flag;
+        word =
+            floating
+                ? OrderKeyDefinitions.normalizeDouble(
+                    data.get(NativeLayouts.LE_DOUBLE, row << 3), mask)
+                : unsigned
+                    ? OrderKeyDefinitions.normalizeUInt64(
+                        data.get(NativeLayouts.LE_LONG, row << 3), mask)
+                    : OrderKeyDefinitions.normalizeInt64(
+                        data.get(NativeLayouts.LE_LONG, row << 3), mask);
+      }
+      if (nullByte < boundaryNull
+          || (nullByte == boundaryNull && Long.compareUnsigned(word, boundaryWord) <= 0)) {
+        positions[kept++] = position;
+      }
+    }
+    return kept;
+  }
+
+  private static int keepIntKeysAtMost(
+      boolean unsigned,
+      boolean floating,
+      VectorView view,
+      int[] positions,
+      int count,
+      int boundaryNull,
+      long boundaryWord,
+      boolean desc) {
+    MemorySegment data = view.data();
+    long base = view.base();
+    boolean nulls = view.mayHaveNulls();
+    MemorySegment validity = nulls ? view.validity() : MemorySegment.NULL;
+    int flag = desc ? 0xFF : 0;
+    int mask = desc ? -1 : 0;
+    int kept = 0;
+    for (int i = 0; i < count; i++) {
+      int position = positions[i];
+      long row = base + position;
+      int nullByte;
+      int word;
+      if (nulls && !Validity.isValid(validity, row)) {
+        nullByte = flag ^ 0xFF;
+        word = ~mask;
+      } else {
+        nullByte = flag;
+        word =
+            floating
+                ? OrderKeyDefinitions.normalizeFloat(
+                    data.get(NativeLayouts.LE_FLOAT, row << 2), mask)
+                : unsigned
+                    ? OrderKeyDefinitions.normalizeUInt32(
+                        data.get(NativeLayouts.LE_INT, row << 2), mask)
+                    : OrderKeyDefinitions.normalizeInt32(
+                        data.get(NativeLayouts.LE_INT, row << 2), mask);
+      }
+      if (nullByte < boundaryNull
+          || (nullByte == boundaryNull && Integer.toUnsignedLong(word) <= boundaryWord)) {
+        positions[kept++] = position;
+      }
+    }
+    return kept;
+  }
+
+  private static int keepShortKeysAtMost(
+      boolean unsigned,
+      VectorView view,
+      int[] positions,
+      int count,
+      int boundaryNull,
+      int boundaryWord,
+      boolean desc) {
+    MemorySegment data = view.data();
+    long base = view.base();
+    boolean nulls = view.mayHaveNulls();
+    MemorySegment validity = nulls ? view.validity() : MemorySegment.NULL;
+    int flag = desc ? 0xFF : 0;
+    int mask = desc ? 0xFFFF : 0;
+    int kept = 0;
+    for (int i = 0; i < count; i++) {
+      int position = positions[i];
+      long row = base + position;
+      int nullByte;
+      short word;
+      if (nulls && !Validity.isValid(validity, row)) {
+        nullByte = flag ^ 0xFF;
+        word = (short) ~mask;
+      } else {
+        nullByte = flag;
+        short value = data.get(NativeLayouts.LE_SHORT, row << 1);
+        word =
+            unsigned
+                ? OrderKeyDefinitions.normalizeUInt16(value, mask)
+                : OrderKeyDefinitions.normalizeInt16(value, mask);
+      }
+      if (nullByte < boundaryNull
+          || (nullByte == boundaryNull && Short.toUnsignedInt(word) <= boundaryWord)) {
+        positions[kept++] = position;
+      }
+    }
+    return kept;
+  }
+
+  private static int keepByteKeysAtMost(
+      boolean unsigned,
+      VectorView view,
+      int[] positions,
+      int count,
+      int boundaryNull,
+      int boundaryWord,
+      boolean desc) {
+    MemorySegment data = view.data();
+    long base = view.base();
+    boolean nulls = view.mayHaveNulls();
+    MemorySegment validity = nulls ? view.validity() : MemorySegment.NULL;
+    int flag = desc ? 0xFF : 0;
+    int mask = desc ? 0xFF : 0;
+    int kept = 0;
+    for (int i = 0; i < count; i++) {
+      int position = positions[i];
+      long row = base + position;
+      int nullByte;
+      byte word;
+      if (nulls && !Validity.isValid(validity, row)) {
+        nullByte = flag ^ 0xFF;
+        word = (byte) ~mask;
+      } else {
+        nullByte = flag;
+        byte value = data.get(ValueLayout.JAVA_BYTE, row);
+        word =
+            unsigned
+                ? OrderKeyDefinitions.normalizeUInt8(value, mask)
+                : OrderKeyDefinitions.normalizeInt8(value, mask);
+      }
+      if (nullByte < boundaryNull
+          || (nullByte == boundaryNull && Byte.toUnsignedInt(word) <= boundaryWord)) {
+        positions[kept++] = position;
+      }
+    }
+    return kept;
   }
 
   /** The storage width of a fixed form. */

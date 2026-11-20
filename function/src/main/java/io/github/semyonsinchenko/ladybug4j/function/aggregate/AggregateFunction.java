@@ -948,6 +948,16 @@ public final class AggregateFunction {
   /** Offers each valid argument row to its entry; one value-type dispatch per call, then a loop. */
   private void offerEach(
       AggregateEntries entries, int count, VectorView argument, int[] positions) {
+    if (count > 0 && offersByArea(valueType)) {
+      int areas = entries.groupByArea(count);
+      int from = 0;
+      for (int area = 0; area < areas; area++) {
+        int to = entries.areaEnds[area];
+        offerEachInArea(entries, area, from, to, argument, positions);
+        from = to;
+      }
+      return;
+    }
     boolean nullable = argument.mayHaveNulls();
     switch (valueType) {
       case BOOL -> {
@@ -1058,8 +1068,573 @@ public final class AggregateFunction {
     }
   }
 
+  /** Whether {@link #offerEach} runs per state area for {@code type}: the fixed-width types. */
+  private static boolean offersByArea(KeyType type) {
+    return switch (type) {
+      case INT8, INT16, INT32, INT64, UINT8, UINT16, UINT32, UINT64, FLOAT, DOUBLE -> true;
+      case BOOL, STRING, INT128, UINT128, INTERNAL_ID -> false;
+    };
+  }
+
   /**
-   * Offers every selected argument row to one entry. The entry's stored value and seen bit are read
+   * {@link #offerEach} over the entries {@code byArea[from, to)} of {@link
+   * AggregateEntries#groupByArea}, which all live in slot {@code area}'s state area, for a type of
+   * {@link #offersByArea}: the area's segment and column starts are locals and the argument is read
+   * through local copies of its segments, so the per-row loop reads no slot and no view field. Each
+   * row runs the single offer's step on its entry; an entry's rows keep their order.
+   */
+  private void offerEachInArea(
+      AggregateEntries entries, int area, int from, int to, VectorView argument, int[] positions) {
+    // One small method per type, as for the order-key encoders (change 132.2).
+    switch (valueType) {
+      case INT8 -> offerInt8sInArea(entries, area, from, to, argument, positions);
+      case INT16 -> offerInt16sInArea(entries, area, from, to, argument, positions);
+      case INT32 -> offerInt32sInArea(entries, area, from, to, argument, positions);
+      case INT64 -> offerInt64sInArea(entries, area, from, to, argument, positions);
+      case UINT8 -> offerUInt8sInArea(entries, area, from, to, argument, positions);
+      case UINT16 -> offerUInt16sInArea(entries, area, from, to, argument, positions);
+      case UINT32 -> offerUInt32sInArea(entries, area, from, to, argument, positions);
+      case UINT64 -> offerUInt64sInArea(entries, area, from, to, argument, positions);
+      case FLOAT -> offerFloatsInArea(entries, area, from, to, argument, positions);
+      case DOUBLE -> offerDoublesInArea(entries, area, from, to, argument, positions);
+      case BOOL, STRING, INT128, UINT128, INTERNAL_ID ->
+          throw new IllegalStateException("no per-area offer over " + valueType);
+    }
+  }
+
+  private void offerInt8sInArea(
+      AggregateEntries entries, int area, int from, int to, VectorView argument, int[] positions) {
+    MemorySegment region = entries.regions[area];
+    long values = entries.bases[area] + entries.capacities[area] * first;
+    long seenBits = entries.bases[area] + entries.capacities[area] * second;
+    long[] rows = entries.rows;
+    int[] byArea = entries.byArea;
+    boolean nullable = argument.mayHaveNulls();
+    MemorySegment validity = nullable ? argument.validity() : MemorySegment.NULL;
+    MemorySegment data = argument.data();
+    long base = argument.base();
+    boolean min = kind == AggregateKind.MIN;
+    for (int k = from; k < to; k++) {
+      int i = byArea[k];
+      long row = base + positions[i];
+      if (nullable && !Validity.isValid(validity, row)) {
+        continue;
+      }
+      byte value = data.get(ValueLayout.JAVA_BYTE, row);
+      long entry = rows[i];
+      long valueAt = values + (entry);
+      long bitAt = seenBits + (entry >>> 3);
+      int bits = region.get(ValueLayout.JAVA_BYTE, bitAt);
+      int mask = 1 << (entry & 7);
+      if ((bits & mask) == 0) {
+        region.set(ValueLayout.JAVA_BYTE, valueAt, value);
+        region.set(ValueLayout.JAVA_BYTE, bitAt, (byte) (bits | mask));
+      } else if (min
+          ? ComparisonDefinitions.lessThanInt8(value, region.get(ValueLayout.JAVA_BYTE, valueAt))
+          : ComparisonDefinitions.greaterThanInt8(
+              value, region.get(ValueLayout.JAVA_BYTE, valueAt))) {
+        region.set(ValueLayout.JAVA_BYTE, valueAt, value);
+      }
+    }
+  }
+
+  private void offerInt16sInArea(
+      AggregateEntries entries, int area, int from, int to, VectorView argument, int[] positions) {
+    MemorySegment region = entries.regions[area];
+    long values = entries.bases[area] + entries.capacities[area] * first;
+    long seenBits = entries.bases[area] + entries.capacities[area] * second;
+    long[] rows = entries.rows;
+    int[] byArea = entries.byArea;
+    boolean nullable = argument.mayHaveNulls();
+    MemorySegment validity = nullable ? argument.validity() : MemorySegment.NULL;
+    MemorySegment data = argument.data();
+    long base = argument.base();
+    boolean min = kind == AggregateKind.MIN;
+    for (int k = from; k < to; k++) {
+      int i = byArea[k];
+      long row = base + positions[i];
+      if (nullable && !Validity.isValid(validity, row)) {
+        continue;
+      }
+      short value = data.get(NativeLayouts.LE_SHORT, row << 1);
+      long entry = rows[i];
+      long valueAt = values + (entry << 1);
+      long bitAt = seenBits + (entry >>> 3);
+      int bits = region.get(ValueLayout.JAVA_BYTE, bitAt);
+      int mask = 1 << (entry & 7);
+      if ((bits & mask) == 0) {
+        region.set(NativeLayouts.LE_SHORT, valueAt, value);
+        region.set(ValueLayout.JAVA_BYTE, bitAt, (byte) (bits | mask));
+      } else if (min
+          ? ComparisonDefinitions.lessThanInt16(value, region.get(NativeLayouts.LE_SHORT, valueAt))
+          : ComparisonDefinitions.greaterThanInt16(
+              value, region.get(NativeLayouts.LE_SHORT, valueAt))) {
+        region.set(NativeLayouts.LE_SHORT, valueAt, value);
+      }
+    }
+  }
+
+  private void offerInt32sInArea(
+      AggregateEntries entries, int area, int from, int to, VectorView argument, int[] positions) {
+    MemorySegment region = entries.regions[area];
+    long values = entries.bases[area] + entries.capacities[area] * first;
+    long seenBits = entries.bases[area] + entries.capacities[area] * second;
+    long[] rows = entries.rows;
+    int[] byArea = entries.byArea;
+    boolean nullable = argument.mayHaveNulls();
+    MemorySegment validity = nullable ? argument.validity() : MemorySegment.NULL;
+    MemorySegment data = argument.data();
+    long base = argument.base();
+    boolean min = kind == AggregateKind.MIN;
+    for (int k = from; k < to; k++) {
+      int i = byArea[k];
+      long row = base + positions[i];
+      if (nullable && !Validity.isValid(validity, row)) {
+        continue;
+      }
+      int value = data.get(NativeLayouts.LE_INT, row << 2);
+      long entry = rows[i];
+      long valueAt = values + (entry << 2);
+      long bitAt = seenBits + (entry >>> 3);
+      int bits = region.get(ValueLayout.JAVA_BYTE, bitAt);
+      int mask = 1 << (entry & 7);
+      if ((bits & mask) == 0) {
+        region.set(NativeLayouts.LE_INT, valueAt, value);
+        region.set(ValueLayout.JAVA_BYTE, bitAt, (byte) (bits | mask));
+      } else if (min
+          ? ComparisonDefinitions.lessThanInt32(value, region.get(NativeLayouts.LE_INT, valueAt))
+          : ComparisonDefinitions.greaterThanInt32(
+              value, region.get(NativeLayouts.LE_INT, valueAt))) {
+        region.set(NativeLayouts.LE_INT, valueAt, value);
+      }
+    }
+  }
+
+  private void offerInt64sInArea(
+      AggregateEntries entries, int area, int from, int to, VectorView argument, int[] positions) {
+    MemorySegment region = entries.regions[area];
+    long values = entries.bases[area] + entries.capacities[area] * first;
+    long seenBits = entries.bases[area] + entries.capacities[area] * second;
+    long[] rows = entries.rows;
+    int[] byArea = entries.byArea;
+    boolean nullable = argument.mayHaveNulls();
+    MemorySegment validity = nullable ? argument.validity() : MemorySegment.NULL;
+    MemorySegment data = argument.data();
+    long base = argument.base();
+    boolean min = kind == AggregateKind.MIN;
+    for (int k = from; k < to; k++) {
+      int i = byArea[k];
+      long row = base + positions[i];
+      if (nullable && !Validity.isValid(validity, row)) {
+        continue;
+      }
+      long value = data.get(NativeLayouts.LE_LONG, row << 3);
+      long entry = rows[i];
+      long valueAt = values + (entry << 3);
+      long bitAt = seenBits + (entry >>> 3);
+      int bits = region.get(ValueLayout.JAVA_BYTE, bitAt);
+      int mask = 1 << (entry & 7);
+      if ((bits & mask) == 0) {
+        region.set(NativeLayouts.LE_LONG, valueAt, value);
+        region.set(ValueLayout.JAVA_BYTE, bitAt, (byte) (bits | mask));
+      } else if (min
+          ? ComparisonDefinitions.lessThanInt64(value, region.get(NativeLayouts.LE_LONG, valueAt))
+          : ComparisonDefinitions.greaterThanInt64(
+              value, region.get(NativeLayouts.LE_LONG, valueAt))) {
+        region.set(NativeLayouts.LE_LONG, valueAt, value);
+      }
+    }
+  }
+
+  private void offerUInt8sInArea(
+      AggregateEntries entries, int area, int from, int to, VectorView argument, int[] positions) {
+    MemorySegment region = entries.regions[area];
+    long values = entries.bases[area] + entries.capacities[area] * first;
+    long seenBits = entries.bases[area] + entries.capacities[area] * second;
+    long[] rows = entries.rows;
+    int[] byArea = entries.byArea;
+    boolean nullable = argument.mayHaveNulls();
+    MemorySegment validity = nullable ? argument.validity() : MemorySegment.NULL;
+    MemorySegment data = argument.data();
+    long base = argument.base();
+    boolean min = kind == AggregateKind.MIN;
+    for (int k = from; k < to; k++) {
+      int i = byArea[k];
+      long row = base + positions[i];
+      if (nullable && !Validity.isValid(validity, row)) {
+        continue;
+      }
+      byte value = data.get(ValueLayout.JAVA_BYTE, row);
+      long entry = rows[i];
+      long valueAt = values + (entry);
+      long bitAt = seenBits + (entry >>> 3);
+      int bits = region.get(ValueLayout.JAVA_BYTE, bitAt);
+      int mask = 1 << (entry & 7);
+      if ((bits & mask) == 0) {
+        region.set(ValueLayout.JAVA_BYTE, valueAt, value);
+        region.set(ValueLayout.JAVA_BYTE, bitAt, (byte) (bits | mask));
+      } else if (min
+          ? ComparisonDefinitions.lessThanUInt8(value, region.get(ValueLayout.JAVA_BYTE, valueAt))
+          : ComparisonDefinitions.greaterThanUInt8(
+              value, region.get(ValueLayout.JAVA_BYTE, valueAt))) {
+        region.set(ValueLayout.JAVA_BYTE, valueAt, value);
+      }
+    }
+  }
+
+  private void offerUInt16sInArea(
+      AggregateEntries entries, int area, int from, int to, VectorView argument, int[] positions) {
+    MemorySegment region = entries.regions[area];
+    long values = entries.bases[area] + entries.capacities[area] * first;
+    long seenBits = entries.bases[area] + entries.capacities[area] * second;
+    long[] rows = entries.rows;
+    int[] byArea = entries.byArea;
+    boolean nullable = argument.mayHaveNulls();
+    MemorySegment validity = nullable ? argument.validity() : MemorySegment.NULL;
+    MemorySegment data = argument.data();
+    long base = argument.base();
+    boolean min = kind == AggregateKind.MIN;
+    for (int k = from; k < to; k++) {
+      int i = byArea[k];
+      long row = base + positions[i];
+      if (nullable && !Validity.isValid(validity, row)) {
+        continue;
+      }
+      short value = data.get(NativeLayouts.LE_SHORT, row << 1);
+      long entry = rows[i];
+      long valueAt = values + (entry << 1);
+      long bitAt = seenBits + (entry >>> 3);
+      int bits = region.get(ValueLayout.JAVA_BYTE, bitAt);
+      int mask = 1 << (entry & 7);
+      if ((bits & mask) == 0) {
+        region.set(NativeLayouts.LE_SHORT, valueAt, value);
+        region.set(ValueLayout.JAVA_BYTE, bitAt, (byte) (bits | mask));
+      } else if (min
+          ? ComparisonDefinitions.lessThanUInt16(value, region.get(NativeLayouts.LE_SHORT, valueAt))
+          : ComparisonDefinitions.greaterThanUInt16(
+              value, region.get(NativeLayouts.LE_SHORT, valueAt))) {
+        region.set(NativeLayouts.LE_SHORT, valueAt, value);
+      }
+    }
+  }
+
+  private void offerUInt32sInArea(
+      AggregateEntries entries, int area, int from, int to, VectorView argument, int[] positions) {
+    MemorySegment region = entries.regions[area];
+    long values = entries.bases[area] + entries.capacities[area] * first;
+    long seenBits = entries.bases[area] + entries.capacities[area] * second;
+    long[] rows = entries.rows;
+    int[] byArea = entries.byArea;
+    boolean nullable = argument.mayHaveNulls();
+    MemorySegment validity = nullable ? argument.validity() : MemorySegment.NULL;
+    MemorySegment data = argument.data();
+    long base = argument.base();
+    boolean min = kind == AggregateKind.MIN;
+    for (int k = from; k < to; k++) {
+      int i = byArea[k];
+      long row = base + positions[i];
+      if (nullable && !Validity.isValid(validity, row)) {
+        continue;
+      }
+      int value = data.get(NativeLayouts.LE_INT, row << 2);
+      long entry = rows[i];
+      long valueAt = values + (entry << 2);
+      long bitAt = seenBits + (entry >>> 3);
+      int bits = region.get(ValueLayout.JAVA_BYTE, bitAt);
+      int mask = 1 << (entry & 7);
+      if ((bits & mask) == 0) {
+        region.set(NativeLayouts.LE_INT, valueAt, value);
+        region.set(ValueLayout.JAVA_BYTE, bitAt, (byte) (bits | mask));
+      } else if (min
+          ? ComparisonDefinitions.lessThanUInt32(value, region.get(NativeLayouts.LE_INT, valueAt))
+          : ComparisonDefinitions.greaterThanUInt32(
+              value, region.get(NativeLayouts.LE_INT, valueAt))) {
+        region.set(NativeLayouts.LE_INT, valueAt, value);
+      }
+    }
+  }
+
+  private void offerUInt64sInArea(
+      AggregateEntries entries, int area, int from, int to, VectorView argument, int[] positions) {
+    MemorySegment region = entries.regions[area];
+    long values = entries.bases[area] + entries.capacities[area] * first;
+    long seenBits = entries.bases[area] + entries.capacities[area] * second;
+    long[] rows = entries.rows;
+    int[] byArea = entries.byArea;
+    boolean nullable = argument.mayHaveNulls();
+    MemorySegment validity = nullable ? argument.validity() : MemorySegment.NULL;
+    MemorySegment data = argument.data();
+    long base = argument.base();
+    boolean min = kind == AggregateKind.MIN;
+    for (int k = from; k < to; k++) {
+      int i = byArea[k];
+      long row = base + positions[i];
+      if (nullable && !Validity.isValid(validity, row)) {
+        continue;
+      }
+      long value = data.get(NativeLayouts.LE_LONG, row << 3);
+      long entry = rows[i];
+      long valueAt = values + (entry << 3);
+      long bitAt = seenBits + (entry >>> 3);
+      int bits = region.get(ValueLayout.JAVA_BYTE, bitAt);
+      int mask = 1 << (entry & 7);
+      if ((bits & mask) == 0) {
+        region.set(NativeLayouts.LE_LONG, valueAt, value);
+        region.set(ValueLayout.JAVA_BYTE, bitAt, (byte) (bits | mask));
+      } else if (min
+          ? ComparisonDefinitions.lessThanUInt64(value, region.get(NativeLayouts.LE_LONG, valueAt))
+          : ComparisonDefinitions.greaterThanUInt64(
+              value, region.get(NativeLayouts.LE_LONG, valueAt))) {
+        region.set(NativeLayouts.LE_LONG, valueAt, value);
+      }
+    }
+  }
+
+  private void offerFloatsInArea(
+      AggregateEntries entries, int area, int from, int to, VectorView argument, int[] positions) {
+    MemorySegment region = entries.regions[area];
+    long values = entries.bases[area] + entries.capacities[area] * first;
+    long seenBits = entries.bases[area] + entries.capacities[area] * second;
+    long[] rows = entries.rows;
+    int[] byArea = entries.byArea;
+    boolean nullable = argument.mayHaveNulls();
+    MemorySegment validity = nullable ? argument.validity() : MemorySegment.NULL;
+    MemorySegment data = argument.data();
+    long base = argument.base();
+    boolean min = kind == AggregateKind.MIN;
+    for (int k = from; k < to; k++) {
+      int i = byArea[k];
+      long row = base + positions[i];
+      if (nullable && !Validity.isValid(validity, row)) {
+        continue;
+      }
+      float value = data.get(NativeLayouts.LE_FLOAT, row << 2);
+      long entry = rows[i];
+      long valueAt = values + (entry << 2);
+      long bitAt = seenBits + (entry >>> 3);
+      int bits = region.get(ValueLayout.JAVA_BYTE, bitAt);
+      int mask = 1 << (entry & 7);
+      if ((bits & mask) == 0) {
+        region.set(NativeLayouts.LE_INT, valueAt, Float.floatToRawIntBits(value));
+        region.set(ValueLayout.JAVA_BYTE, bitAt, (byte) (bits | mask));
+      } else if (min
+          ? ComparisonDefinitions.lessThanFloat(
+              value, Float.intBitsToFloat(region.get(NativeLayouts.LE_INT, valueAt)))
+          : ComparisonDefinitions.greaterThanFloat(
+              value, Float.intBitsToFloat(region.get(NativeLayouts.LE_INT, valueAt)))) {
+        region.set(NativeLayouts.LE_INT, valueAt, Float.floatToRawIntBits(value));
+      }
+    }
+  }
+
+  private void offerDoublesInArea(
+      AggregateEntries entries, int area, int from, int to, VectorView argument, int[] positions) {
+    MemorySegment region = entries.regions[area];
+    long values = entries.bases[area] + entries.capacities[area] * first;
+    long seenBits = entries.bases[area] + entries.capacities[area] * second;
+    long[] rows = entries.rows;
+    int[] byArea = entries.byArea;
+    boolean nullable = argument.mayHaveNulls();
+    MemorySegment validity = nullable ? argument.validity() : MemorySegment.NULL;
+    MemorySegment data = argument.data();
+    long base = argument.base();
+    boolean min = kind == AggregateKind.MIN;
+    for (int k = from; k < to; k++) {
+      int i = byArea[k];
+      long row = base + positions[i];
+      if (nullable && !Validity.isValid(validity, row)) {
+        continue;
+      }
+      double value = data.get(NativeLayouts.LE_DOUBLE, row << 3);
+      long entry = rows[i];
+      long valueAt = values + (entry << 3);
+      long bitAt = seenBits + (entry >>> 3);
+      int bits = region.get(ValueLayout.JAVA_BYTE, bitAt);
+      int mask = 1 << (entry & 7);
+      if ((bits & mask) == 0) {
+        region.set(NativeLayouts.LE_LONG, valueAt, Double.doubleToRawLongBits(value));
+        region.set(ValueLayout.JAVA_BYTE, bitAt, (byte) (bits | mask));
+      } else if (min
+          ? ComparisonDefinitions.lessThanDouble(
+              value, Double.longBitsToDouble(region.get(NativeLayouts.LE_LONG, valueAt)))
+          : ComparisonDefinitions.greaterThanDouble(
+              value, Double.longBitsToDouble(region.get(NativeLayouts.LE_LONG, valueAt)))) {
+        region.set(NativeLayouts.LE_LONG, valueAt, Double.doubleToRawLongBits(value));
+      }
+    }
+  }
+
+  /**
+   * {@link #offerAll} over a null-free batch of an integer type ({@code INT8} to {@code UINT64},
+   * the temporal types included; change 135.14): their order is total, so the batch's extreme is
+   * the same in any row order, and offering it once with the single-row step leaves the state that
+   * offering every row would. The extreme is a branch-free loop, over the row range without reading
+   * the positions when they are contiguous (ascending and unique, so the span equals the count).
+   * Returns {@code false}, touching nothing, for the other types.
+   */
+  private boolean offerIntegerExtreme(
+      AggregateEntries entries,
+      int index,
+      MemorySegment data,
+      long base,
+      int[] positions,
+      int count) {
+    boolean min = kind == AggregateKind.MIN;
+    boolean contiguous = positions[count - 1] - positions[0] == count - 1;
+    switch (valueType) {
+      case INT8 ->
+          offerInt8(
+              entries,
+              index,
+              (byte) byteExtreme(data, base, positions, count, contiguous, false, min));
+      case UINT8 ->
+          offerUInt8(
+              entries,
+              index,
+              (byte) byteExtreme(data, base, positions, count, contiguous, true, min));
+      case INT16 ->
+          offerInt16(
+              entries,
+              index,
+              (short) shortExtreme(data, base, positions, count, contiguous, false, min));
+      case UINT16 ->
+          offerUInt16(
+              entries,
+              index,
+              (short) shortExtreme(data, base, positions, count, contiguous, true, min));
+      case INT32 ->
+          offerInt32(
+              entries,
+              index,
+              (int) intExtreme(data, base, positions, count, contiguous, false, min));
+      case UINT32 ->
+          offerUInt32(
+              entries,
+              index,
+              (int) intExtreme(data, base, positions, count, contiguous, true, min));
+      case INT64 ->
+          offerInt64(
+              entries, index, longExtreme(data, base, positions, count, contiguous, false, min));
+      case UINT64 ->
+          offerUInt64(
+              entries, index, longExtreme(data, base, positions, count, contiguous, true, min));
+      case BOOL, STRING, FLOAT, DOUBLE, INT128, UINT128, INTERNAL_ID -> {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // The extreme of a batch's values, widened to long so that unsigned values order correctly.
+  // One small method per width, as for the per-area offers.
+
+  private static long byteExtreme(
+      MemorySegment data,
+      long base,
+      int[] positions,
+      int count,
+      boolean contiguous,
+      boolean unsigned,
+      boolean min) {
+    long extreme = min ? Long.MAX_VALUE : Long.MIN_VALUE;
+    if (contiguous) {
+      long from = base + positions[0];
+      for (int i = 0; i < count; i++) {
+        byte value = data.get(ValueLayout.JAVA_BYTE, from + i);
+        long widened = unsigned ? value & 0xFFL : value;
+        extreme = min ? Math.min(extreme, widened) : Math.max(extreme, widened);
+      }
+    } else {
+      for (int i = 0; i < count; i++) {
+        byte value = data.get(ValueLayout.JAVA_BYTE, base + positions[i]);
+        long widened = unsigned ? value & 0xFFL : value;
+        extreme = min ? Math.min(extreme, widened) : Math.max(extreme, widened);
+      }
+    }
+    return extreme;
+  }
+
+  private static long shortExtreme(
+      MemorySegment data,
+      long base,
+      int[] positions,
+      int count,
+      boolean contiguous,
+      boolean unsigned,
+      boolean min) {
+    long extreme = min ? Long.MAX_VALUE : Long.MIN_VALUE;
+    if (contiguous) {
+      long from = base + positions[0];
+      for (int i = 0; i < count; i++) {
+        short value = data.get(NativeLayouts.LE_SHORT, (from + i) << 1);
+        long widened = unsigned ? value & 0xFFFFL : value;
+        extreme = min ? Math.min(extreme, widened) : Math.max(extreme, widened);
+      }
+    } else {
+      for (int i = 0; i < count; i++) {
+        short value = data.get(NativeLayouts.LE_SHORT, (base + positions[i]) << 1);
+        long widened = unsigned ? value & 0xFFFFL : value;
+        extreme = min ? Math.min(extreme, widened) : Math.max(extreme, widened);
+      }
+    }
+    return extreme;
+  }
+
+  private static long intExtreme(
+      MemorySegment data,
+      long base,
+      int[] positions,
+      int count,
+      boolean contiguous,
+      boolean unsigned,
+      boolean min) {
+    long extreme = min ? Long.MAX_VALUE : Long.MIN_VALUE;
+    if (contiguous) {
+      long from = base + positions[0];
+      for (int i = 0; i < count; i++) {
+        int value = data.get(NativeLayouts.LE_INT, (from + i) << 2);
+        long widened = unsigned ? value & 0xFFFFFFFFL : value;
+        extreme = min ? Math.min(extreme, widened) : Math.max(extreme, widened);
+      }
+    } else {
+      for (int i = 0; i < count; i++) {
+        int value = data.get(NativeLayouts.LE_INT, (base + positions[i]) << 2);
+        long widened = unsigned ? value & 0xFFFFFFFFL : value;
+        extreme = min ? Math.min(extreme, widened) : Math.max(extreme, widened);
+      }
+    }
+    return extreme;
+  }
+
+  /** As {@link #byteExtreme}; an unsigned value is compared with its sign bit flipped. */
+  private static long longExtreme(
+      MemorySegment data,
+      long base,
+      int[] positions,
+      int count,
+      boolean contiguous,
+      boolean unsigned,
+      boolean min) {
+    long flip = unsigned ? Long.MIN_VALUE : 0L;
+    long extreme = min ? Long.MAX_VALUE : Long.MIN_VALUE;
+    if (contiguous) {
+      long from = base + positions[0];
+      for (int i = 0; i < count; i++) {
+        long value = data.get(NativeLayouts.LE_LONG, (from + i) << 3) ^ flip;
+        extreme = min ? Math.min(extreme, value) : Math.max(extreme, value);
+      }
+    } else {
+      for (int i = 0; i < count; i++) {
+        long value = data.get(NativeLayouts.LE_LONG, (base + positions[i]) << 3) ^ flip;
+        extreme = min ? Math.min(extreme, value) : Math.max(extreme, value);
+      }
+    }
+    return extreme ^ flip;
+  }
+
+  /**
+   * Offers every selected argument row to one entry. A null-free integer batch offers its extreme
+   * once ({@link #offerIntegerExtreme}). Otherwise the entry's stored value and seen bit are read
    * once into locals, every row runs the same replace-if-better step as a single offer would, in
    * row order, and the entry is written once: the result equals offering the rows one by one, also
    * for floating {@code MIN}/{@code MAX}, whose NaN rule is not transitive. The argument is read
@@ -1072,6 +1647,11 @@ public final class AggregateFunction {
     MemorySegment data = view.data();
     long base = view.base();
     boolean min = kind == AggregateKind.MIN;
+    if (!nullable
+        && count > 0
+        && offerIntegerExtreme(entries, index, data, base, positions, count)) {
+      return;
+    }
     switch (valueType) {
       case INT8 -> {
         boolean seen = bit(entries, index, second);

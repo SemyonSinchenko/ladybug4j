@@ -69,7 +69,6 @@ final class AggregateWorker implements AutoCloseable {
   private final NestedValues[] nestedArguments;
   private final DataChunk[][] multiplicityChunks;
   private int[] argumentPositions = HeapScratch.emptyInts();
-  private final SelectionCursor cursor = new SelectionCursor();
 
   private final DataChunk scratch;
   private final ValueVector groupHashes;
@@ -283,15 +282,11 @@ final class AggregateWorker implements AutoCloseable {
       tuples[0] = 0;
       count = 1;
     } else {
-      count = 0;
       SelectionVector selection = unflatKeyChunk.state().selection();
       int selected = (int) selection.selectedCount();
       tuples = HeapScratch.ensure(tuples, selected, capacity);
       entries.ensure(selected);
-      cursor.reset(selection);
-      for (int position = cursor.next(); position >= 0; position = cursor.next()) {
-        tuples[count++] = position;
-      }
+      count = SelectionCursor.fillPositions(selection, tuples);
     }
     if (keyViews.length > 0) {
       hashKeys(count);
@@ -366,11 +361,7 @@ final class AggregateWorker implements AutoCloseable {
         SelectionVector selection = chunk.state().selection();
         argumentPositions =
             HeapScratch.ensure(argumentPositions, (int) selection.selectedCount(), capacity);
-        int selected = 0;
-        cursor.reset(selection);
-        for (int position = cursor.next(); position >= 0; position = cursor.next()) {
-          argumentPositions[selected++] = position;
-        }
+        int selected = SelectionCursor.fillPositions(selection, argumentPositions);
         ValueVector argument = chunk.vector(slot);
         for (int t = 0; t < count; t++) {
           function.updateAll(
@@ -416,15 +407,11 @@ final class AggregateWorker implements AutoCloseable {
         n = count;
         drivingSelection = unflatKeyChunk.state().selection();
       } else if (argumentFlatPosition < 0) {
-        n = 0;
         drivingSelection = argumentChunk.state().selection();
         distinctTuples =
             HeapScratch.ensure(distinctTuples, (int) drivingSelection.selectedCount(), capacity);
         driving = distinctTuples;
-        cursor.reset(drivingSelection);
-        for (int position = cursor.next(); position >= 0; position = cursor.next()) {
-          distinctTuples[n++] = position;
-        }
+        n = SelectionCursor.fillPositions(drivingSelection, distinctTuples);
       } else {
         driving = tuples;
         n = 1;

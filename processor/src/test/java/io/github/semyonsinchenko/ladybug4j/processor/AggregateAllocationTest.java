@@ -189,6 +189,14 @@ class AggregateAllocationTest {
             Agg.of(AggregateKind.AVG, 0, 2, LogicalTypeId.UINT64),
             Agg.of(AggregateKind.MAX, 0, 2, LogicalTypeId.UINT64)));
     assertSinkBudget(
+        "DOUBLE MIN and MAX over many state areas",
+        List.of(ChunkSpec.unflat(INT64, LogicalTypeId.DOUBLE)),
+        Batch.of(rows(i -> row((long) (i % 1000), (i % 13) / 4.0 - 1.0))),
+        List.of(KEY),
+        List.of(
+            Agg.of(AggregateKind.MIN, 0, 1, LogicalTypeId.DOUBLE),
+            Agg.of(AggregateKind.MAX, 0, 1, LogicalTypeId.DOUBLE)));
+    assertSinkBudget(
         "ungrouped",
         List.of(ChunkSpec.unflat(INT64, STRING)),
         Batch.of(rows(i -> row((long) i, "v" + (i % 9)))),

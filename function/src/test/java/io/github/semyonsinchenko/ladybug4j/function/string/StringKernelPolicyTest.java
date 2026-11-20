@@ -29,7 +29,7 @@ class StringKernelPolicyTest {
   }
 
   @Test
-  void machineMismatchUnknownAndIndexedReportScalarReasons() {
+  void machineMismatchAndUnknownReportScalarReasonsAndIndexedFollowsTheMatrix() {
     StringKernelPolicy policy = new StringKernelPolicy();
     var all =
         new StringKernelPolicy.Shape(
@@ -52,15 +52,14 @@ class StringKernelPolicyTest {
     var indexed =
         new StringKernelPolicy.Shape(
             StringKernelPolicy.Operation.CONTAINS, 80, 3, SelectionForm.INDEXED, 100, 0);
-    assertTrue(
-        policy
-            .decide(
-                StringKernelPolicy.BASELINE,
-                indexed,
-                StringEncodingFact.ASCII,
-                StringEncodingFact.ASCII)
-            .reason()
-            .contains("indexed"));
+    var indexedDecision =
+        policy.decide(
+            StringKernelPolicy.BASELINE,
+            indexed,
+            StringEncodingFact.ASCII,
+            StringEncodingFact.ASCII);
+    assertEquals(StringKernelPolicy.Path.VECTOR, indexedDecision.path());
+    assertEquals("contains-h2-n1-indexed-null0-grid-20261119", indexedDecision.matrixRow());
   }
 
   @Test
@@ -82,63 +81,73 @@ class StringKernelPolicyTest {
   }
 
   @Test
-  void everyRowTracesToTheSmokeMeasurementOrIsUnmeasured() {
-    // The medians of the design's "Policy rows (D14)" table.
-    java.util.Map<String, Double> designMedians =
-        java.util.Map.of(
-            "equals-h0-n1-all-null0", -220.0,
-            "equals-h1-n2-all-null0", -27.9,
-            "equals-h2-n2-all-null0", 54.3,
-            "contains-h0-n1-all-null0", -158.0,
-            "contains-h1-n1-all-null0", -14.9,
-            "contains-h1-n2-all-null0", -135.0,
-            "contains-h2-n1-all-null0", -5.1,
-            "contains-h2-n2-all-null0", -88.1);
+  void everyRowTracesToTheGridMeasurementOrNamesWhyItIsUnmeasured() {
     StringKernelPolicy policy = new StringKernelPolicy();
     int measured = 0;
+    int vector = 0;
     for (StringKernelPolicy.MatrixRow row : policy.matrix()) {
-      assertEquals(StringKernelPolicy.Path.SCALAR, row.path(), row.id());
       if (row.id().endsWith("-unmeasured")) {
-        assertEquals("not measured", row.note());
-      } else {
-        assertTrue(row.id().endsWith("-smoke-20261026"), row.id());
-        assertTrue(row.note().startsWith("jmh smoke"), row.note());
-        assertEquals(SelectionForm.ALL, row.selectionForm());
-        assertEquals(0, row.maximumNullPercent());
-        String bucket = row.id().substring(0, row.id().length() - "-smoke-20261026".length());
-        assertTrue(designMedians.containsKey(bucket), row.id());
-        assertEquals(designMedians.get(bucket), row.medianImprovementPercent(), 0.0, row.id());
-        measured++;
+        assertEquals(StringKernelPolicy.Path.SCALAR, row.path(), row.id());
+        assertTrue(row.note().startsWith("not measured: "), row.note());
+        continue;
+      }
+      assertTrue(row.id().endsWith("-grid-20261119"), row.id());
+      assertTrue(row.note().startsWith("jmh grid: lengths "), row.note());
+      measured++;
+      // Design "Results": the vector path loses only on CONTAINS over values shorter than 16 bytes.
+      boolean shortContains =
+          row.operation() == StringKernelPolicy.Operation.CONTAINS
+              && row.maximumHaystackLength() == 15;
+      StringKernelPolicy.Path expected =
+          shortContains ? StringKernelPolicy.Path.SCALAR : StringKernelPolicy.Path.VECTOR;
+      assertEquals(expected, row.path(), row.id());
+      if (row.path() == StringKernelPolicy.Path.VECTOR) {
+        assertTrue(row.medianImprovementPercent() >= row.requiredMarginPercent(), row.id());
+        vector++;
       }
     }
-    assertEquals(8, measured);
+    // EQUALS h0-n1, h1-n2, h2-n2 and CONTAINS h0-n1, h1-n1, h1-n2, h2-n1, h2-n2, each over three
+    // selection forms and two null buckets.
+    assertEquals(48, measured);
+    assertEquals(42, vector);
+    assertEquals(2 * 3 * 3 * 3 * 2, policy.matrix().size());
   }
 
   @Test
-  void measuredRowsReportTheirMeasurementInTheScalarReason() {
+  void measuredRowsReportTheirMeasurementInTheDecision() {
     StringKernelPolicy policy = new StringKernelPolicy();
-    var pinned =
+    var enabled =
         policy.decide(
             StringKernelPolicy.BASELINE,
             new StringKernelPolicy.Shape(
-                StringKernelPolicy.Operation.EQUALS, 100, 100, SelectionForm.ALL, 100, 0),
+                StringKernelPolicy.Operation.EQUALS, 100, 100, SelectionForm.BITMASK, 50, 10),
             StringEncodingFact.ASCII,
             StringEncodingFact.ASCII);
-    assertEquals(StringKernelPolicy.Path.SCALAR, pinned.path());
-    assertEquals("equals-h2-n2-all-null0-smoke-20261026", pinned.matrixRow());
-    assertTrue(pinned.reason().contains("pinned to scalar"), pinned.reason());
-    assertTrue(pinned.reason().contains("allocates per row"), pinned.reason());
+    assertEquals(StringKernelPolicy.Path.VECTOR, enabled.path());
+    assertEquals("equals-h2-n2-bitmask-null1-grid-20261119", enabled.matrixRow());
+    assertTrue(enabled.reason().contains("met the required margin"), enabled.reason());
     var slower =
         policy.decide(
             StringKernelPolicy.BASELINE,
             new StringKernelPolicy.Shape(
-                StringKernelPolicy.Operation.CONTAINS, 128, 3, SelectionForm.ALL, 100, 0),
+                StringKernelPolicy.Operation.CONTAINS, 8, 3, SelectionForm.ALL, 100, 0),
             StringEncodingFact.ASCII,
             StringEncodingFact.ASCII);
     assertEquals(StringKernelPolicy.Path.SCALAR, slower.path());
-    assertEquals("contains-h2-n1-all-null0-smoke-20261026", slower.matrixRow());
+    assertEquals("contains-h0-n1-all-null0-grid-20261119", slower.matrixRow());
     assertTrue(slower.reason().contains("did not meet the required margin"), slower.reason());
-    assertTrue(slower.reason().contains("jmh smoke: haystack 128, needle 3"), slower.reason());
+    assertTrue(slower.reason().contains("jmh grid: lengths 8:3, 15:3, 15:8"), slower.reason());
+    var laptop = new StringKernelPolicy.MachineFacts("x86_64-linux", 25, 256);
+    assertTrue(
+        policy
+            .decide(
+                laptop,
+                new StringKernelPolicy.Shape(
+                    StringKernelPolicy.Operation.EQUALS, 100, 100, SelectionForm.ALL, 100, 0),
+                StringEncodingFact.ASCII,
+                StringEncodingFact.ASCII)
+            .reason()
+            .contains("machine"));
   }
 
   static StringKernelPolicy.MatrixRow vectorRow(StringKernelPolicy.Operation operation) {

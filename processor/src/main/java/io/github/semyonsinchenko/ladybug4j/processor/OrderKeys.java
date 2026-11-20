@@ -300,6 +300,34 @@ final class OrderKeys {
     }
   }
 
+  /** Whether the first key has the top-k boundary pre-filter: an 8-, 4-, 2- or 1-byte key. */
+  boolean firstKeyPrefilters() {
+    return switch (forms[0]) {
+      case FIXED_8, FIXED_4, FIXED_2, FIXED_1 -> true;
+      case FIXED_16, BOOLEAN, UTF8, INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION -> false;
+    };
+  }
+
+  /**
+   * Compacts {@code positions[0, count)} of {@code view}, the first key's values, to the rows whose
+   * first key orders at or before that of record {@code boundary} of {@code records}, and returns
+   * how many it kept ({@link FixedWidthValues#keepOrderKeysAtMost}). Requires {@link
+   * #firstKeyPrefilters}.
+   */
+  int keepFirstKeysAtMost(
+      VectorView view, int[] positions, int count, MemorySegment records, long boundary) {
+    return FixedWidthValues.keepOrderKeysAtMost(
+        forms[0],
+        unsigned[0],
+        floating[0],
+        view,
+        positions,
+        count,
+        records,
+        boundary * recordBytes + offsets[0],
+        descending[0]);
+  }
+
   /**
    * Orders record {@code a} of {@code aRecords} against record {@code b} of {@code bRecords}: the
    * key bytes unsigned, except that a string key whose encodings are equal and long compares the

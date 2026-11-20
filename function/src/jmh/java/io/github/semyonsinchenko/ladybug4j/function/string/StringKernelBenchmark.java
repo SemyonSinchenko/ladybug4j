@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.nio.charset.StandardCharsets;
@@ -24,11 +25,12 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
 /**
- * One 2,048-row projection morsel of an ASCII batch under an {@code ALL} selection without nulls,
- * on the scalar and the vector path, for the policy's haystack and needle length buckets. Each
- * row's value has exactly {@code haystackLength} bytes. {@code EQUALS} uses a needle of the same
- * length that about half of the rows equal; {@code CONTAINS} ends about half of the rows with the
- * needle.
+ * One 2,048-row projection morsel of an ASCII batch on the scalar and the vector path, for the
+ * policy's haystack and needle length buckets (lengths at each bucket's edges and inside it), each
+ * selection form, and with or without nulls. Each row's value has exactly {@code haystackLength}
+ * bytes. {@code EQUALS} uses a needle of the same length that about half of the rows equal; {@code
+ * CONTAINS} ends about half of the rows with the needle. {@code BITMASK} and {@code INDEXED} select
+ * a seeded random half of the rows; {@code nullPercent} of the rows, seeded, are null.
  */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)
@@ -40,18 +42,38 @@ public class StringKernelBenchmark {
   /** {@code EQUALS:<length>} or {@code CONTAINS:<haystack>:<needle>}. */
   @Param({
     "EQUALS:8",
+    "EQUALS:15",
+    "EQUALS:16",
     "EQUALS:20",
     "EQUALS:32",
     "EQUALS:40",
+    "EQUALS:63",
+    "EQUALS:64",
     "EQUALS:100",
     "EQUALS:128",
     "CONTAINS:8:3",
+    "CONTAINS:15:3",
+    "CONTAINS:15:8",
+    "CONTAINS:16:3",
     "CONTAINS:32:3",
+    "CONTAINS:32:12",
+    "CONTAINS:63:3",
     "CONTAINS:32:20",
+    "CONTAINS:63:20",
+    "CONTAINS:64:3",
     "CONTAINS:128:3",
-    "CONTAINS:128:20"
+    "CONTAINS:128:12",
+    "CONTAINS:64:20",
+    "CONTAINS:128:20",
+    "CONTAINS:128:40"
   })
   public String shape;
+
+  @Param({"ALL", "BITMASK", "INDEXED"})
+  public SelectionForm form;
+
+  @Param({"0", "10"})
+  public int nullPercent;
 
   private StringKernelPolicy.Operation operation;
   private int haystackLength;
@@ -61,6 +83,7 @@ public class StringKernelBenchmark {
   private DataChunk chunk;
   private ValueVector input;
   private ValueVector output;
+  private SelectionVector selection;
   private StringMorselKernels.Context scalar;
   private StringMorselKernels.Context vector;
 
@@ -96,9 +119,30 @@ public class StringKernelBenchmark {
                 : letters(random, haystackLength);
       }
       input.appendUtf8(row, value.getBytes(StandardCharsets.US_ASCII));
+      if (random.nextInt(100) < nullPercent) {
+        input.setNull(row);
+      }
     }
     input.setBaseAndCount(0, ROWS);
     chunk.selectAll(ROWS);
+    if (form != SelectionForm.ALL) {
+      long[] words = new long[(ROWS + 63) / 64];
+      int[] positions = new int[ROWS];
+      int selected = 0;
+      for (int row = 0; row < ROWS; row++) {
+        if (random.nextBoolean()) {
+          words[row >>> 6] |= 1L << (row & 63);
+          positions[selected++] = row;
+        }
+      }
+      selection =
+          form == SelectionForm.BITMASK
+              ? SelectionVector.bitmask(words, selected, ROWS, governor, scope)
+              : SelectionVector.indexed(
+                  java.util.Arrays.copyOf(positions, selected), ROWS, governor, scope);
+      chunk.setSelection(selection);
+      chunk.setCount(selected);
+    }
     Utf8Constant constant = new Utf8Constant(needle);
     StringKernelPolicy.MachineFacts machine = StringKernelPolicy.currentMachineFacts();
     scalar =
@@ -115,7 +159,7 @@ public class StringKernelBenchmark {
             Integer.MAX_VALUE,
             0,
             Integer.MAX_VALUE,
-            SelectionForm.ALL,
+            form,
             0,
             100,
             0,
@@ -132,11 +176,20 @@ public class StringKernelBenchmark {
             StringKernelPolicy.measuredForTests(machine, everyShape),
             machine,
             new StringKernelMetrics());
+    scalarPath();
+    vectorPath();
+    if (scalar.metrics().snapshot().vectorRows() != 0
+        || vector.metrics().snapshot().scalarRows() != 0) {
+      throw new IllegalStateException("a benchmark context did not run its own path");
+    }
   }
 
   @TearDown(Level.Trial)
   public void tearDown() {
     chunk.close();
+    if (selection != null) {
+      selection.close();
+    }
     scope.close();
   }
 

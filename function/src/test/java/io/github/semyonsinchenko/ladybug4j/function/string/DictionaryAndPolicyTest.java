@@ -295,7 +295,7 @@ class DictionaryAndPolicyTest {
   }
 
   @Test
-  void currentMachineFactsAreExplicitAndDefaultRowsAreScalar() {
+  void currentMachineFactsAreExplicitAndUnmeasuredRowsAreScalar() {
     StringKernelPolicy.MachineFacts current = StringKernelPolicy.currentMachineFacts();
     assertFalse(current.cpu().isBlank());
     assertTrue(current.jdkFeature() > 0);
@@ -303,9 +303,9 @@ class DictionaryAndPolicyTest {
     for (StringKernelPolicy.MatrixRow row : new StringKernelPolicy().matrix()) {
       if (row.id().endsWith("-unmeasured")) {
         assertEquals(0.0, row.medianImprovementPercent());
+        assertEquals(StringKernelPolicy.Path.SCALAR, row.path());
       }
       assertEquals(StringKernelPolicy.MINIMUM_MARGIN_PERCENT, row.requiredMarginPercent());
-      assertEquals(StringKernelPolicy.Path.SCALAR, row.path());
     }
   }
 

@@ -150,11 +150,15 @@ When a predicate applies to dictionary-backed string data and the dictionary byt
 - **THEN** per-row evaluation produces identical results and the fallback is recorded in the counters
 
 ### Requirement: Selection, validity, and cancellation integration
-String kernels SHALL integrate with the execution selection and validity model: contiguous and bitmap selections MAY take the vector path, ordered indexed selections SHALL dispatch scalar per row, null validity SHALL yield null outputs, and kernel entries SHALL be bounded per morsel so callers can interleave cancellation checks. Vector and scalar paths MUST agree on values, validity, selection, and error order. Outputs SHALL stay in the input row domain.
+String kernels SHALL integrate with the execution selection and validity model: every selection form (`ALL`, `BITMASK` and ordered `INDEXED`) MAY take the vector path where the policy's matrix row for that form chooses it, every path SHALL visit selected rows in ascending row order, null validity SHALL yield null outputs, and kernel entries SHALL be bounded per morsel so callers can interleave cancellation checks. Vector and scalar paths MUST agree on values, validity, selection, and error order. Outputs SHALL stay in the input row domain.
 
 #### Scenario: Selection-form equivalence
 - **WHEN** the same predicate evaluates over `ALL`, `BITMASK`, and `INDEXED` selections of the same rows
 - **THEN** outputs carry identical values and validity at identical input row positions
+
+#### Scenario: Indexed selections follow the matrix
+- **WHEN** a morsel under an `INDEXED` selection is dispatched
+- **THEN** the decision comes from the matrix row of its operation, length buckets, `INDEXED` form and null bucket, not from a rule that precedes the matrix
 
 #### Scenario: Cancellation between morsels
 - **WHEN** a caller cancels between per-morsel kernel entries
@@ -168,7 +172,7 @@ The system SHALL record per predicate evaluation the rows processed via the ASCI
 - **THEN** both runs report identical path row counts, bytes examined, and comparisons avoided, and the recorded path matches the policy decision
 
 ### Requirement: SIMD enablement policy
-A checked-in policy SHALL decide vector versus scalar dispatch from the baseline machine and the benchmark matrix — input-length buckets, selection and null density, warmup and sample counts — and SHALL enable a vector path only where the measured median improvement meets a recorded minimum margin, otherwise selecting scalar and recording the reason. Rows still marked unmeasured SHALL be justified or revised from the focused hot-path measurement suite, recorded with its exact scope.
+A checked-in policy SHALL decide vector versus scalar dispatch from the baseline machine and the benchmark matrix — input-length buckets, selection form and density, null density, warmup and sample counts — and SHALL enable a vector path only where the measured median improvement meets a recorded minimum margin, no measured length of the bucket loses by more than that margin, and the vector loop allocates nothing per row; otherwise it selects scalar and records the reason. Rows still marked unmeasured SHALL be justified or revised from the focused hot-path measurement suite, recorded with its exact scope.
 
 #### Scenario: Policy is checked in and deterministic
 - **WHEN** the policy is consulted with the same machine facts and input shape
@@ -185,6 +189,10 @@ A checked-in policy SHALL decide vector versus scalar dispatch from the baseline
 #### Scenario: Matrix rows trace to measurements
 - **WHEN** a policy row is enabled, disabled, or left unmeasured after this change
 - **THEN** the design records the focused measurement or the reason no measurement applies, with machine, JDK, and parameters
+
+#### Scenario: Enabled vector rows allocate nothing per row
+- **WHEN** warmed vector projections and filters run over `ALL`, `BITMASK` and `INDEXED` selections of values longer than one 512-bit vector
+- **THEN** each morsel allocates at most the per-morsel constant of the scalar loops, independent of the row count
 
 ### Requirement: Position-preserving string projections
 A string kernel that produces a per-row value SHALL write each result at the input row's position in an output vector sharing the input row domain, and SHALL publish the input selection unchanged for that output. Rows outside the selection MUST NOT become logically visible.

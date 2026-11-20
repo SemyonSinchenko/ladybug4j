@@ -40,11 +40,20 @@ final class HotLoopJitGuard {
       List.of(
           "MATCH (a:Person)-[:KNOWS]->(b:Person) RETURN b.firstName, count(*)",
           "MATCH (p:Person) RETURN p.id, count(*)",
-          "MATCH (p:Person) RETURN min(p.lastName)");
+          "MATCH (p:Person) RETURN min(p.lastName)",
+          "MATCH (p:Person) RETURN p.id ORDER BY p.id DESC LIMIT 10",
+          "MATCH (p:Person) RETURN p.firstName, min(p.id), max(p.id)");
 
-  /** The methods change 135.6 restructured, and their new loop methods. */
+  /**
+   * The methods change 135.6 restructured, and their new loop methods; the loops change 135.13
+   * added for the grouped {@code MIN}/{@code MAX} and the top-k boundary pre-filter.
+   */
   static final Set<String> WATCHED =
       Set.of(
+          "io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction::offerInt64sInArea",
+          "io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries::groupByArea",
+          "io.github.semyonsinchenko.ladybug4j.function.row.FixedWidthValues::keepLongKeysAtMost",
+          "io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor::fillPositions",
           "io.github.semyonsinchenko.ladybug4j.processor.HashTable$WorkerPartitions::appendEntries",
           "io.github.semyonsinchenko.ladybug4j.processor.HashTable$WorkerPartitions::writeHashes",
           "io.github.semyonsinchenko.ladybug4j.processor.HashTable$WorkerPartitions::writeListHeads",

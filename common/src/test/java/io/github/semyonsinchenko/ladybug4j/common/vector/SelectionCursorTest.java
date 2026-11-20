@@ -41,6 +41,8 @@ class SelectionCursorTest {
           assertArrayEquals(positions, iterate(cursor, bitmask));
           assertArrayEquals(viaNextPosition(indexed), iterate(cursor, indexed));
           assertArrayEquals(viaNextPosition(bitmask), iterate(cursor, bitmask));
+          assertArrayEquals(positions, filled(indexed));
+          assertArrayEquals(positions, filled(bitmask));
         }
       }
       // ALL forms, including windows that start inside the domain, as slices produce.
@@ -49,8 +51,19 @@ class SelectionCursorTest {
         int[] expected = IntStream.range(window[0], window[0] + window[1]).toArray();
         assertArrayEquals(expected, iterate(cursor, all));
         assertArrayEquals(viaNextPosition(all), iterate(cursor, all));
+        assertArrayEquals(expected, filled(all));
       }
     }
+  }
+
+  /** {@link SelectionCursor#fillPositions} into an array with spare room, trimmed to its count. */
+  private static int[] filled(SelectionVector selection) {
+    int[] into = new int[(int) selection.selectedCount() + 3];
+    java.util.Arrays.fill(into, -7);
+    int count = SelectionCursor.fillPositions(selection, into);
+    assertEquals(selection.selectedCount(), count);
+    assertEquals(-7, into[count], "nothing written past the count");
+    return java.util.Arrays.copyOf(into, count);
   }
 
   /**

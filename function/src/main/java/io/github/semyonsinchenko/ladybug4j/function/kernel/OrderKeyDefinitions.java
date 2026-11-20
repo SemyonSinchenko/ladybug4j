@@ -68,13 +68,19 @@ public final class OrderKeyDefinitions {
    */
   public static long normalizeDouble(double value, long mask) {
     long bits = Double.doubleToRawLongBits(value);
-    return (value < 0 ? ~bits : bits ^ Long.MIN_VALUE) ^ mask;
+    // Branch-free (change 135.13: random signs mispredicted the branch on every other row).
+    // value < 0 exactly when the sign bit is set and 0 < magnitude <= +inf: not -0.0, not a NaN.
+    long magnitude = bits & Long.MAX_VALUE;
+    long negative = (bits >> 63) & (-magnitude >> 63) & ((magnitude - 0x7FF0000000000001L) >> 63);
+    return (bits ^ (negative | Long.MIN_VALUE)) ^ mask;
   }
 
   /** The bits of a {@code FLOAT} order key; see {@link #normalizeDouble}. */
   public static int normalizeFloat(float value, int mask) {
     int bits = Float.floatToRawIntBits(value);
-    return (value < 0 ? ~bits : bits ^ Integer.MIN_VALUE) ^ mask;
+    int magnitude = bits & Integer.MAX_VALUE;
+    int negative = (bits >> 31) & (-magnitude >> 31) & ((magnitude - 0x7F800001) >> 31);
+    return (bits ^ (negative | Integer.MIN_VALUE)) ^ mask;
   }
 
   /**

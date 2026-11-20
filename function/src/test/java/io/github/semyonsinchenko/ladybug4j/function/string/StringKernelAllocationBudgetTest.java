@@ -31,10 +31,29 @@ class StringKernelAllocationBudgetTest {
   @Test
   @Timeout(120)
   void warmedProjectionAndFilterStayWithinTheMorselConstant() {
+    assertMorselBudget(StringKernelPolicy.Operation.CONTAINS, "", false);
+  }
+
+  /**
+   * The vector kernels over values longer than one 512-bit vector (two 256-bit ones), so
+   * full-vector loads, scalar word tails and candidate checks all run: no per-row allocation on any
+   * selection form.
+   */
+  @Test
+  @Timeout(240)
+  void warmedVectorProjectionAndFilterStayWithinTheMorselConstant() {
+    String padding = "x".repeat(70);
+    assertMorselBudget(StringKernelPolicy.Operation.CONTAINS, padding, true);
+    assertMorselBudget(StringKernelPolicy.Operation.EQUALS, padding, true);
+  }
+
+  private static void assertMorselBudget(
+      StringKernelPolicy.Operation operation, String padding, boolean vector) {
     MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
     try (MemoryScope scope = MemoryScope.create("budget", ScopeRole.WORKER)) {
-      Batch few = new Batch(16, governor, scope);
-      Batch many = new Batch(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      Batch few = new Batch(16, operation, padding, vector, governor, scope);
+      Batch many =
+          new Batch(Limits.DEFAULT_VECTOR_CAPACITY, operation, padding, vector, governor, scope);
       // Warm every loop first, so no measurement sees another loop's JIT transitions.
       for (int i = 0; i < AllocationBudget.DEFAULT_WARMUP; i++) {
         for (int loop = 0; loop < Batch.LOOPS.length; loop++) {
@@ -43,7 +62,8 @@ class StringKernelAllocationBudgetTest {
         }
       }
       for (int loop = 0; loop < Batch.LOOPS.length; loop++) {
-        String name = "string " + Batch.LOOPS[loop] + " morsel";
+        String name =
+            (vector ? "vector " : "scalar ") + operation + " " + Batch.LOOPS[loop] + " morsel";
         long fewBytes = AllocationBudget.bytesPerIteration(few.loops[loop]);
         long manyBytes = AllocationBudget.bytesPerIteration(many.loops[loop]);
         AllocationBudget.assertRowCountIndependent(name, fewBytes, manyBytes, 32);
@@ -55,6 +75,8 @@ class StringKernelAllocationBudgetTest {
         }
       }
       assertEquals(0, governor.metrics().snapshot().compactions());
+      StringKernelMetrics.Snapshot paths = many.context.metrics().snapshot();
+      assertEquals(0, vector ? paths.scalarRows() : paths.vectorRows(), "rows on the other path");
       few.close();
       many.close();
     }
@@ -83,8 +105,10 @@ class StringKernelAllocationBudgetTest {
   }
 
   /**
-   * One chunk with a UTF-8 input, a Boolean output, reusable BITMASK and INDEXED selections, and
-   * its warmed scalar kernel loops over ALL, BITMASK, and INDEXED selections.
+   * One chunk with an ASCII UTF-8 input, a Boolean output, reusable BITMASK and INDEXED selections,
+   * and its kernel loops over ALL, BITMASK, and INDEXED selections: the scalar loops under the
+   * checked-in policy with an undeclared encoding, or the vector loops under a policy row that
+   * forces them with a declared ASCII encoding.
    */
   private static final class Batch implements AutoCloseable {
     static final String[] LOOPS = {
@@ -100,8 +124,15 @@ class StringKernelAllocationBudgetTest {
     final SelectionVector bitmask;
     final SelectionVector indexed;
     final Runnable[] loops;
+    final StringMorselKernels.Context context;
 
-    Batch(int rows, MemoryGovernor governor, MemoryScope scope) {
+    Batch(
+        int rows,
+        StringKernelPolicy.Operation operation,
+        String padding,
+        boolean vector,
+        MemoryGovernor governor,
+        MemoryScope scope) {
       chunk = DataChunk.create(rows, governor, scope);
       ValueVector input =
           ValueVector.allocate(VectorLayout.utf8(true), rows, chunk.state(), governor, scope);
@@ -111,7 +142,7 @@ class StringKernelAllocationBudgetTest {
       chunk.setVector(0, input);
       chunk.setVector(1, output);
       for (int row = 0; row < rows; row++) {
-        String value = "row-" + row + (row % 3 == 0 ? "-abc" : "");
+        String value = "row-" + row + padding + (row % 3 == 0 ? "-abc" : "");
         input.appendUtf8(row, value.getBytes(StandardCharsets.UTF_8));
         if (row % 11 == 5) {
           input.setNull(row);
@@ -132,13 +163,19 @@ class StringKernelAllocationBudgetTest {
       }
       bitmask = SelectionVector.bitmask(words, bitmaskCount, rows, governor, scope);
       indexed = SelectionVector.indexed(positions, rows, governor, scope);
-      StringMorselKernels.Context context =
+      StringKernelPolicy.MachineFacts machine = StringKernelPolicy.currentMachineFacts();
+      String needle =
+          operation == StringKernelPolicy.Operation.EQUALS ? "row-3" + padding + "-abc" : "abc";
+      context =
           new StringMorselKernels.Context(
-              new Utf8Constant("abc"),
-              StringKernelPolicy.Operation.CONTAINS,
-              new StringKernelPolicy(),
-              StringKernelPolicy.currentMachineFacts(),
+              new Utf8Constant(needle),
+              operation,
+              vector
+                  ? StringKernelPolicy.measuredForTests(machine, everyShapeVector(operation))
+                  : new StringKernelPolicy(),
+              machine,
               new StringKernelMetrics());
+      StringEncodingFact fact = vector ? StringEncodingFact.ASCII : StringEncodingFact.UNKNOWN;
       Runnable selectAll = () -> chunk.selectAll(rows);
       Runnable selectBitmask = () -> install(bitmask);
       Runnable selectIndexed = () -> install(indexed);
@@ -149,15 +186,43 @@ class StringKernelAllocationBudgetTest {
         loops[2 * form] =
             () -> {
               select.run();
-              StringMorselKernels.project(
-                  context, input, chunk.state().selection(), StringEncodingFact.UNKNOWN, output);
+              StringMorselKernels.project(context, input, chunk.state().selection(), fact, output);
             };
         loops[2 * form + 1] =
             () -> {
               select.run();
-              StringMorselKernels.filter(context, input, chunk, StringEncodingFact.UNKNOWN);
+              StringMorselKernels.filter(context, input, chunk, fact);
             };
       }
+    }
+
+    /**
+     * Rows that send every shape of {@code operation} on every selection form to the vector path.
+     */
+    private static StringKernelPolicy.MatrixRow[] everyShapeVector(
+        StringKernelPolicy.Operation operation) {
+      SelectionForm[] forms = SelectionForm.values();
+      StringKernelPolicy.MatrixRow[] rows = new StringKernelPolicy.MatrixRow[forms.length];
+      for (int i = 0; i < forms.length; i++) {
+        rows[i] =
+            new StringKernelPolicy.MatrixRow(
+                operation,
+                0,
+                Integer.MAX_VALUE,
+                0,
+                Integer.MAX_VALUE,
+                forms[i],
+                0,
+                100,
+                0,
+                100,
+                100.0,
+                StringKernelPolicy.MINIMUM_MARGIN_PERCENT,
+                StringKernelPolicy.Path.VECTOR,
+                "test-vector-" + forms[i],
+                "test forces the vector path");
+      }
+      return rows;
     }
 
     private void install(SelectionVector selection) {

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The change 135.10 native re-baseline: profiles `rebaseline-a` (LDBC SF0.1, fork states, string
 kernels), `rebaseline-b` (LDBC SF1, fan-out ladder) and `rebaseline-c` (typed `medium` subset,
-profiles of the grouping, aggregation, distinct and top-k queries, temporal `medium`), built on the
-change 135 kit (checkpoint4.py).
+profiles of the grouping, aggregation, distinct and top-k queries, temporal `medium`), and
+`rebaseline-d` (those operator queries on typed `large`, change 135.13), built on the change 135
+kit (checkpoint4.py).
 
     rebaseline.py --profile rebaseline-a --results ~/session-135-10-rebaseline-a --end-by ...
     rebaseline.py check
@@ -34,6 +35,16 @@ PROFILED_SHAPES = ("group", "agg", "distinct", "topk")
 FORK_STATES = (("q10", "interpreted"), ("q12", "adaptive"))
 FORK_STATE_FORKS = 16
 STRING_KERNELS = "StringKernelBenchmark"
+# Change 135.12: the policy grid of `StringKernelBenchmark` (every selection form and null share),
+# split across the three hosts by shape. The comparison is vector against scalar within one host.
+STRING_GRID_SHAPES = {
+    "rebaseline-a": ["EQUALS:8", "EQUALS:15", "EQUALS:16", "EQUALS:20", "EQUALS:32", "EQUALS:40",
+                     "EQUALS:63", "EQUALS:64", "EQUALS:100", "EQUALS:128"],
+    "rebaseline-b": ["CONTAINS:8:3", "CONTAINS:15:3", "CONTAINS:15:8", "CONTAINS:16:3",
+                     "CONTAINS:32:3", "CONTAINS:32:12", "CONTAINS:63:3"],
+    "rebaseline-c": ["CONTAINS:32:20", "CONTAINS:63:20", "CONTAINS:64:3", "CONTAINS:128:3",
+                     "CONTAINS:128:12", "CONTAINS:64:20", "CONTAINS:128:20", "CONTAINS:128:40"],
+}
 # The steady-state windows the perf-harness requirement "Checkpoint timing cells use the
 # steady-state windows" asks of every timing cell.
 STEADY_WARMUP_MIN_NANOS = 20_000_000_000
@@ -47,37 +58,47 @@ PROFILES = {
     "rebaseline-a": {
         "phases": [("build", 40, True), ("datasets", 30, True), ("calibration-1", 25, True),
                    ("ldbc-sf01", 240, True), ("fork-states", 75, False),
-                   ("string-kernels", 45, False), ("calibration-closing", 15, True)],
+                   ("string-kernels", 75, False), ("calibration-closing", 15, True)],
         "tags": [], "drops": [("string-kernels", 15), ("fork-states", 30)], "trees": {},
     },
     "rebaseline-b": {
         "phases": [("build", 40, True), ("datasets", 120, True), ("calibration-1", 25, True),
                    ("ldbc-sf1", 270, True), ("fanout-r", 90, False),
-                   ("calibration-closing", 15, True)],
-        "tags": [], "drops": [("fanout-r", 35)], "trees": {},
+                   ("string-kernels", 75, False), ("calibration-closing", 15, True)],
+        "tags": [], "drops": [("string-kernels", 15), ("fanout-r", 35)], "trees": {},
     },
     "rebaseline-c": {
         "phases": [("build", 40, True), ("datasets", 60, True), ("calibration-1", 25, True),
                    ("typed-r", 200, True), ("profiles-r", 90, False), ("temporal-r", 120, False),
-                   ("calibration-closing", 15, True)],
-        "tags": [], "drops": [("temporal-r", 50), ("profiles-r", 45)], "trees": {},
+                   ("string-kernels", 75, False), ("calibration-closing", 15, True)],
+        "tags": [], "drops": [("string-kernels", 15), ("temporal-r", 50), ("profiles-r", 45)],
+        "trees": {},
+    },
+    # Change 135.13: the blocking operators on typed `large`, run as a second session on a host.
+    "rebaseline-d": {
+        "phases": [("build", 40, True), ("datasets", 60, True), ("calibration-1", 25, True),
+                   ("typed-large-r", 120, True), ("calibration-closing", 15, True)],
+        "tags": [], "drops": [], "trees": {},
     },
 }
 EXPECTED = {
     "rebaseline-a": {"build": 5, "datasets": 1, "calibration-1": 3, "ldbc-sf01": 120,
-                     "fork-states": 30, "string-kernels": 15, "calibration-closing": 3},
+                     "fork-states": 30, "string-kernels": 45, "calibration-closing": 3},
     "rebaseline-b": {"build": 5, "datasets": 1, "calibration-1": 3, "ldbc-sf1": 150,
-                     "fanout-r": 35, "calibration-closing": 3},
+                     "fanout-r": 35, "string-kernels": 30, "calibration-closing": 3},
     "rebaseline-c": {"build": 5, "datasets": 1, "calibration-1": 3, "typed-r": 90,
-                     "profiles-r": 45, "temporal-r": 50, "calibration-closing": 3},
+                     "profiles-r": 45, "temporal-r": 50, "string-kernels": 35,
+                     "calibration-closing": 3},
+    "rebaseline-d": {"build": 5, "datasets": 1, "calibration-1": 3, "typed-large-r": 60,
+                     "calibration-closing": 3},
 }
 FAMILIES = {"ldbc-sf01": ["TH1"], "ldbc-sf1": ["TH1"], "fork-states": ["FC1"],
             "string-kernels": ["CG3"], "fanout-r": ["PR5", "TH1"], "typed-r": ["TH1", "TH2"],
-            "profiles-r": ["DG1"], "temporal-r": ["TH1", "TH2"]}
+            "profiles-r": ["DG1"], "temporal-r": ["TH1", "TH2"], "typed-large-r": ["TH1"]}
 PHASE_DATASETS = {"ldbc-sf01": ["ldbc-sf0.1"], "fork-states": ["ldbc-sf0.1"],
                   "string-kernels": [], "ldbc-sf1": ["ldbc-sf1"], "fanout-r": ["fanout"],
                   "typed-r": ["types-medium"], "profiles-r": ["types-medium"],
-                  "temporal-r": ["temporal-medium"]}
+                  "temporal-r": ["temporal-medium"], "typed-large-r": ["types-large"]}
 
 
 def register() -> None:
@@ -174,6 +195,19 @@ class Rebaseline(c4.Checkpoint4):
         self.engines("typed-medium", self.typed_db(), self.typed_queries(), 1, self.steady(1),
                      self.results / "typed" / "medium" / "rebaseline", ("interpreted",), True, 0)
 
+    def phase_typed_large_r(self) -> None:
+        """TH1 (change 135.13): the grouping, aggregation, distinct and top-k queries of the typed
+        subset on `large`, native and interpreted, one worker. The `large` workload has no top-k,
+        aggregation or distinct query, and these query texts do not depend on the scale, so they
+        come from the `medium` workload."""
+        scale = "tiny" if self.dry else "large"
+        source = c2.TYPES_QUERIES / f"types-{'tiny' if self.dry else 'medium'}.queries.json"
+        names = [name for name in typed_subset(c4.query_names(source))
+                 if name.partition("-")[2] in PROFILED_SHAPES]
+        queries = self.subset(f"typed-{scale}-operators", source, names[:2] if self.dry else names)
+        self.engines("typed-large", c2.dataset(f"types-{scale}"), queries, 1, self.steady(1),
+                     self.results / "typed" / "large" / "operators", ("interpreted",), True, 0)
+
     def phase_temporal_r(self) -> None:
         """TH1, TH2: the temporal `medium` queries Ladybug4j runs, native and interpreted, one
         worker."""
@@ -214,12 +248,14 @@ class Rebaseline(c4.Checkpoint4):
                        out / f"{name}-{mode}-t1.json", timeout=forks * 300)
 
     def phase_string_kernels(self) -> None:
-        """CG3: the string kernels against their scalar loops (JMH, smoke preset, GC profiler),
-        to compare with `StringKernelPolicy`'s measured table."""
-        params = "shape=CONTAINS:8:3" if self.dry else ""
-        self.gradle_jmh("string-kernels-smoke", STRING_KERNELS, params,
+        """CG3: the string kernels against their scalar loops (JMH, grid preset, GC profiler) for
+        this profile's share of `StringKernelPolicy`'s shapes (change 135.12)."""
+        shapes = STRING_GRID_SHAPES[self.profile_name]
+        params = ("shape=CONTAINS:8:3;form=ALL;nullPercent=0" if self.dry
+                  else "shape=" + ",".join(shapes))
+        self.gradle_jmh("string-kernels-grid", STRING_KERNELS, params,
                         self.results / "string-kernels", self.cpus(1),
-                        timeout=1800 if self.dry else 2400)
+                        timeout=1800 if self.dry else 5400, preset="grid")
 
 
 # ---- report (design D2) ----

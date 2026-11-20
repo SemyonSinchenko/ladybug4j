@@ -11,8 +11,9 @@ system property ladybug4j.bench.perfControl; native: LADYBUG4J_PERF_CONTROL). Th
 query, instructions and cycles per measured execution and, where the dataset fixes them, per edge
 and per bound node: the fan-out ladder (bucket d holds 2^20 edges and 2^20 / d sources; two-hop
 queries get no per-edge figure) and the typed `-extend` shape (every edge of the typed graph,
-its bound nodes the typed nodes); and per input row for the typed `-group` shape (every typed
-node). Without perf or the counters the result records the reason.
+its bound nodes the typed nodes); and per input row for the typed `-group`, `-agg`, `-topk` and
+`-distinct` shapes, which each read every typed node (changes 135.3, 135.13). Without perf or the
+counters the result records the reason.
 """
 
 from __future__ import annotations
@@ -59,7 +60,7 @@ def units(dataset: str | None, name: str) -> tuple[float | None, float | None, f
         scale = scales.get(dataset.removeprefix("types-"))
         if scale and name.endswith("-extend"):
             return float(scale["edges"]), float(scale["nodes"]), None
-        if scale and name.endswith("-group"):
+        if scale and name.endswith(("-group", "-agg", "-topk", "-distinct")):
             return None, None, float(scale["nodes"])
     return None, None, None
 

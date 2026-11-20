@@ -157,6 +157,18 @@ class OrderByAllocationTest {
     long budget = 2 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
     assertTrue(measured[0] <= budget, "top-k: " + measured[0] + " bytes per batch");
     assertTrue(measured[1] <= 2, "top-k: " + measured[1] + " extra owners");
+    // A descending DOUBLE first key, which the boundary pre-filter rejects before encoding.
+    List<ChunkSpec> doubles = List.of(ChunkSpec.unflat(LogicalTypeId.DOUBLE, STRING));
+    Batch doubleBatch = Batch.of(rows(i -> row((i * 7919 % 2048) / 8.0, "payload-" + i)));
+    long[] doubleMeasured =
+        perBatch(
+            counted(new Source(0, doubles, List.of(doubleBatch), 12), 0, 10, true, Key.desc(0, 0)),
+            counted(new Source(0, doubles, List.of(doubleBatch), 212), 0, 10, true, Key.desc(0, 0)),
+            OrderByTestPlans.SINK,
+            200);
+    assertTrue(
+        doubleMeasured[0] <= budget, "DOUBLE top-k: " + doubleMeasured[0] + " bytes per batch");
+    assertTrue(doubleMeasured[1] <= 2, "DOUBLE top-k: " + doubleMeasured[1] + " extra owners");
   }
 
   @Test

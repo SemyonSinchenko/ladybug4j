@@ -31,6 +31,19 @@ public final class AggregateEntries {
   int[] slots;
   long[] rows;
 
+  /** Scratch of {@link #groupByArea}: entry indices grouped by slot, and each slot's end. */
+  int[] byArea = new int[0];
+
+  int[] areaEnds = new int[0];
+
+  /**
+   * The entry count {@link #byArea} was grouped for, or -1 once an entry or slot changed since: the
+   * aggregates of one batch share one grouping.
+   */
+  private int groupedCount = -1;
+
+  private int groupedAreas;
+
   /** Entries for {@code capacity} rows per batch, allocated up front. */
   public AggregateEntries(int capacity) {
     this(capacity, capacity);
@@ -86,6 +99,7 @@ public final class AggregateEntries {
    */
   public void defineSlot(
       int slot, MemorySegment region, long base, long capacity, ByteStore store) {
+    groupedCount = -1;
     regions[slot] = region;
     bases[slot] = base;
     capacities[slot] = capacity;
@@ -94,8 +108,46 @@ public final class AggregateEntries {
 
   /** Points entry {@code index} at row {@code row} of slot {@code slot}'s state area. */
   public void point(int index, int slot, long row) {
+    groupedCount = -1;
     slots[index] = slot;
     rows[index] = row;
+  }
+
+  /**
+   * Groups entries {@code [0, count)} by slot, stably: afterwards {@link #byArea}{@code [areaEnds[s
+   * - 1], areaEnds[s])} (from 0 for slot 0) lists the entries of slot {@code s} in ascending order,
+   * and the result is the number of slots. One counting pass into reused scratch; allocates only
+   * when the scratch first grows.
+   */
+  int groupByArea(int count) {
+    if (groupedCount == count) {
+      return groupedAreas;
+    }
+    int areas = 0;
+    for (int i = 0; i < count; i++) {
+      areas = Math.max(areas, slots[i] + 1);
+    }
+    if (areaEnds.length < areas + 1) {
+      areaEnds = new int[Math.max(areas + 1, 2 * areaEnds.length)];
+    }
+    if (byArea.length < count) {
+      byArea = new int[HeapScratch.lengthFor(count, maxCapacity)];
+    }
+    int[] ends = areaEnds;
+    Arrays.fill(ends, 0, areas + 1, 0);
+    for (int i = 0; i < count; i++) {
+      ends[slots[i] + 1]++;
+    }
+    for (int a = 1; a <= areas; a++) {
+      ends[a] += ends[a - 1];
+    }
+    // ends[a] is now the start of slot a; placing each entry advances it to the slot's end.
+    for (int i = 0; i < count; i++) {
+      byArea[ends[slots[i]]++] = i;
+    }
+    groupedCount = count;
+    groupedAreas = areas;
+    return areas;
   }
 
   MemorySegment region(int index) {

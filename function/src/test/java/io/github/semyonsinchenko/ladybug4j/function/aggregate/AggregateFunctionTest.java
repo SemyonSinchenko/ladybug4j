@@ -586,6 +586,163 @@ class AggregateFunctionTest {
     }
   }
 
+  /**
+   * Grouped {@code MIN}/{@code MAX} batches whose entries spread over three state areas, with
+   * repeated groups and every fixed-width type, leave each group the state of offering its rows one
+   * by one (change 135.13's per-area loops). Batches of one size follow each other, so the
+   * per-batch grouping by area must be redone when the entries are re-pointed.
+   */
+  @Test
+  void groupedOffersOverSeveralStateAreasLeaveTheStateOfRowByRowOffers() {
+    SplittableRandom random = new SplittableRandom(13513);
+    int rows = CAPACITY;
+    double[] specials = {Double.NaN, 0.0, -0.0, 1.5, -1.5, Double.NEGATIVE_INFINITY};
+    record Case(PhysicalTypeId type, int width, VectorLayout layout, Long[] values) {}
+    List<Case> cases = new ArrayList<>();
+    PhysicalTypeId[][] integers = {
+      {PhysicalTypeId.INT8, PhysicalTypeId.UINT8},
+      {PhysicalTypeId.INT16, PhysicalTypeId.UINT16},
+      {PhysicalTypeId.INT32, PhysicalTypeId.UINT32},
+      {PhysicalTypeId.INT64, PhysicalTypeId.UINT64}
+    };
+    int[] widths = {1, 2, 4, 8};
+    for (int w = 0; w < widths.length; w++) {
+      Long[] values = new Long[rows];
+      for (int i = 0; i < rows; i++) {
+        values[i] = i % 9 == 4 ? null : random.nextLong();
+      }
+      for (PhysicalTypeId type : integers[w]) {
+        cases.add(new Case(type, widths[w], VectorLayout.fixedWidth(widths[w], true), values));
+      }
+    }
+    for (boolean nan : new boolean[] {true, false}) {
+      Long[] doubles = new Long[rows];
+      Long[] floats = new Long[rows];
+      for (int i = 0; i < rows; i++) {
+        double value =
+            random.nextInt(3) == 0
+                ? specials[random.nextInt(specials.length)]
+                : random.nextInt(-20, 20) / 4.0;
+        if (!nan && Double.isNaN(value)) {
+          value = -0.0;
+        }
+        doubles[i] = i % 7 == 3 ? null : Double.doubleToRawLongBits(value);
+        floats[i] = i % 7 == 3 ? null : (long) Float.floatToRawIntBits((float) value);
+      }
+      cases.add(new Case(PhysicalTypeId.DOUBLE, 8, INT64, doubles));
+      cases.add(new Case(PhysicalTypeId.FLOAT, 4, VectorLayout.fixedWidth(4, true), floats));
+    }
+    int areas = 3;
+    int groups = 4;
+    int tuples = 48;
+    int[][] batchAreas = new int[3][tuples];
+    int[][] batchGroups = new int[3][tuples];
+    int[][] batchPositions = new int[3][tuples];
+    for (int b = 0; b < 3; b++) {
+      for (int t = 0; t < tuples; t++) {
+        batchAreas[b][t] = random.nextInt(areas);
+        batchGroups[b][t] = random.nextInt(groups);
+        batchPositions[b][t] = random.nextInt(rows);
+      }
+    }
+    for (Case c : cases) {
+      ValueVector argument =
+          keep(TestVectors.integers(state, governor, scope, c.width(), c.values()));
+      for (AggregateKind kind : List.of(AggregateKind.MIN, AggregateKind.MAX)) {
+        Area[] batched = new Area[areas];
+        Area[] perRow = new Area[areas];
+        for (int a = 0; a < areas; a++) {
+          batched[a] = new Area(kind, c.type(), groups);
+          perRow[a] = new Area(kind, c.type(), groups);
+        }
+        AggregateFunction function = batched[0].function;
+        AggregateEntries entries = new AggregateEntries(CAPACITY);
+        int[] one = new int[1];
+        // Slot a is area a, defined once: later batches only re-point the entries.
+        for (int a = 0; a < areas; a++) {
+          entries.defineSlot(a, batched[a].region, 8, groups, batched[a].store);
+        }
+        for (int b = 0; b < 3; b++) {
+          for (int t = 0; t < tuples; t++) {
+            entries.point(t, batchAreas[b][t], batchGroups[b][t]);
+          }
+          function.updateEach(entries, tuples, argument.view(), batchPositions[b], 1);
+          for (int t = 0; t < tuples; t++) {
+            Area reference = perRow[batchAreas[b][t]].at(0, batchGroups[b][t]);
+            one[0] = batchPositions[b][t];
+            // The one-entry loop of updateAll (change 135.11), not the per-area loops under test.
+            reference.function.updateAll(
+                reference.entries, 0, argument, SelectionVector.all(0, rows), one, 1, 1);
+          }
+          for (int a = 0; a < areas; a++) {
+            for (int g = 0; g < groups; g++) {
+              assertEquals(
+                  result(perRow[a].at(0, g), 0, c.layout()),
+                  result(batched[a].at(0, g), 0, c.layout()),
+                  kind + " " + c.type() + " batch " + b + " area " + a + " group " + g);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Null-free one-entry batches of every integer width, signed and unsigned, with each width's
+   * extremes, over contiguous and gapped positions, leave the state of single-row offers (change
+   * 135.14's batch extreme).
+   */
+  @Test
+  void integerBatchExtremesLeaveTheStateOfRowByRowOffers() {
+    SplittableRandom random = new SplittableRandom(13514);
+    int rows = CAPACITY;
+    PhysicalTypeId[][] types = {
+      {PhysicalTypeId.INT8, PhysicalTypeId.UINT8},
+      {PhysicalTypeId.INT16, PhysicalTypeId.UINT16},
+      {PhysicalTypeId.INT32, PhysicalTypeId.UINT32},
+      {PhysicalTypeId.INT64, PhysicalTypeId.UINT64}
+    };
+    int[] widths = {1, 2, 4, 8};
+    // Contiguous ranges, one single row, and a gapped batch, in that order.
+    int[][] batches = {
+      range(20),
+      java.util.stream.IntStream.range(20, 27).toArray(),
+      new int[] {40},
+      java.util.stream.IntStream.range(5, rows).toArray(),
+      random.ints(0, rows).distinct().limit(25).sorted().toArray()
+    };
+    for (int w = 0; w < widths.length; w++) {
+      long top = widths[w] == 8 ? Long.MAX_VALUE : (1L << (8 * widths[w] - 1)) - 1;
+      Long[] values = new Long[rows];
+      for (int i = 0; i < rows; i++) {
+        values[i] =
+            switch (random.nextInt(6)) {
+              case 0 -> top;
+              case 1 -> -top - 1;
+              case 2 -> -1L;
+              case 3 -> 0L;
+              default -> random.nextLong();
+            };
+      }
+      // Ascending values too, so each batch's maximum is its last row and its minimum its first.
+      Long[] ascending = new Long[rows];
+      for (int i = 0; i < rows; i++) {
+        ascending[i] = (long) i;
+      }
+      for (Long[] column : List.of(values, ascending)) {
+        ValueVector argument =
+            keep(TestVectors.integers(state, governor, scope, widths[w], column));
+        assertFalse(argument.view().mayHaveNulls());
+        for (PhysicalTypeId type : types[w]) {
+          for (AggregateKind kind : List.of(AggregateKind.MIN, AggregateKind.MAX)) {
+            assertBatchesMatchRows(
+                kind, type, argument, VectorLayout.fixedWidth(widths[w], true), batches, 1);
+          }
+        }
+      }
+    }
+  }
+
   private void assertBatchesMatchRows(
       AggregateKind kind,
       PhysicalTypeId type,

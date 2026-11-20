@@ -285,7 +285,7 @@ class StringMorselKernelsTest {
     metrics.recordDecision(first);
     assertEquals(
         first.reason() + " [" + first.matrixRow() + "]", metrics.snapshot().decisionReason());
-    assertEquals("contains-h1-n1-all-null0-smoke-20261026", first.matrixRow());
+    assertEquals("contains-h1-n1-all-null0-grid-20261119", first.matrixRow());
   }
 
   @Test

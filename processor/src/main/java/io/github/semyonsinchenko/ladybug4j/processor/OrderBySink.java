@@ -275,10 +275,13 @@ final class OrderBySink implements PhysicalOperator {
     private final OperatorProfile profile;
     private final Runs runs;
     private final Runnable cancellation;
-    private final SelectionCursor cursor = new SelectionCursor();
 
     private final DataChunk[] scopeChunks;
     private final DataChunk rowChunk;
+
+    /** Whether the first key's values are pre-filtered against the boundary before encoding. */
+    private final boolean prefilterFirstKey;
+
     private final DataChunk[] flatChunks;
     private final int[] flatChunkPositions;
     private final int[][] positions;
@@ -385,6 +388,11 @@ final class OrderBySink implements PhysicalOperator {
         listPositions[g] = new int[][] {HeapScratch.emptyInts()};
       }
       this.threshold = bound >= 0 ? reduceThreshold(bound) : Long.MAX_VALUE;
+      this.prefilterFirstKey =
+          bound >= 0
+              && rowChunk != null
+              && keyChunkPositions[0] == columns.rowChunk()
+              && keys.firstKeyPrefilters();
     }
 
     private long[] compactScratch() {
@@ -437,11 +445,7 @@ final class OrderBySink implements PhysicalOperator {
             HeapScratch.ensure(
                 positions[columns.rowChunk()], (int) selection.selectedCount(), rowCapacity);
         positions[columns.rowChunk()] = rows;
-        count = 0;
-        cursor.reset(selection);
-        for (int position = cursor.next(); position >= 0; position = cursor.next()) {
-          rows[count++] = position;
-        }
+        count = SelectionCursor.fillPositions(selection, rows);
       }
       for (int f = 0; f < flatChunks.length; f++) {
         positions[flatChunkPositions[f]][0] = flatChunks[f].state().selection().lastPosition();
@@ -453,17 +457,26 @@ final class OrderBySink implements PhysicalOperator {
             HeapScratch.ensure(
                 listPositions[g][0], (int) listSelection.selectedCount(), listChunks[g].capacity());
         listPositions[g][0] = tuplePositions;
-        int selected = 0;
-        cursor.reset(listSelection);
-        for (int position = cursor.next(); position >= 0; position = cursor.next()) {
-          tuplePositions[selected++] = position;
-        }
+        int selected = SelectionCursor.fillPositions(listSelection, tuplePositions);
         listCounts[g] = selected;
         tuples = saturatingMultiply(tuples, selected);
       }
       profile.add(QueryProfile.Metric.ORDER_BY_INPUT_ROWS, id, saturatingMultiply(tuples, weight));
       if (run == null) {
         run = openRun();
+      }
+      if (boundary >= 0 && prefilterFirstKey) {
+        // Rows ordering strictly after the boundary on the first key are dropped before any key
+        // is encoded; the record filter below still decides the ties.
+        keyViews[0] = keyChunks[0].vector(keySlots[0]).view();
+        int kept =
+            keys.keepFirstKeysAtMost(
+                keyViews[0], positions[columns.rowChunk()], count, run.records(), boundary);
+        profile.add(QueryProfile.Metric.TOP_K_BOUNDARY_REJECTED, id, count - kept);
+        count = kept;
+        if (count == 0) {
+          return;
+        }
       }
       long first = run.rows();
       MemorySegment records = run.reserve(count);

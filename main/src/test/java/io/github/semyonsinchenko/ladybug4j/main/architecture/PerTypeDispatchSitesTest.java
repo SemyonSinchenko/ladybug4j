@@ -83,7 +83,13 @@ class PerTypeDispatchSitesTest {
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:offerEach"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:offerEachInArea"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:offerIntegerExtreme"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:offerStored"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:offersByArea"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:sumAll"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
@@ -112,6 +118,8 @@ class PerTypeDispatchSitesTest {
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/FixedWidthValues.java:fixedWidth"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/FixedWidthValues.java:gather"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/FixedWidthValues.java:keepOrderKeysAtMost"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/FixedWidthValues.java:longAt"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
@@ -158,6 +166,8 @@ class PerTypeDispatchSitesTest {
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/HashTable.java:wordsOf"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/OrderKeys.java:encode"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/OrderKeys.java:firstKeyPrefilters"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/OrderKeys.java:formOf"
               + " [int]",

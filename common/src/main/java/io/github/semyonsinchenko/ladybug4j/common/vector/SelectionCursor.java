@@ -72,6 +72,47 @@ public final class SelectionCursor {
     throw new IllegalStateException("cursor was never reset");
   }
 
+  /**
+   * Writes the positions of {@code selection} in ascending order into {@code into[0, n)} and
+   * returns {@code n}, its selected count: one counted loop per form ({@code ALL} a ramp, {@code
+   * INDEXED} one bulk copy, {@code BITMASK} a word loop), for consumers that need a position array
+   * rather than an iterator. Allocates nothing.
+   *
+   * @throws IndexOutOfBoundsException if {@code into} is shorter than the selected count
+   */
+  public static int fillPositions(SelectionVector selection, int[] into) {
+    int selected = (int) selection.selectedCount();
+    if (into.length < selected) {
+      throw new IndexOutOfBoundsException(
+          "position array of " + into.length + " cannot hold " + selected + " positions");
+    }
+    switch (selection.form()) {
+      case ALL -> {
+        int start = selection.start();
+        for (int i = 0; i < selected; i++) {
+          into[i] = start + i;
+        }
+      }
+      case INDEXED ->
+          MemorySegment.copy(
+              selection.representation(), NativeLayouts.LE_INT, 0, into, 0, selected);
+      case BITMASK -> {
+        MemorySegment words = selection.representation();
+        int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
+        int n = 0;
+        for (int w = 0; w < wordCount && n < selected; w++) {
+          long bits = words.get(NativeLayouts.LE_LONG, (long) w << 3);
+          int base = w << 6;
+          while (bits != 0) {
+            into[n++] = base + Long.numberOfTrailingZeros(bits);
+            bits &= bits - 1;
+          }
+        }
+      }
+    }
+    return selected;
+  }
+
   private long readWord(int index) {
     return buffer.get(NativeLayouts.LE_LONG, (long) index << 3);
   }
