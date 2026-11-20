@@ -16,6 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -137,6 +138,7 @@ class ListAllocationBudgetTest {
     return batch;
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(600)
   void warmedListBatchesAllocateOnlyTheirShells() {

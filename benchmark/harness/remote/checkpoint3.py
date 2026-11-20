@@ -35,8 +35,9 @@ import session as kit  # noqa: E402
 TREES3 = {"t1210": "277451e", "t1211": "t1211", "t1212": "t1212"}
 TREE_ORDER3 = ["t1210", "t1211", "t1212", "head"]
 # The noise rule of the stability verdict, applied to the native shared cell across sessions.
-CROSS_SESSION_NOISE = 0.03
-MAX_FORK_SPREAD = 1.3
+CROSS_SESSION_NOISE = kit.harness_config.get("session.noise.medianDrift")
+# The fork spread (slowest over fastest fork median) above which the report flags a query.
+MAX_FORK_SPREAD = kit.harness_config.get("checkpoint.forkSpread.flagAbove")
 
 PROFILES = {
     "checkpoint3-a": {
@@ -279,7 +280,7 @@ def tree_ladder(out: Path) -> dict:
 
 def fork_spread(out: Path) -> list[dict]:
     """D5: per query of every cell with a second fork, slowest over fastest fork median, flagged
-    above 1.3, with the storms of either fork."""
+    above MAX_FORK_SPREAD, with the storms of either fork."""
     rows = []
     for second in sorted(out.rglob("*-fork-2.json")):
         first = second.with_name(second.name.replace("-fork-2", ""))
@@ -381,10 +382,10 @@ def markdown(result: dict) -> str:
     for row in sorted(result["forkSpread"], key=lambda row: -row["spread"])[:60]:
         lines.append(f"| {row['cell']} | {row['query']} | "
                      f"{' / '.join(number(value, 2) for value in row['forksMs'])} | "
-                     f"{number(row['spread'], 2)} | {'over 1.3' if row['flagged'] else ''} | "
+                     f"{number(row['spread'], 2)} | {f'over {MAX_FORK_SPREAD}' if row['flagged'] else ''} | "
                      f"{'; '.join(row['storms']) or '-'} |")
     flagged = sum(row["flagged"] for row in result["forkSpread"])
-    lines += ["", f"{flagged} of {len(result['forkSpread'])} queries over 1.3."]
+    lines += ["", f"{flagged} of {len(result['forkSpread'])} queries over {MAX_FORK_SPREAD}."]
     compared = result.get("comparison")
     if compared:
         lines += ["", "## Against the previous session (geomean new / previous)", "",

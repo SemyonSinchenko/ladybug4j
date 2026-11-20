@@ -19,6 +19,7 @@ import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -144,6 +145,7 @@ class NestedAllocationBudgetTest {
             type, values, batch.chunk(chunk).state(), batch.governor, batch.scope));
   }
 
+  @Tag("allocation")
   @Test
   void warmedNestedBatchesAllocateOnlyTheirShells() {
     // Few rows of short maps, many rows of short maps, few rows of long maps.

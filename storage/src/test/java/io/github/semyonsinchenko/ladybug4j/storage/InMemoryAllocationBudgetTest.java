@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -144,6 +145,7 @@ class InMemoryAllocationBudgetTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   void nodeScanBatchesAllocateNoObjectPerRow() {
     long[] fewRows = new long[1];
@@ -158,6 +160,7 @@ class InMemoryAllocationBudgetTest {
     assertTrue(manyRows[0] > fewRows[0] * 100, "the large scan emits full batches");
   }
 
+  @Tag("allocation")
   @Test
   void extendBatchesAllocateNoObjectPerEdge() {
     long[] fewChildren = new long[1];

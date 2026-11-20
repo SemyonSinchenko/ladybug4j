@@ -25,7 +25,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 
 /**
  * Runs one expression-stage region over scripted batches through a real pipeline: a scripted
@@ -581,6 +583,12 @@ public final class RegionHarness {
           if (batch >= spec.batches().size()) {
             return false;
           }
+          if (cancelAt >= 0 && batch > cancelAt) {
+            // A batch after the cancelling one is handed out only once the flag is raised, so a
+            // worker that passed its cancellation check earlier holds at most this one batch,
+            // however long the cancelling worker is descheduled.
+            awaitCancelled(worker.execution());
+          }
           List<ChunkBatch> chunks = spec.batches().get(batch).chunks();
           for (int c = 0; c < chunks.size(); c++) {
             fill(worker.chunk(c), vectors.get(c), chunks.get(c), spec.chunks().get(c));
@@ -591,6 +599,13 @@ public final class RegionHarness {
           return true;
         }
       };
+    }
+
+    private static void awaitCancelled(ExecutionContext execution) {
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+      while (!execution.isCancelled() && System.nanoTime() < deadline) {
+        LockSupport.parkNanos(50_000);
+      }
     }
 
     private static void fill(

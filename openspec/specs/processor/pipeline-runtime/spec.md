@@ -227,7 +227,7 @@ Execution SHALL acquire one read-only snapshot over clean committed files before
 - **THEN** acquisition fails with `LBJ-storage-database-changed` and the database is stale
 
 ### Requirement: First-error propagation and cancellation
-The first failure of any worker SHALL be the execution's error. It SHALL cancel sibling workers, and every worker SHALL be joined within a finite timeout. External cancellation and timeouts SHALL behave the same way. No batch SHALL be delivered after the failure, and no partial result of a non-root pipeline SHALL be used. Workers SHALL observe cancellation at least once per batch and once per morsel.
+The first failure of any worker SHALL be the execution's error. It SHALL cancel sibling workers, and every worker SHALL be joined within a finite timeout. External cancellation and timeouts SHALL behave the same way. A join timeout after cancellation SHALL NOT replace the first error: the execution SHALL fail with its first error and carry the join timeout as a suppressed cause. No batch SHALL be delivered after the failure, and no partial result of a non-root pipeline SHALL be used. Workers SHALL observe cancellation at least once per batch and once per morsel.
 
 #### Scenario: Worker failure
 - **WHEN** one worker raises an evaluation error while others are scanning
@@ -239,7 +239,7 @@ The first failure of any worker SHALL be the execution's error. It SHALL cancel 
 
 #### Scenario: Join timeout
 - **WHEN** the workers do not all stop within one join timeout after cancellation
-- **THEN** execution fails with a deterministic timeout diagnostic naming the pipeline instead of waiting indefinitely, and any earlier first error is kept with it
+- **THEN** the execution fails with its first error, the cancellation or a failure recorded before it, instead of waiting indefinitely, and carries the deterministic timeout diagnostic naming the pipeline as a suppressed cause
 
 #### Scenario: Failure discards untaken batches
 - **WHEN** a worker fails while published batches are still untaken in the hand-off
@@ -391,7 +391,7 @@ A failure, cancellation, or timeout that happens after batches were taken SHALL 
 - **THEN** the stream is not failed by the change: it delivers its remaining batches and ends, page pins and leases return to their baselines, and the next query fails with `LBJ-storage-database-changed` at snapshot acquisition
 
 ### Requirement: Closing a stream early
-Closing a stream before its end SHALL cancel the execution, release every untaken batch, and wait for production to stop within the join timeout. A close that times out SHALL fail with the stable execution-timeout diagnostic, and production SHALL then release its state itself when it stops. Batches already taken SHALL stay valid until closed.
+Closing a stream before its end SHALL cancel the execution, release every untaken batch, and wait for production to stop within the join timeout. A close that times out SHALL fail the close call with the stable execution-timeout diagnostic, while the execution's own error stays the cancellation, and production SHALL then release its state itself when it stops. Batches already taken SHALL stay valid until closed.
 
 #### Scenario: Close after one batch
 - **WHEN** a consumer takes one batch of a multi-batch stream and closes the stream
@@ -498,11 +498,15 @@ A fixed set of ordered queries SHALL have results captured from native `v0.22.1`
 - **THEN** none fails, and each result matches its captured native result under the rules above
 
 ### Requirement: Cancellation outranks later failures
-A cancellation request SHALL become the execution's first error at the moment it is requested, unless an earlier error was already recorded. A failure other than a cancellation that a worker, the coordinator, or cleanup raises after that moment MUST NOT replace it, so the execution fails with `LBJ-processor-execution-cancelled`. A query deadline or join timeout is recorded the same way: whichever of cancellation, timeout, or failure is recorded first is the execution's error.
+A cancellation request SHALL become the execution's first error at the moment it is requested, unless an earlier error was already recorded. A failure other than a cancellation that a worker, the coordinator, or cleanup raises after that moment MUST NOT replace it, so the execution fails with `LBJ-processor-execution-cancelled`. A query deadline is recorded the same way: whichever of cancellation, query deadline, or failure is recorded first is the execution's error. A join timeout, which can only follow a cancellation, is never the execution's error; it is attached to the first error as a suppressed cause.
 
 #### Scenario: Worker fails after an external cancel
 - **WHEN** an execution is cancelled and afterwards one of its workers raises an unrelated evaluation or storage error
 - **THEN** the execution fails with `LBJ-processor-execution-cancelled`, with any number of workers and on both the streamed and the non-streamed path
+
+#### Scenario: Workers miss the join timeout after a cancel
+- **WHEN** an execution is cancelled and one of its workers does not stop within the join timeout
+- **THEN** the execution fails with `LBJ-processor-execution-cancelled`, which carries the execution-timeout diagnostic naming the pipeline as a suppressed cause, and the worker is abandoned without an interrupt
 
 #### Scenario: Failure before cancel is kept
 - **WHEN** a worker raises an evaluation error and the execution is cancelled afterwards
@@ -687,11 +691,11 @@ Concurrent executions of iterative pipelines SHALL all make progress when they s
 - **THEN** every query finishes within the test's bound with results equal to a single-query run, and the scheduler's queue is empty afterwards
 
 ### Requirement: Bounded level waits
-Each wait of the coordinator for a dispatched level SHALL be bounded by the query deadline while the execution runs, and by one join timeout after cancellation. A level that does not finish in time SHALL fail the execution with the stable execution-timeout diagnostic naming the pipeline.
+Each wait of the coordinator for a dispatched level SHALL be bounded by the query deadline while the execution runs, and by one join timeout after cancellation. A level that does not finish within the query deadline SHALL fail the execution with the stable execution-timeout diagnostic naming the pipeline. A level that does not finish within the join timeout after cancellation SHALL leave the execution's first error in place and attach that diagnostic to it as a suppressed cause.
 
 #### Scenario: Stuck level job
 - **WHEN** a level job ignores cancellation beyond the join timeout
-- **THEN** the execution fails with the execution-timeout diagnostic, the job is abandoned without an interrupt, and no further level starts
+- **THEN** the execution fails with its first error carrying the execution-timeout diagnostic as a suppressed cause, the job is abandoned without an interrupt, and no further level starts
 
 ### Requirement: Cancellation reaches every iteration
 An iterative pipeline SHALL observe cancellation before each level, before each source run, once per morsel and once per neighbour batch. The first error SHALL follow `First-error propagation and cancellation`. After it, no level SHALL start, every dispatched job SHALL be joined within the join timeout, and every lease of the run SHALL be released.
@@ -719,7 +723,7 @@ The execution profile SHALL report, per iterative operator, the number of source
 - **THEN** the profile reports one source run, two levels with their entry counts, the edges scanned, one inline and one dispatched level
 
 ### Requirement: Recursive extend results
-A recursive extend SHALL produce one row per path that its pattern matches, with the bound node ID, the neighbour node ID and the path length, as native does with path tracking off. With path tracking on, each row SHALL also carry the path's intermediate node IDs and relationship IDs in pattern order. The multiset of rows SHALL equal native's for every bound, direction, semantic, predicate and table set this change supports. A dependent pipeline SHALL read the rows through a factorized-table scan.
+A recursive extend SHALL produce one row per path that its pattern matches, with the bound node ID, the neighbour node ID and the path length, as native does with path tracking off. With path tracking on, each row SHALL also carry the path's intermediate node IDs and relationship IDs in pattern order. The multiset of rows SHALL equal native's for every bound, direction, semantic, predicate and table set the binder admits. A dependent pipeline SHALL read the rows through a factorized-table scan.
 
 #### Scenario: Multiplicity in counts
 - **WHEN** `MATCH (a)-[:R*1..3]->(b) WHERE a.id = 0 RETURN count(*)` runs on a graph with parallel edges and cycles
@@ -799,7 +803,7 @@ A recursive extend's runtime, parent records, output rows and masks SHALL be lea
 Running searches, recording parents, enumerating paths and writing rows SHALL allocate no Java object per node, edge, parent record, path or row. A warmed recursive extend SHALL allocate at most a documented constant per source run and per output batch.
 
 #### Scenario: Steady-state allocation
-- **WHEN** a warmed recursive extend runs 1000 sources of a seeded graph, measured with `ThreadMXBean` on the coordinator and the workers
+- **WHEN** a warmed recursive extend runs 1000 sources of a seeded graph, under the steady-state allocation measurement on the coordinator and the workers
 - **THEN** allocated bytes are at most the per-run constant times the runs plus the per-batch constant times the output batches
 
 ### Requirement: Recursive extend profile
@@ -846,7 +850,7 @@ Build-side hash tables, element buffers and path result vectors SHALL be leased 
 - **THEN** each ends with the cancellation diagnostic, no batch is published after cancellation, and governor and lease counters return to baseline
 
 #### Scenario: Warm probe batches
-- **WHEN** a warmed path-property probe processes batches of paths of length 1 to 3, measured with `ThreadMXBean`
+- **WHEN** a warmed path-property probe processes batches of paths of length 1 to 3, under the steady-state allocation measurement
 - **THEN** allocated bytes per batch stay within the documented per-batch constant, independent of the row count and path length
 
 ### Requirement: Path values in sorts and limits
@@ -931,7 +935,7 @@ A WITH boundary SHALL add no per-row and no per-steady-state-batch allocation be
 
 #### Scenario: Warm carried batches
 - **WHEN** a carried projection with a filter and a correlated join runs warm over at least 64 batches
-- **THEN** per-thread allocated bytes per batch measured with `ThreadMXBean` stay within the budget of the same operators in a single-part plan
+- **THEN** per-thread allocated bytes per batch under the steady-state allocation measurement stay within the budget of the same operators in a single-part plan
 
 ### Requirement: Optional accumulate yields a null row over empty input
 An optional accumulate without a mark SHALL scan every accumulated tuple once, as a regular accumulate does. When its input is empty, it SHALL instead yield exactly one tuple with every column null, as native `ResultCollector::finalizeInternal` does for `OPTIONAL_`.
@@ -1076,17 +1080,6 @@ A worker its coordinator runs inline SHALL check the interrupt flag and cancella
 - **WHEN** an inline worker starts after its query deadline passed
 - **THEN** its first cancellation check records the deadline failure
 
-### Requirement: Secondary index scan operator
-A secondary index scan SHALL evaluate its key once per execution, look up every visible row offset of that key through its index in ascending offset order, and emit the scan's properties for exactly those rows in batches of at most one vector. A null key SHALL yield no rows. Its results SHALL equal those of the plain scan and filter it replaces.
-
-#### Scenario: Several rows of one key
-- **WHEN** a secondary index scan's key matches several visible rows, or none
-- **THEN** it emits exactly those rows, in ascending offset order, with the same values as the scan and filter it replaces
-
-#### Scenario: LDBC native equality
-- **WHEN** the LDBC regression queries whose plans gain a secondary index scan run at SF0.1
-- **THEN** their results equal native's
-
 ### Requirement: Semi masks off the heap
 A semi mask's words SHALL be governed off-heap memory leased from the creating execution's governor in its scope, so that no heap array is sized by the masked table. A one-worker semi masker SHALL publish its worker's mask as the merged mask instead of copying it. Every mask SHALL be closed exactly once by its creator, after its readers are done.
 
@@ -1203,3 +1196,10 @@ After an execution ends normally, the data chunks its workers obtained through t
 #### Scenario: Mixed sets are refused
 - **WHEN** a worker's result-set chunk holds a vector that an operator without retention installed under the execution's governor
 - **THEN** the set is closed at the end of the execution and the statement's later executions allocate that worker's chunks per execution, as without retention
+
+### Requirement: Secondary index scan rows
+A secondary index scan SHALL evaluate its key once per execution, look up every visible row offset of that key through its index in ascending offset order, and emit the scan's properties for exactly those rows in batches of at most one vector. A null key SHALL yield no rows. Its results SHALL equal those of the plain scan and filter it replaces.
+
+#### Scenario: Several rows of one key
+- **WHEN** a secondary index scan's key matches several visible rows, or none
+- **THEN** it emits exactly those rows, in ascending offset order, with the same values as the scan and filter it replaces

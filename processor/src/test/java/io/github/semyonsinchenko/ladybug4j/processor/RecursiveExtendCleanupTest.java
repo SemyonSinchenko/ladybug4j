@@ -29,6 +29,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -217,6 +218,7 @@ class RecursiveExtendCleanupTest {
     return builder.build();
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(180)
   void warmedCoordinatorRunAllocatesAConstantPerSourceAndBatch() {

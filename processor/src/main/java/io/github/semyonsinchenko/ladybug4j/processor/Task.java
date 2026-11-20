@@ -28,8 +28,9 @@ import java.util.concurrent.RejectedExecutionException;
  * failure is kept and raises the cancellation flag. Failures of shared-state creation, job
  * submission, and finalize are wrapped with their operator and pipeline IDs like worker failures.
  * Workers that do not stop within one join timeout after cancellation are abandoned without an
- * interrupt, and the execution fails with {@link ExecutionTimeoutException}, carrying any earlier
- * first error as suppressed. Happens-before comes from the futures' completion.
+ * interrupt, and the execution fails with its first error, carrying the {@link
+ * ExecutionTimeoutException} of the join as suppressed. Happens-before comes from the futures'
+ * completion.
  *
  * <p>Each task emits one JFR pipeline-task event and each worker one task-worker event; the
  * worker's sources report their morsels through its {@link MorselTracker}.
@@ -157,10 +158,13 @@ public final class Task {
     }
     QueryExecutionException failure = context.firstError();
     if (stuck != null) {
-      if (failure != null) {
-        stuck.addSuppressed(failure);
+      // A join times out only after cancellation, which records the first error before the flag
+      // rises; that error stays the execution's error and carries the timeout.
+      if (failure == null) {
+        throw stuck;
       }
-      throw stuck;
+      failure.addSuppressed(stuck);
+      throw failure;
     }
     if (failure != null) {
       throw failure;

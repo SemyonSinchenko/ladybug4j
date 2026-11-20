@@ -510,6 +510,11 @@ public final class Connection implements AutoCloseable {
     }
   }
 
+  /** The running execution, or {@code null}; for tests in this package. */
+  ExecutionContext runningExecution() {
+    return running.get();
+  }
+
   private void requireOpen() {
     if (closed) {
       throw new IllegalStateException("connection is closed");

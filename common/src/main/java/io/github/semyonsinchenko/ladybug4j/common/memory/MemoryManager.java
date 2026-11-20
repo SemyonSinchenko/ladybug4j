@@ -11,6 +11,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.LongSupplier;
 
 /**
  * The single memory budget of one database, divided into the named {@link MemoryPool}s. Every
@@ -40,6 +41,10 @@ public final class MemoryManager {
   private final long budgetBytes;
   private final long queryLimitBytes;
   private final long waitTimeoutNanos;
+
+  /** The clock of memory waits; read only on the waiting path. */
+  private final LongSupplier nanoClock;
+
   private final AtomicLong total = new AtomicLong();
   private final PoolState[] pools;
 
@@ -65,6 +70,20 @@ public final class MemoryManager {
    *     non-positive wait timeout
    */
   public MemoryManager(long budgetBytes, long queryMemoryLimitBytes, Duration waitTimeout) {
+    this(budgetBytes, queryMemoryLimitBytes, waitTimeout, System::nanoTime);
+  }
+
+  /**
+   * {@link #MemoryManager(long, long, Duration)} whose waits measure their timeout on {@code
+   * nanoClock} instead of {@link System#nanoTime()}. A waiter still polls every {@link
+   * Limits#TASK_POLL_MILLIS} of real time, so a test that advances the clock past the timeout ends
+   * the wait at the next poll.
+   */
+  MemoryManager(
+      long budgetBytes, long queryMemoryLimitBytes, Duration waitTimeout, LongSupplier nanoClock) {
+    if (nanoClock == null) {
+      throw new IllegalArgumentException("nanoClock");
+    }
     if (budgetBytes <= 0) {
       throw new IllegalArgumentException("memory budget must be positive: " + budgetBytes);
     }
@@ -77,6 +96,7 @@ public final class MemoryManager {
     this.budgetBytes = budgetBytes;
     this.queryLimitBytes = Math.min(queryMemoryLimitBytes, budgetBytes);
     this.waitTimeoutNanos = waitTimeout.toNanos();
+    this.nanoClock = nanoClock;
     MemoryPool[] values = MemoryPool.values();
     this.pools = new PoolState[values.length];
     for (MemoryPool pool : values) {
@@ -417,7 +437,7 @@ public final class MemoryManager {
   /** Waits for {@code bytes}; returns the bytes reserved from the budget, the rest is local. */
   private long waitAndAdmit(Holder holder, long bytes, PoolState pool, LocalBytes local) {
     pool.waits.incrementAndGet();
-    long start = System.nanoTime();
+    long start = nanoClock.getAsLong();
     long deadline = start + waitTimeoutNanos;
     long needed = bytes;
     boolean admitted = false;
@@ -427,10 +447,10 @@ public final class MemoryManager {
           throw new CancellationException(
               "memory wait of '" + holder.name + "' in " + holder.pool + " was cancelled");
         }
-        long remaining = deadline - System.nanoTime();
+        long remaining = deadline - nanoClock.getAsLong();
         if (remaining <= 0) {
           pool.denials.incrementAndGet();
-          throw exceeded(holder, bytes, System.nanoTime() - start);
+          throw exceeded(holder, bytes, nanoClock.getAsLong() - start);
         }
         LockSupport.parkNanos(Math.min(remaining, POLL_NANOS));
         requireOpen();
@@ -446,7 +466,7 @@ public final class MemoryManager {
         }
       }
     } finally {
-      pool.waitNanos.addAndGet(System.nanoTime() - start);
+      pool.waitNanos.addAndGet(nanoClock.getAsLong() - start);
       if (!admitted && needed < bytes) {
         local.giveBack(bytes - needed);
       }

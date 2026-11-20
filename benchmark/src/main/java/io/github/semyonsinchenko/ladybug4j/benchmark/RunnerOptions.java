@@ -110,7 +110,11 @@ record RunnerOptions(
           "--engine-option",
           "--help");
 
-  static final String HELP =
+  /**
+   * The help text before {@link #renderHelp}; its defaults and limits in braces, such as {@code
+   * {forks}}, come from {@link HarnessConfig}.
+   */
+  private static final String HELP_TEMPLATE =
       """
       Usage: ladybug4j-bench --db <database> --queries <file> [options]
 
@@ -123,20 +127,20 @@ record RunnerOptions(
         --queries <file>         Query file, see below. Required.
         --modes <list>           Execution modes, comma-separated: interpreted,
                                  eager, tiered. Default: interpreted.
-        --forks <n>              Fresh processes per query and mode. Default: 1.
-        --warmup-min <time>      Shortest warm-up. Default: 1s.
-        --warmup-max <time>      Longest warm-up. Default: 20s.
+        --forks <n>              Fresh processes per query and mode. Default: {forks}.
+        --warmup-min <time>      Shortest warm-up. Default: {warmupMin}.
+        --warmup-max <time>      Longest warm-up. Default: {warmupMax}.
         --window <n>             Recent warm-up runs checked for stability.
-                                 Default: 5.
+                                 Default: {window}.
         --spread <fraction>      Warm-up is stable when (max - min) / median of
                                  the recent runs is at most this, and Java
-                                 compiled code for at most 30 ms in the last
-                                 3 seconds. Default: 0.05.
-        --runs <n>               Measured runs per process. Default: 10.
+                                 compiled code for at most {quietCompilationMillis} ms in the last
+                                 {quietSpanSeconds} seconds. Default: {spread}.
+        --runs <n>               Measured runs per process. Default: {runs}.
         --measure-min <time>     Keep measuring at least this long, even after
-                                 --runs runs. Default: 0s.
-        --measure-max <time>     Longest measurement per process. Default: 60s.
-        --fork-timeout <time>    Stop a process that takes longer. Default: 600s.
+                                 --runs runs. Default: {measureMin}.
+        --measure-max <time>     Longest measurement per process. Default: {measureMax}.
+        --fork-timeout <time>    Stop a process that takes longer. Default: {forkTimeout}.
         --threads <n>            Worker threads per query; 0 uses every
                                  available CPU. Default: 0.
         --memory-budget <size>   Memory for the database, such as 512m or 8g.
@@ -154,9 +158,9 @@ record RunnerOptions(
         --clients <n>            Load mode: run all queries at once from n
                                  connections, see below. Default: off.
         --seed <n>               Load mode: the seed of each connection's query
-                                 order. Default: 1.
-        --load-warmup <time>     Load mode: time before measuring. Default: 30s.
-        --load-measure <time>    Load mode: time measured. Default: 60s.
+                                 order. Default: {seed}.
+        --load-warmup <time>     Load mode: time before measuring. Default: {loadWarmup}.
+        --load-measure <time>    Load mode: time measured. Default: {loadMeasure}.
         --cpus <list>            Run only on these CPUs, such as 0-3,8 (Linux).
                                  Default: no restriction.
         --out <file>             Result file. Default:
@@ -219,8 +223,8 @@ record RunnerOptions(
 
       series lists one entry per process: the time of every warm-up and measured
       run in order. executions counts them all, and the runs before
-      warmupExecutions are warm-up. Above 20000 runs, the first 10000 are kept
-      and 10000 of the rest are picked at random; sampled is then true, and
+      warmupExecutions are warm-up. Above {seriesLimit} runs, the first {seriesComplete} are kept
+      and {seriesComplete} of the rest are picked at random; sampled is then true, and
       index gives the number of each kept run.
 
       phaseSplit lists one entry per process: for each measured run, the time
@@ -236,11 +240,11 @@ record RunnerOptions(
       counters they are null.
 
       jit lists one entry per process, about the Java just-in-time compiler:
-      deoptimizationCount and the 20 most frequent deoptimizations (method,
-      reason, count); the 20 most compiled methods (method, count, and
-      topTierCount for the optimizing compiler); failureCount and up to 20
+      deoptimizationCount and the {jitListed} most frequent deoptimizations (method,
+      reason, count); the {jitListed} most compiled methods (method, count, and
+      topTierCount for the optimizing compiler); failureCount and up to {jitListed}
       failures (method, message); and recompilationStorm, every method the
-      optimizing compiler compiled more than 10 times. A storm means that
+      optimizing compiler compiled more than {stormCompilations} times. A storm means that
       method's speed in this process is not reliable.
 
       compilation lists one entry per process: measuredMillis, the time Java
@@ -251,7 +255,7 @@ record RunnerOptions(
       measuredWindow lists one entry per process: the wall-clock time when the
       measured runs started and ended (startEpochMillis, endEpochMillis), so a
       profile of the whole process can be cut to them; slowShare, the share of
-      measured runs slower than 1.5 times that process's median; and
+      measured runs slower than {slowFactor} times that process's median; and
       longestSlowStreak, the most such runs in a row.
 
       Load mode (--clients):
@@ -278,7 +282,7 @@ record RunnerOptions(
       the measured executions of all connections. verificationNanos is null
       here; the native runner lists its checking time per connection.
 
-      windows splits the measurement into 10-second parts (the last may be
+      windows splits the measurement into {loadWindowSeconds}-second parts (the last may be
       shorter): startNanos, nanos, executions and executionsPerSecond of the
       measured executions that ended in each part.
 
@@ -286,6 +290,50 @@ record RunnerOptions(
       failed, timed out, returned different results between runs or between
       modes; 2 for invalid arguments.
       """;
+
+  static final String HELP = renderHelp(HELP_TEMPLATE);
+
+  /** {@code template} with every brace placeholder replaced by its harness configuration value. */
+  static String renderHelp(String template) {
+    Map<String, String> values = new LinkedHashMap<>();
+    values.put("forks", Long.toString(HarnessConfig.integer("runner.default.forks")));
+    values.put("warmupMin", helpTime("runner.default.warmupMinMillis"));
+    values.put("warmupMax", helpTime("runner.default.warmupMaxMillis"));
+    values.put("window", Long.toString(HarnessConfig.integer("runner.default.windowRuns")));
+    values.put("spread", Double.toString(HarnessConfig.number("runner.default.spread")));
+    values.put("runs", Long.toString(HarnessConfig.integer("runner.default.runs")));
+    values.put("measureMin", helpTime("runner.default.measureMinMillis"));
+    values.put("measureMax", helpTime("runner.default.measureMaxMillis"));
+    values.put("forkTimeout", helpTime("runner.default.forkTimeoutMillis"));
+    values.put("seed", Long.toString(HarnessConfig.integer("runner.default.seed")));
+    values.put("loadWarmup", helpTime("runner.default.loadWarmupMillis"));
+    values.put("loadMeasure", helpTime("runner.default.loadMeasureMillis"));
+    values.put(
+        "quietCompilationMillis",
+        Long.toString(HarnessConfig.integer("runner.warmup.quietCompilationMillis")));
+    values.put(
+        "quietSpanSeconds",
+        Long.toString(HarnessConfig.millis("runner.warmup.quietSpanMillis").toSeconds()));
+    values.put("seriesComplete", Integer.toString(ExecutionSeries.COMPLETE));
+    values.put("seriesLimit", Integer.toString(ExecutionSeries.LIMIT));
+    values.put("jitListed", Integer.toString(JitFacts.LISTED));
+    values.put("stormCompilations", Integer.toString(JitFacts.STORM_COMPILATIONS));
+    values.put("slowFactor", Double.toString(BenchmarkWorker.SLOW_MEDIAN_FACTOR));
+    values.put(
+        "loadWindowSeconds",
+        Long.toString(HarnessConfig.millis("runner.load.throughputWindowMillis").toSeconds()));
+    String help = template;
+    for (Map.Entry<String, String> value : values.entrySet()) {
+      help = help.replace("{" + value.getKey() + "}", value.getValue());
+    }
+    return help;
+  }
+
+  /** A time of the help: whole seconds as {@code 20s}, anything else as {@code 500ms}. */
+  private static String helpTime(String key) {
+    long millis = HarnessConfig.integer(key);
+    return millis % 1000 == 0 ? millis / 1000 + "s" : millis + "ms";
+  }
 
   RunnerOptions {
     modes = List.copyOf(modes);
@@ -303,24 +351,24 @@ record RunnerOptions(
     Path database = null;
     Path queries = null;
     List<CodegenOptions.Mode> modes = List.of(CodegenOptions.Mode.INTERPRETED);
-    int forks = 1;
-    Duration warmupMin = Duration.ofSeconds(1);
-    Duration warmupMax = Duration.ofSeconds(20);
-    int window = 5;
-    double spread = 0.05;
-    int runs = 10;
-    Duration measureMin = Duration.ZERO;
-    Duration measureMax = Duration.ofSeconds(60);
-    Duration forkTimeout = Duration.ofSeconds(600);
+    int forks = HarnessConfig.smallInteger("runner.default.forks");
+    Duration warmupMin = HarnessConfig.millis("runner.default.warmupMinMillis");
+    Duration warmupMax = HarnessConfig.millis("runner.default.warmupMaxMillis");
+    int window = HarnessConfig.smallInteger("runner.default.windowRuns");
+    double spread = HarnessConfig.number("runner.default.spread");
+    int runs = HarnessConfig.smallInteger("runner.default.runs");
+    Duration measureMin = HarnessConfig.millis("runner.default.measureMinMillis");
+    Duration measureMax = HarnessConfig.millis("runner.default.measureMaxMillis");
+    Duration forkTimeout = HarnessConfig.millis("runner.default.forkTimeoutMillis");
     int threads = 0;
     long memoryBudget = 0;
     long queryMemoryLimit = 0;
     boolean oneWorkerPerPipeline = false;
     boolean executionRegion = true;
     int clients = 0;
-    long seed = 1;
-    Duration loadWarmup = Duration.ofSeconds(30);
-    Duration loadMeasure = Duration.ofSeconds(60);
+    long seed = HarnessConfig.integer("runner.default.seed");
+    Duration loadWarmup = HarnessConfig.millis("runner.default.loadWarmupMillis");
+    Duration loadMeasure = HarnessConfig.millis("runner.default.loadMeasureMillis");
     String cpus = null;
     Path out = null;
     List<String> jvmArgs = new ArrayList<>();

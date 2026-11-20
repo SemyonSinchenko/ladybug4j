@@ -23,6 +23,7 @@ import java.util.Set;
 import java.util.concurrent.CancellationException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -130,6 +131,7 @@ class RelDirectionStatisticsTest {
     assertFalse(new RelDirectionStatistics(6, 5, 2).boundKeysUnique(), "degree two");
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void aPassAllocatesNothingPerNode() {
@@ -250,6 +252,7 @@ class RelDirectionStatisticsTest {
    * The visibility path, taken when version records hide rows, allocates no more than the clean
    * path over the same two node groups: only the per-group header column shells, never per node.
    */
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void aPassOverHiddenRowsAllocatesNothingPerNode(@TempDir Path tempDir) {

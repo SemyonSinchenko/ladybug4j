@@ -26,6 +26,7 @@ import java.util.SplittableRandom;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -189,6 +190,7 @@ class VectorKeyEqualityTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(120)
   void steadyStateEqualityAllocatesOnlyTheViewShells() {

@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -179,6 +180,7 @@ class NestedPoolReuseTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(120)
   void warmedNestedBatchesStayWithinTheSchemaNodeShellAllowance() {

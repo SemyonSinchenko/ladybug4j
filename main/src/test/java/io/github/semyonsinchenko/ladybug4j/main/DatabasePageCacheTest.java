@@ -3,12 +3,15 @@ package io.github.semyonsinchenko.ladybug4j.main;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import io.github.semyonsinchenko.ladybug4j.storage.PageCacheStatus;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -37,6 +40,8 @@ import org.junit.jupiter.api.Timeout;
 class DatabasePageCacheTest {
 
   private static final long MIB = 1L << 20;
+  // One page-cache block: 64 frames of one page each.
+  private static final long PAGE_CACHE_BLOCK_BYTES = 64L * NativeFormat.PAGE_SIZE;
   private static final String BULK_QUERY = "MATCH (b:bulk) RETURN b.id";
   private static final String KNOWS_QUERY =
       "MATCH (a:person)-[k:knows]->(b:person) RETURN a.id, b.id, k.w";
@@ -75,6 +80,19 @@ class DatabasePageCacheTest {
     try (QueryResults.Rows result = QueryResults.materialize(connection.query(query))) {
       return rows(result);
     }
+  }
+
+  /** The bytes of the largest result batch of {@code query}. */
+  private static long largestBatchBytes(Connection connection, String query) {
+    long largest = 0;
+    try (QueryResult result = connection.query(query)) {
+      for (ResultBatch next = result.next(); next != null; next = result.next()) {
+        try (ResultBatch batch = next) {
+          largest = Math.max(largest, batch.retainedBytes());
+        }
+      }
+    }
+    return largest;
   }
 
   private static List<String> sorted(List<String> rows) {
@@ -253,27 +271,43 @@ class DatabasePageCacheTest {
   @Timeout(240)
   void concurrentQueriesReturnTheirSequentialResultsUnderASmallPageCache() throws Exception {
     List<Fixture> fixtures = fixtures();
+    int connectionsPerDatabase = 3;
     List<List<List<String>>> expected = new ArrayList<>();
+    List<Long> budgets = new ArrayList<>();
     for (Fixture fixture : fixtures) {
       assertEquals(fixture.sha256(), sha256(fixture.path()), fixture.path().toString());
       List<List<String>> results = new ArrayList<>();
+      long largestBatch = 0;
+      long derived;
       try (Database database = Database.open(fixture.path(), options(1, 1L << 30));
           Connection connection = database.connect()) {
         for (String query : fixture.queries()) {
           results.add(sorted(run(connection, query)));
+          largestBatch = Math.max(largestBatch, largestBatchBytes(connection, query));
         }
+        derived = database.memoryStatus().pool(MemoryPool.DERIVED).highWaterBytes();
       }
       expected.add(results);
+      // The budget must hold, whatever the consumers' speed, every execution's minimum and its
+      // result batches in flight: the two the hand-off of one worker queues, the one the worker
+      // fills, and the one its consumer holds. A slower consumer than that would otherwise leave
+      // the page cache no block for its pins, and the scan would fail with the memory-limit
+      // diagnostic. Four blocks remain for the pins. The page cache is kept small by evicting it
+      // between rounds below, not by squeezing the budget, which would make the outcome depend
+      // on how fast each consumer drains its stream.
+      long demand =
+          derived
+              + connectionsPerDatabase * (Limits.WORKER_CREDIT_CHUNK_BYTES + 4 * largestBatch)
+              + 4 * PAGE_CACHE_BLOCK_BYTES;
+      budgets.add(Math.max(9 * MIB / 2, demand));
     }
-    int connectionsPerDatabase = 3;
     ExecutorService executor =
         Executors.newFixedThreadPool(fixtures.size() * connectionsPerDatabase);
     List<Database> databases = new ArrayList<>();
     try {
-      for (Fixture fixture : fixtures) {
-        // A 4.5 MiB budget leaves a PAGE_CACHE share of 1.8 MiB; the three executions' floors and
-        // their streamed result batches press on the rest.
-        databases.add(Database.open(fixture.path(), options(1, 9 * MIB / 2)));
+      for (int f = 0; f < fixtures.size(); f++) {
+        // The executions' floors and their streamed result batches press on the page cache.
+        databases.add(Database.open(fixtures.get(f).path(), options(1, budgets.get(f))));
       }
       List<Future<?>> work = new ArrayList<>();
       for (int f = 0; f < fixtures.size(); f++) {
@@ -287,6 +321,11 @@ class DatabasePageCacheTest {
                   () -> {
                     try (Connection connection = database.connect()) {
                       for (int round = 0; round < 3; round++) {
+                        if (round > 0) {
+                          // Every unpinned page leaves the cache while the other connections
+                          // read, so later rounds reload pages under concurrent pins.
+                          database.pageCache().evict(MemoryPool.PAGE_CACHE, Long.MAX_VALUE);
+                        }
                         for (int q = 0; q < fixture.queries().size(); q++) {
                           int query = (q + offset) % fixture.queries().size();
                           assertEquals(

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.lang.foreign.Arena;
 import java.lang.management.ManagementFactory;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -37,6 +38,7 @@ class AllocationBudgetTest {
     return cases.build();
   }
 
+  @Tag("allocation")
   @ParameterizedTest
   @MethodSource("cases")
   void steadyStateBatchesAllocateNothing(String cell, Variant variant) {

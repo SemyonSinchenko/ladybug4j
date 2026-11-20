@@ -175,7 +175,7 @@ Each order-key type SHALL be encoded by the owner of its value form: `BOOL` as a
 
 #### Scenario: Other types still rejected
 - **WHEN** an `ORDER BY` key of a type other than the admitted order-key types is mapped
-- **THEN** mapping fails with the same diagnostic as before this change
+- **THEN** mapping fails with an unsupported-feature diagnostic before any sort state is built
 
 ### Requirement: Nested sort payloads
 Full sort and top-k SHALL store and emit nested payload columns through the shared nested value operations while preserving existing factorization and multiplicity rules. SQL order-key admission SHALL remain the scalar order-key types; nested payload support SHALL not admit nested order keys.
@@ -197,7 +197,7 @@ Nested sort storage SHALL use the database-governed execution pool and reusable 
 
 #### Scenario: Top-k reduction releases children
 - **WHEN** repeated top-k reductions discard rows with large nested payloads
-- **THEN** only retained rows remain logically visible, discarded child stores are reclaimed or bounded by pool policy, and ThreadMXBean confirms the documented steady-state shell budget
+- **THEN** only retained rows remain logically visible, discarded child stores are reclaimed or bounded by pool policy, and the steady-state allocation measurement confirms the documented steady-state shell budget
 
 #### Scenario: Sort memory denial
 - **WHEN** child-store growth exceeds the execution memory limit

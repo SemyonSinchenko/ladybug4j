@@ -64,11 +64,21 @@ final class BenchmarkWorker {
    * change 135.8.1). The JVM counts a compilation when it completes, so on one CPU several
    * overlapping C2 compilations of half a second each leave whole seconds that look quiet; with a
    * one-second span, change 135.9's gate ended warm-up there and measured 6-11 s of compilation.
+   * From the harness configuration.
    */
-  static final long QUIET_SPAN_NANOS = Duration.ofSeconds(3).toNanos();
+  static final long QUIET_SPAN_NANOS =
+      HarnessConfig.millis("runner.warmup.quietSpanMillis").toNanos();
 
-  /** 1 % of {@link #QUIET_SPAN_NANOS}: a stray C1 compilation does not keep warm-up running. */
-  static final long QUIET_COMPILATION_MILLIS = 30;
+  /**
+   * 1 % of {@link #QUIET_SPAN_NANOS}: a stray C1 compilation does not keep warm-up running. From
+   * the harness configuration.
+   */
+  static final long QUIET_COMPILATION_MILLIS =
+      HarnessConfig.integer("runner.warmup.quietCompilationMillis");
+
+  /** A measured execution slower than this times its fork's median counts as slow. */
+  static final double SLOW_MEDIAN_FACTOR =
+      HarnessConfig.number("runner.slowExecution.medianFactor");
 
   /** Changes the row count an execution reports; tests inject a differing execution with it. */
   interface RowCountFilter {
@@ -819,7 +829,7 @@ final class BenchmarkWorker {
     long streak = 0;
     long longest = 0;
     for (Object time : times) {
-      if (((Number) time).longValue() > 1.5 * median) {
+      if (((Number) time).longValue() > SLOW_MEDIAN_FACTOR * median) {
         slow++;
         streak++;
         longest = Math.max(longest, streak);

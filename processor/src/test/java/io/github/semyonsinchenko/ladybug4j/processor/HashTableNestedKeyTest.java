@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -464,6 +465,7 @@ class HashTableNestedKeyTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   void warmedNestedKeyBatchesAllocateOnlyBoundedShells() {
     for (LogicalType type : NestedKeyTypes.ALL) {

@@ -8,6 +8,7 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.SplittableRandom;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 class Int128MathTest {
@@ -335,6 +336,7 @@ class Int128MathTest {
     assertEquals(-1, Int128Math.powerOfTenExponent(7, 0));
   }
 
+  @Tag("allocation")
   @Test
   void steadyStateCallsAllocateNothing() {
     long[] words = {-1, 5, 123_456_789_123L, 0x7fff_ffff_ffff_ffffL, 99, -42, 3, 1L << 40};

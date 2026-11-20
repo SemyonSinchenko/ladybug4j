@@ -49,6 +49,7 @@ import org.apache.arrow.vector.types.pojo.Field;
 import org.apache.arrow.vector.types.pojo.Schema;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -642,6 +643,7 @@ class ArrowGraphValueExportTest {
    * A warmed value batch's export allocates a constant per schema node, the same for 1,024 and
    * 16,384 rows, and no native memory after the first batch, as nested exports do.
    */
+  @Tag("allocation")
   @Test
   void aWarmedValueBatchAllocatesAConstantPerSchemaNodeIndependentOfRows() throws IOException {
     long few = heapBytesPerBatch(1_024, 24);
@@ -666,6 +668,7 @@ class ArrowGraphValueExportTest {
           + (1 + (1 + 3 + 1 + 1 + 1 + 1 + 2));
 
   /** As for node and relationship values, a warmed path batch allocates a constant per node. */
+  @Tag("allocation")
   @Test
   void aWarmedPathBatchAllocatesAConstantPerSchemaNodeIndependentOfRows() throws IOException {
     int[] few = new int[24];

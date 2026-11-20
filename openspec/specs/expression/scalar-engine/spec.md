@@ -271,7 +271,7 @@ Evaluating a steady-state batch through the build-time kernels SHALL allocate no
 
 #### Scenario: Allocation budget
 - **WHEN** each implemented function and a filter over a conjunction are evaluated repeatedly over warmed batches
-- **THEN** per-thread allocated bytes per batch are within the stage-15 steady-state budget, and the governor records no allocation after the first batch
+- **THEN** per-thread allocated bytes per batch are within the steady-state budget of `common/vector-memory`, and the governor records no allocation after the first batch
 
 ### Requirement: List value semantics
 The implemented list operations SHALL match pinned native values, null rules and errors. Constructors SHALL preserve null elements; extraction SHALL be 1-based with negative indices from the end and fail for zero or out-of-range indices. Slices SHALL use native inclusive normalized endpoints. IN SHALL use native LIST_CONTAINS semantics, where unmatched null elements do not turn false into null.
@@ -311,7 +311,7 @@ LIST_TRANSFORM and LIST_FILTER SHALL traverse selected parents and their element
 List execution SHALL reuse governed output and traversal capacity, with no object per parent or element and no heap array or native allocation per warmed stable-capacity batch. Output size arithmetic SHALL be checked before allocation or writes. Child traversal SHALL observe cancellation between bounded child batches. Failure SHALL discard untransferred output and close all borrowed authority.
 
 #### Scenario: Capacity is warm
-- **WHEN** ThreadMXBean measures small and full batches and long lists inside pre-reserved capacity for constructors, extraction, comparison, transform and filter
+- **WHEN** the steady-state allocation measurement measures small and full batches and long lists inside pre-reserved capacity for constructors, extraction, comparison, transform and filter
 - **THEN** heap allocation is within a documented schema-sized constant and native allocation, scope-registration and arena counters do not increase per batch
 
 #### Scenario: Excessive output or cancellation
@@ -373,7 +373,7 @@ The independent row reference evaluator SHALL call the same per-value definition
 Struct, map and union expression execution SHALL reuse governed output capacity, allocate no object per row, field, entry or member, and allocate no heap array or native buffer per warmed stable-capacity batch. Output size arithmetic SHALL be checked before writes, and failure SHALL discard untransferred output.
 
 #### Scenario: Capacity is warm
-- **WHEN** ThreadMXBean measures warmed batches of `STRUCT_PACK`, `STRUCT_EXTRACT`, `MAP`, `MAP_EXTRACT`, `UNION_VALUE` and struct comparison inside reserved capacity
+- **WHEN** the steady-state allocation measurement measures warmed batches of `STRUCT_PACK`, `STRUCT_EXTRACT`, `MAP`, `MAP_EXTRACT`, `UNION_VALUE` and struct comparison inside reserved capacity
 - **THEN** heap allocation stays within a documented schema-sized constant and native allocation, scope-registration and arena counters do not increase per batch
 
 ### Requirement: Struct, map and union reference and tier equivalence

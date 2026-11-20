@@ -187,11 +187,19 @@ String equality, inequality, ordering, and containment in generated stages SHALL
 - **THEN** the result equals scalar
 
 ### Requirement: Canonical cache key
-A compiled stage SHALL be cached under a canonical key covering the canonical stage IR, input and output physical schemas and nullability, the emitter and kernel ABI versions, kernel versions, the definition body fingerprint, the JDK version, semantic settings, and debug mode. Literal values MUST NOT be part of the key.
+A compiled stage SHALL be cached under a canonical key covering the canonical stage IR, input and output physical schemas and nullability, the emitter and kernel ABI versions, kernel versions, the definition body fingerprint, the JDK feature release, and the verification (debug) and fault-injection modes. A change to an operation's semantics SHALL reach the key through its kernel version and the definition body fingerprint; the key has no separate semantic settings. Options that do not change the generated code, such as the execution mode and the adaptive threshold, MUST NOT be part of the key, and literal values MUST NOT be part of it.
 
 #### Scenario: Version change misses
 - **WHEN** a kernel descriptor's version changes
 - **THEN** a stage using that kernel gets a different key and is compiled again
+
+#### Scenario: Inputs that change the code change the key
+- **WHEN** two stages differ only in an input's nullability, an input's physical type, the verification mode, or the fault-injection mode
+- **THEN** they get different keys
+
+#### Scenario: Settings that do not change the code share a key
+- **WHEN** two stages differ only in the execution mode, the adaptive threshold, or a literal value
+- **THEN** they get the same key
 
 #### Scenario: Collision safety
 - **WHEN** two different keys share a hash value
@@ -202,7 +210,11 @@ The stage cache SHALL be bounded and owned by the database. It SHALL hold only c
 
 #### Scenario: Eviction
 - **WHEN** more distinct stages are compiled than the cache capacity
-- **THEN** the cache size stays at its bound, and a weak reference to an evicted, unused stage's class is cleared after garbage collection
+- **THEN** the cache size stays at its bound, and neither the cache nor any structure it keeps holds a reference to an evicted stage's factory or class
+
+#### Scenario: Evicted class is collected
+- **WHEN** the garbage-collection checks run and a stage evicted while unused is followed by a garbage collection
+- **THEN** a weak reference to its class is cleared
 
 #### Scenario: Hidden class
 - **WHEN** an eligible filter region is compiled
@@ -299,7 +311,7 @@ A generated stage SHALL allocate no Java object per row and no heap array or nat
 
 #### Scenario: Allocation budget
 - **WHEN** a generated filter and a generated projection run repeatedly over warmed batches
-- **THEN** per-thread allocated bytes per batch are within the stage-15 steady-state budget, and the governor records no allocation after the first batch
+- **THEN** per-thread allocated bytes per batch are within the steady-state budget of `common/vector-memory`, and the governor records no allocation after the first batch
 
 ### Requirement: Differential coverage
 Every kernel definition SHALL be differentially tested through the build-time kernels, the fused stages, and the row reference evaluator over seeded inputs covering nulls, empty and multibyte strings, dates, extreme values, floating NaNs, signed zeros and infinities, all selection forms, tails, slices, flat and unflat inputs, errors, and multi-worker execution. Floating values SHALL be compared by bit pattern.

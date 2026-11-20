@@ -28,6 +28,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -115,6 +116,7 @@ class PageFileCheckpointTest {
    * Change 130: a check without caller scratch borrows the header page from the file's pool, so
    * repeated checks allocate no page each once the pool holds one.
    */
+  @Tag("allocation")
   @Test
   void pooledChecksAllocateNoPagePerCheck() throws Exception {
     Path db = oldCopy();

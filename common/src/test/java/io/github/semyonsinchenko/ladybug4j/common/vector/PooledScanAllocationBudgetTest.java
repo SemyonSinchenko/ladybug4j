@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import java.time.Duration;
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -26,6 +27,7 @@ class PooledScanAllocationBudgetTest {
   private static final List<VectorLayout> SHAPE =
       List.of(VectorLayout.fixedWidth(8, true), VectorLayout.fixedWidth(4, false));
 
+  @Tag("allocation")
   @Test
   @Timeout(120)
   void pooledFixedWidthScanStaysWithinTheShellConstant() {
@@ -33,6 +35,7 @@ class PooledScanAllocationBudgetTest {
     assertSteadyState(new MemoryGovernor(Long.MAX_VALUE, metrics), metrics, null);
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(120)
   void managedGovernorMakesNoBudgetReservationPerBatch() {

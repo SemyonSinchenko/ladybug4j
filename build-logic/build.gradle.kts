@@ -56,6 +56,14 @@ dependencies {
     repeatTestKitJars(libs.junit.platform.launcher)
 }
 
+// The one committed harness configuration; JmhPreset reads the JMH preset sizes from this copy on
+// the plugin classpath, so a TestKit project without the repository tree sees the same presets.
+tasks.processResources {
+    from(layout.projectDirectory.file("../benchmark/harness/harness-config.json")) {
+        into("io/github/semyonsinchenko/buildlogic")
+    }
+}
+
 val jmhTestKitRepo = tasks.register<Sync>("jmhTestKitRepo") {
     from(jmhTestKitJars)
     into(layout.buildDirectory.dir("jmh-testkit-repo"))

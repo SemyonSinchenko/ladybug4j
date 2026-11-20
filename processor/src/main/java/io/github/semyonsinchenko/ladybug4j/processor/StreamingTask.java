@@ -54,6 +54,8 @@ final class StreamingTask {
   private boolean callbacksRan;
   private volatile boolean ended;
   private volatile boolean succeeded;
+  // A test seam run between the consumer seeing the end of the stream and production done.
+  private volatile Runnable beforeProductionDone;
   private final PipelineTaskEvent event = new PipelineTaskEvent();
   private long wallStart;
   private boolean timed;
@@ -209,6 +211,14 @@ final class StreamingTask {
     callback.run();
   }
 
+  /**
+   * Runs {@code hook} on the thread ending production after the stream's end or failure became
+   * visible to the consumer and before production is done; a test seam for this package.
+   */
+  void beforeProductionDone(Runnable hook) {
+    beforeProductionDone = hook;
+  }
+
   /** Whether production ended, so its profile is complete. */
   boolean ended() {
     return ended;
@@ -293,6 +303,10 @@ final class StreamingTask {
     } catch (RuntimeException discardFailure) {
       // A failed or closed stream's discarded batches; their bytes are released on every path.
     } finally {
+      Runnable hook = beforeProductionDone;
+      if (hook != null) {
+        hook.run();
+      }
       try {
         results.release();
       } finally {

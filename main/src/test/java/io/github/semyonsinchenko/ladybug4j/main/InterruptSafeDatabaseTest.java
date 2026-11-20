@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionTimeoutException;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
@@ -235,11 +236,18 @@ class InterruptSafeDatabaseTest {
         Database.open(path, options(2, Duration.ofMinutes(1), Duration.ofSeconds(20)));
     List<String> descriptors = openDescriptors(path);
     assertEquals(1, descriptors.size(), "one descriptor while open: " + descriptors);
-    // Workers stay in their page loads until close has started, so the query is still reading
-    // when close cancels it, however the threads are scheduled.
-    SlowWorkerLoads loads = new SlowWorkerLoads(300, database::closeStarted);
-    PageLoadHooks.install(database.pageCache(), loads::onLoad);
+    // Workers stay in their page loads until close has cancelled the execution, so the query is
+    // still reading when close cancels it, however the threads are scheduled; a worker released
+    // only by close's start could otherwise finish or fail before the cancellation.
     Connection connection = database.connect();
+    SlowWorkerLoads loads =
+        new SlowWorkerLoads(
+            0,
+            () -> {
+              ExecutionContext running = connection.runningExecution();
+              return database.closeStarted() && running != null && running.isCancelled();
+            });
+    PageLoadHooks.install(database.pageCache(), loads::onLoad);
     CompletableFuture<Throwable> outcome =
         CompletableFuture.supplyAsync(
             () -> {

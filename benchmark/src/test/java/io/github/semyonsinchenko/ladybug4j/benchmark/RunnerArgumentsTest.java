@@ -79,31 +79,31 @@ class RunnerArgumentsTest {
   // Arguments (task 3.1)
 
   @Test
-  void theDefaultsAreTheDesignDefaults() throws IOException {
+  void theDefaultsAreTheHarnessConfiguration() throws IOException {
     RunnerOptions options =
         RunnerOptions.parse(
             new String[] {"--db", db(), "--queries", validQueries().toString()},
             directory,
             "20261101-120000");
     assertEquals(List.of(CodegenOptions.Mode.INTERPRETED), options.modes());
-    assertEquals(1, options.forks());
-    assertEquals(Duration.ofSeconds(1), options.warmupMin());
-    assertEquals(Duration.ofSeconds(20), options.warmupMax());
-    assertEquals(5, options.window());
-    assertEquals(0.05, options.spread());
-    assertEquals(10, options.runs());
-    assertEquals(Duration.ZERO, options.measureMin());
-    assertEquals(Duration.ofSeconds(60), options.measureMax());
-    assertEquals(Duration.ofSeconds(600), options.forkTimeout());
+    assertEquals(HarnessConfig.integer("runner.default.forks"), options.forks());
+    assertEquals(HarnessConfig.millis("runner.default.warmupMinMillis"), options.warmupMin());
+    assertEquals(HarnessConfig.millis("runner.default.warmupMaxMillis"), options.warmupMax());
+    assertEquals(HarnessConfig.integer("runner.default.windowRuns"), options.window());
+    assertEquals(HarnessConfig.number("runner.default.spread"), options.spread());
+    assertEquals(HarnessConfig.integer("runner.default.runs"), options.runs());
+    assertEquals(HarnessConfig.millis("runner.default.measureMinMillis"), options.measureMin());
+    assertEquals(HarnessConfig.millis("runner.default.measureMaxMillis"), options.measureMax());
+    assertEquals(HarnessConfig.millis("runner.default.forkTimeoutMillis"), options.forkTimeout());
     assertEquals(0, options.threads());
     assertEquals(0, options.memoryBudgetBytes());
     assertEquals(0, options.queryMemoryLimitBytes());
     assertFalse(options.oneWorkerPerPipeline());
     assertFalse(options.load());
     assertEquals(0, options.clients());
-    assertEquals(1, options.seed());
-    assertEquals(Duration.ofSeconds(30), options.loadWarmup());
-    assertEquals(Duration.ofSeconds(60), options.loadMeasure());
+    assertEquals(HarnessConfig.integer("runner.default.seed"), options.seed());
+    assertEquals(HarnessConfig.millis("runner.default.loadWarmupMillis"), options.loadWarmup());
+    assertEquals(HarnessConfig.millis("runner.default.loadMeasureMillis"), options.loadMeasure());
     assertNull(options.cpus());
     assertEquals(directory.resolve("build/perf/20261101-120000-bench/result.json"), options.out());
     assertEquals(List.of(), options.jvmArgs());

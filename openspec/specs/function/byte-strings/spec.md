@@ -187,8 +187,8 @@ A checked-in policy SHALL decide vector versus scalar dispatch from the baseline
 - **THEN** all acceptance correctness results still hold with vector paths unused
 
 #### Scenario: Matrix rows trace to measurements
-- **WHEN** a policy row is enabled, disabled, or left unmeasured after this change
-- **THEN** the design records the focused measurement or the reason no measurement applies, with machine, JDK, and parameters
+- **WHEN** a policy row is enabled, disabled, or left unmeasured
+- **THEN** the design of the change that set it records the focused measurement or the reason no measurement applies, with machine, JDK, and parameters
 
 #### Scenario: Enabled vector rows allocate nothing per row
 - **WHEN** warmed vector projections and filters run over `ALL`, `BITMASK` and `INDEXED` selections of values longer than one 512-bit vector

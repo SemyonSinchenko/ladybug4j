@@ -35,6 +35,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -616,6 +617,7 @@ class FrontierRuntimeTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   void warmedAllocationsStayWithinJobsAndBorrowedBatchShells() throws Exception {
     for (int workers : new int[] {1, 4})
@@ -655,6 +657,7 @@ class FrontierRuntimeTest {
         }
   }
 
+  @Tag("allocation")
   @Test
   void batchAllocationDoesNotGrowWithEdgesPerBatch() throws Exception {
     for (int threshold : new int[] {0, 1000}) {

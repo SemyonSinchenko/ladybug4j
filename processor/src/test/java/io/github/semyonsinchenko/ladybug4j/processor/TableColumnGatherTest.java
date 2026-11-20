@@ -23,6 +23,7 @@ import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -45,6 +46,7 @@ class TableColumnGatherTest {
   private final MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
   private final MemoryScope scope = MemoryScope.create("table-column-gather", ScopeRole.QUERY);
 
+  @Tag("allocation")
   @Test
   @Timeout(120)
   void everyValueFormIsGatheredUnflatAndFlat() {
@@ -187,6 +189,7 @@ class TableColumnGatherTest {
    * between and after the last match. Matched rows carry their value or null, every other row an
    * empty value, the offsets ascend, and a steady-state write allocates no per-row object.
    */
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void stringPayloadsGatherAcrossChunksWithEmptyRowsBetweenMatches() {
@@ -315,6 +318,7 @@ class TableColumnGatherTest {
     assertEquals(0, governor.outstandingBytes());
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void nestedPayloadsGatherAcrossChunksAtSelectedPositions() {

@@ -505,8 +505,9 @@ class GeneratedRegionSemanticsTest {
       assertNotNull(run.failure());
       assertEquals(QueryExecutionException.CANCELLED, run.failure().diagnosticId());
       long evaluated = run.profile().get(QueryProfile.Metric.GENERATED_BATCHES, 1);
-      // Batches 0 to 5 were handed out before the flag was raised, plus at most one in flight on
-      // each other worker.
+      // Batches 0 to 5, plus at most one in flight on each other worker: the harness hands out a
+      // later batch only once the flag is raised, so a worker that checked the flag before it
+      // rose holds one batch at most, however the threads are scheduled.
       assertTrue(evaluated <= 5 + threads, evaluated + " batches after cancelling at batch 5");
       if (threads == 1) {
         RegionHarness.Run scalar = RegionHarness.run(spec, StageBindings.NONE, 1, 5);

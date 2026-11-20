@@ -536,7 +536,7 @@ When a query uses a recursive relationship's value, directly or through a named 
 
 #### Scenario: Length only
 - **WHEN** `MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) RETURN length(p)` is planned
-- **THEN** the plan is unchanged from the plan before this change
+- **THEN** the plan has no path-property probe, and its recursive extend does not track paths
 
 ### Requirement: Path-property probe build sides
 A `PATH_PROPERTY_PROBE` SHALL have a node build side, a scan of the intermediate node tables keyed by node `_ID` with the node value's properties, only when the node value has a property field, and a relationship build side, a scan and extension keyed by relationship `_ID` with the relationship value's properties, only when the relationship value has a field beyond its base fields, as native maps them.

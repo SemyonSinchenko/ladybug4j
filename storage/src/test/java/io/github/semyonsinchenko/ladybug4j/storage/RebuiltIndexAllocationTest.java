@@ -20,6 +20,7 @@ import java.util.ArrayDeque;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -35,6 +36,7 @@ class RebuiltIndexAllocationTest {
 
   private static final String PACKAGE = "io.github.semyonsinchenko.ladybug4j.";
 
+  @Tag("allocation")
   @Test
   void warmRebuiltLookupsAllocateNothing() {
     try (MemoryScope scope = MemoryScope.create("rebuilt-allocation", ScopeRole.QUERY)) {
@@ -85,6 +87,7 @@ class RebuiltIndexAllocationTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   void warmRebuiltDatePrimaryLookupAllocatesNothing(@TempDir Path tempDir) {
     long[] days = new long[200];

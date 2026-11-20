@@ -25,6 +25,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 import org.apache.arrow.c.ArrowArrayStream;
 import org.apache.arrow.c.Data;
@@ -84,6 +85,17 @@ public final class ClientSession implements AutoCloseable {
 
   private final AtomicBoolean closing = new AtomicBoolean();
   private volatile boolean closed;
+
+  /** Points of {@link #prepare} at which a test in this package can hold the preparing thread. */
+  enum PrepareStep {
+    /** Before the connection opens and the query is planned. */
+    PLANNING,
+    /** After the new handle entered the table, before the session's closed flag is read. */
+    REGISTERED
+  }
+
+  // A test seam for this package; null otherwise.
+  private volatile Consumer<PrepareStep> prepareHook;
 
   private ClientSession(long sessionId, Database database, boolean ownsDatabase) {
     this.sessionId = sessionId;
@@ -450,10 +462,12 @@ public final class ClientSession implements AutoCloseable {
     }
     Connection connection = null;
     try {
+      prepareStep(PrepareStep.PLANNING);
       connection = database.connect();
       PreparedStatement statement = connection.prepare(query, values);
       Entry entry = new Entry(nextHandle(), connection, statement);
       entries.put(entry.handle, entry);
+      prepareStep(PrepareStep.REGISTERED);
       // Pairs with close(): it writes closed and then reads the table, while this writes the table
       // and then reads closed, so at least one side closes the entry.
       if (closed) {
@@ -470,6 +484,18 @@ public final class ClientSession implements AutoCloseable {
         throw sessionClosed();
       }
       throw ClientErrors.map(failure);
+    }
+  }
+
+  /** Runs {@code hook} on the preparing thread at each {@link PrepareStep}; for tests. */
+  void onPrepareStep(Consumer<PrepareStep> hook) {
+    prepareHook = hook;
+  }
+
+  private void prepareStep(PrepareStep step) {
+    Consumer<PrepareStep> hook = prepareHook;
+    if (hook != null) {
+      hook.accept(step);
     }
   }
 
@@ -988,6 +1014,16 @@ public final class ClientSession implements AutoCloseable {
   boolean holdsExecution(long handle) {
     Entry entry = entries.get(handle);
     return entry != null && (entry.connection != null || entry.statement != null);
+  }
+
+  /**
+   * Waits up to {@code timeoutNanos} for the production of {@code handle}'s result to end; true
+   * when it ended or the handle holds no result. For tests in this package.
+   */
+  boolean awaitProductionEnded(long handle, long timeoutNanos) {
+    Entry entry = entries.get(handle);
+    QueryResult result = entry == null ? null : entry.result;
+    return result == null || result.awaitProductionEnded(timeoutNanos);
   }
 
   /** The owned or borrowed database; for tests in this package. */

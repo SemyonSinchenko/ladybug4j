@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.main.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -563,26 +564,115 @@ class ClientSessionTest {
 
   @Test
   @Timeout(120)
-  void aPrepareRacingTheCloseOfAnOwnedDatabaseFailsAsSessionClosed() throws Exception {
-    racePrepareAgainstClose(
-        100,
-        () ->
-            ClientSession.open(
-                TestDatabases.benchmark().toString(),
-                DatabaseOptions.defaultMemoryBudgetBytes(),
-                0,
-                "EAGER"));
+  void aPrepareRacingTheCloseOfAnOwnedDatabaseLeavesNoHandleBehind() throws Exception {
+    racePrepareAgainstClose(100, ClientSessionTest::ownedSession);
+  }
+
+  @Test
+  @Timeout(120)
+  void aPrepareThatEndsBeforeTheCloseReturnsAHandleTheCloseCloses() throws Exception {
+    try (Database database = benchmark()) {
+      forcePrepareAgainstClose(() -> ClientSession.over(database), null);
+      assertEquals(0, clientResultBytes(database));
+    }
+    forcePrepareAgainstClose(ClientSessionTest::ownedSession, null);
+  }
+
+  @Test
+  @Timeout(120)
+  void aCloseDuringPlanningFailsThePrepareAsSessionClosed() throws Exception {
+    try (Database database = benchmark()) {
+      forcePrepareAgainstClose(
+          () -> ClientSession.over(database), ClientSession.PrepareStep.PLANNING);
+      assertEquals(0, clientResultBytes(database));
+    }
+    // The owned database closes under the preparation, whose failure is the close.
+    forcePrepareAgainstClose(ClientSessionTest::ownedSession, ClientSession.PrepareStep.PLANNING);
+  }
+
+  @Test
+  @Timeout(120)
+  void aCloseAfterTheHandleIsRegisteredFailsThePrepareAsSessionClosed() throws Exception {
+    try (Database database = benchmark()) {
+      forcePrepareAgainstClose(
+          () -> ClientSession.over(database), ClientSession.PrepareStep.REGISTERED);
+      assertEquals(0, clientResultBytes(database));
+    }
+    forcePrepareAgainstClose(ClientSessionTest::ownedSession, ClientSession.PrepareStep.REGISTERED);
+  }
+
+  private static ClientSession ownedSession() {
+    return ClientSession.open(
+        TestDatabases.benchmark().toString(),
+        DatabaseOptions.defaultMemoryBudgetBytes(),
+        0,
+        "EAGER");
   }
 
   /**
-   * Races one prepare against the session close, {@code iterations} times over fresh sessions: the
-   * prepare fails with session-closed or returns a handle the close already closed.
+   * One prepare and one session close in a forced order: with {@code closeAt} null the prepare
+   * returns before the close starts; otherwise the preparing thread is held at {@code closeAt}
+   * until the close returned. Asserts the outcome the order allows (main/client-session "Prepare
+   * races close").
+   */
+  private static void forcePrepareAgainstClose(
+      Supplier<ClientSession> sessions, ClientSession.PrepareStep closeAt) throws Exception {
+    ClientSession session = sessions.get();
+    CountDownLatch held = new CountDownLatch(1);
+    CountDownLatch closed = new CountDownLatch(1);
+    if (closeAt != null) {
+      session.onPrepareStep(
+          step -> {
+            if (step == closeAt) {
+              held.countDown();
+              try {
+                assertTrue(closed.await(30, TimeUnit.SECONDS), "the close returned");
+              } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+              }
+            }
+          });
+    }
+    CompletableFuture<Object> outcome =
+        CompletableFuture.supplyAsync(
+            () -> {
+              try {
+                return session.prepare(FILTER_QUERY, 0);
+              } catch (ClientException failure) {
+                return failure;
+              }
+            });
+    if (closeAt == null) {
+      assertTrue(outcome.get(30, TimeUnit.SECONDS) instanceof Long, "the prepare returned first");
+    } else {
+      assertTrue(held.await(30, TimeUnit.SECONDS), "the prepare reached " + closeAt);
+    }
+    try {
+      session.close();
+    } finally {
+      closed.countDown();
+    }
+    Object result = outcome.get(30, TimeUnit.SECONDS);
+    if (closeAt == null) {
+      long handle = (Long) result;
+      fails(ClientErrorCodes.SESSION_CLOSED, () -> session.run(handle));
+    } else {
+      ClientException failure = assertInstanceOf(ClientException.class, result);
+      assertEquals(ClientErrorCodes.SESSION_CLOSED, failure.code(), failure.getMessage());
+    }
+    assertEquals(0, session.openHandleCount(), "no handle outlives the closed session");
+    assertEquals(0, clientResultBytes(session.database()));
+  }
+
+  /**
+   * Races one prepare against the session close, {@code iterations} times over fresh sessions, at
+   * unforced interleavings: every outcome must be one the specification allows, the prepare failing
+   * with session-closed or returning a handle the close already closed. The forced tests above
+   * reach each outcome on every run.
    */
   private static void racePrepareAgainstClose(int iterations, Supplier<ClientSession> sessions)
       throws Exception {
     SplittableRandom random = new SplittableRandom(0x34C105EL);
-    int prepared = 0;
-    int rejected = 0;
     for (int iteration = 0; iteration < iterations; iteration++) {
       ClientSession session = sessions.get();
       CountDownLatch start = new CountDownLatch(1);
@@ -605,16 +695,13 @@ class ClientSessionTest {
       Object result = outcome.get(30, TimeUnit.SECONDS);
       if (result instanceof ClientException failure) {
         assertEquals(ClientErrorCodes.SESSION_CLOSED, failure.code(), failure.getMessage());
-        rejected++;
       } else {
         long handle = (Long) result;
         fails(ClientErrorCodes.SESSION_CLOSED, () -> session.run(handle));
-        prepared++;
       }
       assertEquals(0, session.openHandleCount(), "no handle outlives the closed session");
       assertEquals(0, clientResultBytes(session.database()));
     }
-    assertTrue(prepared > 0 && rejected > 0, prepared + " prepared, " + rejected + " rejected");
   }
 
   @Test

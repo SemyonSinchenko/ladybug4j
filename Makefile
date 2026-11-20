@@ -16,7 +16,7 @@ GRADLE := ./gradlew --no-daemon
 TIMEOUT := timeout --foreground
 
 .DEFAULT_GOAL := help
-.PHONY: help check-jdk build test integration-test check format check-format \
+.PHONY: help check-jdk build test allocation-test gc-test integration-test check format check-format \
 	compatibility-fixtures differential-test dist fat-jar inspect inspect-usage support-matrix build-manifest \
 	python-test python-wheel jmh-smoke spike-smoke profile-query bench-jar bench-run repeat-test cli-py python-tui install clean-cli-py \
 	ldbc-dataset ldbc-capture ldbc-compatibility hf-dataset temporal-dataset temporal-capture native-bench \
@@ -26,6 +26,8 @@ help:
 	@echo "Build and test"
 	@echo "  build                   compile, test, and run every check (gradle build)"
 	@echo "  test                    unit tests"
+	@echo "  allocation-test         heap allocation checks, one at a time (part of check)"
+	@echo "  gc-test                 checks that need a garbage collection (not part of check)"
 	@echo "  integration-test        generated-stage and vector smoke tests"
 	@echo "  check                   the full gate: formatting, then every check"
 	@echo "  format                  format Java sources"
@@ -84,6 +86,12 @@ build: check-jdk
 
 test: check-jdk
 	$(TIMEOUT) 1200s $(GRADLE) test
+
+allocation-test: check-jdk
+	$(TIMEOUT) 1800s $(GRADLE) allocationTest
+
+gc-test: check-jdk
+	$(TIMEOUT) 600s $(GRADLE) gcTest
 
 integration-test: check-jdk
 	$(TIMEOUT) 1200s $(GRADLE) integrationTest

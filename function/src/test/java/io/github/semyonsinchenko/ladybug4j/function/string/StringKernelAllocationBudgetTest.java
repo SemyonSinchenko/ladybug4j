@@ -14,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.nio.charset.StandardCharsets;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -28,6 +29,7 @@ class StringKernelAllocationBudgetTest {
   /** The per-morsel constant: two views and one writable-region token, with headroom. */
   private static final long MORSEL_BUDGET_BYTES = 256;
 
+  @Tag("allocation")
   @Test
   @Timeout(120)
   void warmedProjectionAndFilterStayWithinTheMorselConstant() {
@@ -39,6 +41,7 @@ class StringKernelAllocationBudgetTest {
    * full-vector loads, scalar word tails and candidate checks all run: no per-row allocation on any
    * selection form.
    */
+  @Tag("allocation")
   @Test
   @Timeout(240)
   void warmedVectorProjectionAndFilterStayWithinTheMorselConstant() {
@@ -82,6 +85,7 @@ class StringKernelAllocationBudgetTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(60)
   void dispatchAndDecisionRecordingAllocateNothing() {

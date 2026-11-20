@@ -254,7 +254,7 @@ A hot path is any loop that runs per row, value, edge, page, or steady-state bat
 
 ### Evidence
 
-- A change to a hot path adds or updates an allocation-budget test that measures per-thread allocated bytes with the JDK `ThreadMXBean`. It asserts the budget above for steady-state batches.
+- A change to a hot path adds or updates an allocation-budget test. The test measures, with the JDK `ThreadMXBean`, the growth of per-thread allocated heap bytes per extra batch, row or bound node between two run sizes, after a fixed warm-up, through the shared `AllocationBudget` helper. It asserts the budget above with the helper's tolerance of a few objects, never a raised budget, and carries the JUnit tag `allocation`, so it runs in the serial `allocationTest` task.
 - When performance is the point of a change, run a focused, bounded JMH case with the GC profiler. Report time per operation and allocation per operation with the exact scope. Never present a smoke result as a full benchmark conclusion.
 
 ## Native format and safety

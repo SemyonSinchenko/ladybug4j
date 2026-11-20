@@ -611,6 +611,12 @@ class ClientExportTest {
         assertTrue(clientResultBytes(database) > 0);
       }
       stream.release();
+      // The batch request fails once the consumer sees the cancellation, which may be before the
+      // cancelled workers stopped; production returns the bytes of the batches it still holds
+      // when it ends, and a release never waits for that.
+      assertTrue(
+          session.awaitProductionEnded(handle, TimeUnit.SECONDS.toNanos(20)),
+          "production ends within the join timeout");
       assertEquals(0, clientResultBytes(database));
       assertEquals(List.of(), clientHolders(database));
     }

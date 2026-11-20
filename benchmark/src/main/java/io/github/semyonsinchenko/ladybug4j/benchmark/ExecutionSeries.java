@@ -17,8 +17,8 @@ import java.util.SplittableRandom;
  */
 final class ExecutionSeries {
 
-  /** The leading executions that are always kept. */
-  static final int COMPLETE = 10_000;
+  /** The leading executions that are always kept; from the harness configuration. */
+  static final int COMPLETE = HarnessConfig.smallInteger("runner.series.completeExecutions");
 
   /** The most entries a series keeps. */
   static final int LIMIT = 2 * COMPLETE;

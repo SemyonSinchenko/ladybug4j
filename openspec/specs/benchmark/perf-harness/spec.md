@@ -29,11 +29,11 @@ One root command, `./gradlew jmh -Ppreset=<smoke|full|grid> [-Pinclude=<regex>] 
 - **THEN** no subproject registers its own task that runs JMH, and every existing JMH benchmark class runs through the root command with its source unchanged
 
 ### Requirement: Preset scope
-The `smoke` preset SHALL use one fork, two warmup iterations of 1 s, and three measurement iterations of 1 s. The `full` preset SHALL use at least three forks and longer warmup and measurement; it is maintainer-run. Both presets SHALL attach the JMH GC profiler, and each subproject's run SHALL carry a finite timeout.
+The `smoke` and `full` presets SHALL use the forks, warmup and measurement iterations and times, and timeouts that the harness configuration sets for them. The `full` preset SHALL use at least three forks and longer warmup and measurement than `smoke`; it is maintainer-run. Both presets SHALL attach the JMH GC profiler, and each subproject's run SHALL carry a finite timeout.
 
 #### Scenario: Smoke options
 - **WHEN** a benchmark runs under the `smoke` preset
-- **THEN** its JMH result records 1 fork, 2 warmup iterations of 1 s, 3 measurement iterations of 1 s, and GC profiler secondary metrics including allocation per operation
+- **THEN** its JMH result records the forks, warmup iterations and measurement iterations the harness configuration sets for `smoke`, and GC profiler secondary metrics including allocation per operation
 
 #### Scenario: Run exceeds its timeout
 - **WHEN** a subproject's benchmark run exceeds the preset's timeout
@@ -117,12 +117,12 @@ Execution SHALL emit one JFR event per pipeline task, one per worker run of that
 When no recording enables the Ladybug4j events, execution SHALL allocate nothing per morsel or per batch for them and SHALL NOT touch shared state per morsel for them. Counters feeding events SHALL be worker-local primitives.
 
 #### Scenario: Morsel boundary hook allocates nothing without recording
-- **WHEN** the worker's morsel-start and morsel-end bookkeeping runs repeatedly without an active recording, measured with `ThreadMXBean`
+- **WHEN** the worker's morsel-start and morsel-end bookkeeping runs repeatedly without an active recording, under the steady-state allocation measurement
 - **THEN** it allocates zero bytes per morsel
 
 #### Scenario: Per-batch allocation unchanged without recording
 - **WHEN** the same plan executes over 50 and over 450 batches on one worker without an active recording
-- **THEN** the worker's allocated bytes per additional batch are zero, as before this change
+- **THEN** the worker's allocated bytes per additional batch are zero
 
 #### Scenario: Recording enabled mid-session
 - **WHEN** a recording starts while no query runs, and a query then executes
@@ -168,21 +168,6 @@ One command SHALL build an LDBC SNB Interactive v1 database at scale factor 0.1 
 #### Scenario: Scale without a pin
 - **WHEN** the build command is asked for a scale whose archive has no SHA-256 in the manifest
 - **THEN** it fails before any download, naming the scale and the missing pin
-
-### Requirement: Dataset build output is checkpointed and local
-The build SHALL end with `CHECKPOINT` and a clean exit of the native shell, and SHALL fail if any `.wal`, `.wal.checkpoint`, or `.shadow` file remains next to the database. It SHALL write the database and a local build record under the git-ignored build cache, never under a tracked path. The build record SHALL hold the database SHA-256 and size, the archive and binary identities, and the build time.
-
-#### Scenario: Clean build
-- **WHEN** an SF0.1 build completes
-- **THEN** the database exists under the git-ignored build cache, no WAL or shadow file is next to it, and its build record holds the database SHA-256 and size, the archive SHA-256, and the `lbug_cli` asset SHA-256 and reported version
-
-#### Scenario: Leftover WAL
-- **WHEN** a WAL or shadow file is present next to the database after the native shell exits
-- **THEN** the build fails naming the file, and no build record is written
-
-#### Scenario: Nothing is tracked
-- **WHEN** an SF0.1 build completes in a clean clone
-- **THEN** `git status --porcelain` reports no new or changed file
 
 ### Requirement: Committed dataset manifest
 A committed dataset manifest SHALL pin every dataset input: archive URLs with SHA-256 and size, the `lbug_cli` and `liblbug` assets, and the SHA-256 of each vendored schema, COPY, and query file used. For SF0.1 it SHALL record the native row count of every node and relationship table and the native result of every compatibility query. For SF1 and for every converted prebuilt database it SHALL record the native row count of every node and relationship table. It SHALL NOT record database file bytes or hashes, which vary per build.
@@ -376,14 +361,14 @@ Each fork SHALL time, before anything else runs in it, the database open, the pr
 - **THEN** its result holds two cold entries, each with nonnegative open, prepare and first-execution times and a total equal to their sum
 
 ### Requirement: Warm-up until stable
-After the cold execution, a fork SHALL warm up by repeating the prepared execution for at least the minimum warm-up time, then until the last window of runs has a relative spread `(max − min) / median` at most the configured bound and the JIT compiled for at most 30 ms during the last three seconds or more of warm-up, or the maximum warm-up time is reached. The native runner, which has no JIT, and a JVM that does not expose its compilation time SHALL warm up on the spread alone. The result SHALL record the warm-up runs, time, whether it ended stable, and, when it did not, whether the spread, the compilation or both failed.
+After the cold execution, a fork SHALL warm up by repeating the prepared execution for at least the minimum warm-up time, then until the last window of runs has a relative spread `(max − min) / median` at most the configured bound and the JIT compiled for at most the configured quiet compilation time during the last configured quiet span or more of warm-up, or the maximum warm-up time is reached. The native runner, which has no JIT, and a JVM that does not expose its compilation time SHALL warm up on the spread alone. The result SHALL record the warm-up runs, time, whether it ended stable, and, when it did not, whether the spread, the compilation or both failed.
 
 #### Scenario: Stable warm-up
-- **WHEN** a query's last window of warm-up runs has a relative spread within the bound after the minimum time and the JIT compiled for at most 30 ms during the last three seconds
+- **WHEN** a query's last window of warm-up runs has a relative spread within the bound after the minimum time and the JIT compiled for at most the quiet compilation time during the last quiet span
 - **THEN** warm-up ends, and the result records the warm-up as stable with its run count and time
 
 #### Scenario: Compilation still running
-- **WHEN** a query's last window is within the spread bound but the JIT compiled for more than 30 ms since the quiet span began less than three seconds ago
+- **WHEN** a query's last window is within the spread bound but the JIT compiled for more than the quiet compilation time since the quiet span began less than one quiet span ago
 - **THEN** warm-up continues
 
 #### Scenario: Warm-up never stabilizes
@@ -391,7 +376,7 @@ After the cold execution, a fork SHALL warm up by repeating the prepared executi
 - **THEN** warm-up ends at the maximum, measurement still runs, and the result records the warm-up as not stable with the condition that failed
 
 #### Scenario: Overlapping compilations
-- **WHEN** compilations of about half a second each overlap on one CPU, so that a whole second passes without one completing, while more are queued
+- **WHEN** compilations of about half a second each overlap on one CPU, so that a whole second passes without one completing, while more are queued, under a quiet span of three seconds and a quiet compilation time of 30 ms
 - **THEN** warm-up continues until three seconds pass with at most 30 ms of completed compilation
 
 ### Requirement: Measured executions and statistics
@@ -417,7 +402,7 @@ Every execution, cold, warm-up and measured, SHALL export its result through the
 - **THEN** every batch is imported and released, the reported row count equals the query's row count, and no export stays live after the execution
 
 #### Scenario: Drain allocation
-- **WHEN** a drain over 50 and over 450 batches of `INT64` and `STRING` columns is measured with `ThreadMXBean`
+- **WHEN** a drain over 50 and over 450 batches of `INT64` and `STRING` columns is measured under the steady-state allocation measurement
 - **THEN** the allocated bytes per additional batch stay within a small constant that does not depend on the batch's row count
 
 ### Requirement: Result checksums
@@ -470,7 +455,7 @@ A query whose preparation or execution fails with an unsupported-feature diagnos
 - **THEN** it is reported as `failed` with the error's message, the remaining queries still run, and the runner exits with code 1
 
 ### Requirement: Fork timeout
-Every fork SHALL carry a finite timeout. A fork that exceeds it SHALL be stopped, its query reported as `timeout` for that mode with the cold timings it completed, and the remaining forks SHALL still run.
+Every fork SHALL carry a finite timeout, the configured default unless the run sets one. A fork that exceeds it SHALL be stopped, its query reported as `timeout` for that mode with the cold timings it completed, and the remaining forks SHALL still run.
 
 #### Scenario: Slow query
 - **WHEN** a fork's query does not finish before the fork timeout
@@ -526,7 +511,7 @@ Per query and mode, the result SHALL record the regions that ran generated, the 
 - **THEN** the C2 count of generated classes for that phase includes the compilation
 
 ### Requirement: Runner help describes its formats
-The runner's `--help` SHALL describe the options with their defaults, the query file format with an example, and the fields of the result document. Tests SHALL pin that every documented option is accepted and that a result document has exactly the documented top-level fields.
+The runner's `--help` SHALL describe the options with their defaults, which it takes from the harness configuration, the query file format with an example, and the fields of the result document. Tests SHALL pin that every documented option is accepted and that a result document has exactly the documented top-level fields.
 
 #### Scenario: Help and parser agree
 - **WHEN** the help text is compared with the options the runner accepts
@@ -536,56 +521,15 @@ The runner's `--help` SHALL describe the options with their defaults, the query 
 - **WHEN** a result document is written
 - **THEN** its top-level fields and per-query fields are exactly the ones the help names
 
-### Requirement: Scripted remote measurement session
-Performance numbers that a gate or decision record relies on SHALL come from a session on one dedicated instance, driven by committed session scripts. The session SHALL run its phases one at a time in a fixed order, each phase and each step under a finite timeout, and SHALL write every output and log into one results directory before the next phase starts. Raw result files SHALL NOT be committed.
-
-#### Scenario: Restart after a dropped connection
-- **WHEN** the session script is started again after an interruption
-- **THEN** it skips every phase that finished and continues with the first unfinished one
-
-#### Scenario: Restart inside a phase
-- **WHEN** the session script is started again while a phase had finished some of its steps
-- **THEN** it skips the finished steps of that phase and runs only the remaining ones
-
-#### Scenario: Phase overrun
-- **WHEN** a phase reaches its bound
-- **THEN** the running step is stopped, the phase is recorded as overrun, and the session continues with the next phase
-
-### Requirement: Instance facts and CPU placement
-A session SHALL record the instance facts (instance type, CPU model and flags, microcode, core map, kernel, memory) and the steal time before and after each phase. It SHALL derive the CPU placement from the core map: the operating system and the controller processes on core 0, every measured process pinned to CPUs whose SMT siblings stay idle.
-
-#### Scenario: Instance facts recorded
-- **WHEN** a session completes
-- **THEN** its results hold the instance type, the CPU model and flags, the core map, the CPU placement used for each phase, and the steal time before and after each phase
-
-#### Scenario: Measured processes stay on their CPUs
-- **WHEN** a single-threaded benchmark runs in the session
-- **THEN** its process runs on the one logical CPU the placement names, and the controller that launched it runs on core 0
-
-### Requirement: Session noise calibration
-A session SHALL run a fixed noise calibration at its start, middle, and end: one fixed JMH benchmark and one fixed native query, each with enough runs for its median and spread. When the first calibration fails the noise rule, an attended session SHALL stop before any measured phase, record why, and not resume on its own; an unattended profile SHALL repeat it once after a fixed wait and, if it fails again, record why, label the session not stable, and continue.
-
-#### Scenario: Unstable instance
-- **WHEN** the first calibration fails the noise rule in an attended session
-- **THEN** the session stops before any measured phase and records why
-
-#### Scenario: Stopped session is not resumed
-- **WHEN** the session script is started again after it stopped on the noise rule
-- **THEN** it reports the recorded reason and runs no phase
-
-#### Scenario: Unstable instance in an unattended profile
-- **WHEN** the first calibration and its repetition both fail the noise rule in an unattended profile
-- **THEN** the session records why, marks itself not stable so every number it records is labelled noisy, and continues with the next phase
-
 ### Requirement: Noise rule for recorded numbers
-A recorded performance number SHALL carry its run-to-run spread and its session's stability verdict. A session SHALL be stable when every calibration median is within 3 % of the first and each calibration's spread is at most 5 %; this is the noise rule that session calibration applies. Each gate SHALL state its own acceptance rule in its change's design, such as the per-fork medians it compares and the threshold a ratio must meet. A number that falls outside its gate's acceptance rule, or that a session which is not stable recorded, SHALL be labelled noisy. A number that no gate covers SHALL be labelled noisy when its own spread exceeds 5 %. No decision SHALL rest on a noisy number.
+A recorded performance number SHALL carry its run-to-run spread and its session's stability verdict. A session SHALL be stable when every calibration median is within the configured median drift of the first and each calibration's spread is at most the configured spread; this is the noise rule that session calibration applies. Each gate SHALL state its own acceptance rule in its change's design, such as the per-fork medians it compares and the threshold a ratio must meet. A number that falls outside its gate's acceptance rule, or that a session which is not stable recorded, SHALL be labelled noisy. A number that no gate covers SHALL be labelled noisy when its own spread exceeds the configured spread. No decision SHALL rest on a noisy number.
 
 #### Scenario: Noisy number
-- **WHEN** a query's `(p95 - median) / median` is 8 % in a stable session and no gate covers the number
+- **WHEN** a query's `(p95 - median) / median` is 8 % in a stable session, under a configured spread of 5 %, and no gate covers the number
 - **THEN** the report lists the number with its spread and the label noisy, and no decision rests on it
 
 #### Scenario: Drifting session
-- **WHEN** the last calibration's median is 6 % above the first's
+- **WHEN** the last calibration's median is 6 % above the first's, under a configured median drift of 3 %
 - **THEN** every number of the session is labelled noisy
 
 #### Scenario: Gate states its own rule
@@ -611,7 +555,7 @@ For each LSQB query the manifest SHALL record the native result captured with th
 - **THEN** the offline check fails naming the query
 
 ### Requirement: Load mode
-With a client count `n`, the runner SHALL run, per execution mode, one fresh JVM that opens the database once and runs `n` client threads. Each client SHALL use its own connection, prepare every query once, and execute them in a per-client order derived from a fixed seed, draining every result. The runner SHALL measure for a fixed time after a warm-up time, then stop the clients within the join timeout. A client count that is not a positive integer SHALL fail with code 2 before any JVM starts.
+With a client count `n`, the runner SHALL run, per execution mode, one fresh JVM that opens the database once and runs `n` client threads. Each client SHALL use its own connection, prepare every query once, and execute them in a per-client order derived from a fixed seed, draining every result. The runner SHALL measure for a fixed time after a warm-up time, then stop the clients within the configured load join timeout. A client count that is not a positive integer SHALL fail with code 2 before any JVM starts.
 
 #### Scenario: Several clients
 - **WHEN** a query file with two queries runs in load mode with 4 clients, 2 s of warm-up and 5 s of measurement
@@ -658,17 +602,6 @@ The session kit SHALL support named profiles. A profile fixes its phase list in 
 - **WHEN** the kit's offline check reads a profile
 - **THEN** every phase in its drop order and never-dropped list exists in its phase list, and no phase is in both
 
-### Requirement: Baseline trees in a session
-A session MAY measure earlier committed trees beside the synced tree. A baseline tree SHALL be made from a committed commit with a read-only export, built on the instance from that export, and SHALL use the synced tree's datasets, query files, and kit. The session SHALL record each tree's commit and benchmark jar SHA-256, and SHALL compare trees only within one session on one instance.
-
-#### Scenario: Baseline tree recorded
-- **WHEN** a session builds baseline trees
-- **THEN** its results hold, per tree, the commit and the SHA-256 of the benchmark jar every cell of that tree used
-
-#### Scenario: Baseline tree fails to build
-- **WHEN** a baseline tree's build fails
-- **THEN** the session records the failure, every cell of that tree is reported as skipped, and the remaining phases run
-
 ### Requirement: Same-session native cross-check
 When a dataset has no committed native capture for a query, every Ladybug4j cell for that query SHALL be compared with the same session's native cell for that query on the same dataset by row count and order-insensitive checksum. A disagreement SHALL exclude the Ladybug4j cell from every timing table and SHALL be listed in the report.
 
@@ -701,17 +634,6 @@ With a recording directory, the runner SHALL start every fork with a flight reco
 #### Scenario: Recording directory missing
 - **WHEN** the recording directory cannot be created or written
 - **THEN** the runner exits with code 2 naming the directory, and no JVM is forked
-
-### Requirement: LDBC execution benchmark parameters
-The LDBC execution JMH benchmark SHALL take the query name from any LDBC regression query, the execution mode as a parameter (`interpreted`, `eager`, `tiered`, `adaptive`), and the database from a system property, so the same benchmark measures any pinned LDBC scale.
-
-#### Scenario: Mode parameter
-- **WHEN** the benchmark runs one query with mode `eager`
-- **THEN** the database is opened with eager compilation, and the query's eligible regions run generated
-
-#### Scenario: Other scale
-- **WHEN** the database property names an LDBC SF1 database
-- **THEN** the benchmark opens that database, and a missing file fails the trial naming the path
 
 ### Requirement: Typed experiment dataset
 A seeded generator SHALL produce the typed experiment dataset at scales `tiny`, `small`, `medium`, and `large`: one node table with a column per supported type family plus nulled variants, and one relationship table with typed properties, built with the pinned `lbug_cli` into the build cache. The manifest SHALL pin the generator parameters, the `tiny` and `small` CSV checksums, the native table counts of every scale, and each left-out type with its reason. `check` SHALL NOT build it.
@@ -758,26 +680,15 @@ The benchmark runner SHALL accept a per-query memory limit, in measurement mode 
 - **WHEN** the runner is started with `--query-memory-limit 0`
 - **THEN** it exits with code 2 naming the option, and no JVM starts
 
-### Requirement: Typed data without native divergences
-The typed experiment generator SHALL NOT write a negative zero, and its group-by queries over floating-point columns SHALL use only order-independent aggregates, so every typed query has one correct result at every worker count.
-
-#### Scenario: No negative zero
-- **WHEN** the generator writes scale `small`
-- **THEN** no FLOAT or DOUBLE field is a negative zero
-
-#### Scenario: Group over a floating column
-- **WHEN** the group-by query of a DOUBLE column runs at 4 workers in two executions
-- **THEN** both executions return the same rows and checksum
-
 ### Requirement: Execution series per fork
-The Java runner SHALL record, per fork, the wall time of every warm-up and measured execution in order. A fork with more than 20,000 executions SHALL keep the first 10,000 and a uniform sample of the rest, and the result document SHALL say that it sampled.
+The Java runner SHALL record, per fork, the wall time of every warm-up and measured execution in order. A fork with more than twice the configured complete series length SHALL keep that many executions, the first configured length of them complete and a uniform sample of the rest, and the result document SHALL say that it sampled.
 
 #### Scenario: Warm-up curve
 - **WHEN** a query runs 300 warm-up and 30 measured executions in one fork
 - **THEN** the result document lists 330 times in execution order, marked warm-up or measured
 
 #### Scenario: Long series
-- **WHEN** a fork runs 50,000 executions
+- **WHEN** a fork runs 50,000 executions under a configured complete series length of 10,000
 - **THEN** the document keeps 20,000 times, the first 10,000 complete, and records that the rest were sampled
 
 ### Requirement: Per-execution phase split
@@ -818,10 +729,10 @@ The Java runner SHALL accept `--engine-option <name>=<value>` for an allowlist o
 - **THEN** every process opens its database with exclusive reads, and the result document's settings list the option
 
 ### Requirement: Load latency percentiles
-Load mode SHALL record per query the p50, p95, p99, and p99.9 latency, and the executions per second of every 10-second window of the measurement.
+Load mode SHALL record per query the p50, p95, p99, and p99.9 latency, and the executions per second of every window of the configured load window length.
 
 #### Scenario: Throughput windows
-- **WHEN** a load measurement lasts 60 seconds
+- **WHEN** a load measurement lasts 60 seconds under a configured load window of 10 seconds
 - **THEN** the load document lists six windows with their executions per second, and each query's four percentiles
 
 ### Requirement: Fan-out ladder dataset
@@ -843,24 +754,24 @@ The fan-out ladder SHALL have committed query files, generated from templates, w
 - **THEN** the offline check fails naming the file and telling the user to run the query generation target
 
 ### Requirement: Session idle-state record
-A remote session SHALL record the CPU idle states (names and disable flags) at its start, before and after every phase, and at its end, SHALL restore the instance's initial idle states when it ends or stops, and SHALL label each cell with the idle states it ran under.
+A remote session SHALL disable the idle states the harness configuration names, SHALL record the CPU idle states (names and disable flags) at its start, before and after every phase, and at its end, SHALL restore the instance's initial idle states when it ends or stops, and SHALL label each cell with the idle states it ran under.
 
 #### Scenario: Restored after a stop
 - **WHEN** a session that disabled C1E and C6 is stopped by the operator
 - **THEN** the next start of the kit restores the recorded initial states before any phase, and the record shows both changes
 
 ### Requirement: Grid JMH preset
-The root `jmh` command SHALL accept a third fixed preset, `grid`, for parameter grids on a session instance: two forks, three warmup iterations of 1 s, five measurement iterations of 1 s, and the JMH GC profiler, with a finite timeout. An unknown preset SHALL still fail naming `smoke`, `full`, and `grid`.
+The root `jmh` command SHALL accept a third fixed preset, `grid`, for parameter grids on a session instance, with the forks, iterations, times and finite timeout the harness configuration sets for it, and the JMH GC profiler. An unknown preset SHALL still fail naming `smoke`, `full`, and `grid`.
 
 #### Scenario: Grid preset options
 - **WHEN** `./gradlew jmh -Ppreset=grid` runs a benchmark
-- **THEN** the run record lists two forks, three 1 s warmup iterations, five 1 s measurement iterations, and the GC profiler
+- **THEN** the run record lists the forks and iterations the harness configuration sets for `grid`, and the GC profiler
 
 ### Requirement: JIT facts per fork
-The Java runner SHALL record per fork, from the fork's flight recording, the deoptimizations by method and reason, the compilation count of the most compiled methods, the compilation failures, and the methods compiled at the top tier more than 10 times as a recompilation storm. The native runner SHALL record these facts as null, and the checkpoint report SHALL list every storm by cell.
+The Java runner SHALL record per fork, from the fork's flight recording, the deoptimizations by method and reason, the compilation count of the most compiled methods, the compilation failures, and the methods compiled at the top tier more than the configured storm count as a recompilation storm. The native runner SHALL record these facts as null, and the checkpoint report SHALL list every storm by cell.
 
 #### Scenario: Storm flagged
-- **WHEN** a kernel method is recompiled at the top tier more than 10 times in one fork
+- **WHEN** a kernel method is recompiled at the top tier more than the configured storm count in one fork
 - **THEN** the result document names it under the fork's recompilation storm and the report lists the cell
 
 ### Requirement: Cross-session checkpoint comparison
@@ -875,18 +786,11 @@ The checkpoint report SHALL accept a previous session's fetched results and SHAL
 - **THEN** every compared cell is labelled noisy
 
 ### Requirement: Fork spread in the checkpoint report
-For every cell with two or more forks, the checkpoint report SHALL list per query the ratio of the slowest to the fastest fork median, SHALL flag queries above 1.3, and SHALL show the fork's recompilation storms next to them.
+For every cell with two or more forks, the checkpoint report SHALL list per query the ratio of the slowest to the fastest fork median, SHALL flag queries above the configured fork-spread flag, and SHALL show the fork's recompilation storms next to them.
 
 #### Scenario: Bimodal query
-- **WHEN** one fork of a query measures 8 ms and the other 150 ms
+- **WHEN** one fork of a query measures 8 ms and the other 150 ms, under a configured flag of 1.3
 - **THEN** the report flags the query with a spread of about 19 and lists any storm of either fork
-
-### Requirement: Cut steps leave no process behind
-A session step that the kit cuts at its bound, times out or stops SHALL end its whole process tree before the next step starts, and the kit SHALL record a step whose processes did not end as failed.
-
-#### Scenario: Runner cut mid-cell
-- **WHEN** a phase bound cuts a runner cell while a fork JVM runs
-- **THEN** the fork JVM ends before the next step starts, and the next calibration runs on an idle machine
 
 ### Requirement: Comparable windows in a comparison
 The two sides of every ratio a checkpoint report computes SHALL use the same warm-up and measuring windows, and the report SHALL flag any pair that does not.
@@ -909,13 +813,6 @@ Before a runner cell starts, the kit SHALL compute the cell's longest possible t
 - **WHEN** a typed cell whose longest time is 50 minutes would start with 10 minutes left in its phase
 - **THEN** the cell does not start, its skip is recorded with both times, and the phase's next cell is considered
 
-### Requirement: Per-fork medians in the result
-The runner result SHALL state, per query and mode, the warm median of every fork beside the pooled statistics, so a query whose forks disagree is visible.
-
-#### Scenario: Bimodal query
-- **WHEN** a query runs in several forks whose warm medians differ
-- **THEN** the result lists each fork's warm median and the pooled statistics unchanged
-
 ### Requirement: Checkpoint ratios against native from one session
 Every Ladybug4j / native ratio a checkpoint report states SHALL divide a Ladybug4j cell by the native cell of the same query, dataset, worker count and session, run interleaved on the same host. A ratio computed against another session's cells SHALL be labelled context.
 
@@ -927,41 +824,12 @@ Every Ladybug4j / native ratio a checkpoint report states SHALL divide a Ladybug
 - **WHEN** a query's native cell failed or was dropped in the session
 - **THEN** the report lists no ratio for that query in its thesis tables and names the query as unpaired
 
-### Requirement: Diagnostic index of a checkpoint session
-A checkpoint session SHALL write a diagnostic index listing every profiled fork's recording, profile and log by query, engine, mode, worker count and kind, and SHALL record why a planned kind is absent. Profiled forks SHALL NOT be timing cells.
-
-#### Scenario: Profiler unavailable
-- **WHEN** `perf` or `hsdis` is missing or the instance exposes no hardware counters
-- **THEN** the index records the kind as absent with the reason, and the session continues
-
-#### Scenario: Recorded fork excluded from timing
-- **WHEN** a fork runs with a profiler agent or a compilation log
-- **THEN** its timings appear in no timing table of the report
-
 ### Requirement: Measured window per fork
 The Java runner SHALL record per fork the wall-clock start and end of its measured executions, in milliseconds since the epoch, taken outside every timed execution; the native runner SHALL record it as null.
 
 #### Scenario: Window recorded
 - **WHEN** a query runs in one mode with one fork
 - **THEN** its result holds one measured window whose end is not before its start
-
-### Requirement: Instructions per bound node and per edge
-For a cell of the fan-out ladder or of the typed `extend` shape, the kit SHALL record the retired instructions of the measured executions per bound node and per traversed edge, for Ladybug4j and native on the same host, when the host exposes the instruction counter; otherwise it SHALL record the fact as absent with the reason.
-
-#### Scenario: Counter available
-- **WHEN** an extend cell runs on a host whose `perf` exposes `instructions`
-- **THEN** its result lists instructions per bound node and per edge for both engines
-
-#### Scenario: Counter absent
-- **WHEN** the host does not expose the instruction counter
-- **THEN** the cell records the fact as absent with the reason and its timings remain valid
-
-### Requirement: Instructions per input row of grouping
-For a cell of the typed `group`, `agg`, `topk` or `distinct` shape, each of which reads every typed node, the kit SHALL record the retired instructions of the measured executions per input row, for Ladybug4j and native on the same host, when the host exposes the instruction counter; otherwise it SHALL record the fact as absent with the reason.
-
-#### Scenario: Counter available
-- **WHEN** a `group`, `agg`, `topk` or `distinct` cell runs on a host whose `perf` exposes `instructions`
-- **THEN** its result lists instructions per input row for both engines
 
 ### Requirement: JIT compilation facts per fork
 The Java runner SHALL record per fork the JIT compilation time accrued during warm-up and during the measured window, and the number of C2 compilations in the measured window when the JVM exposes it; a fact the JVM does not expose SHALL be recorded as absent, never as zero.
@@ -971,10 +839,10 @@ The Java runner SHALL record per fork the JIT compilation time accrued during wa
 - **THEN** that fork's measured-window compilation time is above zero
 
 ### Requirement: Slow-streak facts per fork
-The runner SHALL record per fork the share of measured executions slower than 1.5 times that fork's median and the longest run of consecutive such executions.
+The runner SHALL record per fork the share of measured executions slower than the configured slow-execution factor times that fork's median and the longest run of consecutive such executions.
 
 #### Scenario: Intermittent slow executions
-- **WHEN** a fork's measured executions alternate between a fast time and a time three times as long, in streaks
+- **WHEN** a fork's measured executions alternate between a fast time and a time three times as long, in streaks, under a configured factor of 1.5
 - **THEN** the fork's slow share is above zero and its longest slow streak is the longest such streak
 
 ### Requirement: Fork outcomes per result file
@@ -984,20 +852,24 @@ The Java and native runners SHALL keep each fork's spec, outcome and log in a di
 - **WHEN** a one-worker cell writes `native-t1.json` and then a seven-worker cell writes `native-t7.json` into the same directory
 - **THEN** the one-worker cell's fork outcomes stay in `workers/native-t1/`, unchanged by the seven-worker cell
 
-### Requirement: Cut cells keep finished queries
-When a benchmark cell is cut at its step limit, the kit SHALL write a result document holding the queries whose forks finished, marked as a partial cell, so that a long cell does not lose the queries it completed.
-
-#### Scenario: Cell cut after some queries
-- **WHEN** a cell over 20 queries is cut after 11 finished
-- **THEN** its result lists the 11 queries with their timings and marks the cell partial
-
 ### Requirement: Checkpoint timing cells use the steady-state windows
-Every timing cell of a checkpoint or re-baseline session, native and Ladybug4j alike, SHALL run with at least 20 s of minimum warm-up, the compile-quiescent warm-up rule, at least 30 measured runs and at least 5 s of measurement. The checkpoint report SHALL flag every ratio that uses a cell measured with shorter windows, and SHALL label a cross-session comparison with a session whose windows differ as context.
+Every timing cell of a checkpoint or re-baseline session, native and Ladybug4j alike, SHALL run with at least the configured checkpoint minimum warm-up, the compile-quiescent warm-up rule, at least the configured checkpoint measured runs and at least the configured checkpoint measurement time. The checkpoint report SHALL flag every ratio that uses a cell measured with shorter windows, and SHALL label a cross-session comparison with a session whose windows differ as context.
 
 #### Scenario: Typed cell
 - **WHEN** a re-baseline session runs a typed `medium` cell
-- **THEN** both the native and the Ladybug4j cell warm up for at least 20 s until compile-quiescent and measure at least 30 runs and 5 s
+- **THEN** both the native and the Ladybug4j cell warm up for at least the configured checkpoint minimum until compile-quiescent and measure at least the configured checkpoint runs and time
 
 #### Scenario: Earlier session with short windows
 - **WHEN** the report compares a ratio with a previous session whose typed cells warmed up for 2-5 s
 - **THEN** the previous value is shown labelled context, and the comparison is not counted as a change
+
+### Requirement: Committed harness configuration
+Every session-tunable constant of the measurement kit (runner defaults, warm-up and series sizes, JIT and load thresholds, JMH presets, the noise rule, idle states, checkpoint windows) SHALL have exactly one definition, in the committed file `benchmark/harness/harness-config.json`. The Java runner, the build-logic JMH presets and the Python kit SHALL read it and keep no literal copy; the benchmark jar and the build-logic plugin SHALL carry the same file.
+
+#### Scenario: Every reader takes its values from the file
+- **WHEN** the harness self-tests run in `check`
+- **THEN** every key has its declared kind, every key a reader needs is present, the copies on the benchmark jar and plugin classpaths equal the committed file, and no reader source holds a literal copy of a configured value
+
+#### Scenario: Missing key
+- **WHEN** a reader loads a configuration that lacks a key it needs or holds it with the wrong kind
+- **THEN** loading fails naming the key

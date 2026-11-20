@@ -365,7 +365,8 @@ public final class ProcessorContracts {
           "ExecutionTimeoutException",
           "LBJ-processor-execution-timeout",
           Set.of(),
-          "query deadline or join timeout after cancellation, naming the pipeline");
+          "query deadline, naming the pipeline; a join timeout after cancellation is suppressed"
+              + " behind the execution's first error and fails only a stream close");
 
   /** ScanNodeTable. */
   public static final SupportEntry SCAN_NODE_TABLE =

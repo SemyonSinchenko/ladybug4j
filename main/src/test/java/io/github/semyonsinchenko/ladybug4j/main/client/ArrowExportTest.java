@@ -64,6 +64,7 @@ import org.apache.arrow.vector.types.pojo.ArrowType;
 import org.apache.arrow.vector.types.pojo.Field;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -1091,6 +1092,7 @@ class ArrowExportTest {
           LogicalTypeId.STRING,
           LogicalTypeId.INTERNAL_ID);
 
+  @Tag("allocation")
   @Test
   void aBatchAllocatesAConstantPerColumnIndependentOfItsRowsAndNoNativeMemory() throws IOException {
     long small = heapBytesPerBatch(1_024, 64);

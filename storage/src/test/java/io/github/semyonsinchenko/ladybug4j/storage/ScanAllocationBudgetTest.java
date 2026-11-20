@@ -25,6 +25,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -108,6 +109,7 @@ class ScanAllocationBudgetTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void nodeScanBatchesStayWithinTheBudget(@TempDir Path dir) throws Exception {
@@ -244,6 +246,7 @@ class ScanAllocationBudgetTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void reopenedNodeRangesStayWithinTheBudget(@TempDir Path dir) throws Exception {
@@ -279,6 +282,7 @@ class ScanAllocationBudgetTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void multiSegmentStringBatchesStayWithinTheBudget() {
@@ -327,6 +331,7 @@ class ScanAllocationBudgetTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void alpBatchesStayWithinTheBudget() {
@@ -360,6 +365,7 @@ class ScanAllocationBudgetTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void wideBatchesStayWithinTheBudget() {
@@ -395,6 +401,7 @@ class ScanAllocationBudgetTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void timestampBatchesStayWithinTheBudget() {
@@ -432,6 +439,7 @@ class ScanAllocationBudgetTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void sparseStringReferenceBatchesStayWithinTheBudget(@TempDir Path dir) throws Exception {
@@ -544,6 +552,7 @@ class ScanAllocationBudgetTest {
     return ids;
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void csrExpansionBatchesAndCountsStayWithinTheBudget() {
@@ -671,6 +680,7 @@ class ScanAllocationBudgetTest {
    * property through dense spans in decode scratch and a gather, over windows whose short adjacent
    * lists expand as one neighbor run, with no native allocation and no heap array per batch.
    */
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void csrDenseSpanBatchesStayWithinTheBudget() {
@@ -731,6 +741,7 @@ class ScanAllocationBudgetTest {
    * warm: the bound and output views are the vectors' reused shells, the batch reset touches only
    * written validity, and the CSR headers come from the node window kept across bound batches.
    */
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void oneNodeBoundBatchesAllocateNothingPerBoundNode() {
@@ -796,6 +807,7 @@ class ScanAllocationBudgetTest {
    * rows of the installed vectors within the same per-batch budget, independent of the row count,
    * with no native allocation per batch.
    */
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void csrExpansionWithAbsentSlotsStaysWithinTheBudget() {
@@ -859,6 +871,7 @@ class ScanAllocationBudgetTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void crossGroupExpansionAndCountsStayWithinTheGroupOpenBudget() {
@@ -971,6 +984,7 @@ class ScanAllocationBudgetTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void warmSharedCacheBatchesMakeNoBudgetCall(@TempDir Path dir) throws Exception {
@@ -1009,6 +1023,7 @@ class ScanAllocationBudgetTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void warmSharedCacheExpansionMakesNoBudgetCall() {

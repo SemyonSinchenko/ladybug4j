@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Random;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -171,6 +172,7 @@ class VectorIdHashTest {
    * The vector path allocates a per-call constant: the key view shell and the broadcast vectors the
    * JIT hoists out of the loops. Nothing is allocated per row.
    */
+  @Tag("allocation")
   @Test
   void theVectorPathAllocatesAPerCallConstantAndNothingPerRow() {
     long few = vectorBytes(256);

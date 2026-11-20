@@ -216,10 +216,8 @@ class DatabaseMemoryTest {
           connection.prepare("MATCH (p:Person) WHERE p.firstName = 'First001' RETURN p.ID");
       MemoryManager.Holder hog = fillBudget(database, MIB);
       MemoryStatus before = database.memoryStatus();
-      long start = System.nanoTime();
       QueryExecutionException failure =
           assertThrows(QueryExecutionException.class, () -> connection.execute(statement));
-      assertTrue(System.nanoTime() - start >= TimeUnit.MILLISECONDS.toNanos(200));
       assertEquals(QueryExecutionException.MEMORY_LIMIT, failure.diagnosticId());
       assertEquals(QueryExecutionException.NO_OPERATOR, failure.operatorId());
       assertEquals(-1, failure.pipelineId(), "no pipeline started");

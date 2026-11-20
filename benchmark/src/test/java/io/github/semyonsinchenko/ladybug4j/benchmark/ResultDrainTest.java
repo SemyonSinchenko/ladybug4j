@@ -29,6 +29,7 @@ import org.apache.arrow.vector.ipc.ArrowReader;
 import org.apache.arrow.vector.types.pojo.ArrowType;
 import org.apache.arrow.vector.types.pojo.Field;
 import org.apache.arrow.vector.types.pojo.Schema;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -150,6 +151,7 @@ class ResultDrainTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   void theDrainAllocatesABoundedConstantPerBatch() {
     try (ResultDrain drain = new ResultDrain()) {

@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import java.lang.management.ManagementFactory;
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -27,6 +28,7 @@ class SharedSegmentsTest {
   /** A column reader and its small arrays, with room for a dictionary array per segment. */
   private static final long READER_BYTES = 1024;
 
+  @Tag("allocation")
   @Test
   void aLaterOpenSharesTheFirstOpensSegments() {
     try (NodeScanFixtures.Opened opened = NodeScanFixtures.open("scan-db", "person")) {

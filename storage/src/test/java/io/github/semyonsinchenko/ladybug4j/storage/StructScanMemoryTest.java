@@ -18,6 +18,7 @@ import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CancellationException;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -32,6 +33,7 @@ class StructScanMemoryTest {
   private static final int MAP_COLUMN = 5;
   private static final int STRINGS_COLUMN = 9;
 
+  @Tag("allocation")
   @Test
   void aStructScanAllocatesNoMoreForMoreRowsInAMorsel() {
     try (NodeScanFixtures.Opened opened = NodeScanFixtures.open(DB, "S")) {
@@ -49,6 +51,7 @@ class StructScanMemoryTest {
    * output (warmed by the larger one) with allocation inside the schema-shell allowance, no new
    * governed owner or arena, and every output byte returned on close.
    */
+  @Tag("allocation")
   @Test
   void aMapScanAllocatesNoMoreForMoreEntriesPerRow() {
     MemoryGovernor outputs = new MemoryGovernor(1L << 34, new MemoryMetrics());

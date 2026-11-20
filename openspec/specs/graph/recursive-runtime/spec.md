@@ -148,7 +148,7 @@ A sparse level SHALL cost time proportional to its entries, their edges and thei
 Expanding, recording and reporting entries SHALL allocate no Java object per node, entry or edge. The runtime's own code SHALL allocate no heap per neighbour batch. Per job it MAY allocate at most a documented constant. The relationship scan it borrows MAY allocate only the per-batch shell allowed by the storage `CSR steady-state allocation budget`, at most `DataChunkPool.borrowShellBudgetBytes` of the neighbour batch.
 
 #### Scenario: Steady-state level allocation
-- **WHEN** a warmed runtime executes the same run on a hub with 10 000 and with 100 000 edges, measured with `ThreadMXBean`
+- **WHEN** a warmed runtime executes the same run on a hub with 10 000 and with 100 000 edges, under the steady-state allocation measurement
 - **THEN** allocated bytes are at most the per-job constant times the jobs, plus the neighbour batches times the per-batch shell allowance
 
 #### Scenario: Batch size does not change per-batch allocation

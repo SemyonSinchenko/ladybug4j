@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import java.lang.foreign.MemorySegment;
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -23,6 +24,7 @@ class SelectionAllocationBudgetTest {
 
   private static final int ROWS = Limits.DEFAULT_VECTOR_CAPACITY;
 
+  @Tag("allocation")
   @Test
   @Timeout(120)
   void selectionRefinementAllocatesNothingPerBatch() {
@@ -51,6 +53,7 @@ class SelectionAllocationBudgetTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(120)
   void packedSliceReuseAllocatesNoNativeMemoryPerBatch() {

@@ -47,12 +47,15 @@ STRING_GRID_SHAPES = {
 }
 # The steady-state windows the perf-harness requirement "Checkpoint timing cells use the
 # steady-state windows" asks of every timing cell.
-STEADY_WARMUP_MIN_NANOS = 20_000_000_000
-STEADY_RUNS = 30
-STEADY_MEASURE_MIN_NANOS = 5_000_000_000
+STEADY_WARMUP_MIN_NANOS = kit.harness_config.nanos("checkpoint.steady.warmupMinMillis")
+STEADY_RUNS = kit.harness_config.get("checkpoint.steady.runs")
+STEADY_MEASURE_MIN_NANOS = kit.harness_config.nanos("checkpoint.steady.measureMinMillis")
 # A profiled fork warms up as a timing cell does, then samples up to 15 s of measured runs.
-PROFILED_WINDOWS = ["--warmup-min", "20s", "--warmup-max", "60s", "--runs", "20000",
-                    "--measure-min", "5s", "--measure-max", "15s", "--fork-timeout", "600s"]
+PROFILED_WINDOWS = [
+    "--warmup-min", kit.harness_config.time_text("checkpoint.steady.warmupMinMillis"),
+    "--warmup-max", "60s", "--runs", "20000",
+    "--measure-min", kit.harness_config.time_text("checkpoint.steady.measureMinMillis"),
+    "--measure-max", "15s", "--fork-timeout", "600s"]
 
 PROFILES = {
     "rebaseline-a": {

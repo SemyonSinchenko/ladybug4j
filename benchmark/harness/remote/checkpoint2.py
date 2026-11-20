@@ -18,7 +18,8 @@ fan-out ladder, LDBC SF1, LSQB SF1 and temporal `medium` and `large` (design D1)
 the hypothesis families it feeds (FAMILIES).
 
 Idle states (design D2): the session records the CPU idle states before it changes them, disables
-C1E and C6 for the measured cells, records the states before and after every phase, and restores
+the configured idle states (`session.idle.disabledStates` of the harness configuration, C1E and C6)
+for the measured cells, records the states before and after every phase, and restores
 the recorded initial states when it ends, fails or is stopped. A session stopped without restoring
 (a killed tmux, a reboot) is restored by the next start of the kit before any phase, and by
 `restore-idle`. Phase `idle` measures default against shallow states on purpose.
@@ -62,7 +63,8 @@ TREE_ORDER = ["t1047", "pre1248", "pre1249", "head"]
 JMH_QUERIES = ["q01", "q02", "q03", "q04", "q07", "q08", "q09", "q10", "q17", "q20", "q23", "q26"]
 SUBSET = base.JMH_QUERIES  # q01 q03 q08 q09 q17 q20 q26: the idle-state matrix and the GC cells
 SERIES_QUERIES = ["q01", "q02", "q03", "q08", "q09", "q17", "q20", "q26"]
-SHALLOW_DISABLED = ("C1E", "C6")
+# The idle states a session disables for its measured cells, from the harness configuration.
+SHALLOW_DISABLED = tuple(kit.harness_config.get("session.idle.disabledStates"))
 REGION_CHUNKS = [65536, 262144, 524288, 1048576]
 BUDGETS = ["512m", "1g", "2g", "4g", None]
 GC_VARIANTS = {"g1": ["-XX:+UseG1GC"], "parallel": ["-XX:+UseParallelGC"],
@@ -476,7 +478,7 @@ def write_idle_states(target: dict, root: Path = CPU_ROOT) -> None:
 
 
 def shallow(states: dict) -> dict:
-    """`states` with C1E and C6 disabled on every CPU, the other flags unchanged."""
+    """`states` with the SHALLOW_DISABLED states disabled on every CPU, the other flags unchanged."""
     indexes = [i for i, name in enumerate(states["names"]) if name in SHALLOW_DISABLED]
     disabled = {cpu: [1 if i in indexes else flag for i, flag in enumerate(flags)]
                 for cpu, flags in states["disabled"].items()}
@@ -521,7 +523,7 @@ class IdleControl:
 
     def start(self) -> None:
         """Records the initial states once, restores them first if an earlier start left its
-        changes in place, then disables C1E and C6."""
+        changes in place, then disables the SHALLOW_DISABLED states."""
         current = idle_states(self.root)
         if current is None or not self.enabled:
             self.record("start-unchanged", current)
@@ -2978,7 +2980,7 @@ def idle_self_test(root: Path) -> list[str]:
     """Idle states on a fake sysfs tree: recorded, made shallow, left changed by a stop, restored
     by the next start before it applies them again, and restored at the end."""
     problems = []
-    names = ["POLL", "C1", "C1E", "C6"]
+    names = ["POLL", "C1", *SHALLOW_DISABLED]
     for cpu in ("cpu0", "cpu1"):
         for index, name in enumerate(names):
             state = root / "sys" / cpu / "cpuidle" / f"state{index}"
@@ -2996,7 +2998,7 @@ def idle_self_test(root: Path) -> list[str]:
     first = IdleControl(results, True, lambda message: None, root / "sys", writer)
     first.start()
     shallow_label = summary(idle_states(root / "sys"))
-    if shallow_label != {"POLL": "none", "C1": "none", "C1E": "all", "C6": "all"}:
+    if shallow_label != {"POLL": "none", "C1": "none", **{name: "all" for name in SHALLOW_DISABLED}}:
         problems.append(f"checkpoint2 idle: shallow states {shallow_label}")
     # The session is killed here: nothing restores. The next start must.
     second = IdleControl(results, True, lambda message: None, root / "sys", writer)
@@ -3006,7 +3008,7 @@ def idle_self_test(root: Path) -> list[str]:
         problems.append(f"checkpoint2 idle: events after a stop {events}")
     second.restore()
     restored = summary(idle_states(root / "sys"))
-    if restored != {"POLL": "none", "C1": "none", "C1E": "none", "C6": "none"}:
+    if restored != {name: "none" for name in names}:
         problems.append(f"checkpoint2 idle: restored states {restored}")
     if kit.read_json(results / "idle-record.json")["applied"]:
         problems.append("checkpoint2 idle: the record still says applied after the restore")

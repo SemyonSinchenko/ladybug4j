@@ -98,7 +98,7 @@ public final class ResultStream implements AutoCloseable {
    * without taking anything. An interrupt of the waiting thread cancels production.
    *
    * @throws RuntimeException the stream's first failure, after production released its resources or
-   *     the join timeout passed
+   *     the join timeout passed; in the latter case it carries the join timeout as suppressed
    */
   public void awaitFirst() {
     while (true) {
@@ -110,10 +110,11 @@ public final class ResultStream implements AutoCloseable {
         RuntimeException cancelled = cancelForInterrupt();
         boolean ended = handOff.awaitProductionDone(joinDeadline());
         Thread.currentThread().interrupt();
+        RuntimeException failure = failureOr(cancelled);
         if (!ended) {
-          throw joinTimeout();
+          failure.addSuppressed(joinTimeout());
         }
-        throw failureOr(cancelled);
+        throw failure;
       }
       deadlinePassed();
     }
@@ -170,7 +171,11 @@ public final class ResultStream implements AutoCloseable {
    * Callable from any thread; a no-op once production ended.
    */
   public void cancel() {
-    if (!handOff.productionDone()) {
+    // Production's outcome is sealed before the consumer can see the end of the stream, which is
+    // before production is done. A consumer closing a stream it read to the end in that window
+    // must not cancel the finished execution: the cancellation listeners would treat it as
+    // cancelled, and code generation would drop the compile requests the execution queued.
+    if (!task.ended() && !handOff.productionDone()) {
       context.cancel();
     }
   }
@@ -239,6 +244,11 @@ public final class ResultStream implements AutoCloseable {
     if (!handOff.awaitProductionDone(joinDeadline())) {
       throw joinTimeout();
     }
+  }
+
+  /** Installs the production task's {@link StreamingTask#beforeProductionDone} test seam. */
+  void beforeProductionDone(Runnable hook) {
+    task.beforeProductionDone(hook);
   }
 
   /** The number of published, untaken batches; for tests in this package. */

@@ -372,7 +372,7 @@ Internal-ID vectors SHALL provide primitive table-ID and offset access by row an
 - **THEN** both SoA components are copied exactly, bounds are checked once, and no per-row object is created
 
 ### Requirement: Steady-state allocation budgets
-Steady-state batch processing SHALL allocate no heap object per row, no native memory, and no arena per batch. Per-batch heap allocation SHALL be bounded by a documented per-borrow shell constant independent of row count. Budgets SHALL be enforced by tests that measure per-thread allocated bytes.
+Steady-state batch processing SHALL allocate no heap object per row, no native memory, and no arena per batch. Per-batch heap allocation SHALL be bounded by a documented per-borrow shell constant independent of row count. Budgets SHALL be enforced by allocation tests under the steady-state allocation measurement of `project/baseline`: the growth of per-thread allocated heap bytes per extra batch, row, or bound node between two run sizes after a fixed warm-up, beyond a tolerance counted in objects. These tests run in the serial allocation-test task.
 
 #### Scenario: Pooled fixed-width scan budget
 - **WHEN** a warmed pooled fixed-width scan loop processes many batches through validated views
@@ -590,7 +590,7 @@ Closing, retaining, publishing and resetting nested vectors SHALL cover the enti
 
 #### Scenario: Reset every level
 - **WHEN** repeated same-shape nested batches alternate large, small, empty and null values
-- **THEN** counts, offsets, union tags and child cursors expose only the new batch, saved stale child views fail, and ThreadMXBean allocation measurements stay within a documented constant per schema node
+- **THEN** counts, offsets, union tags and child cursors expose only the new batch, saved stale child views fail, and steady-state allocation measurements stay within a documented constant per schema node
 
 #### Scenario: Failure cleanup
 - **WHEN** allocation, cancellation or publication fails after some descendants have been acquired

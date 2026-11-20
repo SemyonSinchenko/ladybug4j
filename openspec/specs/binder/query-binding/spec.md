@@ -472,7 +472,7 @@ Comparisons and `COUNT` SHALL register every native overload, with overloads ove
 - **THEN** `./gradlew check` fails
 
 ### Requirement: Unsupported binder categories
-Unsupported constructs SHALL bind their children first, so that a native error inside them takes precedence, then fail with: `LBJ-binder-unsupported-expressions` (`XOR`, `STARTS WITH`, `ENDS WITH`, `NULL` row count, quantifier predicates that do not use their variable, the subquery positions this change excludes, a simple `CASE` with a null-literal WHEN value); `LBJ-binder-unsupported-casts` (runtime casts other than casts among the integer, 128-bit, decimal and floating types and casts among `DATE` and the timestamp types, non-constant `DATE`, non-constant STRING to a timestamp type); `LBJ-binder-unsupported-types` (node and relationship values with a property that is not readable or needs a cast, values of undirected relationship patterns, path values over undirected patterns, path values whose segments declare one field name with different types, node and relationship values inside other values except graph lists and paths, comparisons, keys and list functions over path values, graph lists and graph values that are not pattern variables outside the functions this tranche admits); `LBJ-binder-unsupported-patterns` (several inline properties on one pattern, partitioned tables, attached-database relationship types, recursive relationships and named paths inside a subquery). A change that implements one of these constructs removes it from this list through its spec delta.
+Unsupported constructs SHALL bind their children first, so that a native error inside them takes precedence, then fail with: `LBJ-binder-unsupported-expressions` (`XOR`, `STARTS WITH`, `ENDS WITH`, `NULL` row count, quantifier predicates that do not use their variable, the subquery positions of "Subquery exclusions", a simple `CASE` with a null-literal WHEN value); `LBJ-binder-unsupported-casts` (runtime casts other than casts among the integer, 128-bit, decimal and floating types and casts among `DATE` and the timestamp types, non-constant `DATE`, non-constant STRING to a timestamp type); `LBJ-binder-unsupported-types` (node and relationship values with a property that is not readable or needs a cast, values of undirected relationship patterns, path values over undirected patterns, path values whose segments declare one field name with different types, node and relationship values inside other values except graph lists and paths, comparisons, keys and list functions over path values, graph lists and graph values that are not pattern variables outside the functions this tranche admits); `LBJ-binder-unsupported-patterns` (several inline properties on one pattern, partitioned tables, attached-database relationship types, recursive relationships and named paths inside a subquery). A change that implements one of these constructs removes it from this list through its spec delta.
 
 #### Scenario: Implicit cast
 - **WHEN** `MATCH (p:Person) WHERE p.ID = "1" RETURN p.ID` is bound
@@ -547,7 +547,7 @@ A parsed statement with more than one single query SHALL fail in the binder with
 
 #### Scenario: Parsed rejections unchanged
 - **WHEN** queries with `UNWIND` or `UNION` are parsed
-- **THEN** each fails in the parser with the same diagnostic and syntax code as before this change
+- **THEN** each fails in the parser with its stable unsupported-feature diagnostic and syntax code, which the parser tests pin
 
 #### Scenario: Hand-built union
 - **WHEN** a parsed statement with two single queries is constructed directly and bound
@@ -872,7 +872,7 @@ The `_LABEL` field SHALL bind as native's label rewrite: a STRING literal of the
 
 #### Scenario: User label function
 - **WHEN** `MATCH (n:P) RETURN label(n)` is prepared
-- **THEN** it fails with `LBJ-function-unsupported-builtin`, as before this change
+- **THEN** it fails with `LBJ-function-unsupported-builtin`
 
 ### Requirement: Value properties outside query support
 A node or relationship value SHALL fail binding with `LBJ-binder-unsupported-types`, naming the variable, property and type, when any of its properties has a type outside top-level graph value admission, has the unmappable combined type `ANY`, or is declared by some bound table with a type different from the combined type, because that table's values would need a runtime cast.
@@ -1062,7 +1062,7 @@ A `WITH` SHALL apply the native `bindWithClause` checks in native order, each wi
 
 #### Scenario: RETURN keeps duplicate names
 - **WHEN** `MATCH (a:Person) RETURN a.ID AS x, a.firstName AS x` is bound
-- **THEN** binding succeeds with two columns named `x`, as before this change
+- **THEN** binding succeeds with two columns named `x`
 
 ### Requirement: Star projection
 A star item SHALL expand, at its position, to every expression in the current scope in scope insertion order, each under its scope name, as native `bindProjectionList` does. It SHALL behave the same in `RETURN` and `WITH`, and the expanded items then follow every other projection rule.
@@ -1171,7 +1171,7 @@ A recursive relationship or a named path inside an `OPTIONAL_MATCH` clause SHALL
 - **THEN** it fails with `LBJ-binder-unsupported-patterns`
 
 #### Scenario: Recursive pattern in a plain match is unaffected
-- **WHEN** a variable-length `MATCH` that binds before this change is followed by an `OPTIONAL MATCH` of one fixed-length relationship
+- **WHEN** a variable-length `MATCH` that binds on its own is followed by an `OPTIONAL MATCH` of one fixed-length relationship
 - **THEN** it binds
 
 ### Requirement: Subquery expressions bind as native does
@@ -1534,7 +1534,7 @@ Decimal `*` SHALL give `DECIMAL(p1 + p2 + 1, s1 + s2)` over the operands' own ty
 - **THEN** the first fails with native's message, and the second binds or fails exactly as native's overload selection does, both recorded in the binder corpus
 
 ### Requirement: Exact-type corpus entries
-The binder corpus SHALL contain a schema with `DECIMAL` properties of precisions 4, 9, 18 and 38 and with `INT128` and `UINT128` properties, and natively captured entries for every exact-numeric binding behavior of this change: literals, type names, implicit casts and common types, arithmetic result types, explicit casts and folding failures, aggregates, and typed parameters.
+The binder corpus SHALL contain a schema with `DECIMAL` properties of precisions 4, 9, 18 and 38 and with `INT128` and `UINT128` properties, and natively captured entries for every exact-numeric binding behavior: literals, type names, implicit casts and common types, arithmetic result types, explicit casts and folding failures, aggregates, and typed parameters.
 
 #### Scenario: Corpus covers the exact types
 - **WHEN** the binder corpus check runs
@@ -1597,7 +1597,7 @@ Implicit casts SHALL follow native's cost table: `DATE` and each of `TIMESTAMP_S
 - **THEN** binding fails with `Unsupported casting function from TIMESTAMP to INT64.`
 
 ### Requirement: Timestamp corpus entries
-The binder corpus SHALL contain a schema with properties of `DATE` and of each timestamp type, and natively captured entries for every timestamp binding behavior of this change: type names, literal conversion with each grammar branch and offset rule, implicit casts and common types, explicit casts and folding failures, comparisons, aggregates, and typed parameters.
+The binder corpus SHALL contain a schema with properties of `DATE` and of each timestamp type, and natively captured entries for every timestamp binding behavior: type names, literal conversion with each grammar branch and offset rule, implicit casts and common types, explicit casts and folding failures, comparisons, aggregates, and typed parameters.
 
 #### Scenario: Corpus covers the timestamp types
 - **WHEN** the binder corpus check runs

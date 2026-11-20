@@ -730,8 +730,10 @@ class IterativePipelineTest {
       await(entered);
       context.cancel();
       var failed = assertThrows(ExecutionException.class, () -> task.get(3, TimeUnit.SECONDS));
-      assertInstanceOf(ExecutionTimeoutException.class, failed.getCause());
-      assertEquals(1, failed.getCause().getSuppressed().length);
+      var cancelled = assertInstanceOf(QueryExecutionException.class, failed.getCause());
+      assertEquals(QueryExecutionException.CANCELLED, cancelled.diagnosticId());
+      assertEquals(1, cancelled.getSuppressed().length);
+      assertInstanceOf(ExecutionTimeoutException.class, cancelled.getSuppressed()[0]);
       assertEquals(List.of(0), operator.reportedLevels);
       release.countDown();
       scheduler.submit(() -> null).get(3, TimeUnit.SECONDS);

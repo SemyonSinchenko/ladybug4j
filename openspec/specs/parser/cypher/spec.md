@@ -158,7 +158,7 @@ The parser SHALL transform `RETURN`, `RETURN DISTINCT`, aliases, `ORDER BY` with
 
 #### Scenario: Property star stays unsupported
 - **WHEN** `MATCH (a:Person) RETURN a.*` is parsed
-- **THEN** parsing fails with the unsupported-feature diagnostic for star property lookup and the span of `.*`, as before this change
+- **THEN** parsing fails with the unsupported-feature diagnostic for star property lookup and the span of `.*`
 
 ### Requirement: Every benchmark query has a stable AST
 Each of the 30 committed benchmark queries SHALL parse into exactly one statement whose deterministic AST rendering, including raw names and source spans, equals its committed golden. Any rendering change MUST be visible as a golden diff.

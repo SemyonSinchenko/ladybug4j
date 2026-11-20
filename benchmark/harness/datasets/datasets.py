@@ -1770,6 +1770,17 @@ def fanout_problems(manifest: dict) -> list[str]:
     return problems
 
 
+def harness_config_problems() -> list[str]:
+    """The committed harness configuration: every key the Python kit reads has its type, no reader
+    hard-codes a configured value, and the native runner's help has every default filled in."""
+    problems = native_runner.harness_config.self_test_problems()
+    problems += native_runner.harness_config.hard_coded_problems()
+    unfilled = re.search(r"\{[A-Za-z]+\}", native_runner.HELP)
+    if unfilled:
+        problems.append(f"harness configuration: native_runner.py help keeps {unfilled.group()}")
+    return problems
+
+
 def checkpoint_profile_problems() -> list[str]:
     """The change 124.1 session profiles' consistency and the report's self-test, from the remote
     kit (stdlib only)."""
@@ -1855,6 +1866,7 @@ def check_offline() -> int:
     problems += provenance_problems()
     problems += temporal_provenance_self_test()
     problems += native_runner.self_test_problems() + native_runner.order_problems()
+    problems += harness_config_problems()
     problems += lsqb_problems(manifest) + lsqb_self_test()
     problems += types_problems(manifest)
     problems += fanout_problems(manifest)

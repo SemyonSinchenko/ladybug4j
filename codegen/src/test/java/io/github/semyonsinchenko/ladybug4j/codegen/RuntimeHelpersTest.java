@@ -12,11 +12,13 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.ByteOrder;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /** The generated-stage runtime: the frame and the checked little-endian byte helpers. */
 class RuntimeHelpersTest {
 
+  @Tag("allocation")
   @Test
   void resettingTheFrameBetweenBatchesAllocatesNothing() {
     StageFrame frame = new StageFrame(4, 2, 32, 2, 2, 2, 4, 1, 3);

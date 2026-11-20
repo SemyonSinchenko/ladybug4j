@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.SplittableRandom;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -189,6 +190,7 @@ class KeyHashTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(120)
   void everyTypeHashesWithoutPerRowAllocation() {

@@ -20,6 +20,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.RegionHarness;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Random;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -79,6 +80,7 @@ class GeneratedStageAllocationTest {
     }
   }
 
+  @Tag("allocation")
   @ParameterizedTest
   @EnumSource(SelectionForm.class)
   void aGeneratedFilterStaysWithinTheShellBudget(SelectionForm form) {
@@ -99,6 +101,7 @@ class GeneratedStageAllocationTest {
     assertTrue(bytes <= BUDGET, form + " filter: " + bytes + " bytes per batch");
   }
 
+  @Tag("allocation")
   @Test
   void aGeneratedProjectionStaysWithinTheShellBudget() {
     long bytes =
@@ -118,6 +121,7 @@ class GeneratedStageAllocationTest {
     assertTrue(bytes <= BUDGET, "projection: " + bytes + " bytes per batch");
   }
 
+  @Tag("allocation")
   @Test
   void theStringTemplateStaysWithinTheShellBudget() {
     long bytes =

@@ -28,6 +28,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 
 /**
  * Test-only operators and plan builders for processor-level execution tests: a numbered source with
@@ -349,11 +350,18 @@ final class TestPlans {
     final int id;
     final PhysicalOperator child;
     final int failAt;
+    final CountDownLatch gate;
 
     FailingOperator(int id, PhysicalOperator child, int failAt) {
+      this(id, child, failAt, new CountDownLatch(0));
+    }
+
+    /** Fails at batch {@code failAt} only once {@code gate} opened, at most 30 seconds later. */
+    FailingOperator(int id, PhysicalOperator child, int failAt, CountDownLatch gate) {
       this.id = id;
       this.child = child;
       this.failAt = failAt;
+      this.gate = gate;
     }
 
     @Override
@@ -386,6 +394,7 @@ final class TestPlans {
             return false;
           }
           if (seen.incrementAndGet() == failAt) {
+            awaitIgnoringInterrupts(gate);
             throw new IllegalStateException("injected failure at batch " + failAt);
           }
           return true;
@@ -485,6 +494,8 @@ final class TestPlans {
     final long baseMillis;
     final long stepMillis;
     final CountDownLatch stalling;
+    // After its stall, a stalling worker waits until this holds, at most 30 seconds.
+    private BooleanSupplier stallRelease = () -> true;
 
     private ScriptedOperator(
         int id,
@@ -546,6 +557,16 @@ final class TestPlans {
       return new ScriptedOperator(id, child, false, false, -1, true, false, false, millis, 0, 1);
     }
 
+    /**
+     * Every worker that runs stalls until {@code release} holds, cancelled or not, at most 30
+     * seconds.
+     */
+    static ScriptedOperator stallingUntil(int id, PhysicalOperator child, BooleanSupplier release) {
+      ScriptedOperator operator = stalling(id, child, 0);
+      operator.stallRelease = release;
+      return operator;
+    }
+
     @Override
     public int id() {
       return id;
@@ -601,6 +622,9 @@ final class TestPlans {
                 sleepIgnoringInterrupts(5);
               }
               sleepIgnoringInterrupts(baseMillis + worker.workerIndex() * stepMillis);
+              while (!stallRelease.getAsBoolean() && System.nanoTime() < deadline) {
+                sleepIgnoringInterrupts(1);
+              }
               if (failAfterCancellation) {
                 throw new IllegalStateException(
                     "injected failure after cancellation on worker " + worker.workerIndex());
@@ -619,6 +643,18 @@ final class TestPlans {
     @Override
     public String describe() {
       return "scripted";
+    }
+  }
+
+  /** Waits for {@code latch} at most 30 seconds, ignoring interrupts like a stuck worker. */
+  static void awaitIgnoringInterrupts(CountDownLatch latch) {
+    long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+    while (latch.getCount() > 0 && System.nanoTime() < until) {
+      try {
+        latch.await(5, TimeUnit.MILLISECONDS);
+      } catch (InterruptedException ignored) {
+        // Deliberately ignores interrupts, as sleepIgnoringInterrupts does.
+      }
     }
   }
 

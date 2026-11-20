@@ -32,6 +32,14 @@ dependencies {
     testImplementation(testFixtures(project(":processor")))
 }
 
+// The one committed harness configuration (session-tunable constants) rides in the main resources,
+// so the runner, its forks and the benchmark jar read it from the classpath (HarnessConfig).
+tasks.named<ProcessResources>("processResources") {
+    from(layout.projectDirectory.file("harness/harness-config.json")) {
+        into("io/github/semyonsinchenko/ladybug4j/benchmark")
+    }
+}
+
 tasks.named<Test>("test") {
     timeout = Duration.ofMinutes(5)
     // Arrow C Data export and import wrap C structs as direct buffers.

@@ -30,6 +30,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -192,6 +193,7 @@ class ResultValidationTest {
     assertBalanced();
   }
 
+  @Tag("allocation")
   @Test
   void oneValidationAllocatesAtMostTheDocumentedConstant() throws Exception {
     try (PageFile file = PageFile.open(quietFile())) {

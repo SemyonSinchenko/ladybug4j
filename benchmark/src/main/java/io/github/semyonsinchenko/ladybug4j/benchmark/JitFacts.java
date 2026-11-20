@@ -16,11 +16,17 @@ import java.util.Map;
  */
 final class JitFacts {
 
-  /** A method compiled at the top tier more often than this is a recompilation storm. */
-  static final int STORM_COMPILATIONS = 10;
+  /**
+   * A method compiled at the top tier more often than this is a recompilation storm; from the
+   * harness configuration.
+   */
+  static final int STORM_COMPILATIONS =
+      HarnessConfig.smallInteger("runner.jit.stormTopTierCompilations");
 
-  /** The number of entries each list keeps, the most frequent first. */
-  static final int LISTED = 20;
+  /**
+   * The number of entries each list keeps, the most frequent first; from the harness configuration.
+   */
+  static final int LISTED = HarnessConfig.smallInteger("runner.jit.listedEntries");
 
   private static final int TOP_TIER = 4;
 

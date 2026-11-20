@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import java.lang.foreign.MemorySegment;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -99,6 +100,7 @@ class BatchResetAndViewShellTest {
     assertFalse(Validity.isValid(validity, 500));
   }
 
+  @Tag("allocation")
   @Test
   void aBatchVectorRefillsItsOwnViewShells() {
     chunk.reset(10);

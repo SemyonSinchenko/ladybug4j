@@ -188,7 +188,7 @@ Producing each exported batch SHALL allocate no native memory other than the pac
 
 #### Scenario: Allocation per batch
 - **WHEN** fixed-width batches of 1,024 and of 16,384 rows of the same columns are exported
-- **THEN** the per-thread allocated heap bytes per batch, measured with `ThreadMXBean`, are equal within a documented constant and under the documented per-column budget, and no native allocation is made
+- **THEN** the per-thread allocated heap bytes per batch, under the steady-state allocation measurement, are equal within a documented constant and under the documented per-column budget, and no native allocation is made
 
 ### Requirement: A0 is claimed in the support matrix
 The support matrix SHALL claim compatibility level A0 for exactly the exported logical types, with the zero-copy and copy cases of each type stated.
@@ -313,7 +313,7 @@ After schema setup and warmup, nested batch export SHALL allocate only a documen
 
 #### Scenario: Parent and child size scaling
 - **WHEN** the same nested schema exports batches with 1024 and 16384 parents and independently varied child lengths
-- **THEN** ThreadMXBean heap allocations stay within the documented schema-node allowance, and native allocation counters show no nested-specific batch allocation
+- **THEN** heap allocations under the steady-state allocation measurement stay within the documented schema-node allowance, and native allocation counters show no nested-specific batch allocation
 
 ### Requirement: Query list exports retain descendants
 Query-produced LIST/ARRAY arrays SHALL inherit the existing recursive retain/release, copy and client-memory rules. After materialization, export SHALL borrow canonical result-owned child buffers without a list conversion copy. Public Python imports SHALL preserve parent and child nulls and fixed sizes after stream and database closure until consumer release.

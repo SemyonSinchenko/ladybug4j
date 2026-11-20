@@ -363,7 +363,7 @@ A `COUNT` hash join SHALL return every flat probe tuple exactly once, with its p
 - **THEN** the probe tuple is returned once with count 0
 
 ### Requirement: Steady-state mark and count probe allocation
-The mark and count probes SHALL allocate no Java object per probe tuple or per batch in steady state, measured per thread with the JDK `ThreadMXBean`, on the matched and unmatched paths, and for flat and unflat mark probes.
+The mark and count probes SHALL allocate no Java object per probe tuple or per batch in steady state, under the steady-state allocation measurement, on the matched and unmatched paths, and for flat and unflat mark probes.
 
 #### Scenario: Mark and count probe allocation budget
 - **WHEN** a mark join and a count join each probe many steady-state batches that mix matches and misses

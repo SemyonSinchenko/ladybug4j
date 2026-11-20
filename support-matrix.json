@@ -2847,7 +2847,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-execution-timeout",
       "ownership": [],
-      "supportedScope": "query deadline or join timeout after cancellation, naming the pipeline"
+      "supportedScope": "query deadline, naming the pipeline; a join timeout after cancellation is suppressed behind the execution's first error and fails only a stream close"
     },
     {
       "area": "processor",

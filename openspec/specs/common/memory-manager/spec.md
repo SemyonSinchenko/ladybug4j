@@ -111,7 +111,8 @@ execution starts. The minimum SHALL be returned when the query's execution scope
 ### Requirement: Bounded waits with managed denial
 A reservation in `EXECUTION` or `CLIENT_RESULTS` that still does not fit after eviction SHALL wait
 for released memory up to the configured memory wait timeout, whose default is the contract's
-memory wait timeout. A wait SHALL observe the query's cancellation. On timeout the reservation
+memory wait timeout. A wait SHALL observe the query's cancellation. The timeout SHALL be measured on
+the manager's clock, the system clock unless a test injects another. On timeout the reservation
 SHALL fail with a managed memory error that changes no budget state.
 
 #### Scenario: Wait succeeds after a release
@@ -119,8 +120,12 @@ SHALL fail with a managed memory error that changes no budget state.
 - **THEN** the reservation succeeds and the pool's wait count and total wait time increase
 
 #### Scenario: Wait times out
-- **WHEN** a reservation waits and no holder releases enough memory within a 200 ms configured timeout
-- **THEN** it fails no earlier than 200 ms and within 5 s, with the managed memory error, and the budget's reserved total is unchanged by the attempt
+- **WHEN** a reservation waits under a 200 ms configured timeout, no holder releases enough memory, and the manager's clock passes the timeout
+- **THEN** it fails with the managed memory error, and the budget's reserved total is unchanged by the attempt
+
+#### Scenario: Wait does not end early
+- **WHEN** a reservation waits under a 200 ms configured timeout and the manager's clock has advanced less than that
+- **THEN** the reservation is still waiting
 
 #### Scenario: Cancellation interrupts a wait
 - **WHEN** a query is cancelled while one of its workers waits for memory
@@ -196,7 +201,7 @@ query governor, worker credit SHALL keep the existing steady-state allocation bu
 
 #### Scenario: Warm scan reaches the budget only at refill
 - **WHEN** a warmed worker processes many same-shape batches through pooled buffers
-- **THEN** the number of budget reservations made during those batches is zero, and measured per-batch heap allocation is unchanged from before this change
+- **THEN** the number of budget reservations made during those batches is zero, and per-batch heap allocation stays within the steady-state budget of `common/vector-memory`
 
 ### Requirement: Page cache holds the PAGE_CACHE pool
 Each database's page cache SHALL be the only production holder of `PAGE_CACHE`. It SHALL register as that pool's evictor when the database opens. A page-cache reservation denied at the pool share or the free budget SHALL make the cache reuse its own unpinned frames and MUST NOT wait.

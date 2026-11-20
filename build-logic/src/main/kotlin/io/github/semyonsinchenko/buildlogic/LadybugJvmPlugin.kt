@@ -1,11 +1,14 @@
 package io.github.semyonsinchenko.buildlogic
 
 import java.io.File
+import java.time.Duration
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.plugins.JavaPluginExtension
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
 import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.testing.Test
 import org.gradle.jvm.toolchain.JavaLanguageVersion
@@ -52,9 +55,64 @@ class LadybugJvmPlugin : Plugin<Project> {
         project.tasks.withType<Test>().configureEach {
             useJUnitPlatform()
             jvmArgs("--enable-native-access=ALL-UNNAMED")
+            // A module may lower or raise it; no test task runs unbounded.
+            timeout.convention(Duration.ofMinutes(DEFAULT_TEST_TIMEOUT_MINUTES))
+        }
+        project.tasks.named<Test>("test") {
+            useJUnitPlatform { excludeTags(ALLOCATION_TAG, GC_TAG) }
         }
 
+        registerTaggedTests(project)
         registerRepeatTest(project)
+    }
+
+    /**
+     * `allocationTest` runs the tests tagged [ALLOCATION_TAG] after the module's `test` task, one
+     * test JVM at a time across the whole build, so no two allocation tests compete for the CPU
+     * while the measured code is compiled; `check` depends on it. `gcTest` runs the tests tagged [GC_TAG],
+     * which need the garbage collector to clear a reference; no gate reaches it. Both copy the
+     * classpath, JVM arguments, system properties, environment, inputs and dependencies of the
+     * module's `test` task once the module is evaluated.
+     */
+    private fun registerTaggedTests(project: Project) {
+        val serial = project.gradle.sharedServices.registerIfAbsent(
+            "serialAllocationTests", SerialTestService::class.java,
+        ) { maxParallelUsages.set(1) }
+        val allocationTest = project.tasks.register<Test>("allocationTest") {
+            group = "verification"
+            description = "Runs the allocation-budget tests serially, after the module tests."
+            useJUnitPlatform { includeTags(ALLOCATION_TAG) }
+            maxParallelForks = 1
+            usesService(serial)
+            failOnNoDiscoveredTests.set(false)
+            // After this module's tests, not after every module's: waiting for the longest module's
+            // tests would add the whole serial run to the build's wall time.
+            mustRunAfter(project.tasks.named("test"))
+        }
+        val gcTest = project.tasks.register<Test>("gcTest") {
+            group = "verification"
+            description = "Runs the tests that need a garbage collection to clear a reference."
+            useJUnitPlatform { includeTags(GC_TAG) }
+            failOnNoDiscoveredTests.set(false)
+        }
+        project.tasks.named("check") { dependsOn(allocationTest) }
+        project.afterEvaluate {
+            val test = project.tasks.named<Test>("test").get()
+            for (tagged in listOf(allocationTest, gcTest)) {
+                tagged.configure {
+                    testClassesDirs = test.testClassesDirs
+                    classpath = test.classpath
+                    jvmArgs(test.jvmArgs ?: emptyList<String>())
+                    jvmArgumentProviders.addAll(test.jvmArgumentProviders)
+                    systemProperties(test.systemProperties)
+                    environment(test.environment)
+                    workingDir = test.workingDir
+                    inputs.files(test.inputs.files)
+                    dependsOn(test.dependsOn.filter { it !is Test })
+                    if (test.timeout.isPresent) timeout.set(test.timeout)
+                }
+            }
+        }
     }
 
     /**
@@ -96,3 +154,15 @@ class LadybugJvmPlugin : Plugin<Project> {
         }
     }
 }
+
+/** The JUnit tag of allocation-budget tests, which run only in `allocationTest`. */
+const val ALLOCATION_TAG = "allocation"
+
+/** The JUnit tag of tests that need the garbage collector, which run only in `gcTest`. */
+const val GC_TAG = "gc"
+
+/** The timeout of a test task that does not set its own. */
+const val DEFAULT_TEST_TIMEOUT_MINUTES = 20L
+
+/** Holds no state: its single usage slot serializes the allocation-test tasks of every module. */
+abstract class SerialTestService : BuildService<BuildServiceParameters.None>

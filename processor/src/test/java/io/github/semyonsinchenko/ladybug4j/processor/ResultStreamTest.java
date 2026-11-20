@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
@@ -663,14 +664,23 @@ class ResultStreamTest {
   void aFailureAfterTheFirstBatchDiscardsTheUntakenBatches() throws Exception {
     MemoryGovernor local = new MemoryGovernor(1L << 32, new MemoryMetrics());
     TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 400, 2048, SelectionForm.ALL);
-    TestPlans.FailingOperator failing = new TestPlans.FailingOperator(1, source, 60);
+    // The failure waits for the consumer's first batch, so it always lands after it (spec
+    // processor/pipeline-runtime "Evaluation error mid-stream"); a failure published before the
+    // first take would be returned before any queued batch.
+    CountDownLatch firstTaken = new CountDownLatch(1);
+    TestPlans.FailingOperator failing = new TestPlans.FailingOperator(1, source, 60, firstTaken);
     try (TaskScheduler scheduler = TaskScheduler.create(4)) {
       MemoryScope scope = MemoryScope.create("failing", ScopeRole.QUERY);
       ExecutionContext context = TestPlans.context(local, scope, options(4));
       try (ResultBatches.Stream started =
           ResultBatches.start(scheduler, numbers(source, failing), context)) {
         ResultStream stream = started.stream();
-        ResultBatch first = stream.next();
+        ResultBatch first;
+        try {
+          first = stream.next();
+        } finally {
+          firstTaken.countDown();
+        }
         long firstBytes = first.retainedBytes();
         await(stream::productionEnded, "production ended");
         QueryExecutionException failure = assertThrows(QueryExecutionException.class, stream::next);
@@ -683,6 +693,51 @@ class ResultStreamTest {
             "only the taken batch holds bytes");
         assertEquals(0L, first.getLong(0, 0) % 2048, "the taken batch stays readable");
         first.close();
+      }
+      scope.close();
+    }
+    assertBalanced(local);
+  }
+
+  @Test
+  @Timeout(60)
+  void closingAStreamReadToItsEndBeforeProductionIsDoneCancelsNothing() throws Exception {
+    MemoryGovernor local = new MemoryGovernor(1L << 32, new MemoryMetrics());
+    try (TaskScheduler scheduler = TaskScheduler.create(2)) {
+      MemoryScope scope = MemoryScope.create("ended", ScopeRole.QUERY);
+      ExecutionContext context = TestPlans.context(local, scope, options(2));
+      AtomicInteger cancellations = new AtomicInteger();
+      context.onCancellation(executionId -> cancellations.incrementAndGet());
+      // More batches than the hand-off holds: production cannot end before the hook is installed.
+      try (ResultBatches.Stream started =
+          ResultBatches.start(scheduler, numbers(400, 64), context)) {
+        ResultStream stream = started.stream();
+        assertTrue(400 > stream.handOffCapacity() + 2);
+        CountDownLatch inWindow = new CountDownLatch(1);
+        CountDownLatch closed = new CountDownLatch(1);
+        stream.beforeProductionDone(
+            () -> {
+              inWindow.countDown();
+              TestPlans.awaitIgnoringInterrupts(closed);
+            });
+        long rows = 0;
+        try {
+          for (ResultBatch batch = stream.next(); batch != null; batch = stream.next()) {
+            rows += batch.rowCount();
+            batch.close();
+          }
+          // The end of the stream is visible, and production is held before it is done.
+          assertTrue(inWindow.await(10, TimeUnit.SECONDS));
+          assertFalse(stream.productionEnded());
+          stream.detach();
+        } finally {
+          closed.countDown();
+        }
+        assertEquals(400L * 64, rows);
+        await(stream::productionEnded, "production ended");
+        assertTrue(stream.productionSucceeded());
+        assertFalse(context.isCancelled(), "closing a finished stream cancels nothing");
+        assertEquals(0, cancellations.get(), "no cancellation listener ran");
       }
       scope.close();
     }

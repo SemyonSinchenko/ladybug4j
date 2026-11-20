@@ -22,6 +22,7 @@ import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -453,6 +454,7 @@ class PatternEvaluatorTest {
   /** Row counts of the measured batches, all inside the one warmed capacity {@code 1024}. */
   private static final int[] WARM_ROW_COUNTS = {1024, 1, 64, 333, 1023};
 
+  @Tag("allocation")
   @Test
   void warmNodeValueBatchesAllocateOnlyTheirShells() {
     try (Batch batch = nodes(WARM_ROW_COUNTS[0])) {
@@ -461,6 +463,7 @@ class PatternEvaluatorTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   void warmRelationshipValueBatchesAllocateOnlyTheirShells() {
     try (Batch batch = rels(WARM_ROW_COUNTS[0])) {

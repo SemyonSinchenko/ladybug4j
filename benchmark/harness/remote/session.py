@@ -44,7 +44,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import attribution  # noqa: E402  (the kit's sibling modules)
+import harness_config  # noqa: E402  (benchmark/harness/harness-config.json)
 import scale_map  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[3]
@@ -92,17 +94,18 @@ PHASES = [
     (16, "server-view-per-query", 60, 0),
     (17, "calibration-final", 15, 0),
 ]
-# The JMH presets of build-logic JmhPreset (full for calibrations, smoke for dry runs) and the
-# session's grid options: two forks, ten measured iterations pooled per cell.
-JMH_FULL = ["-f", "3", "-wi", "5", "-w", "2s", "-i", "10", "-r", "2s", "-prof", "gc", "-foe", "true"]
-JMH_SMOKE = ["-f", "1", "-wi", "2", "-w", "1s", "-i", "3", "-r", "1s", "-prof", "gc", "-foe", "true"]
-JMH_GRID = ["-f", "2", "-wi", "3", "-w", "1s", "-i", "5", "-r", "1s", "-prof", "gc", "-foe", "false"]
+# The JMH presets of build-logic JmhPreset from the harness configuration (full for calibrations,
+# smoke for dry runs) and the session's grid options, which keep going after a failing benchmark.
+JMH_FULL = harness_config.jmh_options("full", fail_on_error=True)
+JMH_SMOKE = harness_config.jmh_options("smoke", fail_on_error=True)
+JMH_GRID = harness_config.jmh_options("grid", fail_on_error=False)
 RUNNER_FORKS = ["--forks", "2", "--fork-timeout", "600s"]
 DROP_SLACK_SECONDS = 300
 COLD_PATH_REPEATS = 5
 UNLOAD_CLASSES = 2000
-STABLE_MEDIAN_DRIFT = 0.03
-STABLE_SPREAD = 0.05
+# The noise rule of the stability verdict (perf-harness "Noise rule for recorded numbers").
+STABLE_MEDIAN_DRIFT = harness_config.get("session.noise.medianDrift")
+STABLE_SPREAD = harness_config.get("session.noise.spread")
 # A cut step's process group gets SIGTERM, then SIGKILL after the grace period (a fork JVM's
 # shutdown hooks write nothing the session reads).
 GROUP_GRACE_SECONDS = 10.0

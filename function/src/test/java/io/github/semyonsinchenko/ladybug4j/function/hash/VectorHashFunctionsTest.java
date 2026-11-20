@@ -33,6 +33,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -209,6 +210,7 @@ class VectorHashFunctionsTest {
     keys.close();
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(120)
   void steadyStateHashingAllocatesOnlyTheViewShell() {

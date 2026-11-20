@@ -6,6 +6,7 @@ import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.literal;
 import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.ref;
 import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.region;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -13,19 +14,38 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
+import io.github.semyonsinchenko.ladybug4j.function.ErrorBehavior;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
+import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
+import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.SideEffect;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Array;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -93,6 +113,103 @@ class StageCacheTest {
         cache.getOrCompile(after, () -> outcome("v2-" + compiles.incrementAndGet()), WAIT);
     assertEquals(StageCache.Status.MISS, lookup.status());
     assertEquals(2, compiles.get());
+  }
+
+  /** {@code c0 > c0} over one plain column of {@code type} with the given nullability. */
+  private static StageIR selfComparison(PhysicalTypeId type, boolean nullable) {
+    KernelDescriptor kernel =
+        KernelDescriptors.lookup(ScalarImplementation.GREATER_THAN, List.of(type, type))
+            .orElseThrow();
+    LogicalType any = LogicalType.of(LogicalTypeId.ANY);
+    StageIR.Column column =
+        new StageIR.Column(new DataPos(0, 0), any, type, nullable, StageIR.Encoding.PLAIN, 0);
+    StageIR.Node read =
+        new StageIR.Node(
+            0,
+            StageIR.Op.COLUMN,
+            List.of(),
+            null,
+            -1,
+            0,
+            any,
+            type,
+            nullable,
+            StageIR.Encoding.PLAIN,
+            0,
+            ErrorBehavior.NEVER,
+            SideEffect.NONE,
+            TestRegions.source("c0"),
+            0,
+            -1);
+    StageIR.Node compare =
+        new StageIR.Node(
+            1,
+            StageIR.Op.CALL,
+            List.of(0, 0),
+            kernel,
+            -1,
+            -1,
+            LogicalType.of(LogicalTypeId.BOOL),
+            PhysicalTypeId.BOOL,
+            nullable,
+            StageIR.Encoding.PLAIN,
+            0,
+            ErrorBehavior.NEVER,
+            SideEffect.NONE,
+            TestRegions.source("gt"),
+            0,
+            -1);
+    return new StageIR(
+        new ExpressionStageRegion(List.of(), List.of(), List.of(), List.of(), Set.of()),
+        List.of(column),
+        List.of(read, compare),
+        List.of(),
+        List.of(),
+        List.of());
+  }
+
+  @Test
+  void inputNullabilityAndPhysicalTypeArePartOfTheKey() {
+    CodegenOptions options = CodegenOptions.defaults();
+    StageCacheKey nullable = StageCacheKey.of(selfComparison(PhysicalTypeId.INT64, true), options);
+    assertEquals(
+        nullable,
+        StageCacheKey.of(selfComparison(PhysicalTypeId.INT64, true), options),
+        "the key is canonical");
+    assertNotEquals(
+        nullable,
+        StageCacheKey.of(selfComparison(PhysicalTypeId.INT64, false), options),
+        "input nullability is part of the key");
+    assertNotEquals(
+        nullable,
+        StageCacheKey.of(selfComparison(PhysicalTypeId.INT32, true), options),
+        "the input physical type is part of the key");
+  }
+
+  @Test
+  void verificationAndFaultModesArePartOfTheKeyAndCompileTimingSettingsAreNot() {
+    StageIR ir = StageIRBuilder.build(greaterThan(comparison()));
+    CodegenOptions options = CodegenOptions.defaults();
+    StageCacheKey base = StageCacheKey.of(ir, options);
+    assertNotEquals(base, StageCacheKey.of(ir, options.withVerify(true)), "verification mode");
+    for (CodegenOptions.Fault fault : CodegenOptions.Fault.values()) {
+      if (fault != options.fault()) {
+        assertNotEquals(base, StageCacheKey.of(ir, options.withFault(fault)), "fault " + fault);
+      }
+    }
+    // Settings that only decide when or whether to compile leave the key alone.
+    assertEquals(base, StageCacheKey.of(ir, options.withMode(CodegenOptions.Mode.EAGER)));
+    assertEquals(base, StageCacheKey.of(ir, options.withAdaptiveBatchThreshold(1)));
+  }
+
+  @Test
+  void stagesDifferingOnlyInALiteralShareOneKey() {
+    CodegenOptions options = CodegenOptions.defaults();
+    ExpressionDescription.Function seven =
+        call("GREATER_THAN", ref(LogicalTypeId.INT64, 0, 0), literal(LogicalTypeId.INT64, 7L));
+    assertEquals(
+        StageCacheKey.of(StageIRBuilder.build(greaterThan(comparison())), options),
+        StageCacheKey.of(StageIRBuilder.build(greaterThan(seven)), options));
   }
 
   @Test
@@ -329,6 +446,132 @@ class StageCacheTest {
   }
 
   @Test
+  void theCacheHoldsNoStrongReferenceToAnEvictedHiddenStage() {
+    StageCache cache = new StageCache(2);
+    CodegenOptions options = CodegenOptions.defaults();
+    RegionCompilation compilation = RegionCompilation.analyze(null, greaterThan(comparison()));
+    compilation.compile(cache, options);
+    assertTrue(compilation.generated());
+    CompiledStageFactory factory = compilation.factory;
+    assertEquals(CompiledStageFactory.Form.HIDDEN, factory.form());
+    assertTrue(reaches(cache, factory), "the walk finds a cached stage");
+    evictAll(cache);
+    assertFalse(cache.contains(compilation.key));
+    assertFalse(reaches(cache, factory), "the cache still references the evicted stage");
+  }
+
+  @Test
+  void theCacheHoldsNoStrongReferenceToAnEvictedLoaderFormStage() {
+    StageCache cache = new StageCache(2);
+    StageCompiler.Outcome outcome = compileLoaderForm();
+    StageCacheKey key = new StageCacheKey("loader-form", 1);
+    cache.getOrCompile(key, () -> outcome, WAIT);
+    assertTrue(reaches(cache, outcome.factory()), "the walk finds a cached stage");
+    evictAll(cache);
+    assertFalse(cache.contains(key));
+    assertFalse(reaches(cache, outcome.factory()), "the cache still references the evicted stage");
+  }
+
+  private static void evictAll(StageCache cache) {
+    for (int i = 0; i < 4; i++) {
+      String text = "filler" + i;
+      cache.getOrCompile(new StageCacheKey(text, i), () -> outcome(text), WAIT);
+    }
+  }
+
+  /**
+   * Whether the object graph reachable from {@code cache} holds {@code factory}, its class, its
+   * constructor, or its class's loader. Project objects are walked field by field, JDK containers
+   * through their public API; any other JDK type fails the walk, so the check cannot silently miss
+   * a new kind of field.
+   */
+  private static boolean reaches(StageCache cache, CompiledStageFactory factory) {
+    Class<?> type = factory.type();
+    // A hidden stage shares the application loader; only a loader-form stage owns its loader.
+    ClassLoader loader =
+        type.getClassLoader() == StageCacheTest.class.getClassLoader()
+            ? null
+            : type.getClassLoader();
+    Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+    ArrayDeque<Object> pending = new ArrayDeque<>();
+    pending.add(cache);
+    while (!pending.isEmpty()) {
+      Object current = pending.poll();
+      if (!seen.add(current)) {
+        continue;
+      }
+      if (current == factory || current == type || current == loader) {
+        return true;
+      }
+      switch (current) {
+        case Class<?> other -> {
+          if (loader != null && other.getClassLoader() == loader) {
+            return true;
+          }
+        }
+        case Constructor<?> constructor -> pending.add(constructor.getDeclaringClass());
+        case String ignored -> {}
+        case Number ignored -> {}
+        case Boolean ignored -> {}
+        case Character ignored -> {}
+        case Enum<?> ignored -> {}
+        case java.time.Duration ignored -> {}
+        case Map<?, ?> map -> {
+          for (Map.Entry<?, ?> entry : map.entrySet()) {
+            addIfPresent(pending, entry.getKey());
+            addIfPresent(pending, entry.getValue());
+          }
+        }
+        case Collection<?> collection -> collection.forEach(item -> addIfPresent(pending, item));
+        case CompletableFuture<?> future -> {
+          if (future.isDone() && !future.isCompletedExceptionally()) {
+            addIfPresent(pending, future.getNow(null));
+          }
+        }
+        default -> {
+          if (current.getClass().isArray()) {
+            if (!current.getClass().getComponentType().isPrimitive()) {
+              for (int i = 0; i < Array.getLength(current); i++) {
+                addIfPresent(pending, Array.get(current, i));
+              }
+            }
+          } else {
+            addFields(pending, current);
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  private static void addFields(ArrayDeque<Object> pending, Object current) {
+    String name = current.getClass().getName();
+    assertTrue(
+        name.startsWith("io.github.semyonsinchenko.ladybug4j."),
+        "the reference walk cannot inspect " + name);
+    for (Class<?> c = current.getClass(); c != Object.class; c = c.getSuperclass()) {
+      for (Field field : c.getDeclaredFields()) {
+        if (Modifier.isStatic(field.getModifiers()) || field.getType().isPrimitive()) {
+          continue;
+        }
+        field.setAccessible(true);
+        try {
+          addIfPresent(pending, field.get(current));
+        } catch (IllegalAccessException e) {
+          throw new AssertionError("cannot read " + c.getName() + "." + field.getName(), e);
+        }
+      }
+    }
+  }
+
+  private static void addIfPresent(ArrayDeque<Object> pending, Object value) {
+    if (value != null) {
+      pending.add(value);
+    }
+  }
+
+  @Test
+  @Tag("gc")
   @Timeout(60)
   void anEvictedUnusedHiddenStageClassIsReclaimed() throws Exception {
     StageCache cache = new StageCache(2);
@@ -337,6 +580,7 @@ class StageCacheTest {
   }
 
   @Test
+  @Tag("gc")
   @Timeout(60)
   void anEvictedUnusedLoaderFormStageClassIsReclaimed() throws Exception {
     StageCache cache = new StageCache(2);
@@ -358,7 +602,7 @@ class StageCacheTest {
     return new WeakReference<>(compilation.factory.type());
   }
 
-  private static WeakReference<ClassLoader> compileAndEvictLoader(StageCache cache) {
+  private static StageCompiler.Outcome compileLoaderForm() {
     ExpressionStageRegion region = greaterThan(comparison());
     StageIR ir = StageIRBuilder.build(region);
     Partition partition =
@@ -368,6 +612,11 @@ class StageCacheTest {
     StageCompiler.Outcome outcome = StageCompiler.compile(source, className, 1_000_000, 0, false);
     assertNotNull(outcome.factory(), outcome.detail());
     assertEquals(CompiledStageFactory.Form.LOADER, outcome.factory().form());
+    return outcome;
+  }
+
+  private static WeakReference<ClassLoader> compileAndEvictLoader(StageCache cache) {
+    StageCompiler.Outcome outcome = compileLoaderForm();
     StageCacheKey key = new StageCacheKey("loader-form", 1);
     cache.getOrCompile(key, () -> outcome, WAIT);
     for (int i = 0; i < 4; i++) {

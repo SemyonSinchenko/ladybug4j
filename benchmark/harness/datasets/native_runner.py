@@ -47,12 +47,15 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "tools"))
+sys.path.insert(0, str(REPO / "benchmark/harness"))
 
+import harness_config  # noqa: E402
 from lbug_oracle import CACHE, NATIVE_TARGET, ORACLE_ASSET  # noqa: E402
 
 RESULT_SCHEMA = "ladybug4j.benchmark-result/1"
 LOAD_SCHEMA = "ladybug4j.load-result/1"
-JOIN_TIMEOUT_SECONDS = 30
+JOIN_TIMEOUT_SECONDS = harness_config.get("runner.load.joinTimeoutMillis") / 1000
+NOT_PREPARED = f"clients did not prepare in {JOIN_TIMEOUT_SECONDS:g} s"
 QUERIES_SCHEMA = "ladybug4j.benchmark-queries/1"
 VECTORS = REPO / ("benchmark/src/test/resources/io/github/semyonsinchenko/ladybug4j/benchmark/"
                   "checksum-vectors.json")
@@ -65,7 +68,8 @@ PROBE_TIMEOUT_SECONDS = 60
 PROC_CPUINFO = Path("/proc/cpuinfo")
 SYS_CPU = Path("/sys/devices/system/cpu")
 
-HELP = """\
+# The defaults in braces come from the harness configuration (render_help).
+HELP_TEMPLATE = """\
 Usage: native_runner.py --db <database> --queries <file> [options]
 
 Measures queries on a Ladybug database with the original Ladybug library,
@@ -78,18 +82,18 @@ Options:
   --db <path>              Database file to read. Required.
   --queries <file>         Query file, the same format as ladybug4j-bench.
                            Required.
-  --forks <n>              Fresh processes per query. Default: 1.
-  --warmup-min <time>      Shortest warm-up. Default: 1s.
-  --warmup-max <time>      Longest warm-up. Default: 20s.
+  --forks <n>              Fresh processes per query. Default: {forks}.
+  --warmup-min <time>      Shortest warm-up. Default: {warmupMin}.
+  --warmup-max <time>      Longest warm-up. Default: {warmupMax}.
   --window <n>             Recent warm-up runs checked for stability.
-                           Default: 5.
+                           Default: {window}.
   --spread <fraction>      Warm-up is stable when (max - min) / median of
-                           the recent runs is at most this. Default: 0.05.
-  --runs <n>               Measured runs per process. Default: 10.
+                           the recent runs is at most this. Default: {spread}.
+  --runs <n>               Measured runs per process. Default: {runs}.
   --measure-min <time>     Keep measuring at least this long, even after
-                           --runs runs. Default: 0s.
-  --measure-max <time>     Longest measurement per process. Default: 60s.
-  --fork-timeout <time>    Stop a process that takes longer. Default: 600s.
+                           --runs runs. Default: {measureMin}.
+  --measure-max <time>     Longest measurement per process. Default: {measureMax}.
+  --fork-timeout <time>    Stop a process that takes longer. Default: {forkTimeout}.
   --threads <n>            Worker threads per query; 0 uses every
                            available CPU. Default: 0.
   --buffer-pool <size>     Memory for the database, such as 512m or 8g.
@@ -97,9 +101,9 @@ Options:
   --clients <n>            Load mode: run all queries at once from n
                            connections, as ladybug4j-bench does. Default: off.
   --seed <n>               Load mode: the seed of each connection's query
-                           order. Default: 1.
-  --load-warmup <time>     Load mode: time before measuring. Default: 30s.
-  --load-measure <time>    Load mode: time measured. Default: 60s.
+                           order. Default: {seed}.
+  --load-warmup <time>     Load mode: time before measuring. Default: {loadWarmup}.
+  --load-measure <time>    Load mode: time measured. Default: {loadMeasure}.
   --threads-per-query <n>  Load mode: the most threads one query may use, out
                            of --threads. Default: --threads.
   --cpus <list>            Run only on these CPUs, such as 0-3,8 (Linux).
@@ -122,6 +126,30 @@ Exit codes: 0 when every query is ok or unsupported; 1 when any query
 failed, timed out or returned different results between runs; 2 for invalid
 arguments or a library that differs from the pinned release.
 """
+
+
+def render_help(template: str) -> str:
+    """`template` with every brace placeholder replaced by its harness configuration value."""
+    values = {
+        "forks": str(harness_config.get("runner.default.forks")),
+        "warmupMin": harness_config.time_text("runner.default.warmupMinMillis"),
+        "warmupMax": harness_config.time_text("runner.default.warmupMaxMillis"),
+        "window": str(harness_config.get("runner.default.windowRuns")),
+        "spread": str(harness_config.get("runner.default.spread")),
+        "runs": str(harness_config.get("runner.default.runs")),
+        "measureMin": harness_config.time_text("runner.default.measureMinMillis"),
+        "measureMax": harness_config.time_text("runner.default.measureMaxMillis"),
+        "forkTimeout": harness_config.time_text("runner.default.forkTimeoutMillis"),
+        "seed": str(harness_config.get("runner.default.seed")),
+        "loadWarmup": harness_config.time_text("runner.default.loadWarmupMillis"),
+        "loadMeasure": harness_config.time_text("runner.default.loadMeasureMillis"),
+    }
+    for name, value in values.items():
+        template = template.replace("{" + name + "}", value)
+    return template
+
+
+HELP = render_help(HELP_TEMPLATE)
 OPTIONS = ("--db", "--queries", "--forks", "--warmup-min", "--warmup-max", "--window", "--spread",
            "--runs", "--measure-min", "--measure-max", "--fork-timeout", "--threads", "--buffer-pool",
            "--clients", "--seed", "--load-warmup", "--load-measure", "--threads-per-query", "--cpus", "--out",
@@ -385,11 +413,19 @@ def cpu_list(value: str) -> list[int]:
 
 def parse(args: list[str], working: Path, stamp: str) -> dict | None:
     """The validated options, or None when only the help was asked for."""
-    options = {"db": None, "queries": None, "forks": 1, "warmupMin": 1_000_000_000,
-               "warmupMax": 20_000_000_000, "window": 5, "spread": 0.05, "runs": 10,
-               "measureMin": 0, "measureMax": 60_000_000_000, "forkTimeout": 600_000_000_000, "threads": 0,
-               "bufferPool": 0, "clients": 0, "seed": 1, "loadWarmup": 30_000_000_000,
-               "loadMeasure": 60_000_000_000, "threadsPerQuery": 0, "cpus": None, "out": None}
+    config = harness_config
+    options = {"db": None, "queries": None, "forks": config.get("runner.default.forks"),
+               "warmupMin": config.nanos("runner.default.warmupMinMillis"),
+               "warmupMax": config.nanos("runner.default.warmupMaxMillis"),
+               "window": config.get("runner.default.windowRuns"),
+               "spread": config.get("runner.default.spread"), "runs": config.get("runner.default.runs"),
+               "measureMin": config.nanos("runner.default.measureMinMillis"),
+               "measureMax": config.nanos("runner.default.measureMaxMillis"),
+               "forkTimeout": config.nanos("runner.default.forkTimeoutMillis"), "threads": 0,
+               "bufferPool": 0, "clients": 0, "seed": config.get("runner.default.seed"),
+               "loadWarmup": config.nanos("runner.default.loadWarmupMillis"),
+               "loadMeasure": config.nanos("runner.default.loadMeasureMillis"), "threadsPerQuery": 0,
+               "cpus": None, "out": None}
     i = 0
     while i < len(args):
         name = args[i]
@@ -665,8 +701,11 @@ def write_atomically(target: Path, document) -> None:
             os.unlink(temporary)
 
 
+SLOW_MEDIAN_FACTOR = harness_config.get("runner.slowExecution.medianFactor")
+
+
 def slow_streaks(times: list[int]) -> tuple[int, int]:
-    """The count of `times` slower than 1.5 times their median and the longest run of such times in
+    """The count of `times` slower than SLOW_MEDIAN_FACTOR times their median and the longest run of such times in
     a row (change 135.6.1), as the Java runner's `BenchmarkWorker.slowStreaks`."""
     if not times:
         return 0, 0
@@ -675,7 +714,7 @@ def slow_streaks(times: list[int]) -> tuple[int, int]:
     median = ordered[n // 2] if n % 2 else (ordered[n // 2 - 1] + ordered[n // 2]) / 2
     slow = streak = longest = 0
     for time_ in times:
-        if time_ > 1.5 * median:
+        if time_ > SLOW_MEDIAN_FACTOR * median:
             slow += 1
             streak += 1
             longest = max(longest, streak)
@@ -720,7 +759,7 @@ def native_memory(peak: int | None) -> dict:
             "gcTimeMillis": None, "nativeReservedBytes": None, "poolHighWaterBytes": None}
 
 
-SERIES_COMPLETE = 10_000
+SERIES_COMPLETE = harness_config.get("runner.series.completeExecutions")
 SERIES_LIMIT = 2 * SERIES_COMPLETE
 
 
@@ -1094,7 +1133,7 @@ def latency(ordered: list[int]) -> dict:
             "p999Nanos": ordered[math.ceil(0.999 * n) - 1], "maxNanos": ordered[-1]}
 
 
-WINDOW_NANOS = 10_000_000_000
+WINDOW_NANOS = harness_config.nanos("runner.load.throughputWindowMillis")
 
 
 def windows(counts: list[int], measure_nanos: int) -> list[dict]:
@@ -1526,7 +1565,7 @@ def load_worker(spec_file: str, outcome_file: str) -> int:
                 if ended >= end:
                     return
         except threading.BrokenBarrierError:
-            state["failure"] = state["failure"] or "clients did not prepare in 30 s"
+            state["failure"] = state["failure"] or NOT_PREPARED
             state["stop"] = True
         except RuntimeError as failure:
             state["failure"] = state["failure"] or str(failure)
@@ -1546,7 +1585,7 @@ def load_worker(spec_file: str, outcome_file: str) -> int:
     try:
         prepared.wait()
     except threading.BrokenBarrierError:
-        state["failure"] = state["failure"] or "clients did not prepare in 30 s"
+        state["failure"] = state["failure"] or NOT_PREPARED
         state["stop"] = True
     begin = time.perf_counter_ns()
     window["start"] = begin + spec["warmupNanos"]
@@ -1568,7 +1607,8 @@ def load_worker(spec_file: str, outcome_file: str) -> int:
     if any(thread.is_alive() for thread in threads):
         state["stop"] = True
         run.update(status="timeout",
-                   message="the clients did not stop within 30 s after the measurement time")
+                   message=f"the clients did not stop within {JOIN_TIMEOUT_SECONDS:g} s after the "
+                           "measurement time")
     elif state["failure"]:
         run.update(status="failed", message=state["failure"])
     elif state["mismatch"]:

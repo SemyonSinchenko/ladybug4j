@@ -21,7 +21,12 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -485,6 +490,45 @@ class PipelineRuntimeTest {
 
   @Test
   @Timeout(60)
+  void aCancelledExecutionWhoseWorkersMissTheJoinTimeoutFailsWithTheCancellation()
+      throws Exception {
+    MemoryGovernor local = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 100, 64, SelectionForm.ALL);
+    TestPlans.BlockingOperator blocking = new TestPlans.BlockingOperator(1, source, 2_000);
+    ResultSetDescriptor descriptor = TestPlans.descriptor(1);
+    ResultCollector sink =
+        collector(2, blocking, List.of(new DataPos(0, 0)), new int[] {0}, descriptor);
+    PhysicalPlan plan = TestPlans.plan(descriptor, source, blocking, sink);
+    ExecutionOptions options =
+        new ExecutionOptions(2, Duration.ofMinutes(1), Duration.ofMillis(200));
+    try (TaskScheduler scheduler = TaskScheduler.create(2);
+        ExecutorService caller = Executors.newSingleThreadExecutor()) {
+      MemoryScope scope = MemoryScope.create("cancelled-stuck-query", ScopeRole.QUERY);
+      ExecutionContext context = TestPlans.context(local, scope, options);
+      Future<?> run = caller.submit(() -> ResultBatches.execute(scheduler, plan, context));
+      assertTrue(blocking.blocked.await(10, TimeUnit.SECONDS));
+      context.cancel();
+      ExecutionException failed =
+          assertThrows(ExecutionException.class, () -> run.get(10, TimeUnit.SECONDS));
+      QueryExecutionException cancelled =
+          assertInstanceOf(QueryExecutionException.class, failed.getCause());
+      assertEquals(QueryExecutionException.CANCELLED, cancelled.diagnosticId());
+      assertEquals(1, cancelled.getSuppressed().length, "the join timeout is kept as suppressed");
+      ExecutionTimeoutException timeout =
+          assertInstanceOf(ExecutionTimeoutException.class, cancelled.getSuppressed()[0]);
+      assertEquals(0, timeout.pipelineId());
+      assertTrue(blocking.released.await(10, TimeUnit.SECONDS));
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+      while (local.metrics().snapshot().ownersOutstanding() > 0 && System.nanoTime() < deadline) {
+        Thread.sleep(10);
+      }
+      scope.close();
+    }
+    assertBalanced(local);
+  }
+
+  @Test
+  @Timeout(60)
   void anAbandonedWorkerIsNeverInterrupted() throws Exception {
     MemoryGovernor local = new MemoryGovernor(1L << 30, new MemoryMetrics());
     TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 100, 64, SelectionForm.ALL);
@@ -615,14 +659,12 @@ class PipelineRuntimeTest {
         new ExecutionOptions(4, Duration.ofMinutes(1), Duration.ofMillis(450));
     try (TaskScheduler scheduler = TaskScheduler.create(4)) {
       QueryExecutionException failure = failScripted(scripted, source, local, scheduler, options);
+      assertEquals(QueryExecutionException.FAILED, failure.diagnosticId());
+      assertEquals(1, failure.operatorId());
+      assertEquals(1, failure.getSuppressed().length, "the join timeout is kept as suppressed");
       ExecutionTimeoutException timeout =
-          assertInstanceOf(ExecutionTimeoutException.class, failure);
+          assertInstanceOf(ExecutionTimeoutException.class, failure.getSuppressed()[0]);
       assertEquals(0, timeout.pipelineId());
-      assertEquals(1, timeout.getSuppressed().length, "the first error is kept as suppressed");
-      QueryExecutionException first =
-          assertInstanceOf(QueryExecutionException.class, timeout.getSuppressed()[0]);
-      assertEquals(QueryExecutionException.FAILED, first.diagnosticId());
-      assertEquals(1, first.operatorId());
     }
     assertBalanced(local);
   }
@@ -686,17 +728,22 @@ class PipelineRuntimeTest {
   void closingTheSchedulerCancelsQueuedWorkerJobs() throws Exception {
     MemoryGovernor local = new MemoryGovernor(1L << 30, new MemoryMetrics());
     TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 8, 64, SelectionForm.ALL);
-    TestPlans.ScriptedOperator scripted = TestPlans.ScriptedOperator.stalling(1, source, 300);
+    // Two worker jobs on one thread: the first stalls until the close drained the queue, so the
+    // second is still queued when the close cancels it, however the threads are scheduled.
+    TaskScheduler scheduler = TaskScheduler.create(1);
+    AtomicBoolean closing = new AtomicBoolean();
+    TestPlans.ScriptedOperator scripted =
+        TestPlans.ScriptedOperator.stallingUntil(
+            1, source, () -> closing.get() && scheduler.queuedJobs() == 0);
     TestPlans.CountingSink sink =
         new TestPlans.CountingSink(2, scripted, new int[] {0}, false, null);
     PhysicalPlan plan = TestPlans.plan(TestPlans.descriptor(1), source, scripted, sink);
-    // Two worker jobs on one thread: the first stalls, so the second stays queued.
-    TaskScheduler scheduler = TaskScheduler.create(1);
     MemoryScope scope = MemoryScope.create("closed-scheduler-query", ScopeRole.QUERY);
     CompletableFuture<Throwable> outcome =
         runAsync(plan, TestPlans.context(local, scope, ExecutionOptions.withThreads(2)), scheduler);
     assertTrue(scripted.stalling.await(10, TimeUnit.SECONDS));
     awaitQueued(scheduler, 1);
+    closing.set(true);
     assertTrue(scheduler.close(Duration.ofSeconds(10)));
     QueryExecutionException cancelled =
         assertInstanceOf(QueryExecutionException.class, outcome.get(20, TimeUnit.SECONDS));

@@ -16,6 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -166,6 +167,7 @@ class ExpressionAllocationBudgetTest {
               8,
               true));
 
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void warmedBatchesAllocateOnlyTheirViewShells() {

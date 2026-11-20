@@ -14,8 +14,8 @@ The contract surface SHALL be the package `io.github.semyonsinchenko.ladybug4j.c
 - **THEN** the contract-surface architecture test fails naming the file and the referenced type
 
 #### Scenario: Dependency table is unchanged
-- **WHEN** the dependency-edge table is compared with the one before this change
-- **THEN** it is identical, and `common` still depends on no module
+- **WHEN** the dependency-edge table is read
+- **THEN** `common` depends on no module
 
 ### Requirement: Contract file shape
 Every contract file SHALL declare only enums, records, and final holder classes with a private constructor. Fields SHALL be enum constants, private final enum fields, record components, or `static final` constants of a primitive, `String`, or contract type. Methods SHALL only return one field of their own type. No contract file SHALL contain control flow.
@@ -59,7 +59,7 @@ The contract SHALL contain one logical type table with exactly one row per nativ
 
 #### Scenario: Unknown native code is not in the table
 - **WHEN** a serialized type carries a logical code that no row declares
-- **THEN** the decoder fails with a format error, as before this change
+- **THEN** the decoder fails with a format error
 
 ### Requirement: Physical type table
 The contract SHALL contain one physical type table with exactly one row per native `PhysicalTypeID` of `v0.22.1`, stating its native code, its fixed width in bytes, and its required value alignment. The width SHALL equal native `PhysicalTypeUtils::getFixedTypeSize`. Types native gives no fixed size SHALL be marked variable.
@@ -119,9 +119,9 @@ The native format file SHALL contain one compression table with exactly one row 
 - **THEN** it lists `UNCOMPRESSED` 0, `INTEGER_BITPACKING` 1, `BOOLEAN_BITPACKING` 2, `CONSTANT` 3, and `ALP` 4, and no other code
 
 #### Scenario: Codec support is unchanged
-- **WHEN** the support column is read after this change
+- **WHEN** the support column is read
 - **THEN** codes 0 to 4 are decoded with status `IMPLEMENTED`, `ALP` with provenance `122`
-- **AND** a segment declaring an unknown code fails with the same diagnostic text as before this change
+- **AND** a segment declaring an unknown code fails with a format error
 
 ### Requirement: Index type table
 The native format file SHALL contain the index vocabulary of `v0.22.1`: one row per builtin index type with its native type name, storage-info byte width, and the capability level that gates its native read; the native `IndexConstraintType` and `IndexDefinitionType` codes; and the logical types Ladybug4j accepts as index keys.
@@ -131,7 +131,7 @@ The native format file SHALL contain the index vocabulary of `v0.22.1`: one row 
 - **THEN** `HASH` has an 8-byte storage info gated by `F2-HASH`, `ART` has a 16-byte storage info gated by `F2-ART`, `PRIMARY` is 0, `SECONDARY_NON_UNIQUE` is 1, `BUILTIN` is 0, and `EXTENSION` is 1
 
 #### Scenario: Index key support is unchanged
-- **WHEN** the index key table is read after this change
+- **WHEN** the index key table is read
 - **THEN** exactly `INT64`, `DATE`, and `STRING` are accepted index key types
 
 ### Requirement: Capability level vocabulary
@@ -139,14 +139,14 @@ The native format file SHALL contain one table of the published compatibility le
 
 #### Scenario: Level names are published unchanged
 - **WHEN** the format inspector, WAL inspector, and index reports are produced for the existing fixtures
-- **THEN** every capability level they name is spelled as before this change and comes from the table
+- **THEN** every capability level they name comes from the table, spelled with its published name
 
 ### Requirement: Engine limits table
 The contract SHALL contain one limits file with every engine-wide default limit as a named constant: the execution vector capacity and its maximum, the maximum fixed value width of a vector layout, the default per-query memory limit, the worker credit chunk, the default query, worker stop, code generation compile, statistics lock, index load, and memory wait timeouts, the task poll interval, the default database memory budget ratio, and the default memory pool shares.
 
 #### Scenario: Limits are pinned
 - **WHEN** a unit test reads the limits constants
-- **THEN** the vector capacity is 2048, equal to native `DEFAULT_VECTOR_CAPACITY`, the default per-query memory limit is `Long.MAX_VALUE` (unlimited, as native has no per-query cap; change 124.4), and every other constant moved from an existing definition site equals the value that site held before this change
+- **THEN** the vector capacity is 2048, equal to native `DEFAULT_VECTOR_CAPACITY`, the default per-query memory limit is `Long.MAX_VALUE` (unlimited, as native has no per-query cap), and every other constant equals the value the limits test pins
 
 #### Scenario: Durations are finite
 - **WHEN** every timeout and poll constant is read
@@ -156,17 +156,6 @@ The contract SHALL contain one limits file with every engine-wide default limit 
 - **WHEN** the default memory pool shares are read
 - **THEN** there is one share for each of `PAGE_CACHE`, `EXECUTION`, `CLIENT_RESULTS`, and `DERIVED`, each between 1 and 100 percent, summing to 100
 - **AND** the default database budget ratio equals native `DEFAULT_PHY_MEM_SIZE_RATIO_FOR_BM` of 80 percent
-
-### Requirement: Single definition of format and limit facts
-Every fact in the native format and limits files SHALL have exactly one definition. No module SHALL keep its own constant, literal copy, or switch for such a fact. Structure-specific offsets, record codes, tags, and per-decoder input bounds SHALL stay next to their decoder and fixture tests.
-
-#### Scenario: No second definition
-- **WHEN** every definition site of the change 25 facts proposed for `NativeFormat` or `Limits` is inspected after this change
-- **THEN** each site is deleted, reads the contract, or is recorded as decoder-local with its reason
-
-#### Scenario: Decoder bounds stay local
-- **WHEN** the catalog, WAL, and index decoders bound a declared string or payload length
-- **THEN** each uses its own named bound next to its decoder, with its existing fixture tests and diagnostic text
 
 ### Requirement: Codec and index rows in the support matrix
 The generated support matrix SHALL contain one codec row per compression table row and one index type row per index type table row, generated from the contract tables in table order, so codec and index support claims do not depend on hand-maintained prose.
@@ -215,10 +204,10 @@ A `default` arm SHALL remain only in a switch over an open domain: a primitive, 
 
 #### Scenario: Unknown raw native code in a diagnostic rendering
 - **WHEN** a format or WAL inspection report renders a raw native code that no table declares
-- **THEN** it renders the same raw-code fallback text as before this change
+- **THEN** it renders the raw code in the stable fallback text that the inspection golden tests pin
 
 ### Requirement: Raw codes with a closed table are decoded first
-A main-code switch over a raw native code whose domain a contract table or a local enum closes SHALL instead switch on that enum after decoding the code once at the read boundary. An unknown code SHALL fail at that boundary with the same error type and text as before this change.
+A main-code switch over a raw native code whose domain a contract table or a local enum closes SHALL instead switch on that enum after decoding the code once at the read boundary. An unknown code SHALL fail at that boundary with a format error naming the code.
 
 #### Scenario: Storage decoders switch on decoded types
 - **WHEN** the catalog, storage-metadata, column, index-key, and WAL payload decoders branch on a physical or logical type
@@ -230,7 +219,7 @@ A main-code switch over a raw native code whose domain a contract table or a loc
 
 #### Scenario: Unknown code at the boundary
 - **WHEN** a serialized type, compression, or WAL payload carries a code that no table row declares
-- **THEN** decoding fails with a format error and the same diagnostic text as before this change
+- **THEN** decoding fails with a format error naming the code
 
 ### Requirement: Exhaustiveness gate
 The rules on closed-type switches SHALL be checked by an architecture test that runs in `./gradlew check`, inspects the main sources of every Java subproject except generated sources, and uses only the JDK. The gate SHALL have no allowlist and SHALL add no build or test dependency.
@@ -244,8 +233,8 @@ The rules on closed-type switches SHALL be checked by an architecture test that 
 - **THEN** it reports exactly the first three, each with its line and selector type
 
 #### Scenario: No new dependency
-- **WHEN** the dependency lockfiles and verification metadata are compared with those before this change
-- **THEN** they are identical, and no Error Prone or other static-analysis artifact appears
+- **WHEN** the dependency lockfiles and verification metadata are read
+- **THEN** no Error Prone or other static-analysis artifact appears in them
 
 ### Requirement: Maximum execution nesting depth
 The human-owned engine limits SHALL include MAX_NESTING_DEPTH with value 32. Scalar leaves SHALL have depth zero and each parent-to-child edge SHALL add one level. Execution shapes deeper than this limit SHALL fail before allocating buffers; every nested execution consumer SHALL use the same constant.
@@ -311,7 +300,7 @@ Ladybug4j type support SHALL be one of four classes, each with a fixed `SupportS
 - **THEN** its status is `IMPLEMENTED` for `QUERY`, `PARTIAL` for `SCAN` and `CATALOG`, and `PLACEHOLDER` for `NONE`
 
 #### Scenario: Support today is unchanged
-- **WHEN** the table is read after this change
+- **WHEN** the table is read
 - **THEN** exactly `NODE`, `REL`, `RECURSIVE_REL`, `INTERNAL_ID`, `BOOL`, `INT64`, `STRING`, `DATE`, `LIST`, `ARRAY`, `STRUCT`, `MAP`, `UNION`, `SERIAL`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `DOUBLE`, `FLOAT`, `DECIMAL`, `INT128`, `UINT128`, `TIMESTAMP`, `TIMESTAMP_SEC`, `TIMESTAMP_MS`, `TIMESTAMP_NS` and `TIMESTAMP_TZ` are `QUERY`; TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS and TIMESTAMP_TZ have provenance `124`; DECIMAL, INT128 and UINT128 have provenance `123`; DOUBLE and FLOAT have provenance `122`; SERIAL, INT32, INT16, INT8, UINT64, UINT32, UINT16 and UINT8 have provenance `121`; RECURSIVE_REL has provenance `114`; NODE and REL have provenance `113`; LIST and ARRAY have provenance `109`; STRUCT, MAP, and UNION have provenance `112`; no row is `SCAN`; types the catalog declares but no decoder reads are `CATALOG`; and every other row is `NONE`
 
 ### Requirement: Recursive list and array admission
@@ -344,3 +333,10 @@ Nested query support SHALL require a complete type whose every descendant is LIS
 #### Scenario: Union member limit
 - **WHEN** a stored column of a UNION type with 129 members is projected
 - **THEN** binding fails with the stable unsupported-types diagnostic naming the member count, before any allocation, while the column's catalog declaration still opens
+
+### Requirement: One definition of each format and limit fact
+Every fact in the native format and limits files SHALL have exactly one definition. No module SHALL keep its own constant, literal copy, or switch for such a fact. Structure-specific offsets, record codes, tags, and per-decoder input bounds SHALL stay next to their decoder and fixture tests.
+
+#### Scenario: Decoder bounds stay local
+- **WHEN** the catalog, WAL, and index decoders bound a declared string or payload length
+- **THEN** each uses its own named bound next to its decoder, with its existing fixture tests and diagnostic text

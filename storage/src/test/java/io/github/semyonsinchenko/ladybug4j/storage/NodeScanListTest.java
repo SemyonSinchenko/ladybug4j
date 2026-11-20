@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -500,6 +501,7 @@ class NodeScanListTest {
    * Warmed scans of one schema allocate per batch within the scan shell budget, independent of the
    * parent and child counts: one batch of short lists and one of long lists cost the same shells.
    */
+  @Tag("allocation")
   @Test
   void warmedListScansAllocateWithinTheShellBudget() {
     com.sun.management.ThreadMXBean threads =

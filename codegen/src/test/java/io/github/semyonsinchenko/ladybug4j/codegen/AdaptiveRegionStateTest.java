@@ -19,6 +19,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.RegionHarness;
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /** The adaptive hand-off, its counters, and its steady-state allocation (design D2/D8). */
@@ -173,6 +174,7 @@ class AdaptiveRegionStateTest {
   /**
    * The tap and the scalar chain add no shared write or native allocation per steady-state batch.
    */
+  @Tag("allocation")
   @Test
   void theInterpretedAndGeneratedPathsStayWithinTheShellBudget() {
     ExpressionStageRegion region =

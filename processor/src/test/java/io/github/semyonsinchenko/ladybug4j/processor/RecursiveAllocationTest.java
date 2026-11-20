@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.RelTableScan;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -110,6 +111,7 @@ class RecursiveAllocationTest {
     }
   }
 
+  @Tag("allocation")
   @ParameterizedTest
   @CsvSource({"0,1", "0,2", "1000,1", "1000,2"})
   void queryAllocationFitsSetupJobAndBatchBounds(int threshold, int slots) {
@@ -163,6 +165,7 @@ class RecursiveAllocationTest {
     assertAll(bounds);
   }
 
+  @Tag("allocation")
   @Test
   void perBatchSlopeIsIndependentOfEdgesPerBatch() {
     for (int threshold : new int[] {0, 1000}) {

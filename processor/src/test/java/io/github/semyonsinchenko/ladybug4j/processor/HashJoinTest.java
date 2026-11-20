@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -1024,6 +1025,7 @@ class HashJoinTest {
         build, probeSource, flat, HashTable.NO_ROW_LIMIT, JoinTestPlans.counting());
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void theAllPayloadProbeStaysWithinTheShellBudgetPerBatch() {
@@ -1128,6 +1130,7 @@ class HashJoinTest {
     assertEquals(0, owners, what + ": no native allocation per probe batch");
   }
 
+  @Tag("allocation")
   @Test
   void leftProbeAllocationBudget() {
     // Change 116: matched and null-extended output batches alike stay within the shell budget.
@@ -1173,6 +1176,7 @@ class HashJoinTest {
         JoinTestPlans.counting());
   }
 
+  @Tag("allocation")
   @Test
   void markAndCountProbeAllocationBudget() {
     // Change 117: matched and unmatched probe tuples alike stay within the shell budget, for the
@@ -1212,6 +1216,7 @@ class HashJoinTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   void eachProbeShapeStaysWithinTheShellBudgetPerBatch() {
     assertProbeBudget(false, true, "direct");
@@ -1241,6 +1246,7 @@ class HashJoinTest {
         JoinTestPlans.counting());
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void theBuildSinkStaysWithinTheShellBudgetPerBatch() {
@@ -1279,6 +1285,7 @@ class HashJoinTest {
    * stay within the shell budget, and the governor allocates only when the build opens an entry
    * chunk or the list store doubles (design D6: list stores grow geometrically).
    */
+  @Tag("allocation")
   @Test
   void aListGroupBuildAllocatesOnlyAtChunkAndListStoreGrowth() {
     ExecutionOptions options = options(1, true).withJoinChunkShift(19).withHashPartitionBits(0);

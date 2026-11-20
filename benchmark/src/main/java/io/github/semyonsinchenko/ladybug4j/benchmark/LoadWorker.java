@@ -29,11 +29,19 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 final class LoadWorker {
 
-  /** How long clients may take to prepare, and to stop after the measurement time. */
-  static final long JOIN_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(30);
+  /**
+   * How long clients may take to prepare, and to stop after the measurement time; from the harness
+   * configuration.
+   */
+  static final long JOIN_TIMEOUT_NANOS =
+      HarnessConfig.millis("runner.load.joinTimeoutMillis").toNanos();
 
-  /** The length of one throughput window of the measurement (change 124.10, design D4). */
-  static final long WINDOW_NANOS = TimeUnit.SECONDS.toNanos(10);
+  /**
+   * The length of one throughput window of the measurement (change 124.10, design D4); from the
+   * harness configuration.
+   */
+  static final long WINDOW_NANOS =
+      HarnessConfig.millis("runner.load.throughputWindowMillis").toNanos();
 
   private static final com.sun.management.OperatingSystemMXBean OS =
       (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
@@ -173,7 +181,12 @@ final class LoadWorker {
     measureStart = start + spec.warmup().toNanos();
     measureEnd = measureStart + spec.measure().toNanos();
     if (!ready) {
-      failure.compareAndSet(null, new IllegalStateException("clients did not prepare in 30 s"));
+      failure.compareAndSet(
+          null,
+          new IllegalStateException(
+              "clients did not prepare in "
+                  + TimeUnit.NANOSECONDS.toSeconds(JOIN_TIMEOUT_NANOS)
+                  + " s"));
       stop = true;
     }
     go.countDown();
@@ -183,7 +196,11 @@ final class LoadWorker {
     if (!stopped) {
       stop = true;
       run.put("status", "timeout");
-      run.put("message", "the clients did not stop within 30 s after the measurement time");
+      run.put(
+          "message",
+          "the clients did not stop within "
+              + TimeUnit.NANOSECONDS.toSeconds(JOIN_TIMEOUT_NANOS)
+              + " s after the measurement time");
       return;
     }
     Throwable failed = failure.get();

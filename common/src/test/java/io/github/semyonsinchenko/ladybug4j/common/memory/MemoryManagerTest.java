@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.common.memory;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -13,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -295,19 +297,34 @@ class MemoryManagerTest {
 
   @Test
   @Timeout(30)
-  void waitTimesOutWithinBoundsAndLeavesTheTotalUnchanged() {
-    MemoryManager manager = manager(1000, Duration.ofMillis(200));
+  void waitTimesOutOnItsClockAndLeavesTheTotalUnchanged() throws Exception {
+    // The timeout is far beyond the test's own bound: only the injected clock can end the wait.
+    Duration timeout = Duration.ofHours(1);
+    AtomicLong clock = new AtomicLong();
+    MemoryManager manager = new MemoryManager(1000, Long.MAX_VALUE, timeout, clock::get);
     MemoryManager.Holder other = manager.createHolder("query 1", MemoryPool.EXECUTION);
     MemoryManager.Holder derived = manager.createHolder("database derived", MemoryPool.DERIVED);
     MemoryManager.Holder query = manager.createHolder("query 2", MemoryPool.EXECUTION);
     manager.reserve(other, 850);
     manager.reserve(derived, 100);
-    long start = System.nanoTime();
-    MemoryBudgetExceededException denied =
-        assertThrows(MemoryBudgetExceededException.class, () -> manager.reserve(query, 200));
-    long elapsed = System.nanoTime() - start;
-    assertTrue(elapsed >= TimeUnit.MILLISECONDS.toNanos(200), "elapsed " + elapsed);
-    assertTrue(elapsed < TimeUnit.SECONDS.toNanos(5), "elapsed " + elapsed);
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    MemoryBudgetExceededException denied;
+    try {
+      Future<?> waiter = executor.submit(() -> manager.reserve(query, 200));
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+      while (manager.status().pool(MemoryPool.EXECUTION).waitCount() == 0) {
+        assertTrue(System.nanoTime() < deadline, "the reservation never started waiting");
+        Thread.sleep(1);
+      }
+      assertFalse(waiter.isDone(), "the clock has not reached the timeout");
+      clock.addAndGet(timeout.toNanos() + 1);
+      ExecutionException failure =
+          assertThrows(ExecutionException.class, () -> waiter.get(10, TimeUnit.SECONDS));
+      denied = assertInstanceOf(MemoryBudgetExceededException.class, failure.getCause());
+    } finally {
+      executor.shutdownNow();
+      assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS));
+    }
     assertEquals(950, manager.totalBytes());
     assertEquals(0, query.bytes());
     String message = denied.getMessage();

@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.SplittableRandom;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -210,6 +211,7 @@ class TimestampTextTest {
                 LogicalTypeId.TIMESTAMP, MemorySegment.ofArray(new byte[4]), 2, 3));
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(120)
   void steadyStateFormattingAndParsingAllocateNothing() {

@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -172,6 +173,7 @@ class Int128VectorTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(120)
   void steadyStateWriteReadLoopAllocatesNothing() {

@@ -20,6 +20,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -236,6 +237,7 @@ class ParentRecordingTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   void recordingAllocatesAtMostAConstantPerRun() throws Exception {
     try (InMemoryTables tables =
@@ -315,6 +317,7 @@ class ParentRecordingTest {
     }
   }
 
+  @Tag("allocation")
   @Test
   void manyParentRecordsKeepAllocationAtTheJobConstant() throws Exception {
     int edges = 5000;

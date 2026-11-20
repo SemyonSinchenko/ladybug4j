@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.main.architecture;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.main.architecture.DependencyScanner.Violation;
@@ -13,6 +14,7 @@ import java.lang.constant.MethodHandleDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -415,6 +417,71 @@ class DependencyScannerTest {
     assertTrue(
         found.contains("cross-module-package-cycle"),
         "common.stub <-> binder.stub is a cross-module package cycle: " + violations);
+  }
+
+  /** The modules {@code module} reaches through allowed edges, itself excluded. */
+  private static Set<String> reachable(Map<String, Set<String>> edges, String module) {
+    Set<String> seen = new HashSet<>();
+    ArrayDeque<String> pending = new ArrayDeque<>(edges.getOrDefault(module, Set.of()));
+    while (!pending.isEmpty()) {
+      String next = pending.poll();
+      if (seen.add(next)) {
+        pending.addAll(edges.getOrDefault(next, Set.of()));
+      }
+    }
+    return seen;
+  }
+
+  @Test
+  void committedTableKeepsTheModuleDependencyInvariants() throws IOException {
+    Map<String, Set<String>> edges = allowedEdges();
+    assertEquals(Set.of(), edges.get("common"), "common depends on no module");
+    assertTrue(
+        Set.of("common", "function", "expression", "processor").containsAll(edges.get("codegen")),
+        "codegen edges: " + edges.get("codegen"));
+    assertTrue(
+        Set.of("common", "function").containsAll(edges.get("expression")),
+        "expression edges: " + edges.get("expression"));
+    assertFalse(reachable(edges, "processor").contains("codegen"), "processor -> codegen");
+    assertFalse(reachable(edges, "tools").contains("main"), "tools -> main");
+    assertFalse(reachable(edges, "planner").contains("storage"), "planner -> storage");
+    for (Map.Entry<String, Set<String>> module : edges.entrySet()) {
+      if (!module.getKey().equals("main")) {
+        assertFalse(module.getValue().contains("tools"), module.getKey() + " -> tools");
+        assertFalse(module.getValue().contains("codegen"), module.getKey() + " -> codegen");
+      }
+      assertFalse(module.getValue().contains("benchmark"), module.getKey() + " -> benchmark");
+      assertFalse(module.getValue().contains("spike"), module.getKey() + " -> spike");
+      assertFalse(
+          reachable(edges, module.getKey()).contains(module.getKey()),
+          "the edge table has a cycle through " + module.getKey());
+    }
+    assertFalse(edges.containsKey("benchmark"), "benchmark is not a runtime module");
+    assertFalse(edges.containsKey("spike"), "spike is not a runtime module");
+  }
+
+  @Test
+  void detectsTheNamedForbiddenEdges() throws IOException {
+    String[][] forbidden = {{"processor", "codegen"}, {"tools", "main"}, {"planner", "storage"}};
+    for (String[] edge : forbidden) {
+      Map<String, Path> dirs = fixtureDirs(edge[0], edge[1]);
+      String source = "io/github/semyonsinchenko/ladybug4j/" + edge[0] + "/stub/SourceStub";
+      String target = "io/github/semyonsinchenko/ladybug4j/" + edge[1] + "/stub/TargetStub";
+      write(dirs, source, classReferencing(source, target));
+      write(
+          dirs,
+          target,
+          classReferencing(target, "io/github/semyonsinchenko/ladybug4j/common/stub/CommonStub"));
+      List<Violation> violations = new DependencyScanner(allowedEdges()).scan(dirs);
+      String expected = "(module " + edge[0] + " -> " + edge[1] + ")";
+      assertTrue(
+          violations.stream()
+              .anyMatch(
+                  violation ->
+                      violation.rule().equals("undeclared-runtime-edge")
+                          && violation.detail().contains(expected)),
+          edge[0] + " -> " + edge[1] + " must be rejected: " + violations);
+    }
   }
 
   @Test

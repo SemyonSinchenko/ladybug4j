@@ -35,6 +35,7 @@ import org.apache.arrow.vector.BitVector;
 import org.apache.arrow.vector.FieldVector;
 import org.apache.arrow.vector.LargeVarCharVector;
 import org.apache.arrow.vector.ipc.message.ArrowFieldNode;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -427,6 +428,7 @@ class HashTableMemoryTest {
     return seen.size();
   }
 
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void steadyStateAppendAndLookupStayWithinTheShellBudget() {
@@ -506,6 +508,7 @@ class HashTableMemoryTest {
    * shell budget per batch, and governed memory only for new chunks, the geometric growth of each
    * chunk's payload string region, and directory growth.
    */
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void nodeValuePayloadsStayWithinTheShellBudget() {
@@ -602,6 +605,7 @@ class HashTableMemoryTest {
    * input values. Governed owners are not bounded here: the payload store's string and list regions
    * grow geometrically within a chunk.
    */
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void nodeValuePayloadsWithListsStayWithinTheShellBudget() {

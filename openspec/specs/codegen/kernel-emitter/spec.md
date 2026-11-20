@@ -170,8 +170,8 @@ The key hash of every scalar leaf key type, the combine step, the IEEE equality 
 - **THEN** a body exists for the hash of every scalar leaf key type, `INT128` and `UINT128` included, for the combine step, for `FLOAT` and `DOUBLE` equality, and for the order-key normalization of `BOOL`, every signed integer width (`INT8`, `INT16`, `INT32`, `INT64`), every unsigned integer width (`UINT8`, `UINT16`, `UINT32`, `UINT64`), each word of `INT128` and `UINT128`, `FLOAT` and `DOUBLE`
 
 #### Scenario: Descriptor versions unchanged
-- **WHEN** the version pin is compared after this change
-- **THEN** the version line and body of every definition that existed before this change are unchanged, because structural traversal adds no scalar definition; the integer-width, floating and exact numeric definitions added since have their own new lines
+- **WHEN** the version pin is read
+- **THEN** it holds no line for structural traversal, which adds no scalar definition, and each integer-width, floating and exact numeric definition has its own line
 
 #### Scenario: Composite hashing reuses leaf definitions
 - **WHEN** a nested key is hashed through scalar-position access, selected-vector hashing and a hash-table probe
@@ -249,8 +249,8 @@ Every comparison, arithmetic operator, `^` and cast over `FLOAT` and `DOUBLE` SH
 - **THEN** each has a build-time interpreter kernel and a fusable descriptor, and each kernel's result bit patterns and errors equal the row reference evaluator's over flat, unflat, sliced and null inputs
 
 #### Scenario: Equality definitions are reused
-- **WHEN** the version pin is compared after this change
-- **THEN** the `FLOAT` and `DOUBLE` equality bodies are unchanged, and the `=` descriptors of both types name them
+- **WHEN** the version pin is read
+- **THEN** it holds one equality body for each of `FLOAT` and `DOUBLE`, and the `=` descriptors of both types name them
 
 ### Requirement: 128-bit definitions are word-split
 Every operation whose result is `INT128` or `UINT128` SHALL be defined as two per-value definitions over the operands' `long` words: one returning the result's low word and one returning its high word, the latter taking the error sink when the operation can fail. Both SHALL be pure functions of the operand words, so a kernel or fused stage may evaluate them in either order. Shared 128-bit steps SHALL be qualified calls to one static helper class that allocates nothing.

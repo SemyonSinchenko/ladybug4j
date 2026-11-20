@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.SplittableRandom;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /** The aggregate state kernels of change 43 task 2.2 over hand-checked rows. */
@@ -381,6 +382,7 @@ class AggregateFunctionTest {
   }
 
   /** No object per row: the per-batch allocation does not grow with the batch size. */
+  @Tag("allocation")
   @Test
   void updatesAllocateNothingPerRow() {
     Long[] many = new Long[CAPACITY];

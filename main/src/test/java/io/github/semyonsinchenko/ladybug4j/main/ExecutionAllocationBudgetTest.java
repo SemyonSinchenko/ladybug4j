@@ -17,6 +17,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.IntFunction;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -35,6 +36,7 @@ class ExecutionAllocationBudgetTest {
   private static final int EXECUTIONS = 200;
   private static final int ROUNDS = 10;
 
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void aWarmShortQueryAllocatesAConstantPerOperator() {
@@ -52,6 +54,7 @@ class ExecutionAllocationBudgetTest {
    * Change 124.8: the same warm query with one arena per owner instead of the default execution
    * region stays within the same per-operator allowance.
    */
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void aWarmShortQueryWithAnArenaPerOwnerAllocatesAConstantPerOperator() {
@@ -69,6 +72,7 @@ class ExecutionAllocationBudgetTest {
    * reuses the plan and stays within the same per-operator allowance; building the execution's
    * parameter values is per-query setup.
    */
+  @Tag("allocation")
   @Test
   @Timeout(300)
   void aWarmParameterizedQueryAllocatesAConstantPerOperator() {

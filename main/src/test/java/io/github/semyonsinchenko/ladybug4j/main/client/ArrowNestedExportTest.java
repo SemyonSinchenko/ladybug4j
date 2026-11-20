@@ -52,6 +52,7 @@ import org.apache.arrow.vector.types.pojo.Field;
 import org.apache.arrow.vector.types.pojo.Schema;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -584,6 +585,7 @@ class ArrowNestedExportTest {
   /** The schema nodes of {@link #TYPES}, each internal-ID leaf counted as its three fields. */
   static final int SCHEMA_NODES = 1 + 2 + 2 + 4 + 3 + 4 + 4;
 
+  @Tag("allocation")
   @Test
   void aWarmedNestedBatchAllocatesAConstantPerSchemaNodeIndependentOfParentsAndChildren()
       throws IOException {

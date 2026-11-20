@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -24,6 +25,7 @@ class ResultSetPoolAllocationBudgetTest {
   private static final List<VectorLayout> SHAPE =
       List.of(VectorLayout.fixedWidth(8, true), VectorLayout.fixedWidth(8, false));
 
+  @Tag("allocation")
   @Test
   @Timeout(120)
   void pooledResultLoopStaysWithinTheShellConstant() {

@@ -12,6 +12,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /** The segment overload of {@link DateParser#parse} against the {@code byte[]} overload. */
@@ -68,6 +69,7 @@ class DateParserSegmentTest {
     assertThrows(IndexOutOfBoundsException.class, () -> DateParser.parse(segment, -1, 1));
   }
 
+  @Tag("allocation")
   @Test
   void successPathAllocatesNothing() {
     try (Arena arena = Arena.ofConfined()) {
